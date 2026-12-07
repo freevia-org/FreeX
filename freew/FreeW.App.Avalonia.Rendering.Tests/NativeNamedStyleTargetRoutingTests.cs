@@ -1,6 +1,9 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Avalonia;
+using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
@@ -11,6 +14,8 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Ribbon.Avalonia;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Options;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
@@ -18,7 +23,7 @@ using FreeW.Core.Model;
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
 /// <summary>Actual native owner and gallery dispatch; no injected target or validation-host path.</summary>
-public sealed class NativeNamedStyleTargetRoutingTests
+public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestOutputHelper output)
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
@@ -44,16 +49,17 @@ public sealed class NativeNamedStyleTargetRoutingTests
             var before = Snapshot(document); var unrelated = Snapshot(document, token, kind);
             var requested = kind == "paragraph" ? "Quote" : kind == "character" ? "Strong" : "Heading1";
             var effective = kind == "linked" ? "Heading1Char" : requested;
+            Observe("before", window, editor, target, surface, kind, route);
             if (route == "direct") editor.ApplyNamedStyle(requested).Should().Be(requested);
-            else ActivateGalleryStyle(window, requested);
-            Layout(window);
+            else ActivateStyleUi(window, requested, kind);
+            Layout(window); target = Target(document, surface);
+            Observe("after", window, editor, target, surface, kind, route);
 
             if (kind == "paragraph") target.StyleId.Should().Be(effective);
             else
             {
                 target.StyleId.Should().Be("Original");
-                target.Runs.Single(run => run.Text == token).StyleId.Should().Be(effective,
-                    "a named character/linked style must retain its live source style link");
+                AssertCharacterStyle(document, target, token, effective);
             }
             Snapshot(document, token, kind).Should().Be(unrelated,
                 "stale body text, other stories, note marks, direct paragraph state and every unselected run remain authored as before");
@@ -77,7 +83,7 @@ public sealed class NativeNamedStyleTargetRoutingTests
                 .Equal(AllParagraphs(document).Select(paragraph => paragraph.PlainText));
             var savedTarget = Target(reopened, surface);
             if (kind == "paragraph") savedTarget.StyleId.Should().Be(effective);
-            else savedTarget.Runs.Single(run => run.Text == token).StyleId.Should().Be(effective);
+            else AssertCharacterStyle(reopened, savedTarget, token, effective);
             window.Editor.Undo(); Layout(window); Snapshot(document).Should().Be(before);
         });
 
@@ -142,8 +148,24 @@ public sealed class NativeNamedStyleTargetRoutingTests
                 if (obj["Runs"] is JsonArray runs && string.Concat(runs.Select(r => r?["Text"]?.GetValue<string>())) == targetToken)
                 {
                     if (kind == "paragraph") obj["StyleId"] = null;
-                    else foreach (var run in runs.OfType<JsonObject>().Where(run => run["Text"]?.GetValue<string>() == targetToken))
-                    { run["StyleId"] = null; run["Formatting"] = null; }
+                    else
+                    {
+                        // A formatting command may split a selected literal into several runs.
+                        // Compare every UTF16 unit's OTHER metadata losslessly; retain every zero-width
+                        // run/mark intact, and mask only the admitted StyleId/Formatting fields.
+                        var units = new JsonArray();
+                        foreach (var run in runs.OfType<JsonObject>())
+                        {
+                            var text = run["Text"]?.GetValue<string>() ?? string.Empty;
+                            if (text.Length == 0) { units.Add(run.DeepClone()); continue; }
+                            foreach (var unit in text)
+                            {
+                                var item = (JsonObject)run.DeepClone(); item["Text"] = unit.ToString();
+                                item["StyleId"] = null; item["Formatting"] = null; units.Add(item);
+                            }
+                        }
+                        obj["Runs"] = units;
+                    }
                 }
                 foreach (var child in obj.ToArray()) Visit(child.Value);
             }
@@ -174,20 +196,71 @@ public sealed class NativeNamedStyleTargetRoutingTests
         if (surface is "header" or "footer") editor.HeaderFooterCaretInfo.Should().NotBeNull();
         return editor;
     }
-    private static void ActivateGalleryStyle(MainWindow window, string style)
+    private static void ActivateStyleUi(MainWindow window, string style, string kind)
     {
         var tabs = window.GetVisualDescendants().OfType<TabControl>().Single(t => t.Items.OfType<TabItem>().Any(item => Equals(item.Tag, "home")));
         tabs.ApplyTemplate(); tabs.GetVisualDescendants().OfType<ItemsPresenter>().Single(p => p.Name == "PART_ItemsPresenter").ApplyTemplate(); Layout(window);
         AvaloniaRibbonRenderer.TryActivateTopLevelKeyTip(tabs, "H").Should().BeTrue(); Layout(window);
-        var anchor = window.GetVisualDescendants().OfType<Button>().Single(b => Equals(b.Tag, "freew.styles-gallery") && b.IsVisible);
-        anchor.IsEnabled.Should().BeTrue(); anchor.Focus().Should().BeTrue();
-        var menu = anchor.Flyout.Should().BeOfType<MenuFlyout>().Which; menu.ShowAt(anchor); Layout(window); menu.IsOpen.Should().BeTrue();
-        try
+        if (kind != "character")
         {
-            var item = menu.Items.OfType<MenuItem>().Single(i => Equals(i.Tag, "freew.style." + style));
-            item.IsEnabled.Should().BeTrue(); item.Focus().Should().BeTrue(); item.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); Pump();
+            // MainWindow injects DocumentStylesGallery: real swatches have names, not canonical tags.
+            var name = style == "Heading1" ? "Heading 1" : "Quote";
+            var button = window.GetVisualDescendants().OfType<Button>().Single(b =>
+                b.Tag is null && AutomationProperties.GetName(b) == name && b.IsVisible);
+            button.BringIntoView(); Layout(window); button.IsEnabled.Should().BeTrue(); button.Focus().Should().BeTrue();
+            var viewport = button.FindAncestorOfType<ScrollViewer>(); viewport.Should().NotBeNull();
+            var center = button.TranslatePoint(new Point(button.Bounds.Width / 2, button.Bounds.Height / 2), viewport!);
+            center.Should().NotBeNull(); new Rect(viewport!.Bounds.Size).Contains(center!.Value).Should().BeTrue();
+            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Pump(); return;
         }
-        finally { menu.Hide(); Layout(window); }
+
+        // The shipping strip lists paragraph styles only. Strong is selected through its real
+        // More -> Manage Styles -> Apply UI, not an invented character-gallery entry.
+        var more = window.GetVisualDescendants().OfType<Button>().Single(b =>
+            AutomationProperties.GetName(b) == FreeWUiTextCatalog.MoreStylesToolTip && b.IsVisible);
+        var presenters = new List<MenuFlyoutPresenter>();
+        using var observe = ItemsControl.ItemsSourceProperty.Changed.AddClassHandler<MenuFlyoutPresenter>((presenter, _) => presenters.Add(presenter));
+        more.Focus().Should().BeTrue(); more.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        var presenter = presenters.Distinct().Single(p => p.IsVisible && p.Items.OfType<MenuItem>()
+            .Any(item => Equals(item.Header, "Manage Styles…")));
+        TopLevel.GetTopLevel(presenter).Should().NotBeNull();
+        var manage = presenter.Items.OfType<MenuItem>().Single(item => Equals(item.Header, "Manage Styles…"));
+        manage.IsEnabled.Should().BeTrue(); manage.Focus().Should().BeTrue();
+        try { manage.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent)); }
+        finally { presenter.Close(); Layout(window); }
+        var dialog = window.OwnedWindows.OfType<ManageStylesDialog>().Single();
+        dialog.IsVisible.Should().BeTrue(); dialog.UpdateLayout(); Pump();
+        var list = dialog.GetVisualDescendants().OfType<ListBox>().Single(control =>
+            AutomationProperties.GetAutomationId(control) == "ManageStylesListBox");
+        var visibleChoice = list.Items.OfType<string>().Single(text => text == "Strong  (built-in)");
+        list.SelectedItem = visibleChoice; list.Focus().Should().BeTrue(); Pump();
+        var apply = dialog.GetVisualDescendants().OfType<Button>().Single(control =>
+            AutomationProperties.GetAutomationId(control) == "ManageStylesApplyButton");
+        apply.IsEnabled.Should().BeTrue(); apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
+        dialog.IsVisible.Should().BeFalse();
+    }
+    private static void AssertCharacterStyle(TextDocument document, Paragraph paragraph, string token, string styleId)
+    {
+        var literals = paragraph.Runs.Where(run => run.NoteReferenceMark is null && run.Text.Length > 0).ToArray();
+        string.Concat(literals.Select(run => run.Text)).Should().Be(token, "no selected source character may be dropped or replaced");
+        literals.Should().NotBeEmpty(); var expected = document.Styles[styleId].Run;
+        foreach (var run in literals)
+        {
+            run.StyleId.Should().Be(styleId, "EVERY selected source character needs the live named-style link, regardless of run partition");
+            var format = DocumentRunFormattingResolver.Resolve(document, paragraph, run);
+            format.Bold.Should().Be(expected.Bold); format.FontSizePt.Should().Be(expected.FontSizePt);
+            format.ColorHex.Should().Be(expected.ColorHex); format.FontFamily.Should().Be(expected.FontFamily);
+        }
+    }
+    private void Observe(string stage, MainWindow window, DocumentView editor, Paragraph target, string surface, string kind, string route)
+    {
+        if (surface is not ("footnote" or "endnote") || kind == "paragraph") return;
+        output.WriteLine(JsonSerializer.Serialize(new { stage, surface, kind, route,
+            actualUiRoute = route == "direct" ? "direct editor" : kind == "character" ? "More/Manage Styles/Apply" : "named-style swatch",
+            selectedText = editor.SelectedText, staleBodySelection = window.Editor.SelectedText,
+            ranges = editor.GetSelectionRichSnapshot().Ranges.Select(range => new { range.StartOffset, range.EndOffset,
+                canonicalTarget = ReferenceEquals(range.Paragraph, target), paragraphText = range.Paragraph.PlainText }).ToArray(),
+            sourceRuns = target.Runs.Select(run => new { run.Text, run.StyleId, run.NoteReferenceMark, run.Formatting }).ToArray() }));
     }
     private static void Focus(MainWindow window, DocumentView editor)
     {
