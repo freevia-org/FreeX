@@ -33,17 +33,22 @@ public static partial class DocxReader
         var rootName = "/" + partPath.TrimStart('/');
         var overrides = ReadContentTypeOverrides(archive);
         var defaults = ReadContentTypeDefaults(archive);
+        // Complete root metadata before the immutable story fingerprint is sealed. A later
+        // package-wide capture must neither duplicate this record nor enrich it after sealing.
+        var rootRelationships = ReadPreservedRootRelationshipTypes(archive);
+        bool Capture(string name) => CapturePreservedPart(archive, document, name, overrides, defaults,
+            rootRelationships.DocumentTypeFor(name), rootRelationships.PackageTypes.GetValueOrDefault(name));
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var pending = new Stack<string>();
         pending.Push(rootName);
         while (pending.TryPop(out var name))
         {
             if (!names.Add(name)) continue;
-            if (!CapturePreservedPart(archive, document, name, overrides, defaults, relationshipType: null))
+            if (!Capture(name))
                 throw new InvalidDataException("A preserved header/footer relationship targets a missing package part.");
             var relsName = OpcPathHelper.GetRelationshipPartName(name);
             if (archive.GetEntry(relsName.TrimStart('/')) is null) continue;
-            if (!CapturePreservedPart(archive, document, relsName, overrides, defaults, relationshipType: null))
+            if (!Capture(relsName))
                 throw new InvalidDataException("A preserved header/footer relationship part could not be read.");
             names.Add(relsName);
             foreach (var relationship in OpcRelationships.Load(archive, relsName.TrimStart('/')))

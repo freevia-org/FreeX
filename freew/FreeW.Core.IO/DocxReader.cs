@@ -711,16 +711,10 @@ public static partial class DocxReader
         var overrides = ReadContentTypeOverrides(archive);
         var contentTypeDefaults = ReadContentTypeDefaults(archive);
         var docRelTypesByTarget = ReadDocumentRelationshipTypesByTarget(archive);
+        var rootRelationships = ReadPreservedRootRelationshipTypes(archive);
 
         void Capture(string partName, string? relationshipType)
-        {
-            var entryPath = partName.TrimStart('/');
-            var bytes = LoadMedia(archive, entryPath);
-            if (bytes is null)
-                return;
-            overrides.TryGetValue(partName, out var contentType);
-            document.Preserved.Parts.Add(new PreservedPart(partName, bytes, contentType, relationshipType));
-        }
+            => CapturePreservedPart(archive, document, partName, overrides, contentTypeDefaults, relationshipType);
 
         // word/webSettings.xml: one optional part referenced from document.xml.rels (webSettings rel type).
         if (archive.GetEntry("word/webSettings.xml") is not null)
@@ -917,41 +911,83 @@ public static partial class DocxReader
             if (!name.StartsWith("customXml/", StringComparison.Ordinal) || name.EndsWith("/", StringComparison.Ordinal))
                 continue;
             var partName = "/" + name;
-            // An item part (customXml/itemN.xml, not under _rels) is the one document.xml.rels points at; its
-            // props and _rels are pulled in by the same walk but carry no document relationship.
-            var isItem = !name.StartsWith("customXml/_rels/", StringComparison.Ordinal)
-                && name.StartsWith("customXml/item", StringComparison.Ordinal)
-                && !name.Contains("itemProps", StringComparison.Ordinal);
-            var relationshipType = isItem
-                ? docRelTypesByTarget.GetValueOrDefault("../" + name) ?? CustomXmlRelType
-                : null;
-            Capture(partName, relationshipType);
+            // Resolve shared root metadata by the same rules used before sealing an opaque story.
+            Capture(partName, rootRelationships.DocumentTypeFor(partName));
         }
 
         // Unknown internal document relationships still own real OPC data. Keep their graph rather
         // than losing it on reopen (including a foreign part at a conventional theme filename).
         // Modelled relationships remain under their existing readers/writers and are not duplicated.
         var sourceDocumentRelationships = OpcRelationships.Load(archive, "word/_rels/document.xml.rels");
-        var modelledOwners = sourceDocumentRelationships
-            .Where(relationship => !relationship.IsExternal && IsModelledDocumentRelationship(relationship.Type))
-            .Select(relationship => OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target))
-            .Where(part => part is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var relationship in OpcRelationships.Load(archive, "_rels/.rels"))
-            if (!relationship.IsExternal && IsWriterOwnedPackageRelationship(relationship.Type))
-                modelledOwners.Add(OpcPathHelper.ResolveAbsolutePartName("/", relationship.Target));
+        var modelledOwners = ModelledPreservedRelationshipOwners(sourceDocumentRelationships,
+            OpcRelationships.Load(archive, "_rels/.rels"));
         foreach (var relationship in sourceDocumentRelationships)
         {
-            if (relationship.IsExternal || IsModelledDocumentRelationship(relationship.Type))
-                continue;
-            var partName = OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target);
-            // An unfamiliar alias does not make an already modelled owner opaque. Copying e.g.
-            // styles.xml again would emit duplicate OPC entries alongside the live style catalog.
-            if (partName is null || modelledOwners.Contains(partName)
-                || !CapturePreservedPart(archive, document, partName,
+            var partName = PreservedDocumentRelationshipPartName(relationship, modelledOwners);
+            if (partName is null || !CapturePreservedPart(archive, document, partName,
                     overrides, contentTypeDefaults, relationship.Type))
                 continue;
             CaptureReferencedParts(archive, document, partName, overrides, contentTypeDefaults);
         }
+    }
+
+    private sealed record PreservedRootRelationshipTypes(
+        IReadOnlyDictionary<string, string> DocumentTypes,
+        IReadOnlyDictionary<string, string> PackageTypes,
+        IReadOnlyDictionary<string, string> RelativeDocumentTypes)
+    {
+        internal string? DocumentTypeFor(string partName)
+        {
+            if (DocumentTypes.TryGetValue(partName, out var authoredType)) return authoredType;
+            if (partName == "/word/webSettings.xml")
+                return RelativeDocumentTypes.GetValueOrDefault("webSettings.xml") ?? WebSettingsRelType;
+            var name = partName.TrimStart('/');
+            // Keep the existing customXml/itemN fallback, but share it with initial story capture.
+            return name.StartsWith("customXml/item", StringComparison.Ordinal)
+                && !name.StartsWith("customXml/_rels/", StringComparison.Ordinal)
+                && !name.Contains("itemProps", StringComparison.Ordinal)
+                    ? RelativeDocumentTypes.GetValueOrDefault("../" + name) ?? CustomXmlRelType
+                    : null;
+        }
+    }
+
+    private static PreservedRootRelationshipTypes ReadPreservedRootRelationshipTypes(ZipArchive archive)
+    {
+        var documentRelationships = OpcRelationships.Load(archive, "word/_rels/document.xml.rels");
+        var packageRelationships = OpcRelationships.Load(archive, "_rels/.rels");
+        var modelledOwners = ModelledPreservedRelationshipOwners(documentRelationships, packageRelationships);
+        var documentTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var relationship in documentRelationships)
+            if (PreservedDocumentRelationshipPartName(relationship, modelledOwners) is { } partName)
+                documentTypes.TryAdd(partName, relationship.Type);
+        var packageTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var relationship in packageRelationships)
+            if (!relationship.IsExternal && !string.IsNullOrEmpty(relationship.Target)
+                && !IsWriterOwnedPackageRelationship(relationship.Type)
+                && OpcPathHelper.ResolveAbsolutePartName("/", relationship.Target) is { } partName)
+                packageTypes.TryAdd(partName, relationship.Type);
+        return new(documentTypes, packageTypes, ReadDocumentRelationshipTypesByTarget(archive));
+    }
+
+    private static HashSet<string?> ModelledPreservedRelationshipOwners(
+        IReadOnlyList<OpcRelationship> documentRelationships, IReadOnlyList<OpcRelationship> packageRelationships)
+    {
+        var owners = documentRelationships
+            .Where(relationship => !relationship.IsExternal && IsModelledDocumentRelationship(relationship.Type))
+            .Select(relationship => OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target))
+            .Where(part => part is not null).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        foreach (var relationship in packageRelationships)
+            if (!relationship.IsExternal && IsWriterOwnedPackageRelationship(relationship.Type))
+                owners.Add(OpcPathHelper.ResolveAbsolutePartName("/", relationship.Target));
+        return owners;
+    }
+
+    private static string? PreservedDocumentRelationshipPartName(OpcRelationship relationship, ISet<string?> modelledOwners)
+    {
+        if (relationship.IsExternal || IsModelledDocumentRelationship(relationship.Type)) return null;
+        var partName = OpcPathHelper.ResolveAbsolutePartName("/word", relationship.Target);
+        // An unfamiliar alias cannot make an already modelled owner into another preserved part.
+        return partName is null || modelledOwners.Contains(partName) ? null : partName;
     }
 
     private static bool IsModelledDocumentRelationship(string type) => type is
