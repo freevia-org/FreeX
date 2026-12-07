@@ -1024,7 +1024,9 @@ public sealed class FreeWRibbonCommandWorkflowTests
         wpf.Should().NotContain("CreateNativeFloatingCommands");
         avalonia.Should().NotContain("RibbonHostCallbacks");
         avalonia.Should().Contain(
-            "FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true);");
+            "FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true,\n" +
+            "            canResolveRevisions: () => editor.CanResolveRevisions);");
+        wpfMainWindow.Should().Contain("CanResolveRevisions = () => editor.CanResolveRevisions");
         wpf.Should().Contain("FreeWRibbonHostExecutionPorts hostPorts");
         wpf.Should().Contain("private static RibbonCommandRegistry BuildCore(");
         wpf.Should().Contain("FreeWWpfRibbonNativeExecutionPorts nativePorts");
