@@ -22,6 +22,8 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     {
         var lifecycle = Lifecycle(); var prior = PathFor("prior.docx"); lifecycle.MarkSavedWithPath(prior, suppressRecentFiles: true);
         var d = Document("new source"); var path = PathFor("opened.docx"); var adapter = new DocxFileAdapter();
+        DocxSnapshotCodec.Write(d, path); // Recents intentionally prune missing paths; this is a real opened source.
+        DocxReader.Read(path).PlainText.Should().Contain("new source");
         var origin = new DocumentOpenResult(d, path, false, adapter, adapter.Formats[0], DateTime.UtcNow, true);
         DocumentOpenResult? observed = null; var legacyLoads = 0; var names = new List<string?>();
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => Document("prior"),
