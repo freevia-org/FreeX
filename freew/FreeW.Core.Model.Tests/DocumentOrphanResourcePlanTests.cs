@@ -9,7 +9,7 @@ public sealed class DocumentOrphanResourcePlanTests
         var endnote = new Endnote(80, "Endnote source"); var comment = new Comment(90, "Comment source");
         document.Footnotes[7] = footnote; document.Endnotes[8] = endnote; document.Comments[9] = comment;
 
-        var plan = DocumentInspector.FindOrphanedResourceIds(document);
+        var plan = ReadInternalPlan(document);
 
         plan.Footnotes.Should().Equal(7); plan.Endnotes.Should().Equal(8); plan.Comments.Should().Equal(9);
         document.Footnotes[7].Should().BeSameAs(footnote); document.Endnotes[8].Should().BeSameAs(endnote);
@@ -45,7 +45,7 @@ public sealed class DocumentOrphanResourcePlanTests
             ((Paragraph)document.Blocks[0]).Runs.Add(new Run("") { FootnoteId = 55 });
         }
 
-        var plan = DocumentInspector.FindOrphanedResourceIds(document);
+        var plan = ReadInternalPlan(document);
 
         plan.Comments.Should().Equal(8); plan.Footnotes.Should().BeEmpty();
         DocumentInspector.PruneOrphanedNoteAndCommentAnchors(document);
@@ -61,11 +61,24 @@ public sealed class DocumentOrphanResourcePlanTests
         var anchor = new Paragraph(); anchor.Runs.Add(new Run("Anchor") { CommentId = 7 }); note.Content.Add(anchor);
         document.Footnotes[8] = note;
 
-        var plan = DocumentInspector.FindOrphanedResourceIds(document);
+        var plan = ReadInternalPlan(document);
 
         plan.Footnotes.Should().Equal(8); plan.Comments.Should().BeEmpty();
         DocumentInspector.PruneOrphanedNoteAndCommentAnchors(document);
         document.Footnotes.Should().BeEmpty(); document.Comments[7].Should().BeSameAs(comment);
+    }
+
+    // The production helper is deliberately internal to Core and its Presentation friend.
+    // Inspect its actual snapshot without widening either shipped API or assembly friendship.
+    private static (IReadOnlyList<int> Footnotes, IReadOnlyList<int> Endnotes, IReadOnlyList<int> Comments)
+        ReadInternalPlan(TextDocument document)
+    {
+        var method = typeof(DocumentInspector).GetMethod("FindOrphanedResourceIds",
+            System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+        var value = method.Invoke(null, [document])!;
+        IReadOnlyList<int> Read(string name) =>
+            (IReadOnlyList<int>)value.GetType().GetProperty(name)!.GetValue(value)!;
+        return (Read("Footnotes"), Read("Endnotes"), Read("Comments"));
     }
 
     private static TextDocument Document()
