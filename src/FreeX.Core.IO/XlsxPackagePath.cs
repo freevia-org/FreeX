@@ -77,6 +77,7 @@ public static class XlsxPackagePath
                 IsInXlFolder(targetPath, "media") ||
                 IsInXlFolder(targetPath, "drawings") ||
                 IsInXlFolder(targetPath, "ctrlProps") ||
+                IsInXlFolder(targetPath, "embeddings") ||
                 IsInXlFolder(targetPath, "tables") ||
                 IsInXlFolder(targetPath, "threadedComments") ||
                 IsInXlFolder(targetPath, "pivotTables") ||

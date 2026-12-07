@@ -979,10 +979,15 @@ public partial class GridView
         return GetDrawingObjectBrush(255, metadata.Paint.Fill);
     }
 
-    private static WorkbookThemeEffectStyle ResolveDrawingShapeThemeEffect(
+    private WorkbookThemeEffectStyle ResolveDrawingShapeThemeEffect(
         DrawingShapeRenderMetadata metadata,
         WorkbookThemeEffectStyle themeEffect) =>
-        metadata.UsesThemeEffects ? themeEffect : default;
+        WorkbookThemeEffectStyle.ForShape(
+            WorkbookTheme,
+            metadata.UsesThemeEffects,
+            metadata.ThemeEffectStyleIndex,
+            themeEffect,
+            metadata.AuthoredEffect);
 
     private static void DrawShapeGeometry(
         DrawingContext dc,
@@ -1096,12 +1101,11 @@ public partial class GridView
         Rect rect,
         DrawingObjectColors colors)
     {
-        var offsetX = Math.Clamp(rect.Width * 0.14, 4, 10);
-        var offsetY = -Math.Clamp(rect.Height * 0.12, 3, 8);
+        var threeD = ShapeEffectGeometryPlanner.PlanThreeD(rect.Width, rect.Height);
         var rearRect = rect;
-        rearRect.Offset(offsetX, offsetY);
-        var pen = GetDrawingObjectPen(130, colors.Outline, 1.25);
-        var faceBrush = GetDrawingObjectBrush(26, colors.Fill);
+        rearRect.Offset(threeD.OffsetX, threeD.OffsetY);
+        var pen = GetDrawingObjectPen(threeD.EdgeAlpha, colors.Outline, threeD.EdgeThickness);
+        var faceBrush = GetDrawingObjectBrush(threeD.FaceAlpha, colors.Fill);
 
         if (!DrawingShapeKindSupport.IsLineLike(kind))
         {
@@ -1158,19 +1162,18 @@ public partial class GridView
 
     private void DrawShapeBevelEffect(DrawingContext dc, DrawingShapeKind kind, Rect rect)
     {
-        var thickness = Math.Clamp(Math.Min(rect.Width, rect.Height) / 12, 2, 5);
-        var inset = thickness / 2;
+        var bevel = ShapeEffectGeometryPlanner.PlanBevel(rect.Width, rect.Height);
         var bevelRect = new Rect(
-            rect.Left + inset,
-            rect.Top + inset,
-            Math.Max(1, rect.Width - thickness),
-            Math.Max(1, rect.Height - thickness));
-        var highlightPen = GetDrawingObjectPen(170, 255, 255, 255, thickness);
-        var shadowPen = GetDrawingObjectPen(118, 0, 0, 0, thickness);
+            rect.Left + bevel.Inset,
+            rect.Top + bevel.Inset,
+            Math.Max(1, rect.Width - bevel.Thickness),
+            Math.Max(1, rect.Height - bevel.Thickness));
+        var highlightPen = GetDrawingObjectPen(bevel.HighlightAlpha, 255, 255, 255, bevel.Thickness);
+        var shadowPen = GetDrawingObjectPen(bevel.ShadowAlpha, 0, 0, 0, bevel.Thickness);
         var highlightRect = bevelRect;
-        highlightRect.Offset(-inset / 3, -inset / 3);
+        highlightRect.Offset(-bevel.HighlightOffset, -bevel.HighlightOffset);
         var shadowRect = bevelRect;
-        shadowRect.Offset(inset / 3, inset / 3);
+        shadowRect.Offset(bevel.HighlightOffset, bevel.HighlightOffset);
 
         DrawShapeGeometry(dc, kind, highlightRect, null, highlightPen);
         DrawShapeGeometry(dc, kind, shadowRect, null, shadowPen);
@@ -1230,20 +1233,47 @@ public partial class GridView
         DrawingContext dc,
         DrawingShapeKind kind,
         Rect rect,
+        DrawingObjectColors colors) =>
+        DrawShapeReflection(dc, kind, rect, ShapeEffectGeometryPlanner.PlanAuthoredReflection(rect.Top, rect.Height), colors);
+
+    // Excel reflection: the shape mirrored about a line just below it, faded from the start alpha
+    // at the mirror line to the end alpha at endPos of its height.
+    private void DrawShapeReflection(
+        DrawingContext dc,
+        DrawingShapeKind kind,
+        Rect rect,
+        ShapeReflectionGeometry reflection,
         DrawingObjectColors colors)
     {
-        var reflectionRect = GetReflectionRect(rect);
-        var fill = GetDrawingObjectBrush(36, colors.Fill);
-        var pen = GetDrawingObjectPen(70, colors.Outline, 1);
+        if (reflection.VisibleHeight <= 0 || reflection.StartOpacity <= 0 || rect.Height <= 0)
+            return;
 
-        DrawShapeGeometry(dc, kind, reflectionRect, DrawingShapeKindSupport.IsLineLike(kind) ? null : fill, pen);
-    }
+        var mirrorTop = reflection.MirrorTop;
+        var mask = new LinearGradientBrush
+        {
+            MappingMode = BrushMappingMode.Absolute,
+            StartPoint = new Point(0, mirrorTop),
+            EndPoint = new Point(0, mirrorTop + Math.Max(1, rect.Height * reflection.FadeEndFraction)),
+            GradientStops =
+            {
+                new GradientStop(Color.FromScRgb((float)reflection.StartOpacity, 0, 0, 0), 0),
+                new GradientStop(Color.FromScRgb((float)reflection.EndOpacity, 0, 0, 0), 1),
+            },
+        };
+        mask.Freeze();
 
-    private static Rect GetReflectionRect(Rect rect)
-    {
-        var gap = Math.Clamp(rect.Height * 0.08, 2, 6);
-        var height = Math.Max(1, rect.Height * 0.45);
-        return new Rect(rect.Left, rect.Bottom + gap, rect.Width, height);
+        var fill = DrawingShapeKindSupport.IsLineLike(kind) ? null : GetDrawingObjectBrush(255, colors.Fill);
+        var pen = GetDrawingObjectPen(255, colors.Outline, 1);
+        dc.PushClip(new RectangleGeometry(new Rect(rect.Left - 2, mirrorTop, rect.Width + 4, reflection.VisibleHeight)));
+        dc.PushOpacityMask(mask);
+        // Flip about the mirror line: y' = 2 * mirrorAxis - y, with the axis halfway between the
+        // shape's bottom and the reflection's top.
+        var axis = (rect.Bottom + mirrorTop) / 2;
+        dc.PushTransform(new MatrixTransform(1, 0, 0, -1, 0, 2 * axis));
+        DrawShapeGeometry(dc, kind, rect, fill, pen);
+        dc.Pop();
+        dc.Pop();
+        dc.Pop();
     }
 
     private void DrawTextBoxThemeEffect(DrawingContext dc, Rect rect, WorkbookThemeEffectStyle effect)
@@ -1300,8 +1330,11 @@ public partial class GridView
         WorkbookThemeEffectStyle effect,
         DrawingObjectColors colors)
     {
-        if (!effect.HasShadow && !effect.HasGlow && !effect.HasSoftEdge && !effect.HasThreeDRotation)
+        if (!effect.HasShadow && !effect.HasGlow && !effect.HasSoftEdge && !effect.HasThreeDRotation && !effect.HasReflection)
             return;
+
+        if (ShapeEffectGeometryPlanner.PlanThemeReflection(rect.Top, rect.Height, effect.Source) is { } reflection)
+            DrawShapeReflection(dc, kind, rect, reflection, colors);
 
         if (effect.HasThreeDRotation)
         {

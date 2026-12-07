@@ -245,7 +245,7 @@ internal static class XlsxFormControlMapper
     /// shape (matched by its <c>shapeId</c>, encoded in the VML shape id as <c>_x0000_s{shapeId}</c>),
     /// from which both the <c>x:Anchor</c> (offset fallback) and the <c>v:textbox</c> caption are read.
     /// </summary>
-    private static XElement? ResolveVmlShape(
+    internal static XElement? ResolveVmlShape(
         ZipArchive archive,
         string worksheetPath,
         uint? shapeId,
@@ -352,7 +352,7 @@ internal static class XlsxFormControlMapper
     /// nested inside these in modern Excel files). Only the first <c>mc:Choice</c> of each
     /// AlternateContent is followed to avoid double-counting the equivalent Fallback markup.
     /// </summary>
-    private static IEnumerable<XElement> EnumerateDescendantsThroughAlternateContent(XElement element, XName name)
+    internal static IEnumerable<XElement> EnumerateDescendantsThroughAlternateContent(XElement element, XName name)
     {
         foreach (var child in element.Elements())
         {

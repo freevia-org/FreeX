@@ -382,6 +382,10 @@ public partial class GridView
     private bool TryGetCellRect(ViewportModel? viewport, uint row, uint col, out Rect rect) =>
         TryGetCellRect(viewport, row, col, FindMerge(row, col), out rect);
 
+    /// <summary>The cell's rectangle in this control's coordinates (merged areas use the whole merge).</summary>
+    public bool TryGetCellRect(CellAddress address, out Rect rect) =>
+        TryGetCellRect(Viewport, address.Row, address.Col, out rect);
+
     /// <summary>
     /// Split-pane-aware counterpart to <see cref="TryGetCellRect(ViewportModel?, uint, uint, out Rect)"/>.
     /// When the viewport is split (<see cref="ViewportModel.SplitPanes"/> is set) the cell's on-screen
