@@ -86,7 +86,7 @@ public sealed class NativeParagraphPropertiesReviewPaneTests
             editor.FindNext(OtherToken).Should().BeTrue(); editor.CurrentParagraphStyleId.Should().Be("Normal");
             list.SelectedIndex = -1; Layout(window);
             list.SelectedItem = properties; Layout(window);
-            // Selection renders a new set of native row controls; retain its current selected row.
+            // Reacquire the current native selected row after selection dispatch.
             properties = list.SelectedItem.Should().BeOfType<ReviewingPane.RevisionItemView>().Which;
             properties.Entry.Target.Should().Be(RevisionEntryTarget.ParagraphProperties);
             properties.Entry.Paragraph.Should().BeSameAs(paragraph);
