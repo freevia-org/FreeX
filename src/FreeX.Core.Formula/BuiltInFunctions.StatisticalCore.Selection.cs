@@ -7,9 +7,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Large(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e0) return e0;
-        var range = args[0] is RangeValue rangeArg
-            ? rangeArg
-            : new RangeValue(new ScalarValue[1, 1] { { args[0] } });
+        if (!TryDirectSelectionArray(args[0], out var range, out var directError)) return directError!;
         if (args[1] is ErrorValue e1) return e1;
         if (args[1] is RangeValue kRange) return MapUnaryTextRange(kRange, kValue => LargeScalar(range, kValue));
         return LargeScalar(range, args[1]);
@@ -31,9 +29,7 @@ public static partial class BuiltInFunctions
     private static ScalarValue Small(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e0) return e0;
-        var range = args[0] is RangeValue rangeArg
-            ? rangeArg
-            : new RangeValue(new ScalarValue[1, 1] { { args[0] } });
+        if (!TryDirectSelectionArray(args[0], out var range, out var directError)) return directError!;
         if (args[1] is ErrorValue e1) return e1;
         if (args[1] is RangeValue kRange) return MapUnaryTextRange(kRange, kValue => SmallScalar(range, kValue));
         return SmallScalar(range, args[1]);
@@ -111,5 +107,34 @@ public static partial class BuiltInFunctions
         int betterCount = rawOrder == 0 ? nums.Count(x => x > number) : nums.Count(x => x < number);
         int tieCount = nums.Count(x => x == number);
         return new NumberValue(betterCount + 1 + (tieCount - 1) / 2.0);
+    }
+
+    // A direct scalar array argument is coerced like any direct number argument: Excel's cached
+    // LARGE(TRUE,1) is 1 and LARGE("2.3",1) is 2.3 (Apache POI's FormulaEvalTestData), and
+    // non-numeric literal text is #VALUE!. Values reached through a reference stay as they are.
+    private static bool TryDirectSelectionArray(ScalarValue argument, out RangeValue range, out ErrorValue? error)
+    {
+        error = null;
+        if (argument is RangeValue rangeArg)
+        {
+            range = rangeArg;
+            return true;
+        }
+
+        if (argument is BoolValue or TextValue or DirectTextLiteralValue)
+        {
+            var text = argument switch { TextValue t => t.Value, DirectTextLiteralValue d => d.Value, _ => null };
+            if (text is not null && !ExcelTextNumberParser.TryParse(text, out _))
+            {
+                range = null!;
+                error = ErrorValue.Value;
+                return false;
+            }
+
+            argument = new NumberValue(ToNumber(argument));
+        }
+
+        range = new RangeValue(new ScalarValue[1, 1] { { argument } });
+        return true;
     }
 }
