@@ -38,9 +38,8 @@ public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IDisposable
         return new TextSize(maxWidth, lines.Length * fontSize * 1.2);
     }
 
-    // Mirrors SkiaPdfWriter's PdfTypefaceSet.For resolution/fallback chain (family -> default family
-    // -> SKTypeface.Default) so the SAME typeface this measurer sizes against is the one the writer
-    // actually draws with.
+    // Uses the same resolver as SkiaPdfWriter's PdfTypefaceSet.For so the SAME typeface this measurer
+    // sizes against is the one the writer actually draws with.
     private SKTypeface ResolveTypeface(string? fontFamily, bool bold, bool italic)
     {
         var family = string.IsNullOrWhiteSpace(fontFamily) ? string.Empty : fontFamily.Trim();
@@ -50,10 +49,7 @@ public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IDisposable
 
         var weight = bold ? SKFontStyleWeight.Bold : SKFontStyleWeight.Normal;
         var slant = italic ? SKFontStyleSlant.Italic : SKFontStyleSlant.Upright;
-        var typeface =
-            SKTypeface.FromFamilyName(family.Length == 0 ? null : family, weight, SKFontStyleWidth.Normal, slant)
-            ?? SKTypeface.FromFamilyName(null, weight, SKFontStyleWidth.Normal, slant)
-            ?? SKTypeface.Default;
+        var typeface = Free.Shared.Pdf.Skia.SkiaTypefaceResolver.Resolve(family, weight, slant);
         _typefaceCache[key] = typeface;
         return typeface;
     }

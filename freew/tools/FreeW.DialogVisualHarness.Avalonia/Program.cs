@@ -354,7 +354,7 @@ static RenderedFrame ReadFrame(
     using (var canvas = new SKCanvas(target))
     {
         canvas.Clear(SKColors.Transparent);
-        canvas.DrawBitmap(source, 0, 0);
+        canvas.DrawBitmap(source, 0, 0, SKSamplingOptions.Default);
     }
     using var image = SKImage.FromBitmap(target);
     using var data = image.Encode(SKEncodedImageFormat.Png, 100);

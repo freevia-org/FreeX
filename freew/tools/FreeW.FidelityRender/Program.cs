@@ -1517,11 +1517,12 @@ static void DrawSoftwarePageBorderArtFramePlan(SKCanvas canvas, PageBorderArtFra
     {
         if (polygon.Points.Count == 0)
             continue;
-        using var path = new SKPath();
-        path.MoveTo((float)polygon.Points[0].XDip, (float)polygon.Points[0].YDip);
+        using var builder = new SKPathBuilder();
+        builder.MoveTo((float)polygon.Points[0].XDip, (float)polygon.Points[0].YDip);
         foreach (var point in polygon.Points.Skip(1))
-            path.LineTo((float)point.XDip, (float)point.YDip);
-        path.Close();
+            builder.LineTo((float)point.XDip, (float)point.YDip);
+        builder.Close();
+        using var path = builder.Detach();
         using var paint = new SKPaint
         {
             Color = new SKColor(polygon.Red, polygon.Green, polygon.Blue),
@@ -1551,11 +1552,11 @@ static void DrawSoftwarePageBorderArtFramePlan(SKCanvas canvas, PageBorderArtFra
 
     foreach (var figure in plan.CubicFigures)
     {
-        using var path = new SKPath();
-        path.MoveTo((float)figure.Start.XDip, (float)figure.Start.YDip);
+        using var builder = new SKPathBuilder();
+        builder.MoveTo((float)figure.Start.XDip, (float)figure.Start.YDip);
         foreach (var segment in figure.Segments)
         {
-            path.CubicTo(
+            builder.CubicTo(
                 (float)segment.Control1.XDip,
                 (float)segment.Control1.YDip,
                 (float)segment.Control2.XDip,
@@ -1564,7 +1565,8 @@ static void DrawSoftwarePageBorderArtFramePlan(SKCanvas canvas, PageBorderArtFra
                 (float)segment.End.YDip);
         }
         if (figure.IsClosed)
-            path.Close();
+            builder.Close();
+        using var path = builder.Detach();
 
         if (figure.Fill is { } fill)
         {
