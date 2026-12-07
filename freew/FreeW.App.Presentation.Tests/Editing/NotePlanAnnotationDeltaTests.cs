@@ -119,6 +119,27 @@ public sealed class NotePlanAnnotationDeltaTests
     }
 
     [Fact]
+    public void ACacheFailureAfterPostPlanCleanupRestoresSourceResourcesAndReferences()
+    {
+        using var fixture = new Fixture(); var reference = AddReference(fixture.Document);
+        var originalRuns = reference.Runs.ToArray(); var originalBookmarks = reference.BookmarkBoundaries.ToArray();
+        var before = fixture.Open.GetCommittedState(); var failure = new InvalidOperationException("Synthetic post-plan cache failure");
+        var callbacks = 0; var receipts = new List<DocumentCommittedTransition>();
+        using var subscription = fixture.Open.ObserveCommittedTransitions(receipts.Add, _ => { });
+        using var scope = fixture.Body.Commands.BeginCommandScope(() => { if (++callbacks == 3) throw failure; });
+
+        Action paste = () => fixture.Paste(fixture.Source, 0, 1, ["X", "Y"]);
+        paste.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(failure);
+        scope.Rollback().Should().BeEmpty();
+
+        callbacks.Should().BeGreaterThanOrEqualTo(3);
+        fixture.Note.Content.Should().ContainSingle().Which.Should().BeSameAs(fixture.Source);
+        fixture.Source.PlainText.Should().Be("A"); fixture.Document.Comments[7].Should().BeSameAs(fixture.Original);
+        reference.Runs.Should().Equal(originalRuns); reference.BookmarkBoundaries.Should().Equal(originalBookmarks);
+        receipts.Should().BeEmpty(); fixture.Open.GetCommittedState().Identity.Should().Be(before.Identity);
+    }
+
+    [Fact]
     public void AcceptedDeltaDoesNotRetainUnrelatedRemovedCommentPayloads()
     {
         using var fixture = new Fixture(); var weak = ApplyAndRemoveUnrelated(fixture);
