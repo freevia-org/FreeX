@@ -55,7 +55,8 @@ public sealed partial class DocumentView
         else (block, start, end) = (_caret.Block, 0, int.MaxValue);
         if (source.Document.Blocks.ElementAtOrDefault(block) is not Paragraph paragraph
             || !IsPlainTextEditable(paragraph) || ParaCells(paragraph).Count == 0) return null;
-        return new(source, selection, false, paragraph, block, start, end, null, null, null);
+        return new(source, selection, false, paragraph, block, start, end, null, null,
+            ParagraphFormattingTarget.ForBody(source.Document, block, paragraph));
     }
 
     internal bool IsCommentTextInvocationCurrent(CommentTextInvocation invocation, bool afterOwnMutation = false)
@@ -64,7 +65,9 @@ public sealed partial class DocumentView
         return IsCommentTextContext(invocation.IsReply) && invocation.SourceOwner?.IsCurrent != false
             && IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: !afterOwnMutation)
             && (afterOwnMutation || MatchesClipboardSelectionStamp(invocation.NativeSelection))
-            && ReferenceEquals(_editingSession.Document, invocation.Source.Document) && AllowsRestrictEditingOperation(operation);
+            && ReferenceEquals(_editingSession.Document, invocation.Source.Document) && AllowsRestrictEditingOperation(operation)
+            && (!invocation.IsReply || invocation.ThreadId is { } id
+                && invocation.Source.Document.Comments.TryGetValue(id, out var thread) && ReferenceEquals(thread, invocation.Thread));
     }
 
     internal bool ApplyCommentTextInvocation(CommentTextInvocation invocation, string text)
