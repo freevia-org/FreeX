@@ -114,10 +114,10 @@ public sealed partial class DocumentView
                 caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
             }
 
+            PruneOrphanedCommentAndNoteAnchorsIfAny();
             _bus.CommitUndoGroup(replacements.Count > 1 ? "Change All" : "Spelling and Grammar");
             _caret = caret;
             _selectionAnchor = caret;
-            PruneOrphanedCommentAndNoteAnchorsIfAny();
             return true;
         }
         catch

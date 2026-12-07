@@ -21993,7 +21993,9 @@ public sealed partial class DocumentView : Control
     {
         if (_doc.Footnotes.Count == 0 && _doc.Endnotes.Count == 0 && _doc.Comments.Count == 0)
             return;
-        DocumentInspector.PruneOrphanedNoteAndCommentAnchors(_doc);
+        // Text gestures already own a quiet scope. Keep this real resource delta inside that
+        // source history instead of performing an unrecorded write before the scope commits.
+        _bus.Execute(new PruneOrphanedDocumentResourcesCommand(_doc));
     }
 
     private DocumentTextRange CurrentBodyTextRange()

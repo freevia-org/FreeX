@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Runtime.CompilerServices;
 using Avalonia;
 using Avalonia.Headless;
 using Avalonia.Input;
@@ -215,8 +216,10 @@ public sealed class OpenDocumentExternalMutationProducerTests
         orphanAtPublication.Should().Equal(false);
         var after = JsonSerializer.Serialize(document); var accepted = open.GetCommittedState();
         peer.Undo(); JsonSerializer.Serialize(document).Should().Be(before);
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("AB");
         open.GetCommittedState().Identity.Should().Be(initial.Identity);
         peer.Redo(); JsonSerializer.Serialize(document).Should().Be(after);
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be(gesture == "type" ? "ABX" : "A");
         open.GetCommittedState().Identity.Should().Be(accepted.Identity);
     });
 
@@ -239,6 +242,90 @@ public sealed class OpenDocumentExternalMutationProducerTests
         receipts.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
         origin.Undo(); open.GetCommittedState().Identity.Should().Be(initial.Identity);
     });
+
+    [Theory]
+    [InlineData("cell", false)]
+    [InlineData("cell", true)]
+    [InlineData("header", false)]
+    [InlineData("header", true)]
+    [InlineData("footnote", false)]
+    [InlineData("footnote", true)]
+    public Task MixedSlotGestureAndBodyPruningComposeWithoutAssumingEverySiblingHasAReplayProtocol(string surface, bool deletesAnchor) => Run(() =>
+    {
+        var document = Document(); document.Blocks[0] = new Paragraph("BODY");
+        var source = new Paragraph("A"); if (deletesAnchor) source.Runs[0].CommentId = 7;
+        var resource = new Comment(7, "Mixed source annotation"); document.Comments[7] = resource;
+        if (surface == "cell") document.Blocks.Add(TableWith(source));
+        else if (surface == "header") document.Header = new HeaderFooter { Paragraphs = { source } };
+        else
+        {
+            var note = new Footnote(55, ""); note.Content.Clear(); note.Content.Add(source); document.Footnotes[55] = note;
+            ((Paragraph)document.Blocks[0]).Runs.Add(new Run("") { FootnoteId = 55 });
+        }
+        // An unrelated physical alias must not become relevant to this resource-only delta.
+        var alias = new Paragraph("DUPE"); var aliases = Table.Create(1, 2);
+        foreach (var cell in aliases.Rows[0].Cells) { cell.Paragraphs.Clear(); cell.Paragraphs.Add(alias); }
+        document.Blocks.Add(aliases);
+        using var open = new OpenDocumentEditingSession(document);
+        var groupingView = new DocumentEditingSession(); using var groupingLease = open.AttachBodyView(groupingView);
+        using var body = new DocumentView(); using var actor = new DocumentView(); body.AttachDocument(open);
+        if (surface == "footnote") actor.AttachNoteDocument(new TextDocument(), open, 55, true, "1");
+        else actor.AttachDocument(open);
+        Layout(body); Layout(actor);
+        if (surface == "cell") actor.PlaceCaretInCell(1, 0, 0, 0, 0);
+        else if (surface == "header") actor.PlaceCaretInHeaderFooter(false);
+        actor.FindNext("A").Should().BeTrue();
+        actor.SelectedText.Should().Be("A");
+        if (surface == "header")
+        { actor.HeaderFooterCaretInfo.Should().NotBeNull(); document.Header!.Paragraphs.Single().Should().BeSameAs(source); }
+        else
+        { actor.TryGetDisplaySelectionProjection(out var selected, out _).Should().BeTrue(); selected.Should().BeSameAs(source); }
+        Send(actor, Key.Right); var before = open.GetCommittedState();
+        var receipts = new List<DocumentCommittedTransition>();
+        using var subscription = open.ObserveCommittedTransitions(receipts.Add, _ => { });
+        groupingView.Commands.BeginUndoGroup();
+
+        Send(actor, Key.Back); source.PlainText.Should().BeEmpty();
+        groupingView.TryReplaceBodyText(new(new(0, 4), new(0, 4)), "X", null, out _).Should().BeTrue();
+        groupingView.Commands.Execute(new PruneOrphanedDocumentResourcesCommand(document));
+        groupingView.Commands.CommitUndoGroup("Mixed native and body source edits");
+
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("BODYX"); document.Comments.Should().BeEmpty();
+        receipts.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+        var accepted = open.GetCommittedState(); body.Undo();
+        ((Paragraph)document.Blocks[0]).PlainText.Should().Be("BODY"); source.PlainText.Should().Be("A");
+        document.Comments[7].Should().BeSameAs(resource); open.GetCommittedState().Identity.Should().Be(before.Identity);
+        body.Redo(); ((Paragraph)document.Blocks[0]).PlainText.Should().Be("BODYX"); source.PlainText.Should().BeEmpty();
+        document.Comments.Should().BeEmpty(); open.GetCommittedState().Identity.Should().Be(accepted.Identity);
+        foreach (var cell in aliases.Rows[0].Cells) cell.Paragraphs.Single().Should().BeSameAs(alias);
+        alias.PlainText.Should().Be("DUPE");
+    });
+
+    [Fact]
+    public Task PrunedResourceHistoryRetainsDataAndNotTheRetiredNativeProducer() => Run(() =>
+    {
+        var document = Document(); var resource = new Comment(7, "Retained resource"); document.Comments[7] = resource;
+        using var open = new OpenDocumentEditingSession(document);
+        using var peer = new DocumentView(); peer.AttachDocument(open); Layout(peer);
+        var weak = EditPruneAndRetire(open); document.Comments.Should().BeEmpty();
+
+        peer.Undo(); document.Comments[7].Should().BeSameAs(resource); document.PlainText.Should().Be("AB");
+        peer.Redo(); document.Comments.Should().BeEmpty(); document.PlainText.Should().Be("ABX");
+        for (var attempt = 0; attempt < 8 && weak.IsAlive; attempt++) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); }
+        weak.IsAlive.Should().BeFalse(); open.AttachedViewCount.Should().Be(1);
+        GC.KeepAlive(open); GC.KeepAlive(peer);
+    });
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference EditPruneAndRetire(OpenDocumentEditingSession open)
+    {
+        var origin = new DocumentView(); origin.AttachDocument(open); Layout(origin);
+        origin.FindNext("B").Should().BeTrue(); Send(origin, Key.Right); origin.InsertText("X");
+        var weak = new WeakReference(origin); origin.Dispose(); return weak;
+    }
+
+    private static Table TableWith(Paragraph paragraph)
+    { var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph); return table; }
 
     private static InspectorRemovalChoice Choice(string category) => new(
         category == "comments", category == "revisions", category == "properties", category == "bookmarks");
