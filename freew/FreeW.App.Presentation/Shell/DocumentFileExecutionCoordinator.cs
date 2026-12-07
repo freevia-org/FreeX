@@ -100,6 +100,11 @@ public sealed class DocumentFileExecutionCoordinator
         ArgumentNullException.ThrowIfNull(request.Target);
         if (request.Kind == DocumentSaveExecutionKind.Save)
             ArgumentNullException.ThrowIfNull(request.CompleteSaveAsync);
+        if (request.WriteHooks is { } hooks)
+        {
+            ArgumentNullException.ThrowIfNull(hooks.TryAdmitWrite);
+            ArgumentNullException.ThrowIfNull(hooks.WriteSucceeded);
+        }
 
         try
         {
@@ -134,6 +139,14 @@ public sealed class DocumentFileExecutionCoordinator
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            // Optional document-owner admission is synchronous and immediately brackets the
+            // actual write, after every compatibility/conflict await. Existing callers have no hook.
+            if (request.WriteHooks is { } admission && !admission.TryAdmitWrite(request.Target))
+                return DocumentSaveExecutionResult.Canceled(
+                    new OperationCanceledException("The document or operation host is no longer admitted."),
+                    request.Target.Path);
+            // Invocation predicates may synchronously cancel while deciding admission.
+            cancellationToken.ThrowIfCancellationRequested();
             try
             {
                 _persistence.Save(
@@ -147,6 +160,10 @@ public sealed class DocumentFileExecutionCoordinator
                 // same conflict outcome rather than re-prompting for a version the user never saw.
                 return DocumentSaveExecutionResult.ExternalWriteConflict(request.Target.Path);
             }
+
+            // A successful disk write is reported before cancellation or legacy UI completion.
+            // Cancellation after persistence must not erase the document owner's real receipt.
+            request.WriteHooks?.WriteSucceeded(request.Target);
 
             if (request.Kind == DocumentSaveExecutionKind.Save)
             {
@@ -239,7 +256,18 @@ public sealed record DocumentSaveExecutionRequest(
     // save). Null disables the external-modification guard entirely -- used for Save-As/Save-Copy
     // targets that differ from the path the caller is tracking, where there is nothing to compare.
     DateTime? ExpectedLastWriteTimeUtc = null,
-    Func<string, CancellationToken, ValueTask<bool>>? ConfirmExternallyModifiedOverwriteAsync = null);
+    Func<string, CancellationToken, ValueTask<bool>>? ConfirmExternallyModifiedOverwriteAsync = null)
+{
+    /// <summary>Source-owned synchronous boundaries for an optional document file owner. Adding
+    /// this property preserves the existing constructor and deconstruction contract.</summary>
+    public DocumentSaveWriteHooks? WriteHooks { get; init; }
+}
+
+/// <summary>Admission must not await. Success describes the completed synchronous disk write,
+/// including when cancellation subsequently prevents legacy UI completion.</summary>
+public sealed record DocumentSaveWriteHooks(
+    Func<DocumentSaveTarget, bool> TryAdmitWrite,
+    Action<DocumentSaveTarget> WriteSucceeded);
 
 public sealed record DocumentSaveExecutionResult
 {
