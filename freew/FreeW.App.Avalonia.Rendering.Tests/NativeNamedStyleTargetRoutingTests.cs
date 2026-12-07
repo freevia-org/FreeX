@@ -91,7 +91,8 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
         document.DefaultRun = DocumentEmbeddedFontTests.Formatting(); document.UseWordApplicationDefaultRunFormatting = false;
-        var inherited = RunFormatting.Default with { FontFamily = "Carlito", FontSizePt = null, ColorHex = null };
+        var inherited = RunFormatting.Default with { FontFamily = "Carlito", FontSizePt = null, ColorHex = null,
+            LanguageTag = "en-GB", CharacterSpacingPt = 0.25 };
         Paragraph Literal(string token)
         {
             var paragraph = new Paragraph { StyleId = "Original", MarkFormatting = inherited };
@@ -152,7 +153,8 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
                     {
                         // A formatting command may split a selected literal into several runs.
                         // Compare every UTF16 unit's OTHER metadata losslessly; retain every zero-width
-                        // run/mark intact, and mask only the admitted StyleId/Formatting fields.
+                        // run/mark intact. Only StyleId and this fixture style's three changed axes
+                        // are normalized; language, spacing, script, controls and other metadata stay exact.
                         var units = new JsonArray();
                         foreach (var run in runs.OfType<JsonObject>())
                         {
@@ -161,7 +163,10 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
                             foreach (var unit in text)
                             {
                                 var item = (JsonObject)run.DeepClone(); item["Text"] = unit.ToString();
-                                item["StyleId"] = null; item["Formatting"] = null; units.Add(item);
+                                item["StyleId"] = null;
+                                if (item["Formatting"] is JsonObject formatting)
+                                    foreach (var axis in new[] { "Bold", "FontSizePt", "ColorHex" }) formatting[axis] = null;
+                                units.Add(item);
                             }
                         }
                         obj["Runs"] = units;
