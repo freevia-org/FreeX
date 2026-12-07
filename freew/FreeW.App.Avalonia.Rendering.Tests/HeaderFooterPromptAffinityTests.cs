@@ -18,7 +18,7 @@ public sealed class HeaderFooterPromptAffinityTests
 
     public static IEnumerable<object[]> PromptCases =>
         from footer in new[] { false, true }
-        from change in new[] { "current", "body", "other-slot", "cancel", "rebind", "retire", "protection", "final", "replace-slot", "in-place-text", "in-place-format" }
+        from change in new[] { "current", "body", "other-slot", "cancel", "rebind", "retire", "protection", "final", "replace-slot", "in-place-text", "in-place-format", "in-place-metadata", "section-path", "complex-current", "complex-body" }
         select new object[] { footer, change };
 
     [Theory]
@@ -26,6 +26,8 @@ public sealed class HeaderFooterPromptAffinityTests
     public Task PromptRetainsItsOriginalOwnerSlotAndCurrentEditPermission(bool footer, string change) => Session.Dispatch<bool>(async () =>
     {
         var a = Document("A"); var b = Document("B");
+        if (change.StartsWith("complex-", StringComparison.Ordinal))
+            SetSlot(a, footer, HeaderFooter.FromOrderedBlocks(Slot(a, footer)!.Paragraphs));
         using var openA = new OpenDocumentEditingSession(a); using var openB = new OpenDocumentEditingSession(b);
         using var origin = new DocumentView(); using var peer = new DocumentView();
         origin.AttachDocument(openA); peer.AttachDocument(openA); Layout(origin); Layout(peer);
@@ -43,7 +45,7 @@ public sealed class HeaderFooterPromptAffinityTests
 
         switch (change)
         {
-            case "body": peer.InsertText("peer body"); break;
+            case "body": case "complex-body": peer.InsertText("peer body"); break;
             case "other-slot": peer.ApplyHeaderFooterText(!footer, "independent opposite slot"); break;
             case "rebind": origin.AttachDocument(openB); Layout(origin); break;
             case "retire": origin.Dispose(); break;
@@ -52,6 +54,8 @@ public sealed class HeaderFooterPromptAffinityTests
             case "replace-slot": SetSlot(a, footer, new HeaderFooter { Paragraphs = { new Paragraph("peer replacement") } }); openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
             case "in-place-text": oldSlot.Paragraphs[0].Runs[0].Text = "peer inline edit"; openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
             case "in-place-format": oldSlot.Paragraphs[0].Runs[0].Formatting = oldSlot.Paragraphs[0].Runs[0].Formatting with { Bold = true }; openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
+            case "in-place-metadata": oldSlot.Paragraphs[1].Runs[0].FieldLocked = true; openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
+            case "section-path": ((Paragraph)a.Blocks[0]).SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage); openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
         }
         var aBefore = JsonSerializer.Serialize(a); var bBefore = JsonSerializer.Serialize(b);
         var opposite = Slot(a, !footer); var bodyBefore = JsonSerializer.Serialize(a.Blocks);
@@ -63,7 +67,7 @@ public sealed class HeaderFooterPromptAffinityTests
         answer.SetResult(change == "cancel" ? null : "accepted prompt");
         await Dispatcher.UIThread.InvokeAsync(() => { }, DispatcherPriority.Background);
 
-        var accepted = change is "current" or "body" or "other-slot";
+        var accepted = change is "current" or "body" or "other-slot" or "complex-current";
         if (accepted)
         {
             Slot(a, footer)!.PlainText.Should().Contain("accepted prompt");

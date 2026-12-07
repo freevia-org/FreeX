@@ -23671,6 +23671,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyHeaderFooterText(bool footer, string text)
     {
+        if (IsEditingLocked) return;
         if (TryApplyCanonicalHeaderFooterText(footer, text)) return;
         var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
         var store = _doc.FinalSectionHeadersFooters;

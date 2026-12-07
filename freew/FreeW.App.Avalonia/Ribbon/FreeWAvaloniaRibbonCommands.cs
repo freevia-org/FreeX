@@ -677,12 +677,11 @@ internal static class FreeWAvaloniaRibbonCommands
         Func<bool, string, Task<string?>> ask,
         bool footer)
     {
-        var current = footer ? editor.Document.Footer : editor.Document.Header;
-        var result = await ask(footer, current?.PlainText ?? string.Empty);
-        if (result is null)
-            return;
-
-        editor.ApplyHeaderFooterText(footer, result);
+        var invocation = editor.CaptureHeaderFooterTextInvocation(footer);
+        if (invocation is null) return;
+        var result = await ask(footer, invocation.InitialText);
+        if (result is null) return;
+        editor.ApplyHeaderFooterText(invocation, result);
     }
 
     private static async Task ApplyHeaderFooterTextGuardedAsync(
