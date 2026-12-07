@@ -1,5 +1,7 @@
 using System.Runtime.ExceptionServices;
+using System.IO.Compression;
 using System.Text.Json;
+using System.Xml.Linq;
 using Avalonia.Controls;
 using Avalonia.Controls.Presenters;
 using Avalonia.Headless;
@@ -12,6 +14,7 @@ using Free.Shared.AppServices;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation;
 using FreeW.App.Presentation.Options;
+using FreeW.App.Presentation.Shell;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
 
@@ -166,6 +169,7 @@ public sealed class NativeParagraphPropertiesReviewPaneTests
     private static TextDocument CreateDocument()
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
+        document.Properties.Clear();
         document.TrackRevisions = true; document.DoNotTrackFormatting = false;
         var table = Table.Create(1, 2); table.AutoFit = AutoFitMode.Fixed;
         table.PreferredWidthPt = 240; table.ColumnWidthsPt.Clear(); table.ColumnWidthsPt.AddRange([120, 120]);
@@ -203,13 +207,30 @@ public sealed class NativeParagraphPropertiesReviewPaneTests
     {
         using var temporary = new TestTemporaryDirectory(nameof(NativeParagraphPropertiesReviewPaneTests));
         var path = Path.Combine(temporary.Path, "source.docx"); DocxWriter.Write(CreateDocument(), path);
+        using (var zip = ZipFile.OpenRead(path))
+            foreach (var name in new[] { "docProps/core.xml", "docProps/app.xml" })
+                if (zip.GetEntry(name) is { } entry)
+                {
+                    using var stream = entry.Open();
+                    XDocument.Load(stream).Descendants().Where(element => element.Name.LocalName is
+                        "creator" or "lastModifiedBy" or "Company" or "Manager" or "HyperlinkBase")
+                        .Should().OnlyContain(element => string.IsNullOrWhiteSpace(element.Value),
+                            "the authored source fixture must not carry personal author/company/path metadata");
+                }
         var application = global::Avalonia.Application.Current!; var theme = new FluentTheme(); application.Styles.Add(theme);
+        var store = new AutosaveSnapshotStore(Path.Combine(temporary.Path, "recovery"));
+        var autosaves = new List<FreeWAutosaveSession>();
         MainWindow? window = null; Exception? primary = null; var cleanup = new List<Exception>();
         try
         {
             window = new MainWindow([path], new FreeWOptions(), new InMemoryApplicationOptionsStore<FreeWOptions>(),
                 promptSaveChangesAsync: _ => Task.FromResult(SaveChangesPrompt.DontSave), suppressStartupRecoveryOffer: true,
-                loadDocumentRecentFilesStore: () => RecentFilesStore.Load(Path.Combine(temporary.Path, "recent.json"))) { Width = 1920, Height = 1100 };
+                loadDocumentRecentFilesStore: () => RecentFilesStore.Load(Path.Combine(temporary.Path, "recent.json")),
+                createAutosaveSession: ports =>
+                {
+                    var session = new FreeWAutosaveSession(ports, store, "paragraph-review-" + Guid.NewGuid().ToString("N"));
+                    autosaves.Add(session); return session;
+                }) { Width = 1920, Height = 1100 };
             window.Show(); Layout(window); await action(window, temporary);
         }
         catch (Exception error) { primary = error; }
@@ -218,8 +239,15 @@ public sealed class NativeParagraphPropertiesReviewPaneTests
             if (window is not null)
             {
                 foreach (var child in window.OwnedWindows.ToArray()) try { child.Close(); } catch (Exception error) { cleanup.Add(error); }
-                try { window.Close(); Layout(window); window.IsVisible.Should().BeFalse(); } catch (Exception error) { cleanup.Add(error); }
+                try
+                {
+                    window.Close(); var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+                    while (window.IsVisible && DateTime.UtcNow < deadline) { Layout(window); await Task.Delay(5); }
+                    window.IsVisible.Should().BeFalse();
+                }
+                catch (Exception error) { cleanup.Add(error); }
             }
+            foreach (var session in autosaves) try { session.Dispose(); } catch (Exception error) { cleanup.Add(error); }
             try { application.Styles.Remove(theme).Should().BeTrue(); } catch (Exception error) { cleanup.Add(error); }
         }
         if (primary is not null && cleanup.Count > 0) throw new AggregateException(new[] { primary }.Concat(cleanup));
