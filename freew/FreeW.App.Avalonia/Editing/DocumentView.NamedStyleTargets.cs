@@ -101,7 +101,7 @@ public sealed partial class DocumentView
         return capture.Paragraphs.All(item => (item.Note?.IsCurrent ?? item.Owner?.CanFormat ?? false)
             && item.Source.StyleId == item.Style && item.Source.Formatting == item.Formatting && item.Source.MarkFormatting == item.Mark
             && item.Source.BookmarkBoundaries.SequenceEqual(item.Bookmarks) && item.Source.BookmarkNames.SequenceEqual(item.BookmarkNames)
-            && item.Source.Runs.Count == item.Runs.Length && item.Runs.Select((run, index) =>
+            && item.Source.Runs.Count == item.Runs.Length && item.Source.Runs.Select((run, index) =>
                 ReferenceEquals(run, item.Runs[index].Source) && item.Runs[index].IsCurrent).All(value => value));
     }
 
