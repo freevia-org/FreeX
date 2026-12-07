@@ -445,6 +445,9 @@ public sealed class MainWindowMouseResizeTests
             return inner.GetViewport(workbook, sheetId, request);
         }
 
+        public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address) =>
+            inner.ResolveDisplayCell(workbook, address);
+
         public (uint LastVisibleRow, IReadOnlyList<OutlineGroupRange> RowOutlineGroups)
             ComputeRowMetricsSummary(Workbook workbook, SheetId sheetId, ViewportRequest request) =>
             inner.ComputeRowMetricsSummary(workbook, sheetId, request);

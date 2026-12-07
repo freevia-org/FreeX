@@ -5614,33 +5614,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     /// <summary>
-    /// Builds a minimal <see cref="DisplayCell"/> straight from the live <see cref="Sheet"/>/
-    /// <see cref="Workbook"/> for an address the engine's viewport scan never produced a DisplayCell
-    /// for — specifically a merge's true anchor that has scrolled outside RowMetrics/ColMetrics (see
-    /// BuildSheetGrid's substitute-anchor handling). This intentionally shows the literal value/raw
-    /// formula text rather than a fully engine-evaluated/number-formatted result (no formula
-    /// evaluation happens here) — sufficient to avoid the blank-hole regression while the anchor is
-    /// scrolled off; the instant the anchor scrolls back into view the normal viewport-scanned
-    /// DisplayCell (with full formatting) takes over again. Known limitation: because CreateCell's
-    /// own per-cell lookups (rich-text runs, pivot label padding) key off the RENDERED row/col rather
-    /// than this content address, those specific adornments won't apply to the substitute anchor
-    /// while it stands in for an off-viewport true anchor — background/border/gridlines/text content
-    /// (the reported defect) are unaffected.
+    /// Resolves a merge's true anchor after it has scrolled outside RowMetrics/ColMetrics (see
+    /// BuildSheetGrid's substitute-anchor handling). Use the same viewport display projection as an
+    /// in-view cell so merged content retains formula visibility and number formatting while the
+    /// visible part of its merge stands in for the off-screen anchor. CreateCell's rich-text runs and
+    /// pivot-label padding still key off the rendered row/column rather than this content address;
+    /// those adornments remain outside this fallback's scope.
     /// </summary>
     private DisplayCell? ResolveOffViewportCell(CellAddress address)
-    {
-        var cell = _session.ActiveSheet.GetCell(address);
-        if (cell is null)
-            return null;
-
-        var displayText = cell.HasFormula && cell.FormulaText is not null
-            ? "=" + cell.FormulaText
-            : SpreadsheetDisplayFormatter.FormatScalarValue(
-                cell.Value,
-                SpreadsheetScalarFormatProfile.InvariantScalar);
-        var style = _session.Workbook.GetStyle(cell.StyleId);
-        return new DisplayCell(address.Row, address.Col, cell.Value, displayText, cell.FormulaText, cell.StyleId, Error: null, Style: style);
-    }
+        => _session.ResolveDisplayCell(address);
 
     private Canvas BuildFormulaReferenceGridOverlay(
         ViewportModel viewport,

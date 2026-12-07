@@ -12,6 +12,12 @@ public interface IViewportService
     ViewportModel GetViewport(Workbook workbook, SheetId sheetId, ViewportRequest request);
 
     /// <summary>
+    /// Resolves one occupied cell using the same display projection as <see cref="GetViewport"/>.
+    /// Hosts use this for off-viewport merged anchors that still contribute visible merge content.
+    /// </summary>
+    DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address);
+
+    /// <summary>
     /// Computes the last visible row and row outline groups for the given request without
     /// materializing display cells. Used to determine the correct row-header width before
     /// building the full viewport, so the viewport is never built twice due to a
