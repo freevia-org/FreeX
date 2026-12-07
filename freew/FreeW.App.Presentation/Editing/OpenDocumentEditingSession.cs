@@ -11,6 +11,7 @@ public sealed class OpenDocumentEditingSession : IDisposable
 {
     private readonly DocumentEditingSession _authority;
     private readonly Dictionary<DocumentEditingSession, DocumentEditingViewLease> _views = new();
+    private readonly HashSet<CommittedSubscription> _committedSubscriptions = [];
     private bool _disposed;
 
     public OpenDocumentEditingSession(TextDocument document)
@@ -28,6 +29,49 @@ public sealed class OpenDocumentEditingSession : IDisposable
     /// Quiet scopes/groups publish at commit; explicitly per-command groups retain the bus's existing
     /// intermediate-publication contract. Attaching or releasing a view is not a content mutation.</summary>
     public event Action? Changed;
+
+    /// <summary>Queries the nonvisual canonical authority; historical receipt snapshots need not
+    /// describe the live source when a later observer runs.</summary>
+    public DocumentCommittedStateSnapshot GetCommittedState()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _authority.Commands.GetCommittedState();
+    }
+
+    /// <summary>Owns one canonical subscription until the caller or this document session disposes
+    /// it. Editor attachment, replacement and retirement do not retarget this subscription.</summary>
+    public IDisposable ObserveCommittedTransitions(Action<DocumentCommittedTransition> onTransition,
+        Action<DocumentCommittedObserverFault> onObserverFault)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        var inner = _authority.Commands.ObserveCommittedTransitions(onTransition, onObserverFault);
+        var subscription = new CommittedSubscription(this, inner);
+        _committedSubscriptions.Add(subscription);
+        return subscription;
+    }
+
+    /// <summary>Trusted host attestation after a stable nonhistory edit. This does not detect raw
+    /// writes or publish the legacy visual Changed event; hosts still invalidate their projections.</summary>
+    public void RecordExternalMutation()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _authority.Commands.RecordExternalMutation();
+    }
+
+    private sealed class CommittedSubscription(OpenDocumentEditingSession owner, IDisposable inner) : IDisposable
+    {
+        private OpenDocumentEditingSession? _owner = owner;
+        private IDisposable? _inner = inner;
+        public void Dispose()
+        {
+            var registeredOwner = _owner;
+            _owner = null;
+            var subscription = _inner;
+            _inner = null;
+            subscription?.Dispose();
+            registeredOwner?._committedSubscriptions.Remove(this);
+        }
+    }
 
     public DocumentEditingViewLease AttachBodyView(DocumentEditingSession view)
     {
@@ -77,6 +121,7 @@ public sealed class OpenDocumentEditingSession : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        foreach (var subscription in _committedSubscriptions.ToArray()) subscription.Dispose();
         _authority.Commands.Changed -= OnAuthorityChanged;
         foreach (var lease in _views.Values.ToArray()) lease.Dispose();
         Changed = null;
