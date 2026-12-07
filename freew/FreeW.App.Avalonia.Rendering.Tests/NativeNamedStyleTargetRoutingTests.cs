@@ -91,13 +91,13 @@ public sealed class NativeNamedStyleTargetRoutingTests
             var paragraph = new Paragraph { StyleId = "Original", MarkFormatting = inherited };
             paragraph.Runs.Add(new Run(token, inherited)); return paragraph;
         }
-        document.Styles.Add("Original", new DocumentStyle { Id = "Original", Name = "Original", Run = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#212121" } });
-        document.Styles.Add("Quote", new DocumentStyle { Id = "Quote", Name = "Quote", Run = StyleFormatting("#702080", 24) });
-        document.Styles.Add("Strong", new DocumentStyle { Id = "Strong", Name = "Strong", Type = StyleType.Character, Run = StyleFormatting("#167A41", 20) });
-        document.Styles.Add("Heading1", new DocumentStyle { Id = "Heading1", Name = "Heading 1", LinkedStyleId = "Heading1Char", Run = StyleFormatting("#702080", 24) });
-        document.Styles.Add("Heading1Char", new DocumentStyle { Id = "Heading1Char", Name = "Heading 1 Char", Type = StyleType.Character, LinkedStyleId = "Heading1", Run = StyleFormatting("#285CA8", 22) });
-        document.Styles.Add("Marker", new DocumentStyle { Id = "Marker", Name = "Marker", Type = StyleType.Character,
-            Run = DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 7, ColorHex = "#666666", VerticalAlign = VerticalAlign.Superscript } });
+        document.Styles["Original"] = new DocumentStyle { Id = "Original", Name = "Original", Run = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#212121" } };
+        document.Styles["Quote"] = new DocumentStyle { Id = "Quote", Name = "Quote", Run = StyleFormatting("#702080", 24) };
+        document.Styles["Strong"] = new DocumentStyle { Id = "Strong", Name = "Strong", Type = StyleType.Character, Run = StyleFormatting("#167A41", 20) };
+        document.Styles["Heading1"] = new DocumentStyle { Id = "Heading1", Name = "Heading 1", LinkedStyleId = "Heading1Char", Run = StyleFormatting("#702080", 24) };
+        document.Styles["Heading1Char"] = new DocumentStyle { Id = "Heading1Char", Name = "Heading 1 Char", Type = StyleType.Character, LinkedStyleId = "Heading1", Run = StyleFormatting("#285CA8", 22) };
+        document.Styles["Marker"] = new DocumentStyle { Id = "Marker", Name = "Marker", Type = StyleType.Character,
+            Run = DocumentEmbeddedFontTests.Formatting() with { FontSizePt = 7, ColorHex = "#666666", VerticalAlign = VerticalAlign.Superscript } };
         document.Blocks.Add(Literal(Token("body")));
         var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(Literal(Token("cell"))); document.Blocks.Add(table);
         var references = Literal("REFERENCES "); references.Runs.Add(Run.FootnoteReference(47)); references.Runs.Add(Run.EndnoteReference(48)); document.Blocks.Add(references);
