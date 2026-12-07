@@ -43,6 +43,7 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
     public DocumentCommandMutationKind MutationKind => _mutationKind;
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + _sourceReaders.Count * 96L
         + PruneOrphanedDocumentResourcesCommand.EstimateRetainedResources([], [], _candidates.Values)
+        + _referenceParents.Sum(parent => (long)parent.EstimatedBytes)
         + _references.Sum(plan => 128L + (plan.BeforeRuns.Length + (long)plan.AfterRuns.Length) * IntPtr.Size));
 
     public void ValidatePlanAdmission(NoteEditorPlan plan)

@@ -35,7 +35,8 @@ public sealed class PruneOrphanedDocumentResourcesCommand : IDocumentCommand,
         _endnotes.Select(entry => entry.Value), _comments.Select(entry => entry.Value));
 
     internal static int EstimateRetainedResources(IEnumerable<Footnote> footnoteResources,
-        IEnumerable<Endnote> endnoteResources, IEnumerable<Comment> commentResources)
+        IEnumerable<Endnote> endnoteResources, IEnumerable<Comment> commentResources,
+        IEnumerable<object>? additionalModelOwners = null)
     {
         var footnotes = footnoteResources.ToArray(); var endnotes = endnoteResources.ToArray();
         var comments = commentResources.ToArray();
@@ -48,6 +49,7 @@ public sealed class PruneOrphanedDocumentResourcesCommand : IDocumentCommand,
             foreach (var paragraph in note.OrderedStory is { } story
                 ? story.EnumerateParagraphs(true) : note.Content) work.Push(paragraph);
         foreach (var comment in comments) work.Push(comment);
+        if (additionalModelOwners is not null) foreach (var owner in additionalModelOwners) work.Push(owner);
         var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var buffers = new HashSet<byte[]>(ReferenceEqualityComparer.Instance);
         void Charge(long count) => bytes = Math.Min(int.MaxValue, bytes + count);
@@ -62,6 +64,31 @@ public sealed class PruneOrphanedDocumentResourcesCommand : IDocumentCommand,
             Charge(512);
             switch (value)
             {
+                case Table table:
+                    foreach (var row in table.Rows) work.Push(row);
+                    break;
+                case TableRow row:
+                    foreach (var cell in row.Cells) work.Push(cell);
+                    break;
+                case TableCell cell:
+                    foreach (var paragraph in cell.Paragraphs) work.Push(paragraph);
+                    foreach (var nested in cell.NestedTables) work.Push(nested);
+                    break;
+                case HeaderFooter story:
+                    foreach (var paragraph in story.Paragraphs) work.Push(paragraph);
+                    if (story.Table is { } legacyTable) work.Push(legacyTable);
+                    if (story.OrderedBlocks is { } roots) foreach (var block in roots) work.Push(block);
+                    break;
+                case SectionHeadersFooters store:
+                    foreach (var content in new[] { store.Header, store.Footer, store.FirstHeader, store.FirstFooter, store.EvenHeader, store.EvenFooter })
+                        if (content is not null) work.Push(content);
+                    break;
+                case Footnote footnote:
+                    foreach (var block in footnote.OrderedBlocks ?? footnote.Content.Cast<Block>().ToArray()) work.Push(block);
+                    break;
+                case Endnote endnote:
+                    foreach (var block in endnote.OrderedBlocks ?? endnote.Content.Cast<Block>().ToArray()) work.Push(block);
+                    break;
                 case Comment thread:
                     foreach (var paragraph in thread.Content) work.Push(paragraph);
                     foreach (var reply in thread.Replies) work.Push(reply);

@@ -10,6 +10,9 @@ internal sealed class AnnotationReferenceOwnership
     private readonly (DocumentOwnershipCapture.Edge Key, Func<object?[]> Read)[] _readers;
     private AnnotationReferenceOwnership(DocumentOwnershipCapture capture) => _readers = capture.Finish().Entries
         .Select(pair => (pair.Key, pair.Value.Read)).ToArray();
+    internal int EstimatedBytes => (int)Math.Min(int.MaxValue, 128L + _readers.Length * 96L
+        + PruneOrphanedDocumentResourcesCommand.EstimateRetainedResources([], [], [],
+            _readers.Select(reader => reader.Key.Owner).Where(owner => owner is not TextDocument)));
     internal void Capture(DocumentOwnershipCapture capture)
     { foreach (var (key, read) in _readers) capture.Add(key.Owner, key.Member, read); }
 
@@ -65,11 +68,11 @@ internal sealed class AnnotationReferenceOwnership
         void Block(Block block, Action<DocumentOwnershipCapture>[] path, int depth)
         {
             if (depth > 64) throw new InvalidOperationException("The annotation reference parent graph is too deep.");
-            if (block is Paragraph paragraph)
+            if (block is Paragraph sourceParagraph)
             {
-                var current = Append(path, capture => capture.Block(paragraph));
-                if (ReferenceEquals(paragraph, target)) matches.Add(current);
-                foreach (var run in paragraph.Runs)
+                var current = Append(path, capture => capture.Block(sourceParagraph));
+                if (ReferenceEquals(sourceParagraph, target)) matches.Add(current);
+                foreach (var run in sourceParagraph.Runs)
                 {
                     if (run.Shape is { } shape) Shape(shape, current, depth + 1);
                     if (run.DrawingGroup is { } group) Group(group, current, depth + 1);
