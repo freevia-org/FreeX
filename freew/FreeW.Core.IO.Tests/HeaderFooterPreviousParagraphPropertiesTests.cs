@@ -1,4 +1,6 @@
 using System.IO.Compression;
+using System.Reflection;
+using System.Text.Json;
 using System.Xml.Linq;
 using DocumentFormat.OpenXml;
 using DocumentFormat.OpenXml.Packaging;
@@ -174,8 +176,18 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
     private static void AssertFormatting(ParagraphFormatting actual, ParagraphFormatting expected)
     {
         actual.TabStops.Should().Equal(expected.TabStops);
+        var differences = typeof(ParagraphFormatting).GetProperties(BindingFlags.Instance | BindingFlags.Public)
+            .Where(property => property.CanRead && property.GetIndexParameters().Length == 0)
+            .Select(property => (property.Name, Actual: property.GetValue(actual), Expected: property.GetValue(expected)))
+            .Where(value => value.Name == nameof(ParagraphFormatting.TabStops)
+                ? !actual.TabStops.SequenceEqual(expected.TabStops) : !Equals(value.Actual, value.Expected))
+            .Select(value => $"{value.Name}: actual={JsonSerializer.Serialize(value.Actual)}; expected={JsonSerializer.Serialize(value.Expected)}")
+            .ToArray();
+        var diagnostic = string.Join(" | ", differences)
+            + $" | neutral source annotations: actualLine={JsonSerializer.Serialize(actual.InheritedLineSpacing)}; expectedLine={JsonSerializer.Serialize(expected.InheritedLineSpacing)}"
+            + $"; actualParagraph={JsonSerializer.Serialize(actual.InheritedParagraphSpacing)}; expectedParagraph={JsonSerializer.Serialize(expected.InheritedParagraphSpacing)}";
         (actual with { TabStops = expected.TabStops }).Should().Be(expected,
-            "all modeled scalar, presence, source and decoration fields must survive; tab list identity alone is not data");
+            "all modeled scalar, presence, source and decoration fields must survive; tab list identity alone is not data. Property differences: {0}", diagnostic);
     }
 
     private static void AssertFamily(ParagraphFormatting value, string family)
