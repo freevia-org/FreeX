@@ -41,16 +41,16 @@ public sealed class FreeXBackstageFramePlannerTests
         print.PaneFlow.RefreshPrintOptions.Should().BeTrue();
         print.PaneFlow.FocusTarget.Should().Be(FreeXBackstagePaneFocusTarget.PrintNowButton);
 
-        var saveAs = plan.Entries.Single(entry =>
-            entry.CommandWorkflow?.Command == FreeXBackstageCommandId.SaveAs);
-        saveAs.StableId.Should().Be("freex.backstage.command.saveas");
+        // Excel: File > Save As lands on a page (Browse + folders); F12 keeps the dialog route.
+        var saveAs = plan.Entries.Single(entry => entry.PaneFlow?.Pane == FreeXBackstagePaneId.SaveAs);
+        saveAs.StableId.Should().Be("freex.backstage.pane.saveas");
 
         plan.Entries.Single(entry => entry.CommandWorkflow?.Command == FreeXBackstageCommandId.Feedback)
             .StableId.Should().Be("freex.backstage.command.feedback");
         saveAs.Navigation.AutomationId.Should().Be("BackstageSaveAsButton");
-        saveAs.CommandWorkflow!.Workflow.Should().Be(FreeXBackstageCommandWorkflowKind.SaveWorkbookAs);
-        saveAs.CommandWorkflow.ForcesSaveAsDialog.Should().BeTrue();
-        saveAs.PaneFlow.Should().BeNull();
+        saveAs.CommandWorkflow.Should().BeNull();
+        FreeXBackstageFlowPlanner.BuildCommandWorkflow(FreeXBackstageCommandId.SaveAs)
+            .ForcesSaveAsDialog.Should().BeTrue();
     }
 
     [Fact]
@@ -63,6 +63,7 @@ public sealed class FreeXBackstageFramePlannerTests
         selection.For(FreeXBackstagePaneId.Home).Should().Be(FreeXBackstageNavigationPlanner.HomePaneAutomationId);
         selection.For(FreeXBackstagePaneId.New).Should().Be(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Open).Should().Be(FreeXBackstageNavigationPlanner.OpenPaneAutomationId);
+        selection.For(FreeXBackstagePaneId.SaveAs).Should().Be(FreeXBackstageNavigationPlanner.SaveAsPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Info).Should().Be(FreeXBackstageNavigationPlanner.InfoPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Print).Should().Be(FreeXBackstageNavigationPlanner.PrintPaneAutomationId);
     }

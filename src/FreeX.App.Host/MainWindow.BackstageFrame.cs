@@ -213,6 +213,7 @@ public partial class MainWindow
             FreeXBackstagePaneId.New => BuildBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
+            FreeXBackstagePaneId.SaveAs => BuildBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => SsPrintView,
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{pane}'.")
         };

@@ -80,6 +80,42 @@ public sealed class BackstageNewPaneTests
             return finished;
         }, CancellationToken.None);
 
+    [Fact]
+    public Task SaveAsRailEntry_ShowsSaveAsPage_AndBrowseOpensTheDialogRoute() =>
+        Session.Dispatch(async () =>
+        {
+            var finished = false;
+            await WithWindowAsync([], async (window, overlay) =>
+            {
+                var requested = new List<string?>();
+                window.LiveBackstageSaveAsOverride = folder =>
+                {
+                    requested.Add(folder);
+                    return Task.FromResult(false);
+                };
+
+                // Excel: File > Save As shows a page first; it must not launch the picker.
+                overlay.TryActivateEntry("freex.backstage.pane.saveas").Should().BeTrue();
+                Settle(window);
+                overlay.CurrentEntryId.Should().Be("freex.backstage.pane.saveas");
+                requested.Should().BeEmpty();
+
+                var content = overlay.CurrentPaneContent!;
+                FindById<Button>(content, FreeXBackstageSaveAsPanePlanner.BrowseAutomationId)
+                    .RaiseEvent(new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                for (var i = 0; i < 20 && requested.Count == 0; i++)
+                {
+                    await Task.Delay(10);
+                    global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+                }
+
+                requested.Should().Equal([null]);
+                overlay.IsVisible.Should().BeTrue("a cancelled Save As stays on the page, as in Excel");
+                finished = true;
+            });
+            return finished;
+        }, CancellationToken.None);
+
     private static void Settle(MainWindow window)
     {
         window.Measure(new Size(1120, 720));

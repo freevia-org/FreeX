@@ -20450,6 +20450,12 @@ and {0} more.</value>
   <data name="ScenarioManager_MergeOpenFailedMessage" xml:space="preserve">
     <value>The selected file could not be opened for merging scenarios.</value>
   </data>
+  <data name="Backstage_SaveAs_CurrentFolder" xml:space="preserve">
+    <value>Current Folder</value>
+  </data>
+  <data name="Backstage_SaveAs_RecentFolders" xml:space="preserve">
+    <value>Folders</value>
+  </data>
   <data name="Backstage_New_PersonalTemplates" xml:space="preserve">
     <value>Personal</value>
   </data>

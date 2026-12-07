@@ -15,6 +15,7 @@ public enum FreeXBackstagePaneId
     New,
     Open,
     Info,
+    SaveAs,
     Print
 }
 
@@ -55,6 +56,7 @@ public static class FreeXBackstageNavigationPlanner
 {
     public const string HomePaneAutomationId = "BackstageHomeButton";
     public const string NewPaneAutomationId = "BackstageNewButton";
+    public const string SaveAsPaneAutomationId = "BackstageSaveAsButton";
     public const string OpenPaneAutomationId = "BackstageOpenButton";
     public const string InfoPaneAutomationId = "BackstageInfoButton";
     public const string PrintPaneAutomationId = "BackstagePrintButton";
@@ -120,13 +122,15 @@ public static class FreeXBackstageNavigationPlanner
             "MainWindow_TooltipDescription_SaveTheWorkbook",
             "MainWindow_TooltipTitle_Save"),
 
-        Command(
-            FreeXBackstageCommandId.SaveAs,
+        // Excel's File > Save As lands on a page (Browse + recent folders); F12 still opens the
+        // Save As dialog directly. The page's Browse/folder rows run the SaveAs command workflow.
+        Pane(
+            FreeXBackstagePaneId.SaveAs,
             "MainWindow_Text_SaveAs",
             BackstageIconKind.Save,
             "Save As",
             "A",
-            "BackstageSaveAsButton",
+            SaveAsPaneAutomationId,
             "MainWindow_TooltipTitle_SaveAs",
             "MainWindow_TooltipDescription_SaveTheWorkbookWithANewNameOrFormat",
             "MainWindow_TooltipTitle_SaveAs"),

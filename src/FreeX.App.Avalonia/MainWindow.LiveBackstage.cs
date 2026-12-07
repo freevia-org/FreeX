@@ -253,6 +253,7 @@ public sealed partial class MainWindow
             FreeXBackstagePaneId.New => BuildLiveBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildLiveBackstageOpenPane(),
             FreeXBackstagePaneId.Info => BuildLiveBackstageInfoPane(),
+            FreeXBackstagePaneId.SaveAs => BuildLiveBackstageSaveAsPane(),
             FreeXBackstagePaneId.Print => BuildLiveBackstagePrintPane(),
             _ => throw new InvalidOperationException($"Unsupported Backstage pane '{flow.Pane}'."),
         };

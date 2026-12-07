@@ -70,6 +70,17 @@ public static class FreeXBackstageFlowPlanner
                 RefreshPrintPreview: false,
                 FocusTarget: FreeXBackstagePaneFocusTarget.None),
 
+            FreeXBackstagePaneId.SaveAs => new(
+                pane,
+                RefreshGreeting: false,
+                ResetRecentTab: false,
+                RefreshRecentFiles: false,
+                RefreshInfo: false,
+                ResetPrintPreviewSettings: false,
+                RefreshPrintOptions: false,
+                RefreshPrintPreview: false,
+                FocusTarget: FreeXBackstagePaneFocusTarget.None),
+
             FreeXBackstagePaneId.Open => new(
                 pane,
                 RefreshGreeting: false,
