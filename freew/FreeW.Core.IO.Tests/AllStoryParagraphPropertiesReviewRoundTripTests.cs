@@ -122,6 +122,18 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
 
     [Fact]
     public void ExplicitPreservingProfileKeepsOpaqueHeaderXmlAndRelationshipsWithoutGrantingAReviewRow()
+        => AssertOpaqueSharedGraph("review.xml", documentRelationshipType: null, packageRelationshipType: null);
+
+    [Fact]
+    public void OpaqueHeaderAndMainCustomXmlRelationshipKeepOneCurrentSharedGraph()
+        => AssertOpaqueSharedGraph("item1.xml",
+            "http://schemas.openxmlformats.org/officeDocument/2006/relationships/customXml", packageRelationshipType: null);
+
+    [Fact]
+    public void OpaqueHeaderAndPackageRootRelationshipKeepOneCurrentSharedGraph()
+        => AssertOpaqueSharedGraph("review-package.xml", documentRelationshipType: null, packageRelationshipType: "urn:synthetic:package-review");
+
+    private static void AssertOpaqueSharedGraph(string payloadName, string? documentRelationshipType, string? packageRelationshipType)
     {
         const string surface = "body-nested-merged";
         var source = Create(surface);
@@ -129,8 +141,9 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
             "<w:hdr xmlns:w=\"" + W + "\"><w:sdt><w:sdtContent><w:customXml><w:p><w:pPr><w:pPrChange w:id=\"11\" w:author=\"Opaque reviewer\"><w:pPr/></w:pPrChange></w:pPr><w:r><w:t>OPAQUE_SOURCE</w:t></w:r></w:p></w:customXml></w:sdtContent></w:sdt></w:hdr>"),
             "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml");
         var rels = new PreservedPart("/word/_rels/opaque-review-header.xml.rels", Encoding.UTF8.GetBytes(
-            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"opaque\" Type=\"urn:synthetic:review-payload\" Target=\"../customXml/review.xml\"/></Relationships>"));
-        var payload = new PreservedPart("/customXml/review.xml", Encoding.UTF8.GetBytes("<synthetic-review/>"));
+            "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\"><Relationship Id=\"opaque\" Type=\"urn:synthetic:review-payload\" Target=\"../customXml/" + payloadName + "\"/></Relationships>"));
+        var payload = new PreservedPart("/customXml/" + payloadName, Encoding.UTF8.GetBytes("<synthetic-review/>"),
+            RelationshipType: documentRelationshipType, PackageRelationshipType: packageRelationshipType);
         var parts = new[] { header, rels, payload };
         source.Preserved.Parts.AddRange(parts);
         source.Preserved.ContentTypeDefaults["rels"] = "application/vnd.openxmlformats-package.relationships+xml";
@@ -141,7 +154,8 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         var expected = parts.ToDictionary(part => part.PartName.TrimStart('/'), part => part.Bytes.ToArray());
         // This contrast deliberately uses the existing explicit source-preserving production profile;
         // it does not claim default NativeRichTextSubset imports every opaque source as read-only.
-        var input = Write(source, preserveOpaque: true); var document = Read(input, preserveOpaque: true);
+        var input = Write(source, preserveOpaque: true); AssertRootRelationships(input);
+        var document = Read(input, preserveOpaque: true);
         var opaque = document.Header!; opaque.IsReadOnly.Should().BeTrue(); opaque.Paragraphs.Should().BeEmpty();
         opaque.OriginalSource.Should().NotBeNull(); opaque.EnsurePreservedSourceProjectionUnchanged();
         AssertTopology(document, surface);
@@ -149,35 +163,71 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
         var row = PropertiesEntry(document, target);
         RevisionList.Enumerate(document).Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties)
             .Select(entry => entry.Paragraph).Should().Equal(new[] { (Paragraph)document.Blocks[0], target }, (a, b) => ReferenceEquals(a, b));
-        AssertPackageGraph("after import, before selective Reject");
+        AssertPackageGraph(document, "after import, before selective Reject");
         var bus = new DocumentCommandBus(new Context(document)); RevisionResolutionCoordinator.Reject(bus, document, row).Should().BeTrue();
-        AssertPackageGraph("after selective Reject, before save");
-        var output = Write(document, preserveOpaque: true);
+        AssertPackageGraph(document, "after selective Reject, before save");
+        var output = Write(document, preserveOpaque: true); AssertRootRelationships(output);
         foreach (var pair in expected) ReadEntry(output, pair.Key).Should().Equal(pair.Value);
-        var reopened = Read(output, preserveOpaque: true);
+        var reopened = Read(output, preserveOpaque: true); AssertPackageGraph(reopened, "fresh reopened output");
         reopened.Header!.IsReadOnly.Should().BeTrue(); reopened.Header.Paragraphs.Should().BeEmpty();
         reopened.Header.EnsurePreservedSourceProjectionUnchanged();
         AssertTopology(reopened, surface); AssertSentinels(Target(reopened, surface));
         Target(reopened, surface).StyleId.Should().Be("Prior"); AssertOther(reopened);
-        bus.Undo().Should().BeTrue(); bus.Redo().Should().BeTrue();
+        bus.Undo().Should().BeTrue(); target.StyleId.Should().Be("Current");
+        target.ParagraphFormatRevision.Should().NotBeNull(); AssertPackageGraph(document, "after Undo Reject");
+        bus.Redo().Should().BeTrue(); target.StyleId.Should().Be("Prior");
+        target.ParagraphFormatRevision.Should().BeNull(); AssertPackageGraph(document, "after Redo Reject");
         opaque.OriginalSource.Should().NotBeNull(); opaque.EnsurePreservedSourceProjectionUnchanged();
-        var replayed = Write(document, preserveOpaque: true);
+        var replayed = Write(document, preserveOpaque: true); AssertRootRelationships(replayed);
         foreach (var pair in expected) ReadEntry(replayed, pair.Key).Should().Equal(pair.Value);
 
-        void AssertPackageGraph(string phase)
+        void AssertPackageGraph(TextDocument candidate, string phase)
         {
             // Scalar metadata only: no model cycles, raw XML, byte payloads or machine-local paths.
             var diagnostic = System.Text.Json.JsonSerializer.Serialize(new
             {
                 Phase = phase,
-                SourcePartNames = opaque.OriginalSource!.PartNames,
+                SourcePartNames = candidate.Header!.OriginalSource!.PartNames,
                 Expected = parts.Select(Fingerprint).ToArray(),
-                Actual = document.Preserved.Parts.Select(Fingerprint).ToArray(),
+                Actual = candidate.Preserved.Parts.Select(Fingerprint).ToArray(),
                 ExpectedDefaults = source.Preserved.ContentTypeDefaults,
-                ActualDefaults = document.Preserved.ContentTypeDefaults,
+                ActualDefaults = candidate.Preserved.ContentTypeDefaults,
             });
-            opaque.OriginalSource.MatchesParts(document.Preserved.Parts, document.Preserved.ContentTypeDefaults)
+            candidate.Header!.OriginalSource!.MatchesParts(candidate.Preserved.Parts, candidate.Preserved.ContentTypeDefaults)
                 .Should().BeTrue("the original opaque graph must remain current: {0}", diagnostic);
+            candidate.Preserved.Parts.GroupBy(part => part.PartName, StringComparer.OrdinalIgnoreCase)
+                .Should().OnlyContain(group => group.Count() == 1, "one canonical record owns each OPC part");
+            foreach (var original in parts)
+            {
+                var actual = candidate.Preserved.Parts.Single(part => part.PartName == original.PartName);
+                actual.Bytes.Should().Equal(original.Bytes); actual.ContentTypeOverride.Should().Be(original.ContentTypeOverride);
+                actual.RelationshipType.Should().Be(original.RelationshipType);
+                actual.PackageRelationshipType.Should().Be(original.PackageRelationshipType);
+            }
+            foreach (var pair in source.Preserved.ContentTypeDefaults)
+            {
+                candidate.Preserved.ContentTypeDefaults.Should().ContainKey(pair.Key);
+                candidate.Preserved.ContentTypeDefaults[pair.Key].Should().Be(pair.Value);
+            }
+        }
+        void AssertRootRelationships(byte[] bytes)
+        {
+            using var zip = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read);
+            XNamespace rel = "http://schemas.openxmlformats.org/package/2006/relationships";
+            if (documentRelationshipType is not null)
+            {
+                using var stream = zip.GetEntry("word/_rels/document.xml.rels")!.Open();
+                XDocument.Load(stream).Root!.Elements(rel + "Relationship")
+                    .Where(edge => (string?)edge.Attribute("Type") == documentRelationshipType)
+                    .Should().ContainSingle().Which.Attribute("Target")!.Value.Should().Be("../customXml/" + payloadName);
+            }
+            if (packageRelationshipType is not null)
+            {
+                using var stream = zip.GetEntry("_rels/.rels")!.Open();
+                XDocument.Load(stream).Root!.Elements(rel + "Relationship")
+                    .Where(edge => (string?)edge.Attribute("Type") == packageRelationshipType)
+                    .Should().ContainSingle().Which.Attribute("Target")!.Value.Should().Be("customXml/" + payloadName);
+            }
         }
         static object Fingerprint(PreservedPart part) => new
         {
