@@ -145,7 +145,7 @@ public static partial class RevisionList
             var section = sections[index]; var store = section.HeadersFooters;
             for (var slot = 0; slot < 6; slot++)
                 if (ReferenceEquals(PropertiesSlot(store, slot), story))
-                    result.Add(new(index, ReferenceEquals(store, document.FinalSectionHeadersFooters) ? null : section, store, slot));
+                    result.Add(new(index, index == sections.Count - 1 ? null : section, store, slot));
         }
         return result.ToArray();
     }
@@ -242,7 +242,7 @@ public static partial class RevisionList
                     {
                         if (!routes.TryGetValue(story, out var attachments))
                         { routes.Add(story, attachments = []); stories.Add(story); }
-                        attachments.Add(new(sectionIndex, ReferenceEquals(store, _document.FinalSectionHeadersFooters) ? null : section, store, slot));
+                        attachments.Add(new(sectionIndex, sectionIndex == sections.Count - 1 ? null : section, store, slot));
                     }
             }
             foreach (var story in stories)
