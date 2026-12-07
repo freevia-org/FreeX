@@ -59,6 +59,8 @@ public static class WpfRasterPdfWriter
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("PDF export requires at least one rendered page.");
 
+        PdfLinkTargetEncoding.ValidateEmittedExternalUris(document);
+
         using var pdf = new PdfDocument();
         ApplyProperties(pdf, document.Properties);
 
@@ -103,7 +105,9 @@ public static class WpfRasterPdfWriter
     /// <summary>Writes <paramref name="document"/> to a file path (creating directories as needed).</summary>
     public static int Save(PdfRasterDocument document, string path)
     {
+        ArgumentNullException.ThrowIfNull(document);
         ArgumentException.ThrowIfNullOrWhiteSpace(path);
+        PdfLinkTargetEncoding.ValidateEmittedExternalUris(document);
 
         var directory = Path.GetDirectoryName(Path.GetFullPath(path));
         if (!string.IsNullOrEmpty(directory))
@@ -230,7 +234,7 @@ public static class WpfRasterPdfWriter
 
             var action = new PdfDictionary(page.Owner);
             action.Elements.SetName("/S", "/URI");
-            action.Elements.SetString("/URI", link.Uri);
+            action.Elements.SetString("/URI", PdfLinkTargetEncoding.EncodeExternalUri(link.Uri));
 
             var annotation = new PdfDictionary(page.Owner);
             annotation.Elements.SetName("/Type", "/Annot");

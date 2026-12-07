@@ -75,6 +75,8 @@ public static class PortablePdfWriter
             .OfType<PdfText>().Any(text => text.Shaping is not null))
             throw new NotSupportedException("Measured glyph text requires the exact-font Skia PDF backend.");
 
+        PdfLinkTargetEncoding.ValidateEmittedExternalUris(document);
+
         if (stream.CanSeek)
         {
             stream.Position = 0;
@@ -357,7 +359,7 @@ public static class PortablePdfWriter
         foreach (var link in links)
         {
             var target = !string.IsNullOrWhiteSpace(link.Uri)
-                ? $"/A << /S /URI /URI {EncodeTextOperand(link.Uri!)} >>"
+                ? $"/A << /S /URI /URI {EncodeTextOperand(PdfLinkTargetEncoding.EncodeExternalUri(link.Uri!))} >>"
                 : destinations.TryGetValue(link.DestinationName!, out var destination)
                     ? $"/Dest [{destination.PageObjectId} 0 R /XYZ {FormatNumber(destination.X)} {FormatNumber(destination.Top)} null]"
                     : string.Empty;
@@ -365,7 +367,7 @@ public static class PortablePdfWriter
                 $"<< /Type /Annot /Subtype /Link " +
                 $"/Rect [{FormatNumber(link.Left)} {FormatNumber(link.Bottom)} {FormatNumber(link.Right)} {FormatNumber(link.Top)}] " +
                 $"/H /I /F 4 /Border [0 0 0] " +
-                $"/Contents {EncodeTextOperand(link.Tooltip ?? link.Uri ?? link.DestinationName ?? string.Empty)} " +
+                $"/Contents {EncodeAnnotationTextOperand(link.Tooltip ?? link.Uri ?? link.DestinationName ?? string.Empty)} " +
                 $"{target} >>"));
         }
 
@@ -2190,6 +2192,16 @@ public static class PortablePdfWriter
     {
         content.AppendLine("/Pattern CS");
         content.AppendLine($"/{resourceName} SCN");
+    }
+
+    private static string EncodeAnnotationTextOperand(string text)
+    {
+        // Annotation Contents is a PDF text string, independent of the page's Helvetica/WinAnsi
+        // font encoding. Preserve authored Unicode and control characters without text layout's
+        // whitespace normalization; UTF16BE with its BOM is supported by PDF 1.7 readers.
+        return text.All(character => character is >= ' ' and <= '~')
+            ? $"({EscapePdfLiteralText(text)})"
+            : "<FEFF" + Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(text)) + ">";
     }
 
     private static string EncodeTextOperand(string text)

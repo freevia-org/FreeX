@@ -22,6 +22,8 @@ public static class SkiaRasterPdfWriter
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("PDF export requires at least one rendered page.");
 
+        PdfLinkTargetEncoding.ValidateEmittedExternalUris(document);
+
         if (stream.CanSeek)
         {
             stream.Position = 0;
@@ -171,7 +173,7 @@ public static class SkiaRasterPdfWriter
                 continue;
 
             var rect = new SKRect((float)link.Left, (float)link.Top, (float)link.Right, (float)link.Bottom);
-            canvas.DrawUrlAnnotation(rect, link.Uri);
+            using var annotation = canvas.DrawUrlAnnotation(rect, PdfLinkTargetEncoding.EncodeExternalUri(link.Uri));
         }
     }
 

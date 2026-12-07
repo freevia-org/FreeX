@@ -191,6 +191,7 @@ public static class SkiaPdfWriter
             throw new InvalidOperationException("PDF export requires at least one rendered page.");
 
         SkiaPdfDestinationEncoding.ValidateEmittedNames(document);
+        PdfLinkTargetEncoding.ValidateEmittedExternalUris(document);
 
         if (stream.CanSeek)
         {
@@ -326,7 +327,9 @@ public static class SkiaPdfWriter
         {
             var rect = new SKRect((float)link.Left, (float)link.Top, (float)link.Right, (float)link.Bottom);
             if (!string.IsNullOrEmpty(link.Uri))
-                canvas.DrawUrlAnnotation(rect, link.Uri);
+            {
+                using var annotation = canvas.DrawUrlAnnotation(rect, PdfLinkTargetEncoding.EncodeExternalUri(link.Uri));
+            }
             else
             {
                 using var name = SkiaPdfDestinationEncoding.CreateData(link.DestinationName!);
