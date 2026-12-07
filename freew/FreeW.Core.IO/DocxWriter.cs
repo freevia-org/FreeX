@@ -3365,10 +3365,11 @@ public static partial class DocxWriter
             change.Add(new XAttribute(W + "author", author));
         if (revision.DateXml is { Length: > 0 } date)
             change.Add(new XAttribute(W + "date", date));
-        // The nested w:pPr captures the previous paragraph formatting. Use the style-scoped builder
-        // (alignment, indents, spacing) since pPrChange carries only formatting, never list/section
-        // instance concerns. Always emit the element even when empty to signal "previously default".
-        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting, effectiveRtl: effectiveRtl)
+        // The previous CT_PPrBase includes flow, border and shading declarations, including explicit
+        // off values. It excludes paragraph-mark runs and section instances. An empty snapshot still
+        // means "previously default" and must retain its required w:pPr element.
+        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting,
+            includeFlowBorderAndShading: true, effectiveRtl: effectiveRtl)
             ?? new XElement(W + "pPr");
         if (!string.IsNullOrEmpty(previousStyleId))
             previous.AddFirst(new XElement(W + "pStyle", new XAttribute(W + "val", previousStyleId)));
@@ -4268,8 +4269,8 @@ public static partial class DocxWriter
         // w:pPrChange (tracked paragraph-formatting change) — LAST child of w:pPr, after sectPr.
         // When the paragraph's properties were changed under Track Changes, emit the change marker with a
         // unique w:id, author/date, and a nested w:pPr holding the previous (pre-change) formatting.
-        // The nested w:pPr is built via BuildStyleParagraphProperties (the common subset: alignment,
-        // indents, spacing) because the previous snapshot is a formatting-only pPr, not a full paragraph.
+        // The nested w:pPr uses the complete modeled CT_PPrBase formatting, including flow and
+        // decorations, without current paragraph-mark or section-instance properties.
         // An empty nested w:pPr is always emitted (signals "previous default formatting"), mirroring how
         // w:rPrChange always carries a nested w:rPr even when empty.
         if (paragraph.ParagraphFormatRevision is { } pPrRevision && ids is not null)
