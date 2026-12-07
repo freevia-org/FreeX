@@ -23,7 +23,12 @@ public static class HomeRibbonDefinition
                     KeyTip = "V"
                 })
                 .Medium("Cut", "Cut", Ico.Cut, "X")
-                .Medium("Copy", "Copy", Ico.Copy, "C")
+                .SplitButton("Copy", "Copy", HomeRibbonMenus.Copy, control => control with
+                {
+                    PreferredLayout = RibbonCommandLayoutKind.Medium,
+                    Icon = new RibbonCommandIcon(Ico.Copy),
+                    KeyTip = "C"
+                })
                 .Medium("Format Painter", "Format Painter", Ico.FormatPainter, "FP"))
 
             .Group("HomeFontGroup", "Font", "F", priority: 90, g => g
