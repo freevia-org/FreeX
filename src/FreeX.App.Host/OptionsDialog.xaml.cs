@@ -141,6 +141,7 @@ public partial class OptionsDialog : Window
         OptR1C1.IsChecked = _opts.UseR1C1ReferenceStyle;
         OptFormulasAutocomplete.IsChecked = _opts.EnableFormulaAutoComplete;
         OptProofingIgnoreUppercase.IsChecked = _opts.ProofingIgnoreUppercase;
+        OptProofingIgnoreNumbers.IsChecked = _opts.ProofingIgnoreNumbers;
         OptProofingFlagRepeatedWords.IsChecked = _opts.ProofingFlagRepeatedWords;
         PopulateErrorCheckingRules();
         PopulateProofingCustomDictionaryWords();
@@ -501,7 +502,7 @@ public partial class OptionsDialog : Window
                 OptR1C1.IsChecked == true,
                 _opts.ErrorCheckingEnabled,
                 OptProofingIgnoreUppercase.IsChecked == true,
-                _opts.ProofingIgnoreNumbers,
+                OptProofingIgnoreNumbers.IsChecked == true,
                 OptShowFormulaBar.IsChecked == true,
                 OptShowGridlines.IsChecked == true,
                 OptShowHeadings.IsChecked == true,

@@ -137,6 +137,37 @@ public sealed partial class OptionsDialogSourceTests
     }
 
     [Fact]
+    public void OptionsDialog_IgnoreNumbersPreferenceIsEnabledAndPersists()
+    {
+        using var temp = new TestTemporaryDirectory();
+        var path = Path.Combine(temp.Path, "options.json");
+        using var optionsPath = TestEnvironmentVariableScope.Set(AppOptionsStore.OptionsPathEnvironmentVariable, path);
+        var initial = new AppOptions { ProofingIgnoreNumbers = false };
+        AppOptionsStore.SaveToPath(initial, path).Should().BeTrue();
+
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new OptionsDialog(initial);
+            dialog.Show();
+            try
+            {
+                var ignoreNumbers = GetControl<CheckBox>(dialog, "OptProofingIgnoreNumbers");
+                ignoreNumbers.IsEnabled.Should().BeTrue();
+                ignoreNumbers.IsChecked.Should().BeFalse();
+                ignoreNumbers.IsChecked = true;
+                ClickOkAllowingNonModalDialogResult(dialog);
+                dialog.Result.ProofingIgnoreNumbers.Should().BeTrue();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+
+        AppOptionsStore.LoadFromPath(path).ProofingIgnoreNumbers.Should().BeTrue();
+    }
+
+    [Fact]
     public void OptionsDialog_CancelDoesNotMutateOriginalProofingCustomDictionaryWords()
     {
         var options = new AppOptions

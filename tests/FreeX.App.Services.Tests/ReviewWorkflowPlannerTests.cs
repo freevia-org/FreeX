@@ -87,6 +87,20 @@ public sealed class ReviewWorkflowPlannerTests
     }
 
     [Fact]
+    public void CreatePlan_UsesIgnoreNumbersPreference()
+    {
+        var workbook = WorkbookFactory.Create();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("teh2"));
+
+        ReviewWorkflowPlanner.CreatePlan(workbook, sheet.Id)
+            .SpellingIssues.Should().BeEmpty();
+        ReviewWorkflowPlanner.CreatePlan(workbook, sheet.Id, ignoreNumbers: false)
+            .SpellingIssues.Select(issue => (issue.Word, issue.Suggestion))
+            .Should().Equal(("teh2", "the2"));
+    }
+
+    [Fact]
     public void FindNextNote_WrapsThroughOrderedNoteAddresses()
     {
         var workbook = WorkbookFactory.Create();

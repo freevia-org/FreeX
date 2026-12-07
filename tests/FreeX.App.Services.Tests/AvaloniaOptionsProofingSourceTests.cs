@@ -35,7 +35,7 @@ public sealed class AvaloniaOptionsProofingSourceTests
     }
 
     [Fact]
-    public void OptionsSource_ExposesQatAndProofingContractsWithoutRenderingIgnoreNumbers()
+    public void OptionsSource_ExposesQatAndProofingContractsIncludingIgnoreNumbers()
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
 
@@ -55,6 +55,9 @@ public sealed class AvaloniaOptionsProofingSourceTests
         source.Should().Contain("OptionsCheckBox(OptionsText(\"Options_IgnoreWordsInUPPERCASE\"), isChecked: current.ProofingIgnoreUppercase)");
         source.Should().NotContain("OptionsText(\"Options_IgnoreWordsInUPPERCASE\"), isChecked: current.ProofingIgnoreUppercase, isEnabled: false");
         source.Should().Contain("current.ProofingIgnoreNumbers");
+        source.Should().Contain("OptionsText(\"Options_IgnoreNumbers\")");
+        source.Should().Contain("isChecked: current.ProofingIgnoreNumbers");
+        source.Should().Contain("ignoreNumbersBox.IsChecked == true");
         source.Should().Contain("quickAccessSession.SetPlacement(quickAccessBelowRibbonBox.IsChecked == true);");
         source.Should().Contain("quickAccessToolbarBelowRibbon: quickAccessBelowRibbonBox.IsChecked == true");
         source.Should().Contain("optionsDialogSession.Commit(");
@@ -75,6 +78,5 @@ public sealed class AvaloniaOptionsProofingSourceTests
         initialRefresh.Should().BeGreaterThanOrEqualTo(0);
         source[initialRefresh..].Should().Contain("var quickAccessPanel");
         source.Should().Contain("OptionsSectionHeader(OptionsText(\"Options_CustomDictionary\"), topMargin: 30, bottomMargin: 12)");
-        source.Should().NotContain("Options_IgnoreNumbers");
     }
 }

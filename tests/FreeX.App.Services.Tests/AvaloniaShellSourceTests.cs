@@ -3891,7 +3891,7 @@ public sealed class AvaloniaShellSourceTests
         plannerSource.Should().Contain("public static ReviewWorkflowDisplayModel CreateDisplayModel(");
         plannerSource.Should().Contain("WorkbookStatisticsService.GetStatistics(workbook)");
         plannerSource.Should().Contain("AccessibilityCheckerService.FindIssues(workbook)");
-        plannerSource.Should().Contain("SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary, ignoreUppercase, flagRepeatedWords)");
+        plannerSource.Should().Contain("SpellCheckService.FindIssues(workbook, activeSheetId, customDictionary, ignoreUppercase, flagRepeatedWords, ignoreNumbers)");
         plannerSource.Should().Contain("SpellCheckWorkflowPlanner.FilterIssues(");
         plannerSource.Should().Contain("CommentNavigationPlanner.FindNext(");
         plannerSource.Should().Contain("public static ReviewNavigationPlan FindNextNote(");

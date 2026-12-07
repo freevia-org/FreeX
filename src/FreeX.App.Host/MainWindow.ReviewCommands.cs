@@ -52,7 +52,8 @@ public partial class MainWindow
                     .ToList();
             })),
             ignoreUppercase: _options.ProofingIgnoreUppercase,
-            flagRepeatedWords: _options.ProofingFlagRepeatedWords);
+            flagRepeatedWords: _options.ProofingFlagRepeatedWords,
+            ignoreNumbers: _options.ProofingIgnoreNumbers);
         var transition = controller.Start();
 
         while (transition.RequiresReview)

@@ -27,6 +27,31 @@ public sealed class SpellCheckServiceTests
     }
 
     [Fact]
+    public void FindIssues_UsesIgnoreNumbersPreferenceForMixedDigitWords()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var text = "a1b2c3 and teh2";
+        sheet.SetCell(address, new TextValue(text));
+
+        SpellCheckService.FindIssues(workbook, sheet.Id)
+            .Should().BeEmpty();
+
+        var issues = SpellCheckService.FindIssues(workbook, sheet.Id, ignoreNumbers: false);
+
+        issues.Select(issue => (issue.Word, issue.Suggestion, issue.StartIndex, issue.Length))
+            .Should().Equal(
+                ("a1b2c3", string.Empty, 0, 6),
+                ("teh2", "the2", 11, 4));
+        SpellCheckService.ApplyCorrection(issues[1], issues[1].Suggestion)
+            .Should().Be("a1b2c3 and the2");
+        SpellCheckService.FindIssues(workbook, sheet.Id, customDictionary: new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "a1b2c3" }, ignoreNumbers: false)
+            .Select(issue => issue.Word)
+            .Should().Equal("teh2");
+    }
+
+    [Fact]
     public void FindIssues_DetectsCommonUserTestingProofingMisspellings()
     {
         var wb = new Workbook("test");
