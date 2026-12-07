@@ -22718,7 +22718,7 @@ public sealed partial class DocumentView : Control
         var binding = _caretBindingIdentity;
         if (HasLiveNoteBinding || HasBoundHistory && !IsBoundHistoryCurrent
             || RevisionList.ResolveNavigationTarget(source, entry) is not { } target
-            || target.Shape is not null || !RevisionNavigationCurrent(target, source, binding))
+            || !RevisionNavigationCurrent(target, source, binding))
             return;
 
         // A note is a distinct, host-owned editor. Its route retains focus and scrolling
@@ -22728,9 +22728,11 @@ public sealed partial class DocumentView : Control
             TryNavigateNoteRevision(target);
             return;
         }
-        var placed = target.HeaderFooter is not null
-            ? TryNavigateHeaderFooterRevision(target)
-            : target.IsBody && TryNavigateBodyRevision(target);
+        var placed = target.Shape is not null
+            ? target.IsBody && TryNavigateRevisionBodyShape(target)
+            : target.HeaderFooter is not null
+                ? TryNavigateHeaderFooterRevision(target)
+                : target.IsBody && TryNavigateBodyRevision(target);
         if (!placed || !RevisionNavigationCurrent(target, source, binding)) return;
 
         InvalidateVisual();
