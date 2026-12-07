@@ -15583,4 +15583,13 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Variabel 2 v_arians (kjent):</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Velg malmappe...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Velg mappe for personlige maler</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Mappen for personlige maler er utilgjengelig. Velg mappen på nytt.</value>
+  </data>
 </root>

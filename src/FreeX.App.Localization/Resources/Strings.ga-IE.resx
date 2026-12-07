@@ -16415,4 +16415,13 @@ and {0} more.</value>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Roghnaigh an ceann scríbe priontála.</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Roghnaigh fillteán teimpléad...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Roghnaigh fillteán na dteimpléad pearsanta</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Níl fillteán na dteimpléad pearsanta ar fáil. Roghnaigh an fillteán arís.</value>
+  </data>
 </root>

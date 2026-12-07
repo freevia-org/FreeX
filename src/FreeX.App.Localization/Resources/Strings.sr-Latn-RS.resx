@@ -16422,4 +16422,13 @@ and {0} more.</value>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Izaberite odredište štampanja.</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Izaberite fasciklu sa predlošcima...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Izaberite fasciklu ličnih predložaka</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Fascikla ličnih predložaka nije dostupna. Ponovo izaberite fasciklu.</value>
+  </data>
 </root>

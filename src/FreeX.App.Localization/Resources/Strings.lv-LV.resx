@@ -16452,4 +16452,13 @@ and {0} more.</value>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Izvēlieties drukāšanas galamērķi.</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Izvēlēties veidņu mapi...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Izvēlēties personisko veidņu mapi</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Personisko veidņu mape nav pieejama. Izvēlieties mapi vēlreiz.</value>
+  </data>
 </root>

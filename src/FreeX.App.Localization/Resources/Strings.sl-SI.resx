@@ -16452,4 +16452,13 @@ and {0} more.</value>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Izberite cilj tiskanja.</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Izberite mapo s predlogami...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Izberite mapo z osebnimi predlogami</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Mapa z osebnimi predlogami ni na voljo. Znova izberite mapo.</value>
+  </data>
 </root>

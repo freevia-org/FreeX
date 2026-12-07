@@ -19716,4 +19716,13 @@ and {0} more.</value>&#xD;
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_ariance de la variable 2 (connue) :</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Choisir le dossier des modèles...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Choisir le dossier des modèles personnels</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Le dossier des modèles personnels n'est pas disponible. Choisissez à nouveau le dossier.</value>
+  </data>
 </root>

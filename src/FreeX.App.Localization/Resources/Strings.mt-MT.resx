@@ -15585,4 +15585,13 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_arjanza tal-Varjabbli 2 (magħrufa):</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Agħżel il-fowlder tal-mudelli...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Agħżel il-fowlder tal-mudelli personali</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Il-fowlder tal-mudelli personali mhuwiex disponibbli. Agħżel il-fowlder mill-ġdid.</value>
+  </data>
 </root>

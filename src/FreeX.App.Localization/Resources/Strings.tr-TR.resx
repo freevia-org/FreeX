@@ -15583,4 +15583,13 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Değişken 2 V_aryansı (bilinen):</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Şablon klasörü seç...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Kişisel Şablonlar Klasörünü Seç</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Kişisel şablonlar klasörü kullanılamıyor. Klasörü yeniden seçin.</value>
+  </data>
 </root>

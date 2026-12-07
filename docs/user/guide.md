@@ -33,6 +33,15 @@ FreeX is an independent project and is not affiliated with, authorized, sponsore
 - **Open existing file:** Ctrl+O, or File -> Open. FreeX opens `.xlsx`, `.xlsm`, `.xltx`, `.xltm`, legacy `.xls`, `.xlsb`, `.xlt`, `.csv`, `.tsv`, `.tab`, `.txt`, `.ods`, `.html`/`.htm`, `.mht`/`.mhtml`, `.xml` (Spreadsheet 2003), `.slk`, `.dif`, `.dbf`, `.pdf`, and its own `.fxl` native format. See [File Formats](#file-formats) for which of these can also be saved.
 - **Recent files:** File -> Recent Files shows the last-used workbooks.
 
+### Personal Templates on macOS
+
+Open **File -> New** and select **Choose templates folder...**.
+Select a folder containing existing `.xltx`, `.xltm` or `.xlt` files; they appear under **Personal templates**.
+FreeX remembers this folder for later use.
+
+Selecting a template opens a new document. The original template stays unchanged; **Save** asks you to choose a new file.
+If the folder moves or access becomes unavailable, select **Choose templates folder...** again and reselect it.
+
 ### The Window Layout
 
 | Area | Purpose |

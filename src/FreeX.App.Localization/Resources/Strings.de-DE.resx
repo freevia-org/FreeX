@@ -16418,4 +16418,13 @@ and {0} more.</value>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Wählen Sie das Druckziel aus.</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Vorlagenordner auswählen...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Ordner für persönliche Vorlagen auswählen</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Der Ordner für persönliche Vorlagen ist nicht verfügbar. Wählen Sie den Ordner erneut aus.</value>
+  </data>
 </root>

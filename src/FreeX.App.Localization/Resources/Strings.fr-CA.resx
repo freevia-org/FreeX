@@ -16442,4 +16442,13 @@ and {0} more.</value>
   <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
     <value>Choisissez la destination d'impression.</value>
   </data>
+  <data name="Backstage_New_ChooseTemplatesFolder" xml:space="preserve">
+    <value>Choisir le dossier des modèles...</value>
+  </data>
+  <data name="Backstage_New_ChooseTemplatesFolderTitle" xml:space="preserve">
+    <value>Choisir le dossier des modèles personnels</value>
+  </data>
+  <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
+    <value>Le dossier des modèles personnels n'est pas disponible. Choisissez à nouveau le dossier.</value>
+  </data>
 </root>
