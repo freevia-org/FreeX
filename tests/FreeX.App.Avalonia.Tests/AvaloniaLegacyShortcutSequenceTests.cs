@@ -388,7 +388,7 @@ public sealed class AvaloniaLegacyShortcutSequenceTests
     }
 
     [Fact]
-    public async Task BackstageSaveAsKeytipFocusesRailActionAndAccountKeytipInvokesCommand()
+    public async Task BackstageSaveAsKeytipOpensSaveAsPageAndAccountKeytipInvokesCommand()
     {
         await Run(async (window, _) =>
         {
@@ -397,18 +397,15 @@ public sealed class AvaloniaLegacyShortcutSequenceTests
             window.BackstageCommandActivationOverrideForTest = activated.Add;
 
             await PressHandled(window, Key.F, KeyModifiers.Alt);
-            var saveAsButton = window.BackstageCommandButtonForTest(FreeXBackstageCommandId.SaveAs);
-            saveAsButton.Should().NotBeNull();
-            saveAsButton!.IsVisible.Should().BeTrue();
             window.UpdateLayout();
 
             await PressHandled(window, Key.A);
 
-            // WPF e3949d9fff: the Save As key tip focuses the rail action without launching the
-            // picker and keeps the Backstage open; Enter then runs it.
+            // Excel: Alt+F, A opens the Save As page (Browse + folders) without launching the
+            // picker; only F12 goes straight to the dialog.
             activated.Should().BeEmpty();
             window.IsBackstageOverlayVisibleForTest.Should().BeTrue();
-            saveAsButton.IsFocused.Should().BeTrue();
+            window.ActiveBackstagePaneForTest.Should().Be(FreeXBackstagePaneId.SaveAs);
             window.RibbonKeyTipInputForTest.Should().BeEmpty();
 
             window.HideBackstageOverlayForTest();

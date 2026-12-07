@@ -80,6 +80,8 @@ public sealed class TestInfrastructureCentralizationTests
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
             ["tests/FreeX.App.Avalonia.Tests/PrintWorkflowPrinterAvailabilityTests.cs"] =
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Avalonia.Tests/BackstageNewPaneTests.cs"] =
+                "removes the per-test product folder under the real ApplicationData root, not a temp directory",
             ["tests/FreeX.App.Avalonia.Tests/RecentFilesFreshAcrossWindowsTests.cs"] =
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
             ["tests/FreeX.App.Host.Tests/R115_SaveGateSiblingWindowRaceTests.cs"] =

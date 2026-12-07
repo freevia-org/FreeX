@@ -8,6 +8,7 @@ using FreeX.App.Presentation;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Editing;
+using FreeX.App.Presentation.FormatCells;
 using FreeX.App.Presentation.GridInteraction;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
@@ -347,7 +348,7 @@ public sealed partial class MainWindow
                 UngroupSelection();
                 break;
             case KeyboardCommandShortcut.OpenFormatCellsFont:
-                await ShowFormatCellsDialogAsync(initialTabIndex: 2);
+                await ShowFormatCellsDialogAsync(FormatCellsEntryPoint.FontShortcut);
                 break;
             case KeyboardCommandShortcut.NewNote:
                 await ShowNewNoteDialogAsync();
