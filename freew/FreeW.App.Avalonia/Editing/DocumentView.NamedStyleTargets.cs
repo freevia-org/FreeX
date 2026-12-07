@@ -126,7 +126,7 @@ public sealed partial class DocumentView
         if (plan is null) return false;
         if (plan.Kind == NamedStyleApplicationKind.Paragraph)
             return capture.Paragraphs.Length > 0 && capture.Paragraphs.All(item => item.Note is { } note
-                ? new NoteParagraphStyleCommand(note, plan.EffectiveStyle.Id).IsAvailable : item.Owner?.CanFormat == true);
+                ? new NoteParagraphStyleCommand(note, plan.EffectiveStyle.Id).IsAvailable : item.Owner?.CanApplyLinkedStyle(plan.EffectiveStyle.Id) == true);
         if (capture.Font is not { } font || !FontTargetIsValid(font)) return false;
         if (font.Shape is not null) return true; // retains the existing shape-text formatting adapter
         if (!font.Collapsed && capture.Ranges.All(range => range.EndOffset <= range.StartOffset)) return false;

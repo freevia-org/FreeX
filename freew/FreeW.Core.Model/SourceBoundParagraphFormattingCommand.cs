@@ -93,10 +93,8 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
 
     private void ValidateFirstTrackedStyleChange(IDocumentCommandContext context)
     {
-        if (!_revisionDecisionCaptured && _linkedStyleId is not null && Source.StyleId != _linkedStyleId
-            && TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
-            && Source.ParagraphFormatRevision is { PreviousStyle: null })
-            throw new InvalidOperationException("The pending paragraph revision did not capture its prior style.");
+        if (!_revisionDecisionCaptured && _linkedStyleId is not null)
+            TrackedFormattingRevisionFactory.ValidateParagraphStyleChange(context.Document, Source, _linkedStyleId);
     }
 
     private void Validate(IDocumentCommandContext context)

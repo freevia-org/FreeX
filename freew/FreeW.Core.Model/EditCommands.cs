@@ -275,10 +275,8 @@ public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocu
 
     private void ValidateFirstTrackedStyleChange(IDocumentCommandContext context, Paragraph paragraph)
     {
-        if (!_revisionDecisionCaptured && paragraph.StyleId != styleId
-            && TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
-            && paragraph.ParagraphFormatRevision is { PreviousStyle: null })
-            throw new InvalidOperationException("The pending paragraph revision did not capture its prior style.");
+        if (!_revisionDecisionCaptured)
+            TrackedFormattingRevisionFactory.ValidateParagraphStyleChange(context.Document, paragraph, styleId);
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -2891,6 +2889,13 @@ internal static class TrackedFormattingRevisionFactory
 
     public static bool ShouldTrack(TextDocument document) =>
         document.TrackRevisions && !document.DoNotTrackFormatting;
+
+    internal static void ValidateParagraphStyleChange(TextDocument document, Paragraph paragraph, string? styleId)
+    {
+        if (paragraph.StyleId != styleId && ShouldTrack(document)
+            && paragraph.ParagraphFormatRevision is { PreviousStyle: null })
+            throw new InvalidOperationException("The pending paragraph revision did not capture its prior style.");
+    }
 
     public static FormatRevision ForRun(RunFormatting previous, string? author) =>
         new(previous, NormalizeAuthor(author), CurrentDateXml());
