@@ -32,6 +32,7 @@ public sealed class SkiaPdfUnicodeDestinationTests
         using var pdf = PdfDocument.Open(bytes);
 
         AssertDestinations(pdf, names.Length, occurrences);
+        AssertAuthoredNameBytes(bytes, names, occurrences);
         AssertCatalogAndStreams(bytes, pdf);
         var external = pdf.GetPage(1).GetHyperlinks().Should().ContainSingle().Which;
         external.Uri.Should().Be(ExternalUri, "external URI transport is outside this repair");
@@ -47,9 +48,11 @@ public sealed class SkiaPdfUnicodeDestinationTests
         string[] names = ["漢字", "🎼", "é", "e\u0301", "A", "a", "/A", "#41", "A B", "A%20B", "A\n/A"];
         int[] occurrences = [0, 10, 1, 2, 3, 4, 5, 6, 7, 8, 9, 0, 3];
         using var output = new OutputStream("readable");
-        using var pdf = PdfDocument.Open(Export(backend, NavigationDocument(names, occurrences), output));
+        var bytes = Export(backend, NavigationDocument(names, occurrences), output);
+        using var pdf = PdfDocument.Open(bytes);
 
         AssertDestinations(pdf, names.Length, occurrences);
+        AssertAuthoredNameBytes(bytes, names, occurrences);
     }
 
     public static IEnumerable<object[]> InvalidEmittedNames()
@@ -173,6 +176,30 @@ public sealed class SkiaPdfUnicodeDestinationTests
         array.Data[1].Should().BeOfType<NameToken>().Which.Data.Should().Be("XYZ");
         array.Data[2].Should().BeOfType<NumericToken>().Which.Double.Should().BeApproximately(x, 0.002);
         array.Data[3].Should().BeOfType<NumericToken>().Which.Double.Should().BeApproximately(top, 0.002);
+    }
+
+    private static void AssertAuthoredNameBytes(byte[] bytes, IReadOnlyList<string> names, IReadOnlyList<int> occurrences)
+    {
+        // The public reader above proves target resolution. Independently pin actual UTF8 identity
+        // so a consistent but garbled encoding at both ends cannot satisfy that roundtrip alone.
+        var text = Encoding.Latin1.GetString(bytes);
+        var first = Regex.Match(text, @"\nstartxref\n\d+\n%%EOF\n");
+        first.Success.Should().BeTrue();
+        var original = text[..(first.Index + first.Length)];
+        var targets = Regex.Matches(original, @"(?m)^/Dest\s*/(?<name>(?:#[0-9A-Fa-f]{2}|[^()<>{}\[\]/%\s#])+)")
+            .Select(match => DecodeNameBytes(match.Groups["name"].Value)).ToArray();
+        targets.Should().HaveCount(occurrences.Count);
+        for (var index = 0; index < occurrences.Count; index++)
+            targets[index].Should().Equal(Encoding.UTF8.GetBytes(names[occurrences[index]]));
+    }
+
+    private static byte[] DecodeNameBytes(string token)
+    {
+        var bytes = new List<byte>();
+        for (var index = 0; index < token.Length; index++)
+            if (token[index] == '#') { bytes.Add(Convert.ToByte(token.Substring(index + 1, 2), 16)); index += 2; }
+            else bytes.Add((byte)token[index]);
+        return bytes.ToArray();
     }
 
     private static void ReadPageReferences(PdfDocument pdf, IToken node, List<IndirectReference> pages)
