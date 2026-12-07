@@ -8,10 +8,13 @@ public sealed partial class DocumentView
     // DOCX is the independent resource/opaque-payload base, not an in-memory rendering-policy
     // oracle. Reopening materializes defaults, inherited cell properties and native chart settings.
     // Restore exact source policy only onto structurally matched, independently owned counterparts.
-    private static TextDocument CreateDrawingPreviewSnapshot(TextDocument source)
+    private static TextDocument CreateDrawingPreviewSnapshot(TextDocument source) =>
+        CreateDrawingPreviewSnapshot(source, out _);
+
+    private static TextDocument CreateDrawingPreviewSnapshot(TextDocument source, out DrawingPreviewPolicyMap mapping)
     {
         var snapshot = DocxSnapshotCodec.Clone(source);
-        var mapping = new DrawingPreviewPolicyMap();
+        mapping = new DrawingPreviewPolicyMap();
         mapping.Blocks(source.Blocks, snapshot.Blocks);
         var sourceSections = source.Sections;
         var targetSections = snapshot.Sections;
@@ -76,6 +79,8 @@ public sealed partial class DocumentView
         private readonly Dictionary<object, object> _mapped = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<object, object> _reverseMapped = new(ReferenceEqualityComparer.Instance);
         private int _depth;
+        public Paragraph? ParagraphCounterpart(Paragraph source) =>
+            _mapped.TryGetValue(source, out var target) ? target as Paragraph : null;
         public void Require(bool condition)
         {
             if (!condition) throw new NotSupportedException("The preview snapshot cannot preserve this source path.");

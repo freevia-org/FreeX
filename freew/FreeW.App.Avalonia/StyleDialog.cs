@@ -258,6 +258,7 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
         };
 
     private readonly ManageStylesDialogSession _session;
+    private readonly Func<string, bool>? _canApply;
     private readonly ListBox _styles = new()
     {
         MinHeight = Surface.Field(ManageStyleFieldKind.Styles).MinHeight,
@@ -268,8 +269,9 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
     private readonly Button _modify;
     private readonly Button _delete;
 
-    private ManageStylesDialog(TextDocument document, string? preselectStyleId)
+    private ManageStylesDialog(TextDocument document, string? preselectStyleId, Func<string, bool>? canApply = null)
     {
+        _canApply = canApply;
         _session = StyleDialogPlanner.CreateManageStylesSession(document, preselectStyleId);
         Title = Surface.Title;
         SizeToContent = SizeToContent.WidthAndHeight;
@@ -300,7 +302,8 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
 
         _apply = Button(Surface.Action(ManageStyleCommandKind.Apply), (_, _) =>
         {
-            if (_session.PlanAction(ManageStyleActionKind.Apply, _styles.SelectedIndex) is { } action)
+            if (_session.PlanAction(ManageStyleActionKind.Apply, _styles.SelectedIndex) is ManageStyleAction.Apply action
+                && (_canApply?.Invoke(action.StyleId) ?? true))
                 Close(action);
         });
         _apply.IsDefault = true;
@@ -347,20 +350,30 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
         RebuildList(_sortOrder.SelectedIndex);
     }
 
-    public static async Task ShowAndApplyAsync(Window owner, DocumentView editor)
+    public static async Task ShowAndApplyAsync(Window owner, DocumentView editor, Func<bool>? ownerIsCurrent = null)
     {
-        while (true)
+        var target = editor.CaptureNamedStyleTarget();
+        if (target is null) return;
+        var document = editor.Document;
+        bool Current() => ReferenceEquals(document, editor.Document) && (ownerIsCurrent?.Invoke() ?? true)
+            && editor.IsNamedStyleTargetCurrent(target);
+        while (Current())
         {
-            var action = await new ManageStylesDialog(editor.Document, editor.CurrentParagraphStyleId)
-                .ShowDialog<ManageStyleAction?>(owner);
-            if (action is null)
+            var dialog = new ManageStylesDialog(document, editor.CurrentParagraphStyleId,
+                styleId => Current() && editor.CanApplyNamedStyle(target, styleId));
+            ManageStyleAction? action;
+            editor.DocumentChanged += dialog.SyncButtons;
+            editor.CaretMoved += dialog.SyncButtons;
+            try { action = await dialog.ShowDialog<ManageStyleAction?>(owner); }
+            finally { editor.DocumentChanged -= dialog.SyncButtons; editor.CaretMoved -= dialog.SyncButtons; }
+            if (action is null || !Current())
                 return;
 
             switch (action)
             {
                 case ManageStyleAction.Apply apply:
-                    editor.ApplyNamedStyle(apply.StyleId);
-                    editor.Focus();
+                    if (editor.ApplyNamedStyle(target, apply.StyleId) is not null && (ownerIsCurrent?.Invoke() ?? true))
+                        editor.Focus();
                     return;
 
                 case ManageStyleAction.Delete delete:
@@ -371,7 +384,7 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
                     if (!editor.Document.Styles.TryGetValue(modify.StyleId, out var existing))
                         continue;
                     var definition = await StyleDialog.AskModifyAsync(owner, editor.Document, existing);
-                    if (definition is null)
+                    if (definition is null || !Current())
                         continue;
                     editor.ModifyParagraphStyle(
                         modify.StyleId,
@@ -402,7 +415,9 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
 
     private void ApplyButtonState(ManageStyleButtonState buttons)
     {
-        _apply.IsEnabled = buttons.ApplyEnabled;
+        _apply.IsEnabled = buttons.ApplyEnabled
+            && _session.PlanAction(ManageStyleActionKind.Apply, _styles.SelectedIndex) is ManageStyleAction.Apply apply
+            && (_canApply?.Invoke(apply.StyleId) ?? true);
         _modify.IsEnabled = buttons.IsEnabled(ManageStyleCommandKind.Modify);
         _delete.IsEnabled = buttons.IsEnabled(ManageStyleCommandKind.Delete);
     }

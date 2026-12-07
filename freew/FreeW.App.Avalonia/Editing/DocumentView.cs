@@ -25697,33 +25697,15 @@ public sealed partial class DocumentView : Control
     /// resolves through <see cref="ResolveRunFmt"/>/<see cref="ResolveParagraphFmt"/> on the next render.
     /// </para>
     /// <para>
-    /// <b>Character styles</b> (Strong, Emphasis, Subtle/Intense Emphasis) carry no run-level style id in the
-    /// model, so they apply as direct run formatting — the style's set fields are overlaid onto the selected
-    /// runs (Word's character-style semantics). With a collapsed caret the format is stored as the pending
+    /// <b>Character styles</b> (Strong, Emphasis, Subtle/Intense Emphasis) retain their run-level style link
+    /// and overlay the style's represented fields onto the selected source range. With a collapsed caret
+    /// the format is stored as the pending
     /// run format for the next typed character, mirroring direct character formatting.
     /// </para>
     /// No-op for an unknown style id. Returns the resolved style id (or null when unknown / not applied).
     /// </summary>
-    public string? ApplyNamedStyle(string styleId)
-    {
-        if (string.IsNullOrEmpty(styleId))
-            return null;
-
-        var selection = NormalizedSelection();
-        var result = _editingSession.ApplyNamedStyle(
-            styleId,
-            new NamedStyleApplicationTarget(
-                BodyTextRanges(selection),
-                SelectedParagraphIndices(),
-                HasTextSelection: selection is not null,
-                CanApplyCharacterFormatting: !IsEditingLocked));
-        if (result is null)
-            return null;
-
-        if (result.RequiresRendererProjection)
-            ApplyRunFormatting(result.ProjectCharacterFormatting);
-        return result.RequestedStyleId;
-    }
+    public string? ApplyNamedStyle(string styleId) =>
+        CaptureNamedStyleTarget() is { } target ? ApplyNamedStyle(target, styleId) : null;
 
     /// <summary>Previews a Home &gt; Styles gallery choice through the shared transient transaction.</summary>
     public void PreviewParagraphStyle(string styleId)

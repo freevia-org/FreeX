@@ -16,12 +16,14 @@ public sealed partial class DocumentView
     // This is a drawing/layout owner, never an editor attachment or a command authority. In
     // particular, the real view's _doc/_bus/session are not temporarily replaced during Render.
     private sealed class DrawingPreviewProjection(
-        DrawingPreviewFamily family, DocumentView surface, Func<bool> isCurrent, object? target) : IDisposable
+        DrawingPreviewFamily family, DocumentView surface, Func<bool> isCurrent, object? target,
+        DrawingPreviewPolicyMap mapping) : IDisposable
     {
         public DrawingPreviewFamily Family { get; } = family;
         public DocumentView Surface { get; } = surface;
         public Func<bool> IsCurrent { get; } = isCurrent;
         public object? Target { get; } = target;
+        public DrawingPreviewPolicyMap Mapping { get; } = mapping;
         public void Dispose() => Surface.Dispose();
     }
 
@@ -84,7 +86,7 @@ public sealed partial class DocumentView
             DocumentView? surface = null;
             try
             {
-                var snapshot = CreateDrawingPreviewSnapshot(source);
+                var snapshot = CreateDrawingPreviewSnapshot(source, out var mapping);
                 if (!Current() || snapshot.Blocks.Count != source.Blocks.Count
                     || source.Blocks.Where((block, index) => block.GetType() != snapshot.Blocks[index].GetType()).Any())
                     return false;
@@ -92,7 +94,7 @@ public sealed partial class DocumentView
                 surface.LoadDocument(snapshot);
                 CopyDrawingPreviewPresentation(surface);
                 if (!Current()) { surface.Dispose(); return false; }
-                _drawingPreview = new DrawingPreviewProjection(family, surface, Current, target);
+                _drawingPreview = new DrawingPreviewProjection(family, surface, Current, target, mapping);
             }
             catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException)
             {
@@ -203,32 +205,22 @@ public sealed partial class DocumentView
         new(target.TextRanges.ToArray(), target.ParagraphIndices.ToArray(),
             target.HasTextSelection, target.CanApplyCharacterFormatting);
 
-    private bool PreviewParagraphOnDrawingSurface(string styleId)
+    private bool PreviewParagraphOnDrawingSurface(string styleId, NamedStyleTarget? intent = null)
     {
-        var target = _drawingPreview is { Family: DrawingPreviewFamily.Paragraph, Target: NamedStyleApplicationTarget captured }
-            ? captured : CopyPreviewTarget(CurrentNamedStyleApplicationTarget());
-        var paragraphs = target.ParagraphIndices.Select(index => index >= 0 && index < _doc.Blocks.Count
-            ? _doc.Blocks[index] as Paragraph : null).ToArray();
-        var styleIds = paragraphs.Select(paragraph => paragraph?.StyleId).ToArray();
-        if (paragraphs.Length == 0 || paragraphs.Any(paragraph => paragraph is null)) return false;
-        bool Current() => target.ParagraphIndices.Select((index, ordinal) => index >= 0 && index < _doc.Blocks.Count
-            && ReferenceEquals(_doc.Blocks[index], paragraphs[ordinal])
-            && paragraphs[ordinal]!.StyleId == styleIds[ordinal]).All(value => value);
-        return PreviewOnDrawingSurface(DrawingPreviewFamily.Paragraph, target, Current,
-            surface => surface.ParagraphStylePreviews.Preview(styleId, target));
+        var target = _drawingPreview is { Family: DrawingPreviewFamily.Paragraph, Target: NamedStyleTarget captured }
+            ? captured : intent ?? CaptureNamedStyleTarget();
+        if (target is null || !CanApplyNamedStyle(target, styleId)) return false;
+        return PreviewOnDrawingSurface(DrawingPreviewFamily.Paragraph, target, () => IsNamedStyleTargetCurrent(target),
+            surface => ApplyNamedStyleOnDrawingClone(surface, _drawingPreview!.Mapping, target, styleId));
     }
 
     private void CommitParagraphOnDrawingSurface(string styleId)
     {
         if (!TakeDrawingPreviewTarget(DrawingPreviewFamily.Paragraph, out var captured)) return;
-        var target = captured as NamedStyleApplicationTarget ?? CurrentNamedStyleApplicationTarget();
-        var result = _editingSession.ApplyNamedStyle(styleId, target);
-        if (result?.RequiresRendererProjection == true)
-        {
-            RestoreNamedStyleApplicationTarget(target);
-            ApplyRunFormatting(result.ProjectCharacterFormatting);
-        }
+        var target = captured as NamedStyleTarget ?? CaptureNamedStyleTarget();
+        if (target is not null) ApplyNamedStyle(target, styleId);
     }
+
     private bool PreviewTableOnDrawingSurface(DocumentTableStyle style)
     {
         var target = _drawingPreview is { Family: DrawingPreviewFamily.Table, Target: DocumentTableCellAddress captured }

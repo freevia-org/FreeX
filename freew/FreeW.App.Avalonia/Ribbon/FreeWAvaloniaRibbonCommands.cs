@@ -56,7 +56,7 @@ internal static class FreeWAvaloniaRibbonCommands
     private static IRibbonCommand HostCommand(Action? action) =>
         action is null ? FreeWRibbonExecutionProfile.UnavailableCommand : new ActionRibbonCommand(action);
 
-    private static FreeWRibbonFormattingSession CreateFormattingSession(DocumentView editor) =>
+    private static FreeWRibbonFormattingSession CreateFormattingSession(DocumentView editor, Action<string>? applyStyle = null) =>
         new(new FreeWRibbonFormattingPorts(
             () => editor.GetCaretFormatting().Paragraph,
             points => editor.SetIndents(leftPt: points),
@@ -65,7 +65,7 @@ internal static class FreeWAvaloniaRibbonCommands
             editor.SetSpaceAfter,
             () => editor.Document,
             () => editor.CurrentParagraphStyleId,
-            styleId => editor.ApplyNamedStyle(styleId),
+            styleId => { if (applyStyle is not null) applyStyle(styleId); else editor.ApplyNamedStyle(styleId); },
             editor.ApplyTheme,
             editor.ApplyStyleSet));
 
@@ -99,7 +99,7 @@ internal static class FreeWAvaloniaRibbonCommands
     public static RibbonCommandRegistry Build(DocumentView editor, FreeWRibbonHostExecutionPorts callbacks, out MailMergeEngine mailMerge,
         Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null,
         Func<bool>? allowBodyTableCommands = null, Func<DocumentView?>? paragraphEditor = null,
-        Action<DocumentView?>? paragraphExecuted = null)
+        Action<DocumentView?>? paragraphExecuted = null, Func<DocumentView?>? namedStyleEditor = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(callbacks);
@@ -113,6 +113,62 @@ internal static class FreeWAvaloniaRibbonCommands
         }
         void ApplyBody(Action apply) { editor.Focus(); apply(); }
         var resolveParagraphEditor = paragraphEditor ?? (() => editor);
+        var resolveStyleEditor = namedStyleEditor ?? resolveParagraphEditor;
+        DocumentView? stylePreviewEditor = null;
+        DocumentView.NamedStyleTarget? stylePreviewTarget = null;
+        var stylePreviewRetired = false;
+        void ReleaseStyleIntent(bool retired)
+        {
+            var previous = stylePreviewEditor;
+            stylePreviewEditor = null; stylePreviewTarget = null; stylePreviewRetired = retired;
+            if (previous is null) return;
+            previous.DocumentChanged -= RetireStyleIntent;
+            previous.CaretMoved -= ValidateStyleIntent;
+            previous.DetachedFromVisualTree -= StyleEditorDetached;
+            previous.CancelParagraphStylePreview();
+        }
+        void RetireStyleIntent() => ReleaseStyleIntent(retired: true);
+        void ValidateStyleIntent()
+        {
+            if (stylePreviewEditor is { } source && stylePreviewTarget is { } saved
+                && !source.IsNamedStyleTargetCurrent(saved)) RetireStyleIntent();
+        }
+        void StyleEditorDetached(object? sender, global::Avalonia.VisualTreeAttachmentEventArgs args) => RetireStyleIntent();
+        void ApplyStyle(string styleId)
+        {
+            var target = resolveStyleEditor();
+            if (target?.CaptureNamedStyleTarget() is not { } captured) return;
+            if (target.ApplyNamedStyle(captured, styleId) is not null) target.Focus();
+        }
+        void PreviewStyle(string styleId)
+        {
+            ValidateStyleIntent();
+            if (stylePreviewRetired) return; // only an explicit Cancel ends a retired gallery gesture
+            if (stylePreviewEditor is null)
+            {
+                var source = resolveStyleEditor();
+                var saved = source?.CaptureNamedStyleTarget();
+                if (source is null || saved is null) return;
+                stylePreviewEditor = source; stylePreviewTarget = saved;
+                source.DocumentChanged += RetireStyleIntent;
+                source.CaretMoved += ValidateStyleIntent;
+                source.DetachedFromVisualTree += StyleEditorDetached;
+            }
+            stylePreviewEditor.PreviewParagraphStyle(styleId, stylePreviewTarget!);
+        }
+        void CancelStylePreview() => ReleaseStyleIntent(retired: false);
+        void CommitStyle(string styleId)
+        {
+            ValidateStyleIntent();
+            var target = stylePreviewEditor; var captured = stylePreviewTarget; var retired = stylePreviewRetired;
+            if (target is null) { if (!retired) ApplyStyle(styleId); return; }
+            // Remove native acquisition callbacks before the accepted edit publishes notifications.
+            target.DocumentChanged -= RetireStyleIntent; target.CaretMoved -= ValidateStyleIntent;
+            target.DetachedFromVisualTree -= StyleEditorDetached;
+            stylePreviewEditor = null; stylePreviewTarget = null; stylePreviewRetired = false;
+            if (captured is not null && target.CommitParagraphStylePreview(styleId, captured)
+                && target.IsVisible && target.IsEnabled) target.Focus();
+        }
         void ApplyParagraph(Action<DocumentView> apply)
         {
             var target = resolveParagraphEditor();
@@ -125,7 +181,7 @@ internal static class FreeWAvaloniaRibbonCommands
         var referenceCommands = new FreeWRibbonEditorCommandFamilyBuilder();
         var headerFooterCommands = new FreeWRibbonEditorCommandFamilyBuilder();
         mailMerge = new MailMergeEngine(editor, callbacks, UiText.Get);
-        var formatting = CreateFormattingSession(editor);
+        var formatting = CreateFormattingSession(editor, ApplyStyle);
         var paragraphFormatting = CreateParagraphFormattingSession(editor, resolveParagraphEditor, ApplyParagraph);
         FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true);
 
@@ -196,7 +252,7 @@ internal static class FreeWAvaloniaRibbonCommands
         foreach (var binding in FreeWRibbonSemanticCatalog.QuickStyles)
         {
             var captured = binding;
-            r.Bind(captured.Action, new ActionRibbonCommand(() => editor.ApplyNamedStyle(captured.StyleId)));
+            r.Bind(captured.Action, new ActionRibbonCommand(() => ApplyStyle(captured.StyleId)));
         }
 
         // Styles gallery dropdown — opener no-op; one freew.style.<id> command per built-in style applies
@@ -214,10 +270,10 @@ internal static class FreeWAvaloniaRibbonCommands
                         ? null
                         : new ParagraphBorder(hex, 0.5) { LineStyle = BorderLineStyle.Single })),
                 ApplyHighlightColor: hex => ApplyFont(target => target.SetHighlightColor(hex)),
-                ApplyNamedStyle: styleId => ApplyBody(() => editor.ApplyNamedStyle(styleId)),
-                PreviewNamedStyle: editor.PreviewParagraphStyle,
-                CancelNamedStylePreview: editor.CancelParagraphStylePreview,
-                CommitNamedStylePreview: styleId => { editor.CommitParagraphStylePreview(styleId); editor.Focus(); }));
+                ApplyNamedStyle: ApplyStyle,
+                PreviewNamedStyle: PreviewStyle,
+                CancelNamedStylePreview: CancelStylePreview,
+                CommitNamedStylePreview: CommitStyle));
 
         // Home > Font > Text Effects and Typography — same catalog, menu and edits as the WPF ribbon.
         TextEffectsRibbonWorkflow.Register(
