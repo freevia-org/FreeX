@@ -18,6 +18,22 @@ internal static class AnnotationCommentCleanupPolicy
     internal static bool IsRealAnchor(Run run) => !run.IsCommentReference
         && (run.Text.Length > 0 || RevisionEditPlanner.RunCarriesNonTextContent(run));
 
+    // Comment content is not a live range under the cleanup policy. It is nevertheless another
+    // physical owner when checking whether a certified (possibly detached) note node was aliased.
+    internal static IEnumerable<Paragraph> OwnershipParagraphsIncludingComments(TextDocument document)
+    {
+        var comments = new List<Paragraph>(); var work = new Stack<Comment>(document.Comments.Values);
+        var seen = new HashSet<Comment>(ReferenceEqualityComparer.Instance);
+        while (work.TryPop(out var comment))
+        {
+            if (!seen.Add(comment)) continue;
+            comments.AddRange(comment.Content); foreach (var reply in comment.Replies) work.Push(reply);
+        }
+        return TextDocumentStoryTraversal.EnumerateParagraphs(document, comments,
+            TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeNestedTables | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs);
+    }
+
     internal static HashSet<int> RealRoots(IEnumerable<Paragraph> paragraphs, IReadOnlyDictionary<int, Comment> roots) =>
         paragraphs.SelectMany(paragraph => paragraph.Runs).Where(IsRealAnchor)
             .Select(run => run.CommentId).OfType<int>().Where(roots.ContainsKey).Select(id => roots[id].Id).ToHashSet();

@@ -144,9 +144,12 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
         foreach (var paragraph in Owner.Aliases)
             if (_covered.Contains(paragraph)) allowance.TryAdd(paragraph, 1);
         var result = new List<object?>();
+        var storyParagraphs = 0;
         foreach (var paragraph in AnnotationCommentCleanupPolicy.Paragraphs(Owner.Document, preserveDuplicates: true))
         {
+            storyParagraphs++;
             if (allowance.TryGetValue(paragraph, out var count) && count > 0) { allowance[paragraph] = count - 1; continue; }
+            if (_covered.Contains(paragraph)) { result.Add(paragraph); result.Add("foreign-certified-node"); }
             for (var index = 0; index < paragraph.Runs.Count; index++)
             {
                 var run = paragraph.Runs[index];
@@ -154,6 +157,11 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
                 result.Add(paragraph); result.Add(run); result.Add(index); result.Add(new NoteRunState(run));
             }
         }
+        // The canonical overload emits the same story prefix, followed by expanded comment
+        // owners. Preserve those occurrences for alias detection without treating comment text
+        // as a live annotation range or changing the default cleanup policy.
+        foreach (var paragraph in AnnotationCommentCleanupPolicy.OwnershipParagraphsIncludingComments(Owner.Document).Skip(storyParagraphs))
+            if (_covered.Contains(paragraph)) { result.Add(paragraph); result.Add("foreign-certified-node"); }
         return result.ToArray();
     }
     public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
