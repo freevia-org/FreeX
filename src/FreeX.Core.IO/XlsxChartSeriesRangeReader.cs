@@ -433,6 +433,80 @@ internal static class XlsxChartSeriesRangeReader
     /// its formula parses fine — even if a sibling container in the same series needed the
     /// verbatim bypass. See R99-io-chart-series-verbatim-container-scope above.
     /// </summary>
+    /// <summary>
+    /// True when the series' value/category formulas (val/cat, or xVal/yVal/bubbleSize) are all
+    /// plain cell ranges but point at more than one sheet, at least one of them the chart's own.
+    /// No single <see cref="GridRange"/> can describe such a chart.
+    /// </summary>
+    public static bool MixesSheets(
+        IReadOnlyList<XElement> seriesElements,
+        SheetId chartSheetId,
+        IReadOnlyDictionary<string, SheetId>? sheetNameResolver)
+    {
+        if (sheetNameResolver is null)
+            return false;
+        var sheets = new HashSet<SheetId>();
+        foreach (var series in seriesElements)
+        {
+            foreach (var containerName in DataContainerNames(series))
+            {
+                var formula = ReadFirstFormula(series, containerName);
+                if (string.IsNullOrWhiteSpace(formula))
+                    continue;
+                if (!TryParseFormulaRange(formula, chartSheetId, sheetNameResolver, out var range))
+                    return false;
+                sheets.Add(range.Start.Sheet);
+            }
+        }
+
+        return sheets.Count > 1 && sheets.Contains(chartSheetId);
+    }
+
+    /// <summary>
+    /// Captures every series' value/category formula and cache verbatim, local ones included, for
+    /// a chart that <see cref="MixesSheets"/>: its placeholder data range cannot reproduce any of
+    /// them positionally on save.
+    /// </summary>
+    public static List<ChartSeriesVerbatimFormulas> CollectAllSeriesFormulas(
+        IReadOnlyList<XElement> seriesElements,
+        SheetId sheetId,
+        IReadOnlyDictionary<string, SheetId>? sheetNameResolver)
+    {
+        var result = new List<ChartSeriesVerbatimFormulas>(seriesElements.Count);
+        for (var i = 0; i < seriesElements.Count; i++)
+        {
+            var series = seriesElements[i];
+            var isScatterOrBubble = ElementByLocalName(series, "xVal") is not null ||
+                ElementByLocalName(series, "yVal") is not null;
+            var valueName = isScatterOrBubble ? "yVal" : "val";
+            var categoryName = isScatterOrBubble ? "xVal" : "cat";
+            result.Add(new ChartSeriesVerbatimFormulas(
+                SeriesIndex: ReadSeriesIndex(series, i),
+                ValFormula: ReadFirstFormula(series, valueName),
+                CatFormula: ReadFirstFormula(series, categoryName),
+                TxFormula: CaptureFormulaIfUnparsable(series, "tx", sheetId, sheetNameResolver),
+                BubbleSizeFormula: ReadFirstFormula(series, "bubbleSize"),
+                ValCacheXml: CacheXml(series, valueName),
+                CatCacheXml: CacheXml(series, categoryName),
+                BubbleSizeCacheXml: CacheXml(series, "bubbleSize")));
+        }
+
+        return result;
+    }
+
+    private static IEnumerable<string> DataContainerNames(XElement series) =>
+        GetSeriesRangeContainerNames(series).Where(name => name != "tx");
+
+    private static string? CacheXml(XElement series, string containerName)
+    {
+        var container = ElementByLocalName(series, containerName);
+        if (container is null || ReadFirstFormula(series, containerName) is null)
+            return null;
+        var cache = FindDescendantByLocalName(container, "numCache")
+            ?? FindDescendantByLocalName(container, "strCache");
+        return cache?.ToString(SaveOptions.DisableFormatting);
+    }
+
     private static string? CaptureFormulaIfUnparsable(
         XElement series,
         string containerName,
@@ -582,7 +656,7 @@ internal static class XlsxChartSeriesRangeReader
     /// </para>
     /// <list type="bullet">
     ///   <item>No <paramref name="sheetNameResolver"/> is provided (cannot confirm cross-sheet-ness).</item>
-    ///   <item>Any formula references the chart's own sheet (live cells can be used).</item>
+    ///   <item>Every formula references the chart's own sheet (live cells can be used).</item>
     ///   <item>Any formula is a named range (handled by <see cref="TryReadEmbeddedSeriesData"/>).</item>
     ///   <item>No series has non-empty numCache values.</item>
     /// </list>
@@ -618,10 +692,12 @@ internal static class XlsxChartSeriesRangeReader
                 if (!TryParseFormulaRange(formula, chartSheetId, sheetNameResolver, out var range))
                     return null; // named range or unparseable — not the cross-sheet case
 
-                if (range.Start.Sheet == chartSheetId)
-                    return null; // references the chart's own sheet — live cells can be used
-
-                anyCrossSheet = true;
+                // A series on the chart's own sheet does not decide anything by itself: a chart
+                // whose series ALL live on its own sheet is read live (anyCrossSheet stays false),
+                // but one mixing local and other-sheet series (Excel's Regression plots on a new
+                // sheet: X from the data sheet, residuals local) has no single live range either.
+                if (range.Start.Sheet != chartSheetId)
+                    anyCrossSheet = true;
             }
         }
 
@@ -650,6 +726,10 @@ internal static class XlsxChartSeriesRangeReader
         var container = ElementByLocalName(series, containerName);
         if (container is null)
             return null;
+
+        // A literal series name (<c:tx><c:v>Actual</c:v></c:tx>) has no cache.
+        if (container.Elements().FirstOrDefault(e => e.Name.LocalName == "v") is { } literal)
+            return literal.Value;
 
         // Try strRef/strCache first, then numRef/numCache
         var cache = FindDescendantByLocalName(container, "strCache")

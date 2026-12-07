@@ -9,6 +9,9 @@ public enum DataAnalysisOutputMode
 {
     OutputRange,
     NewWorksheet,
+
+    /// <summary>A new workbook with the output on its first sheet at A1 (values only).</summary>
+    NewWorkbook,
 }
 
 /// <summary>
@@ -87,9 +90,15 @@ public sealed record DataAnalysisPlan(
     AnalysisToolResult? Result,
     AnalysisToolOutputCommand? Command,
     GridRange? OutputRange,
-    bool OverwritesExistingData)
+    bool OverwritesExistingData,
+    bool CreatesNewWorkbook = false,
+    string? ToolName = null)
 {
-    public bool IsReady => Status == DataAnalysisPlanStatus.Ready && Command is not null;
+    /// <summary>
+    /// Ready to apply: <see cref="Command"/> writes into this workbook, or, for New Workbook output,
+    /// the host opens a new workbook and writes <see cref="Result"/> there.
+    /// </summary>
+    public bool IsReady => Status == DataAnalysisPlanStatus.Ready && (Command is not null || (CreatesNewWorkbook && Result?.Output is not null));
 
     internal static DataAnalysisPlan Invalid(string message) =>
         new(DataAnalysisPlanStatus.InvalidInput, message, null, null, null, false);
@@ -111,6 +120,14 @@ public static class DataAnalysisPlanner
         var parser = new Parser(workbook, activeSheetId);
         try
         {
+            // Moving Average / Exponential Smoothing write formulas that point at their input, so
+            // (as in Excel) they can only write into this workbook.
+            if (request.OutputMode == DataAnalysisOutputMode.NewWorkbook
+                && request.Tool is AnalysisToolKind.MovingAverage or AnalysisToolKind.ExponentialSmoothing)
+            {
+                return DataAnalysisPlan.Invalid("Output Range: please enter a reference.");
+            }
+
             // Where the output goes decides how formulas written by the tool address the input.
             CellAddress? outputTopLeft = null;
             if (request.OutputMode == DataAnalysisOutputMode.OutputRange)
@@ -118,16 +135,23 @@ public static class DataAnalysisPlanner
                 var output = parser.Range(request.OutputRange, "Output Range");
                 outputTopLeft = output.Start;
             }
-            else if (!string.IsNullOrWhiteSpace(request.NewWorksheetName)
+            else if (request.OutputMode == DataAnalysisOutputMode.NewWorksheet
+                     && !string.IsNullOrWhiteSpace(request.NewWorksheetName)
                      && workbook.ValidateSheetName(request.NewWorksheetName.Trim()) is { } invalidName)
             {
                 return DataAnalysisPlan.Invalid(invalidName);
             }
 
             var outputSheet = outputTopLeft?.Sheet;
-            var result = Run(tool, request, parser, outputTopLeft, outputSheet);
+            var sources = new ChartSources();
+            var result = Run(tool, request, parser, outputTopLeft, outputSheet, sources);
             if (!result.Success || result.Output is null)
                 return new DataAnalysisPlan(DataAnalysisPlanStatus.ToolFailed, result.ErrorMessage, result, null, null, false);
+
+            if (request.OutputMode == DataAnalysisOutputMode.NewWorkbook)
+            {
+                return new DataAnalysisPlan(DataAnalysisPlanStatus.Ready, null, result, null, null, false, CreatesNewWorkbook: true, ToolName: tool.DisplayName);
+            }
 
             AnalysisToolOutputCommand command;
             GridRange? outputRange = null;
@@ -145,7 +169,10 @@ public static class DataAnalysisPlanner
                 command = new AnalysisToolOutputCommand(tool.DisplayName, result.Output, activeSheetId, request.NewWorksheetName);
             }
 
-            return new DataAnalysisPlan(DataAnalysisPlanStatus.Ready, null, result, command, outputRange, overwrites);
+            if (result.Charts.Count > 0)
+                command.WithCharts(result.Charts, sources.Input, sources.Second);
+
+            return new DataAnalysisPlan(DataAnalysisPlanStatus.Ready, null, result, command, outputRange, overwrites, ToolName: tool.DisplayName);
         }
         catch (DataAnalysisInputException ex)
         {
@@ -158,10 +185,23 @@ public static class DataAnalysisPlanner
         DataAnalysisRequest request,
         Parser parser,
         CellAddress? outputTopLeft,
-        SheetId? outputSheet)
+        SheetId? outputSheet,
+        ChartSources sources)
     {
-        AnalysisRangeData Input() => parser.Data(request.InputRange, tool.InputRangeLabel, outputSheet);
-        AnalysisRangeData Second() => parser.Data(request.SecondRange, tool.SecondRangeLabel ?? "Input Range:", outputSheet);
+        AnalysisRangeData Input()
+        {
+            var data = parser.Data(request.InputRange, tool.InputRangeLabel, outputSheet, out var sheet);
+            sources.Input = new AnalysisChartInput(sheet.Id, sheet.Name, data);
+            return data;
+        }
+
+        AnalysisRangeData Second()
+        {
+            var data = parser.Data(request.SecondRange, tool.SecondRangeLabel ?? "Input Range:", outputSheet, out var sheet);
+            sources.Second = new AnalysisChartInput(sheet.Id, sheet.Name, data);
+            return data;
+        }
+
         double Alpha() => parser.Number(request.Alpha, "Alpha", tool.DefaultAlpha);
         TwoSampleTestOptions TwoSample() => new(
             request.Labels,
@@ -267,6 +307,12 @@ public static class DataAnalysisPlanner
         return false;
     }
 
+    private sealed class ChartSources
+    {
+        public AnalysisChartInput? Input { get; set; }
+        public AnalysisChartInput? Second { get; set; }
+    }
+
     private sealed class DataAnalysisInputException(string message) : Exception(message);
 
     private sealed class Parser(Workbook workbook, SheetId activeSheetId)
@@ -282,10 +328,10 @@ public static class DataAnalysisPlanner
             return range;
         }
 
-        public AnalysisRangeData Data(string? text, string label, SheetId? outputSheet)
+        public AnalysisRangeData Data(string? text, string label, SheetId? outputSheet, out Sheet sheet)
         {
             var range = Range(text, label);
-            var sheet = workbook.GetSheet(range.Start.Sheet)
+            sheet = workbook.GetSheet(range.Start.Sheet)
                 ?? throw new DataAnalysisInputException($"{label.TrimEnd(':')} refers to a sheet that does not exist.");
 
             // Whole columns/rows: trim to the data actually there, as Excel does.
