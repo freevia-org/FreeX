@@ -21,11 +21,9 @@ namespace FreeX.Integration.Tests;
 /// FilterCommand.ApplyToStructuredTableIfMatched already covers, tested in R33's
 /// FilterCommand_ValueFilter_StructuredTableRange_StillOnlyWritesTableFilterColumns.
 ///
-/// AverageFilterCommand (Above/Below Average) is intentionally NOT fixed here: see its own
-/// R106-commands-autofilter-table-sync-1 comment for why a table-level &lt;dynamicFilter&gt;
-/// passthrough was attempted and reverted (it crashes ClosedXML on real reload) -- that gap is
-/// covered by <see cref="AverageFilterCommand_StructuredTableRange_StillNotPersisted_NoCrash"/> below,
-/// which documents (rather than hides) the still-open half of this finding.
+/// AverageFilterCommand now stores table-level above/below-average criteria as typed dynamic filters;
+/// the Core.IO load sanitizer strips them only from the transient ClosedXML copy while the FreeX
+/// table metadata reader preserves the original filter for save and reapply.
 /// </summary>
 public sealed class R106_AutoFilterCommandsPersistIntoStructuredTableModelTests
 {
@@ -92,38 +90,38 @@ public sealed class R106_AutoFilterCommandsPersistIntoStructuredTableModelTests
         sheet.StructuredTables[0].FilterColumns.Should().BeEmpty();
     }
 
-    /// <summary>
-    /// Documents the still-open half of this finding: applying Above/Below Average from a Table's
-    /// own header dropdown still doesn't persist into the table's FilterColumns model (unlike
-    /// TopBottomFilterCommand/FilterConditionCommand, fixed above) -- but critically, it also must
-    /// NOT throw or corrupt the table, and save/reload of the surrounding workbook must keep working.
-    /// See AverageFilterCommand's own R106-commands-autofilter-table-sync-1 comment for why: a raw
-    /// &lt;dynamicFilter&gt; table passthrough was attempted and reverted because it crashes
-    /// ClosedXML.Excel.XLWorkbook.LoadAutoFilterColumns on real reload (a pre-existing Core.IO gap --
-    /// XlsxClosedXmlLoadPackageSanitizer's dynamicFilter strip only scans xl/worksheets/*.xml, not
-    /// xl/tables/*.xml). This test pins the current (safe, if incomplete) behavior so a future fix
-    /// attempt trips it instead of silently reintroducing the crash.
-    /// </summary>
-    [Fact]
-    public void AverageFilterCommand_StructuredTableRange_StillNotPersisted_NoCrash()
+    [Theory]
+    [InlineData(true, "aboveAverage")]
+    [InlineData(false, "belowAverage")]
+    public void AverageFilterCommand_StructuredTableRange_PersistsAcrossSaveReload(bool above, string expectedType)
     {
         var (wb, sheet, ctx, range) = SetUpNumericTable();
 
-        var above = new AverageFilterCommand(sheet.Id, range, filterColOffset: 0, above: true);
-        above.Apply(ctx).Success.Should().BeTrue();
+        var command = new AverageFilterCommand(sheet.Id, range, filterColOffset: 0, above);
+        command.Apply(ctx).Success.Should().BeTrue();
 
         sheet.AutoFilter.Should().BeNull();
-        sheet.StructuredTables[0].FilterColumns.Should().BeEmpty();
+        sheet.StructuredTables[0].FilterColumns.Should().ContainSingle();
+        sheet.StructuredTables[0].FilterColumns[0].DynamicFilter!.Type.Should().Be(expectedType);
+        sheet.FilterHiddenRows.Should().BeEquivalentTo(above ? new uint[] { 4 } : new uint[] { 2, 3 });
 
         var adapter = new XlsxFileAdapter();
         using var ms = new MemoryStream();
         adapter.Save(wb, ms);
         ms.Position = 0;
         var reloaded = adapter.Load(ms);
+        var reloadedSheet = reloaded.Sheets[0];
         var reloadedTable = reloaded.Sheets[0].StructuredTables.Single();
-        reloadedTable.FilterColumns.Should().BeEmpty();
+        reloadedTable.FilterColumns.Should().ContainSingle();
+        reloadedTable.FilterColumns[0].DynamicFilter!.Type.Should().Be(expectedType);
+        reloadedSheet.FilterHiddenRows.Should().BeEquivalentTo(above ? new uint[] { 4 } : new uint[] { 2, 3 });
+        new ApplyStructuredTableFiltersCommand(reloadedSheet.Id, reloadedTable.Id)
+            .Apply(new TestCommandContext(reloaded))
+            .Success.Should().BeTrue();
+        reloadedSheet.FilterHiddenRows.Should().BeEquivalentTo(above ? new uint[] { 4 } : new uint[] { 2, 3 });
 
-        above.Revert(ctx);
+        command.Revert(ctx);
+        sheet.StructuredTables[0].FilterColumns.Should().BeEmpty();
     }
 
     [Fact]

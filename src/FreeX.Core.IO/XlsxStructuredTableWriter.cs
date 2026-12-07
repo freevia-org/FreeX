@@ -459,6 +459,9 @@ internal static class XlsxStructuredTableWriter
             element.Add(customFilters);
         }
 
+        if (!hasCustomFilters && filterColumn.DynamicFilter is { } dynamicFilter)
+            element.Add(XlsxAutoFilterXmlCodec.WriteDynamicFilter(dynamicFilter, workbookNs));
+
         // R107-commands-autofilter-table-color-sync-1: mirrors XlsxWorksheetAutoFilterXmlMapper's own
         // hasColorFilter branch -- a command-driven Filter-by-Cell/Font-Colour/No-Fill criterion on a
         // table column. Excluded from "colorFilter" below in the NativeFilterXmls passthrough loop the
@@ -475,7 +478,7 @@ internal static class XlsxStructuredTableWriter
 
         foreach (var nativeFilterXml in filterColumn.NativeFilterXmls)
         {
-            TryAddNativeTableElement(element, nativeFilterXml, workbookNs, "filters", "customFilters", "colorFilter");
+            TryAddNativeTableElement(element, nativeFilterXml, workbookNs, "filters", "customFilters", "dynamicFilter", "colorFilter");
         }
 
         return element;
