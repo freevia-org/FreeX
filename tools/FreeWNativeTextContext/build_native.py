@@ -17,20 +17,20 @@ from xml.sax.saxutils import escape
 
 EXTERNAL = Path("/Volumes/MacMini Work")
 COMMIT = "a8dd6417fd8918570edefdbecd92d16ac7620069"
-DEPENDENCY_COMMIT = "0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3"
-DEPENDENCY_TREE = "a7a30fbbae83f4273ee24811196d36a1849957fa"
-DEPENDENCY_PATCH_SHA256 = "00b184b8dbd81f7ff4c74213ad45545ca65d21e4ac8d1076acf2e896c89dbf98"
-DEPENDENCY_ARCHIVE_SHA256 = "7cb0690371c9ed580ee92327f72f08cf05f5aea223da88ff17047e90624fa371"
-DEPENDENCY_ARCHIVE_BYTES = 15873866
-DEPENDENCY_PACKAGE_VERSION = "12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1"
-MANAGED_NATIVE_SHA256 = "382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979"
-MANAGED_NATIVE_VERSION = "12.0.4+0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3"
-STOCK_SHA256 = "41461448e424fc81e5eeed8444988c44db81c98882ac5b8ccd508b005351f4e1"
+DEPENDENCY_COMMIT = "106800d95337eb92053f1f31f8ed0a7ee0ca0559"
+DEPENDENCY_TREE = "21a5f3d4da652b3fed700d57688ebf1407dfb2e4"
+DEPENDENCY_PATCH_SHA256 = "d6f0127d84337bd28878cb176350e7d8f61a0f0a4f71a4f784522a603c87a36d"
+DEPENDENCY_ARCHIVE_SHA256 = "d69f3f4203615c64b2886122beb9718394dcf93968eed7e1e081ecf36dba7f59"
+DEPENDENCY_ARCHIVE_BYTES = 15897118
+DEPENDENCY_PACKAGE_VERSION = "12.0.5-freex.grid.8.freew.2"
+MANAGED_NATIVE_SHA256 = "cf636b79d6d877e26e04a0b36ca69e75df1e3fb064a591d4f717470ae6786e7c"
+MANAGED_NATIVE_VERSION = "12.0.4+106800d95337eb92053f1f31f8ed0a7ee0ca0559"
+STOCK_SHA256 = "fe903081f16cc4e7056a157454927ff6b8248017e350922d738dc1ae865ef1ff"
 HEADER_SHA256 = "c2774d6f6eaa8cf4446859cb2b51ae3d9e61d4af73816f0e487083dc08592f7a"
 AUTOMATION_SHA256 = "590c28b7a840ed31872541e1b7f6bf508c3b167c72de7197860f1aaaf1f1ab27"
-SOURCE_SHA256 = "d435fc8c18e9f6259786a8c5c09bc5f528754a215c9ab97996505f1eb6aa4206"
+SOURCE_SHA256 = "5a4909912e8ba73ca2186f922cf20f7c6afc0c4b55b199b8084f123148471493"
 IDL_SHA256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725"
-PATCH_SHA256 = "bc4cee2a467a0fd2efd8c749f249f4b1ecc2ee395d11b84d4f03c69767ce8561"
+PATCH_SHA256 = "f6d7b955e381f9c792d5345fdf779419f92914c7c7bb3ff88b0930223ffdb135"
 MARKER = "FreeW_AvaloniaNative_TextContext_V1"
 LIBRARY = "libAvaloniaNative.dylib"
 PACKAGE_IDS = frozenset(("Avalonia", "Avalonia.Controls.ColorPicker", "Avalonia.Desktop",
@@ -102,22 +102,83 @@ def validate_review_archive(path):
         return lock
 
 
-def validate_modifier_report(report, library, expected_hash, passing):
-    positive = ("validModifierFailures", "stateContinuityFailures", "contextForwardingFailures",
-        "capsFunctionFailures", "mixedModifierFailures")
+def modifier_case_expectations():
+    """Independent manual V2 vectors, not the native modifier classifier as an oracle."""
+    command, control, option, shift = 1 << 20, 1 << 18, 1 << 19, 1 << 17
+    caps, function = 1 << 16, 1 << 23
+    cases = []
+    def add(name, initial, events, dispatches, ordinary=False):
+        cases.append({"name": name, "initial": initial, "events": events,
+            "dispatches": dispatches, "ordinary": ordinary})
+    for name, code, flags in [("left-command", 55, command), ("right-command", 54, command),
+            ("left-control", 59, control), ("right-control", 62, control),
+            ("left-option", 58, option), ("right-option", 61, option),
+            ("left-shift", 56, shift), ("right-shift", 60, shift)]:
+        add(name, 0, [(code, flags), (code, 0)], [(code, 0, 0), (code, 1, 1)])
+    for index, (flags, code) in enumerate([(command, 55), (control, 59), (option, 58), (shift, 56)]):
+        add("nonmodifier-code0-" + str(index), 0, [(0, flags), (0, 0)], [(code, 0, 0), (code, 1, 1)])
+    add("nonmodifier-codeK", 0, [(40, command), (40, 0)], [(55, 0, 0), (55, 1, 1)])
+    add("unknown-code", 0, [(65535, shift), (65535, 0)], [(56, 0, 0), (56, 1, 1)])
+    add("state-after-invalid-press", 0, [(0, command), (54, 0)], [(55, 0, 0), (55, 1, 1)])
+    add("state-after-invalid-release", command, [(0, 0), (55, command)], [(55, 1, 0), (55, 0, 1)])
+    add("caps-lock-forwarding", 0, [(57, caps), (57, 0)], [])
+    add("function-forwarding", 0, [(63, function), (63, 0)], [])
+    add("mixed-right-option-left-shift", 0, [(56, shift), (61, shift | option), (61, shift), (56, 0)],
+        [(56, 0, 0), (61, 0, 1), (61, 1, 2), (56, 1, 3)])
+    add("caps-function-with-command", command,
+        [(63, command | function), (63, command), (57, command | caps), (57, command), (55, 0)], [(55, 1, 4)])
+    add("ordinary-two-argument-forwarding", 0, [(0, 0), (0, 0)], [(0, 0, 0), (0, 1, 1)], ordinary=True)
+    return cases
+
+
+def validate_modifier_report(report, library, expected_hash):
+    import re
     resolved = str(library.resolve())
-    if report.get("schemaVersion") != 1 or report.get("cases") != 20 \
-            or report.get("imagesMatchExplicitLibrary") is not True \
+    counters = ("invalidHintTransitionFailures", "validModifierFailures", "stateContinuityFailures",
+        "contextForwardingFailures", "capsFunctionFailures", "mixedModifierFailures",
+        "unexpectedFlagsDispatchFailures", "ordinaryForwardingFailures")
+    if report.get("schemaVersion") != 2 or report.get("contract") != "AvnView.FlagsChanged.ScanCodeV2" \
+            or report.get("cases") != 21 or report.get("imagesMatchExplicitLibrary") is not True \
             or report.get("librarySha256") != expected_hash \
-            or any(report.get(key) != resolved for key in
-                ("libraryPath", "classImage", "flagsChangedImage", "keyboardEventImage", "keyDownImage")) \
-            or any(report.get(key) != 0 for key in positive):
-        raise RuntimeError("Modifier regression image/hash or positive controls are invalid")
-    invalid = report.get("invalidDispatchFailures")
-    if passing and (invalid != 0 or report.get("failures") != []) \
-            or not passing and (invalid != 6 or not isinstance(report.get("failures"), list)
-                or len(report["failures"]) != 6):
-        raise RuntimeError("Modifier regression did not establish the expected RED/GREEN result")
+            or any(report.get(key) != resolved for key in ("libraryPath", "classImage", "flagsChangedImage",
+                "keyboardEventImage", "scanCodeMethodImage", "keyDownImage")) \
+            or report.get("inheritedTwoArgumentWrapper") is not True \
+            or report.get("scanCodeMethodArgumentCount") != 5 or report.get("scanCodeArgumentType") != "S" \
+            or re.fullmatch(r"v32@0:8@16[iI]24S28", report.get("scanCodeMethodTypeEncoding", "")) is None \
+            or re.fullmatch(r"v28@0:8@16[iI]24", report.get("keyboardEventTypeEncoding", "")) is None \
+            or not isinstance(report.get("scanCodeCaptureImage"), str) \
+            or not Path(report["scanCodeCaptureImage"]).is_absolute() \
+            or report["scanCodeCaptureImage"] == resolved \
+            or any(type(report.get(key)) is not int or report[key] != 0 for key in counters) \
+            or report.get("failures") != []:
+        raise RuntimeError("Modifier regression image/hash, selector ABI or positive controls are invalid")
+    actual = report.get("caseResults")
+    expected = modifier_case_expectations()
+    if not isinstance(actual, list) or len(actual) != len(expected):
+        raise RuntimeError("Modifier regression does not contain every V2 case")
+    for row, vector in zip(actual, expected):
+        inputs = [{"originalEventCode": code, "eventFlags": flags,
+            "eventType": 10 + index if vector["ordinary"] else 12}
+            for index, (code, flags) in enumerate(vector["events"])]
+        dispatches = [{"selectedScanCode": code, "type": kind} for code, kind, _ in vector["dispatches"]]
+        if not isinstance(row, dict) or row.get("name") != vector["name"] or row.get("passed") is not True \
+                or row.get("inputEvents") != inputs or row.get("manualExpected") != dispatches:
+            raise RuntimeError("Modifier regression case identity/input/manual vector differs")
+        requests = row.get("actualRequests")
+        if not isinstance(requests, list) or len(requests) != len(dispatches):
+            raise RuntimeError("Modifier regression omitted or added dispatch requests")
+        for request, (code, kind, event_index) in zip(requests, vector["dispatches"]):
+            if not isinstance(request, dict) or any(request.get(key) != value for key, value in
+                    {**inputs[event_index], "selectedScanCode": code, "type": kind,
+                     "selector": "keyboardEvent:withType:scanCode:"}.items()):
+                raise RuntimeError("Modifier regression selected/original scan-code request differs")
+        if vector["ordinary"]:
+            if row.get("contextForwardCount") != 0:
+                raise RuntimeError("Modifier regression inherited-wrapper canary forwarded context")
+        elif row.get("initialFlags") != vector["initial"] \
+                or row.get("originalContextForwardOnceInOrder") is not True \
+                or row.get("onlyModifierScanCodes") is not True:
+            raise RuntimeError("Modifier regression state/context forwarding evidence differs")
 
 
 def main():
@@ -127,7 +188,7 @@ def main():
     parser.add_argument("--dotnet", required=True, help="Installed external exact 10.0.400 dotnet executable")
     parser.add_argument("--packages", required=True, help="External global NuGet packages directory")
     parser.add_argument("--fallback-packages", action="append", default=[], help="Existing expanded read-only package cache; repeatable")
-    parser.add_argument("--stock-library", required=True, help="Exact canonical v5 native failing baseline (read only)")
+    parser.add_argument("--stock-library", required=True, help="Exact canonical native baseline (text-context failing, modifier passing; read only)")
     parser.add_argument("--review-archive", required=True, help="Immutable v5 review ZIP (read only)")
     parser.add_argument("--defer-build-server-shutdown", action="store_true",
         help="Coordinator will shut down SDK400 servers after concurrent application verification ends")
@@ -342,14 +403,14 @@ def main():
             patched_modifier_json = output / "patched-modifier-regression.json"
             # Each explicit leaf variant runs in a fresh process: Objective-C class registrations
             # cannot safely coexist for stock and patched AvnView in one test host.
-            run("stock-modifier-regression", [modifier_harness, stock, stock_modifier_json], expected=1, kind="Test")
+            run("stock-modifier-regression", [modifier_harness, stock, stock_modifier_json], kind="Test")
             stock_modifier = json.loads(stock_modifier_json.read_text())
-            validate_modifier_report(stock_modifier, stock, result["stockLibrarySha256"], passing=False)
+            validate_modifier_report(stock_modifier, stock, result["stockLibrarySha256"])
             if digest(stock) != result["stockLibrarySha256"]:
                 raise RuntimeError("Stock modifier input bytes changed")
             run("patched-modifier-regression", [modifier_harness, library, patched_modifier_json], kind="Test")
             patched_modifier = json.loads(patched_modifier_json.read_text())
-            validate_modifier_report(patched_modifier, library, result["signedLibrarySha256"], passing=True)
+            validate_modifier_report(patched_modifier, library, result["signedLibrarySha256"])
             result["stockModifierRegression"] = stock_modifier
             result["patchedModifierRegression"] = patched_modifier
             shutil.copy2(tool / "ModifierKeyNativeTests.mm", output / "ModifierKeyNativeTests.mm")

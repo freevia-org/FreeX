@@ -1,101 +1,83 @@
 # FreeW Cocoa text-context and modifier safety bridge
 
-The dependency retains known line and rectangle primitives, snapshots their geometry and transforms, and preserves native replay of complex rounded rectangles and shadows. It also retains the prior logical drawing-transform and owned Skia font-stream fixes. The native Cocoa patch and ABI are unchanged.
+The app-local text-context patch composes onto the complete custom dependency family `12.0.5-freex.grid.8.freew.2`, exact source `106800d95337eb92053f1f31f8ed0a7ee0ca0559`, tree `21a5f3d4da652b3fed700d57688ebf1407dfb2e4`, official base `a8dd6417fd8918570edefdbecd92d16ac7620069`. All 21 package identities belong to that same family. The package version differs from the measured assembly informational version `12.0.4+106800d95337eb92053f1f31f8ed0a7ee0ca0559`.
 
-The text patch must be composed onto custom dependency `12.0.5-freex.grid.6.fontfeatures.7.bookmarks.1`, exact local source `0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3` (official base `a8dd6417fd8918570edefdbecd92d16ac7620069`). It fixes native substring bounds/output handling, normalizes Cocoa selection ranges, rejects character-key dispatch from malformed modifier-only events, and adds `FreeW_AvaloniaNative_TextContext_V1`. The composition preserves v5 Grid/readonly optional interfaces and the original COM vtables. All 21 reviewed packages remain immutable; this creates an app-local native override. The package's grid.6/fontfeatures tag does not rename the unchanged native Grid V5 interfaces, verifier receipt contract or text-context marker ABI V1.
+The immutable local review ZIP is 15,897,118 bytes, SHA256 `d69f3f4203615c64b2886122beb9718394dcf93968eed7e1e081ecf36dba7f59`. Its cumulative vendor `source.patch` SHA256 is `d6f0127d84337bd28878cb176350e7d8f61a0f0a4f71a4f784522a603c87a36d`. The schema-2 lock describes the exact filename-keyed 21-package set; package bytes/sizes/hashes are checked before consumer restore. Source bundles/recipes are provenance material, not extra NuGet packages.
 
-The review ZIP includes 21 packages plus source, recipes, dependency lock, LICENSE and NOTICE (29 entries); the generic bootstrap extracts only the pinned package set. The exact review ZIP is 15,873,866 bytes, SHA256 `7cb0690371c9ed580ee92327f72f08cf05f5aea223da88ff17047e90624fa371`. Its source tree is `a7a30fbbae83f4273ee24811196d36a1849957fa`, cumulative dependency patch SHA256 `00b184b8dbd81f7ff4c74213ad45545ca65d21e4ac8d1076acf2e896c89dbf98`. The measured net10.0 `Avalonia.Native.dll` SHA256 is `382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979`, with informational version `12.0.4+0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3`; that assembly version is distinct from the package version. The freshly measured stock dependency native bytes are SHA256 `41461448e424fc81e5eeed8444988c44db81c98882ac5b8ccd508b005351f4e1`. This combined source retains the bookmark lifetime fixes and FreeW font-feature/note drawing changes. Packaging requires fresh matching native text-context, modifier, Grid/selection, and application verification receipts for this pair. Earlier dependency receipts cannot be relabeled; synthetic bookmark controls do not establish physical macOS permission behavior.
+The actual net10.0 `Avalonia.Native.dll` SHA256 is `cf636b79d6d877e26e04a0b36ca69e75df1e3fb064a591d4f717470ae6786e7c`; the unmodified stock native SHA256 is `fe903081f16cc4e7056a157454927ff6b8248017e350922d738dc1ae865ef1ff`. Neither an old grid6/bookmark bridge nor a family1 assembly can substitute, even when native bytes happen to match. The runtime gate requires the exact managed version AND hash.
 
-This is a text-context safety contract. Inline preedit, native replacement ranges and Cocoa reset behavior remain separate IME work.
+## Separate native contracts
+
+The private patch SHA256 is `f6d7b955e381f9c792d5345fdf779419f92914c7c7bb3ff88b0930223ffdb135`. This is a different patch from the cumulative vendor patch above. Its THREE hunks only add `FreeW_AvaloniaNative_TextContext_V1`, bound native attributed-substring requests/output ranges, and normalize selection endpoints. No old modifier implementation or old6 native overlay is applied. The new dependency's logical modifier classifier, IME handling, ControlTab and input fixes remain intact. Grid/readonly/selection interfaces, IDL, generated header and original COM vtables are unchanged; Grid V5 and text-context marker V1 describe ABI contracts, not the package tag.
+
+The original 19 text-context cases remain mandatory. Stock must reproduce BOTH range and selection defects (exit 1, no marker); the newly built private leaf must pass all 19 (exit 0, marker 1). The actual loaded AvnView cases exercise null/non-null output pointers, outside/overflowing requests, empty storage, UTF-16 surrogate/combining text, reversed selections and signed endpoint bounds. Stock Objective-C range exceptions are caught to retain a bounded failing baseline.
+
+Modifier V2 is a separate **positive** contract for BOTH stock and private leaves. Its 21 cases retain all 20 original names/events plus one ordinary two-argument-wrapper forwarding canary. The capture overrides `keyboardEvent:withType:scanCode:` with uint16_t selected scan code, records the original NSEvent code separately, and leaves the real two-argument wrapper inherited. The actual class, flagsChanged, both keyboard methods and keyDown must originate in the explicit library; the exact selector ABI is checked. All requests are checked without state-only/printable filtering, including original-context forwarding once in order. Manual vectors cover valid left/right modifiers, invalid original hints, side continuity, caps/function and mixed modifiers. The new logical classifier correctly synthesizes modifier scan codes from invalid hints; the older stock6 six-failure expectation is obsolete and must not be manufactured. Raw reports preserve selected/original codes, flags and per-case assertions. These null-parent controls do not establish actual managed TopLevel reception or foreground shortcuts.
 
 ## Build and verify
 
-Use a reviewed read-only bare repository containing the exact private dependency commit and an expanded package cache. The official upstream cache alone does not contain this unpublished commit; the review archive's source bundle recovers it from the official base into a separately prepared repository. The helpers disable Git lazy fetching and fail if required objects are missing. The script validates the exact review ZIP, archives only v5 native source and IDL into owned external scratch, and applies the AvnView-only text patch. It regenerates the exact v5 header with MicroCom.CodeGenerator 0.11.4 and builds arm64+x86_64 with minimum macOS 12.0 using installed Xcode. Canonical v5 must reproduce the text/modifier failures and the signed composition must pass in separate ARM64 processes. No cached worktree, feed or library is modified.
+Use the reviewed read-only cached Git repository containing the exact private family2 commit. An official-only cache cannot provide that unpublished commit; recover the review bundle into a separately prepared cache first. Helpers disable lazy fetching, fail on missing inputs, and never modify a cached source checkout/feed/library. No operating-system installation or downloads are required by the cached generator restore.
 
 ```sh
 TMPDIR='/Volumes/MacMini Work/Tmp' python3 tools/FreeWNativeTextContext/build_native.py \
-  --source-git <reviewed-read-only-bare-repository-containing-0b2fff09> \
+  --source-git <reviewed-read-only-bare-repository-containing-106800d9> \
   --dotnet '/Volumes/MacMini Work/Internal Offload/dotnet-sdk-10.0.400/dotnet' \
-  --packages '/Volumes/MacMini Work/Internal Offload/NuGet/packages' \
-  --fallback-packages '/Volumes/MacMini Work/Internal Offload/Source Caches/Avalonia-grid-bridge-build/packages' \
-  --fallback-packages "$HOME/.nuget/packages" \
-  --review-archive <external-cached-fontfeatures.6-review.zip> \
-  --stock-library <exact-canonical-v5-native-library> \
-  --output artifacts/freew-native-fontfeatures6-build-attempt1
+  --packages <regular-external-generator-package-cache> \
+  --fallback-packages <existing-read-only-expanded-cache> \
+  --review-archive <exact-family2-review.zip> \
+  --stock-library <exact-fe903081-stock-native-leaf> \
+  --output artifacts/freew-native-textcontext-family2-build-attempt1
 ```
 
-Heavy commands use the repository throttle. Scratch folders are removed on success, failure or interruption; child commands are reaped before removal. Compiled libraries, manifests and verification logs stay in ignored artifacts. Existing source/prototype and NuGet fallback caches are read only. The generator restores from cached packages with no package feed configured; a missing dependency fails the task.
+The script validates review/source/native pins, archives only native source/IDL into owned external scratch, applies the THREE-hunk private patch, regenerates the exact header using MicroCom.CodeGenerator 0.11.4 and SDK10.0.400, then builds universal arm64+x86_64 with minimum macOS12.0. Signed and pre-signing hashes remain separate. Both text-context contrasts and both modifier positives run in separate fresh ARM64 processes. Heavy commands use the repository throttle; owned children are reaped before scratch cleanup. The header generator has no package feed configured: a missing cached dependency fails rather than downloading a tool.
 
-When another coordinated application build is active, pass `--defer-build-server-shutdown` and arrange the final SDK400 shutdown with its owner. The tiny generator disables persistent build servers. The script records this explicit cleanup handoff rather than stopping an active application compiler.
+When coordinated with another application build, `--defer-build-server-shutdown` requires its owner to perform final SDK400 cleanup. Otherwise the builder shuts down its generator servers itself. Do not stop another session's active SDK.
 
-## Publish the verified bytes
-
-Require both `build-verification.json` with `result: passed` and a matching `v5-composition-verification.json`. Produce the latter with the separate strict verifier:
+## Verify managed/native composition
 
 ```sh
 python3 tools/FreeWNativeTextContext/verify_v5_composition.py \
-  --source-git <reviewed-read-only-bare-repository-containing-0b2fff09> \
-  --review-archive <external-cached-fontfeatures.6-review.zip> \
-  --native-artifacts artifacts/freew-native-fontfeatures6-build-attempt1 \
-  --baseline-native <exact-frozen-v4-native-oracle> \
-  --packaged-test-artifacts <completed-fontfeatures.6-package-consumer-artifacts> \
+  --source-git <reviewed-read-only-bare-repository-containing-106800d9> \
+  --review-archive <exact-family2-review.zip> \
+  --native-artifacts artifacts/freew-native-textcontext-family2-build-attempt1 \
+  --baseline-native <exact-historical-v4-oracle> \
+  --packaged-test-artifacts <actual-family2-packaged85-artifacts> \
   --dotnet <external-sdk10.0.400>/dotnet \
-  --packages <external-owned-consumer-package-cache> \
-  --fallback-packages <existing-expanded-read-only-package-cache> \
-  --output artifacts/freew-native-fontfeatures6-composition-attempt1
+  --packages <owned-external-consumer-cache> \
+  --fallback-packages <existing-read-only-expanded-cache> \
+  --output artifacts/freew-native-textcontext-family2-composition-attempt1
 ```
 
-The immutable vendor source oracle predates the optional selection action and requires whole-body Press equality. `verify_selection_abi.py` preserves its three original base-interface/property/IID, identity/ownership, and shared-IDL/build checks; it permits only the exact additional selection IID/method, unchanged Invoke/Expand/Toggle prefix and exact role-limited live enabled/QI fallback. The original vendor script is not modified or reported green. Negative source controls reject unknown IIDs, base changes, reordered actions and broadened roles.
+The consumer reruns the exact NEW packaged-native33 identity multiset: Grid9, readonly12, selection12. Its actual family2 baseline TRX SHA256 is `bfe0cbb93b52b30d354a6768a13e3bedcc3371be89ec71f5008b019f3b42ffee`; the normal `Avalonia.UnitTests` fixture DLL/PDB hashes are `91e7d7d10635a4f7ca1867aa8f1d6885c3b89f3090d32c483283e5e7378e4bc4` / `0af680b6bd1ef43ba456a0131734dc1167d1087abbb5161efb9fe8cbd4e72657`. That test-only fixture emits no informational version/SourceLink, so neither is claimed. Actual loaded fixture/product/native paths and bytes are observed; source projects cannot substitute for package products. The separate complete85 package result does not substitute for running33 against the private leaf.
 
-The historical V4 falsification uses the exact pinned pre-selection helper source from `ca888278` (SHA256 `73d4a7af9b56458692fa45fbc513905b1e065253a773fca122fa202110d80d3c`) and still requires its expected failure plus seven-node capability map. The unchanged selection-aware helper introduced at `ba1cba4b` retains every selection assertion and must pass against both the current stock and new composed libraries; both must match the independent V4 capability map. Helper binaries are retained separately from shipping output.
+`verify_selection_abi.py` keeps all three original ABI/interface/identity/build controls and permits only the exact optional selection IID/method, unchanged Invoke/Expand/Toggle prefix and role-limited enabled/QI fallback. Existing negative controls reject unknown IIDs, changed base interfaces, reordered actions and broadened roles. The historical V4 falsification retains exact helper source from `ca888278` (SHA256 `73d4a7af9b56458692fa45fbc513905b1e065253a773fca122fa202110d80d3c`) and its independent frozen native oracle; the selection-aware current helpers must pass against canonical/private leaves and match its seven-node map. Old receipts are not relabeled. x86_64 evidence is structural/build/signature only; runtime controls are ARM64. No GUI/public AX/VoiceOver or full IME claim is inferred.
 
-The verifier requires the schema-2 filename-keyed dictionary with the exact 21 package IDs, filenames and version, and checks every package's byte count and hash. It builds the original v5 native helpers and a fresh NuGet-only consumer, and checks actual loaded managed/composed-native hashes. It retains the three ABI controls, native Grid/readonly controls, all 33 managed/native cases (including 12 selection-action cases) and independent V4 capability oracle. Supply `--packaged-test-artifacts` pointing to the authenticated `.6` packaged-consumer directory. The test-only normal `Avalonia.UnitTests` fixture DLL/PDB is hash-bound; Core and other framework assemblies come exclusively from the immutable package feed. Raw TRX must be complete, all-passed, and match the actual packaged33 case identities. Actual loaded fixture and package-product paths/hashes are checked. The verifier retains test/fixture bytes; no fixture informational-version or SourceLink claim is inferred. The canonical packaged-pair recipe is unchanged. Runtime evidence is ARM64; x86_64 is build/structural/signature evidence only. These helpers establish no GUI, public AX or VoiceOver behavior. Heavy work uses the throttle; external scratch is removed on success/failure. The verifier disables persistent consumer servers; SDK shutdown stays coordinated with other sessions.
+## Publish verified bytes
 
-Pre-signing and signed hashes are separate evidence. `FreeW.NativeTextContext.json` pins the signed library, dependency source/tree/review archive/complete patch, exact managed bridge, v5 IDL, text patch, generator and marker ABI. The publisher requires the exact composition verifier source hash and its complete successful receipt.
-
-`publish_app.py` implements the complete local packaging sequence below. Run it only after the application changes have passed verification and are committed. It refuses dirty source, a different full commit SHA, an existing output directory, mismatched native evidence or a different managed native dependency. All writable cache, SDK, scratch and artifact paths must be on the project's external volume. The existing upstream bare repository and fallback package caches are read only; no source checkout or operating-system font/library installation is performed.
+`publish_app.py` requires exact passing build and `v5-composition-verification.json` receipts, exact tracked builder/verifier/harness source, paired text19 RED/GREEN and modifier21 positives. The sealed manifest binds dependency source/tree/cumulative patch/archive, managed bridge, private patch, IDL/generator and marker ABI. It refuses dirty/different source, existing output, mismatched native evidence or older bridge bytes.
 
 ```sh
 python3 tools/FreeWNativeTextContext/publish_app.py \
-  --expected-commit <verified-full-source-commit> \
-  --native-artifacts <verified-native-artifacts-directory> \
-  --source-git <reviewed-read-only-bare-repository-containing-0b2fff09> \
-  --output artifacts/freew-local-preview-fontfeatures6-attempt1 \
-  --dotnet <external-exact-sdk-directory>/dotnet \
-  --sdk-version 10.0.400 \
-  --runtime osx-arm64 \
-  --scratch-root <external-temporary-root> \
-  --packages <external-NuGet-package-cache> \
-  --http-cache <external-NuGet-http-cache> \
-  --fallback-packages <existing-expanded-package-cache>
+  --expected-commit <verified-full-application-commit> \
+  --native-artifacts <fresh-verified-family2-native-artifacts> \
+  --source-git <reviewed-read-only-bare-repository-containing-106800d9> \
+  --output artifacts/freew-local-preview-family2-attempt1 \
+  --dotnet <external-exact-sdk10.0.400>/dotnet --sdk-version 10.0.400 \
+  --runtime osx-arm64 --scratch-root <owned-external-temporary-root> \
+  --packages <regular-external-cache> --http-cache <external-http-cache> \
+  --fallback-packages <existing-read-only-expanded-cache>
 ```
 
-Repeat `--fallback-packages` for additional existing caches. The publisher checks native source and IDL hashes in the exact cached v5 dependency commit. Every heavy publish/staging command uses the throttle internally. Do not wrap the whole script again. Use `--defer-build-server-shutdown` only when a coordinator has accepted the cleanup handoff.
+The default preserves stock startup and normal shipping support flags. Heavy publish/staging commands throttle internally; do not wrap the entire script again. Optional `--defer-build-server-shutdown` requires a coordinator cleanup handoff. Output is a local ad-hoc-signed ARM64 app, ZIP/SHA sidecar, source/native evidence and exact command/signature/roundtrip receipts. No upload or notarization is performed. New GUI acceptance remains separately necessary.
 
-The output contains `FreeW.app`, a ZIP and SHA256 sidecar, command logs, a copy of the native patch/license/regression evidence, and `publish-verification.json` with source commit/tree, SDK/runtime, unsigned and signed native hashes, managed dependency pins and ZIP-roundtrip verification. Scratch directories and owned child processes are cleaned on completion or interruption. This produces an ad-hoc-signed local preview; it performs no upload or notarization and does not establish full IME support.
+1. Pass the NEW actual pre-signed leaf SHA as `-p:FreeWNativeTextContextSha256=<signed hash>`; FreeW emits matching optional assembly metadata.
+2. Stage and normally deep-sign the stock app, including its speech helper.
+3. Copy the exact already signed private leaf into `Contents/MacOS`; put its manifest and license in `Contents/Resources`.
+4. Sign only the outer app, without another deep signing that would alter the pinned leaf.
+5. Strictly verify app and ZIP roundtrip; require unchanged private/speech bytes, actual ARM64 executable and manifest/managed identity.
 
-For a local preview that blocks before managed startup while creating CoreCLR diagnostic transport endpoints, append `--disable-startup-diagnostic-transports`. This explicit opt-in sets only `DOTNET_EnableDiagnostics_IPC=0` and `DOTNET_EnableDiagnostics_Debugger=0` in the copied app's `Info.plist` `LSEnvironment`, before the final outer signature. It disables diagnostics IPC and debugger startup transports for that app launch; diagnostic/debugger attachment is unavailable. Other plist and environment entries are preserved; incompatible entries fail packaging. The default leaves the stock plist bytes unchanged. No shell environment, system setting, runtime configuration or release packaging path is changed. `publish-verification.json` records the selected profile, effective entries and plist hashes, which are checked after signing and ZIP extraction.
+Apple's [Code Signing In Depth](https://developer.apple.com/library/archive/technotes/tn2206/) distinguishes code and sealed resources. Cocoa activation validates the exact manifest/file/managed identities, then uses `RTLD_NOLOAD` for the already loaded app-local marker; it never loads arbitrary candidates or publishes global native exports. Missing/invalid bundle Resources evidence cannot fall back to a sidecar beside the executable. Intentional standalone probes retain their flat layout; headless/other backends remain testable.
 
-Run the pure-Python publisher checks with `python3 -m unittest discover -s tools/FreeWNativeTextContext -p test_publish_app.py`; no application or native build is performed.
+The existing opt-in `--disable-startup-diagnostic-transports` changes only the copied app's `LSEnvironment` IPC/debugger transport entries before outer signing, records the profile and checks it after ZIP extraction. It is not the normal preview invocation. Stock defaults preserve exact plist bytes; conflicting opt-in values are rejected. No shell/global environment or release policy changes.
 
-The actual net10.0 `Avalonia.Native.dll` must match the measured SHA256 and informational version pinned above. The package version is a different identifier. The runtime gate checks both the already loaded managed assembly's version and file hash. Old official 12.0.4/FreeW 7a/grid.5 overrides and broad version matches are refused.
-
-1. Pass the pre-signed library's SHA256 to `dotnet publish` as `-p:FreeWNativeTextContextSha256=<signed hash>`. The FreeW project emits the optional `FreeW.NativeTextContext.Sha256` assembly metadata.
-2. Package the stock publish output and perform the normal deep ad-hoc signing of the app.
-3. Replace only `FreeW.app/Contents/MacOS/libAvaloniaNative.dylib` with the exact pre-signed artifact. Put `FreeW.NativeTextContext.json` and the preserved `FreeW.NativeTextContext.LICENSE.txt` in `FreeW.app/Contents/Resources`; neither sidecar belongs in `Contents/MacOS`. Check that the copied library hash still matches the managed metadata and resource manifest.
-4. Sign the outer app only (`codesign --force --sign - FreeW.app`), without `--deep`. A later deep signing would change the pinned nested library bytes.
-5. Verify the app using `codesign --verify --deep --strict`, then verify again after ZIP extraction. Confirm the nested library hash remains unchanged and perform native app QA.
-
-Apple's [macOS Code Signing In Depth](https://developer.apple.com/library/archive/technotes/tn2206/) and [Code Signing Guide](https://developer.apple.com/library/archive/documentation/Security/Conceptual/CodeSigningGuide/Procedures/Procedures.html) distinguish code from resources. The manifest and license are sealed as bundle resources; the signed native library stays in the executable directory. The publisher verifies these locations before outer signing, after signing, and after ZIP extraction.
-
-For a `*.app/Contents/MacOS` executable directory, the product gate requires the manifest in the sibling `Contents/Resources` directory. A missing or invalid resource manifest cannot fall back to a copy beside the library. Deliberate standalone publish outputs and private probes outside an app bundle retain the flat layout, with the manifest beside the library.
-
-The product gate applies only to actual Cocoa native handles. It validates the managed hash, manifest and file bytes once, then uses `RTLD_NOLOAD` to inspect the already loaded app-local library. It never loads a candidate library or changes global native exports. Stock or incomplete packages keep the Cocoa client detached; headless and other platform client plumbing remain testable.
-
-## Upstream contract
-
-The patched `attributedSubstringForProposedRange:actualRange:` treats `actualRange` as an output, intersects oversized requests with storage, returns `nil` for an outside location, and avoids unsigned addition before clipping. Empty ranges at storage end remain valid. `setSelection` clamps signed endpoints to storage bounds and converts either direction into a valid unsigned Cocoa range.
-
-The modifier regression harness runs stock and patched libraries in separate processes, verifies the actual class/method image paths and library hashes, and exercises the compiled `flagsChanged:` handler. Its 20 cases cover nonmodifier event codes, left/right Command/Control/Option/Shift, Fn/Caps Lock forwarding, mixed modifiers and state updates after invalid packets. Only managed key dispatch is guarded; modifier-state updates, input-context forwarding and the superclass call always remain. Genuine letter key-down/up paths are unchanged. The original 19 text-context cases remain required, and the publisher also requires the paired modifier reports and exact harness source. End-to-end CmdA/CmdK behavior still needs native application QA; the null-parent harness does not claim that coverage.
-
-The native harness uses the actual loaded `AvnView`, including null and non-null output pointers, out-of-bounds and overflowing requests, empty storage, UTF-16 surrogate/combining text, reversed selection and signed endpoint bounds. It catches the stock Objective-C range exceptions to retain a safe failing baseline.
+Run pure-Python checks with `python3 -m unittest discover -s tools/FreeWNativeTextContext -p 'test_*.py'` using owned external TMPDIR. No app/native code is loaded by those tests. Capability tests in the standard Avalonia.Tests configuration exercise fail-closed package logic with built-in support references; they are not native shipping runtime proof.

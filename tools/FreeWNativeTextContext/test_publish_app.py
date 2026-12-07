@@ -11,6 +11,8 @@ import tempfile
 import unittest
 from unittest import mock
 
+import build_native as native_builder
+
 spec = importlib.util.spec_from_file_location("freew_publish_app", Path(__file__).with_name("publish_app.py"))
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
@@ -185,17 +187,41 @@ class ModifierEvidenceTests(unittest.TestCase):
         (self.directory / harness.name).write_bytes(harness.read_bytes())
         self.verification = {"modifierHarnessSha256": publisher.digest(harness),
             "stockLibrarySha256": "a" * 64, "signedLibrarySha256": "b" * 64}
-        for key, filename, sha, invalid in [
-                ("stockModifierRegression", "stock-modifier-regression.json", "a" * 64, 6),
-                ("patchedModifierRegression", "patched-modifier-regression.json", "b" * 64, 0)]:
+        for key, filename, sha in [
+                ("stockModifierRegression", "stock-modifier-regression.json", "a" * 64),
+                ("patchedModifierRegression", "patched-modifier-regression.json", "b" * 64)]:
             path = "/sanitized/" + filename + "/native.dylib"
-            self.verification[key] = {"schemaVersion": 1, "cases": 20, "libraryPath": path,
-                "classImage": path, "flagsChangedImage": path, "keyboardEventImage": path,
-                "keyDownImage": path, "librarySha256": sha, "imagesMatchExplicitLibrary": True,
-                "invalidDispatchFailures": invalid, "validModifierFailures": 0,
+            # Synthetic serialization fixture only; actual selector/code behavior is proved
+            # independently by the compiled V2 harness's manual vectors against both leaves.
+            rows = []
+            for vector in native_builder.modifier_case_expectations():
+                inputs = [{"originalEventCode": code, "eventFlags": flags,
+                    "eventType": 10 + index if vector["ordinary"] else 12}
+                    for index, (code, flags) in enumerate(vector["events"])]
+                row = {"name": vector["name"], "inputEvents": inputs, "passed": True,
+                    "manualExpected": [{"selectedScanCode": code, "type": kind}
+                        for code, kind, _ in vector["dispatches"]],
+                    "actualRequests": [{**inputs[event_index], "selectedScanCode": code, "type": kind,
+                        "selector": "keyboardEvent:withType:scanCode:"}
+                        for code, kind, event_index in vector["dispatches"]]}
+                if vector["ordinary"]:
+                    row["contextForwardCount"] = 0
+                else:
+                    row.update(initialFlags=vector["initial"], originalContextForwardOnceInOrder=True,
+                        onlyModifierScanCodes=True)
+                rows.append(row)
+            self.verification[key] = {"schemaVersion": 2, "contract": "AvnView.FlagsChanged.ScanCodeV2",
+                "cases": 21, "libraryPath": path, "classImage": path, "flagsChangedImage": path,
+                "keyboardEventImage": path, "keyDownImage": path, "scanCodeMethodImage": path,
+                "librarySha256": sha, "imagesMatchExplicitLibrary": True,
+                "inheritedTwoArgumentWrapper": True, "scanCodeMethodArgumentCount": 5,
+                "scanCodeArgumentType": "S", "scanCodeMethodTypeEncoding": "v32@0:8@16i24S28",
+                "keyboardEventTypeEncoding": "v28@0:8@16i24", "scanCodeCaptureImage": "/sanitized/harness",
+                "invalidHintTransitionFailures": 0, "validModifierFailures": 0,
                 "stateContinuityFailures": 0, "contextForwardingFailures": 0,
                 "capsFunctionFailures": 0, "mixedModifierFailures": 0,
-                "failures": ["invalid-flags-case-" + str(index) for index in range(invalid)]}
+                "unexpectedFlagsDispatchFailures": 0, "ordinaryForwardingFailures": 0,
+                "caseResults": rows, "failures": []}
         self.write_reports()
 
     def write_reports(self):
@@ -231,7 +257,8 @@ class ModifierEvidenceTests(unittest.TestCase):
 
     def test_positive_control_regression_is_rejected(self):
         for field in ["validModifierFailures", "stateContinuityFailures", "contextForwardingFailures",
-                "capsFunctionFailures", "mixedModifierFailures"]:
+                "capsFunctionFailures", "mixedModifierFailures", "invalidHintTransitionFailures",
+                "unexpectedFlagsDispatchFailures", "ordinaryForwardingFailures"]:
             with self.subTest(field=field):
                 self.verification["patchedModifierRegression"][field] = 1
                 self.write_reports()
@@ -239,12 +266,46 @@ class ModifierEvidenceTests(unittest.TestCase):
                     publisher.verify_modifier_evidence(self.directory, self.verification)
                 self.verification["patchedModifierRegression"][field] = 0
 
-    def test_stock_must_reproduce_the_specific_dispatch_defect(self):
-        self.verification["stockModifierRegression"]["invalidDispatchFailures"] = 0
-        self.verification["stockModifierRegression"]["failures"] = []
+    def test_stock_modifier_controls_must_pass_independently_of_text_context_red(self):
+        self.verification["stockModifierRegression"]["invalidHintTransitionFailures"] = 1
+        self.verification["stockModifierRegression"]["failures"] = ["logical modifier transition missing"]
         self.write_reports()
-        with self.assertRaisesRegex(RuntimeError, "RED/GREEN"):
+        with self.assertRaisesRegex(RuntimeError, "positive controls"):
             publisher.verify_modifier_evidence(self.directory, self.verification)
+
+    def test_legacy_or_incomplete_selector_and_wrapper_evidence_is_rejected(self):
+        for field, value in [("schemaVersion", 1), ("cases", 20), ("scanCodeMethodImage", "/other/native"),
+                ("inheritedTwoArgumentWrapper", False), ("scanCodeMethodArgumentCount", 4),
+                ("scanCodeArgumentType", "I"), ("scanCodeMethodTypeEncoding", "v28@0:8@16i24"),
+                ("scanCodeCaptureImage", self.verification["patchedModifierRegression"]["libraryPath"])]:
+            with self.subTest(field=field):
+                before = copy.deepcopy(self.verification["patchedModifierRegression"])
+                self.verification["patchedModifierRegression"][field] = value
+                self.write_reports()
+                with self.assertRaisesRegex(RuntimeError, "matching image/hash"):
+                    publisher.verify_modifier_evidence(self.directory, self.verification)
+                self.verification["patchedModifierRegression"] = before
+
+    def test_every_case_input_dispatch_and_forwarding_assertion_is_required(self):
+        changes = [lambda rows: rows.pop(),
+            lambda rows: rows[0].update(name=rows[1]["name"]),
+            lambda rows: rows[0].update(passed=False),
+            lambda rows: rows[0]["inputEvents"][0].update(originalEventCode=0),
+            lambda rows: rows[8]["actualRequests"][0].update(selectedScanCode=0),
+            lambda rows: rows[8]["actualRequests"][0].update(originalEventCode=55),
+            lambda rows: rows[0]["actualRequests"][0].update(selector="keyboardEvent:withType:"),
+            lambda rows: rows[0]["actualRequests"].pop(),
+            lambda rows: rows[0].update(originalContextForwardOnceInOrder=False),
+            lambda rows: rows[-1].update(contextForwardCount=2),
+            lambda rows: rows[-1]["actualRequests"].clear()]
+        for index, change in enumerate(changes):
+            with self.subTest(change=index):
+                before = copy.deepcopy(self.verification["patchedModifierRegression"])
+                change(self.verification["patchedModifierRegression"]["caseResults"])
+                self.write_reports()
+                with self.assertRaisesRegex(RuntimeError, "matching image/hash"):
+                    publisher.verify_modifier_evidence(self.directory, self.verification)
+                self.verification["patchedModifierRegression"] = before
 
     def test_changed_harness_source_is_rejected(self):
         path = self.directory / "ModifierKeyNativeTests.mm"

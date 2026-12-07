@@ -16,8 +16,8 @@ import sys
 import tempfile
 import zipfile
 
-MANAGED_NATIVE_SHA256 = "382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979"
-MANAGED_NATIVE_VERSION = "12.0.4+0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3"
+MANAGED_NATIVE_SHA256 = "cf636b79d6d877e26e04a0b36ca69e75df1e3fb064a591d4f717470ae6786e7c"
+MANAGED_NATIVE_VERSION = "12.0.4+106800d95337eb92053f1f31f8ed0a7ee0ca0559"
 MANIFEST_NAME = "FreeW.NativeTextContext.json"
 METADATA_KEY = "FreeW.NativeTextContext.Sha256"
 LICENSE_NAME = "FreeW.NativeTextContext.LICENSE.txt"
@@ -123,23 +123,21 @@ def verify_modifier_evidence(directory, verification):
             or not (directory / "ModifierKeyNativeTests.mm").is_file() \
             or digest(directory / "ModifierKeyNativeTests.mm") != digest(harness):
         raise RuntimeError("Native modifier regression harness source is missing or differs")
-    for key, filename, hash_key, invalid in [
-            ("stockModifierRegression", "stock-modifier-regression.json", "stockLibrarySha256", 6),
-            ("patchedModifierRegression", "patched-modifier-regression.json", "signedLibrarySha256", 0)]:
+    # Use the builder's exact V2 vectors/ABI checks; both new leaves are positive controls.
+    from build_native import validate_modifier_report
+    for key, filename, hash_key in [
+            ("stockModifierRegression", "stock-modifier-regression.json", "stockLibrarySha256"),
+            ("patchedModifierRegression", "patched-modifier-regression.json", "signedLibrarySha256")]:
         report = verification.get(key, {})
         expected_hash = verification.get(hash_key)
         path = report.get("libraryPath")
         if not isinstance(expected_hash, str) or not re.fullmatch(r"[0-9a-f]{64}", expected_hash) \
-                or report.get("schemaVersion") != 1 or report.get("cases") != 20 \
-                or report.get("imagesMatchExplicitLibrary") is not True \
-                or report.get("librarySha256") != expected_hash or not isinstance(path, str) or not path \
-                or any(report.get(field) != path for field in
-                    ("classImage", "flagsChangedImage", "keyboardEventImage", "keyDownImage")) \
-                or any(report.get(field) != 0 for field in ("validModifierFailures", "stateContinuityFailures",
-                    "contextForwardingFailures", "capsFunctionFailures", "mixedModifierFailures")) \
-                or report.get("invalidDispatchFailures") != invalid \
-                or not isinstance(report.get("failures"), list) or len(report["failures"]) != invalid:
-            raise RuntimeError("Native modifier regression lacks matching image/hash and RED/GREEN controls")
+                or not isinstance(path, str) or not path or not Path(path).is_absolute():
+            raise RuntimeError("Native modifier regression lacks matching image/hash and positive controls")
+        try:
+            validate_modifier_report(report, Path(path), expected_hash)
+        except RuntimeError as error:
+            raise RuntimeError("Native modifier regression lacks matching image/hash and positive controls: " + str(error)) from error
         if not (directory / filename).is_file() or json.loads((directory / filename).read_text()) != report:
             raise RuntimeError("Native modifier report file differs from build verification")
 

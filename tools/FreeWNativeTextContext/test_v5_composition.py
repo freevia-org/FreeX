@@ -44,6 +44,15 @@ class CompositionIdentityTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "provenance"):
             verifier.validate_composition(dict(self.manifest, **previous), dict(self.build, **previous), self.library_hash)
 
+    def test_previous_bookmarks_and_family1_sources_cannot_approve_family2(self):
+        for source, bridge in [
+                ("0b2fff09b5983ea0e4d6c2d5ccb7aaf144a549d3", "382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979"),
+                ("9b73f4b0ab6bae3dae980aaf3e46c31dcca1f2e3", pins.MANAGED_NATIVE_SHA256)]:
+            previous = {"dependencyCommit": source, "managedNativeVersion": "12.0.4+" + source,
+                "managedNativeSha256": bridge}
+            with self.subTest(source=source), self.assertRaisesRegex(RuntimeError, "provenance"):
+                verifier.validate_composition(dict(self.manifest, **previous), dict(self.build, **previous), self.library_hash)
+
     def test_canonical_v5_binary_is_not_a_composed_text_patch(self):
         manifest = dict(self.manifest, librarySha256=pins.STOCK_SHA256)
         build = dict(self.build, signedLibrarySha256=pins.STOCK_SHA256)
