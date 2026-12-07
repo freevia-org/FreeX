@@ -34,7 +34,8 @@ public sealed class AllStoryParagraphPropertiesReviewSessionTests
     {
         var f = Fixture.Create(ordered ? "ordered-footer" : "header");
         var story = f.Document.Footer ?? f.Document.Header!;
-        f.Document.Header = story; f.Document.Footer = story;
+        // One Word header part can be shared by same-role default/even header routes.
+        f.Document.Footer = null; f.Document.Header = story; f.Document.EvenHeader = story;
         f.Validate(); var original = PropertiesEntry(f); var pane = Pane(f.Session);
         var state = pane.Refresh().State;
         state.Entries.Count(entry => entry.Target == RevisionEntryTarget.ParagraphProperties).Should().Be(1);
@@ -45,7 +46,7 @@ public sealed class AllStoryParagraphPropertiesReviewSessionTests
         RevisionList.IsSameTarget(original, pane.State.SelectedRevision!).Should().BeTrue();
         pane.Reject(original).MutationApplied.Should().BeTrue(); AssertResolved(f, true, false);
         f.Session.Commands.Undo().Should().BeTrue(); AssertResolved(f, false, false);
-        f.Document.Header.Should().BeSameAs(story); f.Document.Footer.Should().BeSameAs(story);
+        f.Document.Header.Should().BeSameAs(story); f.Document.EvenHeader.Should().BeSameAs(story);
     }
 
     [Theory]

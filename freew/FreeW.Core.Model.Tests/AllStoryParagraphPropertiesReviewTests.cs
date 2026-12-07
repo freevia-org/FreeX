@@ -9,8 +9,7 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         "footnote-legacy", "endnote-legacy", "footnote-root", "endnote-root",
         "footnote-cell", "endnote-cell", "footnote-nested", "endnote-nested",
         "shape-body", "shape-cell", "shape-body-nested", "shape-header", "shape-header-nonfinal", "shape-header-ordered-cell",
-        "shape-footnote-legacy", "shape-endnote-legacy", "shape-footnote-cell", "shape-endnote-cell",
-        "group-body", "group-cell", "group-body-nested", "group-header-ordered-cell", "group-footnote-cell", "group-endnote-cell",
+        "group-body", "group-cell", "group-body-nested", "group-header-ordered-cell",
     }.Select((surface, index) => new object[] { surface, index % 2 == 0 });
 
     [Theory]
@@ -21,6 +20,47 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         var entry = PropertiesEntry(f.Document, f.Source);
         var bus = new DocumentCommandBus(new Context(f.Document));
         ResolveAndReplay(f, bus, entry, accept);
+    }
+
+    [Theory]
+    [InlineData("shape-footnote-legacy")]
+    [InlineData("shape-endnote-legacy")]
+    [InlineData("shape-footnote-cell")]
+    [InlineData("shape-endnote-cell")]
+    [InlineData("group-footnote-cell")]
+    [InlineData("group-endnote-cell")]
+    public void WordUnsupportedNoteTextboxesPreserveStoredDataWithoutNewPropertiesAuthority(string surface)
+    {
+        // MS-OE376 2.1.556: the standard permits txbxContent in notes, but Word does not.
+        // https://learn.microsoft.com/en-us/openspecs/office_standards/ms-oe376/c559f6ca-467d-4940-bb68-cfa7ca96ea42
+        // Keep generic stored data and all established run/mark behavior; this is not a new
+        // editable pPr row or a Word UI authoring/resolution requirement for note textboxes.
+        var f = Fixture.Create(surface); f.ValidateGraph(); var state = new SourceState(f);
+        var footnote = surface.Contains("footnote", StringComparison.Ordinal);
+        var aliases = footnote ? f.Document.Footnotes[7].Content : f.Document.Endnotes[7].Content;
+        var originalAliases = aliases.ToArray();
+        var roots = footnote ? f.Document.Footnotes[7].OrderedBlocks : f.Document.Endnotes[7].OrderedBlocks;
+        var textBox = f.TextBox!; var anchor = f.Anchor!;
+        var originalRoots = roots?.ToArray(); var shapeParagraphs = textBox.TextParagraphs.ToArray();
+        var originalShape = anchor.Shape; var originalGroup = anchor.DrawingGroup;
+        var groupChildren = originalGroup?.Children.Cast<object>().ToArray();
+        var inner = originalGroup?.Children.OfType<DrawingGroup>().Single();
+        var innerChildren = inner?.Children.Cast<object>().ToArray();
+        var bus = new DocumentCommandBus(new Context(f.Document)); var before = bus.GetCommittedState(); var changed = 0;
+        bus.Changed += () => changed++;
+        var entries = RevisionList.Enumerate(f.Document);
+        entries.Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties && ReferenceEquals(entry.Paragraph, f.Source))
+            .Should().BeEmpty("excluded Word textbox containers cannot gain the new pPr authority");
+        var legacy = entries.Where(entry => entry.Target != RevisionEntryTarget.ParagraphProperties && ReferenceEquals(entry.Paragraph, f.Source)).ToArray();
+        AssertLegacyCopies(legacy, f.Source, surface.StartsWith("group-", StringComparison.Ordinal) ? 0 : 1);
+        state.AssertUnchanged(f); aliases.Should().Equal(originalAliases, (a, b) => ReferenceEquals(a, b));
+        if (roots is not null) roots.Should().Equal(originalRoots!, (a, b) => ReferenceEquals(a, b));
+        textBox.TextParagraphs.Should().Equal(shapeParagraphs, (a, b) => ReferenceEquals(a, b));
+        anchor.Shape.Should().BeSameAs(originalShape); anchor.DrawingGroup.Should().BeSameAs(originalGroup);
+        if (originalGroup is not null) originalGroup.Children.Cast<object>().Should().Equal(groupChildren!, (a, b) => ReferenceEquals(a, b));
+        if (inner is not null) inner.Children.Cast<object>().Should().Equal(innerChildren!, (a, b) => ReferenceEquals(a, b));
+        changed.Should().Be(0); bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeFalse();
+        bus.GetCommittedState().Should().Be(before);
     }
 
     [Theory]
@@ -57,12 +97,12 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         var f = SharedHeader(ordered); f.ValidateGraph();
         var entries = RevisionList.Enumerate(f.Document); var legacy = entries.Where(entry => entry.Target != RevisionEntryTarget.ParagraphProperties).ToArray();
         AssertLegacyCopies(legacy, f.Source, 3);
-        f.Document.FinalSectionHeadersFooters.Footer.Should().BeNull("inheritance is not another physical story attachment");
+        f.Document.FinalSectionHeadersFooters.EvenHeader.Should().BeNull("inheritance is not another physical story attachment");
         entries.Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties).Should().ContainSingle()
             .Which.Paragraph.Should().BeSameAs(f.Source);
         ResolveAndReplay(f, new DocumentCommandBus(new Context(f.Document)), PropertiesEntry(f.Document, f.Source), accept: false);
         f.Section!.HeadersFooters.Header.Should().BeSameAs(f.Story);
-        f.Section.HeadersFooters.Footer.Should().BeSameAs(f.Story);
+        f.Section!.HeadersFooters.EvenHeader.Should().BeSameAs(f.Story);
         f.Document.Header.Should().BeSameAs(f.Story);
     }
 
@@ -76,10 +116,10 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         var f = SharedHeader(ordered: true); f.ValidateGraph(); var entry = PropertiesEntry(f.Document, f.Source);
         switch (change)
         {
-            case "add-route": f.Document.EvenFooter = f.Story; break;
-            case "remove-route": f.Section!.HeadersFooters.Footer = null; break;
-            case "replace-slot": f.Section!.HeadersFooters.Footer = HeaderFooter.FromOrderedBlocks([new Paragraph("New part")]); break;
-            case "replace-store": f.Section!.HeadersFooters = new SectionHeadersFooters { Header = f.Story, Footer = f.Story }; break;
+            case "add-route": f.Document.FirstHeader = f.Story; break;
+            case "remove-route": f.Section!.HeadersFooters.EvenHeader = null; break;
+            case "replace-slot": f.Section!.HeadersFooters.EvenHeader = HeaderFooter.FromOrderedBlocks([new Paragraph("New part")]); break;
+            case "replace-store": f.Section!.HeadersFooters = new SectionHeadersFooters { Header = f.Story, EvenHeader = f.Story }; break;
         }
         HeaderFooter.ValidateOrderedDocumentOwnership(f.Document);
         AssertStaleWithoutWrites(f, entry);
@@ -93,6 +133,7 @@ public sealed class AllStoryParagraphPropertiesReviewTests
     [InlineData("two-note-keys")]
     [InlineData("two-shape-anchors")]
     [InlineData("body-group-shape")]
+    [InlineData("body-group-note-shape")]
     public void MultipleCanonicalParentsGrantNoPropertiesAuthorityWhileLegacyMultiplicityStaysVisible(string alias)
     {
         var f = Fixture.Create("body-cell");
@@ -114,13 +155,14 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         }
         else
         {
-            f = Fixture.Create("group-body"); f.Document.Blocks.Add(f.Source);
+            f = Fixture.Create(alias == "body-group-shape" ? "group-body" : "group-footnote-cell");
+            f.Document.Blocks.Add(f.Source);
         }
         // These are deliberate legacy alias graphs, not ordered-story constructor violations.
         var entries = RevisionList.Enumerate(f.Document);
         entries.Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties && ReferenceEquals(entry.Paragraph, f.Source)).Should().BeEmpty();
         var legacy = entries.Where(entry => entry.Target != RevisionEntryTarget.ParagraphProperties && ReferenceEquals(entry.Paragraph, f.Source)).ToArray();
-        AssertLegacyCopies(legacy, f.Source, alias == "body-group-shape" ? 1 : 2);
+        AssertLegacyCopies(legacy, f.Source, alias is "body-group-shape" or "body-group-note-shape" ? 1 : 2);
     }
 
     [Theory]
@@ -133,7 +175,7 @@ public sealed class AllStoryParagraphPropertiesReviewTests
     [InlineData("endnote-cell")]
     [InlineData("shape-body")]
     [InlineData("shape-header-ordered-cell")]
-    [InlineData("group-footnote-cell")]
+    [InlineData("group-header-ordered-cell")]
     public void EqualDataForeignContainersCannotInheritACapturedEntry(string surface)
     {
         var f = Fixture.Create(surface); f.ValidateGraph(); var entry = PropertiesEntry(f.Document, f.Source);
@@ -360,7 +402,8 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         var f = Fixture.Unattached(NewDocument()); var section = new Section(new PageSettings()); f.Section = section;
         f.Document.Blocks.Add(new Paragraph("Section boundary") { SectionBreak = section });
         f.Story = ordered ? HeaderFooter.FromOrderedBlocks([CellRoot(f.Source, true)]) : new HeaderFooter { Paragraphs = { f.Source } };
-        section.HeadersFooters.Header = f.Story; section.HeadersFooters.Footer = f.Story; f.Document.Header = f.Story;
+        // Shared Word part attachments stay within the header role (never Header plus Footer).
+        section.HeadersFooters.Header = f.Story; section.HeadersFooters.EvenHeader = f.Story; f.Document.Header = f.Story;
         f.ValidateStructure = () => { HeaderFooter.ValidateOrderedDocumentOwnership(f.Document); f.Story.EnsureValidStructure(); }; return f;
     }
     private sealed class Fixture
@@ -487,9 +530,12 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         private readonly KeyValuePair<int, Footnote>[] _footnotes;
         private readonly KeyValuePair<int, Endnote>[] _endnotes;
         private readonly object?[] _stories;
+        private readonly TabStop[] _currentTabs;
+        private readonly TabStop[] _previousTabs;
         internal SourceState(Fixture f)
         {
             _style = f.Source.StyleId; _formatting = f.Source.Formatting; _revision = f.Source.ParagraphFormatRevision;
+            _currentTabs = f.Source.Formatting.TabStops.ToArray(); _previousTabs = f.Revision.PreviousParagraphFormatting.TabStops.ToArray();
             _runs = f.Source.Runs.ToArray(); _blocks = f.Document.Blocks.ToArray();
             _footnotes = f.Document.Footnotes.ToArray(); _endnotes = f.Document.Endnotes.ToArray();
             _stories = f.Document.Sections.SelectMany(section => new object?[] { section.HeadersFooters,
@@ -513,6 +559,7 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         {
             AssertOtherSourceUnchanged(f); f.Source.StyleId.Should().Be(_style); f.Source.Formatting.Should().BeSameAs(_formatting);
             f.Source.ParagraphFormatRevision.Should().BeSameAs(_revision);
+            f.Source.Formatting.TabStops.Should().Equal(_currentTabs); f.Revision.PreviousParagraphFormatting.TabStops.Should().Equal(_previousTabs);
         }
     }
     private sealed class Context(TextDocument document) : IDocumentCommandContext { public TextDocument Document => document; }
