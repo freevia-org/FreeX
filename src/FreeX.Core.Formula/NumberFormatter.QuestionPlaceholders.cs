@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 
 namespace FreeX.Core.Formula;
 
@@ -148,6 +148,14 @@ public static partial class NumberFormatter
 
             if (textIndex < missingCount && formatChar == '?' && chars[textIndex] == '0')
                 chars[textIndex] = ' ';
+        }
+
+        // A thousands separator inside the blanked leading positions is blank too: Excel shows
+        // 1234567 in "?,?????????" as "    1,234,567", not " ,  1,234,567".
+        for (var i = 0; i < chars.Length && !char.IsDigit(chars[i]); i++)
+        {
+            if (chars[i] != ' ')
+                chars[i] = ' ';
         }
 
         return sign + new string(chars);

@@ -1,13 +1,14 @@
-namespace FreeX.Core.IO.Xlsb;
+namespace FreeX.Core.Formula;
 
-// Built-in function table for BIFF12 (.xlsb) formula tokens: the Excel function index (Ftab)
+// Excel built-in function table, shared by the .xlsb formula tokens (Core.IO) and the
+// legacy implicit-intersection rewrite (LegacyImplicitIntersectionRewriter): the Excel function index (Ftab)
 // used by PtgFunc/PtgFuncVar, the parameter count range, and the token class Excel gives the
 // result and each parameter (R = reference, V = value, A = array; the last class repeats, or the
 // last two when parameters come in pairs). Functions without an index here are written the way
 // Excel writes newer functions: as a call through a hidden "_xlfn." defined name.
-internal static partial class XlsbFunctionTable
+public static partial class ExcelFunctionTable
 {
-    private static readonly XlsbFunctionInfo[] Entries =
+    private static readonly ExcelFunctionInfo[] Entries =
     [
         new(0, "COUNT", 0, 255, 'V', "R", false, false),
         new(1, "IF", 2, 3, 'R', "VR", false, false),
