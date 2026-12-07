@@ -3356,7 +3356,8 @@ public static partial class DocxWriter
     /// paragraph previously had default formatting". This element is the LAST child of the paragraph's
     /// w:pPr, after w:sectPr, mirroring how w:rPrChange is the last child of w:rPr.
     /// </summary>
-    private static XElement BuildPPrChange(ParagraphFormatRevision revision, IdAllocator ids, bool? effectiveRtl = null)
+    private static XElement BuildPPrChange(ParagraphFormatRevision revision, IdAllocator ids,
+        string? previousStyleId, bool? effectiveRtl = null)
     {
         var change = new XElement(W + "pPrChange",
             new XAttribute(W + "id", ids.NextRevisionId()));
@@ -3367,7 +3368,11 @@ public static partial class DocxWriter
         // The nested w:pPr captures the previous paragraph formatting. Use the style-scoped builder
         // (alignment, indents, spacing) since pPrChange carries only formatting, never list/section
         // instance concerns. Always emit the element even when empty to signal "previously default".
-        change.Add(BuildStyleParagraphProperties(revision.PreviousParagraphFormatting, effectiveRtl: effectiveRtl) ?? new XElement(W + "pPr"));
+        var previous = BuildStyleParagraphProperties(revision.PreviousParagraphFormatting, effectiveRtl: effectiveRtl)
+            ?? new XElement(W + "pPr");
+        if (!string.IsNullOrEmpty(previousStyleId))
+            previous.AddFirst(new XElement(W + "pStyle", new XAttribute(W + "val", previousStyleId)));
+        change.Add(previous);
         return change;
     }
 
@@ -3638,7 +3643,8 @@ public static partial class DocxWriter
         // explicitly switches it off (or vice versa). Resolve its own snapshot without authoring bidi.
         bool? previousEffectiveRtl = directionDocument is not null && paragraph.ParagraphFormatRevision is { } previousRevision
             ? ParagraphStyleCascade.ResolveDirection(directionDocument, new Paragraph
-                { StyleId = paragraph.StyleId, Formatting = previousRevision.PreviousParagraphFormatting }) : null;
+                { StyleId = previousRevision.PreviousStyle is { } prior ? prior.StyleId : paragraph.StyleId,
+                    Formatting = previousRevision.PreviousParagraphFormatting }) : null;
         var pPr = BuildParagraphProperties(paragraph, partsBySection, preservedNumbering, restartOverrides, drawings.Ids,
             effectiveRtl, previousEffectiveRtl);
         if (pPr is not null)
@@ -4267,7 +4273,8 @@ public static partial class DocxWriter
         // An empty nested w:pPr is always emitted (signals "previous default formatting"), mirroring how
         // w:rPrChange always carries a nested w:rPr even when empty.
         if (paragraph.ParagraphFormatRevision is { } pPrRevision && ids is not null)
-            pPr.Add(BuildPPrChange(pPrRevision, ids, previousEffectiveRtl));
+            pPr.Add(BuildPPrChange(pPrRevision, ids,
+                pPrRevision.PreviousStyle is { } prior ? prior.StyleId : paragraph.StyleId, previousEffectiveRtl));
 
         return pPr.HasElements ? pPr : null;
     }

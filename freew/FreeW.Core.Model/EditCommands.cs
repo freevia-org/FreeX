@@ -155,6 +155,8 @@ public sealed class SetParagraphFormattingCommand(int index, ParagraphFormatting
 {
     private ParagraphFormatting? _previous;
     private ParagraphFormatRevision? _previousRevision;
+    private ParagraphFormatRevision? _acceptedRevision;
+    private bool _revisionDecisionCaptured;
     private PreservedNumbering? _previousPreservedNumbering;
     private bool _clearedPreservedNumbering;
 
@@ -170,13 +172,16 @@ public sealed class SetParagraphFormattingCommand(int index, ParagraphFormatting
         _previous = paragraph.Formatting;
         _previousRevision = paragraph.ParagraphFormatRevision;
         _previousPreservedNumbering = paragraph.PreservedNumbering;
-        paragraph.Formatting = formatting;
-        if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
-            && formatting != _previous
-            && paragraph.ParagraphFormatRevision is null)
+        if (!_revisionDecisionCaptured)
         {
-            paragraph.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_previous, context.RevisionAuthor);
+            _acceptedRevision = TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+                && formatting != _previous && _previousRevision is null
+                ? TrackedFormattingRevisionFactory.ForParagraph(_previous, paragraph.StyleId, context.RevisionAuthor)
+                : _previousRevision;
+            _revisionDecisionCaptured = true;
         }
+        paragraph.Formatting = formatting;
+        paragraph.ParagraphFormatRevision = _acceptedRevision;
 
         // An explicit paragraph-formatting edit that changes ListKind is the user deciding this
         // paragraph's list state — on, off, or a different kind. Any foreign numbering captured on
@@ -224,29 +229,63 @@ public sealed class SetParagraphFormattingCommand(int index, ParagraphFormatting
 /// snapshotting the previous style id for undo. Setting <paramref name="styleId"/> to null clears the
 /// style back to the document defaults.
 /// </summary>
-public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocumentCommand
+public sealed class SetParagraphStyleCommand(int index, string? styleId) : IDocumentCommand, IDocumentCommandAvailabilityPreflight
 {
     private string? _previous;
+    private ParagraphFormatRevision? _previousRevision;
+    private ParagraphFormatRevision? _acceptedRevision;
+    private bool _revisionDecisionCaptured;
     private bool _applied;
 
     public string Label => "Apply Style";
 
     // r205 census, fixed r206: an equal-value setter -- see SetCellShadingCommand.HasEffect.
-    public bool HasEffect(IDocumentCommandContext context) =>
-        TryGetParagraph(context, index, out var target) && target.StyleId != styleId;
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        if (!TryGetParagraph(context, index, out var target) || target.StyleId == styleId) return false;
+        ValidateFirstTrackedStyleChange(context, target);
+        return true;
+    }
 
     public void Apply(IDocumentCommandContext context)
     {
         if (!TryGetParagraph(context, index, out var paragraph)) return;
+        ValidateFirstTrackedStyleChange(context, paragraph);
         _previous = paragraph.StyleId;
+        _previousRevision = paragraph.ParagraphFormatRevision;
+        if (!_revisionDecisionCaptured)
+        {
+            _acceptedRevision = TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+                && _previous != styleId && _previousRevision is null
+                ? TrackedFormattingRevisionFactory.ForParagraph(paragraph.Formatting, _previous, context.RevisionAuthor)
+                : _previousRevision;
+            _revisionDecisionCaptured = true;
+        }
         paragraph.StyleId = styleId;
+        paragraph.ParagraphFormatRevision = _acceptedRevision;
         _applied = true;
+    }
+
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context)
+    {
+        if (TryGetParagraph(context, index, out var paragraph))
+            ValidateFirstTrackedStyleChange(context, paragraph);
+    }
+    void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
+
+    private void ValidateFirstTrackedStyleChange(IDocumentCommandContext context, Paragraph paragraph)
+    {
+        if (!_revisionDecisionCaptured)
+            TrackedFormattingRevisionFactory.ValidateParagraphStyleChange(context.Document, paragraph, styleId);
     }
 
     public void Revert(IDocumentCommandContext context)
     {
         if (_applied && TryGetParagraph(context, index, out var styleTarget))
+        {
             styleTarget.StyleId = _previous;
+            styleTarget.ParagraphFormatRevision = _previousRevision;
+        }
     }
 
     // r521: sibling of r520's TryGetTable. Same unchecked cast, and worse placed -- HasEffect
@@ -2851,11 +2890,21 @@ internal static class TrackedFormattingRevisionFactory
     public static bool ShouldTrack(TextDocument document) =>
         document.TrackRevisions && !document.DoNotTrackFormatting;
 
+    internal static void ValidateParagraphStyleChange(TextDocument document, Paragraph paragraph, string? styleId)
+    {
+        if (paragraph.StyleId != styleId && ShouldTrack(document)
+            && paragraph.ParagraphFormatRevision is { PreviousStyle: null })
+            throw new InvalidOperationException("The pending paragraph revision did not capture its prior style.");
+    }
+
     public static FormatRevision ForRun(RunFormatting previous, string? author) =>
         new(previous, NormalizeAuthor(author), CurrentDateXml());
 
     public static ParagraphFormatRevision ForParagraph(ParagraphFormatting previous, string? author) =>
         new(previous, NormalizeAuthor(author), CurrentDateXml());
+
+    public static ParagraphFormatRevision ForParagraph(ParagraphFormatting previous, string? previousStyleId, string? author) =>
+        new(previous, NormalizeAuthor(author), CurrentDateXml()) { PreviousStyle = new(previousStyleId) };
 
     internal static string NormalizeAuthor(string? author) =>
         string.IsNullOrWhiteSpace(author) ? DefaultAuthor : author.Trim();

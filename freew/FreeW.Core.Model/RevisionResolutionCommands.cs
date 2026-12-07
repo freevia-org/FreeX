@@ -474,6 +474,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         private readonly List<RunSnapshot> _runSnapshots;
         private readonly (Run Run, Shape? Shape)[] _shapeAttachments;
         private readonly ParagraphFormatting _formatting;
+        private readonly string? _styleId;
         private readonly ParagraphFormatRevision? _formatRevision;
         private readonly RevisionKind _markRevision;
         private readonly string? _markAuthor;
@@ -486,6 +487,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             List<Run> runs,
             List<RunSnapshot> runSnapshots,
             ParagraphFormatting formatting,
+            string? styleId,
             ParagraphFormatRevision? formatRevision,
             RevisionKind markRevision,
             string? markAuthor,
@@ -499,6 +501,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             _runSnapshots = runSnapshots;
             _shapeAttachments = runs.Select(run => (run, run.Shape)).ToArray();
             _formatting = formatting;
+            _styleId = styleId;
             _formatRevision = formatRevision;
             _markRevision = markRevision;
             _markAuthor = markAuthor;
@@ -525,6 +528,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
                 runs,
                 runSnapshots,
                 paragraph.Formatting,
+                paragraph.StyleId,
                 paragraph.ParagraphFormatRevision,
                 paragraph.MarkRevision,
                 paragraph.MarkRevisionAuthor,
@@ -533,7 +537,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
                 paragraph.BookmarkBoundaries.ToArray(),
                 128 + runs.Count * 2 * IntPtr.Size + runSnapshots.Sum(run => run.EstimatedBytes)
                     + paragraph.BookmarkNames.Sum(name => 24 + name.Length * sizeof(char))
-                    + paragraph.BookmarkBoundaries.Count * 64);
+                    + paragraph.BookmarkBoundaries.Count * 64 + IntPtr.Size
+                    + (paragraph.StyleId?.Length ?? 0) * sizeof(char));
         }
 
         public void Restore()
@@ -544,6 +549,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             _paragraph.Runs.Clear();
             _paragraph.Runs.AddRange(_runs);
             _paragraph.Formatting = _formatting;
+            _paragraph.StyleId = _styleId;
             _paragraph.ParagraphFormatRevision = _formatRevision;
             _paragraph.MarkRevision = _markRevision;
             _paragraph.MarkRevisionAuthor = _markAuthor;

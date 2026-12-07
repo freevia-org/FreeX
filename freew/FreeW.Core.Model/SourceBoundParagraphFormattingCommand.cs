@@ -13,6 +13,8 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
     private readonly string? _linkedStyleId;
     private ParagraphFormatting? _previous;
     private ParagraphFormatRevision? _previousRevision;
+    private ParagraphFormatRevision? _acceptedRevision;
+    private bool _revisionDecisionCaptured;
     private PreservedNumbering? _previousNumbering;
     private string? _previousStyle;
     private bool _clearedNumbering;
@@ -42,6 +44,7 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
     public bool HasEffect(IDocumentCommandContext context)
     {
         Validate(context);
+        ValidateFirstTrackedStyleChange(context);
         return Source.Formatting != _formatting
             || (_linkedStyleId is not null && Source.StyleId != _linkedStyleId);
     }
@@ -49,14 +52,22 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
     public void Apply(IDocumentCommandContext context)
     {
         Validate(context); _target.ValidateAvailability();
+        ValidateFirstTrackedStyleChange(context);
         _previous = Source.Formatting;
         _previousRevision = Source.ParagraphFormatRevision;
         _previousNumbering = Source.PreservedNumbering;
         _previousStyle = Source.StyleId;
+        if (!_revisionDecisionCaptured)
+        {
+            var changed = _formatting != _previous || (_linkedStyleId is not null && _linkedStyleId != _previousStyle);
+            _acceptedRevision = TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
+                && changed && _previousRevision is null
+                ? TrackedFormattingRevisionFactory.ForParagraph(_previous, _previousStyle, context.RevisionAuthor)
+                : _previousRevision;
+            _revisionDecisionCaptured = true;
+        }
         Source.Formatting = _formatting;
-        if (TrackedFormattingRevisionFactory.ShouldTrack(context.Document)
-            && _formatting != _previous && Source.ParagraphFormatRevision is null)
-            Source.ParagraphFormatRevision = TrackedFormattingRevisionFactory.ForParagraph(_previous, context.RevisionAuthor);
+        Source.ParagraphFormatRevision = _acceptedRevision;
         _clearedNumbering = _previousNumbering is not null && _formatting.ListKind != _previous.ListKind;
         if (_clearedNumbering) Source.PreservedNumbering = null;
         if (_linkedStyleId is not null) Source.StyleId = _linkedStyleId;
@@ -76,9 +87,15 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
     void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) => Validate(context);
     void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context)
     {
-        Validate(context); _target.ValidateAvailability();
+        Validate(context); _target.ValidateAvailability(); ValidateFirstTrackedStyleChange(context);
     }
     void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
+
+    private void ValidateFirstTrackedStyleChange(IDocumentCommandContext context)
+    {
+        if (!_revisionDecisionCaptured && _linkedStyleId is not null)
+            TrackedFormattingRevisionFactory.ValidateParagraphStyleChange(context.Document, Source, _linkedStyleId);
+    }
 
     private void Validate(IDocumentCommandContext context)
     {

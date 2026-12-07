@@ -538,7 +538,11 @@ public static class TrackChanges
         if (paragraph.ParagraphFormatRevision is { } pFormatRevision)
         {
             if (!accept)
+            {
                 paragraph.Formatting = pFormatRevision.PreviousParagraphFormatting;
+                if (pFormatRevision.PreviousStyle is { } previousStyle)
+                    paragraph.StyleId = previousStyle.StyleId;
+            }
             paragraph.ParagraphFormatRevision = null; resolved++;
         }
 

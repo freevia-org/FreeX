@@ -106,6 +106,21 @@ public sealed class ParagraphFormattingTarget
         get { try { Validate(_document); ValidateAvailability(); return true; } catch (InvalidOperationException) { return false; } }
     }
 
+    /// <summary>Checks an initial named paragraph-style edit against this original owner and the
+    /// same tracked-revision policy used when the command executes. No catalog entry is seeded.</summary>
+    public bool CanApplyLinkedStyle(string styleId)
+    {
+        if (string.IsNullOrWhiteSpace(styleId)) return false;
+        try
+        {
+            Validate(_document);
+            ValidateAvailability();
+            TrackedFormattingRevisionFactory.ValidateParagraphStyleChange(_document, Paragraph, styleId);
+            return true;
+        }
+        catch (InvalidOperationException) { return false; }
+    }
+
     public bool ContinuesNumberList
     {
         get
