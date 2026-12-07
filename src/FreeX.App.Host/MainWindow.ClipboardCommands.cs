@@ -6,6 +6,7 @@ using System.Windows;
 using Free.Shared.AppServices;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Editing;
+using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -65,6 +66,128 @@ public partial class MainWindow
     private void CutBtn_Click(object sender, RoutedEventArgs e)   { ExecuteCopy(isCut: true); }
     private void CopyBtn_Click(object sender, RoutedEventArgs e)  { ExecuteCopy(); }
     private void PasteBtn_Click(object sender, RoutedEventArgs e) { ExecutePaste(); }
+
+    private void CopyAsPictureAsPrintedMenuItem_Click(object sender, RoutedEventArgs e) =>
+        CopySelectedRangeAsPrintedPicture();
+
+    private void CopySelectedRangeAsPrintedPicture()
+    {
+        if (_isOpeningFile || _isSavingFile)
+            return;
+
+        _drawingObjectClipboard.Clear();
+        if (TryCopySelectedDrawingObject(isCut: false))
+            return;
+
+        if (SheetGrid.SelectedRange is not { } range)
+            return;
+
+        if (SheetGrid.SelectedRanges is { Count: > 1 })
+        {
+            ShowCommandError(new CommandOutcome(false, "Copy as Picture supports one contiguous cell range."), "Copy as Picture");
+            return;
+        }
+
+        var sheet = _workbook.GetSheet(range.Start.Sheet);
+        if (sheet is null || !WorksheetPrintRenderPlanner.TryBuild(
+                sheet, range, ignorePrintArea: true, out var printPlan))
+        {
+            ShowCommandError(new CommandOutcome(false, UiText.Get("MainLoc_CopyFailed")), "Copy as Picture");
+            return;
+        }
+
+        try
+        {
+            var document = PrintRenderer.RenderWorksheet(
+                _workbook,
+                sheet.Id,
+                _viewportService,
+                printRangeOverride: range,
+                ignorePrintArea: true,
+                workbookDirectory: ResolveWorkbookDirectoryForHeaderFooter());
+            var image = RenderPrintPagesAsCompositePng(document, printPlan.GridPageCount);
+            if (image is null)
+            {
+                ShowCommandError(new CommandOutcome(false, "The selected range is too large to copy as one bitmap."), "Copy as Picture");
+                return;
+            }
+
+            SetClipboardDataWithRetry(new PlatformClipboardContent(Image: image));
+            RefreshStatusBar();
+        }
+        catch (Exception ex)
+        {
+            ShowCommandError(new CommandOutcome(false, $"Copy as Picture failed: {ex.Message}"), "Copy as Picture");
+        }
+    }
+
+    internal static PlatformClipboardImage? RenderPrintPagesAsCompositePng(
+        System.Windows.Documents.FixedDocument document,
+        int gridPageCount)
+    {
+        const long maxPixels = 16_000_000;
+        if (gridPageCount <= 0 || document.Pages.Count < gridPageCount)
+            return null;
+
+        var pages = new List<System.Windows.Media.Imaging.BitmapSource>(gridPageCount);
+        var width = 0;
+        var totalHeight = 0;
+        for (var index = 0; index < gridPageCount; index++)
+        {
+            var pageContent = document.Pages[index];
+            pageContent.GetPageRoot(forceReload: false);
+            if (pageContent.Child is not System.Windows.Documents.FixedPage page)
+                return null;
+
+            var pageWidth = page.Width > 0 && double.IsFinite(page.Width)
+                ? (int)Math.Ceiling(page.Width)
+                : 0;
+            var pageHeight = page.Height > 0 && double.IsFinite(page.Height)
+                ? (int)Math.Ceiling(page.Height)
+                : 0;
+            if (pageWidth <= 0 || pageHeight <= 0 ||
+                (long)Math.Max(width, pageWidth) * (totalHeight + pageHeight) > maxPixels)
+                return null;
+
+            var size = new Size(pageWidth, pageHeight);
+            page.Measure(size);
+            page.Arrange(new Rect(size));
+            page.UpdateLayout();
+            var bitmap = new System.Windows.Media.Imaging.RenderTargetBitmap(
+                pageWidth, pageHeight, 96, 96,
+                System.Windows.Media.PixelFormats.Pbgra32);
+            bitmap.Render(page);
+            bitmap.Freeze();
+            pages.Add(bitmap);
+            width = Math.Max(width, pageWidth);
+            totalHeight += pageHeight;
+        }
+
+        if (width <= 0 || totalHeight <= 0 || (long)width * totalHeight > maxPixels)
+            return null;
+
+        var composite = new System.Windows.Media.Imaging.RenderTargetBitmap(
+            width, totalHeight, 96, 96,
+            System.Windows.Media.PixelFormats.Pbgra32);
+        var visual = new System.Windows.Media.DrawingVisual();
+        using (var context = visual.RenderOpen())
+        {
+            context.DrawRectangle(System.Windows.Media.Brushes.White, null, new Rect(0, 0, width, totalHeight));
+            var top = 0d;
+            foreach (var page in pages)
+            {
+                var left = (width - page.PixelWidth) / 2d;
+                context.DrawImage(page, new Rect(left, top, page.PixelWidth, page.PixelHeight));
+                top += page.PixelHeight;
+            }
+        }
+        composite.Render(visual);
+        composite.Freeze();
+        return new PlatformClipboardImage(
+            EncodeBitmapSourceToPng(composite),
+            composite.PixelWidth,
+            composite.PixelHeight);
+    }
 
     private void PasteMenuItem_Click(object sender, RoutedEventArgs e) => ExecutePaste();
 
@@ -186,16 +309,10 @@ public partial class MainWindow
                 System.Windows.DataFormats.CommaSeparatedValue,
                 csv));
 
-        // R91-io-clipboard-image-formats-5-3: real Excel places a rendered picture (CF_ENHMETAFILE /
-        // CF_BITMAP) on the clipboard alongside Text/HTML/CSV on EVERY plain range copy, so a
-        // destination that only accepts an image (Paint, an image well in another app, an image-only
-        // paste target) still gets something instead of nothing. FreeX had no picture flavor at all on
-        // a normal copy and no "Copy as Picture" command. A full "Copy as Picture" ribbon dropdown
-        // (Appearance: as-shown-on-screen vs as-printed, x Format: vector Picture/EMF vs raster Bitmap)
-        // is a larger follow-up (see round summary); this renders a simple bordered-grid Bitmap of the
-        // copied cells' own display text and places it under DataFormats.Bitmap, so the "at minimum
-        // offer a picture flavour" bar is met for every copy without depending on the shared
-        // print/grid rendering pipeline other in-flight work is currently touching.
+        // R91-io-clipboard-image-formats-5-3: keep a best-effort bitmap flavor beside Text/HTML/CSV on
+        // ordinary Copy so image-only paste targets still receive a picture. This inexpensive fallback
+        // remains a simplified display-text grid; the separate Home > Copy > Copy as Picture (As Printed)
+        // command below uses the print renderer for formatted cell appearance.
         PlatformClipboardImage? clipboardImage = null;
         var picturePlan = ClipboardRangePicturePlanner.TryBuild(ClipboardSerializer.Deserialize(text));
         if (TryRenderClipboardRangeBitmap(picturePlan) is { } clipboardBitmap)

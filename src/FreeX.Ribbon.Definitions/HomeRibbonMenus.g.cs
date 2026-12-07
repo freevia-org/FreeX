@@ -3,6 +3,7 @@ namespace FreeX.Ribbon.Definitions;
 /// <summary>Generated Home-tab dropdown menus (extracted from the original ribbon XAML).</summary>
 public static class HomeRibbonMenus
 {
+    public static void Copy(RibbonMenuBuilder m) => m.Item("Copy as Picture (As Printed)", "Copy as Picture (As Printed)...", "PI");
     public static void Paste(RibbonMenuBuilder m) => m.Item("Paste", "Paste", "P", "P").Item("Paste Values", "Values", "V", "V").Item("Paste Formulas", "Formulas", "F", "F").Item("Paste Formatting", "Formatting", "R", "R").Item("Keep Source Column Widths", "Keep Source Column Widths", "W", "W").Item("Values & Source Formatting", "Values & Source Formatting", "A", "A").Item("Transpose Paste", "Transpose", "T", "T").Item("Paste Link", "Paste Link", "L", "L").Item("Picture", "Picture", "I", "I").Item("Linked Picture", "Linked Picture", "K", "K").Separator().Item("Paste Special", "Paste Special...", "S", "S");
     public static void Underline(RibbonMenuBuilder m) => m.Item("Underline", "Underline", "U").Item("Double Underline", "Double underline", "D");
     public static void Borders(RibbonMenuBuilder m) => HomeBorderMenuCatalog.Build(m);
