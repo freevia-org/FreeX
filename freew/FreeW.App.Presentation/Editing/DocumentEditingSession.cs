@@ -104,6 +104,9 @@ public sealed class DocumentEditingSession
 
     public TextDocument Document { get; private set; }
 
+    // A note's view document is a projection; protection belongs to its original canonical owner.
+    internal TextDocument ReviewPolicyDocument => _resourceDocument;
+
     public DocumentCommandBus Commands => _commands;
 
     public DocumentBodyEditingCoordinator Body { get; }

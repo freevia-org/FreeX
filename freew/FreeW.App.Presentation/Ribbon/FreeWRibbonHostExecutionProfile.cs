@@ -15,7 +15,14 @@ public static class FreeWRibbonHostExecutionProfile
     public static FreeWRibbonHostExecutionCommands Register(
         FreeWRibbonCommandBindingPorts bindings,
         FreeWRibbonHostExecutionPorts ports,
-        bool registerFileAdapterCommands)
+        bool registerFileAdapterCommands) =>
+        Register(bindings, ports, registerFileAdapterCommands, canResolveRevisions: null);
+
+    public static FreeWRibbonHostExecutionCommands Register(
+        FreeWRibbonCommandBindingPorts bindings,
+        FreeWRibbonHostExecutionPorts ports,
+        bool registerFileAdapterCommands,
+        Func<bool>? canResolveRevisions)
     {
         ArgumentNullException.ThrowIfNull(bindings);
         ArgumentNullException.ThrowIfNull(ports);
@@ -78,7 +85,8 @@ public static class FreeWRibbonHostExecutionProfile
                 ports.PreviousChange,
                 ports.NextChange,
                 ports.AcceptThisChange,
-                ports.RejectThisChange));
+                ports.RejectThisChange)
+            { CanResolveRevisions = canResolveRevisions });
         var statistics = new ActionRibbonCommand(ports.OpenWordCountDialog);
         bindings.Bind(FreeWRibbonCommandAction.Statistics, statistics);
         bindings.Register("freew.word-count", statistics);

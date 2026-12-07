@@ -7,7 +7,10 @@ public sealed record ReviewingPaneMutationActions(
     Func<RevisionEntry, bool> Accept,
     Func<RevisionEntry, bool> Reject,
     Func<bool> AcceptAll,
-    Func<bool> RejectAll);
+    Func<bool> RejectAll)
+{
+    public Func<bool>? CanResolveRevisions { get; init; }
+}
 
 public sealed record ReviewingPaneViewState(
     IReadOnlyList<RevisionEntry> Entries,
@@ -15,8 +18,11 @@ public sealed record ReviewingPaneViewState(
     ReviewRevisionSortOrder SortOrder)
 {
     public bool HasRevisions => Entries.Count > 0;
-    public bool CanResolveSelected => SelectedIndex >= 0 && SelectedIndex < Entries.Count;
-    public RevisionEntry? SelectedRevision => CanResolveSelected ? Entries[SelectedIndex] : null;
+    public bool ResolutionAllowed { get; init; } = true;
+    public bool HasSelectedRevision => SelectedIndex >= 0 && SelectedIndex < Entries.Count;
+    public bool CanResolveSelected => ResolutionAllowed && HasSelectedRevision;
+    public bool CanResolveAll => ResolutionAllowed && HasRevisions;
+    public RevisionEntry? SelectedRevision => HasSelectedRevision ? Entries[SelectedIndex] : null;
 }
 
 public sealed record ReviewingPaneOutcome(
@@ -39,16 +45,20 @@ public sealed class ReviewingPaneSession
     {
         _enumerate = enumerate ?? throw new ArgumentNullException(nameof(enumerate));
         _mutations = mutations ?? throw new ArgumentNullException(nameof(mutations));
-        State = new ReviewingPaneViewState([], -1, ReviewRevisionSortOrder.Sequence);
+        State = new ReviewingPaneViewState([], -1, ReviewRevisionSortOrder.Sequence)
+            { ResolutionAllowed = CanResolveRevisions };
     }
 
     public ReviewingPaneViewState State { get; private set; }
+
+    private bool CanResolveRevisions => _mutations.CanResolveRevisions?.Invoke() ?? true;
 
     public ReviewingPaneOutcome Refresh()
     {
         var entries = ReviewRevisionSortPlanner.Sort(_enumerate(), State.SortOrder);
         var refresh = ReviewingPaneStatePlanner.BuildRefreshState(entries.Count, State.SelectedIndex);
-        State = new ReviewingPaneViewState(entries, refresh.SelectedIndex, State.SortOrder);
+        State = new ReviewingPaneViewState(entries, refresh.SelectedIndex, State.SortOrder)
+            { ResolutionAllowed = CanResolveRevisions };
         return new ReviewingPaneOutcome(State);
     }
 
@@ -61,7 +71,7 @@ public sealed class ReviewingPaneSession
     public ReviewingPaneOutcome SelectIndex(int index)
     {
         var selectedIndex = index >= 0 && index < State.Entries.Count ? index : -1;
-        State = State with { SelectedIndex = selectedIndex };
+        State = State with { SelectedIndex = selectedIndex, ResolutionAllowed = CanResolveRevisions };
         return new ReviewingPaneOutcome(State, State.SelectedRevision);
     }
 
@@ -123,11 +133,16 @@ public sealed class ReviewingPaneSession
         Func<RevisionEntry, bool> resolve)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (!CanResolveRevisions)
+        {
+            State = State with { ResolutionAllowed = false };
+            return new ReviewingPaneOutcome(State);
+        }
         var index = State.Entries.IndexOf(entry);
         if (index < 0)
             return new ReviewingPaneOutcome(State);
 
-        State = State with { SelectedIndex = index };
+        State = State with { SelectedIndex = index, ResolutionAllowed = true };
         var applied = resolve(entry);
         if (!applied)
             return new ReviewingPaneOutcome(State);
@@ -138,6 +153,12 @@ public sealed class ReviewingPaneSession
 
     private ReviewingPaneOutcome ResolveAll(Func<bool> resolveAll)
     {
+        if (!CanResolveRevisions)
+        {
+            State = State with { ResolutionAllowed = false };
+            return new ReviewingPaneOutcome(State);
+        }
+        State = State with { ResolutionAllowed = true };
         if (!State.HasRevisions || !resolveAll())
             return new ReviewingPaneOutcome(State);
 

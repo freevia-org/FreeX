@@ -21,7 +21,10 @@ public sealed record ReviewTrackingCommandBindings(
     Action<bool> ApplyShowMarkupFormatting,
     Action AcceptAllRevisions,
     Action RejectAllRevisions,
-    Func<bool>? IsTrackChangesLockedByProtection = null);
+    Func<bool>? IsTrackChangesLockedByProtection = null)
+{
+    public Func<bool>? CanResolveRevisions { get; init; }
+}
 
 public sealed record ReviewTrackingRibbonCommands(
     IRibbonStatefulCommand TrackChanges,
@@ -95,11 +98,20 @@ public static class ReviewTrackingRibbonWorkflow
     }
 
     private static IRibbonCommand Action(ReviewTrackingCommandBindings bindings, Action execute) =>
-        new ActionRibbonCommand(() =>
+        new ResolutionCommand(bindings, execute);
+
+    private sealed class ResolutionCommand(ReviewTrackingCommandBindings bindings, Action execute) : IRibbonStatefulCommand
+    {
+        private bool Allowed => bindings.CanResolveRevisions?.Invoke() ?? true;
+        public RibbonCommandState GetState() => new(IsEnabled: Allowed);
+        public void Execute(RibbonCommandContext context)
         {
+            if (!Allowed) return;
             bindings.PrepareExecution();
+            if (!Allowed) return;
             execute();
-        });
+        }
+    }
 
     private sealed class TrackChangesCommand(ReviewTrackingCommandBindings bindings) : IRibbonStatefulCommand
     {

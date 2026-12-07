@@ -17,7 +17,8 @@ public enum RestrictEditingOperationKind
     CommentDelete,
     FormFieldEdit,
     HistoryUndo,
-    HistoryRedo
+    HistoryRedo,
+    RevisionResolution = 11
 }
 
 public enum RestrictEditingBlockReason
@@ -139,6 +140,9 @@ public readonly record struct RestrictEditingEnforcementPolicy(
 
     private RestrictEditingEnforcementDecision TrackChangesDecision(RestrictEditingOperationKind operation)
     {
+        // Locked tracking permits new tracked edits, not settlement of pending revisions.
+        if (operation == RestrictEditingOperationKind.RevisionResolution)
+            return Block(operation, RestrictEditingBlockReason.TrackChangesOnly);
         var requiresTracking = operation is RestrictEditingOperationKind.BodyTextEdit
             or RestrictEditingOperationKind.BodyTextDelete
             or RestrictEditingOperationKind.ProofingReplacement

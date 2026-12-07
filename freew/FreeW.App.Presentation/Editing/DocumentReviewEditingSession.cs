@@ -115,6 +115,22 @@ public sealed class DocumentReviewEditingSession
         DocumentCommandMutationKind? mutationKind) =>
         RestrictEditingPolicy.AllowsHistory(operation, mutationKind);
 
+    public bool CanResolveRevisions
+    {
+        get
+        {
+            var commands = _editingSession.Commands;
+            var document = _editingSession.ReviewPolicyDocument;
+            if (commands.IsNoteBound && !commands.IsNoteBindingCurrent
+                || commands.IsDocumentBound && !commands.IsDocumentBindingCurrent)
+                return false;
+            return ReferenceEquals(commands, _editingSession.Commands)
+                && ReferenceEquals(document, _editingSession.ReviewPolicyDocument)
+                && RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal)
+                    .Allows(RestrictEditingOperationKind.RevisionResolution);
+        }
+    }
+
     public int? TryAddComment(
         int blockIndex,
         int startOffset,
@@ -356,23 +372,26 @@ public sealed class DocumentReviewEditingSession
         RevisionResolutionAction action)
     {
         ArgumentNullException.ThrowIfNull(target);
-        if (!target.IsCurrent(_editingSession.Document))
+        if (!CanResolveRevisions || !target.IsCurrent(_editingSession.Document))
             return false;
 
         var command = new ResolveOneRevisionCommand(target, action);
         if (!RevisionList.CanResolve(_editingSession.Document, target.Entry, action == RevisionResolutionAction.Accept)) return false;
+        if (!CanResolveRevisions) return false;
         _editingSession.Commands.Execute(command);
         return command.WasResolved;
     }
 
     public bool TryResolveAllRevisions(RevisionResolutionAction action)
     {
-        if (!TrackChanges.HasResolvableRevisions(_editingSession.Document, action == RevisionResolutionAction.Accept))
+        if (!CanResolveRevisions
+            || !TrackChanges.HasResolvableRevisions(_editingSession.Document, action == RevisionResolutionAction.Accept))
             return false;
 
         RevisionResolveCommandBase command = action == RevisionResolutionAction.Accept
             ? new AcceptAllRevisionsCommand()
             : new RejectAllRevisionsCommand();
+        if (!CanResolveRevisions) return false;
         _editingSession.Commands.Execute(command);
         return command.WasResolved;
     }
