@@ -1,4 +1,5 @@
 using FreeW.App.Presentation.DocumentView;
+using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.Model;
 
@@ -18,9 +19,17 @@ public sealed partial class DocumentView
         {
             MaterializeEmptyHeaderFooterStory(target);
             target = HfTargetAt(target, target.ParaIdx);
-            _bus.Execute(new FreeW.Core.Model.EditHeaderFooterParagraphCommand(
+            IDocumentCommand command = new FreeW.Core.Model.EditHeaderFooterParagraphCommand(
                 target.SectionIndex, target.UseFinalSectionStore,
-                HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx, plan.ApplyTo));
+                HeaderFooterDialogPlanner.CommandSlotIndexFor(target.Slot), target.ParaIdx, plan.ApplyTo);
+            // The source edit owns removal of its last substantive annotation anchor. Global
+            // orphan pruning must own only pre-existing orphans, so replay can validate them
+            // before a mixed group's header/footer edit restores or removes this live anchor.
+            var affected = GetHfParagraph(target)?.Runs.Where(run => run.FootnoteId is not null
+                || run.EndnoteId is not null || run.CommentId is not null).ToArray() ?? [];
+            if (affected.Length != 0)
+                command = new AnnotationCleanupDocumentCommand(command, affected, command.Label);
+            _bus.Execute(command);
             if (ownsUndoGroup)
                 _bus.CommitUndoGroup("Edit header/footer");
         }
