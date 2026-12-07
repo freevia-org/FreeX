@@ -10227,10 +10227,10 @@ public static partial class DocxReader
                 var style = Enum.TryParse<WordArtStyle>(styleStr, out var s) ? s : WordArtStyle.FillBlue;
                 child = ReadWordArt(fakeRun!) ?? new WordArt { Style = style, Text = "WordArt", FontSizePt = 36 };
             }
-            else if (child is null)
+            else if (child is null && fakeRun is not null)
             {
-                // Unknown child type — try the rich shape/WordArt readers before falling back to a rectangle.
-                child = ReadWordArt(fakeRun!)
+                // Non-group children have a synthetic run. A declined nested group does not.
+                child = ReadWordArt(fakeRun)
                     ?? (object?)ReadShape(fakeRun!, archive, imageRelationships, hyperlinkRelationships, numbering)
                     ?? new Shape(ShapeKind.Rectangle, cw, ch);
             }
@@ -10258,7 +10258,8 @@ public static partial class DocxReader
             }
         }
 
-        return group.Children.Count >= 2 ? group : null;
+        // The writer also emits nonempty groups with one child, including nested groups.
+        return group.Children.Count >= 1 ? group : null;
     }
 
     /// <summary>
