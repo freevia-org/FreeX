@@ -302,7 +302,7 @@ static DecodedPng DecodePng(string path, int? targetWidth = null, int? targetHei
     using var normalized = new SKBitmap(new SKImageInfo(width, height, SKColorType.Rgba8888, SKAlphaType.Premul));
     using var canvas = new SKCanvas(normalized);
     canvas.Clear(SKColors.Transparent);
-    canvas.DrawBitmap(source, new SKRect(0, 0, width, height));
+    canvas.DrawBitmap(source, new SKRect(0, 0, width, height), SKSamplingOptions.Default);
     return new DecodedPng(width, height, normalized.RowBytes, normalized.Bytes.ToArray());
 }
 

@@ -75,6 +75,7 @@ internal static class SkiaClipboardRangePictureRenderer
                         displayText,
                         rect.Left + ClipboardRangePicturePlanner.TextPaddingHorizontal,
                         baseline,
+                        SKTextAlign.Left,
                         font,
                         textPaint);
                     canvas.RestoreToCount(restoreCount);

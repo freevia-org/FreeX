@@ -1453,7 +1453,8 @@ static (byte[] PngBytes, int PixelWidth, int PixelHeight) CropToDocumentPageSurf
     surface.Canvas.DrawBitmap(
         source,
         new SKRect(sourceX, sourceY, sourceX + pixelWidth, sourceY + pixelHeight),
-        new SKRect(0, contentOffsetY, pixelWidth, pixelHeight + contentOffsetY));
+        new SKRect(0, contentOffsetY, pixelWidth, pixelHeight + contentOffsetY),
+        SKSamplingOptions.Default);
     if (contentOffsetY > 0)
     {
         // The print-layout editor draws a page-chrome outline. Word's exported page PNG does not.
@@ -1497,6 +1498,7 @@ static (byte[] PngBytes, int PixelWidth, int PixelHeight) NormalizeToWordBaselin
             source,
             new SKRect(0, 0, source.Width, source.Height),
             new SKRect(0, 0, plan.PixelWidth, plan.PixelHeight),
+            SKSamplingOptions.Default,
             paint);
     }
 
