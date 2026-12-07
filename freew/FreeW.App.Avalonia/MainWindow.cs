@@ -1535,25 +1535,44 @@ public sealed partial class MainWindow : Window
 
     private async Task ReplyToCommentAsync()
     {
-        if (_editor.CommentsAtCaret.Count == 0)
+        var editor = _editor;
+        var host = CaptureFileInvocation();
+        if (editor.CommentsAtCaret.Count == 0)
         {
             _status.Text = CommentDialogPresentationPlanner.Text.MissingReplyTargetMessage;
-            _editor.Focus();
+            editor.Focus();
             return;
         }
-
+        var invocation = editor.CaptureCommentTextInvocation(reply: true);
+        if (invocation is null) return;
         var text = await CommentReplyDialog.AskAsync(this, CommentTextEntryKind.Reply);
-        if (!string.IsNullOrWhiteSpace(text) && !_editor.ReplyToCommentAtCaret(text))
-            _status.Text = CommentDialogPresentationPlanner.Text.MissingReplyTargetMessage;
-        _editor.Focus();
+        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(editor, _editor)) return;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            if (editor.IsExternalMutationInvocationCurrent(invocation.Source)) { UpdateStatus(editor); editor.Focus(); }
+            return;
+        }
+        if (!editor.ApplyCommentTextInvocation(invocation, text)) return;
+        if (IsFileInvocationCurrent(host) && ReferenceEquals(editor, _editor)
+            && editor.IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: false)) editor.Focus();
     }
 
     private async Task NewCommentAsync()
     {
+        var editor = _editor;
+        var host = CaptureFileInvocation();
+        var invocation = editor.CaptureCommentTextInvocation(reply: false);
+        if (invocation is null) return;
         var text = await CommentReplyDialog.AskAsync(this, CommentTextEntryKind.NewComment);
-        if (!string.IsNullOrWhiteSpace(text))
-            _editor.NewComment(text);
-        _editor.Focus();
+        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(editor, _editor)) return;
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            if (editor.IsExternalMutationInvocationCurrent(invocation.Source)) { UpdateStatus(editor); editor.Focus(); }
+            return;
+        }
+        if (!editor.ApplyCommentTextInvocation(invocation, text)) return;
+        if (IsFileInvocationCurrent(host) && ReferenceEquals(editor, _editor)
+            && editor.IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: false)) editor.Focus();
     }
 
     private async Task ShowCommentsAsync(IReadOnlyList<CommentListItem> items)
