@@ -117,27 +117,28 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
     /// that shape: a dedicated thread installs a SynchronizationContext that queues posted
     /// continuations but never pumps them (standing in for a WPF Dispatcher thread parked in
     /// GetResult()), then blocks on ExecuteAsync the same way MainWindow.cs does. The render
-    /// callback forces a genuine thread-pool hop via a properly-ConfigureAwait(false)'d Task.Run
-    /// before writing, so the only await left that could need the blocked context is
-    /// FreeWOutputWorkflow.ExecuteAsync's own. Before the sweep78-1 fix (missing
-    /// .ConfigureAwait(false) on the await of AtomicExportExecutor.ExecuteAsync), this test times
-    /// out (thread.Join returns false). After the fix, the export completes promptly even though
-    /// the pump context is never serviced.
+    /// callback schedules thread-pool work with ConfigureAwait(false) before writing. The UI
+    /// thread remains blocked, but the test observer awaits its completion signal rather than
+    /// blocking a worker in Join: a constrained worker pool must remain able to execute the
+    /// renderer. The original ten-second bound and export assertions still apply, and the UI
+    /// SynchronizationContext is never pumped.
     /// </summary>
     [Fact]
-    public void ExportExecution_DoesNotDeadlockUiThreadWhenTemporaryFileWriteCompletesOnThreadPool()
+    public async Task ExportExecution_DoesNotDeadlockUiThreadWhenTemporaryFileWriteCompletesOnThreadPool()
     {
         var target = Path.Combine(TempDirectory, "deadlock-repro.pdf");
         var plan = FreeWExportWorkflow.CreatePlan(FreeWExportFormat.Pdf, "Document");
 
         FreeWExportExecutionResult? result = null;
         Exception? threadException = null;
+        var uiCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var uiContext = new NeverPumpedSynchronizationContext();
         var uiThread = new Thread(() =>
         {
             // Stands in for the WPF Dispatcher: continuations posted here are queued, never run --
             // exactly like a real Dispatcher thread that is itself parked in GetResult() and so
             // never pumps its own message queue.
-            SynchronizationContext.SetSynchronizationContext(new NeverPumpedSynchronizationContext());
+            SynchronizationContext.SetSynchronizationContext(uiContext);
             try
             {
                 // Mirrors ExportToPdf/ExportToXps: `FreeWExportWorkflow.ExecuteAsync(...)
@@ -147,9 +148,8 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
                     target,
                     async (stream, token) =>
                     {
-                        // Genuine, properly-configured asynchrony: forces the write below onto a
-                        // thread-pool thread (never via SynchronizationContext), exactly like a
-                        // real overlapped write's IOCP completion callback.
+                        // Schedule work outside the UI SynchronizationContext. A Task.Run
+                        // callback may finish before its await; it is not itself proof of a hop.
                         await Task.Run(() => { }, token).ConfigureAwait(false);
                         await stream.WriteAsync(
                             System.Text.Encoding.UTF8.GetBytes("payload"),
@@ -161,17 +161,26 @@ public sealed class FreeWOutputWorkflowTests : IDisposable
             {
                 threadException = ex;
             }
+            finally
+            {
+                uiCompleted.TrySetResult();
+            }
         })
         {
             IsBackground = true,
         };
         uiThread.Start();
-        var completedWithoutDeadlock = uiThread.Join(TimeSpan.FromSeconds(10));
+        var completedTask = await Task.WhenAny(
+            uiCompleted.Task, Task.Delay(TimeSpan.FromSeconds(10)));
+        var completedWithoutDeadlock = ReferenceEquals(completedTask, uiCompleted.Task);
 
         completedWithoutDeadlock.Should().BeTrue(
             "FreeWExportWorkflow.ExecuteAsync must not require the blocked UI thread's " +
             "SynchronizationContext to resume once the temporary file write completes " +
             "off-thread -- see sweep78-1");
+        // Completion is signaled at the end of the UI delegate; joining now only reaps it.
+        uiThread.Join();
+        uiContext.PostCount.Should().Be(0, "export must not post back to the blocked UI context");
         threadException.Should().BeNull();
         result.Should().NotBeNull();
         result!.Succeeded.Should().BeTrue();
