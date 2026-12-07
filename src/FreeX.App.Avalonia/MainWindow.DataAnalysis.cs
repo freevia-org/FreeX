@@ -183,39 +183,45 @@ public sealed partial class MainWindow
         if (_dataAnalysisValues.TryGetValue(tool, out var previous))
             form.Restore(previous);
 
+        // Kept short so its catch sits right under the boundary; the work is in AcceptAsync.
         async void Accept()
         {
             try
             {
-                var plan = DataAnalysisPlanner.CreatePlan(_session.Workbook, _session.ActiveSheet.Id, DataAnalysisDialogSchema.ToRequest(tool, form.Values));
-                if (!plan.IsReady)
-                {
-                    var message = plan.ErrorMessage ?? toolName;
-                    await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, toolName);
-                    form.Focus(DataAnalysisDialogSchema.FocusTargetFor(message));
-                    return;
-                }
-
-                if (plan.OverwritesExistingData && plan.OutputRange is { } range)
-                {
-                    var answer = await AvaloniaUserMessageDialog.ShowMessageAsync(
-                        dialog,
-                        new UserMessageRequest(
-                            UiText.Format("DataAnalysis_OverwritePrompt", FormatRangeReference(range)),
-                            toolName,
-                            UserMessageButtons.OkCancel,
-                            UserMessageIcon.Warning));
-                    if (answer != UserMessageResult.Ok)
-                        return;
-                }
-
-                accepted = plan;
-                dialog.Close();
+                await AcceptAsync();
             }
             catch (Exception ex)
             {
                 RefreshShell(UiText.Format("InsertLoc_CommandFailed", ex.Message));
             }
+        }
+
+        async Task AcceptAsync()
+        {
+            var plan = DataAnalysisPlanner.CreatePlan(_session.Workbook, _session.ActiveSheet.Id, DataAnalysisDialogSchema.ToRequest(tool, form.Values));
+            if (!plan.IsReady)
+            {
+                var message = plan.ErrorMessage ?? toolName;
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, toolName);
+                form.Focus(DataAnalysisDialogSchema.FocusTargetFor(message));
+                return;
+            }
+
+            if (plan.OverwritesExistingData && plan.OutputRange is { } range)
+            {
+                var answer = await AvaloniaUserMessageDialog.ShowMessageAsync(
+                    dialog,
+                    new UserMessageRequest(
+                        UiText.Format("DataAnalysis_OverwritePrompt", FormatRangeReference(range)),
+                        toolName,
+                        UserMessageButtons.OkCancel,
+                        UserMessageIcon.Warning));
+                if (answer != UserMessageResult.Ok)
+                    return;
+            }
+
+            accepted = plan;
+            dialog.Close();
         }
 
         var (ok, cancel) = CreateDataAnalysisButtons(Accept, dialog.Close);
