@@ -93,6 +93,38 @@ public sealed class NotePlanAnnotationDeltaTests
         reference.BookmarkBoundaries.Single().RunIndex.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData("cell")]
+    [InlineData("header")]
+    [InlineData("note")]
+    [InlineData("shape")]
+    public void NonBodyReferenceParentsPreserveMarkerAndBookmarkUndoRedo(string owner)
+    {
+        using var fixture = new Fixture(); var (reference, _, _) = AddExternalReference(fixture.Document, owner);
+        var runs = reference.Runs.ToArray(); var bookmarks = reference.BookmarkBoundaries.ToArray();
+        fixture.Apply(); reference.Runs.Should().HaveCount(2); reference.BookmarkBoundaries.Single().RunIndex.Should().Be(1);
+        fixture.Body.Commands.Undo().Should().BeTrue();
+        reference.Runs.Should().Equal(runs); reference.BookmarkBoundaries.Should().Equal(bookmarks);
+        fixture.Document.Comments[7].Should().BeSameAs(fixture.Original);
+        fixture.Body.Commands.Redo().Should().BeTrue(); reference.Runs.Should().HaveCount(2);
+        reference.BookmarkBoundaries.Single().RunIndex.Should().Be(1); fixture.Document.Comments.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("cell")]
+    [InlineData("header")]
+    [InlineData("note")]
+    [InlineData("shape")]
+    public void ForeignNonBodyReferenceParentRefusesBeforeTheBodySibling(string owner)
+    {
+        using var fixture = new Fixture(); var (_, replace, readParent) = AddExternalReference(fixture.Document, owner);
+        fixture.Apply(); replace(); var foreign = readParent(); fixture.Open.RecordExternalMutation();
+        Action undo = () => fixture.Body.Commands.Undo(); undo.Should().Throw<InvalidOperationException>();
+        fixture.BodyParagraph.Formatting.Alignment.Should().Be(TextAlignment.Center);
+        fixture.Note.Content.Select(paragraph => paragraph.PlainText).Should().Equal("X", "Y");
+        readParent().Should().BeSameAs(foreign); fixture.Document.Comments.Should().BeEmpty();
+    }
+
     [Fact]
     public void AReplacedReferenceParagraphRefusesBeforeTheBodySibling()
     {
@@ -154,9 +186,39 @@ public sealed class NotePlanAnnotationDeltaTests
     }
     private static Paragraph AddReference(TextDocument document)
     {
-        var paragraph = new Paragraph("R"); paragraph.Runs.Add(new Run("") { CommentId = 7, IsCommentReference = true }); paragraph.Runs.Add(new Run("S"));
-        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("tail", BookmarkBoundaryKind.Start, 2, "Tail")); document.Blocks.Add(paragraph); return paragraph;
+        var paragraph = Reference(); document.Blocks.Add(paragraph); return paragraph;
     }
+    private static Paragraph Reference()
+    {
+        var paragraph = new Paragraph("R"); paragraph.Runs.Add(new Run("") { CommentId = 7, IsCommentReference = true }); paragraph.Runs.Add(new Run("S"));
+        paragraph.BookmarkBoundaries.Add(new BookmarkBoundary("tail", BookmarkBoundaryKind.Start, 2, "Tail")); return paragraph;
+    }
+    private static (Paragraph Reference, Action Replace, Func<object> Parent) AddExternalReference(TextDocument document, string owner)
+    {
+        var reference = Reference();
+        if (owner == "cell")
+        {
+            var root = Table.Create(1, 1); var nested = TableWith(reference);
+            root.Rows[0].Cells[0].NestedTables.Add(nested); root.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0); document.Blocks.Add(root);
+            return (reference, () => nested.Rows[0].Cells[0] = TableWith(new Paragraph("RS")).Rows[0].Cells[0], () => nested.Rows[0].Cells[0]);
+        }
+        if (owner == "header")
+        {
+            document.Header = HeaderFooter.FromOrderedBlocks([TableWith(reference), new Paragraph("Tail")]);
+            return (reference, () => document.Header = HeaderFooter.FromOrderedBlocks([TableWith(new Paragraph("RS")), new Paragraph("Tail")]), () => document.Header!);
+        }
+        if (owner == "note")
+        {
+            document.Footnotes[99] = Footnote.FromOrderedBlocks(99, [TableWith(reference), new Paragraph("Tail")]);
+            return (reference, () => document.Footnotes[99] = Footnote.FromOrderedBlocks(99, [TableWith(new Paragraph("RS")), new Paragraph("Tail")]), () => document.Footnotes[99]);
+        }
+        var shape = new Shape(); shape.TextParagraphs.Add(reference);
+        var group = new DrawingGroup(); group.Children.Add(shape); group.Children.Add(new Shape());
+        var host = new Paragraph(); host.Runs.Add(new Run("") { DrawingGroup = group }); document.Blocks.Add(host);
+        return (reference, () => { var replacement = new Shape(); replacement.TextParagraphs.Add(new Paragraph("RS")); group.Children[0] = replacement; }, () => group.Children[0]);
+    }
+    private static Table TableWith(Paragraph paragraph)
+    { var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(paragraph); return table; }
     private sealed class Fixture : IDisposable
     {
         public TextDocument Document { get; } = new();
