@@ -515,6 +515,9 @@ public sealed partial class MainWindow
             },
         };
 
+        if (argumentBoxes.Count > 0 && dialog.Content is Control contentRoot)
+            ConfigureNativeDialogInitialFocus(dialog, contentRoot, argumentBoxes[0]);
+
         dialog.Opened += (_, _) =>
         {
             var first = argumentBoxes.Count > 0 ? argumentBoxes[0] : null;
