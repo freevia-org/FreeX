@@ -153,10 +153,11 @@ public sealed partial class MainWindow
                     await _fileWorkflow.ShowFileCommandErrorAsync("The document opened, but its previous session could not be retired.", result.Exception);
                 }
             }
-            if (adopted)
+            if (adopted && receipt.IsCurrent)
             {
                 _mailMerge?.Session.EndPreview();
-                ApplyViewDepthTransition(_viewSession.RestoreLiveEditor(), updateStatus: false);
+                if (receipt.IsCurrent)
+                    ApplyViewDepthTransition(_viewSession.RestoreLiveEditor(), updateStatus: false);
             }
             return adopted ? receipt : DocumentNativeLoadReceipt.Declined;
         }
@@ -164,7 +165,7 @@ public sealed partial class MainWindow
         {
             _changingDocumentBinding = false;
             if (!adopted) candidate?.Dispose();
-            else if (IsVisible && candidate is not null) OpenDocumentAutosaveRegistration.Start(candidate);
+            else if (IsVisible && candidate is not null && receipt.IsCurrent) OpenDocumentAutosaveRegistration.Start(candidate);
             SyncDocumentFileChrome();
         }
     }
