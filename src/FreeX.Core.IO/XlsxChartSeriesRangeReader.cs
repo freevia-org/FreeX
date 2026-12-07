@@ -651,6 +651,10 @@ internal static class XlsxChartSeriesRangeReader
         if (container is null)
             return null;
 
+        // A literal series name (<c:tx><c:v>Actual</c:v></c:tx>) has no cache.
+        if (container.Elements().FirstOrDefault(e => e.Name.LocalName == "v") is { } literal)
+            return literal.Value;
+
         // Try strRef/strCache first, then numRef/numCache
         var cache = FindDescendantByLocalName(container, "strCache")
                     ?? FindDescendantByLocalName(container, "numCache");

@@ -125,7 +125,8 @@ public static class DataAnalysisPlanner
             }
 
             var outputSheet = outputTopLeft?.Sheet;
-            var result = Run(tool, request, parser, outputTopLeft, outputSheet);
+            var sources = new ChartSources();
+            var result = Run(tool, request, parser, outputTopLeft, outputSheet, sources);
             if (!result.Success || result.Output is null)
                 return new DataAnalysisPlan(DataAnalysisPlanStatus.ToolFailed, result.ErrorMessage, result, null, null, false);
 
@@ -145,6 +146,9 @@ public static class DataAnalysisPlanner
                 command = new AnalysisToolOutputCommand(tool.DisplayName, result.Output, activeSheetId, request.NewWorksheetName);
             }
 
+            if (result.Charts.Count > 0)
+                command.WithCharts(result.Charts, sources.Input, sources.Second);
+
             return new DataAnalysisPlan(DataAnalysisPlanStatus.Ready, null, result, command, outputRange, overwrites);
         }
         catch (DataAnalysisInputException ex)
@@ -158,10 +162,23 @@ public static class DataAnalysisPlanner
         DataAnalysisRequest request,
         Parser parser,
         CellAddress? outputTopLeft,
-        SheetId? outputSheet)
+        SheetId? outputSheet,
+        ChartSources sources)
     {
-        AnalysisRangeData Input() => parser.Data(request.InputRange, tool.InputRangeLabel, outputSheet);
-        AnalysisRangeData Second() => parser.Data(request.SecondRange, tool.SecondRangeLabel ?? "Input Range:", outputSheet);
+        AnalysisRangeData Input()
+        {
+            var data = parser.Data(request.InputRange, tool.InputRangeLabel, outputSheet, out var sheet);
+            sources.Input = new AnalysisChartInput(sheet.Id, sheet.Name, data);
+            return data;
+        }
+
+        AnalysisRangeData Second()
+        {
+            var data = parser.Data(request.SecondRange, tool.SecondRangeLabel ?? "Input Range:", outputSheet, out var sheet);
+            sources.Second = new AnalysisChartInput(sheet.Id, sheet.Name, data);
+            return data;
+        }
+
         double Alpha() => parser.Number(request.Alpha, "Alpha", tool.DefaultAlpha);
         TwoSampleTestOptions TwoSample() => new(
             request.Labels,
@@ -267,6 +284,12 @@ public static class DataAnalysisPlanner
         return false;
     }
 
+    private sealed class ChartSources
+    {
+        public AnalysisChartInput? Input { get; set; }
+        public AnalysisChartInput? Second { get; set; }
+    }
+
     private sealed class DataAnalysisInputException(string message) : Exception(message);
 
     private sealed class Parser(Workbook workbook, SheetId activeSheetId)
@@ -282,10 +305,10 @@ public static class DataAnalysisPlanner
             return range;
         }
 
-        public AnalysisRangeData Data(string? text, string label, SheetId? outputSheet)
+        public AnalysisRangeData Data(string? text, string label, SheetId? outputSheet, out Sheet sheet)
         {
             var range = Range(text, label);
-            var sheet = workbook.GetSheet(range.Start.Sheet)
+            sheet = workbook.GetSheet(range.Start.Sheet)
                 ?? throw new DataAnalysisInputException($"{label.TrimEnd(':')} refers to a sheet that does not exist.");
 
             // Whole columns/rows: trim to the data actually there, as Excel does.
