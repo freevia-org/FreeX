@@ -60,14 +60,25 @@ public sealed class SkiaPdfUnicodeDestinationTests
         foreach (var backend in new[] { "vector", "rasterized" })
         foreach (var streamKind in new[] { "readable", "write-only", "non-seekable" })
         foreach (var targetKind in new[] { "definition", "link" })
-        foreach (var invalid in new[] { "target\0suffix", "target" + new string((char)0xd800, 1), new string((char)0xdc00, 1) + "target" })
-            yield return [backend, streamKind, targetKind, invalid];
+        foreach (var invalidKind in new[] { "nul", "unpaired-high", "unpaired-low" })
+            yield return [backend, streamKind, targetKind, invalidKind];
     }
 
     [Theory]
     [MemberData(nameof(InvalidEmittedNames))]
-    public void EveryPlannedInternalNameIsValidatedBeforeAnyOutputMutation(string backend, string streamKind, string targetKind, string invalid)
+    public void EveryPlannedInternalNameIsValidatedBeforeAnyOutputMutation(string backend, string streamKind, string targetKind, string invalidKind)
     {
+        // Theory-data serialization uses UTF8 and replaces unpaired surrogates. Construct the
+        // deliberately invalid UTF16 inside the invocation rather than serializing that fixture.
+        var invalid = invalidKind switch {
+            "nul" => "target\0suffix",
+            "unpaired-high" => "target" + new string((char)0xd800, 1),
+            "unpaired-low" => new string((char)0xdc00, 1) + "target",
+            _ => throw new ArgumentOutOfRangeException(nameof(invalidKind)) };
+        if (invalidKind == "unpaired-high") invalid[^1].Should().Be((char)0xd800);
+        else if (invalidKind == "unpaired-low") invalid[0].Should().Be((char)0xdc00);
+        else invalid[6].Should().Be('\0');
+
         // Put the invalid name on the final page. Earlier pages must not be written first.
         var last = targetKind == "definition"
             ? new PdfContentPage(100, 80, [], NamedDestinations: [new PdfNamedDestination(invalid, 10, 20)])
