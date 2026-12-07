@@ -129,7 +129,7 @@ public sealed class TrackedParagraphStyleMetadataTests
                     mode == "missing-properties" ? null : new XElement(W + "pPr", style))));
         });
     }
-    private static byte[] Materialize(TextDocument host, byte[] nested)
+    private static TextDocument Materialize(TextDocument host, byte[] nested)
     {
         using var buffer = new MemoryStream(); buffer.Write(Write(host)); buffer.Position = 0;
         using (var zip = new ZipArchive(buffer, ZipArchiveMode.Update, leaveOpen: true))
