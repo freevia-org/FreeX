@@ -105,6 +105,41 @@ public sealed class RevisionBodyShapeNavigationTests
         view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
     });
 
+    [Theory]
+    [InlineData("direct")]
+    [InlineData("group")]
+    public Task ReadOnlyShapeCanBeViewedButOrdinaryTextInputRemainsDenied(string kind) => Run(() =>
+    {
+        using var fixture = new Fixture(kind, readOnly: true); var view = fixture.View;
+        var protection = fixture.Document.Protection;
+        protection.Mode.Should().Be(ProtectionMode.ReadOnly); view.IsEditingLocked.Should().BeTrue();
+        var entry = RevisionList.Enumerate(fixture.Document).Single();
+        var packet = RevisionList.ResolveNavigationTarget(fixture.Document, entry); packet.Should().NotBeNull();
+        var before = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState(); var changed = 0;
+        var receipts = new List<DocumentCommittedTransition>();
+        fixture.Owner.Changed += () => changed++;
+        using var observer = fixture.Owner.ObserveCommittedTransitions(receipts.Add, fault => throw fault.Exception);
+        view.TryNavigateRevisionBodyShape(packet!).Should().BeTrue(); Layout(view);
+        view.IsEditingLocked.Should().BeTrue();
+        var caret = PaintCaret(view);
+        view.CaretLeft.Should().BeApproximately(caret.Left, 0.000001);
+        view.CaretTop.Should().BeApproximately(caret.Top, 0.000001);
+        Snapshot(fixture.Document).Should().Be(before); fixture.Owner.GetCommittedState().Should().Be(state);
+        var shapeCaret = view.ShapeTextCaretInfo; shapeCaret.Should().NotBeNull();
+        var input = new global::Avalonia.Input.TextInputEventArgs
+        { RoutedEvent = global::Avalonia.Input.InputElement.TextInputEvent, Text = "BLOCKED" };
+        view.RaiseEvent(input); input.Handled.Should().BeTrue();
+        Snapshot(fixture.Document).Should().Be(before); fixture.Owner.GetCommittedState().Should().Be(state);
+        fixture.Document.Protection.Should().BeSameAs(protection); view.IsEditingLocked.Should().BeTrue();
+        view.ShapeTextCaretInfo.Should().Be(shapeCaret); changed.Should().Be(0); receipts.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
+        fixture.Shape.TextParagraphs.Single().Should().BeSameAs(fixture.Target);
+        fixture.Target.Runs.Single().Should().BeSameAs(fixture.SourceRun);
+        var afterInputCaret = PaintCaret(view);
+        view.CaretLeft.Should().BeApproximately(afterInputCaret.Left, 0.000001);
+        view.CaretTop.Should().BeApproximately(afterInputCaret.Top, 0.000001);
+    });
+
     private sealed class Fixture : IDisposable
     {
         internal TextDocument Document { get; }
@@ -115,7 +150,7 @@ public sealed class RevisionBodyShapeNavigationTests
         internal ModelRun SourceRun { get; }
         internal Shape Shape { get; }
         internal Paragraph Anchor { get; }
-        internal Fixture(string kind)
+        internal Fixture(string kind, bool readOnly = false)
         {
             Document = DocumentEmbeddedFontTests.Document(); Document.Blocks.Clear(); Document.Properties.Clear();
             Document.Styles["ShapeTarget"] = new DocumentStyle { Id = "ShapeTarget", Name = "Shape target", Run = DocumentEmbeddedFontTests.Formatting() };
@@ -142,6 +177,7 @@ public sealed class RevisionBodyShapeNavigationTests
                 SourceRun.RevisionDateXml = "2026-01-01T00:00:00Z"; Anchor.Runs.Add(ModelRun.FromShape(Shape));
             }
             Document.Blocks.Add(Text("before", "Normal")); Document.Blocks.Add(Anchor); Document.Blocks.Add(Text("AWAY", "Normal"));
+            if (readOnly) Document.Protection = new ProtectionSettings(ProtectionMode.ReadOnly);
             Owner = new OpenDocumentEditingSession(Document); View = new DocumentView(); View.AttachDocument(Owner);
             Window = new Window { Content = View, Width = 900, Height = 800 };
             Window.Show(); Layout(View); View.Focus().Should().BeTrue(); View.FindNext("AWAY").Should().BeTrue();
