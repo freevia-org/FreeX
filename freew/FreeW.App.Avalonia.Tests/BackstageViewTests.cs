@@ -1121,7 +1121,7 @@ public class BackstageViewTests : IDisposable
         source.Should().Contain("maxRecentEntries: () => _options.RecentFilesCap");
         source.Should().Contain("new OptionsDialog(_options)");
         source.Should().Contain("new RestrictEditingDialog(_editor.Document.Protection)");
-        source.Should().Contain("DocumentInspector.Inspect(_editor.Document)");
+        source.Should().Contain("DocumentInspector.Inspect(invocation.Document)");
         source.Should().Contain("AccessibilityChecker.Check(_editor.Document)");
         source.Should().NotContain("DefaultRecentFilesCap");
 
