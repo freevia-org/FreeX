@@ -709,6 +709,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal void RefreshFromSharedDocument()
     {
+        DropDrawingPreview(invalidated: true);
         RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
         ClearBitmapCache();
@@ -3387,6 +3388,7 @@ public sealed partial class DocumentView : Control
     public void PreviewTableStyle(DocumentTableStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
+        if (_hasOpenDocumentBinding) { PreviewTableOnDrawingSurface(style); return; }
         var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address || !TableStylePreviews.Preview(address, style))
             return;
@@ -3397,6 +3399,7 @@ public sealed partial class DocumentView : Control
 
     public void CancelTableStylePreview()
     {
+        if (_hasOpenDocumentBinding) { DropDrawingPreview(); _invalidatedDrawingPreview = null; return; }
         if (TableStylePreviews.Cancel() is null)
             return;
 
@@ -3407,7 +3410,9 @@ public sealed partial class DocumentView : Control
     public void CommitTableStylePreview(DocumentTableStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
-        var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.Table, out captured)) return;
+        var target = captured is DocumentTableCellAddress saved ? saved : TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address)
             return;
 
@@ -6808,6 +6813,7 @@ public sealed partial class DocumentView : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (TryMeasureDrawingPreview(availableSize, out var previewSize)) return previewSize;
         var width = double.IsFinite(availableSize.Width) && availableSize.Width > 0
             ? availableSize.Width
             : FallbackWidth;
@@ -12895,6 +12901,7 @@ public sealed partial class DocumentView : Control
 
     public override void Render(DrawingContext context)
     {
+        if (TryRenderDrawingPreview(context)) return;
         // In projected page flow Bounds.Width is the scrollable grid/strip width, while the layout pass
         // was measured against the viewport width. Re-running from Bounds.Width would progressively
         // recenter the strip as pages are added, so resize invalidation is owned by MeasureOverride.
@@ -17454,6 +17461,8 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartStyle(ChartStyle style)
     {
+        if (_hasOpenDocumentBinding) { PreviewObjectOnDrawingSurface(DrawingPreviewFamily.Chart,
+            (surface, target) => surface.ChartDesignPreviews.PreviewStyle(target, style)); return; }
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewStyle(address, style))
             return;
@@ -17462,6 +17471,8 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartColorScheme(ChartColorScheme scheme)
     {
+        if (_hasOpenDocumentBinding) { PreviewObjectOnDrawingSurface(DrawingPreviewFamily.Chart,
+            (surface, target) => surface.ChartDesignPreviews.PreviewColorScheme(target, scheme)); return; }
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewColorScheme(address, scheme))
             return;
@@ -17470,6 +17481,8 @@ public sealed partial class DocumentView : Control
 
     public void PreviewChartQuickLayout(ChartQuickLayout layout)
     {
+        if (_hasOpenDocumentBinding) { PreviewObjectOnDrawingSurface(DrawingPreviewFamily.Chart,
+            (surface, target) => surface.ChartDesignPreviews.PreviewQuickLayout(target, layout)); return; }
         var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is not { } address || !ChartDesignPreviews.PreviewQuickLayout(address, layout))
             return;
@@ -17478,27 +17491,34 @@ public sealed partial class DocumentView : Control
 
     public void CancelChartDesignPreview()
     {
+        if (_hasOpenDocumentBinding) { DropDrawingPreview(); _invalidatedDrawingPreview = null; return; }
         if (ChartDesignPreviews.Cancel() is not null)
             InvalidateLayoutAndVisual();
     }
 
     public void CommitChartStylePreview(ChartStyle style)
     {
-        var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.Chart, out captured)) return;
+        var target = captured is DocumentObjectTarget saved ? saved : ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is { } address)
             InvalidateObjectEdit(ChartDesignPreviews.CommitStyle(address, style), "Chart");
     }
 
     public void CommitChartColorSchemePreview(ChartColorScheme scheme)
     {
-        var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.Chart, out captured)) return;
+        var target = captured is DocumentObjectTarget saved ? saved : ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is { } address)
             InvalidateObjectEdit(ChartDesignPreviews.CommitColorScheme(address, scheme), "Chart");
     }
 
     public void CommitChartQuickLayoutPreview(ChartQuickLayout layout)
     {
-        var target = ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.Chart, out captured)) return;
+        var target = captured is DocumentObjectTarget saved ? saved : ChartDesignPreviews.ActiveTarget ?? CurrentChartTarget();
         if (target is { } address)
             InvalidateObjectEdit(ChartDesignPreviews.CommitQuickLayout(address, layout), "Chart");
     }
@@ -17646,6 +17666,8 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtLayout(SmartArtLayoutPreset preset)
     {
+        if (_hasOpenDocumentBinding) { PreviewObjectOnDrawingSurface(DrawingPreviewFamily.SmartArt,
+            (surface, target) => surface.SmartArtDesignPreviews.PreviewLayout(target, preset)); return; }
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewLayout(address, preset))
             return;
@@ -17654,6 +17676,8 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtColorScheme(SmartArtColorScheme scheme)
     {
+        if (_hasOpenDocumentBinding) { PreviewObjectOnDrawingSurface(DrawingPreviewFamily.SmartArt,
+            (surface, target) => surface.SmartArtDesignPreviews.PreviewColorScheme(target, scheme)); return; }
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewColorScheme(address, scheme))
             return;
@@ -17662,6 +17686,8 @@ public sealed partial class DocumentView : Control
 
     public void PreviewSmartArtStyle(SmartArtStyle style)
     {
+        if (_hasOpenDocumentBinding) { PreviewObjectOnDrawingSurface(DrawingPreviewFamily.SmartArt,
+            (surface, target) => surface.SmartArtDesignPreviews.PreviewStyle(target, style)); return; }
         var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is not { } address || !SmartArtDesignPreviews.PreviewStyle(address, style))
             return;
@@ -17670,27 +17696,34 @@ public sealed partial class DocumentView : Control
 
     public void CancelSmartArtDesignPreview()
     {
+        if (_hasOpenDocumentBinding) { DropDrawingPreview(); _invalidatedDrawingPreview = null; return; }
         if (SmartArtDesignPreviews.Cancel() is { } target)
             RefreshSmartArtPreview(target);
     }
 
     public void CommitSmartArtLayoutPreview(SmartArtLayoutPreset preset)
     {
-        var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.SmartArt, out captured)) return;
+        var target = captured is DocumentObjectTarget saved ? saved : SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is { } address)
             InvalidateSmartArtEdit(SmartArtDesignPreviews.CommitLayout(address, preset));
     }
 
     public void CommitSmartArtColorSchemePreview(SmartArtColorScheme scheme)
     {
-        var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.SmartArt, out captured)) return;
+        var target = captured is DocumentObjectTarget saved ? saved : SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is { } address)
             InvalidateSmartArtEdit(SmartArtDesignPreviews.CommitColorScheme(address, scheme));
     }
 
     public void CommitSmartArtStylePreview(SmartArtStyle style)
     {
-        var target = SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
+        object? captured = null;
+        if (_hasOpenDocumentBinding && !TakeDrawingPreviewTarget(DrawingPreviewFamily.SmartArt, out captured)) return;
+        var target = captured is DocumentObjectTarget saved ? saved : SmartArtDesignPreviews.ActiveTarget ?? CurrentSmartArtTarget();
         if (target is { } address)
             InvalidateSmartArtEdit(SmartArtDesignPreviews.CommitStyle(address, style));
     }
@@ -18774,6 +18807,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        DropDrawingPreviewForInput();
         base.OnPointerPressed(e);
 
         Focus();
@@ -19266,6 +19300,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnTextInput(TextInputEventArgs e)
     {
+        DropDrawingPreviewForInput();
         base.OnTextInput(e);
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
         if (IsEditingLocked && !CanEditContentControlTextAtCaret())
@@ -19441,6 +19476,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        DropDrawingPreviewForInput();
         base.OnKeyDown(e);
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
@@ -25688,6 +25724,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Previews a Home &gt; Styles gallery choice through the shared transient transaction.</summary>
     public void PreviewParagraphStyle(string styleId)
     {
+        if (_hasOpenDocumentBinding) { PreviewParagraphOnDrawingSurface(styleId); return; }
         var target = ParagraphStylePreviews.ActiveTarget ?? CurrentNamedStyleApplicationTarget();
         if (!ParagraphStylePreviews.Preview(styleId, target))
             return;
@@ -25699,6 +25736,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Restores the exact pre-hover paragraph styles without adding an undo entry.</summary>
     public void CancelParagraphStylePreview()
     {
+        if (_hasOpenDocumentBinding) { DropDrawingPreview(); _invalidatedDrawingPreview = null; return; }
         if (ParagraphStylePreviews.Cancel() is null)
             return;
 
@@ -25709,6 +25747,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Commits a Styles gallery choice to the target captured by the first hover.</summary>
     public void CommitParagraphStylePreview(string styleId)
     {
+        if (_hasOpenDocumentBinding) { CommitParagraphOnDrawingSurface(styleId); return; }
         var hadActivePreview = ParagraphStylePreviews.HasActivePreview;
         var committed = ParagraphStylePreviews.Commit(styleId);
         if (committed is null)
@@ -25763,6 +25802,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyTheme(DocumentTheme theme)
     {
+        if (!PrepareDesignCommit()) return;
         DesignEdits.ApplyTheme(theme);
     }
 
@@ -25772,6 +25812,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyThemeColors(DocumentTheme theme)
     {
+        if (!PrepareDesignCommit()) return;
         DesignEdits.ApplyThemeColors(theme);
     }
 
@@ -25781,6 +25822,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyDocumentFontSet(DocumentFontSet fontSet)
     {
+        if (!PrepareDesignCommit()) return;
         DesignEdits.ApplyFontSet(fontSet);
     }
 
@@ -25790,11 +25832,13 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyParagraphSpacingSet(DocumentParagraphSpacingSet spacingSet)
     {
+        if (!PrepareDesignCommit()) return;
         DesignEdits.ApplyParagraphSpacingSet(spacingSet);
     }
 
     public void ApplyEffectSet(DocumentEffectSet effectSet)
     {
+        if (!PrepareDesignCommit()) return;
         DesignEdits.ApplyEffectSet(effectSet);
     }
 
@@ -25804,29 +25848,31 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyStyleSet(DocumentStyleSet styleSet)
     {
+        if (!PrepareDesignCommit()) return;
         DesignEdits.ApplyStyleSet(styleSet);
     }
 
     public void PreviewTheme(DocumentTheme theme) =>
-        PreviewDesign(() => DesignEdits.PreviewTheme(theme));
+        PreviewDesign(surface => surface.DesignEdits.PreviewTheme(theme));
 
     public void PreviewThemeColors(DocumentTheme theme) =>
-        PreviewDesign(() => DesignEdits.PreviewThemeColors(theme));
+        PreviewDesign(surface => surface.DesignEdits.PreviewThemeColors(theme));
 
     public void PreviewStyleSet(DocumentStyleSet styleSet) =>
-        PreviewDesign(() => DesignEdits.PreviewStyleSet(styleSet));
+        PreviewDesign(surface => surface.DesignEdits.PreviewStyleSet(styleSet));
 
     public void PreviewFontSet(DocumentFontSet fontSet) =>
-        PreviewDesign(() => DesignEdits.PreviewFontSet(fontSet));
+        PreviewDesign(surface => surface.DesignEdits.PreviewFontSet(fontSet));
 
     public void PreviewParagraphSpacingSet(DocumentParagraphSpacingSet spacingSet) =>
-        PreviewDesign(() => DesignEdits.PreviewParagraphSpacingSet(spacingSet));
+        PreviewDesign(surface => surface.DesignEdits.PreviewParagraphSpacingSet(spacingSet));
 
     public void PreviewEffectSet(DocumentEffectSet effectSet) =>
-        PreviewDesign(() => DesignEdits.PreviewEffectSet(effectSet));
+        PreviewDesign(surface => surface.DesignEdits.PreviewEffectSet(effectSet));
 
     public void CancelDesignPreview()
     {
+        if (_hasOpenDocumentBinding) { DropDrawingPreview(); _invalidatedDrawingPreview = null; return; }
         if (!DesignEdits.CancelPreview())
             return;
 
@@ -25834,9 +25880,10 @@ public sealed partial class DocumentView : Control
         InvalidateLayoutAndVisual();
     }
 
-    private void PreviewDesign(Action preview)
+    private void PreviewDesign(Action<DocumentView> preview)
     {
-        preview();
+        if (_hasOpenDocumentBinding) { PreviewDesignOnDrawingSurface(preview); return; }
+        preview(this);
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
     }
@@ -27344,6 +27391,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        DropDrawingPreview(invalidated: true);
         RefreshEmbeddedFonts();
         _clipboardModelGeneration++;
         if (HasLiveNoteBinding && IsLiveNoteBindingCurrent)

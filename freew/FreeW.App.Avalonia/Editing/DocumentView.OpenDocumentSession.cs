@@ -38,6 +38,8 @@ public sealed partial class DocumentView
 
     private void ReleaseOpenDocumentAttachment(bool replacingBinding)
     {
+        DropDrawingPreview();
+        _invalidatedDrawingPreview = null;
         _textStateRecipient?.Dispose(); _textStateRecipient = null;
         _documentViewLease?.Dispose(); _documentViewLease = null;
         _openDocumentSession = null;
