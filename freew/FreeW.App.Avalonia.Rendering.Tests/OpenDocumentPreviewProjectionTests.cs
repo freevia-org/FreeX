@@ -1,4 +1,6 @@
 using System.Security.Cryptography;
+using System.IO.Compression;
+using System.Reflection;
 using System.Text.Json;
 using Avalonia;
 using Avalonia.Headless;
@@ -90,7 +92,7 @@ public sealed class OpenDocumentPreviewProjectionTests
         peer.FindNext(sameTarget ? "Preview" : "Second").Should().BeTrue();
         peer.ApplyNamedStyle("Small");
         var accepted = Snapshot(source); var identity = open.GetCommittedState();
-        using var reference = Paint.Layout(DocxSnapshotCodec.Clone(source));
+        using var reference = Paint.Layout(CanonicalControl(source));
         Raster(view).Should().Be(Raster(reference), "a canonical peer change retires stale hover paint");
         Cancel(view, "Paragraph"); Snapshot(source).Should().Be(accepted);
         open.GetCommittedState().Should().Be(identity);
@@ -119,7 +121,7 @@ public sealed class OpenDocumentPreviewProjectionTests
         var state = open.GetCommittedState();
         ProjectionSurface(view).Should().BeNull(); Cancel(view, family);
         Snapshot(source).Should().Be(accepted); open.GetCommittedState().Should().Be(state);
-        using var canonical = Paint.Layout(DocxSnapshotCodec.Clone(source));
+        using var canonical = Paint.Layout(CanonicalControl(source));
         Select(canonical, family);
         Raster(view).Should().Be(Raster(canonical));
         PdfLetters(view).Should().Equal(PdfLetters(canonical));
@@ -132,7 +134,7 @@ public sealed class OpenDocumentPreviewProjectionTests
     {
         var source = Document("Paragraph"); using var open = new OpenDocumentEditingSession(source);
         using var view = new DocumentView(); view.AttachDocument(open);
-        using var reference = Paint.Layout(DocxSnapshotCodec.Clone(source));
+        using var reference = Paint.Layout(CanonicalControl(source));
         var expected = PdfLetters(reference);
         Preview(view, "Paragraph");
         var preview = Paint.Capture(context => { Layout(view); view.Render(context); });
@@ -237,6 +239,61 @@ public sealed class OpenDocumentPreviewProjectionTests
         finally { view.Dispose(); }
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ChartHoverPreservesAuthoredNullAndImportedNativePolicies(bool imported) => Run(() =>
+    {
+        var source = Document("Chart");
+        if (imported) source = DocxSnapshotCodec.Clone(source);
+        var chart = ((Paragraph)source.Blocks[0]).Runs[1].Chart!;
+        if (imported) chart.NativeVisualSettings.Should().NotBeNull(); else chart.NativeVisualSettings.Should().BeNull();
+        using var open = new OpenDocumentEditingSession(source); using var view = new DocumentView();
+        view.AttachDocument(open); Select(view, "Chart"); var before = Snapshot(source);
+        using var baseline = Paint.Layout(CanonicalControl(source)); var baselineRaster = Raster(baseline);
+        var expected = CanonicalControl(source);
+        ((Paragraph)expected.Blocks[0]).Runs[1].Chart!.ColorSchemeId = ChartColorScheme.Catalog[2].Id;
+        using var requested = Paint.Layout(expected); var requestedRaster = Raster(requested);
+        requestedRaster.Should().NotBe(baselineRaster);
+
+        view.PreviewChartColorScheme(ChartColorScheme.Catalog[2]);
+
+        Raster(view).Should().Be(requestedRaster);
+        var projected = ((Paragraph)ProjectionSurface(view)!.Document.Blocks[0]).Runs[1].Chart!;
+        projected.Should().NotBeSameAs(chart);
+        projected.NativeVisualSettings.Should().Be(chart.NativeVisualSettings);
+        projected.NativeTextSizes.Should().Be(chart.NativeTextSizes);
+        projected.AuthoredTextSizes.Should().Be(chart.AuthoredTextSizes);
+        Snapshot(source).Should().Be(before); view.CancelChartDesignPreview();
+    });
+
+    [Fact]
+    public Task AnUnrepresentableBlockDeclinesHoverWithoutInstallingOrWritingAProjection() => Run(() =>
+    {
+        var source = Document("Paragraph"); var opaque = new UnmappedPreviewBlock(); source.Blocks.Add(opaque);
+        using var open = new OpenDocumentEditingSession(source); using var view = new DocumentView();
+        view.AttachDocument(open); var state = open.GetCommittedState(); var paragraph = (Paragraph)source.Blocks[0];
+        view.PreviewParagraphStyle("Large");
+        ProjectionSurface(view).Should().BeNull(); source.Blocks.Should().HaveCount(3);
+        source.Blocks[2].Should().BeSameAs(opaque); source.Blocks[0].Should().BeSameAs(paragraph);
+        paragraph.StyleId.Should().Be("Normal"); open.GetCommittedState().Should().Be(state); view.CanUndo.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task ConcretePathCountMismatchIsRejectedBeforePolicyCanEnterAnotherParagraph() => Run(() =>
+    {
+        var source = Document("Paragraph"); var target = CanonicalControl(source);
+        ((Paragraph)target.Blocks[0]).Runs.Add(new global::FreeW.Core.Model.Run("Extra"));
+        var before = Snapshot(source); using var open = new OpenDocumentEditingSession(source); var state = open.GetCommittedState();
+        var mapperType = typeof(DocumentView).GetNestedType("DrawingPreviewPolicyMap", BindingFlags.NonPublic)!;
+        var mapper = Activator.CreateInstance(mapperType, nonPublic: true)!;
+        Action map = () => mapperType.GetMethod("Blocks")!.Invoke(mapper, new object[] { source.Blocks, target.Blocks });
+        map.Should().Throw<TargetInvocationException>().WithInnerException<NotSupportedException>();
+        Snapshot(source).Should().Be(before); open.GetCommittedState().Should().Be(state);
+    });
+
+    private sealed class UnmappedPreviewBlock : Block { }
+
     private static TextDocument Document(string family)
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
@@ -325,16 +382,102 @@ public sealed class OpenDocumentPreviewProjectionTests
             case "Design": DocumentParagraphSpacingSet.Apply(source, new DocumentParagraphSpacingSet("Preview", 0, 30, 2)); break;
         }
     }
-    private static string Snapshot(TextDocument source) => JsonSerializer.Serialize(new
+    private static string Snapshot(TextDocument source)
     {
-        Source = source,
-        Blocks = source.Blocks.Select(block => block switch
+        // Inspect semantic/policy values explicitly; serialize OPC payload bytes as bounded hashes,
+        // never the XElement.Parent navigation graph. ZIP timestamps are not document data.
+        using var buffer = new MemoryStream(); DocxSnapshotCodec.FileAdapter.Save(source, buffer);
+        buffer.Position = 0;
+        using var zip = new ZipArchive(buffer, ZipArchiveMode.Read);
+        var parts = zip.Entries.OrderBy(entry => entry.FullName).Select(entry =>
         {
-            Paragraph paragraph => JsonSerializer.Serialize(paragraph),
-            Table table => JsonSerializer.Serialize(table),
-            _ => throw new InvalidOperationException("Unsupported test fixture block")
+            using var input = entry.Open(); return new { entry.FullName, Hash = Convert.ToHexString(SHA256.HashData(input)) };
+        }).ToArray();
+        return JsonSerializer.Serialize(new
+        {
+            source.DefaultRun, source.DefaultParagraph, source.Theme,
+            source.UseWordApplicationDefaultLineSpacing, source.UseWordApplicationDefaultRunFormatting,
+            source.MarkedAsFinal, source.Protection, source.TrackRevisions,
+            Styles = source.Styles.OrderBy(pair => pair.Key).Select(pair => new
+            {
+                pair.Key, pair.Value.Id, pair.Value.Name, pair.Value.Type, pair.Value.BasedOnStyleId,
+                pair.Value.Run, pair.Value.Paragraph, pair.Value.TableBorders, pair.Value.PreservedTableStyleXml
+            }).ToArray(),
+            Blocks = source.Blocks.Select(BlockPolicy).ToArray(),
+            Parts = parts
+        });
+    }
+
+    private static object BlockPolicy(Block block) => block switch
+    {
+        Paragraph paragraph => ParagraphPolicy(paragraph),
+        Table table => new
+        {
+            Kind = "Table", table.TableStyleId, table.Formatting, table.Borders, table.PreferredWidthPt,
+            table.PreferredWidthPercent, table.Alignment, table.IndentFromLeftPt, table.DefaultCellMargins,
+            table.CellSpacingPt, table.AutoFit, table.RightToLeft, table.FloatingPosition,
+            Widths = table.ColumnWidthsPt.ToArray(),
+            Rows = table.Rows.Select(row => new
+            {
+                row.GridBefore, row.GridAfter, row.HeightPt, row.HeightRule, row.IsRepeatingHeader, row.AllowBreakAcrossPages,
+                Cells = row.Cells.Select(cell => new
+                {
+                    cell.GridSpan, cell.VerticalMerge, cell.Margins, cell.Borders, cell.PreferredWidth,
+                    cell.ShadingColorHex, cell.VerticalAlignment, cell.TextDirection, cell.WrapText, cell.FitText,
+                    Paragraphs = cell.Paragraphs.Select(ParagraphPolicy).ToArray(),
+                    Nested = cell.NestedTables.Select(BlockPolicy).ToArray(), Offsets = cell.NestedTableParagraphOffsets.ToArray()
+                }).ToArray()
+            }).ToArray()
+        },
+        _ => throw new InvalidOperationException("Unsupported test fixture block")
+    };
+    private static object ParagraphPolicy(Paragraph paragraph) => new
+    {
+        Kind = "Paragraph", paragraph.StyleId, paragraph.Formatting, paragraph.MarkFormatting,
+        paragraph.MarkRevision, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml,
+        Bookmarks = paragraph.BookmarkNames.ToArray(),
+        Runs = paragraph.Runs.Select(run => new
+        {
+            run.Text, run.StyleId, run.Formatting, run.Revision, run.RevisionAuthor, run.RevisionDateXml,
+            run.FieldKind, run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip,
+            Chart = run.Chart is not { } chart ? null : new
+            {
+                chart.Kind, chart.Title, chart.WidthPt, chart.HeightPt, chart.Placement, chart.RotationAngle,
+                chart.StyleId, chart.ColorSchemeId, chart.QuickLayoutId,
+                chart.NativeVisualSettings, chart.NativeTextSizes, chart.AuthoredTextSizes,
+                Categories = chart.Categories.ToArray(), Series = chart.Series.Select(series => new { series.Name, Values = series.Values.ToArray() }).ToArray()
+            },
+            SmartArt = run.SmartArt is not { } art ? null : new
+            {
+                art.Kind, art.WidthPt, art.HeightPt, art.Placement, art.RotationAngle, art.StyleId, art.ColorSchemeId,
+                Nodes = art.Nodes.Select(SmartArtNodePolicy).ToArray()
+            }
         }).ToArray()
-    });
+    };
+    private static object SmartArtNodePolicy(SmartArtNode node) => new
+    { node.Text, Children = node.Children.Select(SmartArtNodePolicy).ToArray() };
+
+    private static TextDocument CanonicalControl(TextDocument source)
+    {
+        // This reference is deliberately in-memory and independent of the product composer. The
+        // known fixtures contain only ordinary literals/cells/Chart/SmartArt; no retained mutable
+        // Control/ComplexField/PreservedDrawingPreview or unknown-node clone fallbacks are admitted.
+        var paragraphs = TextDocumentStoryTraversal.EnumerateParagraphs(source, TextDocumentStorySubset.All,
+            TextDocumentStoryTraversalOptions.IncludeNestedTables).ToArray();
+        paragraphs.SelectMany(paragraph => paragraph.Runs).Should().OnlyContain(run =>
+            run.Control == null && run.ComplexField == null && run.PreservedDrawingPreview == null);
+        source.Footnotes.Should().BeEmpty(); source.Endnotes.Should().BeEmpty(); source.Comments.Should().BeEmpty();
+        var control = TextDocument.CreateEmpty(); control.Blocks.Clear(); control.Styles.Clear();
+        DocumentModelCloner.CopyShellBase(source, control);
+        foreach (var (id, style) in source.Styles)
+            control.Styles[id] = new DocumentStyle(style) { Paragraph = style.Paragraph with { TabStops = style.Paragraph.TabStops.ToArray() } };
+        control.Blocks.AddRange(DocumentModelCloner.CloneBlocks(source, RevisionClonePolicy.Preserve));
+        control.Theme = source.Theme with { NativeResources = source.Theme.NativeResources };
+        foreach (var font in source.EmbeddedFonts)
+            control.EmbeddedFonts.Add(font with { Regular = font.Regular?.ToArray(), Bold = font.Bold?.ToArray(),
+                Italic = font.Italic?.ToArray(), BoldItalic = font.BoldItalic?.ToArray() });
+        return control;
+    }
     private static string Raster(DocumentView view)
     {
         Layout(view); var drawing = new DrawingGroup();
