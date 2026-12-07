@@ -111,7 +111,6 @@ internal static class FreeWAvaloniaRibbonCommands
             if (target is not null) { target.Focus(); apply(target); }
             fontExecuted?.Invoke(target);
         }
-        void ApplyBody(Action apply) { editor.Focus(); apply(); }
         var resolveParagraphEditor = paragraphEditor ?? (() => editor);
         var resolveStyleEditor = namedStyleEditor ?? resolveParagraphEditor;
         DocumentView? stylePreviewEditor = null;
