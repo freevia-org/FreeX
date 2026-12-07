@@ -94,8 +94,17 @@ public sealed partial class DocumentView
         if (!HasRecursiveNoteTables() || match.SourceFirstParagraph is not { } paragraph
             || !ReferenceEquals(paragraph, match.SourceLastParagraph)) return false;
         var target = NativeNoteParagraphs().FirstOrDefault(item => ReferenceEquals(item.Address.Paragraph, paragraph));
-        if (target is null || !TryMapCellFindBoundary(NoteKeyboardParagraph(target), match.Start, true, out var start)
-            || !TryMapCellFindBoundary(NoteKeyboardParagraph(target), match.EndOffset, true, out var end)) return false;
+        if (target is null) return false;
+        var address = NoteKeyboardParagraph(target);
+        if (!TryMapCellFindBoundary(address, match.Start, true, out var start)
+            || !TryMapCellFindBoundary(address, match.EndOffset, true, out var end))
+        {
+            // A whole literal match establishes its own side of a textless note label. Keep the
+            // general point mapper's atomic ambiguity fence; only the existing exact literal-range
+            // mapper can admit this selection, excluding labels/fields/hidden or partial atoms.
+            if (!TryMapNoteDraftFindRange(address, match.Start, match.EndOffset - match.Start,
+                    out start, out end)) return false;
+        }
         _findNested = null; FindNestedMatch = null;
         PlaceNativeNoteCaret(target, start); PlaceNativeNoteCaret(target, end, extend: true);
         _findNested = new(request, match, match.End, CaptureFindMarkCaret());

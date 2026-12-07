@@ -456,9 +456,17 @@ public sealed partial class DocumentView
         out int displayStart, out int displayEnd)
     {
         displayStart = displayEnd = 0;
-        if (blockIndex < 0 || blockIndex >= _doc.Blocks.Count
-            || _doc.Blocks[blockIndex] is not Paragraph paragraph || sourceStart < 0
-            || sourceLength <= 0 || sourceStart > paragraph.PlainText.Length
+        return blockIndex >= 0 && blockIndex < _doc.Blocks.Count && _doc.Blocks[blockIndex] is Paragraph paragraph
+            && TryMapNoteDraftFindRange(new KeyboardParagraph(paragraph, blockIndex), sourceStart, sourceLength,
+                out displayStart, out displayEnd);
+    }
+
+    private bool TryMapNoteDraftFindRange(KeyboardParagraph target, int sourceStart, int sourceLength,
+        out int displayStart, out int displayEnd)
+    {
+        displayStart = displayEnd = 0;
+        var paragraph = target.Model;
+        if (sourceStart < 0 || sourceLength <= 0 || sourceStart > paragraph.PlainText.Length
             || sourceLength > paragraph.PlainText.Length - sourceStart)
             return false;
 
@@ -467,7 +475,7 @@ public sealed partial class DocumentView
         for (var index = 0; index < paragraph.Runs.Count; index++)
         {
             var run = paragraph.Runs[index];
-            var projection = ResolveRunDisplayProjection(paragraph, run, index, blockIndex, isTableCell: false);
+            var projection = ResolveRunDisplayProjection(paragraph, run, index, target.BlockIndex, isTableCell: target.RowIndex >= 0);
             if (projection.IsHidden) return false;
             var runSourceEnd = runSourceStart + run.Text.Length;
             var overlapStart = Math.Max(sourceStart, runSourceStart);
