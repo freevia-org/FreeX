@@ -1041,11 +1041,12 @@ public static class PageContentRenderModelBuilder
     }
 
     private static PageTextFont ApplyConditionalFontDelta(PageTextFont baseFont, ConditionalFormatStylePlan? delta) =>
-        delta is { } d && (d.FontColor.HasValue || d.Bold || d.Italic)
+        delta is { } d && (d.FontColor.HasValue || d.Bold || d.Italic ||
+            d.BoldOverride.HasValue || d.ItalicOverride.HasValue)
             ? baseFont with
             {
-                Bold = baseFont.Bold || d.Bold,
-                Italic = baseFont.Italic || d.Italic,
+                Bold = d.BoldOverride ?? (baseFont.Bold || d.Bold),
+                Italic = d.ItalicOverride ?? (baseFont.Italic || d.Italic),
                 Color = d.FontColor is { } color ? PresentationRgb.FromCellColor(color) : baseFont.Color
             }
             : baseFont;

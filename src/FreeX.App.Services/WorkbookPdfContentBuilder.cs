@@ -325,10 +325,9 @@ public static class WorkbookPdfContentBuilder
                 // grow, matching the grid geometry above) -- Excel's Page Setup scaling shrinks/grows
                 // printed text along with everything else, matching the WPF print path's single
                 // ScaleTransform over the whole content area (which also rescales text overlay font
-                // sizes uncapped -- see RescaleTextOverlays). Clamp is applied to the unscaled size
-                // first (matching the sheet's authored font sizes) and the result is then scaled, so a
-                // 50% scale on a 10pt font yields 5pt rather than re-clamping back up to the 7pt floor,
-                // and a 200% scale on a 10pt font yields 20pt.
+                // sizes uncapped -- see RescaleTextOverlays). Preserve the authored point size
+                // before scaling; only unset/non-finite values use the workbook's default size.
+                // Thus 50% and 200% scales on an 18pt cell yield 9pt and 36pt, respectively.
                 //
                 // Use effectiveScaleRatio (scaleRatio further adjusted by ComputeActualGridSizes'
                 // defensive fit-to-page correction), not the raw scaleRatio -- otherwise a fit-to-N-pages
@@ -338,15 +337,18 @@ public static class WorkbookPdfContentBuilder
                 // now-smaller cell.
                 // freex-conditional-format-F1: a matched CF rule's Bold/Italic/FontColor override the
                 // cell's raw style the same way the on-screen grid does (ViewportConditionalFormatEvaluator.
-                // MergeStyles) -- Bold/Italic OR-combine with the base style (a CF rule only ever turns
-                // these on here, matching this evaluator's existing print-preview consumer,
-                // PageContentRenderModelBuilder.ApplyConditionalFontDelta) and FontColor replaces the
-                // resolved base color outright when the CF rule set one.
+                // MergeStyles). An explicit CF Bold/Italic decision wins, including false; an
+                // unspecified attribute preserves the base style. The bool fallback retains the
+                // legacy positive-delta convention for plans without explicit decision metadata.
+                // FontColor replaces the resolved base color when the CF rule sets one.
                 var cfStyle = cell.ConditionalStyle;
-                var effectiveBold = cell.IsTitle || style.Bold || (cfStyle?.Bold ?? false);
-                var effectiveItalic = cfStyle?.Italic ?? false;
+                var effectiveBold = cell.IsTitle ||
+                    (cfStyle?.BoldOverride ?? (style.Bold || (cfStyle?.Bold ?? false)));
+                var effectiveItalic = cfStyle?.ItalicOverride ??
+                    (style.Italic || (cfStyle?.Italic ?? false));
                 var textScale = effectiveScaleRatio;
-                var fontSize  = Math.Clamp(style.FontSize, 7, 10) * textScale;
+                var fontSize  = (double.IsFinite(style.FontSize) && style.FontSize > 0
+                    ? style.FontSize : CellStyle.Default.FontSize) * textScale;
                 var fontFace  = ToPdfFontFace(effectiveBold, effectiveItalic);
                 // B&W mode: force font colour to black regardless of style.
                 var fontColor = bw
@@ -769,9 +771,12 @@ public static class WorkbookPdfContentBuilder
             // freex-conditional-format-F1: same CF Bold/Italic/FontColor override as the page-setup-aware
             // path above.
             var legacyCfStyle = cell.ConditionalStyle;
-            var fontSize = Math.Clamp(style.FontSize, 7, 10);
-            var effectiveBold = cell.IsTitle || style.Bold || (legacyCfStyle?.Bold ?? false);
-            var effectiveItalic = legacyCfStyle?.Italic ?? false;
+            var fontSize = double.IsFinite(style.FontSize) && style.FontSize > 0
+                ? style.FontSize : CellStyle.Default.FontSize;
+            var effectiveBold = cell.IsTitle ||
+                (legacyCfStyle?.BoldOverride ?? (style.Bold || (legacyCfStyle?.Bold ?? false)));
+            var effectiveItalic = legacyCfStyle?.ItalicOverride ??
+                (style.Italic || (legacyCfStyle?.Italic ?? false));
             var fontFace = ToPdfFontFace(effectiveBold, effectiveItalic);
             var fontColor = ToPdfColor(legacyCfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme));
             var displayText = PdfWinAnsiTextCapability.Truncate(cell.DisplayText, options.MaximumCellTextLength);

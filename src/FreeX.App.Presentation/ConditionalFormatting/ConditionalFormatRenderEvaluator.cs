@@ -17,7 +17,14 @@ public readonly record struct ConditionalFormatStylePlan(
     CellBorder BorderTop,
     CellBorder BorderRight,
     CellBorder BorderBottom,
-    CellBorder BorderLeft);
+    CellBorder BorderLeft)
+{
+    /// <summary>Explicit CF bold decision; null leaves the base cell's bold state unchanged.</summary>
+    public bool? BoldOverride { get; init; }
+
+    /// <summary>Explicit CF italic decision; null leaves the base cell's italic state unchanged.</summary>
+    public bool? ItalicOverride { get; init; }
+}
 
 /// <summary>Renderer-neutral conditional-format result for one worksheet cell.</summary>
 public readonly record struct ConditionalFormatCellPlan(
@@ -107,9 +114,9 @@ public sealed class ConditionalFormatRenderEvaluator
                 break;
         }
 
-        // Materialize the tri-state Bold/Italic/Underline decision onto the style plan once, here --
-        // an attribute no rule ever explicitly decided defaults to false, matching prior behavior for
-        // cells with no matching dxf font override.
+        // Keep the legacy bool projection while retaining explicit Bold/Italic decisions for
+        // consumers that merge this differential plan onto a base cell style. In particular, an
+        // explicit false must clear the base attribute, while null leaves that attribute unchanged.
         if (style is { } finalStyle)
         {
             style = finalStyle with
@@ -117,6 +124,8 @@ public sealed class ConditionalFormatRenderEvaluator
                 Bold = decidedBold ?? false,
                 Italic = decidedItalic ?? false,
                 Underline = decidedUnderline ?? false,
+                BoldOverride = decidedBold,
+                ItalicOverride = decidedItalic,
             };
         }
 
