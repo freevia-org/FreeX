@@ -3,12 +3,14 @@ using FreeW.Core.Model;
 namespace FreeW.App.Presentation.Editing;
 
 /// <summary>Uses the shared model snapshot for review mutations on both desktop hosts.</summary>
-internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocumentReplayRecordable
+internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocumentReplayRecordable, IDocumentCommandFailureProof
 {
     private RevisionReplayOwnership? _replayOwnership;
     private RevisionResolutionCommand.IRevisionSnapshot? _snapshot;
     // This is the actual shared snapshot list, not a second capture of the document.
     private IReadOnlyList<RevisionResolutionCommand.ParagraphSnapshot>? _paragraphSnapshots;
+    private bool _lastFailureLeftSourceUnchanged;
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
 
     public abstract string Label { get; }
     public int EstimatedBytes => _snapshot?.EstimatedBytes ?? 256;
@@ -17,6 +19,16 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
     protected virtual IReadOnlyList<Paragraph>? TargetParagraphs(TextDocument document) => null;
     protected abstract bool CanResolve(TextDocument document);
     protected abstract bool Resolve(TextDocument document);
+    protected virtual RevisionEntry? ParagraphPropertiesHistoryTarget => null;
+
+    private void ValidateParagraphPropertiesHistoryTarget(TextDocument document, bool apply)
+    {
+        if (ParagraphPropertiesHistoryTarget is not { } entry) return;
+        _lastFailureLeftSourceUnchanged = true;
+        if (!RevisionList.IsParagraphPropertiesHistoryTargetCurrent(document, entry, apply))
+            throw new InvalidOperationException("The paragraph-properties revision lost its original source owner or pending metadata.");
+        _lastFailureLeftSourceUnchanged = false;
+    }
     public bool HasEffect(IDocumentCommandContext context) => CanResolve(context.Document);
 
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
@@ -27,6 +39,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
 
     public void Apply(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = false;
+        ValidateParagraphPropertiesHistoryTarget(context.Document, apply: true);
         WasResolved = false;
         _snapshot = null;
         _paragraphSnapshots = null;
@@ -41,7 +55,9 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
 
     public void Revert(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = false;
         if (!WasResolved || _snapshot is null || _paragraphSnapshots is null) return;
+        ValidateParagraphPropertiesHistoryTarget(context.Document, apply: false);
         _snapshot.Restore(context.Document);
         _snapshot = null;
         _paragraphSnapshots = null;
@@ -73,12 +89,16 @@ internal sealed class ResolveOneRevisionCommand(
     RevisionTargetDecision target,
     RevisionResolutionAction action) : RevisionResolveCommandBase
 {
+    protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
+        target.Entry.Target == RevisionEntryTarget.ParagraphProperties ? target.Entry : null;
+
     public override string Label => action == RevisionResolutionAction.Accept
         ? "Accept Change"
         : "Reject Change";
 
     protected override IReadOnlyList<Paragraph>? TargetParagraphs(TextDocument document)
     {
+        if (target.Entry.Target == RevisionEntryTarget.ParagraphProperties) return [target.Entry.Paragraph];
         if (target.Entry.Run is null) return null;
         var paragraph = target.Entry.Paragraph;
         if (target.Entry.Run is { } run
