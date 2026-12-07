@@ -19217,7 +19217,9 @@ public partial class FileAdapterSmokeTests
         var loadedSheet = loaded.GetSheetAt(0);
         var loadedFilterColumn = loadedSheet.AutoFilter!.FilterColumns.Should().ContainSingle().Subject;
         loadedFilterColumn.DynamicFilter.Should().NotBeNull();
-        loadedFilterColumn.DynamicFilter!.Type.Should().Be("thisMonth");
+        // Quarter tokens remain native-only; the current date-preset materializer handles only
+        // exact calendar intervals exposed by FreeX's date preset menu.
+        loadedFilterColumn.DynamicFilter!.Type.Should().Be("Q1");
         loadedFilterColumn.DynamicFilter.Value.Should().Be(45000);
         loadedFilterColumn.DynamicFilter.ValueRaw.Should().Be("45000");
         loadedSheet.FilterHiddenRows.Should().BeEmpty();
@@ -19234,7 +19236,7 @@ public partial class FileAdapterSmokeTests
             .Element(worksheetNs + "filterColumn")!
             .Element(worksheetNs + "dynamicFilter");
         dynamicFilter.Should().NotBeNull();
-        dynamicFilter!.Attribute("type")!.Value.Should().Be("thisMonth");
+        dynamicFilter!.Attribute("type")!.Value.Should().Be("Q1");
         dynamicFilter.Attribute("val")!.Value.Should().Be("45000");
     }
 
@@ -24834,7 +24836,7 @@ public partial class FileAdapterSmokeTests
                     new XAttribute("colId", "0"),
                     new XElement(
                         worksheetNs + "dynamicFilter",
-                        new XAttribute("type", "thisMonth"),
+                        new XAttribute("type", "Q1"),
                         new XAttribute("val", "45000")))));
             ReplacePackageXml(archive, "xl/worksheets/sheet1.xml", worksheetXml);
         }

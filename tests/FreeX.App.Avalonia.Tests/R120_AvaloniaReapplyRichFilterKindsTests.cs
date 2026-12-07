@@ -42,6 +42,49 @@ public sealed class R120_AvaloniaReapplyRichFilterKindsTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task Reapply_DynamicTodayColumn_ReevaluatesTheCurrentDatePreset()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var today = DateOnly.FromDateTime(DateTime.Today);
+                SetText(sheet, 1, 1, "Date");
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), DateTimeValue.FromDateTime(today.AddDays(-1).ToDateTime(TimeOnly.MinValue)));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), DateTimeValue.FromDateTime(today.ToDateTime(TimeOnly.MinValue)));
+                var range = Range(sheet, 1, 1, 3, 1);
+                sheet.AutoFilter = new WorksheetAutoFilterModel(range.ToString(), null);
+
+                window.Session.ExecuteReviewCommand(new FilterConditionCommand(
+                        sheet.Id,
+                        range,
+                        filterColOffset: 0,
+                        new DynamicDateFilterCriterion("today")))
+                    .Success.Should().BeTrue();
+                sheet.FilterHiddenRows.Should().BeEquivalentTo([2u]);
+
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), DateTimeValue.FromDateTime(today.ToDateTime(TimeOnly.MinValue)));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), DateTimeValue.FromDateTime(today.AddDays(-1).ToDateTime(TimeOnly.MinValue)));
+                InvokeReapply(window);
+
+                sheet.FilterHiddenRows.Should().BeEquivalentTo([3u]);
+                sheet.AutoFilter!.FilterColumns.Single().DynamicFilter!.Type.Should().Be("today");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                if (window.IsVisible)
+                    window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Reapply_Top10Column_ReevaluatesAfterDataEdit()
     {
         await Session.Dispatch(() =>

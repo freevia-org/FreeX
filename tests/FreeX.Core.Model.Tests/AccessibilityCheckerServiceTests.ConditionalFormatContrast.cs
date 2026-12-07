@@ -1030,7 +1030,8 @@ public sealed partial class AccessibilityCheckerServiceTests
     {
         AssertFormulaAggregateContrastLocations("AND(SUMXMY2($A1:$A3,$A2:$A4)>3000,$C1=\"Closed\")", "B1", "B2");
         AssertFormulaAggregateContrastLocations("IF(SUMX2PY2($A1:$A3,$A2:$A4)>30000,TRUE,FALSE)", "B1", "B2");
-        AssertFormulaAggregateContrastLocations("ISNUMBER(SUMX2MY2($A1:$A3,$A2:$A4))", "B1", "B2", "B3", "B4");
+        // With no numeric pair (row 4) SUMX2MY2 is #DIV/0!, as in Excel.
+        AssertFormulaAggregateContrastLocations("ISNUMBER(SUMX2MY2($A1:$A3,$A2:$A4))", "B1", "B2", "B3");
     }
 
     [Fact]
@@ -1044,7 +1045,8 @@ public sealed partial class AccessibilityCheckerServiceTests
     public void FindIssues_FlagsLowContrastCellText_FromFormulaConditionalFormatPairwiseAggregateSkipsReferencedNonNumericPairs()
     {
         AssertFormulaAggregateContrastLocations("SUMXMY2($D1:$D3,$A1:$A3)=7744", "B1", "B2");
-        AssertFormulaAggregateContrastLocations("SUMX2PY2($D1:$D3,$E1:$E3)=0", "B1", "B2", "B3", "B4");
+        // No numeric pair at all: #DIV/0!, as in Excel, so the rule never matches.
+        AssertFormulaAggregateContrastLocations("SUMX2PY2($D1:$D3,$E1:$E3)=0");
     }
 
     [Fact]

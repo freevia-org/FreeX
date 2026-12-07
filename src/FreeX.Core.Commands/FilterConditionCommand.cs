@@ -261,6 +261,39 @@ public sealed record DateBetweenFilterCriterion(DateOnly Start, DateOnly End) : 
     }
 }
 
+/// <summary>
+/// A date AutoFilter preset whose interval is resolved when the filter is applied. Keeping the
+/// preset token (rather than the dates produced on selection day) lets Reapply Filter follow the
+/// calendar, as Excel's dynamic date filters do.
+/// </summary>
+public sealed record DynamicDateFilterCriterion(string Type) : IFilterCriterion
+{
+    public bool Matches(ScalarValue value) => Matches(value, DateOnly.FromDateTime(DateTime.Today));
+
+    public bool Matches(ScalarValue value, DateOnly today)
+    {
+        if (value is not DateTimeValue date || !date.TryToDateTime(out var dateTime))
+            return false;
+
+        var target = DateOnly.FromDateTime(dateTime);
+        return TryGetRange(Type, today, out var start, out var end) && target >= start && target <= end;
+    }
+
+    public IFilterCriterion Resolve(DateOnly today)
+    {
+        if (!TryGetRange(Type, today, out var start, out var end))
+            throw new InvalidOperationException($"Unsupported dynamic date filter type '{Type}'.");
+        return new DateBetweenFilterCriterion(start, end);
+    }
+
+    public static bool IsSupportedType(string? type) => DynamicDateFilterRange.IsSupportedType(type);
+
+    public static string? NormalizeType(string? type) => DynamicDateFilterRange.NormalizeType(type);
+
+    public static bool TryGetRange(string? type, DateOnly today, out DateOnly start, out DateOnly end) =>
+        DynamicDateFilterRange.TryGetRange(type, today, out start, out end);
+}
+
 public sealed class FilterConditionCommand : IWorkbookCommand
 {
     private readonly SheetId _sheetId;
@@ -302,14 +335,31 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         _undoSnapshot.Capture(sheet);
 
         var filterCol = _range.Start.Col + _filterColOffset;
+        var effectiveDate = DateOnly.FromDateTime(DateTime.Today);
+
+        // Dynamic date presets use Excel's <dynamicFilter> token on worksheet AutoFilters. Tables
+        // retain custom date bounds because the current ClosedXML table loader cannot safely consume
+        // table-level <dynamicFilter> nodes.
+        var isWorksheetAutoFilter = AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var worksheetRange) &&
+            worksheetRange == _range;
+        var dynamicDate = _criterion as DynamicDateFilterCriterion;
+        var dynamicFilter = dynamicDate is not null && isWorksheetAutoFilter
+            ? new WorksheetAutoFilterDynamicFilterModel(Type: dynamicDate.Type)
+            : null;
+        var criterionToPersist = dynamicDate is not null && !isWorksheetAutoFilter
+            ? dynamicDate.Resolve(effectiveDate)
+            : _criterion;
 
         // Best-effort: only mechanisms expressible as Excel <customFilter> elements (wildcard text
         // matches, numeric/date comparisons and AND/OR pairs of those, including between-bounds) are
         // persisted. Blank/non-blank criteria have no <customFilter> representation in Excel's schema
         // (they are the checklist's "Blanks" mechanism instead), so those intentionally leave the
         // model unmodified rather than emit a misleading customFilters entry.
-        if (FilterCriterionAutoFilterModelBuilder.Build(_criterion) is { } built)
+        var built = FilterCriterionAutoFilterModelBuilder.Build(criterionToPersist);
+        if (built is not null || dynamicFilter is not null)
         {
+            var customFilters = built.HasValue ? built.Value.Filters : [];
+            var customFiltersAnd = built.HasValue && built.Value.And;
             _previousAutoFilterColumns = WorksheetAutoFilterColumnSync.Apply(
                 sheet,
                 _range,
@@ -318,12 +368,12 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                     ColumnId: (int)_filterColOffset,
                     Values: [],
                     IncludeBlank: false,
-                    CustomFilters: built.Filters,
-                    CustomFiltersAnd: built.And,
+                    CustomFilters: customFilters,
+                    CustomFiltersAnd: customFiltersAnd,
                     CustomFiltersAndRaw: null,
                     NativeCustomFiltersAttributes: null,
                     Top10: null,
-                    DynamicFilter: null,
+                    DynamicFilter: dynamicFilter,
                     ColorFilter: null,
                     IconFilter: null,
                     DateGroups: [],
@@ -335,18 +385,21 @@ public sealed class FilterConditionCommand : IWorkbookCommand
             // Range) -- unlike Top10/DynamicFilter, StructuredTableFilterColumnModel already has
             // first-class CustomFilters/CustomFiltersAnd fields (it round-trips a table's own
             // <customFilters> today), so no raw-XML passthrough is needed here.
-            _tableFilterSnapshot = StructuredTableFilterColumnSync.Apply(
-                sheet,
-                _range,
-                (int)_filterColOffset,
-                new StructuredTableFilterColumnModel(
+            if (built is not null)
+            {
+                _tableFilterSnapshot = StructuredTableFilterColumnSync.Apply(
+                    sheet,
+                    _range,
                     (int)_filterColOffset,
-                    Values: [],
-                    IncludeBlank: false,
-                    CustomFilters: [.. built.Filters.Select(f => new StructuredTableCustomFilterModel(f.Operator, f.Value, f.NativeAttributes))],
-                    CustomFiltersAnd: built.And,
-                    NativeCustomFiltersAttributes: null,
-                    NativeFilterXmls: []));
+                    new StructuredTableFilterColumnModel(
+                        (int)_filterColOffset,
+                        Values: [],
+                        IncludeBlank: false,
+                        CustomFilters: [.. built.Value.Filters.Select(f => new StructuredTableCustomFilterModel(f.Operator, f.Value, f.NativeAttributes))],
+                        CustomFiltersAnd: built.Value.And,
+                        NativeCustomFiltersAttributes: null,
+                        NativeFilterXmls: []));
+            }
         }
 
         // R100-commands-filter-totalsrow-1: see FilterCommand.RecomputeHiddenRows -- exclude a
@@ -358,7 +411,10 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         for (uint row = firstDataRow; row <= lastDataRow; row++)
         {
             var value = sheet.GetValue(row, filterCol);
-            FilterHiddenRowUpdater.ApplyColumnOwnedVisibility(sheet, filterCol, row, _criterion.Matches(value));
+            var matches = dynamicDate is not null
+                ? dynamicDate.Matches(value, effectiveDate)
+                : _criterion.Matches(value);
+            FilterHiddenRowUpdater.ApplyColumnOwnedVisibility(sheet, filterCol, row, matches);
         }
 
         return new CommandOutcome(true, IsNoOp: NothingChanged(sheet));
