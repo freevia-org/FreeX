@@ -18,6 +18,8 @@
     <PackageReference Include="coverlet.collector" />
     <PackageReference Include="FluentAssertions" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <!-- Reuse the repository's pinned reader as an independent public PDF annotation oracle. -->
+    <PackageReference Include="UglyToad.PdfPig" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio" />
   </ItemGroup>
