@@ -192,7 +192,7 @@ public sealed partial class DocumentView
                         run.NumeratorEquation, run.DenominatorEquation, run.RadicandEquation, run.DegreeEquation,
                         run.DelimiterContentEquation, run.FunctionArgumentEquation, run.FunctionNameEquation,
                         run.NAryLowerLimitEquation, run.NAryUpperLimitEquation, run.NAryOperandEquation,
-                        run.DecoratorBaseEquation, run.AdditionalDelimiterContentEquations, run.Matrix };
+                        run.DecoratorBaseEquation, run.AdditionalDelimiterArguments, run.AdditionalDelimiterContentEquations, run.Matrix };
                     for (var index = children.Length - 1; index >= 0; index--) pending.Push(children[index]);
                     break;
                 case MathMatrix matrix:

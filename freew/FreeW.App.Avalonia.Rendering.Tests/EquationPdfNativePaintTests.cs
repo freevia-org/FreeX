@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
 using UglyToad.PdfPig.Core;
@@ -185,6 +186,92 @@ public sealed class EquationPdfNativePaintTests
             finally { run.Formatting = original; }
         }
     }, CancellationToken.None);
+
+    [Theory]
+    [InlineData("equation-replacement")]
+    [InlineData("equal-run-replacement")]
+    [InlineData("nested-content")]
+    [InlineData("matrix-text")]
+    [InlineData("matrix-equation")]
+    [InlineData("delimiter-argument")]
+    [InlineData("paragraph-format")]
+    [InlineData("preceding-run")]
+    [InlineData("surface-layout")]
+    [InlineData("cell-occurrence")]
+    [InlineData("original-document")]
+    public Task ChangedMathGraphOrPhysicalAdmissionCannotWriteTheDestination(string mutation) => Session.Dispatch(() =>
+    {
+        var nested = Equation.FromText("12");
+        var matrix = MathMatrix.FromCellEquations(new[] { new Equation?[] { Equation.FromText("12") } });
+        var arguments = new List<string> { "34" };
+        var equation = mutation switch
+        {
+            "nested-content" => new Equation([MathRun.Fraction(nested, Equation.FromText("34"))]),
+            "matrix-text" or "matrix-equation" => new Equation([new MathRun { Kind = MathRunKind.Matrix, Matrix = matrix }]),
+            "delimiter-argument" => new Equation([new MathRun { Kind = MathRunKind.Delimiter, Base = "12", AdditionalDelimiterArguments = arguments }]),
+            _ => Equation.FromText("12"),
+        };
+        var (document, paragraph, run) = Document(mutation == "cell-occurrence" ? "cell" : "body", equation);
+        var preceding = new Run("prior");
+        if (mutation == "preceding-run") paragraph.Runs.Insert(0, preceding);
+        using var view = Paint.Layout(document);
+        if (mutation == "original-document")
+        {
+            view.ViewMode = DocumentViewMode.Draft;
+            view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
+        }
+        AssertMutationRefusesSave(view, () =>
+        {
+            switch (mutation)
+            {
+                case "equation-replacement": run.Equation = Equation.FromText("12"); break;
+                case "equal-run-replacement": equation.Runs[0] = equation.Runs[0] with { }; break;
+                case "nested-content": nested.Runs.Add(MathRun.PlainText("changed")); break;
+                case "matrix-text": matrix.Rows[0][0] = "changed"; break;
+                case "matrix-equation": matrix.CellEquations[0][0] = Equation.FromText("12"); break;
+                case "delimiter-argument": arguments[0] = "changed"; break;
+                case "paragraph-format": paragraph.Formatting = paragraph.Formatting with { Alignment = global::FreeW.Core.Model.TextAlignment.Right }; break;
+                case "preceding-run": preceding.Text = "changed"; break;
+                case "surface-layout": view.Measure(new Size(960, 1200)); view.Arrange(new Rect(0, 0, 960, 1200)); break;
+                case "cell-occurrence":
+                    var table = (Table)document.Blocks[0]; var replacement = Table.Create(1, 1).Rows[0];
+                    replacement.Cells[0].Paragraphs.Clear(); replacement.Cells[0].Paragraphs.Add(paragraph);
+                    table.Rows[0] = replacement; break;
+                case "original-document": view.LoadDocument(new TextDocument { Blocks = { new Paragraph("replacement") } }); break;
+                default: throw new ArgumentOutOfRangeException(nameof(mutation));
+            }
+        });
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task EarlierOrdinaryGlyphRecordingCannotChangeALaterMathOwnerBeforeAdmission() => Session.Dispatch(() =>
+    {
+        var (document, _, run) = Document("body", Equation.FromText("12"));
+        var earlier = new Paragraph("prior"); earlier.Runs[0].Formatting = new RunFormatting { Underline = true };
+        document.Blocks.Insert(0, earlier);
+        using var view = Paint.Layout(document);
+        AssertMutationRefusesSave(view, () => run.Formatting = run.Formatting with { FontSizePt = 19 },
+            drawing => drawing.GlyphRun is { } glyph && glyph.Characters.ToString().Contains("prior", StringComparison.Ordinal));
+    }, CancellationToken.None);
+
+    private static void AssertMutationRefusesSave(DocumentView view, Action mutate, Func<GlyphRunDrawing, bool>? eligible = null)
+    {
+        var changed = false;
+        using var output = new MemoryStream(); output.Write("existing destination"u8); var before = output.ToArray();
+        Exception? failure = null;
+        using (GlyphRunDrawing.GlyphRunProperty.Changed.AddClassHandler<GlyphRunDrawing>((drawing, _) =>
+        {
+            if (changed || eligible is not null && !eligible(drawing)) return;
+            changed = true; mutate();
+        }))
+        {
+            try { FreeWAvaloniaPdfExport.Save(view, output); }
+            catch (Exception exception) { failure = exception; }
+        }
+        changed.Should().BeTrue("the intended mutation must occur in a real export glyph callback before classifying its result");
+        failure.Should().BeOfType<InvalidOperationException>().Which.Message.Should().Contain("changed");
+        output.ToArray().Should().Equal(before, "a refused math admission must precede destination writes");
+    }
 
     private static (TextDocument Document, Paragraph Paragraph, Run Run) Document(string surface, Equation equation)
     {
