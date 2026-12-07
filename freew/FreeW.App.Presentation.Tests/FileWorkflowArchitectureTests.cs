@@ -55,6 +55,8 @@ public sealed class FileWorkflowArchitectureTests
             "FreeWDocumentFileCommandSession.cs");
         var wpf = ReadSource("freew", "FreeW.App.Host", "FileCommands.cs");
         var avalonia = ReadSource("freew", "FreeW.App.Avalonia", "MainWindow.cs");
+        var nativeFiles = ReadSource("freew", "FreeW.App.Avalonia", "MainWindow.DocumentSession.cs");
+        var canonicalFiles = ReadSource("freew", "FreeW.App.Presentation", "Shell", "OpenDocumentFileSession.cs");
 
         session.Should().Contain("public sealed class FreeWDocumentFileCommandSession");
         session.Should().Contain("_workflow.OpenPathAsync(path, suppressRecentFiles, templateMode: templateMode)");
@@ -66,18 +68,54 @@ public sealed class FileWorkflowArchitectureTests
         session.Should().Contain("FreeWDocumentFileFeedbackPlanner.PlanSave(");
         session.Should().Contain("public Task<bool> SaveAsFormatAsync(string preferredExtension)");
 
-        foreach (var renderer in new[] { wpf, avalonia })
+        // WPF retains the original portable file-command session. Native New/Open/Import uses
+        // that session too, while Save follows the shared canonical document owner and projects
+        // its result through the same portable feedback planner.
+        wpf.Should().Contain("FreeWDocumentFileCommandSession");
+        wpf.Should().Contain("FreeWDocumentFileCommandPorts");
+        wpf.Should().Contain("FreeWFileCommandLifecyclePorts");
+        wpf.Should().Contain("_fileCommands.SaveAsFormatAsync(");
+        wpf.Should().NotContain("FreeWDocumentFileFeedbackPlanner.PlanSave(");
+        avalonia.Should().Contain("FreeWDocumentFileCommandSession _fileCommands => CreateCurrentFileCommands()");
+        var factory = SourceSection(nativeFiles, "private FreeWDocumentFileCommandSession CreateCurrentFileCommands()",
+            "private OpenDocumentFileOperationHost CreateDocumentOperationHost(");
+        factory.Should().Contain("var invocation = CaptureFileInvocation()");
+        factory.Should().Contain("CreateNativeDocumentWorkflow(invocation)");
+        // The return type and named port fields bind both target-typed constructor arguments;
+        // requiring a redundant constructor type-name literal would not verify this route.
+        factory.Should().Contain("return new(files, new(");
+        factory.Should().Contain("CurrentPath: () => invocation.Owner?.CurrentPath");
+        factory.Should().Contain("NewAsync:").And.Contain("OpenAsync:");
+        factory.Should().Contain("SaveAsync: (_, _) => SaveCurrentDocumentOwnerAsync()");
+        factory.Should().Contain("LoadNewDocumentAsync:").And.Contain("PickOpenPathAsync:")
+            .And.Contain("PickPdfImportPathAsync:").And.Contain("PickSaveTargetAsync:");
+        factory.Should().Contain("PresentFeedback: feedback => ApplyFileFeedback(feedback)");
+        avalonia.Should().Contain("_fileCommands.OpenAsync()");
+        avalonia.Should().Contain("_fileCommands.ImportPdfTextAsync()");
+        avalonia.Should().Contain("SaveAsync() => SaveCurrentDocumentOwnerAsync()");
+        avalonia.Should().Contain("SaveAsAsync() => SaveDocumentOwnerAsAsync()");
+        avalonia.Should().Contain("SaveDocumentOwnerAsAsync(extension, filterIndex)");
+        var save = SourceSection(nativeFiles, "private async Task<bool> SaveCurrentDocumentOwnerAsync()",
+            "private bool CompleteDocumentOwnerSave(");
+        save.Should().Contain("CaptureFileInvocation()").And.Contain("IsFileInvocationCurrent(invocation)");
+        save.Should().Contain("invocation.Owner.SaveAsync(CreateDocumentOperationHost(invocation))");
+        save.Should().Contain("invocation.Owner.SaveAsAsync(host, kind)");
+        save.Should().Contain("owner.TryResolveSaveTarget(path, filterIndex, out var target)");
+        save.Should().Contain("owner.SaveTargetAsync(CreateDocumentOperationHost(invocation), target, kind)");
+        var feedback = SourceSection(nativeFiles, "private bool CompleteDocumentOwnerSave(",
+            "private void PresentMailMergeDocument(");
+        feedback.Should().Contain("IsFileInvocationCurrent(invocation)");
+        feedback.Should().Contain("ApplyFileFeedback(FreeWDocumentFileFeedbackPlanner.PlanSave(");
+        canonicalFiles.Should().Contain("_persistence.TryResolveCurrentSaveTarget(_path, Document, out var current)");
+        canonicalFiles.Should().Contain("_execution.SaveAsync(new DocumentSaveExecutionRequest(Document, target, kind,");
+
+        foreach (var renderer in new[] { wpf, avalonia + nativeFiles })
         {
-            renderer.Should().Contain("FreeWDocumentFileCommandSession");
-            renderer.Should().Contain("FreeWDocumentFileCommandPorts");
-            renderer.Should().Contain("FreeWFileCommandLifecyclePorts");
-            renderer.Should().Contain("_fileCommands.SaveAsFormatAsync(");
             renderer.Should().NotContain("FreeWDocumentFileFeedbackPlanner.PlanOpen(");
             renderer.Should().NotContain("FreeWDocumentFileFeedbackPlanner.PlanImport(");
-            renderer.Should().NotContain("FreeWDocumentFileFeedbackPlanner.PlanSave(");
         }
 
-        foreach (var renderer in new[] { wpf, avalonia })
+        foreach (var renderer in new[] { wpf, avalonia + nativeFiles })
         {
             renderer.Should().NotContain("new DocumentOpenExecutionRequest(");
             renderer.Should().NotContain("new DocumentSaveExecutionRequest(");
@@ -89,8 +127,8 @@ public sealed class FileWorkflowArchitectureTests
             renderer.Should().NotContain("HandleSaveResult(");
         }
 
-        avalonia.Should().NotContain("SaveAsWithFormatAsync(");
-        avalonia.Should().NotContain("_documentPersistence.TryGetSaveFormat(");
+        (avalonia + nativeFiles).Should().NotContain("SaveAsWithFormatAsync(");
+        (avalonia + nativeFiles).Should().NotContain("_documentPersistence.TryGetSaveFormat(");
     }
 
     // r174-shared-protection-readonly F2 (host wiring): both renderers must actually SHOW the
@@ -112,9 +150,28 @@ public sealed class FileWorkflowArchitectureTests
         avalonia.Should().Contain(
             "FreeWDocumentWindowPlanner.FormatReadOnlySuffix(IsCurrentDocumentReadOnly())");
         avalonia.Should().Contain(
-            "_documentFileWorkflow is { IsCurrentFileReadOnly: true }",
-            "the title refresh runs once before _documentFileWorkflow is constructed, so the "
-                + "marker lookup must tolerate that instead of faulting MainWindow construction");
+            "_documentSession?.IsReadOnly == true",
+            "the title refresh precedes the initial canonical owner attachment, so its lookup must remain null-safe");
+        var binding = ReadSource("freew", "FreeW.App.Avalonia", "MainWindow.DocumentSession.cs");
+        var canonicalFiles = ReadSource("freew", "FreeW.App.Presentation", "Shell", "OpenDocumentFileSession.cs");
+        binding.Should().Contain("new(result.SavedPath, IsReadOnly: result.IsFileSystemReadOnly,");
+        binding.Should().Contain("new(result.TargetPath, InitiallyDirty: true, IsReadOnly: result.IsFileSystemReadOnly,");
+        canonicalFiles.Should().Contain("_readOnly = origin.IsReadOnly && _path is not null");
+        canonicalFiles.Should().Contain("public bool IsReadOnly => _readOnly");
+        binding.Should().Contain("membership.ObserveState(_ => SyncDocumentFileChrome())");
+        var chrome = SourceSection(binding, "private void SyncDocumentFileChrome()",
+            "private async ValueTask<DocumentNativeLoadReceipt> ReplaceFreshDocumentAsync(");
+        chrome.Should().Contain("var state = owner.State");
+        chrome.Should().Contain("_fileWorkflow.Workflow.ApplyDocumentState(state.Path, state.IsDirty)");
+    }
+
+    private static string SourceSection(string source, string startMarker, string endMarker)
+    {
+        var start = source.IndexOf(startMarker, StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        var end = source.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        return source[start..end];
     }
 
     private static string ReadSource(params string[] parts)

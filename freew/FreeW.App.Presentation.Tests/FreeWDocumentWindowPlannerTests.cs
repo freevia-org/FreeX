@@ -11,11 +11,35 @@ public sealed class FreeWDocumentWindowPlannerTests
         var root = TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeW.slnx");
         var source = File.ReadAllText(Path.Combine(root, "freew", "FreeW.App.Avalonia", "MainWindow.cs"));
 
-        source.Should().Contain("_documentWindowPlanner.CreateNext(");
-        source.Should().Contain("documentWindowPlanner: _documentWindowPlanner");
-        source.Should().Contain("_fileWorkflow.Workflow.ApplyDocumentState(plan.CurrentPath, plan.IsDirty)");
+        var binding = File.ReadAllText(Path.Combine(root, "freew", "FreeW.App.Avalonia", "MainWindow.DocumentSession.cs"));
+        var openWindow = SourceSection(source, "private void OpenNewWindow()",
+            "private async Task<bool> OpenNewWindowWithRecoveredSnapshotAsync(");
+        // New Window shares the canonical file/editing owner. The portable planner supplies
+        // view numbers; its independent-clone API below remains a separate legacy contract.
+        openWindow.Should().Contain("var invocation = CaptureFileInvocation()");
+        openWindow.Should().Contain("!IsFileInvocationCurrent(invocation) || invocation.Owner is null");
+        openWindow.Should().Contain("documentWindowPlanner: _documentWindowPlanner");
+        openWindow.Should().Contain("_documentWindowPlanner.ReserveNextViewNumber()");
+        openWindow.Should().Contain("documentFileSession: invocation.Owner");
+        openWindow.Should().NotContain(".CreateNext(");
+        source.Should().Contain("AttachInitialDocumentOwner(documentFileSession)");
+        var attach = SourceSection(binding, "private void AttachInitialDocumentOwner(", "private void InstallDocumentOwner(");
+        attach.Should().Contain("owner.AttachWindow()");
+        attach.Should().Contain("_editor.AttachDocument(owner.Editing)");
+        var chrome = SourceSection(binding, "private void SyncDocumentFileChrome()", "private async ValueTask<DocumentNativeLoadReceipt> ReplaceFreshDocumentAsync(");
+        chrome.Should().Contain("var state = owner.State");
+        chrome.Should().Contain("_fileWorkflow.Workflow.ApplyDocumentState(state.Path, state.IsDirty)");
         source.Should().Contain("ApplicationWindowTitlePolicy.Compose(");
         source.Should().Contain("FreeWDocumentWindowPlanner.FormatWindowSuffix(_documentWindowNumber)");
+    }
+
+    private static string SourceSection(string source, string startMarker, string endMarker)
+    {
+        var start = source.IndexOf(startMarker, StringComparison.Ordinal);
+        start.Should().BeGreaterThanOrEqualTo(0);
+        var end = source.IndexOf(endMarker, start + startMarker.Length, StringComparison.Ordinal);
+        end.Should().BeGreaterThan(start);
+        return source[start..end];
     }
 
     [Theory]
