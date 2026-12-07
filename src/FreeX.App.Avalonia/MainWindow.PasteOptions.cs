@@ -24,8 +24,6 @@ public partial class MainWindow
     private Button? _pasteOptionsButton;
     private Button? _quickAnalysisSelectionButton;
 
-    internal Button? QuickAnalysisSelectionButtonForTest => _quickAnalysisSelectionButton;
-
     private void AddPasteOptionsOverlay(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
     {
         _pasteOptionsButton = null;
@@ -115,9 +113,9 @@ public partial class MainWindow
                 VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
             },
         };
-        ToolTip.SetTip(button, "Quick Analysis");
+        ToolTip.SetTip(button, UiText.Get("TableLoc_QaDialogTitle"));
         AutomationProperties.SetAutomationId(button, "QuickAnalysisSelectionButton");
-        AutomationProperties.SetName(button, "Quick Analysis");
+        AutomationProperties.SetName(button, UiText.Get("TableLoc_QaDialogTitle"));
         button.Click += (_, _) => RunGuarded(ShowQuickAnalysisDialogAsync);
         Canvas.SetLeft(button, desiredLeft);
         Canvas.SetTop(button, desiredTop);

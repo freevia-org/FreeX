@@ -96,7 +96,7 @@ public partial class MainWindow
             BorderThickness = new Thickness(1),
             Focusable = false,
             Visibility = Visibility.Collapsed,
-            ToolTip = "Quick Analysis",
+            ToolTip = UiText.Get("TableLoc_QaDialogTitle"),
             Content = new TextBlock
             {
                 Text = "⚡",
@@ -107,7 +107,7 @@ public partial class MainWindow
             },
         };
         AutomationProperties.SetAutomationId(_quickAnalysisSelectionButton, "QuickAnalysisSelectionButton");
-        AutomationProperties.SetName(_quickAnalysisSelectionButton, "Quick Analysis");
+        AutomationProperties.SetName(_quickAnalysisSelectionButton, UiText.Get("TableLoc_QaDialogTitle"));
         _quickAnalysisSelectionButton.Click += (_, _) => ShowQuickAnalysisMenu();
         CommentOverlay.Children.Add(_quickAnalysisSelectionButton);
     }

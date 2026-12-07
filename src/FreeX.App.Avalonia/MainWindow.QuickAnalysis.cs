@@ -21,8 +21,6 @@ public sealed partial class MainWindow
     private Flyout? _quickAnalysisFlyout;
     private readonly QuickAnalysisShellSession _quickAnalysisSession = new();
 
-    internal bool IsQuickAnalysisFlyoutOpenForTest => _quickAnalysisFlyout?.IsOpen == true;
-
     /// <summary>
     /// Opens the Quick Analysis popup for the current multi-cell selection. The UI-free
     /// <see cref="QuickAnalysisShellRequestPlanner"/> plans selection support, grouped display items,

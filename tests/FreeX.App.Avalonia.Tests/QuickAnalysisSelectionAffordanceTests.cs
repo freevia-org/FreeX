@@ -5,6 +5,7 @@ using System.Reflection;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
@@ -48,13 +49,13 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 Layout(window);
                 await DrainAsync();
 
-                var button = window.QuickAnalysisSelectionButtonForTest;
+                var button = GetPrivateField<Button>(window, "_quickAnalysisSelectionButton");
                 button.Should().NotBeNull();
                 AutomationProperties.GetAutomationId(button).Should().Be("QuickAnalysisSelectionButton");
                 button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await DrainAsync();
 
-                window.IsQuickAnalysisFlyoutOpenForTest.Should().BeTrue();
+                GetPrivateField<Flyout>(window, "_quickAnalysisFlyout")?.IsOpen.Should().BeTrue();
             }
             finally
             {
@@ -71,6 +72,9 @@ public sealed class QuickAnalysisSelectionAffordanceTests
         window.Measure(new Size(1120, 720));
         window.Arrange(new Rect(0, 0, 1120, 720));
     }
+
+    private static T? GetPrivateField<T>(object owner, string name) where T : class =>
+        owner.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(owner) as T;
 
     private static async Task DrainAsync()
     {
