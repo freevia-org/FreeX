@@ -89,7 +89,8 @@ public sealed class AtomicExportExecutor
             preserveExtension: false,
             async (temporaryFile, setStage, token) =>
             {
-                await using var output = temporaryFile.OpenWrite(useAsync: true);
+                var output = temporaryFile.OpenWrite(useAsync: true);
+                await using var outputLifetime = output.ConfigureAwait(false);
                 setStage(AtomicExportFailureStage.Rendering);
                 var artifact = await renderAsync(output, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
@@ -129,13 +130,14 @@ public sealed class AtomicExportExecutor
                 token.ThrowIfCancellationRequested();
 
                 setStage(AtomicExportFailureStage.Flushing);
-                await using var output = new FileStream(
+                var output = new FileStream(
                     temporaryFile.TemporaryPath,
                     FileMode.Open,
                     FileAccess.ReadWrite,
                     FileShare.Read,
                     bufferSize: 81920,
                     FileOptions.Asynchronous);
+                await using var outputLifetime = output.ConfigureAwait(false);
                 await output.FlushAsync(token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
                 output.Flush(flushToDisk: true);
