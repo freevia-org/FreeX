@@ -13452,6 +13452,42 @@ Lahtri väärtuse muutmine: {2}</value>
   <data name="PivotFieldGrouping_GroupByLabel" xml:space="preserve">
     <value>_Grupeeri</value>
   </data>
+  <data name="PivotFieldGrouping_Seconds" xml:space="preserve">
+    <value>Sekundid</value>
+  </data>
+  <data name="PivotFieldGrouping_Minutes" xml:space="preserve">
+    <value>Minutid</value>
+  </data>
+  <data name="PivotFieldGrouping_Hours" xml:space="preserve">
+    <value>Tunnid</value>
+  </data>
+  <data name="PivotFieldGrouping_Days" xml:space="preserve">
+    <value>Päevad</value>
+  </data>
+  <data name="PivotFieldGrouping_Months" xml:space="preserve">
+    <value>Kuud</value>
+  </data>
+  <data name="PivotFieldGrouping_Quarters" xml:space="preserve">
+    <value>Kvartalid</value>
+  </data>
+  <data name="PivotFieldGrouping_Years" xml:space="preserve">
+    <value>Aastad</value>
+  </data>
+  <data name="PivotFieldGrouping_NumberRange" xml:space="preserve">
+    <value>Arvuvahemik</value>
+  </data>
+  <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
+    <value>Rühmitage arvuvahemiku või ühe või mitme kuupäeva- ja kellaajataseme järgi.</value>
+  </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Vali mitu üksust</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Kõik)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Valige vähemalt üks üksus.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Vahemik</value>
   </data>

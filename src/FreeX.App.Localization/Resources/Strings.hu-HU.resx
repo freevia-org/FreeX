@@ -13452,6 +13452,42 @@ Cellaérték módosítása: {2}</value>
   <data name="PivotFieldGrouping_GroupByLabel" xml:space="preserve">
     <value>_Csoportosítás:</value>
   </data>
+  <data name="PivotFieldGrouping_Seconds" xml:space="preserve">
+    <value>Másodperc</value>
+  </data>
+  <data name="PivotFieldGrouping_Minutes" xml:space="preserve">
+    <value>Perc</value>
+  </data>
+  <data name="PivotFieldGrouping_Hours" xml:space="preserve">
+    <value>Óra</value>
+  </data>
+  <data name="PivotFieldGrouping_Days" xml:space="preserve">
+    <value>Nap</value>
+  </data>
+  <data name="PivotFieldGrouping_Months" xml:space="preserve">
+    <value>Hónap</value>
+  </data>
+  <data name="PivotFieldGrouping_Quarters" xml:space="preserve">
+    <value>Negyedév</value>
+  </data>
+  <data name="PivotFieldGrouping_Years" xml:space="preserve">
+    <value>Év</value>
+  </data>
+  <data name="PivotFieldGrouping_NumberRange" xml:space="preserve">
+    <value>Számtartomány</value>
+  </data>
+  <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
+    <value>Csoportosítson számtartomány vagy egy vagy több dátum- és időszint szerint.</value>
+  </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Több elem kijelölése</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Mind)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Jelöljön ki legalább egy elemet.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Tartomány</value>
   </data>

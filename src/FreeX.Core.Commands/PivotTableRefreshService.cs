@@ -120,7 +120,7 @@ public static partial class PivotTableRefreshService
             }
         }
 
-        var headers = ReadHeaders(sourceSheet, pivotTable.SourceRange);
+        var sourceHeaders = ReadHeaders(sourceSheet, pivotTable.SourceRange);
 
         // R115-commands-pivot-sharedItems-refresh: R114 only recomputed a cache field's SharedItems
         // at pivot creation, "Change Data Source", and (via the table-growth branch above) when a
@@ -149,8 +149,14 @@ public static partial class PivotTableRefreshService
         // exactly which callers do and don't).
         if (cache is not null && rescanCacheSharedItems)
         {
-            ReconcileCacheFields(cache, headers, sourceSheet, pivotTable.SourceRange);
+            ReconcileCacheFields(cache, sourceHeaders, sourceSheet, pivotTable.SourceRange);
         }
+
+        // Multi-level date grouping and manual groups live in extra cache fields past the source columns
+        // (Excel's databaseField="0" + fieldGroup base). Extend headers/rows with them so pivot fields that
+        // point at those indexes resolve like any source column.
+        var groupFieldExpander = PivotGroupFieldExpander.Create(cache, sourceHeaders);
+        var headers = groupFieldExpander?.Headers ?? sourceHeaders;
 
         // R118-commands-pivot-slicer-changesource: R117 put ExtendBoundSlicerCacheItems behind the
         // SAME rescanCacheSharedItems gate as the expensive ReconcileCacheFields rescan above, on the
@@ -199,7 +205,8 @@ public static partial class PivotTableRefreshService
 
         ClearRefreshRanges(targetSheet, pivotTable);
 
-        var rows = ReadSourceRows(sourceSheet, pivotTable.SourceRange, headers.Count)
+        var rows = ReadSourceRows(sourceSheet, pivotTable.SourceRange, sourceHeaders.Count)
+            .Select(row => groupFieldExpander is null ? row : groupFieldExpander.Extend(row))
             .Where(row => MatchesFieldSelections(row, pivotTable.PageFields))
             .Where(row => MatchesFieldSelections(row, pivotTable.RowFields))
             .Where(row => MatchesFieldSelections(row, columnFields))

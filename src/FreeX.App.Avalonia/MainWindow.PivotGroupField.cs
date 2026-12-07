@@ -12,7 +12,7 @@ namespace FreeX.App.Avalonia;
 
 /// <summary>
 /// Windows-parity "Group Field" / "Ungroup" PivotTable dialogs for the Avalonia/macOS shell: the Group dialog
-/// picks a layout field (rows/columns/filters), a group-by mode (Year / Quarter / Month / Day / Number range),
+/// picks a layout field (rows/columns/filters), one or more group-by levels (Seconds .. Years, or Number range),
 /// and — for a number range — the starting/ending/by inputs; Ungroup clears grouping off the chosen field.
 /// All catalogs, the current-grouping capture, the start/end/by validation, the result <see cref="PivotFieldModel"/>
 /// building, and the row/column/page layout rewrite come from the portable <see cref="PivotGroupFieldPlanner"/>
@@ -23,11 +23,24 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
-    /// <summary>Analyze ▸ Group Field — opens the grouping dialog for the active pivot.</summary>
+    /// <summary>
+    /// Analyze ▸ Group Field. Like Excel's Group Selection: text items selected in the pivot are grouped
+    /// straight away ("Group1", ...); otherwise the Grouping dialog opens for a date or number field.
+    /// </summary>
     private void OpenPivotGroupField()
     {
         if (!TryBeginPivotOption(out var pivot))
             return;
+
+        var target = new PivotApplicationTarget(_session.ActiveSheet, pivot!);
+        if (PivotApplication.ResolveGroupSelection(target, _session.SelectedRange) is { IsGroupField: false, Items.Count: > 0 } selection)
+        {
+            var headers = PivotApplication.ReadSourceHeaders(target);
+            ApplyPivotApplicationPlan(
+                PivotApplication.PlanGroupItems(target, selection, ungroup: false),
+                UiText.Format("PivotGroup_Grouped", PivotFieldListPaneBuilder.FieldCaption(headers, selection.SourceFieldIndex)));
+            return;
+        }
 
         RunGuarded(() => OpenPivotGroupFieldDialogAsync(pivot!));
     }
@@ -41,6 +54,16 @@ public sealed partial class MainWindow
         if (!TryBeginPivotOption(out var pivot))
             return;
 
+        // Selected manual groups ("Group1") are dissolved, as in Excel.
+        var target = new PivotApplicationTarget(_session.ActiveSheet, pivot!);
+        if (PivotApplication.ResolveGroupSelection(target, _session.SelectedRange) is { IsGroupField: true } groups)
+        {
+            ApplyPivotApplicationPlan(
+                PivotApplication.PlanGroupItems(target, groups, ungroup: true),
+                UiText.Format("PivotGroup_Ungrouped", string.Join(", ", groups.Items)));
+            return;
+        }
+
         var field = FirstGroupedOrLayoutField(pivot!);
         if (field is null)
         {
@@ -51,15 +74,10 @@ public sealed partial class MainWindow
         var headers = PivotApplication.ReadSourceHeaders(
             new PivotApplicationTarget(_session.ActiveSheet, pivot!));
         var caption = PivotFieldListPaneBuilder.FieldCaption(headers, field.SourceFieldIndex);
-        var submission = PivotGroupFieldPlanner.CreateSubmission(
-            caption,
-            field.SourceFieldIndex,
-            PivotFieldGrouping.None,
-            ungroup: true,
-            start: null,
-            end: null,
-            interval: null);
-        ApplyPivotGrouping(pivot!, submission, UiText.Format("PivotGroup_Ungrouped", caption));
+        ApplyPivotGrouping(
+            pivot!,
+            new PivotGroupLevelsSubmission(caption, field.SourceFieldIndex, [], null, null, null),
+            UiText.Format("PivotGroup_Ungrouped", caption));
     }
 
     private async Task OpenPivotGroupFieldDialogAsync(PivotTableModel pivot)
@@ -84,10 +102,15 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(fieldBox, "PivotGroupFieldBox");
         AutomationProperties.SetName(fieldBox, UiText.Get("PivotGroup_FieldLabel"));
 
-        var groupingBox = new ComboBox { HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch };
-        foreach (var (label, _) in PivotGroupFieldPlanner.Groupings)
-            groupingBox.Items.Add(label);
-        ApplyPivotComboBoxChrome(groupingBox);
+        // Excel's Grouping dialog: a multi-select "By" list (Seconds .. Years, plus Number range).
+        var groupingBox = new ListBox
+        {
+            SelectionMode = SelectionMode.Multiple | SelectionMode.Toggle,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
+            MaxHeight = 170,
+        };
+        foreach (var level in PivotGroupFieldPlanner.GroupLevels)
+            groupingBox.Items.Add(UiText.Get(level.ResourceKey));
         AutomationProperties.SetAutomationId(groupingBox, "PivotGroupByBox");
         AutomationProperties.SetName(groupingBox, UiText.Get("PivotGroup_GroupByLabel"));
 
@@ -130,28 +153,31 @@ public sealed partial class MainWindow
         void LoadFromField(PivotGroupFieldOption option)
         {
             var current = PivotGroupFieldPlanner.FindLayoutField(pivot, option.SourceFieldIndex);
-            groupingBox.SelectedIndex = PivotGroupFieldPlanner.FindGroupingIndex(current?.Grouping ?? PivotFieldGrouping.None);
+            var levels = PivotApplication.ReadGroupLevels(
+                new PivotApplicationTarget(_session.ActiveSheet, pivot), option.SourceFieldIndex);
+            groupingBox.SelectedItems!.Clear();
+            for (var index = 0; index < PivotGroupFieldPlanner.GroupLevels.Count; index++)
+            {
+                if (levels.Contains(PivotGroupFieldPlanner.GroupLevels[index].Value))
+                    groupingBox.SelectedItems.Add(groupingBox.Items[index]);
+            }
             startBox.Text = PivotGroupFieldPlanner.FormatBound(current?.GroupStart);
             endBox.Text = PivotGroupFieldPlanner.FormatBound(current?.GroupEnd);
             intervalBox.Text = PivotGroupFieldPlanner.FormatBound(current?.GroupInterval);
         }
 
-        void SyncRangeState()
-        {
-            var grouping = PivotGroupFieldPlanner.GroupingFromIndex(groupingBox.SelectedIndex);
-            // WPF PivotFieldGroupingDialog never disables the Range group.
-            _ = PivotGroupFieldPlanner.GroupingUsesNumberRange(grouping);
-            rangePanel.IsEnabled = true;
-        }
+        IReadOnlyList<PivotFieldGrouping> SelectedLevels() =>
+            Enumerable.Range(0, PivotGroupFieldPlanner.GroupLevels.Count)
+                .Where(index => groupingBox.SelectedItems?.Contains(groupingBox.Items[index]) == true)
+                .Select(index => PivotGroupFieldPlanner.GroupLevels[index].Value)
+                .ToList();
 
         fieldBox.SelectionChanged += (_, _) =>
         {
             if (fieldBox.SelectedIndex >= 0 && fieldBox.SelectedIndex < layoutFields.Count)
                 LoadFromField(layoutFields[fieldBox.SelectedIndex]);
         };
-        groupingBox.SelectionChanged += (_, _) => SyncRangeState();
         LoadFromField(layoutFields[0]);
-        SyncRangeState();
 
         var dialog = new Window
         {
@@ -178,20 +204,18 @@ public sealed partial class MainWindow
         cancel.Click += (_, _) => dialog.Close(false);
         ok.Click += (_, _) =>
         {
-            var grouping = PivotGroupFieldPlanner.GroupingFromIndex(groupingBox.SelectedIndex);
-            if (!PivotGroupFieldPlanner.TryValidate(
-                    grouping, ungroupBox.IsChecked == true, startBox.Text, endBox.Text, intervalBox.Text,
-                    out _, out _, out _, out var error))
+            if (!PivotGroupFieldPlanner.TryCreateLevelsSubmission(
+                    string.Empty, 0, SelectedLevels(), ungroupBox.IsChecked == true,
+                    startBox.Text, endBox.Text, intervalBox.Text, out _, out var error))
             {
-                var (message, target) = error switch
+                Control target = error switch
                 {
-                    PivotGroupFieldPlanner.InvalidEndMessage =>
-                        (UiText.Get("PivotFieldGrouping_EnterValidEndingValue"), endBox),
-                    PivotGroupFieldPlanner.InvalidIntervalMessage =>
-                        (UiText.Get("PivotFieldGrouping_EnterPositiveGroupingInterval"), intervalBox),
-                    _ => (UiText.Get("PivotFieldGrouping_EnterValidStartingValue"), startBox),
+                    PivotGroupFieldPlanner.InvalidEndMessage => endBox,
+                    PivotGroupFieldPlanner.InvalidIntervalMessage => intervalBox,
+                    PivotGroupFieldPlanner.InvalidLevelsMessage => groupingBox,
+                    _ => startBox,
                 };
-                ShowEditIssue(message, target);
+                ShowEditIssue(LocalizeGroupingError(error), target);
                 return;
             }
 
@@ -225,11 +249,10 @@ public sealed partial class MainWindow
         var selected = fieldBox.SelectedIndex >= 0 && fieldBox.SelectedIndex < layoutFields.Count
             ? layoutFields[fieldBox.SelectedIndex]
             : layoutFields[0];
-        var selectedGrouping = PivotGroupFieldPlanner.GroupingFromIndex(groupingBox.SelectedIndex);
-        if (!PivotGroupFieldPlanner.TryCreateSubmission(
+        if (!PivotGroupFieldPlanner.TryCreateLevelsSubmission(
                 selected.Caption,
                 selected.SourceFieldIndex,
-                selectedGrouping,
+                SelectedLevels(),
                 ungroupBox.IsChecked == true,
                 startBox.Text,
                 endBox.Text,
@@ -237,29 +260,30 @@ public sealed partial class MainWindow
                 out var submission,
                 out var lateError))
         {
-            ShowEditIssue(lateError ?? PivotGroupFieldPlanner.InvalidStartMessage);
+            ShowEditIssue(LocalizeGroupingError(lateError));
             return;
         }
 
-        var status = submission!.Ungroup || selectedGrouping == PivotFieldGrouping.None
+        var status = submission!.Ungroup
             ? UiText.Format("PivotGroup_Ungrouped", selected.Caption)
             : UiText.Format("PivotGroup_Grouped", selected.Caption);
         ApplyPivotGrouping(pivot, submission!, status);
     }
 
-    private void ApplyPivotGrouping(PivotTableModel pivot, PivotGroupFieldSubmission submission, string status)
+    private void ApplyPivotGrouping(PivotTableModel pivot, PivotGroupLevelsSubmission submission, string status)
     {
-        var layout = PivotGroupFieldPlanner.BuildLayout(pivot, submission.Field);
         ApplyPivotApplicationPlan(
-            PivotApplication.PlanCalculatedConfiguration(
-                new PivotApplicationTarget(_session.ActiveSheet, pivot),
-                layout.RowFields,
-                layout.ColumnFields,
-                layout.PageFields,
-                pivot.CalculatedFields.ToList(),
-                pivot.CalculatedItems.ToList()),
+            PivotApplication.PlanGroupLevels(new PivotApplicationTarget(_session.ActiveSheet, pivot), submission),
             status);
     }
+
+    private static string LocalizeGroupingError(string? error) => error switch
+    {
+        PivotGroupFieldPlanner.InvalidEndMessage => UiText.Get("PivotFieldGrouping_EnterValidEndingValue"),
+        PivotGroupFieldPlanner.InvalidIntervalMessage => UiText.Get("PivotFieldGrouping_EnterPositiveGroupingInterval"),
+        PivotGroupFieldPlanner.InvalidLevelsMessage => UiText.Get("PivotFieldGrouping_SelectNumberRangeOrDateLevels"),
+        _ => UiText.Get("PivotFieldGrouping_EnterValidStartingValue"),
+    };
 
     // The row/column/page fields placed in the layout, captioned, in the order they appear (rows, columns,
     // then page/filter fields) — the candidates the Group dialog lets the user pick from.
@@ -271,6 +295,9 @@ public sealed partial class MainWindow
         var seen = new HashSet<int>();
         foreach (var field in pivot.RowFields.Concat(pivot.ColumnFields).Concat(pivot.PageFields))
         {
+            // Extra level fields ("Years") and manual group fields ("Region2") are not grouped themselves.
+            if (field.SourceFieldIndex >= headers.Count)
+                continue;
             if (seen.Add(field.SourceFieldIndex))
             {
                 options.Add(new PivotGroupFieldOption(
@@ -284,7 +311,10 @@ public sealed partial class MainWindow
 
     private static PivotFieldModel? FirstGroupedOrLayoutField(PivotTableModel pivot)
     {
-        var layout = pivot.RowFields.Concat(pivot.ColumnFields).Concat(pivot.PageFields).ToList();
+        var sourceCount = checked((int)pivot.SourceRange.ColCount);
+        var layout = pivot.RowFields.Concat(pivot.ColumnFields).Concat(pivot.PageFields)
+            .Where(field => field.SourceFieldIndex < sourceCount)
+            .ToList();
         return layout.FirstOrDefault(field => field.Grouping != PivotFieldGrouping.None)
             ?? layout.FirstOrDefault();
     }

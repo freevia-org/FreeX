@@ -108,7 +108,36 @@ public sealed record PivotCacheFieldModel(
     /// headers, so dropping it on save leaves those indexes pointing at nothing (R78-io-pivotcache-5-2).
     /// Null means the field carries no group (or the group's labels were never captured).
     /// </summary>
-    IReadOnlyList<string>? GroupItems = null);
+    IReadOnlyList<string>? GroupItems = null,
+    /// <summary>
+    /// Excel's CT_FieldGroup "base": for a grouping field that is not in the source data
+    /// (<see cref="IsDatabaseField"/> false), the index of the source cache field whose values it groups.
+    /// This is how Excel stores multi-level date grouping: the source field keeps the finest level and each
+    /// coarser level (e.g. "Years", "Quarters") is an extra cache field whose base is the source field.
+    /// Null for an ordinary field.
+    /// </summary>
+    int? GroupBaseFieldIndex = null,
+    /// <summary>
+    /// Excel's CT_FieldGroup "par": the index of the next coarser grouping field built on this field
+    /// (e.g. the date field grouped by months points at its "Quarters" field). Null when there is none.
+    /// </summary>
+    int? GroupParentFieldIndex = null,
+    /// <summary>
+    /// Manual "Group Selection" of items (Excel's CT_DiscretePr): for each of the base field's
+    /// <see cref="SharedItems"/> (by index), the index into <see cref="GroupItems"/> of the group it
+    /// belongs to. Only set on a grouping field (<see cref="GroupBaseFieldIndex"/> non-null).
+    /// </summary>
+    IReadOnlyList<int>? DiscreteGroupMap = null)
+{
+    /// <summary>
+    /// True for an extra grouping field (a multi-level date level such as "Years", or a manual group field):
+    /// not in the source data and not a calculated field.
+    /// </summary>
+    public bool IsGroupingField =>
+        !IsDatabaseField &&
+        string.IsNullOrWhiteSpace(Formula) &&
+        (GroupBaseFieldIndex is not null || Grouping != PivotFieldGrouping.None);
+}
 
 /// <summary>
 /// Complete allocation-free copy state for <see cref="PivotTableModel"/>. Copy callers apply their
@@ -510,7 +539,12 @@ public enum PivotFieldGrouping
     Quarter,
     Month,
     Day,
-    NumberRange
+    NumberRange,
+    Hour,
+    Minute,
+    Second,
+    /// <summary>Manual "Group Selection" of items (Excel's discretePr); the labels live on the cache field.</summary>
+    Discrete
 }
 
 public enum PivotSubtotalPlacement
