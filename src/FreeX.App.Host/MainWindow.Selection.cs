@@ -475,6 +475,15 @@ public partial class MainWindow
 
             if (_borderPickerSession.IsDrawModeActive)
             {
+                _borderDrawPressEdge = SheetGrid.TryGetCellRect(newAddr, out var pressedCellRect) &&
+                    BorderDrawPlanner.TryHitEdge(
+                        pos.X - pressedCellRect.Left,
+                        pos.Y - pressedCellRect.Top,
+                        pressedCellRect.Width,
+                        pressedCellRect.Height,
+                        out var pressedEdge)
+                    ? (newAddr, pressedEdge)
+                    : null;
                 SetActiveCell(newAddr);
                 _dragSelectionTransientOverlaysCleared = false;
                 _dragSelectActive = true;

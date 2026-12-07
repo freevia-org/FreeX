@@ -9541,6 +9541,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         border.PointerPressed += (_, args) =>
         {
             var point = args.GetCurrentPoint(border);
+            if (IsBorderDrawModeActive && point.Properties.IsLeftButtonPressed)
+                RecordBorderDrawPress(border, address, args);
             if (point.Properties.IsLeftButtonPressed &&
                 _formulaRangeEditingSession.ShouldAppendDisjointReference(
                     FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(args.KeyModifiers)) &&

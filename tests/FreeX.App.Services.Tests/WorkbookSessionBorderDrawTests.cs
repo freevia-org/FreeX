@@ -73,6 +73,75 @@ public sealed class WorkbookSessionBorderDrawTests
     }
 
     [Fact]
+    public void SetSelectedRangeDrawBorder_EraseAlsoClearsNeighbourFacingEdges()
+    {
+        using var session = CreateTwoByTwoSelection();
+        var sheetId = session.ActiveSheet.Id;
+        // Outline drawn from outside: C1's left edge and A3's top edge face the A1:B2 block.
+        session.SelectRange(new GridRange(new CellAddress(sheetId, 1, 3), new CellAddress(sheetId, 3, 3)));
+        session.SetSelectedRangeDrawBorder(BorderDrawMode.DrawGrid, BorderStyle.Thin, Accent).Success.Should().BeTrue();
+        session.SelectRange(new GridRange(new CellAddress(sheetId, 3, 1), new CellAddress(sheetId, 3, 2)));
+        session.SetSelectedRangeDrawBorder(BorderDrawMode.DrawGrid, BorderStyle.Thin, Accent).Success.Should().BeTrue();
+        session.SelectRange(new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 2)));
+
+        session.SetSelectedRangeDrawBorder(BorderDrawMode.Erase).Success.Should().BeTrue();
+
+        GetStyle(session, new CellAddress(sheetId, 1, 3)).BorderLeft.Should().Be(new CellBorder(BorderStyle.None));
+        GetStyle(session, new CellAddress(sheetId, 2, 3)).BorderLeft.Should().Be(new CellBorder(BorderStyle.None));
+        GetStyle(session, new CellAddress(sheetId, 3, 1)).BorderTop.Should().Be(new CellBorder(BorderStyle.None));
+        // Edges not facing the erased block stay.
+        GetStyle(session, new CellAddress(sheetId, 1, 3)).BorderRight.Should().Be(new CellBorder(BorderStyle.Thin, Accent));
+        GetStyle(session, new CellAddress(sheetId, 3, 3)).BorderLeft.Should().Be(new CellBorder(BorderStyle.Thin, Accent));
+    }
+
+    [Fact]
+    public void SetCellEdgeDrawBorder_DrawsSharedGridlineOnBothCells()
+    {
+        using var session = CreateTwoByTwoSelection();
+        var sheetId = session.ActiveSheet.Id;
+        var b2 = new CellAddress(sheetId, 2, 2);
+        session.SelectRange(new GridRange(b2, b2));
+
+        session.SetCellEdgeDrawBorder(b2, Core.Commands.BorderEdge.Top, BorderDrawMode.Draw, BorderStyle.Medium, Accent)
+            .Success.Should().BeTrue();
+
+        var style = GetStyle(session, b2);
+        style.BorderTop.Should().Be(new CellBorder(BorderStyle.Medium, Accent));
+        style.BorderLeft.Should().Be(new CellBorder(BorderStyle.None));
+        style.BorderBottom.Should().Be(new CellBorder(BorderStyle.None));
+        GetStyle(session, new CellAddress(sheetId, 1, 2)).BorderBottom.Should().Be(new CellBorder(BorderStyle.Medium, Accent));
+    }
+
+    [Fact]
+    public void SetCellEdgeDrawBorder_EraseRemovesOnlyThatGridline()
+    {
+        using var session = CreateTwoByTwoSelection();
+        session.SetSelectedRangeDrawBorder(BorderDrawMode.DrawGrid, BorderStyle.Thin, Accent).Success.Should().BeTrue();
+        var sheetId = session.ActiveSheet.Id;
+        var a1 = new CellAddress(sheetId, 1, 1);
+
+        session.SetCellEdgeDrawBorder(a1, Core.Commands.BorderEdge.Right, BorderDrawMode.Erase)
+            .Success.Should().BeTrue();
+
+        GetStyle(session, a1).BorderRight.Should().Be(new CellBorder(BorderStyle.None));
+        GetStyle(session, a1).BorderBottom.Should().Be(new CellBorder(BorderStyle.Thin, Accent));
+        GetStyle(session, new CellAddress(sheetId, 1, 2)).BorderLeft.Should().Be(new CellBorder(BorderStyle.None));
+        GetStyle(session, new CellAddress(sheetId, 1, 2)).BorderRight.Should().Be(new CellBorder(BorderStyle.Thin, Accent));
+    }
+
+    [Fact]
+    public void SetCellEdgeDrawBorder_SheetEdgeHasNoNeighbour()
+    {
+        using var session = CreateTwoByTwoSelection();
+        var a1 = new CellAddress(session.ActiveSheet.Id, 1, 1);
+
+        session.SetCellEdgeDrawBorder(a1, Core.Commands.BorderEdge.Top, BorderDrawMode.Draw, BorderStyle.Thin, Accent)
+            .Success.Should().BeTrue();
+
+        GetStyle(session, a1).BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, Accent));
+    }
+
+    [Fact]
     public void SetSelectedRangeDrawBorder_RejectsInactiveMode()
     {
         using var session = CreateTwoByTwoSelection();
