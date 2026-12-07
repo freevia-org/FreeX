@@ -17,6 +17,77 @@ public sealed class NativeHeaderFooterRevisionNavigationTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task OrderedHeaderCellPathUsesTheExactPhysicalLeafAndRenderedParagraph(bool nested, bool readOnly) => Run(() =>
+    {
+        var fixture = Create(footer: false, sharedStore: false);
+        var leaf = Table.Create(1, 2); leaf.AutoFit = AutoFitMode.Fixed; leaf.PreferredWidthPt = 280;
+        leaf.ColumnWidthsPt.Clear(); leaf.ColumnWidthsPt.AddRange([70, 70, 140]); leaf.Rows[0].Cells[0].GridSpan = 2;
+        leaf.Rows[0].Cells[0].Paragraphs.Clear(); leaf.Rows[0].Cells[0].Paragraphs.Add(Text("CELL_DECOY"));
+        leaf.Rows[0].Cells[1].Paragraphs.Clear(); leaf.Rows[0].Cells[1].Paragraphs.Add(Text("CELL_FIRST"));
+        leaf.Rows[0].Cells[1].Paragraphs.Add(fixture.Target);
+        var root = leaf;
+        if (nested)
+        {
+            root = Table.Create(1, 1); root.AutoFit = AutoFitMode.Fixed; root.PreferredWidthPt = 300;
+            root.ColumnWidthsPt.Clear(); root.ColumnWidthsPt.Add(300);
+            var cell = root.Rows[0].Cells[0]; cell.Paragraphs.Clear(); cell.Paragraphs.Add(Text("OUTER_FINAL"));
+            cell.NestedTables.Add(leaf); cell.NestedTableParagraphOffsets.Add(0);
+        }
+        var story = HeaderFooter.FromOrderedBlocks([Text("HF_LEAD"), root, Text("HF_TAIL")]);
+        fixture.Section.HeadersFooters.Header = story;
+        story.EnsureValidStructure(); HeaderFooter.ValidateOrderedDocumentOwnership(fixture.Document);
+        if (readOnly) fixture.Document.Protection = new(ProtectionMode.ReadOnly);
+        using var open = new OpenDocumentEditingSession(fixture.Document);
+        using var editor = new DocumentView(); editor.AttachDocument(open);
+        InWindow(editor, window =>
+        {
+            editor.PageCount.Should().BeGreaterThanOrEqualTo(2);
+            var entry = editor.Revisions.Should().ContainSingle(item => item.Target == RevisionEntryTarget.ParagraphProperties).Which;
+            entry.Paragraph.Should().BeSameAs(fixture.Target);
+            var packet = RevisionList.ResolveNavigationTarget(fixture.Document, entry);
+            packet.Should().NotBeNull(); packet!.IsCurrent(fixture.Document).Should().BeTrue();
+            packet.HeaderFooter!.Story.Should().BeSameAs(story); packet.HeaderFooter.Section.Should().BeSameAs(fixture.Section);
+            packet.TablePath.Should().HaveCount(nested ? 2 : 1);
+            packet.TablePath[^1].Table.Should().BeSameAs(leaf);
+            packet.TablePath[^1].CellIndex.Should().Be(1); packet.TablePath[^1].LogicalColumn.Should().Be(2);
+            packet.ParagraphIndex.Should().Be(1); packet.HeaderFooter.DisplayParagraphIndex.Should().BeGreaterThan(1);
+            story.Paragraphs[packet.HeaderFooter.DisplayParagraphIndex].Should().BeSameAs(fixture.Target);
+            editor.FindNext("FINAL_AWAY").Should().BeTrue(); Press(editor, Key.Left); Layout(window);
+            var awayTop = editor.CaretTop; var before = Snapshot(fixture.Document); var checkpoint = open.GetCommittedState();
+            var sourceParagraphs = story.Paragraphs.ToArray(); var sourceCells = leaf.Rows[0].Cells.ToArray();
+            var sourceRuns = fixture.Target.Runs.ToArray(); var revision = fixture.Target.ParagraphFormatRevision;
+            var changed = 0; editor.DocumentChanged += OnChanged;
+            try
+            {
+                editor.NavigateToRevision(entry); Layout(window);
+                window.FocusManager!.GetFocusedElement().Should().BeSameAs(editor);
+                editor.HeaderFooterCaretInfo.Should().NotBeNull();
+                var caret = editor.HeaderFooterCaretInfo!.Value;
+                caret.SectionIndex.Should().Be(0); caret.Slot.Should().Be(HeaderFooterSlotKind.Header);
+                caret.ParaIdx.Should().Be(packet.HeaderFooter.DisplayParagraphIndex); caret.Offset.Should().Be(0);
+                editor.CellCaretInfo.Should().BeNull("an HF cell must not be a fabricated BODY cell caret");
+                editor.SelectedText.Should().BeEmpty(); editor.CaretLeft.Should().BeGreaterThan(0);
+                editor.CaretTop.Should().BeGreaterThan(0).And.BeLessThan(awayTop);
+                Press(editor, Key.Right, KeyModifiers.Shift); Layout(window);
+                editor.SelectedText.Should().Be("H");
+                editor.GetSelectionRichSnapshot().Ranges.Should().ContainSingle().Which.Paragraph.Should().BeSameAs(fixture.Target);
+                Snapshot(fixture.Document).Should().Be(before); story.Paragraphs.Should().Equal(sourceParagraphs);
+                leaf.Rows[0].Cells.Should().Equal(sourceCells); fixture.Target.Runs.Should().Equal(sourceRuns);
+                fixture.Target.ParagraphFormatRevision.Should().BeSameAs(revision);
+                fixture.Section.HeadersFooters.Header.Should().BeSameAs(story);
+                open.GetCommittedState().Should().Be(checkpoint); changed.Should().Be(0);
+                editor.CanUndo.Should().BeFalse(); editor.CanRedo.Should().BeFalse();
+            }
+            finally { editor.DocumentChanged -= OnChanged; }
+            void OnChanged() => changed++;
+        });
+    });
+
+    [Theory]
     [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     [InlineData(false, true, false)]
@@ -170,8 +241,18 @@ public sealed class NativeHeaderFooterRevisionNavigationTests
         blocks = document.Blocks.Cast<Paragraph>().Select(ParagraphState).ToArray(),
         sections = document.Sections.Select(section => new { section.Page, section.BreakKind,
             slots = Enum.GetValues<HeaderFooterSlotKind>().Select(slot => HeaderFooterDialogPlanner.GetSlot(section.HeadersFooters, slot) is { } story
-                ? new { slot, story.IsReadOnly, paragraphs = story.Paragraphs.Select(ParagraphState).ToArray() } : null).ToArray() }).ToArray(),
+                ? new { slot, story.IsReadOnly, paragraphs = story.Paragraphs.Select(ParagraphState).ToArray(),
+                    roots = story.OrderedBlocks?.Select(HeaderBlockState).ToArray() } : null).ToArray() }).ToArray(),
     });
+    private static object HeaderBlockState(Block block) => block switch
+    {
+        Paragraph paragraph => ParagraphState(paragraph),
+        Table table => new { table.AutoFit, table.PreferredWidthPt, widths = table.ColumnWidthsPt.ToArray(),
+            rows = table.Rows.Select(row => new { row.GridBefore, row.GridAfter,
+                cells = row.Cells.Select(cell => new { cell.GridSpan, paragraphs = cell.Paragraphs.Select(ParagraphState).ToArray(),
+                    nested = cell.NestedTables.Select(HeaderBlockState).ToArray(), offsets = cell.NestedTableParagraphOffsets.ToArray() }).ToArray() }).ToArray() },
+        _ => throw new InvalidOperationException("Unexpected header navigation fixture block."),
+    };
     private static object ParagraphState(Paragraph paragraph) => new
     {
         paragraph.StyleId, paragraph.Formatting, paragraph.ParagraphFormatRevision, paragraph.MarkFormatting,
