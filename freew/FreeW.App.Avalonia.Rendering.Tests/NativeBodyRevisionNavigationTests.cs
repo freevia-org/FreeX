@@ -68,7 +68,7 @@ public sealed class NativeBodyRevisionNavigationTests
 
     [Theory]
     [InlineData("replace-cell")]
-    [InlineData("alias")]
+    [InlineData("relocated-alias")]
     [InlineData("replace-run")]
     [InlineData("rebind")]
     public Task StaleBodySourceCannotMoveTheCurrentNativeCaret(string change) => Run(() =>
@@ -90,7 +90,13 @@ public sealed class NativeBodyRevisionNavigationTests
                 replacement.Paragraphs.Clear(); replacement.Paragraphs.AddRange(fixture.Leaf.Rows[0].Cells[1].Paragraphs);
                 fixture.Leaf.Rows[0].Cells[1] = replacement;
             }
-            else if (change == "alias") fixture.Document.Blocks.Add(fixture.Target);
+            else if (change == "relocated-alias")
+            {
+                // The old paragraph still exists elsewhere, but the captured physical cell
+                // occurrence was replaced. Navigation must not search for that surviving alias.
+                fixture.Document.Blocks.Add(fixture.Target);
+                fixture.Leaf.Rows[0].Cells[1].Paragraphs[1] = new Paragraph(fixture.Target.PlainText);
+            }
             else if (change == "replace-run")
             {
                 var run = fixture.Target.Runs[0];
