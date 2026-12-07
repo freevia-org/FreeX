@@ -7,10 +7,25 @@ namespace FreeW.App.Presentation.Editing;
 /// cleanup before a later inserted paragraph can carry the surviving annotation anchor.</summary>
 public static class NoteAnnotationCleanupPlanner
 {
+    public static void Execute(NoteEditorPlan plan, DocumentCommandBus bus, string label)
+    {
+        ArgumentNullException.ThrowIfNull(plan); ArgumentNullException.ThrowIfNull(bus);
+        var commands = plan.AdmittedCommands;
+        if (commands.Count == 1) { CoupleLiteralEdit(plan).Execute(bus, label); return; }
+        var runs = commands.OfType<NoteParagraphRunEditCommand>().ToArray();
+        var affected = runs.SelectMany(command => command.AdmittedSourceRuns).ToArray();
+        if (!affected.Any(run => run.CommentId is not null)) { plan.Execute(bus, label); return; }
+        if (commands.Any(command => command is not IDocumentReplayRecordable { CanRecordReplay: true }))
+            throw new InvalidOperationException("This note plan has no certified annotation cleanup adapter.");
+        var owner = runs[0].Owner;
+        plan.ExecuteWithPostPlanCommand(bus, label, new NotePlanAnnotationDeltaCommand(plan, owner, affected));
+    }
+
     public static NoteEditorPlan CoupleLiteralEdit(NoteEditorPlan plan)
     {
         ArgumentNullException.ThrowIfNull(plan);
-        if (plan.AdmittedCommands.Count != 1 || plan.AdmittedCommands[0] is not NoteParagraphRunEditCommand edit)
+        var commands = plan.AdmittedCommands;
+        if (commands.Count != 1 || commands[0] is not NoteParagraphRunEditCommand edit)
             return plan;
         var affected = edit.AdmittedSourceRuns.Where(run => run.FootnoteId is not null
             || run.EndnoteId is not null || run.CommentId is not null).ToArray();

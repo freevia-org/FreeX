@@ -1,5 +1,13 @@
 namespace FreeW.Core.Model;
 
+// Only the typed Presentation adapter uses this port. The source certificate comes from the
+// actual bus-applied children, never from a manually constructed composite or model similarity.
+internal interface INotePlanPostCommand : IDocumentCommand, INoteOwnedCommand
+{
+    void ValidatePlanAdmission(NoteEditorPlan plan);
+    void BindAppliedPlan(NoteEditorPlan plan, IDocumentCommand actualAppliedSource);
+}
+
 public sealed class NoteEditorPlan
 {
     private readonly NoteStoryOwner _owner;
@@ -36,6 +44,42 @@ public sealed class NoteEditorPlan
         catch (Exception failure)
         {
             var errors = scope.IsCompleted ? Array.Empty<Exception>() : scope.Rollback();
+            if (errors.Count > 0) throw new AggregateException(new[] { failure }.Concat(errors));
+            throw;
+        }
+    }
+
+    internal void ExecuteWithPostPlanCommand(DocumentCommandBus bus, string label, INotePlanPostCommand postCommand)
+    {
+        ArgumentNullException.ThrowIfNull(bus); ArgumentNullException.ThrowIfNull(postCommand); Validate();
+        if (!ReferenceEquals(postCommand.Owner.Document, _owner.Document) || !ReferenceEquals(postCommand.Owner.Note, _owner.Note))
+            throw _owner.Error("The post-plan edit belongs to another note owner.");
+        postCommand.ValidatePlanAdmission(this);
+        using var outer = bus.BeginCommandScope();
+        try
+        {
+            var applied = false;
+            using (var source = bus.BeginCommandScope())
+            {
+                try
+                {
+                    foreach (var command in _commands) bus.Execute(command);
+                    applied = source.Commit(label, actual =>
+                    { postCommand.BindAppliedPlan(this, actual); return actual; });
+                }
+                catch (Exception failure)
+                {
+                    var errors = source.IsCompleted ? Array.Empty<Exception>() : source.Rollback();
+                    if (errors.Count > 0) throw new AggregateException(new[] { failure }.Concat(errors));
+                    throw;
+                }
+            }
+            if (applied) bus.Execute(postCommand);
+            outer.Commit(label);
+        }
+        catch (Exception failure)
+        {
+            var errors = outer.IsCompleted ? Array.Empty<Exception>() : outer.Rollback();
             if (errors.Count > 0) throw new AggregateException(new[] { failure }.Concat(errors));
             throw;
         }

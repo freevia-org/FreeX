@@ -186,33 +186,14 @@ public sealed class AnnotationCleanupDocumentCommand(
     }
 
     private static HashSet<int> RealCommentRoots(IEnumerable<Paragraph> paragraphs, IReadOnlyDictionary<int, Comment> roots) =>
-        paragraphs.SelectMany(paragraph => paragraph.Runs).Where(IsRealDisplayCommentAnchor)
-            .Select(run => run.CommentId).OfType<int>().Where(roots.ContainsKey).Select(id => roots[id].Id).ToHashSet();
+        AnnotationCommentCleanupPolicy.RealRoots(paragraphs, roots);
 
     private void RemoveReferencesForLostRanges(Paragraph paragraph, IReadOnlyDictionary<int, Comment> roots, HashSet<int> lostRoots)
     {
-        bool IsLostReference(Run run) => run.IsCommentReference && run.CommentId is { } id
-            && roots.TryGetValue(id, out var root) && lostRoots.Contains(root.Id);
-        if (!paragraph.Runs.Any(IsLostReference))
-            return;
-        _referenceParagraphs.Add(new(paragraph, paragraph.Runs.ToArray(), paragraph.BookmarkBoundaries.ToArray()));
-        var kept = new List<Run>();
-        var boundaryIndexes = new int[paragraph.Runs.Count + 1];
-        for (var index = 0; index < paragraph.Runs.Count; index++)
-        {
-            boundaryIndexes[index] = kept.Count;
-            if (!IsLostReference(paragraph.Runs[index]))
-                kept.Add(paragraph.Runs[index]);
-        }
-        boundaryIndexes[^1] = kept.Count;
-        var bookmarks = paragraph.BookmarkBoundaries.Select(boundary => boundary with
-        {
-            RunIndex = boundaryIndexes[Math.Clamp(boundary.RunIndex, 0, paragraph.Runs.Count)]
-        }).ToArray();
-        paragraph.Runs.Clear();
-        paragraph.Runs.AddRange(kept);
-        paragraph.BookmarkBoundaries.Clear();
-        paragraph.BookmarkBoundaries.AddRange(bookmarks);
+        var plan = AnnotationCommentCleanupPolicy.PlanReferenceRemoval(paragraph, roots, lostRoots);
+        if (plan is null) return;
+        _referenceParagraphs.Add(new(paragraph, plan.BeforeRuns, plan.BeforeBookmarks));
+        AnnotationCommentCleanupPolicy.Publish(plan, after: true);
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -236,12 +217,9 @@ public sealed class AnnotationCleanupDocumentCommand(
     }
 
     private static IEnumerable<Paragraph> DisplaySelectionAnchorParagraphs(TextDocument document) =>
-        TextDocumentStoryTraversal.EnumerateParagraphs(document, TextDocumentStorySubset.All,
-            TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
-            | TextDocumentStoryTraversalOptions.IncludeNestedTables);
+        AnnotationCommentCleanupPolicy.Paragraphs(document);
 
-    private static bool IsRealDisplayCommentAnchor(Run run) => !run.IsCommentReference
-        && (run.Text.Length > 0 || RevisionEditPlanner.RunCarriesNonTextContent(run));
+    private static bool IsRealDisplayCommentAnchor(Run run) => AnnotationCommentCleanupPolicy.IsRealAnchor(run);
 
     /// <summary>The first selected range's comment survives only while some original anchor survives.</summary>
     public static int? RangeReplacementCommentId(TextDocument document,
