@@ -82,22 +82,15 @@ public sealed class FreeXBackstageNewPanePlannerTests
     [Fact]
     public void BuildPersonalTemplates_ReadsTemplatesFromDisk()
     {
-        var folder = Path.Combine(Path.GetTempPath(), "freex-new-pane-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(folder);
-        try
-        {
-            File.WriteAllText(Path.Combine(folder, "Report.xltx"), string.Empty);
-            File.WriteAllText(Path.Combine(folder, "Book.xlsx"), string.Empty);
+        using var temporaryDirectory = new TestTemporaryDirectory("freex-new-pane-");
+        var folder = temporaryDirectory.Path;
+        File.WriteAllText(Path.Combine(folder, "Report.xltx"), string.Empty);
+        File.WriteAllText(Path.Combine(folder, "Book.xlsx"), string.Empty);
 
-            var templates = FreeXBackstageNewPanePlanner.BuildPersonalTemplates(
-                [folder],
-                Directory.EnumerateFiles);
+        var templates = FreeXBackstageNewPanePlanner.BuildPersonalTemplates(
+            [folder],
+            Directory.EnumerateFiles);
 
-            templates.Should().ContainSingle().Which.Name.Should().Be("Report");
-        }
-        finally
-        {
-            Directory.Delete(folder, recursive: true);
-        }
+        templates.Should().ContainSingle().Which.Name.Should().Be("Report");
     }
 }
