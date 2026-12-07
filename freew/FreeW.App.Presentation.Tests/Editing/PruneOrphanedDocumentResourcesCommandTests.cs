@@ -6,6 +6,38 @@ namespace FreeW.App.Presentation.Tests.Editing;
 public sealed class PruneOrphanedDocumentResourcesCommandTests
 {
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LargeOrderedNoteDrawingPayloadIsChargedAndItsOriginalObjectsSurviveReplay(bool endnote)
+    {
+        var image = new InlineImage(new byte[1024 * 1024], 20, 20)
+        {
+            NativeArtisticSourceBytes = new byte[256 * 1024],
+            ResolvedLinkedImageBytes = new byte[128 * 1024]
+        };
+        var group = new DrawingGroup(); group.Children.Add(image);
+        var shape = new Shape(); var drawingText = new Paragraph(new string('x', 8192));
+        drawingText.Runs.Add(new Run("") { DrawingGroup = group }); shape.TextParagraphs.Add(drawingText);
+        var cellText = new Paragraph(); cellText.Runs.Add(Run.FromShape(shape));
+        var nested = Table.Create(1, 1); nested.Rows[0].Cells[0].Paragraphs.Clear();
+        nested.Rows[0].Cells[0].Paragraphs.Add(cellText);
+        var table = Table.Create(1, 1); table.Rows[0].Cells[0].NestedTables.Add(nested);
+        table.Rows[0].Cells[0].NestedTableParagraphOffsets.Add(0);
+        var document = Document(); object note;
+        if (endnote) document.Endnotes[7] = (Endnote)(note = Endnote.FromOrderedBlocks(7, [table, new Paragraph("Tail")]));
+        else document.Footnotes[7] = (Footnote)(note = Footnote.FromOrderedBlocks(7, [table, new Paragraph("Tail")]));
+        var session = new DocumentEditingSession(); session.LoadDocument(document); var bus = session.Commands;
+        var command = new PruneOrphanedDocumentResourcesCommand(document);
+
+        command.EstimatedBytes.Should().BeGreaterThanOrEqualTo(image.Bytes.Length
+            + image.NativeArtisticSourceBytes.Length + image.ResolvedLinkedImageBytes.Length + 8192 * 2);
+        bus.Execute(command); Read(document, endnote ? "endnote" : "footnote", 7).Should().BeNull();
+        bus.Undo().Should().BeTrue(); Read(document, endnote ? "endnote" : "footnote", 7).Should().BeSameAs(note);
+        group.Children.Single().Should().BeSameAs(image); shape.TextParagraphs.Single().Should().BeSameAs(drawingText);
+        bus.Redo().Should().BeTrue(); Read(document, endnote ? "endnote" : "footnote", 7).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData("footnote")]
     [InlineData("endnote")]
     [InlineData("comment")]

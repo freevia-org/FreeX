@@ -260,7 +260,10 @@ public sealed class OpenDocumentExternalMutationProducerTests
         else
         {
             var note = new Footnote(55, ""); note.Content.Clear(); note.Content.Add(source); document.Footnotes[55] = note;
-            ((Paragraph)document.Blocks[0]).Runs.Add(new Run("") { FootnoteId = 55 });
+            // The portable BODY edit below deliberately has no atomic note run. Its separate
+            // anchored paragraph keeps this actual note alive without changing that API contract.
+            var reference = new Paragraph(); reference.Runs.Add(new Run("") { FootnoteId = 55 });
+            document.Blocks.Add(reference);
         }
         // An unrelated physical alias must not become relevant to this resource-only delta.
         var alias = new Paragraph("DUPE"); var aliases = Table.Create(1, 2);
