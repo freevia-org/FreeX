@@ -194,9 +194,10 @@ public sealed class AllStoryParagraphPropertiesReviewRoundTripTests
                 var section = new Section(new PageSettings());
                 document.Blocks.Add(new Paragraph("SECTION_BOUNDARY") { SectionBreak = section });
                 document.Blocks.Add(new Paragraph("FINAL_SECTION"));
+                var storyTable = Cell(target);
                 section.HeadersFooters.Header = surface == "nonfinal-header-cell"
-                    ? HeaderFooter.FromOrderedBlocks([new Paragraph("HEADER_BEFORE"), Cell(target), new Paragraph("HEADER_AFTER")])
-                    : HeaderFooter.FromOrderedBlocks([Cell(target)]); break;
+                    ? HeaderFooter.FromOrderedBlocks([new Paragraph("HEADER_BEFORE"), storyTable, new Paragraph("HEADER_AFTER")])
+                    : new HeaderFooter { Table = storyTable, Paragraphs = { target } }; break;
             case "final-footer": document.Footer = new HeaderFooter { Paragraphs = { target } }; break;
             case "ordered-note-cell":
                 other.Runs.Add(Run.FootnoteReference(7));
