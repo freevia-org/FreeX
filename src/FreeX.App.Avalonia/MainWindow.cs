@@ -428,6 +428,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Brush(0, 153, 153),
     ];
 
+    // Startup consumes Book1. User New and Data Analysis share the same app-session sequence,
+    // matching the WPF host's singleton NewWorkbookNameSequence across its document windows.
+    private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
+
     private readonly WorkbookSessionFactory _sessionFactory =
         new(FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
     private readonly WorkbookOpenService _openService = new();
@@ -13506,7 +13510,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        ReplaceSession(_sessionFactory.CreateNew(viewportHeight, viewportWidth, includeObjects: true));
+        var workbook = WorkbookFactory.CreateFromAppOptions(
+            _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+        var source = new StartupWorkbookLoadResult(
+            workbook, workbook.Name, "Created new workbook.", IsFallback: false);
+        ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
         RefreshViewportSizeForZoom();
         ClearSelectedDrawingObject();
         RefreshShell(_session.StartupStatus);

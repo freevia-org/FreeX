@@ -30,14 +30,11 @@ public sealed partial class MainWindow
     private readonly Dictionary<AnalysisToolKind, DataAnalysisDialogValues> _dataAnalysisValues = [];
     private AnalysisToolKind? _lastDataAnalysisTool;
 
-    // Excel numbers each new workbook Book2, Book3, ... for the whole app session.
-    private static readonly NewWorkbookNameSequence DataAnalysisWorkbookNames = new();
-
     /// <summary>"New Workbook" output: the result opens in its own new workbook window.</summary>
     private void OpenDataAnalysisWorkbook(DataAnalysisPlan plan, string toolName)
     {
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        var workbook = WorkbookFactory.CreateFromAppOptions(_optionsRuntimeSession.LiveOptions, DataAnalysisWorkbookNames.Next());
+        var workbook = WorkbookFactory.CreateFromAppOptions(_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
         var session = DataAnalysisWorkbookBuilder.CreateSession(plan, _sessionFactory, workbook, viewportHeight, viewportWidth);
         if (session is null)
         {
