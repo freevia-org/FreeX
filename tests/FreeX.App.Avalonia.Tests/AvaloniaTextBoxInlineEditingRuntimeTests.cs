@@ -27,6 +27,97 @@ public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task RoutedShiftEnterKeepsThreeLines_AndPlainEnterCommitsOnePersistedCommand()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var temp = new TestTemporaryDirectory("freex-textbox-routed-enter-");
+            var oldProduct = global::Free.Shared.AppServices.AppProduct.Current;
+            var optionsVariable = global::FreeX.App.Services.AppOptionsStore.OptionsPathEnvironmentVariable;
+            var colorsVariable = global::FreeX.App.Services.RecentColorsStore.RecentColorsPathEnvironmentVariable;
+            var oldOptions = Environment.GetEnvironmentVariable(optionsVariable);
+            var oldColors = Environment.GetEnvironmentVariable(colorsVariable);
+            MainWindow? window = null;
+            try
+            {
+                var profile = Path.Combine(temp.Path, "profile");
+                global::Free.Shared.AppServices.AppProduct.Current = new global::Free.Shared.AppServices.AppProductIdentity(
+                    profile, "FREEX_DIAGNOSTICS", "FreeX");
+                Environment.SetEnvironmentVariable(optionsVariable, Path.Combine(profile, "options.json"));
+                Environment.SetEnvironmentVariable(colorsVariable, Path.Combine(profile, "colors.json"));
+                window = CreateShownWindow();
+                var textBox = AddTextBox(window, "Before", width: 220, height: 110);
+                var beforeDepth = window.Session.UndoStackDepth;
+                window.BeginTextBoxInlineEditForTest(textBox.Id);
+                var editor = window.TextBoxInlineEditorForTest!;
+                editor.IsFocused.Should().BeTrue();
+                editor.SelectAll();
+                window.KeyTextInput("First line");
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                window.KeyTextInput("Second line");
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.Shift);
+                window.KeyTextInput("Third line");
+                var expected = string.Join(editor.NewLine, "First line", "Second line", "Third line");
+                editor.Text.Should().Be(expected);
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeTrue();
+                textBox.Text.Should().Be("Before");
+                window.Session.UndoStackDepth.Should().Be(beforeDepth);
+
+                // Dispatch through the real keyboard device/TextBox class handlers, not the
+                // test seam that directly invokes TextBoxInlineEditor_KeyDown.
+                window.KeyPressQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Enter, RawInputModifiers.None);
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeFalse("plain Enter commits before AcceptsReturn inserts a newline");
+                editor.IsVisible.Should().BeFalse();
+                textBox.Text.Should().Be(expected);
+                window.Session.UndoStackDepth.Should().Be(beforeDepth + 1);
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                textBox.Text.Should().Be("Before");
+                window.Session.RedoLastEdit().Success.Should().BeTrue();
+                textBox.Text.Should().Be(expected);
+                using var stream = new MemoryStream();
+                var adapter = new global::FreeX.Core.IO.XlsxFileAdapter();
+                adapter.Save(window.Session.Workbook, stream);
+                stream.Position = 0;
+                var reloaded = adapter.Load(stream);
+                reloaded.Sheets.Single(sheet => sheet.Name == window.Session.ActiveSheet.Name)
+                    .TextBoxes.Should().ContainSingle().Which.Text.Should().Be(expected);
+
+                var committedDepth = window.Session.UndoStackDepth;
+                window.BeginTextBoxInlineEditForTest(textBox.Id);
+                window.TextBoxInlineEditorForTest!.SelectAll();
+                window.KeyTextInput("Discard this draft");
+                window.KeyPressQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                window.KeyReleaseQwerty(PhysicalKey.Escape, RawInputModifiers.None);
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeFalse();
+                textBox.Text.Should().Be(expected);
+                window.Session.UndoStackDepth.Should().Be(committedDepth);
+            }
+            finally
+            {
+                try
+                {
+                    if (window is not null)
+                    {
+                        window.AllowCloseWithoutDirtyPromptForParityCapture();
+                        window.Close();
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                }
+                finally
+                {
+                    global::Free.Shared.AppServices.AppProduct.Current = oldProduct;
+                    Environment.SetEnvironmentVariable(optionsVariable, oldOptions);
+                    Environment.SetEnvironmentVariable(colorsVariable, oldColors);
+                }
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BeginTextBoxInlineEdit_MountsRealMultilineEditorAtScaledObjectBoundsWithoutDrawingTransform()
     {
         await Session.Dispatch(() =>
