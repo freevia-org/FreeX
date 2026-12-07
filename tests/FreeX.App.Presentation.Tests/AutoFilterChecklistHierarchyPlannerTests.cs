@@ -75,6 +75,49 @@ public sealed class AutoFilterChecklistHierarchyPlannerTests
     }
 
     [Fact]
+    public void CreateRows_LimitsDisplayedUniqueValuesButSearchCanReachValuesBeyondTheLimit()
+    {
+        var items = Enumerable.Range(0, AutoFilterChecklistHierarchyPlanner.MaximumVisibleValueItems + 1)
+            .Select(index => new AutoFilterDialogItem($"Value {index:D5}", $"Value {index:D5}", true))
+            .ToArray();
+
+        var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(items, searchText: null);
+
+        rows.Should().HaveCount(AutoFilterChecklistHierarchyPlanner.MaximumVisibleValueItems);
+        rows[0].Value.Should().Be("Value 00000");
+        rows[^1].Value.Should().Be("Value 09999");
+        rows.Should().NotContain(row => row.Value == "Value 10000");
+
+        var searchedRows = AutoFilterChecklistHierarchyPlanner.CreateRows(items, searchText: "Value 10000");
+        searchedRows.Should().ContainSingle(row => row.Value == "Value 10000");
+
+        var searchedState = AutoFilterMenuPlanner.PlanChecklistState(items, "Value 10000");
+        searchedState.VisibleItems.Should().ContainSingle(item => item.Value == "Value 10000");
+    }
+
+    [Fact]
+    public void ChecklistDisplayLimit_DoesNotChangeSelectAllOrSearchApplySelection()
+    {
+        var items = Enumerable.Range(0, AutoFilterChecklistHierarchyPlanner.MaximumVisibleValueItems + 1)
+            .Select(index => new AutoFilterDialogItem($"Value {index:D5}", $"Value {index:D5}", true))
+            .ToArray();
+
+        AutoFilterMenuPlanner.PlanChecklistState(items, searchText: null)
+            .VisibleItems.Should().HaveCount(AutoFilterChecklistHierarchyPlanner.MaximumVisibleValueItems + 1);
+
+        var deselected = AutoFilterMenuPlanner.SetSelectionForSearch(items, "Value 10000", isSelected: false);
+        var result = AutoFilterMenuPlanner.BuildResult(deselected, "Value 10000", criteriaText: null);
+        result.SelectedValues.Should().BeEmpty();
+
+        var selected = AutoFilterMenuPlanner.SetSelectionForSearch(deselected, "Value 10000", isSelected: true);
+        var searchedResult = AutoFilterMenuPlanner.BuildResult(selected, "Value 10000", criteriaText: null);
+        searchedResult.SelectedValues.Should().Equal("Value 10000");
+
+        AutoFilterMenuPlanner.BuildResult(selected, searchText: null, criteriaText: null)
+            .SelectedValues.Should().HaveCount(AutoFilterChecklistHierarchyPlanner.MaximumVisibleValueItems + 1);
+    }
+
+    [Fact]
     public void SetGroupSelection_UnderSearchChangesOnlyVisibleDescendantLeaves()
     {
         var items = new[]

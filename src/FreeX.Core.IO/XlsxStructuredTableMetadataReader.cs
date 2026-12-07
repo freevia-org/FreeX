@@ -266,6 +266,7 @@ internal static class XlsxStructuredTableMetadataReader
             {
                 var filters = column.Element(workbookNs + "filters");
                 var customFilters = column.Element(workbookNs + "customFilters");
+                var dynamicFilterElement = column.Element(workbookNs + "dynamicFilter");
                 var colorFilterElement = column.Element(workbookNs + "colorFilter");
                 var nativeFilters = XlsxStructuredTableNativeMetadataReader.ReadFilterXmls(column, workbookNs);
                 var nativeCustomFiltersAttributes = customFilters?
@@ -306,6 +307,7 @@ internal static class XlsxStructuredTableMetadataReader
                     nativeFilters,
                     XlsxStructuredTableNativeMetadataReader.ReadFilterColumnAttributes(column))
                 {
+                    DynamicFilter = XlsxAutoFilterXmlCodec.ReadDynamicFilter(dynamicFilterElement),
                     // R111-io-structured-table-colorfilter-roundtrip-1: a Table's own <colorFilter>
                     // (Filter by Cell/Font Colour or No Fill) now has to be parsed into the typed
                     // ColorFilter field, not left to the generic NativeFilterXmls passthrough --
@@ -338,6 +340,7 @@ internal static class XlsxStructuredTableMetadataReader
                  column.CustomFilters.Count > 0 ||
                  column.CustomFiltersAndRaw is not null ||
                  column.NativeCustomFiltersAttributes?.Count > 0 ||
+                 column.DynamicFilter is not null ||
                  column.ColorFilter is not null ||
                  column.NativeFilterXmls.Count > 0 ||
                  column.NativeAttributes?.Count > 0))

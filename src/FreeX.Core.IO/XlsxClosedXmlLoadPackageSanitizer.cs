@@ -983,6 +983,16 @@ internal static class XlsxClosedXmlLoadPackageSanitizer
             root.Element(worksheetNs + "autoFilter") is { } autoFilter)
         {
             changed |= XlsxWorksheetAutoFilterNormalizer.NormalizeElement(autoFilter);
+            // ClosedXML's table AutoFilter reader dereferences a missing dynamic-filter member for
+            // table-level <dynamicFilter> children. The original package is still read by
+            // XlsxStructuredTableMetadataReader, so stripping this child only from the transient
+            // ClosedXML load copy preserves the criterion in FreeX's typed table model.
+            var dynamicFilters = autoFilter.Descendants(worksheetNs + "dynamicFilter").ToList();
+            if (dynamicFilters.Count > 0)
+            {
+                dynamicFilters.Remove();
+                changed = true;
+            }
         }
 
         if (requirements.HasStructuredTableSortStateSchemaIssues &&
@@ -2100,7 +2110,10 @@ internal static class XlsxClosedXmlLoadPackageSanitizer
                     "autoFilter",
                     "http://schemas.openxmlformats.org/spreadsheetml/2006/main"));
                 if (autoFilter is not null &&
-                    XlsxWorksheetAutoFilterNormalizer.NormalizeElement(autoFilter))
+                    (XlsxWorksheetAutoFilterNormalizer.NormalizeElement(autoFilter) ||
+                     autoFilter.Descendants(XName.Get(
+                         "dynamicFilter",
+                         "http://schemas.openxmlformats.org/spreadsheetml/2006/main")).Any()))
                 {
                     return true;
                 }
