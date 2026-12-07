@@ -38,7 +38,7 @@ public sealed class NamedStyleCatalogDeltaCommand : IDocumentCommand, IDocumentC
         && a.HiddenFromUi == b.HiddenFromUi && a.OutlineLevel == b.OutlineLevel && a.Run == b.Run
         && (a.Paragraph with { TabStops = b.Paragraph.TabStops }) == b.Paragraph
         && a.Paragraph.TabStops.SequenceEqual(b.Paragraph.TabStops) && a.TableBorders == b.TableBorders
-        && a.PreservedTableStyleXml == b.PreservedTableStyleXml && ReferenceEquals(a.PreservedNumbering, b.PreservedNumbering);
+        && a.PreservedTableStyleXml == b.PreservedTableStyleXml && a.PreservedNumbering == b.PreservedNumbering;
     public int EstimatedBytes => 256 + _before.Length * 32 + _added.Length * 512;
     public string Label => "Add Built-in Style";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
