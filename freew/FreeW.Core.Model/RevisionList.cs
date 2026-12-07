@@ -208,6 +208,13 @@ public static class RevisionList
             && entry.PropertiesWitness?.MatchesEntry(entry) == true,
         _ => false,
     };
+    // Undo runs after resolution removed the revision. Only its original physical owner may
+    // receive the retained snapshot; initial Apply/Redo additionally requires the pending source.
+    internal static bool IsParagraphPropertiesHistoryTargetCurrent(TextDocument document, RevisionEntry entry, bool apply) =>
+        ValidTarget(entry) && entry.Target == RevisionEntryTarget.ParagraphProperties
+        && entry.PropertiesWitness is { } witness
+        && (apply ? witness.IsCurrent(document, entry) : witness.IsOwnerCurrent(document));
+
     internal sealed class ParagraphPropertiesWitness
     {
         private readonly TextDocument _document;
@@ -228,13 +235,15 @@ public static class RevisionList
         }
         internal bool MatchesEntry(RevisionEntry entry) => ReferenceEquals(entry.Paragraph, _paragraph)
             && entry.Author == _revision.Author && entry.DateXml == _revision.DateXml;
-        internal bool IsCurrent(TextDocument document, RevisionEntry entry) => MatchesEntry(entry)
-            && ReferenceEquals(document, _document) && _owner.IsCurrent
-            && ReferenceEquals(document.Blocks.ElementAtOrDefault(_slot), _paragraph)
+        private bool IsOriginalSlotCurrent(TextDocument document) => ReferenceEquals(document, _document) && _owner.IsCurrent
+            && ReferenceEquals(document.Blocks.ElementAtOrDefault(_slot), _paragraph);
+        private bool IsUniqueOccurrence(TextDocument document) =>
+            EnumerateParagraphs(document).Count(source => ReferenceEquals(source, _paragraph)) == 1;
+        internal bool IsOwnerCurrent(TextDocument document) => IsOriginalSlotCurrent(document) && IsUniqueOccurrence(document);
+        internal bool IsCurrent(TextDocument document, RevisionEntry entry) => MatchesEntry(entry) && IsOriginalSlotCurrent(document)
             && ReferenceEquals(_paragraph.ParagraphFormatRevision, _revision) && _paragraph.StyleId == _style
             && SameFormatting(_paragraph.Formatting, _formatting)
-            && SameFormatting(_revision.PreviousParagraphFormatting, _previousFormatting)
-            && EnumerateParagraphs(document).Count(source => ReferenceEquals(source, _paragraph)) == 1;
+            && SameFormatting(_revision.PreviousParagraphFormatting, _previousFormatting) && IsUniqueOccurrence(document);
         internal bool SameSource(ParagraphPropertiesWitness other) => ReferenceEquals(_document, other._document)
             && _slot == other._slot && ReferenceEquals(_paragraph, other._paragraph) && ReferenceEquals(_revision, other._revision)
             && _style == other._style && SameFormatting(_formatting, other._formatting)

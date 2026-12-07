@@ -6,11 +6,13 @@ namespace FreeW.Core.Model;
 /// paragraph marks and formatting, and run membership/marks/formatting across body, header/footer,
 /// note and recursively nested shape stories. Original objects and aliased memberships are retained.
 /// </summary>
-internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentReplayRecordable
+internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentReplayRecordable, IDocumentCommandFailureProof
 {
     private RevisionReplayOwnership? _replayOwnership;
     private IRevisionSnapshot? _snapshot;
     private int _estimatedBytes = 256;
+    private bool _lastFailureLeftSourceUnchanged;
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
 
     public abstract string Label { get; }
     public int EstimatedBytes => _estimatedBytes;
@@ -26,6 +28,18 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
 
     protected abstract bool Resolve(TextDocument document);
+    protected virtual RevisionEntry? ParagraphPropertiesHistoryTarget => null;
+
+    private void ValidateParagraphPropertiesHistoryTarget(TextDocument document, bool apply)
+    {
+        if (ParagraphPropertiesHistoryTarget is not { } entry) return;
+        // This proof covers only this invocation's pre-source pPr guard. It says nothing about
+        // later snapshot/source failures, and leaves legacy run/mark/bulk behavior unchanged.
+        _lastFailureLeftSourceUnchanged = true;
+        if (!RevisionList.IsParagraphPropertiesHistoryTargetCurrent(document, entry, apply))
+            throw new InvalidOperationException("The paragraph-properties revision lost its original source owner or pending metadata.");
+        _lastFailureLeftSourceUnchanged = false;
+    }
 
     /// <summary>
     /// Single-entry commands only mutate one paragraph, so they can retain a small focused undo snapshot.
@@ -51,6 +65,8 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
 
     public void Apply(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = false;
+        ValidateParagraphPropertiesHistoryTarget(context.Document, apply: true);
         IRevisionSnapshot snapshot = CaptureSnapshot(context.Document,
             GetTargetParagraph(context.Document) is { } paragraph ? [paragraph] : null);
         WasResolved = Resolve(context.Document);
@@ -61,9 +77,11 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
 
     public void Revert(IDocumentCommandContext context)
     {
+        _lastFailureLeftSourceUnchanged = false;
         if (!WasResolved || _snapshot is null)
             return;
 
+        ValidateParagraphPropertiesHistoryTarget(context.Document, apply: false);
         _snapshot.Restore(context.Document);
         WasResolved = false;
     }
@@ -614,6 +632,9 @@ internal sealed class RejectAllRevisionsCommand : RevisionResolutionCommand
 
 internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResolutionCommand
 {
+    protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
+        entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : null;
+
     public override string Label => "Accept Change";
 
     protected override Paragraph? GetTargetParagraph(TextDocument document) =>
@@ -625,6 +646,9 @@ internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResol
 
 internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResolutionCommand
 {
+    protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
+        entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : null;
+
     public override string Label => "Reject Change";
 
     protected override Paragraph? GetTargetParagraph(TextDocument document) =>
