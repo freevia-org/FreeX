@@ -262,7 +262,7 @@ public sealed partial class MainWindow
     /// spools it through <see cref="IPlatformPrintService"/> or, when no spooler is available, falls back to the
     /// save-file picker so the print-ready document still reaches the user.
     /// </summary>
-    private async Task ExecutePrintJobAsync(PrintJobRequest request, string? printerId, bool canSpool)
+    private async Task ExecutePrintJobAsync(PrintJobRequest request, string? printerId, bool canSpool, Window? printOwner = null)
     {
         if (_isSaving)
             return;
@@ -294,7 +294,7 @@ public sealed partial class MainWindow
                 BuildPrintJobTitle(),
                 RenderPrintReadyPdfAsync,
                 _printService,
-                SavePrintReadyPdfAsync);
+                (bytes, token) => SavePrintReadyPdfAsync(bytes, token, printOwner));
         }
         finally
         {
@@ -322,9 +322,21 @@ public sealed partial class MainWindow
             return;
         }
 
-        ShowExportIssue(result.Exception is not null
+        var message = result.Exception is not null
             ? UiText.Format("Print_RenderFailed", result.Exception.Message)
-            : result.StatusText);
+            : result.StatusText;
+        ShowExportIssue(message);
+        if (printOwner is { IsVisible: true })
+        {
+            try
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(printOwner, message, printOwner.Title ?? UiText.Get("Print_Title"));
+            }
+            catch (InvalidOperationException) when (!printOwner.IsVisible)
+            {
+                // Preview closed during submission; the workbook status retains the failure.
+            }
+        }
     }
 
     private Task<WorkbookPrintRenderResult> RenderPrintReadyPdfAsync(
@@ -357,19 +369,20 @@ public sealed partial class MainWindow
     /// </summary>
     private async Task<WorkbookPrintFallbackResult> SavePrintReadyPdfAsync(
         byte[] documentBytes,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        Window? pickerOwner = null)
     {
         if (!TryBeginFileOperation())
             return WorkbookPrintFallbackResult.Canceled(statusText: "");
 
         try
         {
-            if (!StorageProvider.CanSave)
+            if (!(pickerOwner ?? this).StorageProvider.CanSave)
             {
                 return WorkbookPrintFallbackResult.Failure(UiText.Get("Print_NoSpoolerNoSave"));
             }
 
-            var storageFile = await ShowPortablePdfSavePickerAsync(UiText.Get("Print_SaveAsPdfButton"));
+            var storageFile = await ShowPortablePdfSavePickerAsync(UiText.Get("Print_SaveAsPdfButton"), pickerOwner);
 
             if (storageFile is null)
                 return WorkbookPrintFallbackResult.Canceled(statusText: "");
@@ -386,7 +399,7 @@ public sealed partial class MainWindow
                 if (exportTargetPlan.ShouldConfirmNormalizedOverwrite &&
                     !await ConfirmNormalizedOverwriteAsync(
                         exportTargetPlan.Path,
-                        NormalizedOverwriteTargetKind.Pdf))
+                        NormalizedOverwriteTargetKind.Pdf, pickerOwner))
                 {
                     return WorkbookPrintFallbackResult.Canceled(UiText.Get("Print_SaveCanceled"));
                 }

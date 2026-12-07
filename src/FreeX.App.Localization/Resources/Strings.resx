@@ -21425,4 +21425,7 @@ and {0} more.</value>
   <data name="ColorPicker_InvalidRgbMessage" xml:space="preserve">
     <value>Enter RGB values from 0 to 255.</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Choose the print destination.</value>
+  </data>
 </root>

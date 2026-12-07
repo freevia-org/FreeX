@@ -372,7 +372,7 @@ public sealed class AvaloniaShellSourceTests
         var normalizedOverwriteDialog = ExtractSourceBlock(
             source,
             "private async Task<bool> ConfirmNormalizedOverwriteAsync(",
-            "await dialog.ShowDialog(this);");
+            "await dialog.ShowDialog(owner ?? this);");
         normalizedOverwriteDialog.Should().NotContain("IsDefault = true,");
         normalizedOverwriteDialog.Should().Contain("IsCancel = true,");
         normalizedOverwriteDialog.Should().Contain("dialog.Opened += (_, _) => cancelButton.Focus();");
@@ -439,7 +439,10 @@ public sealed class AvaloniaShellSourceTests
         printSource.Should().Contain("!await ConfirmNormalizedOverwriteAsync(");
         printSource.Should().Contain("NormalizedOverwriteTargetKind.Pdf");
         printSource.Should().Contain("UiText.Get(\"Print_SaveCanceled\")");
-        printSource.Should().Contain("ShowPortablePdfSavePickerAsync(UiText.Get(\"Print_SaveAsPdfButton\"))");
+        printSource.Should().Contain("ShowPortablePdfSavePickerAsync(UiText.Get(\"Print_SaveAsPdfButton\"), pickerOwner)");
+        printSource.Should().Contain("(pickerOwner ?? this).StorageProvider.CanSave");
+        mainSource.Should().Contain("(owner ?? this).StorageProvider");
+        mainSource.Should().Contain("await dialog.ShowDialog(owner ?? this);");
 
         cupsSource.Should().Contain("private static readonly TimeSpan DefaultCommandTimeout");
         cupsSource.Should().Contain("new SystemProcessRunner()");
@@ -525,8 +528,11 @@ public sealed class AvaloniaShellSourceTests
         var saveAsBlock = ExtractSourceBlock(
             source,
             "private async Task<bool> SaveWorkbookAsAsync()",
-            "return await SaveWorkbookToTargetAsync(target!, fileAccessIdentity);");
+            "private Task ExportActiveSheetPdfAsync() =>");
         saveAsBlock.Should().Contain("if (!TryBeginFileOperation())");
+        saveAsBlock.Should().Contain("return await SaveWorkbookToTargetAsync(");
+        saveAsBlock.Should().Contain("resolveCommittedFileAccessIdentityAsync: async () =>");
+        saveAsBlock.Should().Contain("existingIdentity: fileAccessIdentity));");
         saveAsBlock.Should().Contain("AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(");
         saveAsBlock.IndexOf("if (!TryBeginFileOperation())", StringComparison.Ordinal)
             .Should().BeLessThan(saveAsBlock.IndexOf("AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync", StringComparison.Ordinal));
@@ -557,8 +563,12 @@ public sealed class AvaloniaShellSourceTests
         printSaveBlock.Should().Contain("if (!TryBeginFileOperation())");
         printSaveBlock.IndexOf("if (!TryBeginFileOperation())", StringComparison.Ordinal)
             .Should().BeLessThan(printSaveBlock.IndexOf("ShowPortablePdfSavePickerAsync", StringComparison.Ordinal));
-        printSaveBlock.Should().Contain(
-            "await AtomicFileWriter.WriteAllBytesAsync(path, documentBytes, cancellationToken)");
+        printSaveBlock.Should().Contain("AtomicExportExecutorFactory.Create()");
+        printSaveBlock.Should().Contain(".ExecuteAsync<int>(");
+        printSaveBlock.Should().Contain("await output.WriteAsync(documentBytes.AsMemory(), token)");
+        printSaveBlock.IndexOf("using (storageFile)", StringComparison.Ordinal)
+            .Should().BeLessThan(printSaveBlock.IndexOf("AtomicExportExecutorFactory.Create()", StringComparison.Ordinal));
+        printSaveBlock.Should().NotContain("AtomicFileWriter.", "publication must use the platform transaction while the picked item is alive");
         printSaveBlock.Should().NotContain("File.WriteAllBytesAsync(");
     }
 
@@ -6052,10 +6062,19 @@ public sealed class AvaloniaShellSourceTests
     private static void AssertWorkbookShortcutRouteHandled(string source, string routeName, params string[] expectedMarkers)
     {
         source.Should().Contain("TryHandleWorkbookShortcutRouteAsync(e)");
-        source.Should().Contain("TryGetWorkbookShortcutRoute(e.Key, e.KeyModifiers, out var route)");
-        source.Should().Contain("WorkbookApplicationCommandRouter.TryRouteShortcut(route, out var applicationRoute)");
-        source.Should().Contain("WorkbookApplicationCommands.TryExecuteAsync(");
-        source.Should().Contain("e.Handled = execution.Handled;");
+        var shortcutSource = ExtractSourceBlock(
+            source,
+            "private async Task<bool> TryHandleWorkbookShortcutRouteAsync(KeyEventArgs e)",
+            "        return true;");
+        shortcutSource.Should().Contain("var effectiveShortcut = GetEffectiveWorkbookShortcut(e);");
+        shortcutSource.Should().Contain("TryGetWorkbookShortcutRoute(commandArgs.Key, commandArgs.KeyModifiers, out var route)");
+        shortcutSource.Should().Contain("WorkbookApplicationCommandRouter.TryRouteShortcut(route, out var applicationRoute)");
+        shortcutSource.Should().Contain("WorkbookApplicationCommands.TryExecuteAsync(");
+        shortcutSource.Should().Contain("onBound: () =>");
+        shortcutSource.Should().Contain("commandArgs.Handled = true;");
+        shortcutSource.Should().Contain("e.Handled = true;");
+        shortcutSource.Should().Contain("commandArgs.Handled = execution.Handled;");
+        shortcutSource.Should().Contain("e.Handled = execution.Handled;");
 
         var bindingsSource = File.ReadAllText(RepositoryFileLocator.Find(
             "src",

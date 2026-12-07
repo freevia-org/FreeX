@@ -54,8 +54,6 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private const string PrintPreviewDefaultPrinterName = "Windows print dialog";
-
     private static readonly ITextMeasurer PrintPreviewTextMeasurer = new AvaloniaTextMeasurer();
     // WPF DocumentViewer uses its light neutral control surface around the white paper.
     private static readonly IBrush PrintPreviewSurfaceBackground = Brush(240, 240, 240);
@@ -257,7 +255,14 @@ public sealed partial class MainWindow
             VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
         };
         AutomationProperties.SetAutomationId(exportButton, PrintPreviewDialogPlanner.ExportPdfButtonAutomationId);
-        exportButton.IsEnabled = canSpool || StorageProvider.CanSave;
+        var previewPrintInProgress = false;
+        void UpdatePrintAvailability()
+        {
+            var available = !previewPrintInProgress && pageCount > 0 && (canSpool || dialog.StorageProvider.CanSave);
+            exportButton.IsEnabled = available;
+            printIcon.IsEnabled = available;
+        }
+        UpdatePrintAvailability();
 
         var topToolbar = CreatePrintPreviewTopToolbar(
             topToolbarPlan,
@@ -359,7 +364,7 @@ public sealed partial class MainWindow
             prevButton.IsEnabled = navigator.CanGoPrevious;
             nextButton.IsEnabled = navigator.CanGoNext;
             lastButton.IsEnabled = navigator.CanGoNext;
-            exportButton.IsEnabled = pageCount > 0 && (canSpool || StorageProvider.CanSave);
+            UpdatePrintAvailability();
             if (!hasExternalPageSource)
             {
                 toolbarControls.Status.Text = PrintPreviewToolbarStatePlanner.CreateStatusText(
@@ -632,6 +637,8 @@ public sealed partial class MainWindow
 
         exportButton.Click += (_, _) => RunGuarded(async () =>
         {
+            if (previewPrintInProgress || !dialog.IsVisible)
+                return;
             var rangeIndex = toolbarControls.PageRangeMode.SelectedIndex;
             var rangeMode = rangeIndex >= 0
                 ? topToolbarPlan.PageRangeChoices[rangeIndex].Mode
@@ -668,10 +675,20 @@ public sealed partial class MainWindow
 
             var range = PrintPreviewToolbarStatePlanner.ResolvePageRange(
                 rangeMode, currentPage, pageRange?.FromPage, pageRange?.ToPage);
-            dialog.Close();
-            await PrintWithPreviewSettingsAsync(
-                currentSettings with { PageFrom = range?.FromPage, PageTo = range?.ToPage },
-                canSpool, printerNames, defaultPrinterName);
+            previewPrintInProgress = true;
+            UpdatePrintAvailability();
+            try
+            {
+                await PrintWithPreviewSettingsAsync(
+                    currentSettings with { PageFrom = range?.FromPage, PageTo = range?.ToPage },
+                    canSpool, printerNames, defaultPrinterName, dialog);
+            }
+            finally
+            {
+                previewPrintInProgress = false;
+                if (dialog.IsVisible)
+                    UpdatePrintAvailability();
+            }
         });
 
         var layout = new Grid
@@ -716,7 +733,7 @@ public sealed partial class MainWindow
                         name => string.Equals(name, discovery.DefaultPrinter, StringComparison.Ordinal))
                     ?? printerNames[0];
                 canSpool = true;
-                exportButton.IsEnabled = pageCount > 0;
+                UpdatePrintAvailability();
                 foreach (var printerBox in printerBoxes)
                 {
                     printerBox.ItemsSource = printerNames;
@@ -765,7 +782,8 @@ public sealed partial class MainWindow
         PrintPreviewSettings settings,
         bool canSpool,
         IReadOnlyList<string> printerNames,
-        string? defaultPrinterName)
+        string? defaultPrinterName,
+        Window? printOwner = null)
     {
         var hasPageRange = settings.PageFrom.HasValue || settings.PageTo.HasValue;
         var request = BuildPrintJobRequest(
@@ -790,7 +808,7 @@ public sealed partial class MainWindow
             },
         };
         var targetPrinter = ResolvePreviewPrinterName(settings.PrinterName, canSpool, printerNames, defaultPrinterName);
-        await ExecutePrintJobAsync(request, targetPrinter, canSpool);
+        await ExecutePrintJobAsync(request, targetPrinter, canSpool, printOwner);
     }
 
     private static string? ResolvePreviewPrinterName(
@@ -1105,9 +1123,9 @@ public sealed partial class MainWindow
         var printerBox = CreatePreviewComboBox(plan.PrinterComboWidth, plan.PrinterName);
         AutomationProperties.SetAutomationId(printerBox, "PrintPreviewSettingsPrinter");
         // WPF PrintPreviewSettingsPanelFactory: printer selector tooltip + automation name/help.
-        ToolTip.SetTip(printerBox, UiText.Get("PrintPreview_PrinterToolTip"));
+        ToolTip.SetTip(printerBox, UiText.Get("PrintPreview_DestinationHelpText"));
         AutomationProperties.SetName(printerBox, UiText.Get("PrintPreview_PrinterAutomationName"));
-        AutomationProperties.SetHelpText(printerBox, UiText.Get("PrintPreview_PrinterHelpText"));
+        AutomationProperties.SetHelpText(printerBox, UiText.Get("PrintPreview_DestinationHelpText"));
         registerPrinterBox(printerBox);
 
         if (interaction is not null)
@@ -1176,7 +1194,7 @@ public sealed partial class MainWindow
 
         var sidesBox = CreatePreviewChoiceComboBox(plan.ChoiceComboWidth, plan.Settings.SidesOptions, plan.Settings.SidesSelectedIndex);
         AutomationProperties.SetName(sidesBox, UiText.Get("PrintPreview_SidesAutomationName"));
-        AutomationProperties.SetHelpText(sidesBox, UiText.Get("PrintPreview_SidesHelpText"));
+        AutomationProperties.SetHelpText(sidesBox, UiText.Get("PrintPreview_SidesToolTip"));
         if (interaction is not null)
         {
             sidesBox.SelectionChanged += (_, _) => ApplyAction(

@@ -116,7 +116,7 @@ public sealed class ShippingPrintReadyPdfSaveTests
     private static Task<WorkbookPrintFallbackResult> SaveAsync(ShippingMainWindow window, CancellationToken token) =>
         (Task<WorkbookPrintFallbackResult>)typeof(ShippingMainWindow)
             .GetMethod("SavePrintReadyPdfAsync", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(window, [DocumentBytes, token])!;
+            .Invoke(window, [DocumentBytes, token, null])!;
 
     private static T CreateStorageProxy<T>(Func<MethodInfo, object?[]?, object?> dispatch) where T : class
     {

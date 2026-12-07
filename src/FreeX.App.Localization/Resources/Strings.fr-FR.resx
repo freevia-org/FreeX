@@ -19412,4 +19412,7 @@ and {0} more.</value>&#xD;
   <data name="Toolbar_AlignTopShort" xml:space="preserve">
     <value>Haut</value>
   </data>
+  <data name="PrintPreview_DestinationHelpText" xml:space="preserve">
+    <value>Choisissez la destination d'impression.</value>
+  </data>
 </root>

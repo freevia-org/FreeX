@@ -30367,7 +30367,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task<bool> ConfirmNormalizedOverwriteAsync(
         string normalizedPath,
-        NormalizedOverwriteTargetKind targetKind)
+        NormalizedOverwriteTargetKind targetKind,
+        Window? owner = null)
     {
         var prompt = NormalizedOverwritePromptPlanner.Build(targetKind, normalizedPath);
 
@@ -30463,7 +30464,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             },
         };
 
-        await dialog.ShowDialog(this);
+        await dialog.ShowDialog(owner ?? this);
         return shouldReplace;
     }
 
@@ -30692,9 +30693,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     private Task<AvaloniaPickedStorageFile?> ShowPortablePdfSavePickerAsync(string title) =>
+        ShowPortablePdfSavePickerAsync(title, owner: null);
+
+    private Task<AvaloniaPickedStorageFile?> ShowPortablePdfSavePickerAsync(string title, Window? owner) =>
         ShowPortableExportSavePickerAsync(
             title,
-            ExportFilePickerPlanner.BuildPortablePdfPickerPlan(_session.DisplayName, ApplicationTitle));
+            ExportFilePickerPlanner.BuildPortablePdfPickerPlan(_session.DisplayName, ApplicationTitle),
+            owner);
 
     // Test-only seam (implemented in the parity-capture/test support partial): lets validation harnesses
     // replace the native export save panel with a deterministic, cancelling picker. Null in production.
@@ -30703,20 +30708,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private Task<AvaloniaPickedStorageFile?> ShowPortableExportSavePickerAsync(
         string title,
-        ExportSavePickerPlan pickerPlan)
+        ExportSavePickerPlan pickerPlan,
+        Window? owner = null)
     {
         Func<string, ExportSavePickerPlan, Task<AvaloniaPickedStorageFile?>>? pickerOverride = null;
         ResolveExportSavePicker(ref pickerOverride);
         return pickerOverride is not null
             ? pickerOverride(title, pickerPlan)
-            : PickExportSaveFileAsync(title, pickerPlan);
+            : PickExportSaveFileAsync(title, pickerPlan, owner);
     }
 
     private Task<AvaloniaPickedStorageFile?> PickExportSaveFileAsync(
         string title,
-        ExportSavePickerPlan pickerPlan) =>
+        ExportSavePickerPlan pickerPlan,
+        Window? owner = null) =>
         AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(
-            StorageProvider,
+            (owner ?? this).StorageProvider,
             AvaloniaFilePickerSaveRequest.FromDescriptors(
                 title,
                 pickerPlan.FileTypes,
