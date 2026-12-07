@@ -125,8 +125,7 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             AssertPaint(editor, document, token, effective);
             HoverStyle(window, style, enter: false); Layout(window);
             Snapshot(document).Should().Be(before); window.Editor.CanUndo.Should().BeFalse();
-            var canonical = BodyTableGlyphPdfSaveTests.Capture(editor.Render, Color.Parse(document.Styles[effective].Run.ColorHex!));
-            canonical.Text.Should().NotContain(token);
+            AssertCanonicalPaintAndNoStyleColor(editor, document, token, effective);
             HoverStyle(window, style, enter: true); Layout(window);
             style.Focus().Should().BeTrue(); // expected focus transition must not recapture the body
             style.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
@@ -152,12 +151,28 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             var editor = SelectOwner(window, surface); var token = Token(surface);
             editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
             var target = Target(document, surface); var intent = editor.CaptureNamedStyleTarget(); intent.Should().NotBeNull();
-            var originalControl = target.BlockContentControl;
-            target.BlockContentControl = new BlockContentControl(BlockContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
-            var locked = Snapshot(document);
-            editor.ApplyNamedStyle(intent!, "Quote").Should().BeNull(); Snapshot(document).Should().Be(locked);
-            window.Editor.CanUndo.Should().BeFalse();
-            target.BlockContentControl = originalControl;
+            var originalControl = target.BlockContentControl; var beforeLock = Snapshot(document);
+            var originalRuns = target.Runs.ToArray(); var originalStyle = target.StyleId; var originalCatalog = document.Styles.ToArray();
+            var locked = new BlockContentControl(BlockContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+            target.BlockContentControl = locked;
+            try
+            {
+                // Ordered wrappers are frozen owners: this deliberately external replacement is
+                // invalid-wrapper staleness, not a claim that the ordered graph remains valid.
+                if (ordered)
+                {
+                    Action readRoots = () => _ = surface == "footnote"
+                        ? document.Footnotes[47].OrderedBlocks : document.Endnotes[48].OrderedBlocks;
+                    readRoots.Should().Throw<NoteStoryIntegrityException>();
+                }
+                editor.ApplyNamedStyle(intent!, "Quote").Should().BeNull();
+                target.BlockContentControl.Should().BeSameAs(locked); target.StyleId.Should().Be(originalStyle);
+                target.Runs.Should().Equal(originalRuns); window.Editor.CanUndo.Should().BeFalse();
+                document.Styles.Keys.Should().Equal(originalCatalog.Select(pair => pair.Key));
+                originalCatalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
+            }
+            finally { target.BlockContentControl = originalControl; }
+            Snapshot(document).Should().Be(beforeLock, "restore only the fixture's external wrapper replacement before comparing the full valid graph");
             Focus(window, editor);
             var before = Snapshot(document);
             ActivateStyleUi(window, "Strong", "character", (dialog, apply) =>
@@ -276,8 +291,7 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             if (kind == "paragraph")
             {
                 var swatch = StyleSwatch(window, present); HoverStyle(window, swatch, enter: true); Layout(window);
-                var paint = BodyTableGlyphPdfSaveTests.Capture(editor.Render, Color.Parse(document.Styles[present].Run.ColorHex!));
-                paint.Text.Should().NotContain(Token("footnote"), "refused tracked styles must not be previewed as an available application");
+                AssertCanonicalPaintAndNoStyleColor(editor, document, Token("footnote"), present);
                 swatch.Focus().Should().BeTrue(); swatch.RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); Layout(window);
                 HoverStyle(window, swatch, enter: false);
             }
@@ -502,6 +516,28 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             else if (item is JsonArray array) foreach (var child in array) Visit(child);
         }
     }
+    private static void AssertCanonicalPaintAndNoStyleColor(DocumentView editor, TextDocument document, string token, string styleId)
+    {
+        // A negative color assertion must allow zero matching glyphs. First prove that the real
+        // canonical text still paints, so an empty/failed render cannot satisfy the negative check.
+        var canonical = BodyTableGlyphPdfSaveTests.Capture(editor.Render, Color.Parse(document.Styles["Original"].Run.ColorHex!));
+        canonical.Text.Should().Contain(token);
+        var color = Color.Parse(document.Styles[styleId].Run.ColorHex!);
+        var owned = new Dictionary<GlyphRunDrawing, string>(ReferenceEqualityComparer.Instance);
+        var drawing = new DrawingGroup();
+        using (GlyphRunDrawing.GlyphRunProperty.Changed.AddClassHandler<GlyphRunDrawing>((node, _) =>
+        {
+            if (node.GlyphRun is { } glyph && node.Foreground is ISolidColorBrush brush && brush.Color == color)
+                owned[node] = glyph.Characters.Span.ToString();
+        }))
+        {
+            using var context = drawing.Open(); editor.Render(context);
+        }
+        string Text(Drawing node) => node is DrawingGroup group ? string.Concat(group.Children.Select(Text))
+            : node is GlyphRunDrawing glyph && owned.TryGetValue(glyph, out var text) ? text : string.Empty;
+        Text(drawing).Should().NotContain(token, "canceled or refused style color must not paint the canonical token");
+    }
+
     private static void AssertPaint(DocumentView editor, TextDocument document, string token, string styleId)
     {
         var format = document.Styles[styleId].Run;
