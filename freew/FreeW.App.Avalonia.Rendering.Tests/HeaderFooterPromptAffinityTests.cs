@@ -18,7 +18,7 @@ public sealed class HeaderFooterPromptAffinityTests
 
     public static IEnumerable<object[]> PromptCases =>
         from footer in new[] { false, true }
-        from change in new[] { "current", "body", "other-slot", "cancel", "rebind", "retire", "protection", "final", "replace-slot", "in-place-text", "in-place-format", "in-place-metadata", "section-path", "complex-current", "complex-body" }
+        from change in new[] { "current", "body", "other-slot", "cancel", "rebind", "retire", "protection", "final", "replace-slot", "in-place-text", "in-place-format", "in-place-metadata", "section-path", "complex-current", "complex-body", "resource" }
         select new object[] { footer, change };
 
     [Theory]
@@ -28,6 +28,7 @@ public sealed class HeaderFooterPromptAffinityTests
         var a = Document("A"); var b = Document("B");
         if (change.StartsWith("complex-", StringComparison.Ordinal))
             SetSlot(a, footer, HeaderFooter.FromOrderedBlocks(Slot(a, footer)!.Paragraphs));
+        if (change == "resource") Slot(a, footer)!.Paragraphs[0].Runs[0].CommentId = 7;
         using var openA = new OpenDocumentEditingSession(a); using var openB = new OpenDocumentEditingSession(b);
         using var origin = new DocumentView(); using var peer = new DocumentView();
         origin.AttachDocument(openA); peer.AttachDocument(openA); Layout(origin); Layout(peer);
@@ -56,6 +57,7 @@ public sealed class HeaderFooterPromptAffinityTests
             case "in-place-format": oldSlot.Paragraphs[0].Runs[0].Formatting = oldSlot.Paragraphs[0].Runs[0].Formatting with { Bold = true }; openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
             case "in-place-metadata": oldSlot.Paragraphs[1].Runs[0].FieldLocked = true; openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
             case "section-path": ((Paragraph)a.Blocks[0]).SectionBreak = new Section(new PageSettings(), SectionBreakKind.NextPage); openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
+            case "resource": a.Comments[7].Content[0].Runs[0].Text = "peer accepted resource edit"; openA.RecordExternalMutation(); peer.InvalidateAfterExternalMutation(); break;
         }
         var aBefore = JsonSerializer.Serialize(a); var bBefore = JsonSerializer.Serialize(b);
         var opposite = Slot(a, !footer); var bodyBefore = JsonSerializer.Serialize(a.Blocks);

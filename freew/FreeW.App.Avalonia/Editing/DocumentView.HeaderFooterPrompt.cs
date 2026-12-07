@@ -106,7 +106,9 @@ public sealed partial class DocumentView
             && run.WordArt is null && run.Ruby is null && run.Chart is null && run.EmbeddedObject is null && run.SmartArt is null
             && run.PreservedDrawing is null && run.PreservedDrawingPreview is null && run.DrawingGroup is null && run.SubDocument is null
             && run.TableFormula is null && run.Citation is null && run.CrossReference is null && run.ComplexField is null
-            && run.Control is null && run.FormatRevision is null && run.NestedRevision is null;
+            && run.Control is null && run.FormatRevision is null && run.NestedRevision is null
+            && run.FootnoteId is null && run.EndnoteId is null && run.NoteReferenceMark is null
+            && run.CommentId is null && !run.IsCommentReference;
         private static object?[] ReadRun(Run run) => [run, run.Text, run.Formatting, run.StyleId,
             run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip, run.FieldKind, run.FieldLocked, run.FieldCodeVisible,
             run.FootnoteId, run.EndnoteId, run.NoteReferenceMark, run.CommentId, run.IsCommentReference,
