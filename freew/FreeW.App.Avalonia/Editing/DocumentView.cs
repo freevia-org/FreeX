@@ -21025,19 +21025,8 @@ public sealed partial class DocumentView : Control
             if (cc.Offset > 0)
             {
                 var offset = cc.Offset;
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
-                {
-                    if (TrackChangesEnabled)
-                    {
-                        var (marked, _) = MarkCellsDeleted(ParaCells(p), offset - 1, offset);
-                        SetRuns(p, marked);
-                        return;
-                    }
-                    var chars = ParaCells(p);
-                    if (offset - 1 < chars.Count)
-                        chars.RemoveAt(offset - 1);
-                    SetRuns(p, chars);
-                }));
+                var deletion = CaptureAsciiCellDeletion(offset - 1);
+                _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, deletion.Apply));
                 _cellCaret = cc with { Offset = offset - 1 };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, cc.Offset - 1));
@@ -21194,17 +21183,14 @@ public sealed partial class DocumentView : Control
             if (cc.Offset < len)
             {
                 var offset = cc.Offset;
-                if (TrackChangesEnabled)
+                var deletion = CaptureAsciiCellDeletion(offset);
+                if (deletion.Tracked)
                 {
                     var before = ParaCells(para);
                     var ownInsertion = offset < before.Count
                         && before[offset].Revision == RevisionKind.Inserted
-                        && string.Equals(before[offset].RevisionAuthor, RevisionAuthor, StringComparison.Ordinal);
-                    _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
-                    {
-                        var (marked, _) = MarkCellsDeleted(ParaCells(p), offset, offset + 1);
-                        SetRuns(p, marked);
-                    }));
+                        && string.Equals(before[offset].RevisionAuthor, deletion.Author, StringComparison.Ordinal);
+                    _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, deletion.Apply));
                     // Advance past a kept-struck char so repeated Delete progresses; stay put if it collapsed.
                     if (!ownInsertion)
                     {
@@ -21216,13 +21202,7 @@ public sealed partial class DocumentView : Control
                 }
                 else
                 {
-                    _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
-                    {
-                        var chars = ParaCells(p);
-                        if (offset < chars.Count)
-                            chars.RemoveAt(offset);
-                        SetRuns(p, chars);
-                    }));
+                    _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, deletion.Apply));
                     // Caret stays at same offset (now pointing at the next char).
                 }
             }
