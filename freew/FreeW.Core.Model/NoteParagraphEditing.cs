@@ -134,6 +134,15 @@ public static class NoteLiteralEditPlanner
     public static NoteParagraphRunEditCommand? Prepare(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
         string text, RunFormatting? formatting = null) => PrepareCore(address, start, end, text, formatting, null);
 
+    public static NoteParagraphRunEditCommand? PrepareNamedStyleInsertion(NoteParagraphAddress address, NoteTextPoint point,
+        string text, RunFormatting formatting, string styleId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(styleId);
+        if (address.Owner.Document.TrackRevisions || address.Owner.Document.Protection.Mode == ProtectionMode.TrackChangesOnly
+            || string.IsNullOrEmpty(text)) return null;
+        return PrepareCore(address, point, point, text, formatting, null, insertionStyleId: styleId);
+    }
+
     public static NoteParagraphRunEditCommand? PrepareTracked(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
         string text, string author, string? dateXml, RunFormatting? formatting = null, bool advancePastKeptText = false)
     {
@@ -167,7 +176,7 @@ public static class NoteLiteralEditPlanner
     }
 
     private static NoteParagraphRunEditCommand? PrepareCore(NoteParagraphAddress address, NoteTextPoint start, NoteTextPoint end,
-        string text, RunFormatting? formatting, IReadOnlyList<NoteLiteralFragment>? fragments, TrackedEdit? tracked = null)
+        string text, RunFormatting? formatting, IReadOnlyList<NoteLiteralFragment>? fragments, TrackedEdit? tracked = null, string? insertionStyleId = null)
     {
         ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(text); address.Validate();
         var source = address.Paragraph;
@@ -186,7 +195,7 @@ public static class NoteLiteralEditPlanner
             if (prototype?.Control is { Kind: not (ContentControlKind.RichText or ContentControlKind.PlainText) }) return null;
             if (prototype is not null) targets.Add(prototype);
             var insideLiteral = run is not null && !StoryParagraphRunEditPlanner.IsAtomic(run) && start.Offset > 0 && start.Offset < run.Text.Length;
-            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, insideLiteral, tracked);
+            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, insideLiteral, tracked, insertionStyleId);
             if (run is null) plan = new(inserted, source.BookmarkBoundaries.ToArray(), 0, 0, text.Length);
             else
             {
@@ -222,7 +231,7 @@ public static class NoteLiteralEditPlanner
             }
             if (targets.Count == 0 || targets.Any(run => !ReferenceEquals(run.Control, targets[0].Control))) return null;
             prototype = targets[0];
-            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, inheritHyperlink: true, tracked);
+            var inserted = InsertedRuns(source, prototype, text, formatting, fragments, inheritHyperlink: true, tracked, insertionStyleId);
             if (tracked is null)
                 plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, inserted);
             else
@@ -279,12 +288,12 @@ public static class NoteLiteralEditPlanner
         return command;
     }
     private static Run[] InsertedRuns(Paragraph source, Run? prototype, string text, RunFormatting? formatting,
-        IReadOnlyList<NoteLiteralFragment>? fragments, bool inheritHyperlink, TrackedEdit? tracked)
+        IReadOnlyList<NoteLiteralFragment>? fragments, bool inheritHyperlink, TrackedEdit? tracked, string? insertionStyleId)
     {
         var payload = fragments ?? new[] { new NoteLiteralFragment(text, formatting ?? prototype?.Formatting ?? ParagraphMarkFormatting.GetRawSeed(source)) };
         return payload.Where(fragment => fragment.Text.Length > 0).Select(fragment => new Run(fragment.Text, fragment.Formatting)
         {
-            StyleId = prototype?.StyleId, Control = prototype?.Control,
+            StyleId = insertionStyleId ?? prototype?.StyleId, Control = prototype?.Control,
             HyperlinkUrl = inheritHyperlink ? prototype?.HyperlinkUrl : null,
             HyperlinkAnchor = inheritHyperlink ? prototype?.HyperlinkAnchor : null,
             HyperlinkTooltip = inheritHyperlink ? prototype?.HyperlinkTooltip : null,
