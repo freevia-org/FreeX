@@ -333,7 +333,7 @@ public sealed class ReviewResolutionProtectionTests
             _paragraphs = f.Document.Blocks.Cast<Paragraph>().Select(paragraph =>
                 (paragraph, paragraph.Formatting, paragraph.ParagraphFormatRevision, paragraph.Runs.ToArray(),
                     paragraph.Runs.Select(run => run.Formatting).ToArray(), paragraph.Runs.Select(run => run.FormatRevision).ToArray())).ToArray();
-            _payload = JsonSerializer.Serialize(f.Document);
+            _payload = Payload(f.Document);
         }
 
         internal void AssertUnchanged(Fixture f)
@@ -354,11 +354,15 @@ public sealed class ReviewResolutionProtectionTests
                     runs[index].FormatRevision.Should().BeSameAs(runRevisions[index]);
                 }
             }
-            var payload = JsonSerializer.Serialize(f.Document);
+            var payload = Payload(f.Document);
             string.Equals(payload, _payload, StringComparison.Ordinal).Should().BeTrue(
                 "the full source payload must remain identical (SHA256 {0} → {1})", Digest(_payload), Digest(payload));
         }
 
+        // TextDocument.Blocks is List<Block>; explicitly include runtime block types so the
+        // default serializer cannot omit Paragraph's text/mark/properties payload through that base.
+        private static string Payload(TextDocument document) =>
+            JsonSerializer.Serialize(new { Document = document, Body = document.Blocks.Cast<object>().ToArray() });
         private static string Digest(string value) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value)));
         private static void SameObjects<T>(IEnumerable<T> actual, IReadOnlyList<T> expected) where T : class
         {
