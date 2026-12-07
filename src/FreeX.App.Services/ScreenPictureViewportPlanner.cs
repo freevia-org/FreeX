@@ -95,12 +95,13 @@ public static class ScreenPictureViewportPlanner
         FrozenColsOverride: 0,
         SplitOverride: new SplitPaneStateOverride(null, null),
         ShowOutlineSymbolsOverride: false,
-        IncludeDrawingObjectBounds: false);
+        IncludeDrawingObjectBounds: true);
 
     /// <summary>
     /// Removes any trailing metrics/cells that the viewport service had to visit to stop at the
-    /// selected range boundary (for example after zero-height rows). The returned model has no
-    /// split-pane or drawing-object payload because this surface represents only the selected cells.
+    /// selected range boundary (for example after zero-height rows). Keeps range-anchored object
+    /// bounds and workbook-wide chart source cells so screen-copy surfaces can reproduce the
+    /// passive drawing layers that overlap the selected cells.
     /// </summary>
     public static ViewportModel TrimToRange(ViewportModel viewport, GridRange range)
     {
@@ -125,7 +126,9 @@ public static class ScreenPictureViewportPlanner
             SplitPanes = null,
             // Chart renderers resolve their source values from this workbook-wide projection;
             // keep it so charts intersecting the selected range retain their on-screen appearance.
-            DrawingObjects = [],
+            DrawingObjects = viewport.DrawingObjects is { Count: > 0 }
+                ? viewport.DrawingObjects.Where(item => rowSet.Contains(item.AnchorRow) && columnSet.Contains(item.AnchorCol)).ToArray()
+                : [],
             RowOutlineGroups = [],
             ColumnOutlineGroups = [],
             BorderFringe = borderFringe

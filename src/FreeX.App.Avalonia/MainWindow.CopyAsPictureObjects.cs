@@ -1,0 +1,408 @@
+using Avalonia;
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Media;
+using Avalonia.Controls.Shapes;
+
+using FreeX.App.Avalonia.Charts;
+using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Drawing;
+using FreeX.App.Presentation.DrawingUI;
+using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.PivotUI;
+using FreeX.App.Presentation.SlicerTimeline;
+using FreeX.App.Services;
+using FreeX.Core.Calc;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Avalonia;
+
+public sealed partial class MainWindow
+{
+    /// <summary>
+    /// Adds the passive worksheet objects visible in a screen-picture range. This intentionally
+    /// uses the model renderers directly instead of the live selectable overlay, which carries
+    /// selection adorners, event handlers, inline editors, and chart-selection bookkeeping.
+    /// </summary>
+    private Canvas CreateScreenPictureObjectOverlay(
+        ViewportModel viewport,
+        ScreenPictureViewportPlan plan,
+        double zoomFactor,
+        ICollection<IDisposable> ownedResources)
+    {
+        var overlay = new Canvas
+        {
+            Width = plan.PixelWidth,
+            Height = plan.PixelHeight,
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+        };
+        AutomationProperties.SetAutomationId(overlay, "ScreenPictureObjectOverlay");
+
+        switch (_optionsRuntimeSession.LiveOptions.ObjectsDisplay)
+        {
+            case AppOptionsObjectDisplay.Nothing:
+                return overlay;
+            case AppOptionsObjectDisplay.Placeholders:
+                AddScreenPicturePlaceholders(overlay, viewport, plan, zoomFactor);
+                return overlay;
+        }
+
+        // WPF puts slicers/timelines between ordinary objects when no explicit z-order has been
+        // authored; with an explicit order, they remain below the ordered drawing layer.
+        var objectVisuals = new Dictionary<DrawingObjectZOrderEntry, Control>();
+        foreach (var (id, visual) in CreateScreenPictureChartVisuals(viewport, plan, zoomFactor))
+            objectVisuals[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, id)] = visual;
+
+        foreach (var renderPlan in DrawingObjectRenderPlanner.Plan(viewport))
+        {
+            var bounds = renderPlan.Bounds;
+            var width = Math.Max(1, bounds.Width * zoomFactor);
+            var height = Math.Max(1, bounds.Height * zoomFactor);
+            var visual = CreateDrawingObjectVisual(
+                renderPlan,
+                width,
+                height,
+                _session.Workbook.Theme,
+                _session.ActiveSheet.IsRightToLeft);
+            AutomationProperties.SetAutomationId(visual, $"ScreenPictureDrawingObject{bounds.Kind}{bounds.Id:N}");
+            Canvas.SetLeft(visual, bounds.Left * zoomFactor);
+            Canvas.SetTop(visual, bounds.Top * zoomFactor);
+            objectVisuals[new DrawingObjectZOrderEntry(bounds.Kind, bounds.Id)] = visual;
+        }
+
+        var sheet = _session.ActiveSheet;
+        if (sheet.DrawingObjectZOrder.Count > 0)
+        {
+            AddScreenPictureSlicerTimelineVisuals(overlay, viewport, zoomFactor);
+            AddObjectsInRecordedZOrder(overlay, sheet, objectVisuals);
+        }
+        else
+        {
+            AddObjectsOfKind(overlay, objectVisuals, SelectionPaneObjectKind.Chart, SelectionPaneObjectKind.Shape);
+            AddScreenPictureSlicerTimelineVisuals(overlay, viewport, zoomFactor);
+            AddObjectsOfKind(overlay, objectVisuals, SelectionPaneObjectKind.Picture, SelectionPaneObjectKind.TextBox);
+        }
+
+        AddScreenPictureOleObjectVisuals(overlay, viewport, zoomFactor, ownedResources);
+        AddScreenPictureFormControlVisuals(overlay, viewport, zoomFactor);
+        return overlay;
+    }
+
+    private void AddScreenPicturePlaceholders(
+        Canvas overlay,
+        ViewportModel viewport,
+        ScreenPictureViewportPlan plan,
+        double zoomFactor)
+    {
+        var sheet = _session.ActiveSheet;
+        var chartOriginLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, plan.Range.Start.Col - 1);
+        var chartOriginTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, plan.Range.Start.Row - 1);
+
+        var index = 1;
+        foreach (var chart in sheet.Charts)
+        {
+            if (chart.IsVisible)
+                AddScreenPicturePlaceholder(overlay, chart.Left - chartOriginLeft, chart.Top - chartOriginTop,
+                    Math.Max(24, chart.Width), Math.Max(18, chart.Height),
+                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Chart", chart.Name, index), zoomFactor,
+                    $"ScreenPicturePlaceholderChart{chart.Id:N}");
+            index++;
+        }
+
+        foreach (var drawingObject in viewport.DrawingObjects ?? [])
+        {
+            var (objectType, objectIndex, objectName) = drawingObject.Kind switch
+            {
+                SelectionPaneObjectKind.Shape => (
+                    "Shape",
+                    sheet.DrawingShapes.FindIndex(item => item.Id == drawingObject.Id) + 1,
+                    sheet.DrawingShapes.FirstOrDefault(item => item.Id == drawingObject.Id)?.Name),
+                SelectionPaneObjectKind.Picture => (
+                    "Picture",
+                    sheet.Pictures.FindIndex(item => item.Id == drawingObject.Id) + 1,
+                    sheet.Pictures.FirstOrDefault(item => item.Id == drawingObject.Id)?.Name),
+                SelectionPaneObjectKind.TextBox => (
+                    "Text Box",
+                    sheet.TextBoxes.FindIndex(item => item.Id == drawingObject.Id) + 1,
+                    sheet.TextBoxes.FirstOrDefault(item => item.Id == drawingObject.Id)?.Name),
+                _ => (string.Empty, 0, (string?)null),
+            };
+            if (objectType.Length == 0 || objectIndex <= 0)
+                continue;
+
+            AddScreenPicturePlaceholder(overlay, drawingObject.Left, drawingObject.Top,
+                Math.Max(24, drawingObject.Width), Math.Max(18, drawingObject.Height),
+                DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
+                zoomFactor,
+                $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}");
+        }
+
+        index = 1;
+        foreach (var slicer in _session.Workbook.Slicers)
+        {
+            if (slicer.DrawingAnchor is { } anchor &&
+                TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+            {
+                var name = slicer.DrawingShapeName ?? slicer.Caption ?? slicer.Name;
+                AddScreenPicturePlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
+                    Math.Max(80, bounds.Width / zoomFactor), Math.Max(44, bounds.Height / zoomFactor),
+                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Slicer", name, index), zoomFactor,
+                    $"ScreenPicturePlaceholderSlicer{index}");
+            }
+            index++;
+        }
+
+        index = 1;
+        foreach (var timeline in _session.Workbook.Timelines)
+        {
+            if (timeline.DrawingAnchor is { } anchor &&
+                TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+            {
+                var name = timeline.DrawingShapeName ?? timeline.Caption ?? timeline.Name;
+                AddScreenPicturePlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
+                    Math.Max(80, bounds.Width / zoomFactor), Math.Max(44, bounds.Height / zoomFactor),
+                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Timeline", name, index), zoomFactor,
+                    $"ScreenPicturePlaceholderTimeline{index}");
+            }
+            index++;
+        }
+    }
+
+    private static void AddScreenPicturePlaceholder(
+        Canvas overlay,
+        double left,
+        double top,
+        double width,
+        double height,
+        string label,
+        double zoomFactor,
+        string automationId)
+    {
+        width = Math.Max(24, width * zoomFactor);
+        height = Math.Max(18, height * zoomFactor);
+        var color = Color.FromRgb(120, 120, 120);
+        var bounds = new Canvas
+        {
+            Width = width,
+            Height = height,
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+        };
+        AutomationProperties.SetAutomationId(bounds, automationId);
+        var placeholder = new Border
+        {
+            Width = width,
+            Height = height,
+            Background = new SolidColorBrush(Color.FromArgb(48, 255, 255, 255)),
+            BorderBrush = new SolidColorBrush(color),
+            BorderThickness = new Thickness(1),
+            Child = new TextBlock
+            {
+                Text = label,
+                FontSize = 11,
+                Foreground = new SolidColorBrush(Color.FromRgb(89, 89, 89)),
+                TextAlignment = TextAlignment.Center,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextWrapping = TextWrapping.NoWrap,
+                VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
+                HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
+                Margin = new Thickness(4),
+            },
+        };
+        bounds.Children.Add(placeholder);
+        bounds.Children.Add(new Line
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(width, height),
+            Stroke = new SolidColorBrush(color),
+            StrokeThickness = 1,
+            IsHitTestVisible = false,
+        });
+        bounds.Children.Add(new Line
+        {
+            StartPoint = new Point(width, 0),
+            EndPoint = new Point(0, height),
+            Stroke = new SolidColorBrush(color),
+            StrokeThickness = 1,
+            IsHitTestVisible = false,
+        });
+        Canvas.SetLeft(bounds, left * zoomFactor);
+        Canvas.SetTop(bounds, top * zoomFactor);
+        overlay.Children.Add(bounds);
+    }
+
+    private static void AddObjectsInRecordedZOrder(
+        Canvas overlay,
+        Sheet sheet,
+        IReadOnlyDictionary<DrawingObjectZOrderEntry, Control> objectVisuals)
+    {
+        foreach (var entry in DrawingObjectZOrder.GetNormalizedOrder(sheet))
+        {
+            if (objectVisuals.TryGetValue(entry, out var visual))
+                overlay.Children.Add(visual);
+        }
+    }
+
+    private static void AddObjectsOfKind(
+        Canvas overlay,
+        IReadOnlyDictionary<DrawingObjectZOrderEntry, Control> objectVisuals,
+        params SelectionPaneObjectKind[] kinds)
+    {
+        foreach (var kind in kinds)
+        {
+            foreach (var (entry, visual) in objectVisuals)
+            {
+                if (entry.Kind == kind)
+                    overlay.Children.Add(visual);
+            }
+        }
+    }
+
+    private Dictionary<Guid, Control> CreateScreenPictureChartVisuals(
+        ViewportModel viewport,
+        ScreenPictureViewportPlan plan,
+        double zoomFactor)
+    {
+        var sheet = _session.ActiveSheet;
+        var visuals = new Dictionary<Guid, Control>();
+        if (sheet.Charts.Count == 0)
+            return visuals;
+
+        // Chart Left/Top are stored in sheet coordinates. The offscreen surface begins at the
+        // selected range's top-left, so translate charts into that local frame before clipping.
+        var originLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, plan.Range.Start.Col - 1);
+        var originTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, plan.Range.Start.Row - 1);
+        var accessors = new Dictionary<SheetId, ChartLayoutRequestBuilder.ChartCellValueAccessor>();
+
+        foreach (var chart in sheet.Charts)
+        {
+            if (!chart.IsVisible || !ChartLayoutEngine.IsSupported(chart.Type))
+                continue;
+
+            var width = Math.Max(1, chart.Width * zoomFactor);
+            var height = Math.Max(1, chart.Height * zoomFactor);
+            var inset = Math.Min(28 * zoomFactor, Math.Min(width, height) / 4);
+            var plotArea = new PlotRect(inset, inset, Math.Max(1, width - (2 * inset)), Math.Max(1, height - (2 * inset)));
+
+            var sourceSheetId = chart.DataRange.Start.Sheet;
+            if (!accessors.TryGetValue(sourceSheetId, out var accessor))
+            {
+                accessor = BuildChartSourceAccessor(viewport, sheet.Id, sourceSheetId);
+                accessors.Add(sourceSheetId, accessor);
+            }
+
+            var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, accessor, ChartTextMeasurer);
+            if (request is null)
+                continue;
+
+            try
+            {
+                var layout = ChartLayoutEngine.Layout(request.WithChartSize(width, height));
+                var visual = new AvaloniaChartRenderer(chart, _session.Workbook.Theme).Render(layout, width, height);
+                AutomationProperties.SetAutomationId(visual, $"ScreenPictureChart{chart.Id:N}");
+                Canvas.SetLeft(visual, (chart.Left - originLeft) * zoomFactor);
+                Canvas.SetTop(visual, (chart.Top - originTop) * zoomFactor);
+                visuals[chart.Id] = visual;
+            }
+            catch (NotSupportedException)
+            {
+                // Unsupported chart layouts are omitted consistently with the live Avalonia grid.
+            }
+        }
+
+        return visuals;
+    }
+
+    private void AddScreenPictureSlicerTimelineVisuals(Canvas overlay, ViewportModel viewport, double zoomFactor)
+    {
+        var workbook = _session.Workbook;
+        var sourceSession = new SlicerTimelineSourceSession(workbook);
+
+        foreach (var slicer in workbook.Slicers)
+        {
+            if (slicer.DrawingAnchor is not { } anchor ||
+                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+            {
+                continue;
+            }
+
+            var availableItems = sourceSession.ReadSlicerSourceItems(slicer);
+            var layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems, ToModelBounds(bounds, zoomFactor));
+            var visual = CreateSlicerVisual(slicer, layout, availableItems, bounds.Width, bounds.Height, zoomFactor, interactive: false);
+            visual.IsHitTestVisible = false;
+            Canvas.SetLeft(visual, bounds.Left);
+            Canvas.SetTop(visual, bounds.Top);
+            overlay.Children.Add(visual);
+        }
+
+        foreach (var timeline in workbook.Timelines)
+        {
+            if (timeline.DrawingAnchor is not { } anchor ||
+                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+            {
+                continue;
+            }
+
+            var granularity = sourceSession.ResolveTimelineGranularity(timeline);
+            var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity);
+            var visual = CreateTimelineVisual(timeline, layout, bounds.Width, bounds.Height, zoomFactor, interactive: false);
+            visual.IsHitTestVisible = false;
+            Canvas.SetLeft(visual, bounds.Left);
+            Canvas.SetTop(visual, bounds.Top);
+            overlay.Children.Add(visual);
+        }
+    }
+
+    private void AddScreenPictureOleObjectVisuals(
+        Canvas overlay,
+        ViewportModel viewport,
+        double zoomFactor,
+        ICollection<IDisposable> ownedResources)
+    {
+        foreach (var oleObject in _session.ActiveSheet.OleObjects)
+        {
+            if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null ||
+                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+            {
+                continue;
+            }
+
+            var visual = new OleObjectPreviewVisual(OleObjectPreviewPlanner.GetPlan(oleObject))
+            {
+                Width = Math.Max(1, bounds.Width),
+                Height = Math.Max(1, bounds.Height),
+                IsHitTestVisible = false,
+            };
+            ownedResources.Add(visual);
+            Canvas.SetLeft(visual, bounds.Left);
+            Canvas.SetTop(visual, bounds.Top);
+            overlay.Children.Add(visual);
+        }
+    }
+
+    private void AddScreenPictureFormControlVisuals(Canvas overlay, ViewportModel viewport, double zoomFactor)
+    {
+        foreach (var control in _session.ActiveSheet.FormControls)
+        {
+            if (!FormControlRenderPlanner.IsRenderable(control.Kind) ||
+                !FormControlRenderPlanner.TryCreateAnchorRange(control, out var anchor) || anchor is null ||
+                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+            {
+                continue;
+            }
+
+            // A null callback paints the current control state without turning the screenshot
+            // visual into a second interactive control or mutating linked cells.
+            var visual = new FormControlVisual(control, zoomFactor, clickCallback: null)
+            {
+                Width = Math.Max(1, bounds.Width),
+                Height = Math.Max(1, bounds.Height),
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(visual, bounds.Left);
+            Canvas.SetTop(visual, bounds.Top);
+            overlay.Children.Add(visual);
+        }
+    }
+}

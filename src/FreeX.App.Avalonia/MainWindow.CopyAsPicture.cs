@@ -41,29 +41,38 @@ public sealed partial class MainWindow
         try
         {
             var viewport = _session.BuildScreenPictureViewport(plan);
-            if (CreateScreenPictureSurface(viewport, plan, zoomFactor) is not { } visual)
+            var ownedResources = new List<IDisposable>();
+            try
             {
-                ShowEditIssue("The selected range could not be rendered as one bitmap.");
-                return;
-            }
+                if (CreateScreenPictureSurface(viewport, plan, zoomFactor, ownedResources) is not { } visual)
+                {
+                    ShowEditIssue("The selected range could not be rendered as one bitmap.");
+                    return;
+                }
 
-            using var target = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
-                new global::Avalonia.PixelSize(plan.PixelWidth, plan.PixelHeight),
-                new global::Avalonia.Vector(96, 96));
-            target.Render(visual);
-            using var stream = new MemoryStream();
-            target.Save(stream);
-            var image = new PlatformClipboardImage(stream.ToArray(), plan.PixelWidth, plan.PixelHeight);
-            var write = await _platformClipboard.WriteAsync(new PlatformClipboardContent(Image: image));
-            if (write.Status == PlatformClipboardWriteStatus.Unavailable)
+                using var target = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
+                    new global::Avalonia.PixelSize(plan.PixelWidth, plan.PixelHeight),
+                    new global::Avalonia.Vector(96, 96));
+                target.Render(visual);
+                using var stream = new MemoryStream();
+                target.Save(stream);
+                var image = new PlatformClipboardImage(stream.ToArray(), plan.PixelWidth, plan.PixelHeight);
+                var write = await _platformClipboard.WriteAsync(new PlatformClipboardContent(Image: image));
+                if (write.Status == PlatformClipboardWriteStatus.Unavailable)
+                {
+                    ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
+                    return;
+                }
+                if (!write.IsSuccess)
+                    throw new InvalidOperationException(write.ErrorMessage);
+
+                RefreshShell(UiText.Format("MainLoc_CopiedX", FormatRangeReference(range)));
+            }
+            finally
             {
-                ShowEditIssue(UiText.Get("Clipboard_UnavailableOnPlatform"));
-                return;
+                foreach (var resource in ownedResources)
+                    resource.Dispose();
             }
-            if (!write.IsSuccess)
-                throw new InvalidOperationException(write.ErrorMessage);
-
-            RefreshShell(UiText.Format("MainLoc_CopiedX", FormatRangeReference(range)));
         }
         catch (Exception ex)
         {
@@ -74,7 +83,8 @@ public sealed partial class MainWindow
     private global::Avalonia.Controls.Control? CreateScreenPictureSurface(
         ViewportModel viewport,
         ScreenPictureViewportPlan plan,
-        double zoomFactor)
+        double zoomFactor,
+        ICollection<IDisposable> ownedResources)
     {
         var sheet = _session.ActiveSheet;
         if (viewport.RowMetrics.Count == 0 || viewport.ColMetrics.Count == 0)
@@ -156,6 +166,10 @@ public sealed partial class MainWindow
         }
 
         AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rowMetrics, colMetrics, showHeadings: false, zoomFactor);
+        var objectOverlay = CreateScreenPictureObjectOverlay(viewport, plan, zoomFactor, ownedResources);
+        global::Avalonia.Controls.Grid.SetRowSpan(objectOverlay, rowMetrics.Count);
+        global::Avalonia.Controls.Grid.SetColumnSpan(objectOverlay, colMetrics.Count);
+        grid.Children.Add(objectOverlay);
         grid.Measure(new global::Avalonia.Size(plan.PixelWidth, plan.PixelHeight));
         grid.Arrange(new global::Avalonia.Rect(0, 0, plan.PixelWidth, plan.PixelHeight));
         return grid;

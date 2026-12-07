@@ -100,11 +100,34 @@ public sealed class ScreenPictureViewportPlannerTests
         request.LeftCol.Should().Be(5);
         request.AvailableHeight.Should().Be(59.99);
         request.AvailableWidth.Should().Be(179.99);
-        request.IncludeObjects.Should().BeTrue("intersecting charts need their workbook data projection");
+        request.IncludeObjects.Should().BeTrue("screen copies retain chart source cells and drawing layers");
         request.FrozenRowsOverride.Should().Be(0);
         request.FrozenColsOverride.Should().Be(0);
         request.SplitOverride.Should().Be(new SplitPaneStateOverride(null, null));
         request.ShowOutlineSymbolsOverride.Should().BeFalse();
-        request.IncludeDrawingObjectBounds.Should().BeFalse();
+        request.IncludeDrawingObjectBounds.Should().BeTrue();
+    }
+
+    [Fact]
+    public void TrimToRange_KeepsAnchoredObjectsInsideRangeAndChartSourcesOutsideIt()
+    {
+        var sheetId = SheetId.New();
+        var range = new GridRange(new CellAddress(sheetId, 10, 5), new CellAddress(sheetId, 12, 8));
+        var inside = new DrawingObjectBounds(SelectionPaneObjectKind.Shape, Guid.NewGuid(), "inside", 10, 5, 0, 0, 20, 20);
+        var trailingRow = new DrawingObjectBounds(SelectionPaneObjectKind.Picture, Guid.NewGuid(), "trailing-row", 13, 5, 0, 0, 20, 20);
+        var trailingColumn = new DrawingObjectBounds(SelectionPaneObjectKind.TextBox, Guid.NewGuid(), "trailing-column", 10, 9, 0, 0, 20, 20);
+        var chartSource = new ChartDataCell(sheetId, 200, 3, "source");
+        var viewport = new ViewportModel(
+            Cells: [],
+            RowMetrics: [new RowMetric(10, 20, 0), new RowMetric(13, 20, 20)],
+            ColMetrics: [new ColMetric(5, 40, 0), new ColMetric(9, 40, 40)],
+            ChartDataCells: [chartSource],
+            DrawingObjects: [inside, trailingRow, trailingColumn]);
+
+        var trimmed = ScreenPictureViewportPlanner.TrimToRange(viewport, range);
+
+        trimmed.DrawingObjects.Should().ContainSingle().Which.Should().BeSameAs(inside);
+        trimmed.ChartDataCells.Should().ContainSingle().Which.Should().BeSameAs(chartSource,
+            "charts may draw over the selected range while sourcing cells elsewhere in the workbook");
     }
 }
