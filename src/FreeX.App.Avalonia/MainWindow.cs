@@ -35,6 +35,7 @@ using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Editing;
 using FreeX.App.Presentation.FormulaBar;
 using FreeX.App.Presentation.Filtering;
+using FreeX.App.Presentation.FormatCells;
 using FreeX.App.Presentation.GridInteraction;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.PageLayout;
@@ -1274,7 +1275,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Bottom Border"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.Bottom),
                     ["Left Border"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.Left),
                     ["Right Border"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.Right),
-                    ["More Borders"] = () => RunGuarded(() => ShowFormatCellsDialogAsync()),
+                    ["More Borders"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.MoreBorders)),
                     // Home ▸ Font ▸ Orientation dropdown items (canonical ids from HomeRibbonMenus.Orientation).
                     // Same rotation values as the native Format ▸ Orientation flyout.
                     ["Horizontal"] = () => ApplySelectedRangeTextRotation(0, UiText.Get("TextRotation_HorizontalSuccessAction"), UiText.Get("MainLoc_AlignmentFailed")),
@@ -1290,9 +1291,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Insert Sheet"] = AddNewSheet,
                     ["Delete Cells"] = () => RunGuarded(ShowDeleteCellsDialogAsync),
                     ["Format Cells"] = () => RunGuarded(() => ShowFormatCellsDialogAsync()),
-                    ["Format Cells Number"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(initialTabIndex: 0)),
-                    ["Format Cells Alignment"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(initialTabIndex: 1)),
-                    ["Format Cells Font"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(initialTabIndex: 2)),
+                    ["Format Cells Number"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.NumberGroupLauncher)),
+                    ["Format Cells Alignment"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.AlignmentGroupLauncher)),
+                    ["Format Cells Font"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.FontGroupLauncher)),
                     // Home ▸ Cells ▸ Format ▸ Row Height / Column Width / AutoFit (ids from HomeRibbonMenus.Format)
                     // → shared Set{Row,Column} commands + AutoFitSizingService on the current selection.
                     ["Row Height"] = () => RunGuarded(ShowRowHeightDialogAsync),
@@ -1431,7 +1432,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Erase Border"] = () => BeginBorderDrawMode(BorderDrawMode.Erase),
 
                     // Home ▸ Number ▸ Accounting dropdown.
-                    ["More Accounting Formats"] = () => RunGuarded(() => ShowFormatCellsDialogAsync()),
+                    ["More Accounting Formats"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.MoreAccountingFormats)),
 
                     // Home ▸ Styles ▸ Conditional Formatting ▸ Highlight Cells Rules detail items.
                     ["Less Than"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.LessThanRule)),
@@ -14393,6 +14394,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // Width=WpfCompactWidth, MaxHeight=WpfCompactMaximumHeight, SizeToContent=Height. The WPF values
             // are *outer* sizes; Avalonia sizes the client area, so take the Windows caption/frame off.
             Width = FindReplaceDialogPlanner.WpfCompactWidth - WpfResizableFrameWidth,
+            MinHeight = FindReplaceDialogPlanner.WpfCompactMinimumHeight - WpfResizableFrameHeight,
             MaxHeight = FindReplaceDialogPlanner.WpfCompactMaximumHeight - WpfResizableFrameHeight,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
@@ -14642,7 +14644,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         async Task<StyleDiff?> PickFindReplaceFormatAsync(StyleDiff? existingFormat)
         {
-            var selection = await ShowFormatCellsInputDialogAsync(initialTabIndex: 2);
+            var selection = await ShowFormatCellsInputDialogAsync(
+                FormatCellsTabRoutePlanner.GetRequestedTabIndex(FormatCellsEntryPoint.FindReplaceFormat));
             if (selection is null)
                 return existingFormat;
 
@@ -14703,23 +14706,23 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
 
         // ── Buttons ─────────────────────────────────────────────────────────────
-        var findAllButton = new Button { Content = Fr(FindReplaceDialogText.FindAll), Width = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1) };
+        var findAllButton = new Button { Content = Fr(FindReplaceDialogText.FindAll), MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1) };
         AutomationProperties.SetAutomationId(findAllButton, "FindReplaceFindAllButton");
         ApplyDialogButtonChrome(findAllButton);
 
-        var findNextButton = new Button { Content = Fr(FindReplaceDialogText.FindNext), Width = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1) };
+        var findNextButton = new Button { Content = Fr(FindReplaceDialogText.FindNext), MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1) };
         AutomationProperties.SetAutomationId(findNextButton, "FindReplaceFindNextButton");
         ApplyDialogButtonChrome(findNextButton, isDefault: true);
 
-        var replaceButton = new Button { Content = Fr(FindReplaceDialogText.Replace), Width = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1), IsVisible = false };
+        var replaceButton = new Button { Content = Fr(FindReplaceDialogText.Replace), MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1), IsVisible = false };
         AutomationProperties.SetAutomationId(replaceButton, "FindReplaceReplaceButton");
         ApplyDialogButtonChrome(replaceButton);
 
-        var replaceAllButton = new Button { Content = Fr(FindReplaceDialogText.ReplaceAll), Width = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1), IsVisible = false };
+        var replaceAllButton = new Button { Content = Fr(FindReplaceDialogText.ReplaceAll), MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1), IsVisible = false };
         AutomationProperties.SetAutomationId(replaceAllButton, "FindReplaceReplaceAllButton");
         ApplyDialogButtonChrome(replaceAllButton);
 
-        var closeButton = new Button { Content = Fr(FindReplaceDialogText.Close), Width = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1), IsCancel = true };
+        var closeButton = new Button { Content = Fr(FindReplaceDialogText.Close), MinWidth = FindReplaceDialogPlanner.WpfCompactActionButtonWidth, Padding = new Thickness(4, 1), IsCancel = true };
         AutomationProperties.SetAutomationId(closeButton, "FindReplaceCloseButton");
         ApplyDialogButtonChrome(closeButton);
 
@@ -15047,6 +15050,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 Margin = new Thickness(0, optionsContent.IsVisible ? 2 : -2, 0, 0),
             };
+        };
+
+        // WPF FindReplaceDialog.UpdateDialogWidth: Excel's compact width until the options or the
+        // Find All results are shown, then the wider layout so those controls are not clipped.
+        void UpdateFindReplaceDialogWidth() =>
+            dialog.Width = FindReplaceDialogPlanner.ResolveWpfWidth(optionsContent.IsVisible, resultsBorder.IsVisible)
+                - WpfResizableFrameWidth;
+        optionsContent.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty)
+                UpdateFindReplaceDialogWidth();
+        };
+        resultsBorder.PropertyChanged += (_, e) =>
+        {
+            if (e.Property == Visual.IsVisibleProperty)
+                UpdateFindReplaceDialogWidth();
         };
 
         // WPF compact host (3d5eb06c4a): <Grid Margin="10"> inside a size-to-content window, so the
@@ -17371,10 +17390,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // WPF FormatCellsDialog._lastSelectedTab: process-wide, updated on every tab change.
     private static int s_formatCellsLastSelectedTabIndex;
 
-    internal static int ResolveFormatCellsEffectiveInitialTabIndex(int initialTabIndex) =>
-        initialTabIndex == 0 ? s_formatCellsLastSelectedTabIndex : initialTabIndex;
+    // Excel: a null request (the generic Format Cells command) reopens on the last-used tab; launchers
+    // and "More ..." items, Number included, open the tab they name (FormatCellsTabRoutePlanner).
+    internal static int ResolveFormatCellsEffectiveInitialTabIndex(int? initialTabIndex) =>
+        FormatCellsTabRoutePlanner.ResolveInitialTabIndex(initialTabIndex, s_formatCellsLastSelectedTabIndex);
 
-    private async Task ShowFormatCellsDialogAsync(int initialTabIndex = 0)
+    private Task ShowFormatCellsDialogAsync(FormatCellsEntryPoint entryPoint) =>
+        ShowFormatCellsDialogAsync(FormatCellsTabRoutePlanner.GetRequestedTabIndex(entryPoint));
+
+    private async Task ShowFormatCellsDialogAsync(int? initialTabIndex = null)
     {
         if (!TryCommitPendingFormulaEdit())
             return;
@@ -17446,15 +17470,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     internal Task<FormatCellsCompactDialogPlan?> ShowFormatCellsInputDialogAsync(
-        int initialTabIndex = 0) =>
+        int? initialTabIndex = null) =>
         ShowFormatCellsInputDialogCoreAsync(initialTabIndex, numberFormatOverride: null);
 
     internal Task<FormatCellsCompactDialogPlan?> ShowPivotNumberFormatInputDialogAsync(
         string? currentNumberFormat) =>
-        ShowFormatCellsInputDialogCoreAsync(initialTabIndex: 0, currentNumberFormat);
+        ShowFormatCellsInputDialogCoreAsync(
+            FormatCellsTabRoutePlanner.GetRequestedTabIndex(FormatCellsEntryPoint.PivotValueNumberFormat),
+            currentNumberFormat);
 
     private async Task<FormatCellsCompactDialogPlan?> ShowFormatCellsInputDialogCoreAsync(
-        int initialTabIndex = 0,
+        int? initialTabIndex = null,
         string? numberFormatOverride = null)
     {
         // The WPF reference is a 620x540 *outer* NoResize window (596.5 tall once the Border tab's
@@ -17493,7 +17519,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var dialog = new FormatCellsDialogWindow
         {
             Title = UiText.Get("FormatCells_Title"),
-            Width = Math.Clamp(initialTabIndex, 0, 5) == 3 ? formatCellsBorderDialogWidth : formatCellsDialogWidth,
+            Width = ResolveFormatCellsEffectiveInitialTabIndex(initialTabIndex) == FormatCellsTabRoutePlanner.BorderTabIndex
+                ? formatCellsBorderDialogWidth
+                : formatCellsDialogWidth,
             Height = formatCellsDefaultDialogHeight,
             MinWidth = formatCellsDialogWidth,
             MinHeight = formatCellsDefaultDialogHeight,
@@ -19484,10 +19512,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             });
         var tabStrip = new TabControl
         {
-            // WPF FormatCellsDialog: a Number (default) request reopens on the tab last selected in any
-            // Format Cells dialog this session; explicit non-Number requests (Alignment launcher,
-            // Ctrl+Shift+F Font, Find/Replace format) always open the requested tab.
-            SelectedIndex = Math.Clamp(ResolveFormatCellsEffectiveInitialTabIndex(initialTabIndex), 0, 5),
+            // Excel/WPF FormatCellsDialog: the generic command (null request) reopens on the tab last
+            // selected in any Format Cells dialog this session; launchers, "More ..." items, Ctrl+Shift+F
+            // and Find/Replace format always open the requested tab, Number included.
+            SelectedIndex = ResolveFormatCellsEffectiveInitialTabIndex(initialTabIndex),
             Padding = new Thickness(0),
             Margin = new Thickness(0, 0, 0, 8),
             ItemsSource = new[]
@@ -27922,7 +27950,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (option.OpensFormatCellsDialog)
         {
-            RunGuarded(() => ShowFormatCellsDialogAsync());
+            RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.MoreNumberFormats));
             return;
         }
 

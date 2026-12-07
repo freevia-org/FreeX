@@ -260,7 +260,7 @@ public sealed class FindReplaceDialogXamlTests
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FindReplaceDialog.xaml");
 
         xaml.Should().Contain("<Button x:Name=\"FindNextBtn\"");
-        xaml.Should().Contain("x:Name=\"FindNextBtn\" Width=\"{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}\"");
+        xaml.Should().Contain("x:Name=\"FindNextBtn\" MinWidth=\"{x:Static services:FindReplaceDialogPlanner.WpfCompactActionButtonWidth}\"");
         WithDialog(dialog => GetPrivateControl<Button>(dialog, "FindNextBtn").Content.Should().Be("_Find Next"));
     }
 

@@ -234,7 +234,7 @@ public sealed partial class MainWindow
 
     internal async Task<FormatCellsCompactDialogPlan?> ShowFormatCellsInputDialogAsync(
         Action<FormatCellsDialogInspection> inspectionCallback,
-        int initialTabIndex = 0)
+        int? initialTabIndex = null)
     {
         var previous = _formatCellsDialogInspectionCallback;
         _formatCellsDialogInspectionCallback = inspectionCallback;

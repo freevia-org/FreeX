@@ -12,6 +12,7 @@ public enum FreeXBackstageNavigationEntryKind
 public enum FreeXBackstagePaneId
 {
     Home,
+    New,
     Open,
     Info,
     Print
@@ -53,6 +54,7 @@ public sealed record FreeXBackstageNavigationEntry(
 public static class FreeXBackstageNavigationPlanner
 {
     public const string HomePaneAutomationId = "BackstageHomeButton";
+    public const string NewPaneAutomationId = "BackstageNewButton";
     public const string OpenPaneAutomationId = "BackstageOpenButton";
     public const string InfoPaneAutomationId = "BackstageInfoButton";
     public const string PrintPaneAutomationId = "BackstagePrintButton";
@@ -70,13 +72,15 @@ public static class FreeXBackstageNavigationPlanner
             "MainWindow_TooltipTitle_Home",
             "MainWindow_TooltipTitle_Home"),
 
-        Command(
-            FreeXBackstageCommandId.New,
+        // Excel's File > New lands on a template-selection page (Blank workbook + templates); only
+        // Ctrl+N creates a blank workbook directly. The page's Blank workbook card runs the New command.
+        Pane(
+            FreeXBackstagePaneId.New,
             "Common_New",
             BackstageIconKind.Insert,
             "New",
             "N",
-            "BackstageNewButton",
+            NewPaneAutomationId,
             "Common_New",
             "MainWindow_TooltipDescription_CreateANewWorkbook",
             "MainWindow_TooltipTitle_New"),

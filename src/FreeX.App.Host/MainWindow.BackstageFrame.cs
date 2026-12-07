@@ -210,6 +210,7 @@ public partial class MainWindow
         pane switch
         {
             FreeXBackstagePaneId.Home => SsHomeView,
+            FreeXBackstagePaneId.New => BuildBackstageNewPane(),
             FreeXBackstagePaneId.Open => BuildBackstageOpenPane(),
             FreeXBackstagePaneId.Info => SsInfoView,
             FreeXBackstagePaneId.Print => SsPrintView,

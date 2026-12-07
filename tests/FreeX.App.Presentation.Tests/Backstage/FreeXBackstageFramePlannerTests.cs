@@ -20,6 +20,16 @@ public sealed class FreeXBackstageFramePlannerTests
         home.PaneFlow.ResetRecentTab.Should().BeTrue();
         home.CommandWorkflow.Should().BeNull();
 
+        // Excel: File > New lands on a template-selection page instead of creating a workbook at once.
+        var newPane = plan.Entries.Single(entry => entry.PaneFlow?.Pane == FreeXBackstagePaneId.New);
+        newPane.StableId.Should().Be("freex.backstage.pane.new");
+        newPane.Navigation.AutomationId.Should().Be(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
+        newPane.Navigation.AutomationId.Should().Be("BackstageNewButton");
+        newPane.Navigation.KeyTip.Should().Be("N");
+        newPane.CommandWorkflow.Should().BeNull();
+        plan.Entries.Should().NotContain(entry => entry.CommandWorkflow != null
+            && entry.CommandWorkflow.Command == FreeXBackstageCommandId.New);
+
         var open = plan.Entries.Single(entry => entry.PaneFlow?.Pane == FreeXBackstagePaneId.Open);
         open.StableId.Should().Be("freex.backstage.pane.open");
         open.Navigation.AutomationId.Should().Be(FreeXBackstageNavigationPlanner.OpenPaneAutomationId);
@@ -51,6 +61,7 @@ public sealed class FreeXBackstageFramePlannerTests
         selection.DefaultPane.Should().Be(FreeXBackstagePaneId.Home);
         selection.DefaultPaneAutomationId.Should().Be(FreeXBackstageNavigationPlanner.HomePaneAutomationId);
         selection.For(FreeXBackstagePaneId.Home).Should().Be(FreeXBackstageNavigationPlanner.HomePaneAutomationId);
+        selection.For(FreeXBackstagePaneId.New).Should().Be(FreeXBackstageNavigationPlanner.NewPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Open).Should().Be(FreeXBackstageNavigationPlanner.OpenPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Info).Should().Be(FreeXBackstageNavigationPlanner.InfoPaneAutomationId);
         selection.For(FreeXBackstagePaneId.Print).Should().Be(FreeXBackstageNavigationPlanner.PrintPaneAutomationId);

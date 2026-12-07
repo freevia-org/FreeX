@@ -4,6 +4,7 @@ public sealed record FreeXBackstagePaneSelectionPlan(
     FreeXBackstagePaneId DefaultPane,
     string DefaultPaneAutomationId,
     string HomePaneAutomationId,
+    string NewPaneAutomationId,
     string OpenPaneAutomationId,
     string InfoPaneAutomationId,
     string PrintPaneAutomationId)
@@ -12,6 +13,7 @@ public sealed record FreeXBackstagePaneSelectionPlan(
         pane switch
         {
             FreeXBackstagePaneId.Home => HomePaneAutomationId,
+            FreeXBackstagePaneId.New => NewPaneAutomationId,
             FreeXBackstagePaneId.Open => OpenPaneAutomationId,
             FreeXBackstagePaneId.Info => InfoPaneAutomationId,
             FreeXBackstagePaneId.Print => PrintPaneAutomationId,
@@ -48,6 +50,7 @@ public static class FreeXBackstageFramePlanner
         pane switch
         {
             FreeXBackstagePaneId.Home => "freex.backstage.pane.home",
+            FreeXBackstagePaneId.New => "freex.backstage.pane.new",
             FreeXBackstagePaneId.Open => "freex.backstage.pane.open",
             FreeXBackstagePaneId.Info => "freex.backstage.pane.info",
             FreeXBackstagePaneId.Print => "freex.backstage.pane.print",
@@ -110,6 +113,7 @@ public static class FreeXBackstageFramePlanner
             defaultPane.PaneFlow!.Pane,
             RequiredAutomationId(defaultPane.Navigation),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Home),
+            FindPaneAutomationId(entries, FreeXBackstagePaneId.New),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Open),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Info),
             FindPaneAutomationId(entries, FreeXBackstagePaneId.Print));

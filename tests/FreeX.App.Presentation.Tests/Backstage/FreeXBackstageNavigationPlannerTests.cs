@@ -30,12 +30,11 @@ public sealed class FreeXBackstageNavigationPlannerTests
 
         entries.Where(entry => entry.Kind == FreeXBackstageNavigationEntryKind.Pane)
             .Select(entry => entry.Pane)
-            .Should().Equal(FreeXBackstagePaneId.Home, FreeXBackstagePaneId.Open, FreeXBackstagePaneId.Info, FreeXBackstagePaneId.Print);
+            .Should().Equal(FreeXBackstagePaneId.Home, FreeXBackstagePaneId.New, FreeXBackstagePaneId.Open, FreeXBackstagePaneId.Info, FreeXBackstagePaneId.Print);
 
         entries.Where(entry => entry.Kind == FreeXBackstageNavigationEntryKind.Command)
             .Select(entry => entry.Command)
             .Should().Equal(
-                FreeXBackstageCommandId.New,
                 FreeXBackstageCommandId.Save,
                 FreeXBackstageCommandId.SaveAs,
                 FreeXBackstageCommandId.Share,
