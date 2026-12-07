@@ -3459,13 +3459,23 @@ public static partial class DocxReader
         switch (block)
         {
             case Paragraph paragraph:
-                paragraph.StyleId = RemapStyleId(paragraph.StyleId, styleMap) ?? defaultStyleId;
+                RemapParagraph(paragraph);
                 break;
             case Table table:
                 table.TableStyleId = RemapStyleId(table.TableStyleId, styleMap);
                 foreach (var paragraph in table.Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Paragraphs))
-                    paragraph.StyleId = RemapStyleId(paragraph.StyleId, styleMap) ?? defaultStyleId;
+                    RemapParagraph(paragraph);
                 break;
+        }
+        void RemapParagraph(Paragraph paragraph)
+        {
+            paragraph.StyleId = RemapStyleId(paragraph.StyleId, styleMap) ?? defaultStyleId;
+            if (paragraph.ParagraphFormatRevision is { PreviousStyle: { StyleId: { } priorId } } revision)
+            {
+                var mapped = RemapStyleId(priorId, styleMap);
+                if (mapped != priorId)
+                    paragraph.ParagraphFormatRevision = revision with { PreviousStyle = new(mapped) };
+            }
         }
     }
 
@@ -9210,7 +9220,12 @@ public static partial class DocxReader
             : ParagraphFormatting.Default;
         var author = pPrChange.Attribute(W + "author")?.Value;
         var date = pPrChange.Attribute(W + "date")?.Value;
-        paragraph.ParagraphFormatRevision = new ParagraphFormatRevision(previous, author, date);
+        paragraph.ParagraphFormatRevision = new ParagraphFormatRevision(previous, author, date)
+        {
+            PreviousStyle = previousPPr is not null
+                ? new ParagraphStyleSnapshot(previousPPr.Element(W + "pStyle")?.Attribute(W + "val")?.Value)
+                : null,
+        };
     }
 
     /// <summary>

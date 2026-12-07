@@ -2354,7 +2354,15 @@ public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Au
 /// formatting. <see cref="Author"/>/<see cref="DateXml"/> record who made the change and when
 /// (the w:author/w:date on w:pPrChange). Mirrors <see cref="FormatRevision"/> for runs.
 /// </summary>
-public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagraphFormatting, string? Author, string? DateXml);
+public sealed record ParagraphFormatRevision(ParagraphFormatting PreviousParagraphFormatting, string? Author, string? DateXml)
+{
+    /// <summary>Null is a legacy revision whose prior style was not captured. A present snapshot
+    /// containing null records actual prior pStyle absence; a present ID records that raw link.</summary>
+    public ParagraphStyleSnapshot? PreviousStyle { get; init; }
+}
+
+/// <summary>An immutable captured paragraph style link, including authored absence.</summary>
+public sealed record ParagraphStyleSnapshot(string? StyleId);
 
 /// <summary>
 /// The body-level content control (structured document tag, w:sdt) role carried by one or more
