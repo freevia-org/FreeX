@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.RegularExpressions;
 using System.Threading;
 using FreeX.Core.Model;
@@ -156,7 +156,8 @@ public static partial class NumberFormatter
             else if (plan.HasSecond)
                 dt = RoundToNearestSecond(dt);
 
-            text = dt.ToString(plan.NetFormat, CultureInfo.InvariantCulture.DateTimeFormat);
+            text = ExcelDateTimeFormatConverter.ApplyLowerAmPm(
+                dt.ToString(plan.NetFormat, CultureInfo.InvariantCulture.DateTimeFormat), dt);
             return true;
         }
         catch
@@ -295,7 +296,8 @@ public static partial class NumberFormatter
         }
 
         var preparedFormat = ExcelDateTimeFormatConverter.PrepareFormat(excelFormat, dateTime, dateTimeFormat);
-        return dateTime.ToString(ExcelDateTimeFormatConverter.ToNetDateFormat(preparedFormat), dateTimeFormat);
+        return ExcelDateTimeFormatConverter.ApplyLowerAmPm(
+            dateTime.ToString(ExcelDateTimeFormatConverter.ToNetDateFormat(preparedFormat), dateTimeFormat), dateTime);
     }
 
     private static bool HasSecond(string format)

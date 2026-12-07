@@ -1,4 +1,4 @@
-using System.Collections.Frozen;
+﻿using System.Collections.Frozen;
 using System.Runtime.CompilerServices;
 using System.Text.RegularExpressions;
 using System.Threading;
@@ -1455,7 +1455,7 @@ public sealed class RecalcEngine
                     // value like Excel does, instead of re-emitting the sentinel and getting stuck.
                     var result = cell.ArrayMode == FormulaArrayMode.Dynamic
                         ? _evaluator.EvaluateSpilling(cachedAst, sheet, workbook, addr, isIterativeCalculationPass: true, evaluationOptions: evaluationOptions)
-                        : _evaluator.Evaluate(cachedAst, sheet, workbook, addr, isIterativeCalculationPass: true, evaluationOptions: evaluationOptions);
+                        : _evaluator.Evaluate(ImplicitAst(cell, cachedAst), sheet, workbook, addr, isIterativeCalculationPass: true, evaluationOptions: evaluationOptions);
 
                     if (cell.ArrayMode == FormulaArrayMode.Dynamic && result is RangeValue rv)
                     {
@@ -3664,7 +3664,15 @@ public sealed class RecalcEngine
         // via implicit intersection (which is the legacy/Implicit mode behaviour).
         cell.ArrayMode == FormulaArrayMode.Dynamic
             ? _evaluator.EvaluateSpilling(ast, sheet, workbook, addr, evaluationOptions: evaluationOptions)
-            : _evaluator.Evaluate(ast, sheet, workbook, addr, evaluationOptions: evaluationOptions);
+            : _evaluator.Evaluate(ImplicitAst(cell, ast), sheet, workbook, addr, evaluationOptions: evaluationOptions);
+
+    // A legacy (non-array) formula is evaluated with Excel's implicit intersection applied per
+    // operand, the way Excel reads it (see LegacyImplicitIntersectionRewriter). A CSE array formula
+    // (LegacyArrayRows > 0) keeps array evaluation.
+    private static FormulaNode ImplicitAst(Cell cell, FormulaNode ast) =>
+        cell.ArrayMode == FormulaArrayMode.Implicit && cell.LegacyArrayRows == 0
+            ? LegacyImplicitIntersectionRewriter.Rewrite(ast)
+            : ast;
 
     private static readonly IReadOnlyList<int> SingleLayer = [0];
 

@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using System.Text.RegularExpressions;
 using FreeX.Core.Model;
 
@@ -670,7 +670,7 @@ public static partial class NumberFormatter
         // ApplyNumericFormat, which knows how to apply the pattern-derived NumberGroupSizes --
         // this fast path always formats against the invariant culture's default (uniform
         // 3-digit) grouping, which would silently discard the irregular layout.
-        if (!IsPlainNumericSection(format) || TryDeriveIrregularGroupSizes(format, out _))
+        if (!IsPlainNumericSection(format))
             return false;
 
         try
@@ -703,7 +703,12 @@ public static partial class NumberFormatter
                     lastToken = c;
                     break;
                 case '.':
+                    lastToken = c;
+                    break;
                 case ',':
+                    // A comma before any placeholder is a literal: leave it to ApplyNumericFormat.
+                    if (!hasPlaceholder)
+                        return false;
                     lastToken = c;
                     break;
                 default:
@@ -714,79 +719,27 @@ public static partial class NumberFormatter
         return hasPlaceholder && lastToken != ',';
     }
 
-    /// <summary>
-    /// Derives Excel's irregular (e.g. Indian lakh/crore 3-2-2) thousands-grouping sizes purely
-    /// from the literal comma positions in a custom numeric pattern's integer part -- matching
-    /// Excel's own behaviour, where a format code like "#,##,##0" groups 3-2-2 from the decimal
-    /// point outward with no [$-locale] token involved at all. .NET's custom-format engine does
-    /// not derive grouping from the literal segment widths on its own; it only groups digits by
-    /// <see cref="NumberFormatInfo.NumberGroupSizes"/>, so without this the comma positions
-    /// actually written in the format code would be silently discarded in favor of uniform
-    /// Western 3-digit grouping. Returns false (and an empty array) when the pattern has no
-    /// grouping commas, or when the commas only ever imply the standard uniform 3-digit
-    /// grouping (nothing irregular to report).
-    /// </summary>
-    private static bool TryDeriveIrregularGroupSizes(string format, out int[] groupSizes)
+    // Escapes commas written before the first digit placeholder so .NET prints them literally
+    // (it would otherwise drop them); Excel shows them as text.
+    private static string EscapeLeadingLiteralComma(string format)
     {
-        groupSizes = [];
-
-        // Only the integer part (before any unquoted decimal point) carries grouping commas —
-        // Excel/.NET never group the fractional part.
-        var integerPart = format;
         var inQuote = false;
+        System.Text.StringBuilder? sb = null;
         for (var i = 0; i < format.Length; i++)
         {
             var c = format[i];
             if (c == '"') { inQuote = !inQuote; continue; }
-            if (!inQuote && c == '\\' && i + 1 < format.Length) { i++; continue; }
-            if (!inQuote && c == '.') { integerPart = format[..i]; break; }
-        }
-
-        if (integerPart.IndexOf(',') < 0)
-            return false;
-
-        var segments = new List<int>();
-        var currentLength = 0;
-        inQuote = false;
-        for (var i = 0; i < integerPart.Length; i++)
-        {
-            var c = integerPart[i];
-            if (c == '"') { inQuote = !inQuote; continue; }
-            if (!inQuote && c == '\\' && i + 1 < integerPart.Length) { i++; continue; }
-
-            if (!inQuote && IsNumericPlaceholder(c))
-                currentLength++;
-            else if (!inQuote && c == ',')
+            if (inQuote) continue;
+            if (c == '\\') { i++; continue; }
+            if (c is '0' or '#' or '?' or '.') break;
+            if (c == ',')
             {
-                segments.Add(currentLength);
-                currentLength = 0;
+                sb ??= new System.Text.StringBuilder(format);
+                sb.Insert(i + (sb.Length - format.Length), '\\');
             }
         }
-        segments.Add(currentLength);
 
-        // Fewer than two comma-separated groups means there's nothing irregular to derive —
-        // leave the caller's existing (default) grouping behaviour alone.
-        if (segments.Count < 2)
-            return false;
-
-        // .NET's NumberGroupSizes convention reads right-to-left with the last array element
-        // repeating for every further-out group. The leftmost (outermost) literal segment is
-        // "however many placeholders are left", not a hard cap, so it is dropped in favor of
-        // letting the next segment in become the repeating tail — e.g. "#,##,##0" is [1,2,3]
-        // left-to-right; reversed to [3,2,1]; dropping the leftmost "1" leaves [3,2].
-        segments.Reverse();
-        segments.RemoveAt(segments.Count - 1);
-
-        if (segments.Count == 0 || segments.Exists(len => len <= 0))
-            return false;
-
-        // A pattern that only ever implies the standard Western 3-digit grouping (e.g. "#,##0",
-        // "#,###,##0") isn't irregular — skip so callers keep their existing fast paths/defaults.
-        if (segments.TrueForAll(len => len == 3))
-            return false;
-
-        groupSizes = segments.ToArray();
-        return true;
+        return sb?.ToString() ?? format;
     }
 
     private static string ApplyNumericFormat(
@@ -954,18 +907,12 @@ public static partial class NumberFormatter
         if (HasActiveQuestionPlaceholder(format))
             return NativeDigits(prefix + FormatQuestionPlaceholderNumber(value, format, numberFormat) + suffix);
 
-        // Excel derives irregular (e.g. Indian lakh/crore) thousands grouping purely from the
-        // literal comma positions written in the pattern itself, even with no [$-locale] token.
-        // .NET's custom-format engine ignores those literal positions and groups only by
-        // NumberFormatInfo.NumberGroupSizes, so honor a pattern-implied irregular grouping here
-        // unless numberFormat already reflects it (e.g. via an explicit [$-439] locale token).
-        if (TryDeriveIrregularGroupSizes(format, out var irregularGroupSizes) &&
-            !irregularGroupSizes.SequenceEqual(numberFormat.NumberGroupSizes))
-        {
-            var groupedNumberFormat = (NumberFormatInfo)numberFormat.Clone();
-            groupedNumberFormat.NumberGroupSizes = irregularGroupSizes;
-            numberFormat = groupedNumberFormat;
-        }
+        // A comma between digit placeholders only switches grouping on: Excel groups by the
+        // locale's sizes (3 digits) wherever the commas sit, so "#,##", "0,00" and "#,##,##0" all
+        // show 1234567 as 1,234,567 (Apache POI's Excel-saved NumberFormatTests). Indian lakh
+        // grouping comes from an [$-4009]-style locale token, not from the comma positions.
+        // A comma before the first placeholder is a literal (",#" shows ",1234567").
+        format = EscapeLeadingLiteralComma(format);
 
         string numStr;
         try   { numStr = value.ToString(format, numberFormat); }

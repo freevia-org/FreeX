@@ -1,4 +1,4 @@
-using FreeX.Core.Formula;
+﻿using FreeX.Core.Formula;
 using FreeX.Core.Model;
 using FluentAssertions;
 
@@ -15,11 +15,11 @@ namespace FreeX.Core.Formula.Tests;
 //  (and FreeX, both before and after this fix) correctly renders those with a leading '-' for
 //  negative elapsed durations.
 //
-//  R21-number-format-render-deep-2: a custom format with irregular (Indian lakh/crore-style)
-//  thousands grouping written directly as literal comma positions in the pattern (e.g.
-//  "#,##,##0") silently collapsed to standard Western 3-digit grouping unless a matching
-//  [$-locale] token was also present. Excel derives irregular grouping purely from the comma
-//  positions actually written in the format code, with no locale token required.
+//  R21-number-format-render-deep-2 (revised Dec 2026): commas between digit placeholders only
+//  switch grouping on; Excel groups by the locale's sizes wherever they are written. Apache POI's
+//  Excel-saved NumberFormatTests.xlsx shows 1234567 as "1,234,567" in "#,##" and "0,00", and the
+//  well-known Indian-format workaround needs [>=100000] conditions with escaped commas precisely
+//  because "#,##,##0" does not give lakh grouping. Lakh grouping comes from a locale token.
 public class R21_NumberFormatterInvalidDateAndIrregularGroupingTests
 {
     private static bool IsAllHashCharacters(string text) =>
@@ -105,32 +105,18 @@ public class R21_NumberFormatterInvalidDateAndIrregularGroupingTests
 
     // ── R21-number-format-render-deep-2: irregular (Indian lakh/crore) comma grouping ──────
 
-    [Fact]
-    public void NumberValue_IndianGroupingPattern_HonorsIrregularGroupingWithNoLocaleToken()
+    [Theory]
+    [InlineData("#,##,##0", 1234567, "1,234,567")]
+    [InlineData("#,##,##0", 12345678, "12,345,678")]
+    [InlineData("#,##,##0.00", 1234567, "1,234,567.00")]
+    [InlineData("#,##", 1234567, "1,234,567")]
+    [InlineData("0,00", 123, "123")]
+    [InlineData("0,0000000", 1234567, "01,234,567")]
+    [InlineData(",#", 1234567, ",1234567")]
+    [InlineData(",0", -1234567, "-,1234567")]
+    public void CommaPositions_OnlySwitchOnStandardGrouping(string format, double value, string expected)
     {
-        // Pre-fix: NumberFormatter.Format(new NumberValue(1234567), "#,##,##0") == "1,234,567"
-        // (plain Western 3-digit grouping). Excel: "12,34,567".
-        var result = NumberFormatter.Format(new NumberValue(1234567), "#,##,##0");
-
-        result.Should().Be("12,34,567");
-    }
-
-    [Fact]
-    public void NumberValue_IndianGroupingPattern_HonorsIrregularGroupingForLargerValue()
-    {
-        // Pre-fix: NumberFormatter.Format(new NumberValue(12345678), "#,##,##0") ==
-        // "12,345,678". Excel: "1,23,45,678".
-        var result = NumberFormatter.Format(new NumberValue(12345678), "#,##,##0");
-
-        result.Should().Be("1,23,45,678");
-    }
-
-    [Fact]
-    public void NumberValue_IndianGroupingPattern_HonorsIrregularGroupingWithDecimals()
-    {
-        var result = NumberFormatter.Format(new NumberValue(1234567), "#,##,##0.00");
-
-        result.Should().Be("12,34,567.00");
+        NumberFormatter.Format(new NumberValue(value), format).Should().Be(expected);
     }
 
     [Fact]

@@ -244,38 +244,10 @@ public static partial class BuiltInFunctions
         // population holds, or fewer than the sample forces) has probability 0, not #NUM!.
         if (s > n || s > M || s < sMin) return new NumberValue(0);
 
-        if (!cum)
-        {
-            double pmf = Math.Exp(LogBinom(M, s) + LogBinom(N - M, n - s) - LogBinom(N, n));
-            return NumberResult(pmf);
-        }
-
-        int kMin = Math.Max(0, n - (N - M));
-        int kMax = Math.Min(Math.Min(n, M), s);
-        long span = (long)kMax - kMin + 1;
-        if (span > MaxHypergeomCdfTerms)
-        {
-            // Term-by-term summation over the actual support [kMin, kMax] would take up to
-            // ~O(min(n,M,N)) iterations, which freezes the calc thread for astronomically
-            // large population/sample sizes. Beyond the safety limit, fall back to the
-            // continuity-corrected normal approximation to the hypergeometric CDF (the
-            // hypergeometric converges to normal as N grows, same as Excel is consistent
-            // with for its own huge-parameter behavior).
-            double mean = (double)n * M / N;
-            double variance = mean * (1.0 - (double)M / N) * (N - n) / (double)(N - 1);
-            double z = variance > 0
-                ? (s + 0.5 - mean) / Math.Sqrt(variance)
-                : (s >= mean ? double.PositiveInfinity : double.NegativeInfinity);
-            return NumberResult(Math.Clamp(NormSCdf(z), 0.0, 1.0));
-        }
-
-        double cdf = 0;
-        for (int k = kMin; k <= kMax; k++)
-            cdf += Math.Exp(LogBinom(M, k) + LogBinom(N - M, n - k) - LogBinom(N, n));
-        return NumberResult(cdf);
+        // Exact for every population size (Loader saddle-point PMF; tail summed outward from s).
+        double cdfOrPmf = cum
+            ? HypergeomCdfExact(s, M, (double)N - M, n)
+            : HypergeomPmfExact(s, M, (double)N - M, n);
+        return NumberResult(Math.Clamp(cdfOrPmf, 0.0, 1.0));
     }
-
-    // Beyond this many terms, HYPGEOM.DIST's cumulative branch switches from an exact
-    // term-by-term PMF sum to a normal approximation — see HypergeomDistScalar above.
-    private const int MaxHypergeomCdfTerms = 1_000_000;
 }
