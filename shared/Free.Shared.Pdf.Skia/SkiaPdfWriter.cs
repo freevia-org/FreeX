@@ -1259,17 +1259,7 @@ public static class SkiaPdfWriter
                 PdfFontFace.BoldItalic => (SKFontStyleWeight.Bold, SKFontStyleSlant.Italic),
                 _ => (SKFontStyleWeight.Normal, SKFontStyleSlant.Upright),
             };
-            var typeface = SKTypeface.FromFamilyName(
-                    family.Length == 0 ? null : family,
-                    weight,
-                    SKFontStyleWidth.Normal,
-                    slant)
-                ?? SKTypeface.FromFamilyName(
-                    null,
-                    weight,
-                    SKFontStyleWidth.Normal,
-                    slant)
-                ?? SKTypeface.Default;
+            var typeface = SkiaTypefaceResolver.Resolve(family, weight, slant);
             _cache[key] = typeface;
             return typeface;
         }
