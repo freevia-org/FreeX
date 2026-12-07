@@ -160,6 +160,52 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     }
 
     [Fact]
+    public async Task DelayedAcceptedAdoptionCannotPublishToAnotherOwnerOfTheSameDocumentObject()
+    {
+        var owners = new List<OpenDocumentFileSession>();
+        OpenDocumentFileSession Own(TextDocument document)
+        {
+            var owner = new OpenDocumentFileSession(new(document), new(), autosave: new(ports =>
+                new FreeWAutosaveSession(ports, new AutosaveSnapshotStore(PathFor("same-document-recovery-" + owners.Count)))));
+            owners.Add(owner); return owner;
+        }
+        try
+        {
+            var current = Own(Document("prior source")); var membership = current.AttachWindow();
+            var lifecycle = Lifecycle(); var replacementPath = PathFor("recycled-owner.docx");
+            var path = PathFor("delayed-open.docx"); DocxSnapshotCodec.Write(Document("same canonical payload"), path);
+            var entered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            OpenDocumentFileSession? admitted = null; var names = new List<string?>();
+            var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => current.Document,
+                (_, _) => throw new InvalidOperationException("typed native adoption is required"), SetCurrentFileName: names.Add)
+            {
+                CaptureLoadCurrentness = () =>
+                {
+                    var captured = current; var window = membership;
+                    return () => ReferenceEquals(current, captured) && ReferenceEquals(membership, window) && window.IsCurrent;
+                },
+                TryLoadOpenedDocumentAsync = async (result, _) =>
+                {
+                    admitted = Own(result.Document); current = admitted; membership = admitted.AttachWindow();
+                    entered.SetResult(); await release.Task;
+                    return true; // adoption succeeded before a delayed completion delivered its result
+                }
+            });
+            var pending = workflow.OpenPathAsync(path); await entered.Task;
+            admitted.Should().NotBeNull(); var sameDocument = admitted!.Document; var acceptedId = admitted.Editing.Id;
+            admitted.Dispose(); current = Own(sameDocument); membership = current.AttachWindow();
+            current.Document.Should().BeSameAs(sameDocument); current.Editing.Id.Should().NotBe(acceptedId);
+            lifecycle.MarkDirtyWithPath(replacementPath); release.SetResult(); var result = await pending;
+            result.Outcome.Should().Be(DocumentFileExecutionOutcome.Succeeded,
+                "the accepted native operation is real even when delivery arrives after its owner retired");
+            lifecycle.CurrentPath.Should().Be(replacementPath); lifecycle.IsDirty.Should().BeTrue(); names.Should().BeEmpty();
+            lifecycle.RecentEntries.Select(entry => entry.Path).Should().NotContain(path);
+        }
+        finally { foreach (var owner in owners) owner.Dispose(); }
+    }
+
+    [Fact]
     public void LiveViewNumberReservationDoesNotSerializeTheDocument()
     {
         var planner = new FreeWDocumentWindowPlanner(); planner.ReserveNextViewNumber().Should().Be(2);
