@@ -317,7 +317,10 @@ internal static partial class XlsxPivotTableReader
             ReadPivotFieldIndexes(root.Element(workbookNs + "rowFields"), workbookNs, pivotCache, nativeFieldSelections, nativeFieldGroups, nativeFieldMetadata),
             ReadPivotFieldIndexes(root.Element(workbookNs + "colFields"), workbookNs, pivotCache, nativeFieldSelections, nativeFieldGroups, nativeFieldMetadata),
             ReadPivotPageFields(root.Element(workbookNs + "pageFields"), pivotCache, workbookNs, nativeFieldSelections, nativeFieldGroups, nativeFieldMetadata),
-            ReadPivotDataFields(root.Element(workbookNs + "dataFields"), workbookNs, calculatedFields, calculatedFieldNamesByIndex, numberFormatCatalog),
+            ApplyFreeXBaseItems(
+                ReadPivotDataFields(root.Element(workbookNs + "dataFields"), workbookNs, calculatedFields, calculatedFieldNamesByIndex, numberFormatCatalog, pivotFieldsElement, pivotCache),
+                root,
+                workbookNs),
             calculatedFields,
             // R116-io-pivot-calcitem-part: calculatedItems now lives on the shared pivotCacheDefinition
             // part (XlsxPivotCacheReader populates pivotCache.CalculatedItems from it), not this
