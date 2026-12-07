@@ -127,7 +127,7 @@ public sealed partial class AutoFilterDialog
             : null;
         return string.IsNullOrWhiteSpace(preset) || preset == "Custom"
             ? string.Empty
-            : AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset, DateTime.Today);
+            : AutoFilterDialogCriteriaPlanner.BuildDatePresetCriteriaText(preset);
     }
 
     private void RefreshSpecialCriteriaPanels(AutoFilterCriteriaOption option)
