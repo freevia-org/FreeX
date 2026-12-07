@@ -207,6 +207,18 @@ public static class DocumentInspector
             Array.AsReadOnly(document.Comments.Keys.Where(id => !usedCommentIds.Contains(id)).ToArray()));
     }
 
+    internal static bool HasLiveAnchors(TextDocument document, OrphanedResourceIds candidates)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        var footnotes = candidates.Footnotes.ToHashSet();
+        var endnotes = candidates.Endnotes.ToHashSet();
+        var comments = candidates.Comments.ToHashSet();
+        return EnumerateNoteAndCommentAnchorParagraphs(document).SelectMany(paragraph => paragraph.Runs).Any(run =>
+            run.FootnoteId is { } footnote && footnotes.Contains(footnote)
+            || run.EndnoteId is { } endnote && endnotes.Contains(endnote)
+            || run.CommentId is { } comment && comments.Contains(comment));
+    }
+
     /// <summary>
     /// Remove every tracked revision by <b>accepting</b> all tracked changes (reusing
     /// <see cref="TrackChanges.AcceptAll(TextDocument)"/>): insertions become ordinary text and deletions

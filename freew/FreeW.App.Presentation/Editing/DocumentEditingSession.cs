@@ -1226,20 +1226,20 @@ public sealed class DocumentEditingSession
 
         if (span.Start.BlockIndex == span.End.BlockIndex)
         {
-            _commands.Execute(new ReplaceParagraphRunsCommand(span.Start.BlockIndex, paragraph =>
+            _commands.Execute(CoupleBodyAnnotationCleanup(new ReplaceParagraphRunsCommand(span.Start.BlockIndex, paragraph =>
             {
                 ReplaceTextRange(paragraph, span.Start.Offset, span.End.Offset, string.Empty, null, default);
-            }));
+            }), span));
         }
         else
         {
             if (!CanRestructure(span))
                 return false;
             var merged = BuildRangeReplacement(span, string.Empty, null, default);
-            _commands.Execute(new ReplaceBlocksCommand(
+            _commands.Execute(CoupleBodyAnnotationCleanup(new ReplaceBlocksCommand(
                 span.Start.BlockIndex,
                 span.End.BlockIndex - span.Start.BlockIndex + 1,
-                [merged]));
+                [merged]), span));
         }
 
         result = new DocumentTextEditResult(span.Start, KeptDeletedText: false);
@@ -1738,7 +1738,7 @@ public sealed class DocumentEditingSession
 
         if (span.Start.BlockIndex == span.End.BlockIndex)
         {
-            _commands.Execute(new ReplaceParagraphRunsCommand(span.Start.BlockIndex, paragraph =>
+            _commands.Execute(CoupleBodyAnnotationCleanup(new ReplaceParagraphRunsCommand(span.Start.BlockIndex, paragraph =>
             {
                 ReplaceTextRange(
                     paragraph,
@@ -1747,23 +1747,35 @@ public sealed class DocumentEditingSession
                     text,
                     activeFormatting,
                     options);
-            }));
+            }), span));
         }
         else
         {
             if (!CanRestructure(span))
                 return false;
             var merged = BuildRangeReplacement(span, text, activeFormatting, options);
-            _commands.Execute(new ReplaceBlocksCommand(
+            _commands.Execute(CoupleBodyAnnotationCleanup(new ReplaceBlocksCommand(
                 span.Start.BlockIndex,
                 span.End.BlockIndex - span.Start.BlockIndex + 1,
-                [merged]));
+                [merged]), span));
         }
 
         result = new DocumentTextEditResult(
             new DocumentTextPosition(span.Start.BlockIndex, span.Start.Offset + text.Length),
             KeptDeletedText: false);
         return true;
+    }
+
+    private IDocumentCommand CoupleBodyAnnotationCleanup(IDocumentCommand command, DocumentTextRange span)
+    {
+        // A live note has a separate canonical owner/binding protocol. This ordinary-body producer
+        // must not hide that protocol or mistake its projection's resource catalog for the authority.
+        if (span.IsCollapsed || !ReferenceEquals(Document, _resourceDocument)) return command;
+        var affected = Enumerable.Range(span.Start.BlockIndex, span.End.BlockIndex - span.Start.BlockIndex + 1)
+            .SelectMany(index => ((Paragraph)Document.Blocks[index]).Runs)
+            .Where(run => run.FootnoteId is not null || run.EndnoteId is not null || run.CommentId is not null)
+            .ToArray();
+        return affected.Length == 0 ? command : new AnnotationCleanupDocumentCommand(command, affected, command.Label);
     }
 
     private bool TryResolveBodySpan(

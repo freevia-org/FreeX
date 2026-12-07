@@ -1,0 +1,163 @@
+using FreeW.Core.Model;
+
+namespace FreeW.App.Presentation.Editing;
+
+/// <summary>One admitted orphan-resource delta, using actual dictionary keys and original resource
+/// objects. The source edit and this delta belong to the same genuine command group.</summary>
+public sealed class PruneOrphanedDocumentResourcesCommand : IDocumentCommand,
+    IDocumentCommandOwnershipPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
+{
+    private readonly TextDocument _document;
+    private readonly DocumentInspector.OrphanedResourceIds _ids;
+    private readonly Entry<Footnote>[] _footnotes;
+    private readonly Entry<Endnote>[] _endnotes;
+    private readonly Entry<Comment>[] _comments;
+    private readonly bool[] _removedFootnotes;
+    private readonly bool[] _removedEndnotes;
+    private readonly bool[] _removedComments;
+    private bool _started;
+    private bool _lastFailureLeftSourceUnchanged;
+    private sealed record Entry<T>(int Key, T Value) where T : class;
+
+    public PruneOrphanedDocumentResourcesCommand(TextDocument document)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        _document = document; _ids = DocumentInspector.FindOrphanedResourceIds(document);
+        _footnotes = _ids.Footnotes.Select(key => new Entry<Footnote>(key, document.Footnotes[key])).ToArray();
+        _endnotes = _ids.Endnotes.Select(key => new Entry<Endnote>(key, document.Endnotes[key])).ToArray();
+        _comments = _ids.Comments.Select(key => new Entry<Comment>(key, document.Comments[key])).ToArray();
+        _removedFootnotes = new bool[_footnotes.Length]; _removedEndnotes = new bool[_endnotes.Length];
+        _removedComments = new bool[_comments.Length];
+    }
+
+    public string Label => "Prune orphaned references";
+    public int EstimatedBytes
+    {
+        get
+        {
+            long bytes = 256L + ((long)_footnotes.Length + _endnotes.Length + _comments.Length) * 96;
+            var paragraphs = _footnotes.SelectMany(entry => entry.Value.Content)
+                .Concat(_endnotes.SelectMany(entry => entry.Value.Content));
+            var threads = new Stack<Comment>(_comments.Select(entry => entry.Value));
+            var seenComments = new HashSet<Comment>(ReferenceEqualityComparer.Instance);
+            var commentParagraphs = new List<Paragraph>();
+            while (threads.TryPop(out var thread))
+            {
+                if (!seenComments.Add(thread)) continue;
+                commentParagraphs.AddRange(thread.Content);
+                foreach (var reply in thread.Replies) threads.Push(reply);
+            }
+            foreach (var paragraph in paragraphs.Concat(commentParagraphs).Distinct(ReferenceEqualityComparer.Instance).Cast<Paragraph>())
+            {
+                bytes = Math.Min(int.MaxValue, bytes + 256L);
+                foreach (var run in paragraph.Runs)
+                    bytes = Math.Min(int.MaxValue, bytes + 512L + run.Text.Length * 2L + (run.Image?.Bytes.LongLength ?? 0));
+            }
+            return (int)Math.Min(int.MaxValue, bytes);
+        }
+    }
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        Validate(context, apply: true);
+        return _ids.Any;
+    }
+
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
+    bool IDocumentCommandFailureProof.LastFailureWasCompensated => false;
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        _lastFailureLeftSourceUnchanged = true; Validate(context, apply: true);
+        _started = true; _lastFailureLeftSourceUnchanged = false;
+        Remove(_document.Footnotes, _footnotes, _removedFootnotes);
+        Remove(_document.Endnotes, _endnotes, _removedEndnotes);
+        Remove(_document.Comments, _comments, _removedComments);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        _lastFailureLeftSourceUnchanged = true;
+        if (!_started) return;
+        Validate(context, apply: false); _lastFailureLeftSourceUnchanged = false;
+        Restore(_document.Comments, _comments, _removedComments);
+        Restore(_document.Endnotes, _endnotes, _removedEndnotes);
+        Restore(_document.Footnotes, _footnotes, _removedFootnotes);
+        _started = false;
+    }
+
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    { _lastFailureLeftSourceUnchanged = true; Validate(context, apply: true); }
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+    { _lastFailureLeftSourceUnchanged = true; if (_started) Validate(context, apply: false); }
+
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        ValidateDocument(context);
+        foreach (var entry in _footnotes) capture.Add(_document, "annotation-footnote:" + entry.Key,
+            () => [_document.Footnotes.GetValueOrDefault(entry.Key), _document.Footnotes.ContainsKey(entry.Key)]);
+        foreach (var entry in _endnotes) capture.Add(_document, "annotation-endnote:" + entry.Key,
+            () => [_document.Endnotes.GetValueOrDefault(entry.Key), _document.Endnotes.ContainsKey(entry.Key)]);
+        foreach (var entry in _comments) capture.Add(_document, "annotation-comment:" + entry.Key,
+            () => [_document.Comments.GetValueOrDefault(entry.Key), _document.Comments.ContainsKey(entry.Key)]);
+    }
+
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        ValidateDocument(context);
+        foreach (var entry in _footnotes) CheckStage(view.Read<object?>(_document, "annotation-footnote:" + entry.Key), entry.Value, apply);
+        foreach (var entry in _endnotes) CheckStage(view.Read<object?>(_document, "annotation-endnote:" + entry.Key), entry.Value, apply);
+        foreach (var entry in _comments) CheckStage(view.Read<object?>(_document, "annotation-comment:" + entry.Key), entry.Value, apply);
+        ValidateNoLiveAnchors();
+    }
+
+    private void Validate(IDocumentCommandContext context, bool apply)
+    {
+        ValidateDocument(context);
+        ValidateEntries(_document.Footnotes, _footnotes, _removedFootnotes, apply);
+        ValidateEntries(_document.Endnotes, _endnotes, _removedEndnotes, apply);
+        ValidateEntries(_document.Comments, _comments, _removedComments, apply);
+        if (_ids.Any) ValidateNoLiveAnchors();
+    }
+
+    private void ValidateDocument(IDocumentCommandContext context)
+    { if (!ReferenceEquals(context.Document, _document)) throw Stale(); }
+    private void ValidateNoLiveAnchors()
+    { if (DocumentInspector.HasLiveAnchors(_document, _ids)) throw Stale(); }
+    private static void Check(object? current, object? expected)
+    { if (!ReferenceEquals(current, expected)) throw Stale(); }
+    private static void CheckStage(object?[] slot, object admitted, bool apply)
+    {
+        if (slot.Length != 2 || slot[1] is not bool present || present != apply) throw Stale();
+        Check(slot[0], apply ? admitted : null);
+    }
+    private static InvalidOperationException Stale() => new("The orphan resource delta no longer has its admitted ownership boundary.");
+
+    private static void ValidateEntries<T>(Dictionary<int, T> store, Entry<T>[] entries, bool[] removed, bool apply) where T : class
+    {
+        for (var index = 0; index < entries.Length; index++)
+        {
+            var present = store.TryGetValue(entries[index].Key, out var current);
+            var expectedPresent = apply || !removed[index];
+            if (present != expectedPresent) throw Stale();
+            if (present) Check(current, entries[index].Value);
+        }
+    }
+    private static void Remove<T>(Dictionary<int, T> store, Entry<T>[] entries, bool[] removed) where T : class
+    {
+        for (var index = 0; index < entries.Length; index++)
+        {
+            Check(store.GetValueOrDefault(entries[index].Key), entries[index].Value);
+            if (!store.Remove(entries[index].Key)) throw Stale();
+            removed[index] = true;
+        }
+    }
+    private static void Restore<T>(Dictionary<int, T> store, Entry<T>[] entries, bool[] removed) where T : class
+    {
+        for (var index = entries.Length - 1; index >= 0; index--)
+        {
+            if (!removed[index]) continue;
+            // Add, never an indexer overwrite: a foreign entry must survive a refused inverse.
+            store.Add(entries[index].Key, entries[index].Value); removed[index] = false;
+        }
+    }
+}
