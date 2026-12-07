@@ -51,13 +51,21 @@ public sealed partial class MainWindow
         catch { editing.Dispose(); throw; }
     }
 
-    private static void PrepareFreshDocument(TextDocument document, string? path)
+    private static void PrepareFreshDocument(TextDocument document, string? path, DocumentView? configuration = null)
     {
         // Fresh load normalization precedes its first canonical baseline, never a live-owner reanchor.
         if (document.Blocks.Count == 0) document.Blocks.Add(new Paragraph());
         if (!document.UpdateFieldsOnOpen) return;
         using var preparation = new DocumentView();
-        preparation.LoadDocument(document); preparation.CurrentFileName = path is null ? null : Path.GetFileName(path);
+        if (configuration is not null) preparation.CopyFieldPreparationViewSettingsFrom(configuration);
+        preparation.LoadDocument(document);
+        if (configuration is not null && double.IsFinite(configuration.Bounds.Width) && configuration.Bounds.Width > 0)
+        {
+            var width = configuration.Bounds.Width;
+            preparation.Measure(new Avalonia.Size(width, double.PositiveInfinity));
+            preparation.Arrange(new Avalonia.Rect(0, 0, width, Math.Max(1, preparation.DesiredSize.Height)));
+        }
+        preparation.CurrentFileName = path is null ? null : Path.GetFileName(path);
         preparation.UpdateFields();
     }
 
@@ -101,7 +109,7 @@ public sealed partial class MainWindow
             {
                 if (!IsFileInvocationCurrent(invocation)) return false;
                 StopReadAloud();
-                PrepareFreshDocument(document, origin.Path);
+                PrepareFreshDocument(document, origin.Path, _editor);
                 candidate = CreateDocumentFileOwner(document, origin);
                 candidateWindow = candidate.AttachWindow();
                 _changingDocumentBinding = true;

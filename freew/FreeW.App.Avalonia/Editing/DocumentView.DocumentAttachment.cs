@@ -2,6 +2,13 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal void CopyFieldPreparationViewSettingsFrom(DocumentView source)
+    {
+        ViewMode = source.ViewMode;
+        _reviewDisplayState = source._reviewDisplayState;
+        ShowMarkupBalloons = source.ShowMarkupBalloons;
+    }
+
     internal bool IsAttachedToDocument(FreeW.App.Presentation.Editing.OpenDocumentEditingSession owner) =>
         ReferenceEquals(_openDocumentSession, owner) && ReferenceEquals(_doc, owner.Document)
         && _documentViewLease?.IsCurrent == true && _bus.IsDocumentBindingCurrent;
