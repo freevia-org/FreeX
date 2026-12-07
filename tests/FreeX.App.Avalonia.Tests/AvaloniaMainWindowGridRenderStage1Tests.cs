@@ -98,6 +98,57 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
     }
 
     [Fact]
+    public async Task BuildSheetGrid_OffViewportMergeAnchor_UsesTheSameFormattedDisplayAsVisibleAnchor()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("CleanFixture");
+            window.Session.SelectSheet(sheet.Id);
+
+            var literalAnchor = new CellAddress(sheet.Id, 5, 2);
+            var formulaAnchor = new CellAddress(sheet.Id, 5, 3);
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1.25));
+            sheet.SetCell(literalAnchor, new NumberValue(0.125));
+            sheet.SetFormula(formulaAnchor, "A1*10");
+            sheet.GetCell(literalAnchor)!.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle { NumberFormat = "0.0%" });
+            sheet.GetCell(formulaAnchor)!.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle { NumberFormat = "$#,##0.00" });
+            sheet.AddMergedRegion(new GridRange(literalAnchor, new CellAddress(sheet.Id, 10, 2)));
+            sheet.AddMergedRegion(new GridRange(formulaAnchor, new CellAddress(sheet.Id, 10, 3)));
+            window.Session.RecalculateWorkbook();
+            sheet.GetCell(formulaAnchor)!.Value.Should().Be(new NumberValue(12.5));
+
+            string RenderedTextAt(Grid grid, uint row, uint col)
+            {
+                var headerOffset = sheet.ShowHeadings ? 1 : 0;
+                var rowIndex = BuildRowIndexLookup(window.Session.Viewport);
+                var colIndex = BuildColIndexLookup(window.Session.Viewport);
+                rowIndex.TryGetValue(row, out var r).Should().BeTrue($"row {row} must be in the viewport");
+                colIndex.TryGetValue(col, out var c).Should().BeTrue($"column {col} must be in the viewport");
+                return ExtractRenderedText(FindCellsCoveringSlot(grid, r + headerOffset, c + headerOffset).Single())!;
+            }
+
+            window.Session.SetViewportOrigin(7, 1);
+            var offViewportGrid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var offViewportLiteral = RenderedTextAt(offViewportGrid, 7, literalAnchor.Col);
+            var offViewportFormula = RenderedTextAt(offViewportGrid, 7, formulaAnchor.Col);
+
+            window.Session.SetViewportOrigin(5, 1);
+            var visibleGrid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var visibleLiteral = RenderedTextAt(visibleGrid, literalAnchor.Row, literalAnchor.Col);
+            var visibleFormula = RenderedTextAt(visibleGrid, formulaAnchor.Row, formulaAnchor.Col);
+
+            offViewportLiteral.Should().Be("12.5%").And.Be(visibleLiteral,
+                "the off-screen merge anchor must use the same number-format projection as an in-view cell");
+            offViewportFormula.Should().Be("$12.50").And.Be(visibleFormula,
+                "formula results must use the same evaluated, number-formatted display as an in-view cell");
+
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task BuildSheetGrid_UnaffectedWhenMergeAnchorIsAlreadyVisible()
     {
         // Guards against a regression in the opposite direction: when the true anchor IS visible
