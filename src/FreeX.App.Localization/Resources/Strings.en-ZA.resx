@@ -16123,4 +16123,19 @@ and {0} more.</value>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You&apos;re up to date.</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Enable multi-threaded calculation</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Number of calculation threads</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Use all processors on this computer: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manually:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Enter a whole number of calculation threads from 1 to 1024.</value>
+  </data>
 </root>

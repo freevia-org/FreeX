@@ -204,6 +204,63 @@ public sealed partial class MainWindow
             maxChangeBox.IsEnabled = enabled;
         };
 
+        // Excel's File > Options > Advanced > Formulas: "Enable multi-threaded calculation" and
+        // "Number of calculation threads" (all processors, or a manual count). Workbook-level
+        // like the settings above (calcPr/@concurrentCalc, @concurrentManualCount).
+        var processorCount = Math.Clamp(Environment.ProcessorCount, 1, CalculationOptionsInputParser.MaxCalculationThreads);
+        var multiThreadedBox = new CheckBox { Content = OptionsText("Options_EnableMultiThreadedCalculation"), IsChecked = workbook.ConcurrentCalculation };
+        ApplyOptionsCheckBoxChrome(multiThreadedBox);
+        AutomationProperties.SetAutomationId(multiThreadedBox, "OptionsMultiThreadedCalculationCheckBox");
+        var threadsCaption = new TextBlock
+        {
+            Text = OptionsText("Options_NumberOfCalculationThreads"),
+            FontSize = 12,
+            Margin = new Thickness(18, 0, 0, 6),
+        };
+        var threadsAllButton = new RadioButton
+        {
+            Content = UiText.Format("Options_UseAllProcessors", processorCount),
+            GroupName = "OptionsCalcThreads",
+            IsChecked = workbook.ConcurrentManualThreadCount is null,
+        };
+        ApplyOptionsRadioButtonChrome(threadsAllButton);
+        AutomationProperties.SetAutomationId(threadsAllButton, "OptionsCalculationThreadsAllButton");
+        var threadsManualButton = new RadioButton
+        {
+            Content = OptionsText("Options_ManualCalculationThreads"),
+            GroupName = "OptionsCalcThreads",
+            IsChecked = workbook.ConcurrentManualThreadCount is not null,
+            VerticalAlignment = AvaloniaVerticalAlignment.Center,
+        };
+        ApplyOptionsRadioButtonChrome(threadsManualButton);
+        AutomationProperties.SetAutomationId(threadsManualButton, "OptionsCalculationThreadsManualButton");
+        var threadCountBox = new TextBox
+        {
+            Width = 60,
+            Margin = new Thickness(6, 0, 0, 0),
+            Text = (workbook.ConcurrentManualThreadCount ?? processorCount).ToString(System.Globalization.CultureInfo.InvariantCulture),
+        };
+        ApplyOptionsTextBoxChrome(threadCountBox);
+        AutomationProperties.SetAutomationId(threadCountBox, "OptionsCalculationThreadCountBox");
+        var threadsManualRow = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(36, 0, 0, 0),
+            Children = { threadsManualButton, threadCountBox },
+        };
+        void UpdateConcurrentCalculationFields()
+        {
+            var enabled = multiThreadedBox.IsChecked == true;
+            threadsCaption.IsEnabled = enabled;
+            threadsAllButton.IsEnabled = enabled;
+            threadsManualButton.IsEnabled = enabled;
+            threadCountBox.IsEnabled = enabled && threadsManualButton.IsChecked == true;
+        }
+
+        multiThreadedBox.IsCheckedChanged += (_, _) => UpdateConcurrentCalculationFields();
+        threadsManualButton.IsCheckedChanged += (_, _) => UpdateConcurrentCalculationFields();
+        UpdateConcurrentCalculationFields();
+
         var r1c1Box = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_UseR1C1ReferenceStyle")), IsChecked = current.UseR1C1ReferenceStyle };
         ApplyOptionsCheckBoxChrome(r1c1Box);
         AutomationProperties.SetAutomationId(r1c1Box, "OptionsR1C1ReferenceStyleCheckBox");
@@ -277,6 +334,10 @@ public sealed partial class MainWindow
             OptionsHint(OptionsText("Options_InManualModePressF9ToRecalculateTheWorkbook"), new Thickness(18, 4, 0, 0)),
             OptionsToggleRow(iterativeBox, new Thickness(0, 12, 0, 6)),
             iterationLimitsRow,
+            OptionsToggleRow(multiThreadedBox, new Thickness(0, 12, 0, 6)),
+            threadsCaption,
+            OptionsToggleRow(threadsAllButton, new Thickness(36, 0, 0, 6)),
+            threadsManualRow,
             OptionsSectionHeader(OptionsText("Options_WorkingWithFormulas"), topMargin: 18),
             OptionsToggleRow(r1c1Box, new Thickness(0, 0, 0, 6)),
             OptionsToggleRow(formulaAutoCompleteBox, new Thickness(0, 0, 0, 4)),
@@ -290,7 +351,9 @@ public sealed partial class MainWindow
         // rule). Measured against the WPF capture, each row gets the pixels it is short of WPF:
         // the page header, its subheading and the background-checks caption, which sits 3 px
         // lower under its heading in WPF, gain the most.
-        double[] formulasWpfRowLead = [2, 2, 1, 0, 1, 1, 0, 1, 1, 0, 1, 3, 1];
+        // The four multi-threaded calculation rows (after the iteration row) take a 1 px lead like
+        // the iterative checkbox row; they were added after the WPF capture was measured.
+        double[] formulasWpfRowLead = [2, 2, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 3, 1];
         for (var index = 0; index < formulasPanel.Children.Count && index < formulasWpfRowLead.Length; index++)
         {
             var row = formulasPanel.Children[index];
@@ -1333,12 +1396,37 @@ public sealed partial class MainWindow
                 return false;
             }
 
+            var concurrentCalculation = multiThreadedBox.IsChecked == true;
+            int? manualThreadCount = null;
+            if (threadsManualButton.IsChecked == true)
+            {
+                if (CalculationOptionsInputParser.TryParseThreadCount(threadCountBox.Text, out var parsedThreads))
+                {
+                    manualThreadCount = parsedThreads;
+                }
+                else if (concurrentCalculation)
+                {
+                    var threadsPresentation = OptionsValidationPresentationPlanner
+                        .DescribeCalculationInput(CalculationOptionsInputError.InvalidThreadCount);
+                    await WarnAndFocusAsync(
+                        threadsPresentation.Message.Resolve(UiText.Get, UiText.Format),
+                        threadCountBox);
+                    return false;
+                }
+                else
+                {
+                    manualThreadCount = workbook.ConcurrentManualThreadCount;
+                }
+            }
+
             var calculationSubmission = CalculationOptionsSubmissionPlanner.Plan(
                 calculationState,
                 input.AutoCalculate,
                 iterativeEnabled,
                 maxIterations,
-                maxChange);
+                maxChange,
+                concurrentCalculation,
+                manualThreadCount);
 
             var saveResult = optionsDialogSession.Commit(
                 input,
@@ -1484,6 +1572,9 @@ public sealed partial class MainWindow
         if (outcome.IterativeOutcome is { Success: false } iterativeOutcome)
             RefreshShell(iterativeOutcome.ErrorMessage ?? UiText.Get(
                 iterativeOutcome.FailureResourceKey ?? CalculationCommandPolicy.FailureResourceKey));
+        if (outcome.ConcurrentOutcome is { Success: false } concurrentOutcome)
+            RefreshShell(concurrentOutcome.ErrorMessage ?? UiText.Get(
+                concurrentOutcome.FailureResourceKey ?? CalculationCommandPolicy.FailureResourceKey));
     }
 
     private static void ApplyOptionsButtonChrome(Button button, double minWidth, bool isDefault = false)

@@ -12,7 +12,9 @@ public sealed record CalculationOptionsDialogState(
     bool IterativeCalculation,
     int? MaxCalculationIterations,
     double? MaxCalculationChange,
-    WorkbookCalculationMode CalculationMode)
+    WorkbookCalculationMode CalculationMode,
+    bool ConcurrentCalculation = true,
+    int? ConcurrentManualThreadCount = null)
 {
     public CalculationOptionsDialogState(
         bool AutoCalculate,
@@ -36,7 +38,9 @@ public sealed record CalculationOptionsDialogState(
             workbook.IterativeCalculation,
             workbook.MaxCalculationIterations,
             workbook.MaxCalculationChange,
-            workbook.CalculationMode);
+            workbook.CalculationMode,
+            workbook.ConcurrentCalculation,
+            workbook.ConcurrentManualThreadCount);
     }
 
     public static CalculationOptionsDialogState FromAppDefault(bool autoCalculate) => new(
@@ -52,9 +56,15 @@ public sealed record IterativeCalculationSubmission(
     int MaxIterations,
     double MaxChange);
 
+/// <summary>Excel's "Enable multi-threaded calculation" and thread count (null = all processors).</summary>
+public sealed record ConcurrentCalculationSubmission(
+    bool Enabled,
+    int? ManualThreadCount);
+
 public sealed record CalculationOptionsSubmission(
     WorkbookCalculationMode? RequestedMode,
-    IterativeCalculationSubmission? IterativeCalculation);
+    IterativeCalculationSubmission? IterativeCalculation,
+    ConcurrentCalculationSubmission? ConcurrentCalculation = null);
 
 public static class CalculationOptionsSubmissionPlanner
 {
@@ -64,6 +74,27 @@ public static class CalculationOptionsSubmissionPlanner
         bool iterativeCalculation,
         int maxCalculationIterations,
         double maxCalculationChange)
+    {
+        ArgumentNullException.ThrowIfNull(initial);
+        return Plan(
+            initial,
+            autoCalculate,
+            iterativeCalculation,
+            maxCalculationIterations,
+            maxCalculationChange,
+            initial.ConcurrentCalculation,
+            initial.ConcurrentManualThreadCount);
+    }
+
+    /// <param name="concurrentManualThreadCount">The "Manually" thread count, or null for "Use all processors on this computer".</param>
+    public static CalculationOptionsSubmission? Plan(
+        CalculationOptionsDialogState initial,
+        bool autoCalculate,
+        bool iterativeCalculation,
+        int maxCalculationIterations,
+        double maxCalculationChange,
+        bool concurrentCalculation,
+        int? concurrentManualThreadCount)
     {
         ArgumentNullException.ThrowIfNull(initial);
 
@@ -87,19 +118,27 @@ public static class CalculationOptionsSubmissionPlanner
                 maxCalculationChange)
             : null;
 
-        return requestedMode is null && iterativeSubmission is null
+        var concurrentSubmission =
+            initial.ConcurrentCalculation != concurrentCalculation ||
+            initial.ConcurrentManualThreadCount != concurrentManualThreadCount
+                ? new ConcurrentCalculationSubmission(concurrentCalculation, concurrentManualThreadCount)
+                : null;
+
+        return requestedMode is null && iterativeSubmission is null && concurrentSubmission is null
             ? null
-            : new CalculationOptionsSubmission(requestedMode, iterativeSubmission);
+            : new CalculationOptionsSubmission(requestedMode, iterativeSubmission, concurrentSubmission);
     }
 }
 
 public sealed record CalculationOptionsSubmissionOutcome(
     CalculationWorkflowOutcome? ModeOutcome,
-    IterativeCalculationWorkflowOutcome? IterativeOutcome)
+    IterativeCalculationWorkflowOutcome? IterativeOutcome,
+    IterativeCalculationWorkflowOutcome? ConcurrentOutcome = null)
 {
     public bool Success =>
         ModeOutcome?.Success != false &&
-        IterativeOutcome?.Success != false;
+        IterativeOutcome?.Success != false &&
+        ConcurrentOutcome?.Success != false;
 }
 
 /// <summary>
@@ -133,6 +172,10 @@ public static class CalculationOptionsSubmissionCoordinator
                 iterative.MaxChange);
         }
 
-        return new CalculationOptionsSubmissionOutcome(modeOutcome, iterativeOutcome);
+        IterativeCalculationWorkflowOutcome? concurrentOutcome = null;
+        if (submission.ConcurrentCalculation is { } concurrent)
+            concurrentOutcome = workflow.ChangeConcurrentCalculation(concurrent.Enabled, concurrent.ManualThreadCount);
+
+        return new CalculationOptionsSubmissionOutcome(modeOutcome, iterativeOutcome, concurrentOutcome);
     }
 }
