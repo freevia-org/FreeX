@@ -12,8 +12,8 @@ using FluentAssertions;
 namespace FreeX.App.Avalonia.Tests;
 
 /// <summary>
-/// WPF FormatCellsDialog._lastSelectedTab parity: a default (Number) open reuses the tab last
-/// selected in any Format Cells dialog; explicit non-Number requests open the requested tab.
+/// Excel / WPF FormatCellsDialog._lastSelectedTab parity: the generic Format Cells command reuses the
+/// tab last selected in any Format Cells dialog; explicit requests (Number included) open that tab.
 /// </summary>
 [Collection("AvaloniaHeadless")]
 public sealed class FormatCellsDialogLastSelectedTabTests
@@ -47,6 +47,17 @@ public sealed class FormatCellsDialogLastSelectedTabTests
                 dialog = Find(window);
                 Strip(dialog).SelectedIndex.Should().Be(4);
 
+                Cancel(dialog);
+                await DrainAsync();
+                await task;
+
+                // Excel: the Number group launcher / More Number Formats open Number even though Fill
+                // was used last; only the generic Format Cells command reopens on the remembered tab.
+                task = window.ShowFormatCellsDialogForTestAsync(0);
+                await DrainAsync();
+                dialog = Find(window);
+                Strip(dialog).SelectedIndex.Should().Be(0, "an explicit Number request opens Number");
+                Strip(dialog).SelectedIndex = 4;
                 Cancel(dialog);
                 await DrainAsync();
                 await task;

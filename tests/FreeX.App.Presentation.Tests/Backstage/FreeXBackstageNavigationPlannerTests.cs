@@ -30,14 +30,12 @@ public sealed class FreeXBackstageNavigationPlannerTests
 
         entries.Where(entry => entry.Kind == FreeXBackstageNavigationEntryKind.Pane)
             .Select(entry => entry.Pane)
-            .Should().Equal(FreeXBackstagePaneId.Home, FreeXBackstagePaneId.Open, FreeXBackstagePaneId.Info, FreeXBackstagePaneId.Print);
+            .Should().Equal(FreeXBackstagePaneId.Home, FreeXBackstagePaneId.New, FreeXBackstagePaneId.Open, FreeXBackstagePaneId.Info, FreeXBackstagePaneId.SaveAs, FreeXBackstagePaneId.Print);
 
         entries.Where(entry => entry.Kind == FreeXBackstageNavigationEntryKind.Command)
             .Select(entry => entry.Command)
             .Should().Equal(
-                FreeXBackstageCommandId.New,
                 FreeXBackstageCommandId.Save,
-                FreeXBackstageCommandId.SaveAs,
                 FreeXBackstageCommandId.Share,
                 FreeXBackstageCommandId.Export,
                 FreeXBackstageCommandId.Close,
@@ -73,7 +71,7 @@ public sealed class FreeXBackstageNavigationPlannerTests
     {
         var entries = FreeXBackstageNavigationPlanner.Build();
 
-        var saveAs = entries.Single(entry => entry.Command == FreeXBackstageCommandId.SaveAs);
+        var saveAs = entries.Single(entry => entry.Pane == FreeXBackstagePaneId.SaveAs);
         saveAs.AutomationId.Should().Be("BackstageSaveAsButton");
         saveAs.AutomationNameKey.Should().Be("MainWindow_TooltipTitle_SaveAs");
         saveAs.AutomationHelpTextKey.Should().Be("MainWindow_TooltipDescription_SaveTheWorkbookWithANewNameOrFormat");
