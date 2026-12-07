@@ -5,10 +5,10 @@ namespace FreeW.App.Avalonia;
 
 internal sealed partial class AutosaveAdapter
 {
-    internal static int ActiveAdapterCountForTests => AvaloniaAutosaveHost<TextDocument>.ActiveCount;
-    internal string SnapshotIdForTests => _host.Session.SnapshotId;
-    internal void SnapshotNowForTests() => _host.Session.Snapshot();
-    internal void SimulateCrashForTests() => _host.Session.Dispose();
+    internal static int ActiveAdapterCountForTests => AvaloniaAutosaveHost<TextDocument>.ActiveCount + OpenDocumentAutosaveRegistration.ActiveCount;
+    internal string SnapshotIdForTests => _host?.Session.SnapshotId ?? _getDocumentOwner?.Invoke()?.AutosaveSnapshotId ?? throw new InvalidOperationException("No current autosave owner.");
+    internal void SnapshotNowForTests() { if (_host is not null) _host.Session.Snapshot(); else _getDocumentOwner?.Invoke()?.Snapshot(); }
+    internal void SimulateCrashForTests() { if (_host is not null) _host.Session.Dispose(); else _getDocumentOwner?.Invoke()?.Dispose(); }
 
     static partial void ResolvePromptResponder(ref Func<string, bool>? responder) =>
         responder = RecoveryPromptDialog.TestResponder;

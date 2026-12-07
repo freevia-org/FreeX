@@ -21,7 +21,7 @@ namespace FreeW.App.Avalonia;
 /// </summary>
 internal sealed partial class AutosaveAdapter : IDisposable
 {
-    private readonly AvaloniaAutosaveHost<TextDocument> _host;
+    private readonly AvaloniaAutosaveHost<TextDocument>? _host;
 
     public AutosaveAdapter(
         DocumentView editor,
@@ -103,7 +103,11 @@ internal sealed partial class AutosaveAdapter : IDisposable
     /// <summary>
     /// Best-effort emergency snapshot for this window's document. Must never throw.
     /// </summary>
-    public void TryEmergencySnapshot() => _host.TryEmergencySnapshot();
+    public void TryEmergencySnapshot()
+    {
+        if (_host is not null) _host.TryEmergencySnapshot();
+        else AvaloniaBoundedDispatcherTransaction.TryExecute(() => _getDocumentOwner?.Invoke()?.TryEmergencySnapshot(), TimeSpan.FromSeconds(8));
+    }
 
     /// <summary>
     /// Attempts an emergency snapshot for every live window's document. Wired as the Avalonia
@@ -111,32 +115,43 @@ internal sealed partial class AutosaveAdapter : IDisposable
     /// crash takes the same best-effort snapshot FreeX's Avalonia host does instead of losing every
     /// edit since the last periodic autosave tick.
     /// </summary>
-    public static void TryEmergencySnapshots() => AvaloniaAutosaveHost<TextDocument>.TrySnapshotAll();
+    public static void TryEmergencySnapshots()
+    {
+        AvaloniaAutosaveHost<TextDocument>.TrySnapshotAll();
+        OpenDocumentAutosaveRegistration.TrySnapshotAll();
+    }
 
     /// <summary>Start the periodic autosave loop. Safe to call from any thread.</summary>
-    public void Start() => _host.Start();
+    public void Start()
+    {
+        if (_host is not null) _host.Start();
+        else if (_getDocumentOwner?.Invoke() is { } owner) OpenDocumentAutosaveRegistration.Start(owner);
+    }
 
     /// <summary>
     /// Stop the loop and delete the current-session snapshot (clean exit). Awaitable so the
     /// window's Closing handler can ensure cleanup before the process exits.
     /// </summary>
-    public Task StopAsync() => _host.StopAsync();
+    public Task StopAsync() => _host?.StopAsync() ?? Task.CompletedTask;
 
     /// <summary>
     /// Check for recovery candidates from a previous session and offer each one in order.
     /// Must be called from the UI thread (it may show an Avalonia dialog).
     /// Errors are swallowed -- recovery is best-effort and never blocks startup.
     /// </summary>
-    public Task OfferRecoveryAsync(Window owner) => _host.OfferRecoveryAsync(owner);
+    public Task OfferRecoveryAsync(Window owner) => _host?.OfferRecoveryAsync(owner) ?? RecoverDocumentOwnedAsync(owner, manual: false);
 
     /// <summary>
     /// Manual Backstage &gt; Open &gt; "Recover Unsaved" command. Reachable at any point mid-session,
     /// possibly against a dirty document, so restoring into THIS window runs the save/discard dirty
     /// gate supplied as <c>confirmDiscardOrSaveAsync</c> first.
     /// </summary>
-    public Task RecoverUnsavedDocumentsAsync(Window owner) => _host.RecoverManuallyAsync(owner);
+    public Task RecoverUnsavedDocumentsAsync(Window owner) => _host?.RecoverManuallyAsync(owner) ?? RecoverDocumentOwnedAsync(owner, manual: true);
 
-    public void Dispose() => _host.Dispose();
+    public void Dispose()
+    {
+        _host?.Dispose(); _getDocumentOwner = null; _recoverDocumentCandidate = null;
+    }
 
     private static bool? ResolvePromptResponse(string message)
     {

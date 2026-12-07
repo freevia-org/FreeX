@@ -381,6 +381,14 @@ public sealed class OpenDocumentFileSession : IDisposable
         if (_windows.Remove(window)) { window.Retire(); Publish(); }
     }
 
+    /// <summary>Plans recovery from this document-owned store without constructing another live
+    /// autosave session. Recovery UI and candidate completion remain invocation-scoped.</summary>
+    public IReadOnlyList<AutosaveRecoveryPlan> PlanRecoveries()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        return _autosave.PlanRecoveries();
+    }
+
     public void Snapshot() => SnapshotCore(false);
     public void TryEmergencySnapshot() => SnapshotCore(true);
     private void SnapshotCore(bool emergency)
