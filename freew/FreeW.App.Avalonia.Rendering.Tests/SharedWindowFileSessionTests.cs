@@ -209,6 +209,32 @@ public sealed class SharedWindowFileSessionTests
         return true;
     }, CancellationToken.None);
 
+    [Fact]
+    public Task CompletedSaveCannotPublishItsRetiredOwnersPathOrRecentsIntoAReplacementView() => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var path = fixture.PathFor("retired-save.docx");
+        var source = fixture.CreateSource(savePicker: _ => Task.FromResult<FreeWDocumentSavePickerResult?>(new(path)));
+        source.Editor.InsertText("actual saved source");
+        var acceptedOwner = Field<OpenDocumentFileSession>(source, "_documentSession");
+        var membership = Field<OpenDocumentFileWindow>(source, "_documentWindow");
+        var replacement = Document("replacement source stays dirty untitled"); var replaced = false;
+        using var observe = membership.ObserveState(state =>
+        {
+            if (replaced || state.Path != path || state.IsDirty) return;
+            replaced = true;
+            source.Editor.LoadDocument(replacement); // real native unscoped-load route during accepted write publication
+        });
+        var save = (Task<bool>)typeof(MainWindow).GetMethod("SaveAsAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(source, null)!;
+        (await save).Should().BeTrue("the original disk write actually succeeded before its view retired");
+        replaced.Should().BeTrue(); DocxReader.Read(path).PlainText.Should().Contain("actual saved source").And.NotContain("replacement source");
+        source.Editor.Document.Should().BeSameAs(replacement);
+        Field<OpenDocumentFileSession>(source, "_documentSession").Should().NotBeSameAs(acceptedOwner);
+        Workflow(source).CurrentPath.Should().BeNull(); Workflow(source).IsDirty.Should().BeTrue();
+        Workflow(source).RecentEntries.Select(entry => entry.Path).Should().NotContain(path,
+            "a successful retired invocation cannot publish into another source's native file workflow");
+        return true;
+    }, CancellationToken.None);
+
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static (WeakReference Original, MainWindow Peer) CreateOriginalAndRequestClose(Fixture fixture)
     {

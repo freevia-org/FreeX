@@ -110,6 +110,56 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
     }
 
     [Fact]
+    public async Task AcceptedOpenCannotPublishAfterItsFilenameCallbackReplacesTheCanonicalOwner()
+    {
+        var owners = new List<OpenDocumentFileSession>();
+        OpenDocumentFileSession Own(TextDocument document)
+        {
+            var owner = new OpenDocumentFileSession(new(document), new(), autosave: new(ports =>
+                new FreeWAutosaveSession(ports, new AutosaveSnapshotStore(PathFor("recovery-" + owners.Count)))));
+            owners.Add(owner); return owner;
+        }
+        try
+        {
+            var current = Own(Document("prior source")); var membership = current.AttachWindow();
+            var replacement = Own(Document("replacement owner")); var replacementMembership = replacement.AttachWindow();
+            var lifecycle = Lifecycle(); var replacementPath = PathFor("replacement.docx");
+            var candidatePath = PathFor("opened-candidate.docx"); var candidate = Document("accepted opened source");
+            candidate.UpdateFieldsOnOpen = true; DocxSnapshotCodec.Write(candidate, candidatePath);
+            OpenDocumentFileSession? admitted = null; var filenameCallbacks = 0; var fieldCallbacks = 0;
+            var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => current.Document,
+                (_, _) => throw new InvalidOperationException("typed native adoption is required"),
+                SetCurrentFileName: _ =>
+                {
+                    filenameCallbacks++; current = replacement; membership = replacementMembership;
+                    lifecycle.MarkDirtyWithPath(replacementPath); // real host chrome mirror for its newly admitted source
+                }, UpdateFieldsAsync: _ => { fieldCallbacks++; return ValueTask.CompletedTask; })
+            {
+                CaptureLoadCurrentness = () =>
+                {
+                    var captured = current; var window = membership;
+                    return () => ReferenceEquals(current, captured) && ReferenceEquals(membership, window) && window.IsCurrent;
+                },
+                TryLoadOpenedDocumentAsync = (result, _) =>
+                {
+                    result.Document.UpdateFieldsOnOpen.Should().BeTrue();
+                    admitted = Own(result.Document); current = admitted; membership = admitted.AttachWindow();
+                    return ValueTask.FromResult(true);
+                }
+            });
+            var result = await workflow.OpenPathAsync(candidatePath);
+            result.Outcome.Should().Be(DocumentFileExecutionOutcome.Succeeded,
+                "successful native adoption remains a fact even when a later callback replaces its view");
+            admitted.Should().NotBeNull(); admitted!.Document.PlainText.Should().Contain("accepted opened source");
+            filenameCallbacks.Should().Be(1); current.Should().BeSameAs(replacement);
+            lifecycle.CurrentPath.Should().Be(replacementPath); lifecycle.IsDirty.Should().BeTrue();
+            fieldCallbacks.Should().Be(0, "field preparation cannot target a source that retired in the filename callback");
+            lifecycle.RecentEntries.Select(entry => entry.Path).Should().NotContain(candidatePath);
+        }
+        finally { foreach (var owner in owners) owner.Dispose(); }
+    }
+
+    [Fact]
     public void LiveViewNumberReservationDoesNotSerializeTheDocument()
     {
         var planner = new FreeWDocumentWindowPlanner(); planner.ReserveNextViewNumber().Should().Be(2);
