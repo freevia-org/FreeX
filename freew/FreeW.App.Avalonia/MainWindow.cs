@@ -338,6 +338,7 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
+        _editor.NoteRevisionNavigationRequested += OnNoteRevisionNavigationRequested;
         _notesPane.ConfigureEditorContextMenu(editor =>
         {
             ConfigureEditorContextMenu(editor);
