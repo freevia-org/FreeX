@@ -26,7 +26,7 @@ public sealed class MainWindowCommentAdmissionTests
 
     public static IEnumerable<object[]> Cases =>
         from reply in new[] { false, true }
-        from scenario in new[] { "accept", "cancel", "replace", "peer-target", "peer-protection", "comments-only", "retire" }
+        from scenario in new[] { "accept", "cancel", "replace", "peer-target", "peer-protection", "comments-only", "retire", "caret-switch" }
         select new object[] { reply, scenario };
 
     [Theory]
@@ -66,6 +66,11 @@ public sealed class MainWindowCommentAdmissionTests
             owner.RecordExternalMutation(); peer.Editor.InvalidateAfterExternalMutation();
             if (reply) source.Comments[7].Should().NotBeSameAs(originalThread);
             else source.Blocks[0].Should().NotBeSameAs(originalParagraph);
+        }
+        else if (scenario == "caret-switch")
+        {
+            window.Editor.FindNext("SECOND").Should().BeTrue(); window.Editor.SelectedText.Should().Be("SECOND");
+            owner.GetCommittedState().Should().Be(initialState, "native target movement must be tested without a source transition");
         }
         else if (scenario == "peer-protection") peer.Editor.SetProtection(ProtectionMode.ReadOnly);
         else if (scenario == "retire") window.Editor.Dispose();
