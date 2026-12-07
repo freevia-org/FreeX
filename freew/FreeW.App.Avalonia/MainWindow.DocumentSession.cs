@@ -62,8 +62,8 @@ public sealed partial class MainWindow
         if (configuration is not null && double.IsFinite(configuration.Bounds.Width) && configuration.Bounds.Width > 0)
         {
             var width = configuration.Bounds.Width;
-            preparation.Measure(new Avalonia.Size(width, double.PositiveInfinity));
-            preparation.Arrange(new Avalonia.Rect(0, 0, width, Math.Max(1, preparation.DesiredSize.Height)));
+            preparation.Measure(new global::Avalonia.Size(width, double.PositiveInfinity));
+            preparation.Arrange(new global::Avalonia.Rect(0, 0, width, Math.Max(1, preparation.DesiredSize.Height)));
         }
         preparation.CurrentFileName = path is null ? null : Path.GetFileName(path);
         preparation.UpdateFields();

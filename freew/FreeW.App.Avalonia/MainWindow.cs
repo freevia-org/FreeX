@@ -172,7 +172,6 @@ public sealed partial class MainWindow : Window
     private HorizontalAlignment _editorAlignmentBeforeReadMode = HorizontalAlignment.Stretch;
     private Thickness _editorMarginBeforeReadMode;
     private IBrush _workspaceBackgroundBeforeReadMode = Brushes.Transparent;
-    private bool _suppressEditorDirty;
     private ReadAloudSession? _readAloudSession;
     private readonly Func<ReadAloudSettings, ISpeechEngine> _createSpeechEngine;
     private CancellationTokenSource? _printCancellation;
@@ -4829,7 +4828,7 @@ public sealed partial class MainWindow : Window
             finally { _synchronizingSplitEditors = false; }
         }
 
-        if (!_suppressEditorDirty && !_changingDocumentBinding)
+        if (!_changingDocumentBinding)
             SyncDocumentFileChrome();
 
         UpdateStatus(ResolveActiveDocumentEditor());
