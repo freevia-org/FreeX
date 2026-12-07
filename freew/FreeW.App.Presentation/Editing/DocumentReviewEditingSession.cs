@@ -65,16 +65,13 @@ public sealed record RevisionTargetDecision(
 
     private RevisionEntry? ResolveCurrent(TextDocument document)
     {
+        if (Entry.Target == RevisionEntryTarget.ParagraphProperties && !RevisionList.IsCurrent(document, Entry)) return null;
         var entries = RevisionList.Enumerate(document);
         if (RevisionIndex < 0 || RevisionIndex >= entries.Count)
             return null;
 
         var current = entries[RevisionIndex];
-        return ReferenceEquals(current.Paragraph, Entry.Paragraph)
-               && ReferenceEquals(current.Run, Entry.Run)
-               && current.Kind == Entry.Kind
-            ? current
-            : null;
+        return RevisionList.IsSameTarget(current, Entry) ? current : null;
     }
 }
 
@@ -381,14 +378,13 @@ public sealed class DocumentReviewEditingSession
     public RevisionTargetDecision? ResolveRevisionTarget(RevisionEntry entry)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Target == RevisionEntryTarget.ParagraphProperties && !RevisionList.IsCurrent(_editingSession.Document, entry)) return null;
 
         var entries = ListRevisions();
         for (var index = 0; index < entries.Count; index++)
         {
             var current = entries[index];
-            if (ReferenceEquals(current.Paragraph, entry.Paragraph)
-                && ReferenceEquals(current.Run, entry.Run)
-                && current.Kind == entry.Kind)
+            if (RevisionList.IsSameTarget(current, entry))
             {
                 return new RevisionTargetDecision(index, TopLevelBlockIndexOf(current.Paragraph), current);
             }

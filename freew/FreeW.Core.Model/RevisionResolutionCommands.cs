@@ -36,6 +36,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
 
     protected static Paragraph? GetEntrySnapshotParagraph(TextDocument document, RevisionEntry entry)
     {
+        if (entry.Target == RevisionEntryTarget.ParagraphProperties) return entry.Paragraph;
         // Resolving a paragraph mark can merge its container; a single-paragraph snapshot cannot undo it.
         if (entry.Run is null)
             return null;

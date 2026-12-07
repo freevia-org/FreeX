@@ -152,8 +152,10 @@ internal static class ReviewingPaneEntryExtensions
     {
         for (var index = 0; index < entries.Count; index++)
         {
-            if (entries[index] == entry)
-                return index;
+            var current = entries[index];
+            var same = current.Target == RevisionEntryTarget.ParagraphProperties || entry.Target == RevisionEntryTarget.ParagraphProperties
+                ? RevisionList.IsSameTarget(current, entry) : current == entry;
+            if (same) return index;
         }
         return -1;
     }

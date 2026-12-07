@@ -79,6 +79,7 @@ internal sealed class ResolveOneRevisionCommand(
 
     protected override IReadOnlyList<Paragraph>? TargetParagraphs(TextDocument document)
     {
+        if (target.Entry.Target == RevisionEntryTarget.ParagraphProperties) return [target.Entry.Paragraph];
         if (target.Entry.Run is null) return null;
         var paragraph = target.Entry.Paragraph;
         if (target.Entry.Run is { } run

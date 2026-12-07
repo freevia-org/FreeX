@@ -525,6 +525,19 @@ public static class TrackChanges
         paragraph.MarkRevisionDateXml = null;
     }
 
+    // Resolves only pPr metadata. Selective review and bulk review share the same prior-style policy.
+    internal static bool ResolveParagraphProperties(Paragraph paragraph, bool accept)
+    {
+        if (paragraph.ParagraphFormatRevision is not { } revision) return false;
+        if (!accept)
+        {
+            paragraph.Formatting = revision.PreviousParagraphFormatting;
+            if (revision.PreviousStyle is { } previousStyle) paragraph.StyleId = previousStyle.StyleId;
+        }
+        paragraph.ParagraphFormatRevision = null;
+        return true;
+    }
+
     // Resolve all run-level and paragraph-formatting revision marks in one paragraph. On accept,
     // deletions are dropped and insertions kept; on reject, insertions are dropped and deletions kept. A
     // tracked formatting change (FormatRevision on runs, ParagraphFormatRevision on the paragraph) is
@@ -535,16 +548,7 @@ public static class TrackChanges
         var resolved = 0;
         // Paragraph-level tracked formatting change (w:pPrChange): accept keeps current formatting,
         // reject restores the previous paragraph formatting captured in ParagraphFormatRevision.
-        if (paragraph.ParagraphFormatRevision is { } pFormatRevision)
-        {
-            if (!accept)
-            {
-                paragraph.Formatting = pFormatRevision.PreviousParagraphFormatting;
-                if (pFormatRevision.PreviousStyle is { } previousStyle)
-                    paragraph.StyleId = previousStyle.StyleId;
-            }
-            paragraph.ParagraphFormatRevision = null; resolved++;
-        }
+        if (ResolveParagraphProperties(paragraph, accept)) resolved++;
 
         for (var i = paragraph.Runs.Count - 1; i >= 0; i--)
         {
