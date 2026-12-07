@@ -357,7 +357,9 @@ internal static class XlsxWorkbookMetadataReader
                 XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "iterate"),
                 XlsxXmlAttributeReader.ReadIntAttribute(calcPr, "iterateCount"),
                 XlsxXmlAttributeReader.ReadDoubleAttribute(calcPr, "iterateDelta"),
-                XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "fullPrecision", defaultValue: true));
+                XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "fullPrecision", defaultValue: true),
+            XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "concurrentCalc", defaultValue: true),
+            ReadConcurrentManualThreadCount(calcPr));
         }
         catch
         {
@@ -602,8 +604,16 @@ internal static class XlsxWorkbookMetadataReader
             XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "iterate"),
             XlsxXmlAttributeReader.ReadIntAttribute(calcPr, "iterateCount"),
             XlsxXmlAttributeReader.ReadDoubleAttribute(calcPr, "iterateDelta"),
-            XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "fullPrecision", defaultValue: true));
+            XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "fullPrecision", defaultValue: true),
+            XlsxXmlAttributeReader.ReadBoolAttribute(calcPr, "concurrentCalc", defaultValue: true),
+            ReadConcurrentManualThreadCount(calcPr));
     }
+
+    // Excel's "Number of calculation threads: Manually" value (1..1024); anything else is ignored.
+    private static int? ReadConcurrentManualThreadCount(XElement calcPr) =>
+        XlsxXmlAttributeReader.ReadIntAttribute(calcPr, "concurrentManualCount") is { } count && count is >= 1 and <= 1024
+            ? count
+            : null;
 
     private static IReadOnlyList<XlsxWorkbookCustomView> LoadCustomViews(XDocument workbookXml)
     {
@@ -641,7 +651,9 @@ internal sealed record WorkbookCalculationProperties(
     bool IterativeCalculation,
     int? MaxIterations,
     double? MaxChange,
-    bool FullPrecision)
+    bool FullPrecision,
+    bool ConcurrentCalculation = true,
+    int? ConcurrentManualThreadCount = null)
 {
     public static WorkbookCalculationProperties Default { get; } = new(null, false, false, false, null, null, true);
 }
