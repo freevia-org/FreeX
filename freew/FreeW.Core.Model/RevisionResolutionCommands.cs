@@ -22,13 +22,15 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
     public bool WasResolved { get; private set; }
 
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
-        (_replayOwnership ??= new(context.Document)).Capture(capture, context);
+        (_replayOwnership ??= new(context.Document, includeParagraphPropertiesOwners: ParagraphPropertiesHistoryTarget is not null
+            || ResolvesAllProperties && RevisionList.GroupedPropertiesOwners(context.Document).Count != 0)).Capture(capture, context);
 
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
         (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
 
     protected abstract bool Resolve(TextDocument document);
     protected virtual RevisionEntry? ParagraphPropertiesHistoryTarget => null;
+    protected virtual bool ResolvesAllProperties => false;
 
     private void ValidateParagraphPropertiesHistoryTarget(TextDocument document, bool apply)
     {
@@ -68,7 +70,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         _lastFailureLeftSourceUnchanged = false;
         ValidateParagraphPropertiesHistoryTarget(context.Document, apply: true);
         IRevisionSnapshot snapshot = CaptureSnapshot(context.Document,
-            GetTargetParagraph(context.Document) is { } paragraph ? [paragraph] : null);
+            GetTargetParagraph(context.Document) is { } paragraph ? [paragraph] : null, ParagraphPropertiesHistoryTarget, ResolvesAllProperties);
         WasResolved = Resolve(context.Document);
         if (WasResolved) snapshot.SealAfterResolution();
         _snapshot = WasResolved ? snapshot : null;
@@ -96,8 +98,16 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             || RevisionList.CanResolve(document, entry, accept: false));
     }
 
-    internal static IRevisionSnapshot CaptureSnapshot(TextDocument document, IReadOnlyList<Paragraph>? targets) =>
-        targets is null ? DocumentSnapshot.Capture(document) : ParagraphCommandSnapshot.Capture(document, targets);
+    internal static IRevisionSnapshot CaptureSnapshot(TextDocument document, IReadOnlyList<Paragraph>? targets, RevisionEntry? propertiesTarget = null, bool includeGroupedProperties = false)
+    {
+        if (propertiesTarget is not null)
+        {
+            if (propertiesTarget.Target != RevisionEntryTarget.ParagraphProperties || propertiesTarget.PropertiesWitness is not { } witness)
+                throw new InvalidOperationException("A focused properties snapshot requires its original source witness.");
+            return new ParagraphPropertiesCommandSnapshot(document, witness.Owner);
+        }
+        return targets is null ? DocumentSnapshot.Capture(document, includeGroupedProperties) : ParagraphCommandSnapshot.Capture(document, targets);
+    }
 
     internal interface IRevisionSnapshot
     {
@@ -105,6 +115,19 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots { get; }
         void SealAfterResolution() { }
         void Restore(TextDocument document);
+    }
+
+    private sealed class ParagraphPropertiesCommandSnapshot(TextDocument document, RevisionList.ParagraphPropertiesOwner owner) : IRevisionSnapshot
+    {
+        private readonly ParagraphSnapshot _paragraph = ParagraphSnapshot.Capture(owner.Paragraph);
+        public int EstimatedBytes => owner.EstimatedBytes + _paragraph.EstimatedBytes;
+        public IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots => [_paragraph];
+        public void Restore(TextDocument current)
+        {
+            if (!ReferenceEquals(document, current) || !owner.IsOwnerCurrent(current))
+                throw new InvalidOperationException("The resolved properties paragraph lost its original physical owner.");
+            _paragraph.ValidateAttachments(); _paragraph.Restore();
+        }
     }
 
     private sealed class ParagraphCommandSnapshot : IRevisionSnapshot
@@ -143,6 +166,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         private readonly TextDocument _document;
         private readonly List<Block> _blocks;
         private readonly StorySnapshotGraph _graph;
+        private readonly GroupedPropertiesSnapshot[] _groupedProperties;
         private Block[]? _appliedBlocks;
         private SectionHeadersFooters[]? _appliedSectionSlots;
         private HeaderFooter?[][]? _appliedStories;
@@ -152,20 +176,23 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         private (Endnote Note, NoteOrderedStory? Story)[]? _appliedEndnoteStories;
         private readonly (Section Section, SectionHeadersFooters Owners, HeaderFooter?[] Stories)[] _originalSections;
 
-        private DocumentSnapshot(TextDocument document, List<Block> blocks, StorySnapshotGraph graph)
+        private DocumentSnapshot(TextDocument document, List<Block> blocks, StorySnapshotGraph graph, bool includeGroupedProperties)
         {
             _document = document;
             _blocks = blocks;
             _graph = graph;
+            _groupedProperties = includeGroupedProperties
+                ? RevisionList.GroupedPropertiesOwners(document).Select(owner => new GroupedPropertiesSnapshot(owner)).ToArray() : [];
             _originalSections = document.Sections.Select(section => (section, section.HeadersFooters, Slots(section.HeadersFooters))).ToArray();
         }
 
         public int EstimatedBytes => 128 + _blocks.Count * 16 + (_appliedBlocks?.Length ?? 0) * IntPtr.Size
             + _originalSections.Length * 128 + (_appliedSectionSlots?.Length ?? 0) * 7 * IntPtr.Size
-            + ((_appliedFootnotes?.Length ?? 0) + (_appliedEndnotes?.Length ?? 0)) * 32 + _graph.EstimatedBytes;
+            + ((_appliedFootnotes?.Length ?? 0) + (_appliedEndnotes?.Length ?? 0)) * 32 + _graph.EstimatedBytes
+            + _groupedProperties.Sum(snapshot => snapshot.EstimatedBytes);
         public IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots => _graph.ParagraphSnapshots;
 
-        public static DocumentSnapshot Capture(TextDocument document)
+        public static DocumentSnapshot Capture(TextDocument document, bool includeGroupedProperties)
         {
             HeaderFooter.ValidateOrderedDocumentOwnership(document);
             var blocks = document.Blocks.ToList();
@@ -194,12 +221,14 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             foreach (var note in document.Endnotes.Values)
                 graph.CaptureNote(note.OrderedStory, note.Content);
 
-            return new DocumentSnapshot(document, blocks, graph);
+            return new DocumentSnapshot(document, blocks, graph, includeGroupedProperties);
         }
 
         public void SealAfterResolution()
         {
             _graph.SealAfterResolution();
+            var groupedBoundaries = RevisionList.SealAppliedPropertiesOwners(_groupedProperties.Select(snapshot => snapshot.Owner).ToArray());
+            for (var index = 0; index < _groupedProperties.Length; index++) _groupedProperties[index].SealAfterResolution(groupedBoundaries[index]);
             _appliedBlocks = _document.Blocks.ToArray();
             _appliedSectionSlots = _document.Sections.Select(section => section.HeadersFooters).ToArray();
             _appliedStories = _appliedSectionSlots.Select(Slots).ToArray();
@@ -230,13 +259,33 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
                 || _appliedFootnoteStories is null || _appliedFootnoteStories.Any(pair => !ReferenceEquals(pair.Note.OrderedStory, pair.Story))
                 || _appliedEndnoteStories is null || _appliedEndnoteStories.Any(pair => !ReferenceEquals(pair.Note.OrderedStory, pair.Story)))
                 throw new InvalidOperationException("A resolved note or header/footer attachment changed before Undo.");
+            RevisionList.ValidateAppliedPropertiesOwners(document, _groupedProperties.Select(snapshot => snapshot.AppliedBoundary).ToArray());
             _graph.Restore();
+            foreach (var snapshot in _groupedProperties) snapshot.Restore();
             document.Blocks.Clear();
             document.Blocks.AddRange(_blocks);
         }
 
         private static HeaderFooter?[] Slots(SectionHeadersFooters slots) =>
             [slots.Header, slots.Footer, slots.FirstHeader, slots.FirstFooter, slots.EvenHeader, slots.EvenFooter];
+    }
+
+    // The added bulk scope is pPr only: no grouped run/mark state is resolved or overwritten.
+    private sealed class GroupedPropertiesSnapshot(RevisionList.ParagraphPropertiesOwner owner)
+    {
+        private readonly ParagraphFormatting _formatting = owner.Paragraph.Formatting;
+        private readonly string? _style = owner.Paragraph.StyleId;
+        private readonly ParagraphFormatRevision? _revision = owner.Paragraph.ParagraphFormatRevision;
+        private RevisionList.PropertiesAppliedBoundary? _applied;
+        internal RevisionList.ParagraphPropertiesOwner Owner => owner;
+        internal RevisionList.PropertiesAppliedBoundary AppliedBoundary => _applied ?? throw new InvalidOperationException("The grouped properties operation was not sealed.");
+        internal int EstimatedBytes => 512 + owner.EstimatedBytes * 2 + (_formatting.TabStops.Count + (_revision?.PreviousParagraphFormatting.TabStops.Count ?? 0)) * 32;
+        internal void SealAfterResolution(RevisionList.PropertiesAppliedBoundary boundary) => _applied = boundary;
+        internal void Restore()
+        {
+            owner.Paragraph.Formatting = _formatting; owner.Paragraph.StyleId = _style;
+            owner.Paragraph.ParagraphFormatRevision = _revision;
+        }
     }
 
     /// <summary>
@@ -613,6 +662,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
 internal sealed class AcceptAllRevisionsCommand : RevisionResolutionCommand
 {
     public override string Label => "Accept All Changes";
+    protected override bool ResolvesAllProperties => true;
 
     protected override bool Resolve(TextDocument document)
     {
@@ -623,6 +673,7 @@ internal sealed class AcceptAllRevisionsCommand : RevisionResolutionCommand
 internal sealed class RejectAllRevisionsCommand : RevisionResolutionCommand
 {
     public override string Label => "Reject All Changes";
+    protected override bool ResolvesAllProperties => true;
 
     protected override bool Resolve(TextDocument document)
     {

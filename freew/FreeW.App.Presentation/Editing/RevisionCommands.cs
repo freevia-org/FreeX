@@ -20,6 +20,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
     protected abstract bool CanResolve(TextDocument document);
     protected abstract bool Resolve(TextDocument document);
     protected virtual RevisionEntry? ParagraphPropertiesHistoryTarget => null;
+    protected virtual bool ResolvesAllProperties => false;
 
     private void ValidateParagraphPropertiesHistoryTarget(TextDocument document, bool apply)
     {
@@ -32,7 +33,8 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
     public bool HasEffect(IDocumentCommandContext context) => CanResolve(context.Document);
 
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
-        (_replayOwnership ??= new(context.Document)).Capture(capture, context);
+        (_replayOwnership ??= new(context.Document, includeParagraphPropertiesOwners: ParagraphPropertiesHistoryTarget is not null
+            || ResolvesAllProperties && RevisionList.GroupedPropertiesOwners(context.Document).Count != 0)).Capture(capture, context);
 
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
         (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
@@ -45,7 +47,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
         _snapshot = null;
         _paragraphSnapshots = null;
         if (!CanResolve(context.Document)) return;
-        var snapshot = RevisionResolutionCommand.CaptureSnapshot(context.Document, TargetParagraphs(context.Document));
+        var snapshot = RevisionResolutionCommand.CaptureSnapshot(context.Document, TargetParagraphs(context.Document), ParagraphPropertiesHistoryTarget, ResolvesAllProperties);
         WasResolved = Resolve(context.Document);
         if (!WasResolved) return;
         snapshot.SealAfterResolution();
@@ -68,6 +70,7 @@ internal abstract class RevisionResolveCommandBase : IDocumentCommand, IDocument
 internal sealed class AcceptAllRevisionsCommand : RevisionResolveCommandBase
 {
     public override string Label => "Accept All Changes";
+    protected override bool ResolvesAllProperties => true;
 
     protected override bool CanResolve(TextDocument document) =>
         TrackChanges.HasResolvableRevisions(document, accept: true);
@@ -78,6 +81,7 @@ internal sealed class AcceptAllRevisionsCommand : RevisionResolveCommandBase
 internal sealed class RejectAllRevisionsCommand : RevisionResolveCommandBase
 {
     public override string Label => "Reject All Changes";
+    protected override bool ResolvesAllProperties => true;
 
     protected override bool CanResolve(TextDocument document) =>
         TrackChanges.HasResolvableRevisions(document, accept: false);

@@ -3,7 +3,7 @@ namespace FreeW.Core.Model;
 // Resolution can detach a paragraph, row, section or entire story. Retain the actual owners
 // observed before execution, and read their applied edges as well as the live graph afterward.
 // These are ownership witnesses, not replacement graphs or another revision implementation.
-internal sealed class RevisionReplayOwnership(TextDocument document)
+internal sealed class RevisionReplayOwnership(TextDocument document, bool includeParagraphPropertiesOwners = false)
 {
     private readonly HashSet<Block> _blocks = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Section> _sections = new(ReferenceEqualityComparer.Instance);
@@ -11,6 +11,7 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
     private readonly HashSet<HeaderFooter> _stories = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Footnote> _footnotes = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Endnote> _endnotes = new(ReferenceEqualityComparer.Instance);
+    private readonly HashSet<DrawingGroup> _groups = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Shape> _shapes = new(ReferenceEqualityComparer.Instance);
     private readonly HashSet<Run> _runs = new(ReferenceEqualityComparer.Instance);
     private readonly record struct NoteOwner(int Id, object Note);
@@ -18,6 +19,7 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
     internal void Capture(DocumentOwnershipCapture capture, IDocumentCommandContext context)
     {
         var visited = new HashSet<Block>(ReferenceEqualityComparer.Instance);
+        var visitedGroups = new HashSet<DrawingGroup>(ReferenceEqualityComparer.Instance);
         if (!ReferenceEquals(context.Document, document)) throw DocumentOwnershipView.Stale();
         capture.Blocks(document);
         capture.Add(document, "revision-final-slots", () => [document.FinalSectionHeadersFooters]);
@@ -67,12 +69,32 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
         // Revisit old blocks as well: later siblings can replace literal runs without changing
         // the canonical paragraph, while an attached shape still needs an exact owner fence.
         foreach (var block in _blocks.ToArray()) Observe(block);
+        if (includeParagraphPropertiesOwners)
+            foreach (var group in _groups.ToArray()) ObserveGroup(group);
         foreach (var shape in _shapes.ToArray())
             Roots(shape, "text", () => shape.TextParagraphs);
         foreach (var block in _blocks) capture.Block(block);
         foreach (var run in _runs)
+        {
             capture.Add(run, "revision-shape", () => [run.Shape]);
+            if (includeParagraphPropertiesOwners)
+                capture.Add(run, "revision-drawing-group", () => [run.DrawingGroup]);
+        }
 
+        // Optional source-edge proof for pPr operations only. This does not resolve any grouped
+        // run/mark revision, nor bypass the normal boundary or recorded stage validation.
+        void ObserveGroup(DrawingGroup group)
+        {
+            if (!visitedGroups.Add(group)) return;
+            _groups.Add(group);
+            capture.Add(group, "revision-group-children", () => group.Children.ToArray());
+            foreach (var child in group.Children)
+                if (child is Shape shape)
+                {
+                    _shapes.Add(shape); Roots(shape, "text", () => shape.TextParagraphs);
+                }
+                else if (child is DrawingGroup nested) ObserveGroup(nested);
+        }
         void Roots(object owner, string member, Func<IEnumerable<Block>> read)
         {
             capture.Add(owner, member, () => read().Cast<object?>().ToArray());
@@ -89,6 +111,8 @@ internal sealed class RevisionReplayOwnership(TextDocument document)
                     _runs.Add(run);
                     if (run.Shape is { } shape && _shapes.Add(shape))
                         Roots(shape, "text", () => shape.TextParagraphs);
+                    if (includeParagraphPropertiesOwners && run.DrawingGroup is { } group)
+                        ObserveGroup(group);
                 }
             }
             else if (block is Table table)

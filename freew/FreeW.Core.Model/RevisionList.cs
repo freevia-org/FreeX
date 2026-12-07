@@ -52,7 +52,7 @@ public sealed record RevisionEntry(
 /// <see cref="Reject"/> resolve exactly one of them (leaving every other revision untouched), reusing the
 /// same accept/reject semantics as <see cref="TrackChanges"/>. Nothing here touches the editor or docx layers.
 /// </summary>
-public static class RevisionList
+public static partial class RevisionList
 {
     /// <summary>
     /// Every tracked change reachable anywhere <see cref="TrackChanges"/> resolves one — the document body
@@ -63,32 +63,18 @@ public static class RevisionList
     /// (<see cref="Paragraph.MarkRevision"/>, a <see cref="RevisionEntry"/> with a null <see cref="RevisionEntry.Run"/>),
     /// as a <see cref="RevisionEntry"/>. A single run can yield two entries when it is both inserted/deleted
     /// and format-changed (mirroring how <see cref="TrackChanges"/> resolves the two marks independently).
-    /// A uniquely owned top-level body paragraph's properties revision adds a separate Formatting row
+    /// A uniquely owned modeled paragraph's properties revision adds a separate Formatting row
     /// after its existing run/mark rows. Other story run/mark order and duplicates stay unchanged.
     /// Order drives the Reviewing Pane and Previous/Next navigation.
     /// </summary>
     public static IReadOnlyList<RevisionEntry> Enumerate(TextDocument document)
     {
         var entries = new List<RevisionEntry>();
-        // Preserve the existing all-story walk exactly, including duplicate run/mark occurrences.
+        // Ownership is captured once. The legacy stream remains the emission/index contract,
+        // never the authority used to reconstruct a physical source address.
+        var ledger = PropertiesOwnerLedger.Capture(document);
         var paragraphs = EnumerateParagraphs(document).ToArray();
-        var occurrences = new Dictionary<Paragraph, (int Count, int Ordinal)>(ReferenceEqualityComparer.Instance);
-        for (var ordinal = 0; ordinal < paragraphs.Length; ordinal++)
-        {
-            var source = paragraphs[ordinal];
-            occurrences.TryGetValue(source, out var previous);
-            occurrences[source] = (previous.Count + 1, ordinal);
-        }
-        var properties = new Dictionary<int, ParagraphPropertiesWitness>();
-        for (var slot = 0; slot < document.Blocks.Count; slot++)
-            if (document.Blocks[slot] is Paragraph source && source.ParagraphFormatRevision is not null
-                && occurrences.TryGetValue(source, out var occurrence) && occurrence.Count == 1)
-            {
-                // The canonical slot comes ONLY from this indexed root walk, never a flattened
-                // ordinal or first paragraph-reference match. The ordinal is an emission join key.
-                try { properties.Add(occurrence.Ordinal, new(document, slot, source)); }
-                catch (InvalidOperationException) { } // An invalid owner supplies no new pPr authority.
-            }
+        var properties = ledger.EmissionPoints(paragraphs);
         var blockIndex = 0;
         foreach (var paragraph in paragraphs)
         {
@@ -109,13 +95,15 @@ public static class RevisionList
             else if (paragraph.MarkRevision == RevisionKind.Deleted)
                 entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Deletion, paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, markText, paragraph, null));
 
-            if (properties.TryGetValue(blockIndex, out var witness))
-            {
-                var revision = paragraph.ParagraphFormatRevision!;
-                entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, revision.Author, revision.DateXml,
-                    ParagraphPropertiesPreview(paragraph), paragraph, null)
-                { Target = RevisionEntryTarget.ParagraphProperties, PropertiesWitness = witness });
-            }
+            if (properties.TryGetValue(blockIndex, out var witnesses))
+                foreach (var witness in witnesses)
+                {
+                    var source = witness.Paragraph;
+                    var revision = source.ParagraphFormatRevision!;
+                    entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, revision.Author, revision.DateXml,
+                        ParagraphPropertiesPreview(source), source, null)
+                    { Target = RevisionEntryTarget.ParagraphProperties, PropertiesWitness = witness });
+                }
             blockIndex++;
         }
 
@@ -214,44 +202,6 @@ public static class RevisionList
         ValidTarget(entry) && entry.Target == RevisionEntryTarget.ParagraphProperties
         && entry.PropertiesWitness is { } witness
         && (apply ? witness.IsCurrent(document, entry) : witness.IsOwnerCurrent(document));
-
-    internal sealed class ParagraphPropertiesWitness
-    {
-        private readonly TextDocument _document;
-        private readonly int _slot;
-        private readonly Paragraph _paragraph;
-        private readonly ParagraphFormattingTarget _owner;
-        private readonly ParagraphFormatRevision _revision;
-        private readonly string? _style;
-        private readonly ParagraphFormatting _formatting;
-        private readonly ParagraphFormatting _previousFormatting;
-        internal ParagraphPropertiesWitness(TextDocument document, int slot, Paragraph paragraph)
-        {
-            _document = document; _slot = slot; _paragraph = paragraph;
-            _owner = ParagraphFormattingTarget.ForBody(document, slot, paragraph);
-            _revision = paragraph.ParagraphFormatRevision ?? throw new InvalidOperationException("The paragraph revision disappeared.");
-            _style = paragraph.StyleId; _formatting = Freeze(paragraph.Formatting);
-            _previousFormatting = Freeze(_revision.PreviousParagraphFormatting);
-        }
-        internal bool MatchesEntry(RevisionEntry entry) => ReferenceEquals(entry.Paragraph, _paragraph)
-            && entry.Author == _revision.Author && entry.DateXml == _revision.DateXml;
-        private bool IsOriginalSlotCurrent(TextDocument document) => ReferenceEquals(document, _document) && _owner.IsCurrent
-            && ReferenceEquals(document.Blocks.ElementAtOrDefault(_slot), _paragraph);
-        private bool IsUniqueOccurrence(TextDocument document) =>
-            EnumerateParagraphs(document).Count(source => ReferenceEquals(source, _paragraph)) == 1;
-        internal bool IsOwnerCurrent(TextDocument document) => IsOriginalSlotCurrent(document) && IsUniqueOccurrence(document);
-        internal bool IsCurrent(TextDocument document, RevisionEntry entry) => MatchesEntry(entry) && IsOriginalSlotCurrent(document)
-            && ReferenceEquals(_paragraph.ParagraphFormatRevision, _revision) && _paragraph.StyleId == _style
-            && SameFormatting(_paragraph.Formatting, _formatting)
-            && SameFormatting(_revision.PreviousParagraphFormatting, _previousFormatting) && IsUniqueOccurrence(document);
-        internal bool SameSource(ParagraphPropertiesWitness other) => ReferenceEquals(_document, other._document)
-            && _slot == other._slot && ReferenceEquals(_paragraph, other._paragraph) && ReferenceEquals(_revision, other._revision)
-            && _style == other._style && SameFormatting(_formatting, other._formatting)
-            && SameFormatting(_previousFormatting, other._previousFormatting);
-        private static ParagraphFormatting Freeze(ParagraphFormatting source) => source with { TabStops = source.TabStops.ToArray() };
-        private static bool SameFormatting(ParagraphFormatting source, ParagraphFormatting expected) =>
-            (source with { TabStops = expected.TabStops }) == expected && source.TabStops.SequenceEqual(expected.TabStops);
-    }
 
     internal static bool CanResolve(TextDocument document, RevisionEntry entry, bool accept) =>
         Resolve(document, entry, accept, apply: false);

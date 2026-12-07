@@ -43,7 +43,7 @@ public static class TrackChanges
         if (document.Endnotes.Values.Any(endnote => endnote.OrderedStory is { } story ? HeaderFooterHasRevisions(story.Storage) : endnote.Content.Any(ParagraphHasRevisions)))
             return true;
 
-        return false;
+        return RevisionList.GroupedPropertiesOwners(document).Count != 0;
     }
 
     private static bool HeaderFooterHasRevisions(HeaderFooter? headerFooter) =>
@@ -86,7 +86,8 @@ public static class TrackChanges
         return document.Footnotes.Values.Any(note => note.OrderedStory is { } story
                 ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null))
             || document.Endnotes.Values.Any(note => note.OrderedStory is { } story
-                ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null));
+                ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null))
+            || RevisionList.GroupedPropertiesOwners(document).Count != 0;
 
         bool OwnParagraph(Paragraph paragraph) => paragraph.MarkRevision != RevisionKind.None
             || paragraph.ParagraphFormatRevision is not null || paragraph.Runs.Any(run => run.Revision != RevisionKind.None
@@ -165,7 +166,12 @@ public static class TrackChanges
     {
         HeaderFooter.ValidateOrderedDocumentOwnership(document);
         ValidateTableControlResolution(document, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
-        var resolved = ResolveBlockList(document.Blocks, accept);
+        // Add only supported, unambiguous grouped pPr metadata. Group run/mark scope is unchanged.
+        var groupedProperties = RevisionList.GroupedPropertiesOwners(document);
+        var resolved = 0;
+        foreach (var owner in groupedProperties)
+            if (ResolveParagraphProperties(owner.Paragraph, accept)) resolved++;
+        resolved += ResolveBlockList(document.Blocks, accept);
         var orderedStories = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
 
         foreach (var section in document.Sections)
