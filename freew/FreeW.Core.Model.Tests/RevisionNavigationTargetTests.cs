@@ -295,6 +295,44 @@ public sealed class RevisionNavigationTargetTests
         story.Table!.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(source); story.Paragraphs[0].Should().BeSameAs(replacement);
     }
 
+    [Theory]
+    [InlineData(false, "container")]
+    [InlineData(true, "container")]
+    [InlineData(false, "flat")]
+    [InlineData(true, "flat")]
+    public void UnrelatedInvalidOrderedNoteStructureRefusesWithoutThrowingOrRepair(bool footnote, string damage)
+    {
+        var source = Revised("run"); var sourceRun = source.Runs.Single(); var formatting = source.Formatting;
+        var other = new Paragraph("other"); var unrelated = TableWith(other); var cell = unrelated.Rows[0].Cells[0];
+        var document = new TextDocument(); List<Paragraph> aliases; NoteOrderedStory ordered;
+        if (footnote)
+        {
+            var note = Footnote.FromOrderedBlocks(7, [source, unrelated]); document.Footnotes.Add(7, note);
+            aliases = note.Content; ordered = note.OrderedStory!;
+        }
+        else
+        {
+            var note = Endnote.FromOrderedBlocks(7, [source, unrelated]); document.Endnotes.Add(7, note);
+            aliases = note.Content; ordered = note.OrderedStory!;
+        }
+        var entry = RevisionList.Enumerate(document).Single(); var packet = Required(document, entry);
+        packet.IsCurrent(document).Should().BeTrue(); packet.Note!.Address!.Paragraph.Should().BeSameAs(source);
+        aliases.Should().Equal(source, other);
+        var foreign = new Paragraph("foreign");
+        if (damage == "container") cell.Paragraphs[0] = foreign; else aliases[1] = foreign;
+        Action validate = () => ordered.EnsureValidStructure(); validate.Should().Throw<NoteStoryIntegrityException>();
+        packet.IsCurrent(document).Should().BeFalse();
+        RevisionNavigationTarget? result = packet;
+        Action resolve = () => result = RevisionList.ResolveNavigationTarget(document, entry);
+        resolve.Should().NotThrow(); result.Should().BeNull();
+        // Queries keep both the original revision and the exact malformed fixture unchanged.
+        source.Runs.Should().ContainSingle().Which.Should().BeSameAs(sourceRun);
+        sourceRun.Revision.Should().Be(RevisionKind.Inserted); source.Formatting.Should().BeSameAs(formatting);
+        aliases[0].Should().BeSameAs(source);
+        aliases[1].Should().BeSameAs(damage == "flat" ? foreign : other);
+        cell.Paragraphs[0].Should().BeSameAs(damage == "container" ? foreign : other);
+    }
+
     private static RevisionNavigationTarget Required(TextDocument document, RevisionEntry entry)
     {
         var packet = RevisionList.ResolveNavigationTarget(document, entry); packet.Should().NotBeNull(); return packet!;

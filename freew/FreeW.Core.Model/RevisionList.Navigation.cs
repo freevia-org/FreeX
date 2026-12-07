@@ -106,6 +106,7 @@ public static partial class RevisionList
         private readonly RevisionEntry _entry;
         private readonly int _runIndex;
         private readonly FormatRevision? _format;
+        private readonly NoteOrderedStory? _orderedNote;
         private readonly HeaderFooter? _displayStory;
         private readonly Paragraph? _displayParagraph;
         internal TextDocument Document { get; }
@@ -114,9 +115,11 @@ public static partial class RevisionList
         {
             Document = document; _entry = entry; _occurrence = occurrence; _runIndex = runIndex;
             _format = entry.Run?.FormatRevision;
+            var edges = occurrence?.Owner.NavigationEdges() ?? [];
+            _orderedNote = edges.FirstOrDefault(edge => edge.Kind == PropertiesEdgeKind.NoteMode)?.Value as NoteOrderedStory;
             if (occurrence is { DisplayParagraphIndex: >= 0 })
             {
-                _displayStory = occurrence.Owner.NavigationEdges().FirstOrDefault(edge => edge.Kind == PropertiesEdgeKind.StoryAttachments)?.Value as HeaderFooter;
+                _displayStory = edges.FirstOrDefault(edge => edge.Kind == PropertiesEdgeKind.StoryAttachments)?.Value as HeaderFooter;
                 _displayParagraph = _displayStory?.Paragraphs.ElementAtOrDefault(occurrence.DisplayParagraphIndex);
             }
         }
@@ -130,6 +133,14 @@ public static partial class RevisionList
                 || !occurrence.Owner.IsNavigationPathCurrent(document)
                 || _displayStory is not null && (_displayParagraph is null
                     || !ReferenceEquals(_displayStory.Paragraphs.ElementAtOrDefault(occurrence.DisplayParagraphIndex), _displayParagraph))) return false;
+            // The private storage edges do not include the separate ordered-note Content aliases.
+            // Validate that whole note before building its public address; malformed unrelated
+            // containers/projections refuse navigation without repairing the graph or throwing UI.
+            if (_orderedNote is not null)
+            {
+                try { _orderedNote.EnsureValidStructure(); }
+                catch (NoteStoryIntegrityException) { return false; }
+            }
             if (_entry.Target == RevisionEntryTarget.ParagraphProperties)
                 return _entry.PropertiesWitness?.IsNavigationRevisionCurrent(_entry) == true
                     && PropertiesOwnerLedger.Capture(document).Count(Paragraph) == 1;
