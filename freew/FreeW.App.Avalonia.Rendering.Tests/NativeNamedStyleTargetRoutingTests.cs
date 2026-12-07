@@ -30,7 +30,7 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
     private static readonly string[] Surfaces = ["body", "cell", "header", "footer", "footnote", "endnote"];
     public static IEnumerable<object[]> Cases => Surfaces.SelectMany(surface =>
         new[] { "paragraph", "character", "linked" }.SelectMany(kind =>
-            new[] { "direct", "gallery" }.Select(route => new object[] { surface, kind, route })));
+            new[] { "direct", "ui" }.Select(route => new object[] { surface, kind, route })));
 
     [Theory]
     [MemberData(nameof(Cases))]
