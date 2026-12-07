@@ -57,6 +57,34 @@ public sealed class NoteLiveEditingLifecycleTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TrackedNoteUsesAuthorChangesMadeAfterTheNoteOpened(bool endnote) => InWindow(window =>
+    {
+        var fixture = CreateNotes(endnote); fixture.Document.TrackRevisions = true; Load(window, fixture.Document);
+        window.Editor.RevisionAuthor = "First Reviewer";
+        var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+        var draft = OpenNote(window, pane, endnote, 47); Focus(window, draft);
+        draft.RevisionAuthor.Should().Be("First Reviewer");
+
+        window.Editor.RevisionAuthor = "Second Reviewer";
+        draft.RevisionAuthor.Should().Be("Second Reviewer", "the open note reads subsequent author settings from shared data");
+        draft.InsertText("CURRENT_AUTHOR"); Pump();
+        var paragraph = Content(window.Editor.Document, endnote, 47);
+        var insertion = paragraph.Runs.Single(run => run.Text == "CURRENT_AUTHOR");
+        insertion.Revision.Should().Be(RevisionKind.Inserted);
+        insertion.RevisionAuthor.Should().Be("Second Reviewer");
+        AssertMarker(paragraph, fixture);
+        Body(window.Editor.Document).PlainText.Should().Be("BODY_TOKEN tail4748");
+        window.Editor.RevisionAuthor = "Later Reviewer";
+        window.Editor.Undo(); Pump(); paragraph.PlainText.Should().BeEmpty();
+        window.Editor.Redo(); Pump();
+        paragraph.Runs.Single(run => run.Text == "CURRENT_AUTHOR").RevisionAuthor.Should().Be("Second Reviewer");
+        Content(ReopenOwner(window.Editor.Document), endnote, 47).Runs
+            .Single(run => run.Text == "CURRENT_AUTHOR").RevisionAuthor.Should().Be("Second Reviewer");
+    });
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

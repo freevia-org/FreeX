@@ -22535,7 +22535,7 @@ public sealed partial class DocumentView : Control
     /// <summary>The default revision author stamped on tracked changes this editor records.</summary>
     public string RevisionAuthor
     {
-        get => CommandOwnerEditor?.RevisionAuthor ?? _revisionAuthorContext.PreferredAuthor;
+        get => CommandOwnerEditor?.RevisionAuthor ?? _revisionAuthorContext.CurrentPreferredAuthor;
         set => _revisionAuthorContext.PreferredAuthor = value;
     }
 

@@ -20,6 +20,7 @@ public sealed partial class DocumentView
         public string PreferredAuthor { get; set; } = "FreeW User";
         public TextDocument? Document { get; set; }
         public RevisionAuthorContext? Source { get; set; }
+        public string CurrentPreferredAuthor => Source?.CurrentPreferredAuthor ?? PreferredAuthor;
         public string Resolve() => Source?.Resolve() ?? ReviewAuthorIdentityPlanner.ResolveAuthor(
             PreferredAuthor, Document?.Properties.Author, Environment.UserName);
     }
