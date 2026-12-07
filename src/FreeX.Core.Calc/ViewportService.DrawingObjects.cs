@@ -326,7 +326,9 @@ public sealed partial class ViewportService
         textBox.ResolveFillColor(theme, CellColor.White);
 
     private static CellColor? ResolveTextBoxOutlineColor(TextBoxModel textBox, WorkbookTheme theme) =>
-        textBox.OutlineThemeColor?.Resolve(theme) ?? textBox.OutlineColor;
+        textBox.OutlineHasNoFill
+            ? null
+            : textBox.GetEffectiveOutlineColor(theme, new CellColor(89, 89, 89));
 
     private static string GetObjectDisplayName(string fallback, string? name) =>
         string.IsNullOrWhiteSpace(name) ? fallback : name.Trim();

@@ -117,6 +117,122 @@ public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false, true, true, "Body text")]
+    [InlineData(true, false, true, "Body text")]
+    [InlineData(true, false, false, "Body text")]
+    [InlineData(false, false, false, "Body text")]
+    [InlineData(false, true, false, "")]
+    [InlineData(false, true, false, "   ")]
+    public async Task TextBoxViewport_UsesWpfPaintAndTextLayoutWithoutReplacingBlankText(
+        bool hasFill, bool noOutline, bool authoredColors, string text)
+    {
+        await Session.Dispatch(() =>
+        {
+            using var temp = new TestTemporaryDirectory("freex-textbox-viewport-");
+            var oldProduct = global::Free.Shared.AppServices.AppProduct.Current;
+            var optionsVariable = global::FreeX.App.Services.AppOptionsStore.OptionsPathEnvironmentVariable;
+            var colorsVariable = global::FreeX.App.Services.RecentColorsStore.RecentColorsPathEnvironmentVariable;
+            var oldOptions = Environment.GetEnvironmentVariable(optionsVariable);
+            var oldColors = Environment.GetEnvironmentVariable(colorsVariable);
+            MainWindow? window = null;
+            try
+            {
+                var profile = Path.Combine(temp.Path, "profile");
+                global::Free.Shared.AppServices.AppProduct.Current = new global::Free.Shared.AppServices.AppProductIdentity(
+                    profile, "FREEX_DIAGNOSTICS", "FreeX");
+                Environment.SetEnvironmentVariable(optionsVariable, Path.Combine(profile, "options.json"));
+                Environment.SetEnvironmentVariable(colorsVariable, Path.Combine(profile, "colors.json"));
+                window = CreateShownWindow();
+                var textBox = AddTextBox(window, text, width: 120, height: 120);
+                textBox.Name = "Accessible object name";
+                textBox.HasFill = hasFill;
+                textBox.OutlineHasNoFill = noOutline;
+                // Retained colors must not defeat explicit No Fill / No Line flags.
+                textBox.FillColor = authoredColors ? new CellColor(23, 71, 109) : null;
+                textBox.OutlineColor = authoredColors ? new CellColor(137, 83, 29) : null;
+                window.Session.UpdateViewportSize(701, 1001);
+                var projected = window.Session.Viewport.DrawingObjects.Single(item => item.Id == textBox.Id);
+                projected.FillColor.Should().Be(hasFill
+                    ? authoredColors ? new CellColor(23, 71, 109) : CellColor.White
+                    : null);
+                projected.OutlineColor.Should().Be(noOutline
+                    ? null
+                    : authoredColors ? new CellColor(137, 83, 29) : new CellColor(89, 89, 89));
+
+                var grid = window.RebuildSheetGridForTest();
+                var container = FindByAutomationId<global::Avalonia.Controls.Grid>(
+                    grid, $"DrawingObjectTextBox{textBox.Id:N}")!;
+                container.Should().NotBeNull();
+                var surface = container.Children[0].Should().BeOfType<global::Avalonia.Controls.Grid>().Subject;
+                var body = surface.Children[0].Should().BeOfType<Border>().Subject;
+                body.Measure(new Size(120, 120));
+                body.Arrange(new Rect(0, 0, 120, 120));
+                if (hasFill)
+                    body.Background.Should().BeAssignableTo<ISolidColorBrush>().Which.Color.Should().Be(
+                        authoredColors ? Color.FromArgb(242, 23, 71, 109) : Color.FromArgb(242, 255, 255, 255));
+                else
+                    body.Background.Should().BeNull("No Fill must leave underlying worksheet cells visible");
+                if (noOutline)
+                    body.BorderBrush.Should().BeNull("No Line must not become a fallback gray border");
+                else
+                    body.BorderBrush.Should().BeAssignableTo<ISolidColorBrush>().Which.Color.Should().Be(
+                        authoredColors ? Color.FromRgb(137, 83, 29) : Color.FromRgb(89, 89, 89));
+                body.BorderThickness.Should().Be(new Thickness(noOutline ? 0 : 1));
+                var label = body.Child.Should().BeOfType<TextBlock>().Subject;
+                label.Text.Should().Be(text, "the accessibility name is not drawing text");
+                label.FontFamily.Name.Should().StartWith("Calibri");
+                label.FontSize.Should().Be(12);
+                label.TextWrapping.Should().Be(TextWrapping.Wrap);
+                label.TextTrimming.Should().Be(TextTrimming.None);
+                label.Bounds.X.Should().BeApproximately(4, 0.001);
+                label.Bounds.Y.Should().BeApproximately(4, 0.001);
+                label.Bounds.Width.Should().BeApproximately(112, 0.001);
+                label.Bounds.Height.Should().BeApproximately(112, 0.001);
+                textBox.Text.Should().Be(text);
+
+                // Selection chrome must remain separate from the authored body outline.
+                typeof(MainWindow).GetMethod("SelectDrawingObject",
+                    global::System.Reflection.BindingFlags.Instance | global::System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(window, [projected]);
+                var selectedGrid = window.RebuildSheetGridForTest();
+                var selected = FindByAutomationId<global::Avalonia.Controls.Grid>(
+                    selectedGrid, $"DrawingObjectTextBox{textBox.Id:N}")!;
+                var selectedSurface = selected.Children[0].Should().BeOfType<global::Avalonia.Controls.Grid>().Subject;
+                var selectedBody = selectedSurface.Children[0].Should().BeOfType<Border>().Subject;
+                selectedBody.BorderThickness.Should().Be(new Thickness(noOutline ? 0 : 1));
+                if (!hasFill)
+                    selectedBody.Background.Should().BeNull();
+                if (noOutline)
+                    selectedBody.BorderBrush.Should().BeNull();
+                var adorner = selected.Children[1].Should().BeOfType<Canvas>().Subject;
+                var selectionBorder = adorner.Children[0].Should().BeOfType<Border>().Subject;
+                selectionBorder.BorderThickness.Should().Be(new Thickness(1.5));
+                selectionBorder.BorderBrush.Should().BeAssignableTo<ISolidColorBrush>().Which.Color
+                    .Should().Be(Color.FromRgb(0x20, 0x7A, 0xC5));
+            }
+            finally
+            {
+                try
+                {
+                    if (window is not null)
+                    {
+                        window.AllowCloseWithoutDirtyPromptForParityCapture();
+                        window.Close();
+                        Dispatcher.UIThread.RunJobs();
+                    }
+                }
+                finally
+                {
+                    global::Free.Shared.AppServices.AppProduct.Current = oldProduct;
+                    Environment.SetEnvironmentVariable(optionsVariable, oldOptions);
+                    Environment.SetEnvironmentVariable(colorsVariable, oldColors);
+                }
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task BeginTextBoxInlineEdit_MountsRealMultilineEditorAtScaledObjectBoundsWithoutDrawingTransform()
     {

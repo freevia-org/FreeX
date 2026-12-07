@@ -6835,28 +6835,36 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private static Control CreateDrawingTextBoxVisual(
         DrawingObjectBounds drawingObject,
         double width,
-        double height) =>
-        new Border
+        double height)
+    {
+        // Null projected colors mean No Fill / No Line, rather than a missing default.
+        // Match WPF's 1-DIP text-box outline; selection chrome is rendered separately.
+        var outlineThickness = drawingObject.OutlineColor is null ? 0 : 1;
+        return new Border
         {
             Width = Math.Max(1, width),
             Height = Math.Max(1, height),
-            Background = Brush(drawingObject.FillColor ?? CellColor.White),
-            BorderBrush = Brush(drawingObject.OutlineColor ?? new CellColor(0x70, 0x70, 0x70)),
-            BorderThickness = new Thickness(1.5),
+            Background = drawingObject.FillColor is { } fill
+                ? Brush(242, fill.R, fill.G, fill.B)
+                : null,
+            BorderBrush = drawingObject.OutlineColor is { } outline ? Brush(outline) : null,
+            BorderThickness = new Thickness(outlineThickness),
             ClipToBounds = true,
             IsHitTestVisible = false,
             Child = new TextBlock
             {
-                Text = string.IsNullOrWhiteSpace(drawingObject.Text)
-                    ? drawingObject.DisplayName
-                    : drawingObject.Text,
+                Text = drawingObject.Text ?? string.Empty,
+                FontFamily = CreateWorksheetFontFamily("Calibri"),
                 FontSize = 12,
                 Foreground = Brushes.Black,
-                Margin = new Thickness(6, 4),
+                // Border participates in layout; keep the text four DIPs inside the object,
+                // with width/height minus eight, just like WPF's drawing-context renderer.
+                Margin = new Thickness(4 - outlineThickness),
                 TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
+                TextTrimming = TextTrimming.None,
             },
         };
+    }
 
     private static Border CreateDrawingObjectBoundsMarker(
         DrawingObjectBounds drawingObject,
