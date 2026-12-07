@@ -60,13 +60,21 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             var target = Target(document, surface); var token = Token(surface);
             var editor = SelectOwner(window, surface); editor.FindNext(token).Should().BeTrue(); Focus(window, editor);
             editor.SelectedText.Should().Be(token); editor.IsEditingLocked.Should().BeFalse();
-            editor.CanFormatParagraphSelection.Should().BeTrue();
+            if (!ordered) editor.CanFormatParagraphSelection.Should().BeTrue();
             editor.GetSelectionRichSnapshot().Ranges.Should().ContainSingle().Which.Paragraph.Should().BeSameAs(target);
             if (surface is "footnote" or "endnote") window.Editor.SelectedText.Should().Be("BODY_TARGET");
             window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeFalse();
             var before = Snapshot(document); var unrelated = Snapshot(document, token, kind);
             var requested = kind == "paragraph" ? "Quote" : kind == "character" ? "Strong" : "Heading1";
             var effective = kind == "linked" ? "Heading1Char" : requested;
+            if (ordered)
+            {
+                // The native note style adapter uses its typed note owner, not the generic
+                // body/header/footer paragraph-formatting capability. This is acquisition only;
+                // the operation below still uses the real direct or gallery/dialog route.
+                var admission = editor.CaptureNamedStyleTarget(); admission.Should().NotBeNull();
+                editor.CanApplyNamedStyle(admission!, requested).Should().BeTrue();
+            }
             Observe("before", window, editor, target, surface, kind, route);
             if (route == "direct") editor.ApplyNamedStyle(requested).Should().Be(requested);
             else ActivateStyleUi(window, requested, kind);
