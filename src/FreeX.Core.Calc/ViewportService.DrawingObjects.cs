@@ -98,7 +98,7 @@ public sealed partial class ViewportService
             GradientFillEndColor: shape.GradientFillEndColor,
             GradientFillDirection: shape.GetEffectiveGradientFillDirection(),
             OutlineColor: ResolveShapeOutlineColor(shape, theme),
-            Effect: BuildShapeEffect(shape),
+            Effect: BuildShapeEffect(shape, theme),
             OutlineWidthPoints: shape.OutlineWidthPoints,
             OutlineDash: shape.OutlineDash,
             OutlineHasNoFill: shape.OutlineHasNoFill,
@@ -123,9 +123,18 @@ public sealed partial class ViewportService
     // Projects the authored shape effect preset into the render plan using the same parameter
     // values the WPF grid uses (shadow offset/alpha, glow color/radius, soft-edge radius). Kept here
     // so every shell renders the same approximation without re-reading the source model.
-    private static DrawingObjectEffect? BuildShapeEffect(DrawingShapeModel shape)
+    private static DrawingObjectEffect? BuildShapeEffect(DrawingShapeModel shape, WorkbookTheme theme)
     {
-        var preset = shape.GetEffectiveEffectPreset();
+        var themeEffect = shape.ResolveThemeEffectStyle(theme);
+        var authored = BuildAuthoredShapeEffect(shape.GetEffectiveEffectPreset());
+        if (themeEffect is null)
+            return authored;
+
+        return (authored ?? new DrawingObjectEffect(DrawingShapeEffectPreset.None)) with { ThemeEffect = themeEffect };
+    }
+
+    private static DrawingObjectEffect? BuildAuthoredShapeEffect(DrawingShapeEffectPreset preset)
+    {
         return preset switch
         {
             // Outer drop shadow: 3,3 offset, ~23% black (alpha 58/255).
@@ -140,12 +149,11 @@ public sealed partial class ViewportService
             // Soft edges: small grey feather (alpha 54/255, radius ~8).
             DrawingShapeEffectPreset.SoftEdges => new DrawingObjectEffect(
                 preset, BlurRadius: 8, Opacity: 54d / 255d, Color: new CellColor(128, 128, 128)),
-            // Bevel / Reflection / 3-D rotation: carry the preset through so the shell can apply a
-            // light shadow approximation; faithful geometry is out of scope for the render plan.
+            // Bevel / Reflection / 3-D rotation: carry only the preset; shells draw the geometry from
+            // ShapeEffectGeometryPlanner (App.Presentation) so WPF and Avalonia match.
             DrawingShapeEffectPreset.Bevel or
             DrawingShapeEffectPreset.Reflection or
-            DrawingShapeEffectPreset.ThreeDRotation => new DrawingObjectEffect(
-                preset, OffsetX: 2, OffsetY: 2, BlurRadius: 3, Opacity: 45d / 255d, Color: new CellColor(0, 0, 0)),
+            DrawingShapeEffectPreset.ThreeDRotation => new DrawingObjectEffect(preset),
             _ => null,
         };
     }

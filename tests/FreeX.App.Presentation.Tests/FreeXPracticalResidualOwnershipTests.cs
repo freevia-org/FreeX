@@ -143,10 +143,10 @@ public sealed class FreeXPracticalResidualOwnershipTests
         avaloniaPicker.Should().Contain("_borderPickerSession.SetColor(_session.Workbook.Theme.GetColor(WorkbookThemeColorSlot.Accent1))");
         avaloniaPicker.Should().Contain("_borderPickerSession.SetStyle(BorderStyle.Double)");
 
-        avaloniaInteraction.Should().Contain("_borderPickerSession.TryConsumeDrawPlan(out var plan)");
+        avaloniaInteraction.Should().Contain("_borderPickerSession.TryGetDrawPlan(out var plan)");
         avaloniaInteraction.Should().Contain(
             "_session.SetSelectedRangeDrawBorder(plan.Mode, plan.Style, plan.Color)");
-        wpfInteraction.Should().Contain("_borderPickerSession.TryConsumeDrawPlan(out var plan)");
+        wpfInteraction.Should().Contain("_borderPickerSession.TryGetDrawPlan(out var plan)");
         workbookSession.Should().Contain("BorderDrawPlanner.CreateCellDiff(mode, range, address, borderStyle, color)");
         pickerSession.Should().Contain("public sealed class BorderPickerSession");
         pickerSession.Should().Contain("plan = new BorderDrawExecutionPlan(DrawMode, Style, Color)");
