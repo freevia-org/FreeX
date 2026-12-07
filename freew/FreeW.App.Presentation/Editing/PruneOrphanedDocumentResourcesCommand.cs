@@ -31,66 +31,69 @@ public sealed class PruneOrphanedDocumentResourcesCommand : IDocumentCommand,
     }
 
     public string Label => "Prune orphaned references";
-    public int EstimatedBytes
+    public int EstimatedBytes => EstimateRetainedResources(_footnotes.Select(entry => entry.Value),
+        _endnotes.Select(entry => entry.Value), _comments.Select(entry => entry.Value));
+
+    internal static int EstimateRetainedResources(IEnumerable<Footnote> footnoteResources,
+        IEnumerable<Endnote> endnoteResources, IEnumerable<Comment> commentResources)
     {
-        get
+        var footnotes = footnoteResources.ToArray(); var endnotes = endnoteResources.ToArray();
+        var comments = commentResources.ToArray();
+        long bytes = 256L + ((long)footnotes.Length + endnotes.Length + comments.Length) * 96;
+        var work = new Stack<object>();
+        foreach (var note in footnotes)
+            foreach (var paragraph in note.OrderedStory is { } story
+                ? story.EnumerateParagraphs(true) : note.Content) work.Push(paragraph);
+        foreach (var note in endnotes)
+            foreach (var paragraph in note.OrderedStory is { } story
+                ? story.EnumerateParagraphs(true) : note.Content) work.Push(paragraph);
+        foreach (var comment in comments) work.Push(comment);
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        var buffers = new HashSet<byte[]>(ReferenceEqualityComparer.Instance);
+        void Charge(long count) => bytes = Math.Min(int.MaxValue, bytes + count);
+        void ChargeBuffer(byte[]? buffer)
+        { if (buffer is not null && buffers.Add(buffer)) Charge(buffer.LongLength); }
+        // A conservative retained-payload allowance, not an exact managed heap size. The
+        // canonical ordered-note walk includes tables; drawing text/groups can retain large
+        // image payloads beyond those paragraph aliases and must also count toward the budget.
+        while (work.TryPop(out var value))
         {
-            long bytes = 256L + ((long)_footnotes.Length + _endnotes.Length + _comments.Length) * 96;
-            var work = new Stack<object>();
-            foreach (var entry in _footnotes)
-                foreach (var paragraph in entry.Value.OrderedStory is { } story
-                    ? story.EnumerateParagraphs(true) : entry.Value.Content) work.Push(paragraph);
-            foreach (var entry in _endnotes)
-                foreach (var paragraph in entry.Value.OrderedStory is { } story
-                    ? story.EnumerateParagraphs(true) : entry.Value.Content) work.Push(paragraph);
-            foreach (var entry in _comments) work.Push(entry.Value);
-            var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
-            var buffers = new HashSet<byte[]>(ReferenceEqualityComparer.Instance);
-            void Charge(long count) => bytes = Math.Min(int.MaxValue, bytes + count);
-            void ChargeBuffer(byte[]? buffer)
-            { if (buffer is not null && buffers.Add(buffer)) Charge(buffer.LongLength); }
-            // A conservative retained-payload allowance, not an exact managed heap size. The
-            // canonical ordered-note walk includes tables; drawing text/groups can retain large
-            // image payloads beyond those paragraph aliases and must also count toward the budget.
-            while (work.TryPop(out var value))
+            if (!seen.Add(value)) continue;
+            Charge(512);
+            switch (value)
             {
-                if (!seen.Add(value)) continue;
-                Charge(512);
-                switch (value)
-                {
-                    case Comment thread:
-                        foreach (var paragraph in thread.Content) work.Push(paragraph);
-                        foreach (var reply in thread.Replies) work.Push(reply);
-                        break;
-                    case Paragraph paragraph:
-                        foreach (var run in paragraph.Runs) work.Push(run);
-                        break;
-                    case Run run:
-                        Charge(run.Text.Length * 2L);
-                        if (run.Image is { } runImage) work.Push(runImage);
-                        if (run.Shape is { } runShape) work.Push(runShape);
-                        if (run.DrawingGroup is { } runGroup) work.Push(runGroup);
-                        if (run.PreservedDrawingPreview is { } preview) work.Push(preview);
-                        if (run.EmbeddedObject is { } runEmbedded) work.Push(runEmbedded);
-                        break;
-                    case Shape shape:
-                        foreach (var paragraph in shape.TextParagraphs) work.Push(paragraph);
-                        break;
-                    case DrawingGroup group:
-                        foreach (var child in group.Children) work.Push(child);
-                        break;
-                    case InlineImage image:
-                        ChargeBuffer(image.Bytes); ChargeBuffer(image.NativeArtisticSourceBytes);
-                        ChargeBuffer(image.ResolvedLinkedImageBytes);
-                        break;
-                    case EmbeddedObject embedded:
-                        ChargeBuffer(embedded.Payload);
-                        if (embedded.Icon is { } icon) work.Push(icon);
-                        break;
-                }
+                case Comment thread:
+                    foreach (var paragraph in thread.Content) work.Push(paragraph);
+                    foreach (var reply in thread.Replies) work.Push(reply);
+                    break;
+                case Paragraph paragraph:
+                    foreach (var run in paragraph.Runs) work.Push(run);
+                    break;
+                case Run run:
+                    Charge(run.Text.Length * 2L);
+                    if (run.Image is { } runImage) work.Push(runImage);
+                    if (run.Shape is { } runShape) work.Push(runShape);
+                    if (run.DrawingGroup is { } runGroup) work.Push(runGroup);
+                    if (run.PreservedDrawingPreview is { } preview) work.Push(preview);
+                    if (run.EmbeddedObject is { } runEmbedded) work.Push(runEmbedded);
+                    break;
+                case Shape shape:
+                    foreach (var paragraph in shape.TextParagraphs) work.Push(paragraph);
+                    break;
+                case DrawingGroup group:
+                    foreach (var child in group.Children) work.Push(child);
+                    break;
+                case InlineImage image:
+                    ChargeBuffer(image.Bytes); ChargeBuffer(image.NativeArtisticSourceBytes);
+                    ChargeBuffer(image.ResolvedLinkedImageBytes);
+                    break;
+                case EmbeddedObject embedded:
+                    ChargeBuffer(embedded.Payload);
+                    if (embedded.Icon is { } icon) work.Push(icon);
+                    break;
             }
-            return (int)Math.Min(int.MaxValue, bytes);
         }
+        return (int)Math.Min(int.MaxValue, bytes);
     }
     public bool HasEffect(IDocumentCommandContext context)
     {

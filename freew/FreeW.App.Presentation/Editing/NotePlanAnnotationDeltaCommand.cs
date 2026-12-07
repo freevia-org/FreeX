@@ -41,8 +41,7 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
     public string Label => "Clean note annotation resources";
     public DocumentCommandMutationKind MutationKind => _mutationKind;
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + _sourceReaders.Count * 96L
-        + _candidates.Values.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content)
-            .Sum(paragraph => 256L + paragraph.Runs.Sum(run => 512L + run.Text.Length * 2L + (run.Image?.Bytes.LongLength ?? 0)))
+        + PruneOrphanedDocumentResourcesCommand.EstimateRetainedResources([], [], _candidates.Values)
         + _references.Sum(plan => 128L + (plan.BeforeRuns.Length + (long)plan.AfterRuns.Length) * IntPtr.Size));
 
     public void ValidatePlanAdmission(NoteEditorPlan plan)
