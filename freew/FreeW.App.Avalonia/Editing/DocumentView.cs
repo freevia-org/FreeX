@@ -17969,6 +17969,7 @@ public sealed partial class DocumentView : Control
     private bool TryGetCaretRect(out Rect rect)
     {
         if (_hfCaret is not null) return TryGetHfCaretRect(out rect);
+        if (_shapeCaret is not null) return TryBodyShapeCaretRect(out rect);
         if (_bodyNestedCaret is not null) return TryBodyNestedCaretRect(out rect);
         if (HasNativeNoteCaret) return TryNativeNoteCaretRect(out rect);
         if (TryGetShapedBodyCaret(out rect) || TryGetCellLiteralCaret(out rect))
