@@ -22709,18 +22709,23 @@ public sealed partial class DocumentView : Control
     /// <summary>Every tracked change in the committed document, in reading order — drives Previous/Next.</summary>
     public IReadOnlyList<RevisionEntry> Revisions => _editingSession.Review.ListRevisions();
 
-    /// <summary>Moves the caret to the top-level block owning a tracked change without mutating the document.</summary>
+    /// <summary>Moves the native caret to a current tracked-change source without mutating the document.</summary>
     public void NavigateToRevision(RevisionEntry entry)
     {
-        if (_editingSession.Review.ResolveRevisionTarget(entry) is not { } target || target.TopLevelBlockIndex < 0)
+        var source = _doc;
+        var binding = _caretBindingIdentity;
+        if (HasLiveNoteBinding || HasBoundHistory && !IsBoundHistoryCurrent
+            || RevisionList.ResolveNavigationTarget(source, entry) is not { } target
+            || !target.IsBody || target.Shape is not null
+            || !RevisionNavigationCurrent(target, source, binding)
+            || !TryNavigateBodyRevision(target)
+            || !RevisionNavigationCurrent(target, source, binding))
             return;
 
-        _hfCaret = null;
-        MoveCaretToBlock(target.TopLevelBlockIndex, 0);
         InvalidateVisual();
         Focus();
-        CaretMoved?.Invoke();
-        ScrollToCaretRequested?.Invoke();
+        if (RevisionNavigationCurrent(target, source, binding))
+            ScrollToCaretRequested?.Invoke();
     }
 
     /// <summary>True when the document carries any tracked change (insertion/deletion/formatting).</summary>
