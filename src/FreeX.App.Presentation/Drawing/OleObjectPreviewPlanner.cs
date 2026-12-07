@@ -70,11 +70,8 @@ public static class OleObjectPreviewPlanner
 
     /// <summary>True for the picture formats both hosts decode natively (PNG, JPEG, GIF, BMP).</summary>
     public static bool IsRaster(ReadOnlySpan<byte> bytes) =>
-        bytes.Length >= 4 &&
-        ((bytes[0] == 0x89 && bytes[1] == (byte)'P' && bytes[2] == (byte)'N' && bytes[3] == (byte)'G') ||
-         (bytes[0] == 0xFF && bytes[1] == 0xD8) ||
-         (bytes[0] == (byte)'G' && bytes[1] == (byte)'I' && bytes[2] == (byte)'F') ||
-         (bytes[0] == (byte)'B' && bytes[1] == (byte)'M'));
+        ImageHeader.Detect(bytes) is ImageHeaderFormat.Png or ImageHeaderFormat.Jpeg
+            or ImageHeaderFormat.Gif or ImageHeaderFormat.Bmp;
 
     /// <summary>A short, readable name for the object kind, shown when there is no preview.</summary>
     public static string GetLabel(string? progId)
