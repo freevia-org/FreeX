@@ -150,7 +150,8 @@ public sealed partial class MainWindow
                 if (result.Exception is not null)
                 {
                     if (!adopted) throw result.Exception;
-                    await _fileWorkflow.ShowFileCommandErrorAsync("The document opened, but its previous session could not be retired.", result.Exception);
+                    if (receipt.IsCurrent)
+                        await _fileWorkflow.ShowFileCommandErrorAsync("The document opened, but its previous session could not be retired.", result.Exception);
                 }
             }
             if (adopted && receipt.IsCurrent)
