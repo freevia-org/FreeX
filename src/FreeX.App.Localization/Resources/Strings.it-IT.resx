@@ -13452,6 +13452,42 @@ Valore della cella da modificare: {2}</value>
   <data name="PivotFieldGrouping_GroupByLabel" xml:space="preserve">
     <value>_Raggruppa per</value>
   </data>
+  <data name="PivotFieldGrouping_Seconds" xml:space="preserve">
+    <value>Secondi</value>
+  </data>
+  <data name="PivotFieldGrouping_Minutes" xml:space="preserve">
+    <value>Minuti</value>
+  </data>
+  <data name="PivotFieldGrouping_Hours" xml:space="preserve">
+    <value>Ore</value>
+  </data>
+  <data name="PivotFieldGrouping_Days" xml:space="preserve">
+    <value>Giorni</value>
+  </data>
+  <data name="PivotFieldGrouping_Months" xml:space="preserve">
+    <value>Mesi</value>
+  </data>
+  <data name="PivotFieldGrouping_Quarters" xml:space="preserve">
+    <value>Trimestri</value>
+  </data>
+  <data name="PivotFieldGrouping_Years" xml:space="preserve">
+    <value>Anni</value>
+  </data>
+  <data name="PivotFieldGrouping_NumberRange" xml:space="preserve">
+    <value>Intervallo numerico</value>
+  </data>
+  <data name="PivotFieldGrouping_SelectNumberRangeOrDateLevels" xml:space="preserve">
+    <value>Raggruppa per intervallo numerico o per uno o più livelli di data e ora.</value>
+  </data>
+  <data name="PivotReportFilter_SelectMultipleItems" xml:space="preserve">
+    <value>Seleziona più elementi</value>
+  </data>
+  <data name="PivotReportFilter_All" xml:space="preserve">
+    <value>(Tutto)</value>
+  </data>
+  <data name="PivotReportFilter_SelectAtLeastOneItem" xml:space="preserve">
+    <value>Selezionare almeno un elemento.</value>
+  </data>
   <data name="PivotFieldGrouping_RangeGroup" xml:space="preserve">
     <value>Intervallo</value>
   </data>

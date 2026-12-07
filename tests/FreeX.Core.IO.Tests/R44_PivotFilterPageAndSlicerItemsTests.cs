@@ -62,7 +62,7 @@ public sealed class R44_PivotFilterPageAndSlicerItemsTests
         adapter.LastSaveDiagnostics.Path.Should().Be(XlsxSavePath.FullSave);
 
         var itemsXml = ReadPivotFieldItems(saved, fieldIndex: 0);
-        itemsXml.Should().OnlyContain(item => item.Attribute("hidden") == null,
+        itemsXml.Should().OnlyContain(item => item.Attribute("h") == null,
             "un-hiding an item in the model must clear the native hidden flag on save, not leave the " +
             "preserved (pre-edit) XML untouched");
 
@@ -97,10 +97,10 @@ public sealed class R44_PivotFilterPageAndSlicerItemsTests
 
         var itemsXml = ReadPivotFieldItems(saved, fieldIndex: 0);
         itemsXml.Single(item => item.Attribute("x")?.Value == "1")
-            .Attribute("hidden")!.Value.Should().Be("1",
+            .Attribute("h")!.Value.Should().Be("1",
                 "an untouched manual item filter must survive a resave that never mutated it");
         itemsXml.Single(item => item.Attribute("x")?.Value == "0")
-            .Attribute("hidden").Should().BeNull();
+            .Attribute("h").Should().BeNull();
     }
 
     [Fact]
@@ -182,10 +182,10 @@ public sealed class R44_PivotFilterPageAndSlicerItemsTests
 
         var items = ReadPivotFieldItems(saved, fieldIndex: 0);
         items.Single(item => item.Attribute("x")?.Value == "0")
-            .Attribute("hidden")!.Value.Should().Be("1",
+            .Attribute("h")!.Value.Should().Be("1",
                 "the last Page field's SelectedItems takes precedence over Row/Column selections");
         items.Single(item => item.Attribute("x")?.Value == "1")
-            .Attribute("hidden").Should().BeNull();
+            .Attribute("h").Should().BeNull();
     }
 
     private static Workbook CreateRegionPivotWorkbook()
@@ -252,8 +252,8 @@ public sealed class R44_PivotFilterPageAndSlicerItemsTests
             var items = new XElement(
                 WorkbookNs + "items",
                 new XAttribute("count", "3"),
-                new XElement(WorkbookNs + "item", new XAttribute("x", "0"), hiddenIndexes.Contains(0) ? new XAttribute("hidden", "1") : null),
-                new XElement(WorkbookNs + "item", new XAttribute("x", "1"), hiddenIndexes.Contains(1) ? new XAttribute("hidden", "1") : null),
+                new XElement(WorkbookNs + "item", new XAttribute("x", "0"), hiddenIndexes.Contains(0) ? new XAttribute("h", "1") : null),
+                new XElement(WorkbookNs + "item", new XAttribute("x", "1"), hiddenIndexes.Contains(1) ? new XAttribute("h", "1") : null),
                 new XElement(WorkbookNs + "item", new XAttribute("t", "default")));
             pivotField.Element(WorkbookNs + "items")!.ReplaceWith(items);
 

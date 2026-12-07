@@ -50,7 +50,7 @@ internal static partial class XlsxPivotTableReader
             else
             {
                 hiddenIndexes = items
-                    .Where(item => XlsxXmlAttributeReader.ReadBoolAttribute(item, "hidden"))
+                    .Where(item => XlsxXmlAttributeReader.ReadPivotItemHidden(item))
                     .Select(item => XlsxXmlAttributeReader.ReadIntAttribute(item, "x"))
                     .Where(index => index.HasValue && index.Value >= 0 && index.Value < sharedItems.Count)
                     .Select(index => index!.Value)
@@ -113,7 +113,7 @@ internal static partial class XlsxPivotTableReader
             else
             {
                 realRawIndexes.Add(index);
-                if (XlsxXmlAttributeReader.ReadBoolAttribute(item, "hidden"))
+                if (XlsxXmlAttributeReader.ReadPivotItemHidden(item))
                     hiddenRealRawIndexes.Add(index);
             }
         }
@@ -396,10 +396,30 @@ internal static partial class XlsxPivotTableReader
         if (field.SharedItemCount is { } declaredCount && declaredCount > sharedItems.Count)
             return null;
 
+        // CT_PageField@item indexes the pivotField's own <items> list, whose order follows the field's sort
+        // (e.g. <item x="2"/><item x="0"/>...), so map it through that item's x to the shared item. Files
+        // whose pivotField has no per-item list (older FreeX saves) used the shared-item index directly.
         var itemIndex = XlsxXmlAttributeReader.ReadIntAttribute(pageField, "item");
-        return itemIndex is >= 0 && itemIndex.Value < sharedItems.Count
-            ? sharedItems[itemIndex.Value]
-            : null;
+        if (itemIndex is not >= 0)
+            return null;
+
+        var ns = pageField.Name.Namespace;
+        var pivotItems = pageField.Parent?.Parent?
+            .Element(ns + "pivotFields")?
+            .Elements(ns + "pivotField")
+            .ElementAtOrDefault(fieldIndex)?
+            .Element(ns + "items")?
+            .Elements(ns + "item")
+            .ToList();
+        var sharedIndex = itemIndex.Value;
+        if (pivotItems is { Count: > 0 } &&
+            itemIndex.Value < pivotItems.Count &&
+            XlsxXmlAttributeReader.ReadIntAttribute(pivotItems[itemIndex.Value], "x") is { } rawIndex)
+        {
+            sharedIndex = rawIndex;
+        }
+
+        return sharedIndex < sharedItems.Count ? sharedItems[sharedIndex] : null;
     }
 
     private static PivotFieldModel CreatePivotFieldModel(

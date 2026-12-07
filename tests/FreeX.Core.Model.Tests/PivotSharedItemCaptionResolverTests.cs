@@ -8,9 +8,9 @@ public sealed class PivotSharedItemCaptionResolverTests
 {
     [Theory]
     [InlineData(PivotFieldGrouping.Year, "2026")]
-    [InlineData(PivotFieldGrouping.Quarter, "2026-Q2")]
-    [InlineData(PivotFieldGrouping.Month, "2026-05")]
-    [InlineData(PivotFieldGrouping.Day, "2026-05-17")]
+    [InlineData(PivotFieldGrouping.Quarter, "Qtr2")]
+    [InlineData(PivotFieldGrouping.Month, "May")]
+    [InlineData(PivotFieldGrouping.Day, "17-May")]
     public void Resolve_DateKind_AppliesInvariantGroupingCaption(
         PivotFieldGrouping grouping,
         string expected)
@@ -58,7 +58,7 @@ public sealed class PivotSharedItemCaptionResolverTests
         var numberField = new PivotCacheFieldModel("Number", ContainsNumber: true);
         var mixedField = new PivotCacheFieldModel("Mixed", ContainsString: true, ContainsDate: true);
 
-        PivotSharedItemCaptionResolver.Resolve("2026-05-17", null, dateField).Should().Be("2026-05");
+        PivotSharedItemCaptionResolver.Resolve("2026-05-17", null, dateField).Should().Be("May");
         PivotSharedItemCaptionResolver.Resolve("12.5", null, numberField)
             .Should().Be(12.5.ToString(CultureInfo.CurrentCulture));
         PivotSharedItemCaptionResolver.Resolve("2026-05-17", null, mixedField).Should().Be("2026-05-17");

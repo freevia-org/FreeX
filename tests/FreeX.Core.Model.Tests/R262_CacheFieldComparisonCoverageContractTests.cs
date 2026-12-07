@@ -32,8 +32,8 @@ public sealed class R262_CacheFieldComparisonCoverageContractTests
             .OrderBy(name => name, StringComparer.Ordinal)
             .ToList();
 
-        referenceCompared.Should().BeEquivalentTo(["GroupItems", "SharedItemKinds", "SharedItems"],
-            "PivotSnapshotComparison.Strip(PivotCacheFieldModel) removes exactly these three before "
+        referenceCompared.Should().BeEquivalentTo(["DiscreteGroupMap", "GroupItems", "SharedItemKinds", "SharedItems"],
+            "PivotSnapshotComparison.Strip(PivotCacheFieldModel) removes exactly these four before "
             + "letting record equality cover the scalars, and compares each by content afterwards. A "
             + "third collection member added here would be compared by REFERENCE against a rebuilt "
             + "cache field list, so SameCacheFields would answer 'changed' forever and every guard "

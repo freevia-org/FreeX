@@ -19,6 +19,22 @@ public sealed record PivotGroupFieldSubmission(
     bool Ungroup);
 
 /// <summary>
+/// The Grouping dialog's result in Excel's multi-select form: the source field, every level picked in the
+/// "By" list (e.g. Months + Quarters + Years, or Number range alone), and the range inputs. No levels means
+/// ungroup. Applied through <c>GroupPivotFieldCommand</c>.
+/// </summary>
+public sealed record PivotGroupLevelsSubmission(
+    string SourceFieldName,
+    int SourceFieldIndex,
+    IReadOnlyList<PivotFieldGrouping> Levels,
+    double? Start,
+    double? End,
+    double? Interval)
+{
+    public bool Ungroup => Levels.Count == 0;
+}
+
+/// <summary>
 /// Portable, UI-free planning for the "Group Field" / "Ungroup" PivotTable dialogs: the group-by catalog
 /// (None / Year / Quarter / Month / Day / Number range), capturing the current grouping off a source field,
 /// validating the starting/ending/by inputs, building the resulting grouped (or ungrouped)
@@ -36,6 +52,100 @@ public static class PivotGroupFieldPlanner
     public const string InvalidEndMessage = "Enter a valid ending value (a number, or leave it blank for automatic).";
 
     public const string InvalidIntervalMessage = "Enter a positive number of values to group by.";
+
+    public const string InvalidLevelsMessage = "Group by a number range, or by one or more date and time levels.";
+
+    /// <summary>
+    /// The Grouping dialog's multi-select "By" list in Excel's order (finest first), with the resource key and
+    /// English label for each entry. Date/time levels can be combined; Number range stands alone.
+    /// </summary>
+    public static readonly IReadOnlyList<(string ResourceKey, string Label, PivotFieldGrouping Value)> GroupLevels =
+    [
+        ("PivotFieldGrouping_Seconds", "Seconds", PivotFieldGrouping.Second),
+        ("PivotFieldGrouping_Minutes", "Minutes", PivotFieldGrouping.Minute),
+        ("PivotFieldGrouping_Hours", "Hours", PivotFieldGrouping.Hour),
+        ("PivotFieldGrouping_Days", "Days", PivotFieldGrouping.Day),
+        ("PivotFieldGrouping_Months", "Months", PivotFieldGrouping.Month),
+        ("PivotFieldGrouping_Quarters", "Quarters", PivotFieldGrouping.Quarter),
+        ("PivotFieldGrouping_Years", "Years", PivotFieldGrouping.Year),
+        ("PivotFieldGrouping_NumberRange", "Number range", PivotFieldGrouping.NumberRange),
+    ];
+
+    /// <summary>
+    /// The levels a source field is grouped by now: its own (finest) grouping plus every coarser date level
+    /// held in an extra cache field based on it (Excel's "Years" over "Order Date" shape), in
+    /// <see cref="GroupLevels"/> order. Manual "Group Selection" fields are not levels.
+    /// </summary>
+    public static IReadOnlyList<PivotFieldGrouping> CaptureLevels(
+        PivotTableModel pivotTable,
+        PivotCacheModel? cache,
+        int sourceFieldIndex)
+    {
+        ArgumentNullException.ThrowIfNull(pivotTable);
+        var levels = new HashSet<PivotFieldGrouping>();
+        if (FindLayoutField(pivotTable, sourceFieldIndex)?.Grouping is { } layoutGrouping)
+            levels.Add(layoutGrouping);
+        if (cache is not null)
+        {
+            if (sourceFieldIndex >= 0 && sourceFieldIndex < cache.Fields.Count)
+                levels.Add(cache.Fields[sourceFieldIndex].Grouping);
+            foreach (var field in cache.Fields)
+            {
+                if (field.IsGroupingField && field.GroupBaseFieldIndex == sourceFieldIndex)
+                    levels.Add(field.Grouping);
+            }
+        }
+
+        return GroupLevels.Select(level => level.Value).Where(levels.Contains).ToList();
+    }
+
+    /// <summary>Validates the multi-select dialog inputs and builds its submission.</summary>
+    public static bool TryCreateLevelsSubmission(
+        string sourceFieldName,
+        int sourceFieldIndex,
+        IReadOnlyList<PivotFieldGrouping> levels,
+        bool ungroup,
+        string? startText,
+        string? endText,
+        string? intervalText,
+        out PivotGroupLevelsSubmission? submission,
+        out string? error)
+    {
+        ArgumentNullException.ThrowIfNull(levels);
+        submission = null;
+        var picked = ungroup
+            ? []
+            : GroupLevels.Select(level => level.Value).Where(levels.Contains).ToList();
+        var normalizedName = (sourceFieldName ?? string.Empty).Trim();
+        var normalizedIndex = Math.Max(0, sourceFieldIndex);
+        if (picked.Count == 0)
+        {
+            error = null;
+            submission = new PivotGroupLevelsSubmission(normalizedName, normalizedIndex, [], null, null, null);
+            return true;
+        }
+
+        if (picked.Contains(PivotFieldGrouping.NumberRange) && picked.Count > 1)
+        {
+            error = InvalidLevelsMessage;
+            return false;
+        }
+
+        if (!TryValidate(picked[0], ungroup: false, startText, endText, intervalText,
+                out var start, out var end, out var interval, out error))
+        {
+            return false;
+        }
+
+        submission = new PivotGroupLevelsSubmission(
+            normalizedName,
+            normalizedIndex,
+            picked,
+            start,
+            end,
+            picked[0] == PivotFieldGrouping.NumberRange ? Math.Max(1, interval ?? 1) : null);
+        return true;
+    }
 
     /// <summary>Group-by options in display order, with the English label the dialog shows.</summary>
     public static readonly IReadOnlyList<(string Label, PivotFieldGrouping Value)> Groupings =

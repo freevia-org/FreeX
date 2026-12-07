@@ -44,8 +44,9 @@ public sealed class ConfigurePivotTableCalculatedItemsCommand : IWorkbookCommand
             return CommandGuards.RejectPivotTableNotFound();
 
         var fieldCount = checked((int)pivotTable.SourceRange.ColCount);
+        var cache = CommandGuards.FindPivotCache(ctx.Workbook, pivotTable);
         if (_rowFields.Concat(_columnFields).Concat(_pageFields)
-                .Any(field => field.SourceFieldIndex < 0 || field.SourceFieldIndex >= fieldCount) ||
+                .Any(field => !IsLayoutFieldIndex(field.SourceFieldIndex, fieldCount, cache)) ||
             _calculatedItems.Any(item => item.SourceFieldIndex < 0 || item.SourceFieldIndex >= fieldCount))
         {
             return CommandGuards.RejectPivotTableFieldIndexOutsideSourceRange();
@@ -79,6 +80,13 @@ public sealed class ConfigurePivotTableCalculatedItemsCommand : IWorkbookCommand
 
         return new CommandOutcome(true, AffectedCells: [pivotTable.TargetRange.Start], IsNoOp: NothingChanged(sheet, pivotTable));
     }
+
+    // A layout field is a source column, or an extra grouping field of the cache (a date level such as
+    // "Years", or a manual group) that the refresh engine resolves like one.
+    internal static bool IsLayoutFieldIndex(int index, int sourceFieldCount, PivotCacheModel? cache) =>
+        index >= 0 &&
+        (index < sourceFieldCount ||
+         (cache is not null && index < cache.Fields.Count && PivotGroupFieldExpander.IsGroupField(cache.Fields[index], sourceFieldCount)));
 
     /// <summary>
     /// r256: re-applying the pivot configuration already in effect writes exactly what is already
@@ -132,6 +140,28 @@ public sealed class ChangePivotTableSourceCommand : IWorkbookCommand
 
     public string Label => "Change PivotTable Data Source";
 
+    private static void RemapMovedNonSourceFields(PivotTableModel pivotTable, IReadOnlyList<int> oldIndexes, int sourceFieldCount)
+    {
+        var map = new Dictionary<int, int>();
+        for (var position = 0; position < oldIndexes.Count; position++)
+        {
+            if (oldIndexes[position] != sourceFieldCount + position)
+                map[oldIndexes[position]] = sourceFieldCount + position;
+        }
+
+        if (map.Count == 0)
+            return;
+
+        foreach (var axis in new[] { pivotTable.RowFields, pivotTable.ColumnFields, pivotTable.PageFields })
+        {
+            for (var index = 0; index < axis.Count; index++)
+            {
+                if (map.TryGetValue(axis[index].SourceFieldIndex, out var moved))
+                    axis[index] = axis[index] with { SourceFieldIndex = moved };
+            }
+        }
+    }
+
     public CommandOutcome Apply(ICommandContext ctx)
     {
         if (_sourceRange.ColCount == 0 || _sourceRange.RowCount < 2)
@@ -148,7 +178,7 @@ public sealed class ChangePivotTableSourceCommand : IWorkbookCommand
         var cache = CommandGuards.FindPivotCache(ctx.Workbook, pivotTable);
         var fieldCount = checked((int)_sourceRange.ColCount);
         if (pivotTable.RowFields.Concat(pivotTable.ColumnFields).Concat(pivotTable.PageFields)
-                .Any(field => field.SourceFieldIndex < 0 || field.SourceFieldIndex >= fieldCount) ||
+                .Any(field => !ConfigurePivotTableCalculatedItemsCommand.IsLayoutFieldIndex(field.SourceFieldIndex, fieldCount, cache)) ||
             pivotTable.DataFields.Any(field => field.SourceFieldIndex < 0 || field.SourceFieldIndex >= fieldCount) ||
             pivotTable.CalculatedItems.Any(item => item.SourceFieldIndex < 0 || item.SourceFieldIndex >= fieldCount) ||
             cache?.CalculatedItems.Any(item => item.SourceFieldIndex < 0 || item.SourceFieldIndex >= fieldCount) == true)
@@ -163,6 +193,11 @@ public sealed class ChangePivotTableSourceCommand : IWorkbookCommand
         if (cache is not null)
         {
             var headers = ReadHeaders(sourceSheet, _sourceRange);
+            // Grouping fields (date levels, manual groups) follow the source columns, so a narrower or
+            // wider source moves them; layout fields that point at them must move too.
+            var oldNonSourceIndexes = Enumerable.Range(0, cache.Fields.Count)
+                .Where(index => !cache.Fields[index].IsDatabaseField)
+                .ToList();
 
             // R104-sibling: an explicit "Change Data Source" must always win over whatever the cache
             // was previously bound to -- including its table binding. Whether the NEW range happens to
@@ -210,6 +245,8 @@ public sealed class ChangePivotTableSourceCommand : IWorkbookCommand
                 if (cacheIndex >= 0)
                     ctx.Workbook.PivotCaches[cacheIndex] = redirectedCache;
             }
+
+            RemapMovedNonSourceFields(pivotTable, oldNonSourceIndexes, headers.Count);
         }
 
         // R140-remediation-pivot-refresh-growth-guard-completeness: an explicit "Change Data Source" is

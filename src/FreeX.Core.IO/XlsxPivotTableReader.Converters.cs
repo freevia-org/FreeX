@@ -140,6 +140,10 @@ internal static partial class XlsxPivotTableReader
             "quarters" or "quarter" => PivotFieldGrouping.Quarter,
             "months" or "month" => PivotFieldGrouping.Month,
             "days" or "day" => PivotFieldGrouping.Day,
+            "hours" or "hour" => PivotFieldGrouping.Hour,
+            "minutes" or "minute" => PivotFieldGrouping.Minute,
+            "seconds" or "second" => PivotFieldGrouping.Second,
+            "discrete" => PivotFieldGrouping.Discrete,
             "range" or "numberrange" or "number-range" or "number" => PivotFieldGrouping.NumberRange,
             _ => defaultValue
         };

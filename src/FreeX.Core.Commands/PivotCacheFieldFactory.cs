@@ -270,6 +270,7 @@ internal static class PivotCacheFieldFactory
     {
         var existingList = existingFields as IReadOnlyList<PivotCacheFieldModel> ?? existingFields.ToList();
         var consumed = new bool[existingList.Count];
+        var newIndexByOldIndex = new Dictionary<int, int>();
 
         var reconciled = new List<PivotCacheFieldModel>(liveHeaders.Count);
         for (var index = 0; index < liveHeaders.Count; index++)
@@ -305,6 +306,7 @@ internal static class PivotCacheFieldFactory
             if (matchIndex >= 0)
             {
                 consumed[matchIndex] = true;
+                newIndexByOldIndex[matchIndex] = index;
                 reconciled.Add(MergeFromSourceData(existingList[matchIndex], sourceSheet, sourceRange, index));
             }
             else
@@ -313,7 +315,53 @@ internal static class PivotCacheFieldFactory
             }
         }
 
+        AppendNonSourceFields(existingList, consumed, newIndexByOldIndex, reconciled);
         return reconciled;
+    }
+
+    // Fields that are not source columns (Excel's databaseField="0": multi-level date grouping levels such
+    // as "Years"/"Quarters", manual groups, calculated fields) must survive a refresh, or pivot fields that
+    // point at them lose their grouping. They keep their original relative order after the source columns,
+    // so their indexes stay put whenever the source column count is unchanged; base/parent links are
+    // remapped to the reconciled positions.
+    private static void AppendNonSourceFields(
+        IReadOnlyList<PivotCacheFieldModel> existingList,
+        bool[] consumed,
+        Dictionary<int, int> newIndexByOldIndex,
+        List<PivotCacheFieldModel> reconciled)
+    {
+        var appended = new List<(int OldIndex, PivotCacheFieldModel Field)>();
+        for (var oldIndex = 0; oldIndex < existingList.Count; oldIndex++)
+        {
+            var field = existingList[oldIndex];
+            if (consumed[oldIndex] || field.IsDatabaseField)
+                continue;
+
+            newIndexByOldIndex[oldIndex] = reconciled.Count + appended.Count;
+            appended.Add((oldIndex, field));
+        }
+
+        if (appended.Count == 0 && !reconciled.Any(field => field.GroupParentFieldIndex is not null))
+            return;
+
+        int? Remap(int? oldIndex) =>
+            oldIndex is { } value && newIndexByOldIndex.TryGetValue(value, out var newIndex) ? newIndex : null;
+
+        // A source field's own par link points at one of the appended grouping fields.
+        for (var index = 0; index < reconciled.Count; index++)
+        {
+            if (reconciled[index].GroupParentFieldIndex is { } parent)
+                reconciled[index] = reconciled[index] with { GroupParentFieldIndex = Remap(parent) };
+        }
+
+        foreach (var (_, field) in appended)
+        {
+            reconciled.Add(field with
+            {
+                GroupBaseFieldIndex = Remap(field.GroupBaseFieldIndex),
+                GroupParentFieldIndex = Remap(field.GroupParentFieldIndex),
+            });
+        }
     }
 
     private static double? MinOrNull(double? a, double? b) =>

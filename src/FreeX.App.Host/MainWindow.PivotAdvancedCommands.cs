@@ -14,13 +14,23 @@ public partial class MainWindow
         if (!TryGetActivePivotTable(out var sheet, out var pivotTable))
             return;
 
-        var headers = PivotApplication.ReadSourceHeaders(new PivotApplicationTarget(sheet, pivotTable));
+        // Excel's Group Selection: selected text items are grouped straight away ("Group1", ...); a date or
+        // number field opens the Grouping dialog instead.
+        var target = new PivotApplicationTarget(sheet, pivotTable);
+        if (PivotApplication.ResolveGroupSelection(target, SheetGrid.SelectedRange) is { IsGroupField: false, Items.Count: > 0 } selection)
+        {
+            ApplyPivotApplicationPlan(PivotApplication.PlanGroupItems(target, selection, ungroup: false), "Group Selection");
+            return;
+        }
+
+        var headers = PivotApplication.ReadSourceHeaders(target);
         var sourceIndex = ResolveSelectedPivotSourceField(headers, pivotTable);
         if (sourceIndex is null)
             return;
 
         var currentField = PivotUiPlanner.FindExistingPivotField(pivotTable, sourceIndex.Value);
-        var dialog = new PivotFieldGroupingDialog(headers, currentField) { Owner = this };
+        var levels = PivotApplication.ReadGroupLevels(target, sourceIndex.Value);
+        var dialog = new PivotFieldGroupingDialog(headers, currentField, levels) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
@@ -32,21 +42,28 @@ public partial class MainWindow
         if (!TryGetActivePivotTable(out var sheet, out var pivotTable))
             return;
 
-        var headers = PivotApplication.ReadSourceHeaders(new PivotApplicationTarget(sheet, pivotTable));
+        // Selected manual groups ("Group1") are dissolved, as in Excel; otherwise the field is ungrouped.
+        var target = new PivotApplicationTarget(sheet, pivotTable);
+        if (PivotApplication.ResolveGroupSelection(target, SheetGrid.SelectedRange) is { IsGroupField: true } groups)
+        {
+            ApplyPivotApplicationPlan(PivotApplication.PlanGroupItems(target, groups, ungroup: true), "Ungroup");
+            return;
+        }
+
+        var headers = PivotApplication.ReadSourceHeaders(target);
         var sourceIndex = ResolveSelectedPivotSourceField(headers, pivotTable);
         if (sourceIndex is null)
             return;
 
         ApplyPivotGroupingResult(
             pivotTable,
-            PivotGroupFieldPlanner.CreateSubmission(
+            new PivotGroupLevelsSubmission(
                 PivotUiPlanner.FieldCaption(headers, sourceIndex.Value),
                 sourceIndex.Value,
-                PivotFieldGrouping.None,
-                ungroup: true,
-                start: null,
-                end: null,
-                interval: null));
+                [],
+                null,
+                null,
+                null));
     }
 
     private void PivotCalculatedFieldBtn_Click(object sender, RoutedEventArgs e)
@@ -126,17 +143,15 @@ public partial class MainWindow
             commit.CalculatedItems);
     }
 
-    private void ApplyPivotGroupingResult(PivotTableModel pivotTable, PivotGroupFieldSubmission submission)
+    private void ApplyPivotGroupingResult(PivotTableModel pivotTable, PivotGroupLevelsSubmission submission)
     {
-        var layout = PivotGroupFieldPlanner.BuildLayout(pivotTable, submission.Field);
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        if (sheet is null)
+            return;
 
-        ApplyPivotAdvancedConfiguration(
-            pivotTable,
-            layout.RowFields,
-            layout.ColumnFields,
-            layout.PageFields,
-            pivotTable.CalculatedFields.ToList(),
-            pivotTable.CalculatedItems.ToList());
+        ApplyPivotApplicationPlan(
+            PivotApplication.PlanGroupLevels(new PivotApplicationTarget(sheet, pivotTable), submission),
+            submission.Ungroup ? "Ungroup" : "Group Field");
     }
 
     private void ApplyPivotAdvancedConfiguration(
@@ -170,12 +185,12 @@ public partial class MainWindow
         if (sourceIndex is not null)
             return sourceIndex;
 
-        foreach (var field in pivotTable.RowFields)
-            return field.SourceFieldIndex;
-        foreach (var field in pivotTable.ColumnFields)
-            return field.SourceFieldIndex;
-        foreach (var field in pivotTable.PageFields)
-            return field.SourceFieldIndex;
+        // Extra level fields ("Years") and manual group fields ("Region2") sit past the source columns.
+        foreach (var field in pivotTable.RowFields.Concat(pivotTable.ColumnFields).Concat(pivotTable.PageFields))
+        {
+            if (field.SourceFieldIndex < headers.Count)
+                return field.SourceFieldIndex;
+        }
 
         return null;
     }

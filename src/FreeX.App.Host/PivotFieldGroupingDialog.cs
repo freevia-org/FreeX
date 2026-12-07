@@ -11,20 +11,35 @@ namespace FreeX.App.Host;
 public sealed class PivotFieldGroupingDialog : Window
 {
     private readonly ComboBox _fieldBox = new();
-    private readonly ComboBox _groupingBox = new();
+    // Excel's Grouping dialog "By" list: several date/time levels at once, or Number range alone.
+    private readonly ListBox _groupingBox = new() { SelectionMode = SelectionMode.Multiple, MaxHeight = 150 };
     private readonly TextBox _startBox = new();
     private readonly TextBox _endBox = new();
     private readonly TextBox _intervalBox = new();
     private readonly CheckBox _ungroupBox = new() { Content = UiText.Get("PivotFieldGrouping_UngroupSelectedField") };
     private readonly IReadOnlyList<PivotSourceFieldOption> _fields;
 
-    public PivotGroupFieldSubmission Result { get; private set; }
+    private readonly IReadOnlyList<PivotFieldGrouping> _currentLevels;
 
-    public PivotFieldGroupingDialog(IEnumerable<string> fieldNames, PivotFieldModel? currentField = null)
+    public PivotGroupLevelsSubmission Result { get; private set; }
+
+    public PivotFieldGroupingDialog(
+        IEnumerable<string> fieldNames,
+        PivotFieldModel? currentField = null,
+        IReadOnlyList<PivotFieldGrouping>? currentLevels = null)
     {
         var fieldNameList = fieldNames.ToList();
         _fields = CreateFieldOptions(fieldNameList);
-        Result = PivotGroupFieldPlanner.CaptureSubmission(fieldNameList, currentField);
+        var captured = PivotGroupFieldPlanner.CaptureSubmission(fieldNameList, currentField);
+        _currentLevels = currentLevels
+            ?? (captured.Field.Grouping == PivotFieldGrouping.None ? [] : [captured.Field.Grouping]);
+        Result = new PivotGroupLevelsSubmission(
+            captured.SourceFieldName,
+            captured.Field.SourceFieldIndex,
+            _currentLevels,
+            captured.Field.GroupStart,
+            captured.Field.GroupEnd,
+            captured.Field.GroupInterval);
 
         Title = UiText.Get("PivotFieldGrouping_GroupPivotField");
         Width = 420;
@@ -47,7 +62,10 @@ public sealed class PivotFieldGroupingDialog : Window
         stack.Children.Add(PivotDialogLayout.CreateGroupBox(UiText.Get("PivotFieldGrouping_SelectionGroup"), selectionPanel));
 
         var groupingPanel = PivotDialogLayout.CreateGroupPanel();
-        AddCombo(groupingPanel, UiText.Get("PivotFieldGrouping_GroupByLabel"), _groupingBox, Enum.GetValues<PivotFieldGrouping>());
+        _groupingBox.ItemsSource = PivotGroupFieldPlanner.GroupLevels
+            .Select(level => UiText.Get(level.ResourceKey))
+            .ToList();
+        PivotDialogLayout.AddLabeledControl(groupingPanel, UiText.Get("PivotFieldGrouping_GroupByLabel"), _groupingBox);
         stack.Children.Add(PivotDialogLayout.CreateGroupBox(UiText.Get("PivotFieldGrouping_GroupByGroup"), groupingPanel));
 
         var rangePanel = PivotDialogLayout.CreateGroupPanel();
@@ -61,26 +79,39 @@ public sealed class PivotFieldGroupingDialog : Window
         return stack;
     }
 
-    private void Load(PivotGroupFieldSubmission result)
+    private void Load(PivotGroupLevelsSubmission result)
     {
-        _fieldBox.SelectedItem = FindFieldBySourceIndexOrFirst(_fields, result.Field.SourceFieldIndex);
-        _groupingBox.SelectedItem = result.Field.Grouping;
-        _startBox.Text = PivotGroupFieldPlanner.FormatBound(result.Field.GroupStart);
-        _endBox.Text = PivotGroupFieldPlanner.FormatBound(result.Field.GroupEnd);
-        _intervalBox.Text = PivotGroupFieldPlanner.FormatBound(result.Field.GroupInterval);
-        _ungroupBox.IsChecked = result.Ungroup;
+        _fieldBox.SelectedItem = FindFieldBySourceIndexOrFirst(_fields, result.SourceFieldIndex);
+        _groupingBox.SelectedItems.Clear();
+        var labels = (IReadOnlyList<string>)_groupingBox.ItemsSource;
+        for (var index = 0; index < PivotGroupFieldPlanner.GroupLevels.Count; index++)
+        {
+            if (result.Levels.Contains(PivotGroupFieldPlanner.GroupLevels[index].Value))
+                _groupingBox.SelectedItems.Add(labels[index]);
+        }
+
+        _startBox.Text = PivotGroupFieldPlanner.FormatBound(result.Start);
+        _endBox.Text = PivotGroupFieldPlanner.FormatBound(result.End);
+        _intervalBox.Text = PivotGroupFieldPlanner.FormatBound(result.Interval);
+        _ungroupBox.IsChecked = false;
+    }
+
+    private IReadOnlyList<PivotFieldGrouping> SelectedLevels()
+    {
+        var labels = (IReadOnlyList<string>)_groupingBox.ItemsSource;
+        return Enumerable.Range(0, PivotGroupFieldPlanner.GroupLevels.Count)
+            .Where(index => _groupingBox.SelectedItems.Contains(labels[index]))
+            .Select(index => PivotGroupFieldPlanner.GroupLevels[index].Value)
+            .ToList();
     }
 
     private void Accept()
     {
-        var grouping = _groupingBox.SelectedItem is PivotFieldGrouping selectedGrouping
-            ? selectedGrouping
-            : PivotFieldGrouping.None;
         var selectedField = GetSelectedField();
-        if (!PivotGroupFieldPlanner.TryCreateSubmission(
+        if (!PivotGroupFieldPlanner.TryCreateLevelsSubmission(
                 selectedField?.Name ?? _fieldBox.Text,
                 selectedField?.Index ?? 0,
-                grouping,
+                SelectedLevels(),
                 _ungroupBox.IsChecked == true,
                 _startBox.Text,
                 _endBox.Text,
@@ -94,6 +125,8 @@ public sealed class PivotFieldGroupingDialog : Window
                     (UiText.Get("PivotFieldGrouping_EnterValidEndingValue"), _endBox),
                 PivotGroupFieldPlanner.InvalidIntervalMessage =>
                     (UiText.Get("PivotFieldGrouping_EnterPositiveGroupingInterval"), _intervalBox),
+                PivotGroupFieldPlanner.InvalidLevelsMessage =>
+                    (UiText.Get("PivotFieldGrouping_SelectNumberRangeOrDateLevels"), (Control)_groupingBox),
                 _ => (UiText.Get("PivotFieldGrouping_EnterValidStartingValue"), _startBox),
             };
             ShowInvalidInputWarning(message, target);
@@ -104,7 +137,7 @@ public sealed class PivotFieldGroupingDialog : Window
         DialogResult = true;
     }
 
-    private bool ShowInvalidInputWarning(string message, TextBox target)
+    private bool ShowInvalidInputWarning(string message, Control target)
     {
         DialogFocus.ShowWarningAndFocus(this, message, Title, target);
         return false;

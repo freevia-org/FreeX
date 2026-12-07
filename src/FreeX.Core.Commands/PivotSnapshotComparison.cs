@@ -95,7 +95,8 @@ internal static class PivotSnapshotComparison
     ///
     /// <para>The third member, <c>GroupItems</c>, was missed AGAIN when this was rewritten by hand in
     /// r262 -- and caught on its first run by the coverage contract that should have existed in r261.
-    /// <c>R262_CacheFieldComparisonCoverageContractTests</c> fails if a fourth is added.</para>
+    /// The fourth, <c>DiscreteGroupMap</c> (Group Selection), is stripped and compared by content too;
+    /// <c>R262_CacheFieldComparisonCoverageContractTests</c> fails if a fifth is added.</para>
     /// </summary>
     internal static bool SameCacheFields(IReadOnlyList<PivotCacheFieldModel> left, IReadOnlyList<PivotCacheFieldModel> right)
     {
@@ -111,6 +112,8 @@ internal static class PivotSnapshotComparison
                 return false;
             if (!SameStrings(left[i].GroupItems, right[i].GroupItems))
                 return false;
+            if (!SameInts(left[i].DiscreteGroupMap, right[i].DiscreteGroupMap))
+                return false;
         }
         return true;
     }
@@ -120,7 +123,15 @@ internal static class PivotSnapshotComparison
         SharedItems = NoStrings,
         SharedItemKinds = NoChars,
         GroupItems = NoStrings,
+        DiscreteGroupMap = null,
     };
+
+    private static bool SameInts(IReadOnlyList<int>? left, IReadOnlyList<int>? right)
+    {
+        if (ReferenceEquals(left, right)) return true;
+        if (left is null || right is null) return (left?.Count ?? 0) == 0 && (right?.Count ?? 0) == 0;
+        return left.SequenceEqual(right);
+    }
 
     private static bool SameChars(IReadOnlyList<char>? left, IReadOnlyList<char>? right)
     {

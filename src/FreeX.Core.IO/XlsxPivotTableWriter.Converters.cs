@@ -12,6 +12,10 @@ internal static partial class XlsxPivotTableWriter
             PivotFieldGrouping.Quarter => "quarters",
             PivotFieldGrouping.Month => "months",
             PivotFieldGrouping.Day => "days",
+            PivotFieldGrouping.Hour => "hours",
+            PivotFieldGrouping.Minute => "minutes",
+            PivotFieldGrouping.Second => "seconds",
+            PivotFieldGrouping.Discrete => "discrete",
             PivotFieldGrouping.NumberRange => "numberRange",
             _ => "none"
         };

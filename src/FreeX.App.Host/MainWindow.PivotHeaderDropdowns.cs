@@ -20,6 +20,19 @@ public partial class MainWindow
         if (pivotTable is null)
             return;
 
+        // Excel's report filter dropdown: pick one item, "(All)", or several with Select Multiple Items.
+        if (target.MenuTarget.Area == PivotHeaderArea.Page &&
+            pivotTable.PageFields.FirstOrDefault(field => field.SourceFieldIndex == target.MenuTarget.SourceFieldIndex) is { } pageField)
+        {
+            SetActiveCell(headerCell);
+            var pivotTarget = new PivotApplicationTarget(sheet, pivotTable);
+            var items = PivotApplication.ReadSourceItems(pivotTarget, pageField.SourceFieldIndex);
+            var dialog = new PivotReportFilterDialog(target.MenuTarget.FieldCaption, items, pageField) { Owner = this };
+            if (dialog.ShowDialog() == true)
+                ApplyPivotApplicationPlan(PivotApplication.PlanReportFilter(pivotTarget, dialog.Result), "Filter");
+            return;
+        }
+
         _pivotFieldMenuContextCaption = target.MenuTarget.FieldCaption;
         _pivotFieldMenuContextZone = target.MenuTarget.Area switch
         {

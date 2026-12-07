@@ -38,9 +38,10 @@ public sealed class PivotAnalyzeCommandSourceTests
         designSource.Should().Contain("private void PivotFieldHeadersBtn_Click(object sender, RoutedEventArgs e)");
         designSource.Should().Contain("ShowFieldHeaders = !pivotTable.ShowFieldHeaders");
 
-        advancedSource.Should().Contain("new PivotFieldGroupingDialog(headers, currentField)");
-        advancedSource.Should().Contain("PivotGroupFieldPlanner.CreateSubmission(");
-        advancedSource.Should().Contain("PivotGroupFieldPlanner.BuildLayout(pivotTable, submission.Field)");
+        advancedSource.Should().Contain("new PivotFieldGroupingDialog(headers, currentField, levels)");
+        advancedSource.Should().Contain("PivotApplication.PlanGroupLevels(");
+        advancedSource.Should().Contain("PivotApplication.PlanGroupItems(target, selection, ungroup: false)");
+        advancedSource.Should().Contain("PivotApplication.PlanGroupItems(target, groups, ungroup: true)");
         advancedSource.Should().NotContain("PivotFieldGroupingDialogResult");
         advancedSource.Should().Contain("new PivotCalculatedFieldDialog");
         advancedSource.Should().Contain("new PivotCalculatedItemDialog(");

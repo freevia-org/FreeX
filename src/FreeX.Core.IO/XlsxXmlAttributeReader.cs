@@ -41,6 +41,13 @@ internal static class XlsxXmlAttributeReader
         return XlsxWorksheetXmlValueParser.IsTruthy(value);
     }
 
+    /// <summary>
+    /// CT_Item's hidden flag. ECMA-376 names it <c>h</c> (what Excel and LibreOffice write); FreeX builds
+    /// before Dec 2026 wrote a non-schema <c>hidden</c> attribute, still accepted so their files keep filters.
+    /// </summary>
+    public static bool ReadPivotItemHidden(XElement? item) =>
+        ReadBoolAttribute(item, "h") || ReadBoolAttribute(item, "hidden");
+
     public static bool? ReadNullableBoolAttribute(XElement? element, string name)
     {
         var value = element?.Attribute(name)?.Value;

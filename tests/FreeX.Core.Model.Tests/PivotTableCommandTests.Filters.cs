@@ -410,9 +410,9 @@ public sealed partial class PivotTableCommandTests
         workbook.Timelines[0].SelectedStartDate.Should().Be("2026-01-01");
         workbook.Timelines[0].SelectedEndDate.Should().Be("2026-01-31");
         pivot.RowFields.Should().ContainSingle().Which.SelectedItems.Should().Equal("2026-01-05", "2026-01-20");
-        sheet.GetCell(Addr(sheet, "D4"))!.Value.Should().Be(new TextValue("2026-01-05"));
+        sheet.GetCell(Addr(sheet, "D4"))!.Value.Should().Be(new TextValue("5-Jan"));
         sheet.GetCell(Addr(sheet, "E4"))!.Value.Should().Be(new NumberValue(10));
-        sheet.GetCell(Addr(sheet, "D5"))!.Value.Should().Be(new TextValue("2026-01-20"));
+        sheet.GetCell(Addr(sheet, "D5"))!.Value.Should().Be(new TextValue("20-Jan"));
         sheet.GetCell(Addr(sheet, "E5"))!.Value.Should().Be(new NumberValue(20));
         sheet.GetCell(Addr(sheet, "E6"))!.Value.Should().Be(new NumberValue(30));
 
@@ -421,7 +421,7 @@ public sealed partial class PivotTableCommandTests
         workbook.Timelines[0].SelectedStartDate.Should().BeNull();
         workbook.Timelines[0].SelectedEndDate.Should().BeNull();
         pivot.RowFields.Should().ContainSingle().Which.SelectedItems.Should().BeNull();
-        sheet.GetCell(Addr(sheet, "D6"))!.Value.Should().Be(new TextValue("2026-02-02"));
+        sheet.GetCell(Addr(sheet, "D6"))!.Value.Should().Be(new TextValue("2-Feb"));
         sheet.GetCell(Addr(sheet, "E7"))!.Value.Should().Be(new NumberValue(60));
     }
 
@@ -648,7 +648,7 @@ public sealed partial class PivotTableCommandTests
         workbook.Timelines[0].SelectedStartDate.Should().Be("2026-01-01");
         workbook.Timelines[0].SelectedEndDate.Should().Be("2026-01-31");
         pivot.RowFields.Should().ContainSingle().Which.SelectedItems.Should().Equal("2026-01-05");
-        pivotSheet.GetCell(Addr(pivotSheet, "D4"))!.Value.Should().Be(new TextValue("2026-01-05"));
+        pivotSheet.GetCell(Addr(pivotSheet, "D4"))!.Value.Should().Be(new TextValue("5-Jan"));
         pivotSheet.GetCell(Addr(pivotSheet, "E4"))!.Value.Should().Be(new NumberValue(10));
     }
 }

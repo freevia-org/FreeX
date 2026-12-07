@@ -61,7 +61,7 @@ public sealed class DialogParityRound11SourceTests
     {
         Read("MainWindow.PivotChartOptions.cs").Should().NotContain("SyncSubButtons");
         Read("MainWindow.PivotOptions.cs").Should().NotContain("SyncSubtotalState");
-        Read("MainWindow.PivotGroupField.cs").Should().Contain("rangePanel.IsEnabled = true;");
+        Read("MainWindow.PivotGroupField.cs").Should().NotContain("rangePanel.IsEnabled = false");
     }
 
     [Fact]

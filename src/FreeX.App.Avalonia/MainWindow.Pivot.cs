@@ -775,6 +775,14 @@ public sealed partial class MainWindow
         Control anchor)
     {
         var headers = PivotSourceContext.ReadHeaders(_session.Workbook, pivot);
+        // A report filter (page field) opens Excel's filter dropdown, as WPF does.
+        if (target.Area == PivotHeaderArea.Page &&
+            pivot.PageFields.Any(field => field.SourceFieldIndex == target.SourceFieldIndex))
+        {
+            RunGuarded(() => OpenPivotReportFilterAsync(pivot, headers, target));
+            return;
+        }
+
         // WPF OnPivotHeaderDropdownRequested opens CreatePivotFieldContextMenu (the shared
         // PivotChartFieldContextMenuPlanner tree: summary banner, sort, More Sort Options, Select Items,
         // Label/Value Filter, Clear Filters, Value Field Settings) for the in-grid header dropdown.

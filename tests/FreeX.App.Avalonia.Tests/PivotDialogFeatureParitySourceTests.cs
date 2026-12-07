@@ -110,9 +110,9 @@ public sealed class PivotDialogFeatureParitySourceTests
 
         source.Should().Contain("UiText.Get(\"PivotFieldGrouping_UngroupSelectedField\")");
         source.Should().Contain("AutomationProperties.SetAutomationId(ungroupBox, \"PivotGroupUngroupBox\");");
-        source.Should().Contain("grouping, ungroupBox.IsChecked == true, startBox.Text, endBox.Text, intervalBox.Text,");
-        source.Should().Contain("submission!.Ungroup || selectedGrouping == PivotFieldGrouping.None");
-        source.Should().NotContain("ungroup: false");
+        source.Should().Contain("string.Empty, 0, SelectedLevels(), ungroupBox.IsChecked == true,");
+        source.Should().Contain("var status = submission!.Ungroup");
+        source.Should().Contain("PivotApplication.PlanGroupLevels(");
 
         // WPF order: Range group, ungroup check box, then the button row.
         source.IndexOf("UiText.Get(\"PivotFieldGrouping_RangeGroup\"), rangePanel", StringComparison.Ordinal)

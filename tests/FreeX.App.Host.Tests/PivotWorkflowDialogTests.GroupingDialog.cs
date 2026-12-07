@@ -37,11 +37,11 @@ public sealed partial class PivotWorkflowDialogTests
             "public sealed class PivotFieldGroupingDialog",
             "");
 
-        source.Should().Contain("PivotGroupFieldPlanner.TryCreateSubmission(");
+        source.Should().Contain("PivotGroupFieldPlanner.TryCreateLevelsSubmission(");
         source.Should().Contain("PivotGroupFieldPlanner.InvalidIntervalMessage");
         source.Should().Contain("UiText.Get(\"PivotFieldGrouping_EnterPositiveGroupingInterval\")");
         source.Should().Contain("DialogFocus.ShowWarningAndFocus(this, message, Title, target);");
-        source.Should().Contain("private bool ShowInvalidInputWarning(string message, TextBox target)");
+        source.Should().Contain("private bool ShowInvalidInputWarning(string message, Control target)");
     }
 
     [Fact]
