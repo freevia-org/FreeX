@@ -286,6 +286,46 @@ public sealed class EquationPdfNativePaintTests
             drawing => drawing.GlyphRun is { } glyph && glyph.Characters.Span.ToString().Contains("prior", StringComparison.Ordinal));
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ReusedMathParagraphStillRequiresEveryPhysicalCellOccurrence(bool nested) => Session.Dispatch(() =>
+    {
+        var (document, paragraph, run) = Document("body", Equation.FromText("12"));
+        document.Blocks.Clear();
+        var table = Table.Create(1, 2); table.AutoFit = AutoFitMode.Fixed;
+        table.ColumnWidthsPt.Clear(); table.ColumnWidthsPt.AddRange([180, 180]);
+        foreach (var cell in table.Rows[0].Cells)
+        {
+            cell.Paragraphs.Clear(); cell.Paragraphs.Add(paragraph);
+        }
+        if (nested)
+        {
+            var outer = Table.Create(1, 1); outer.AutoFit = AutoFitMode.Fixed;
+            outer.ColumnWidthsPt.Clear(); outer.ColumnWidthsPt.Add(420);
+            var parent = outer.Rows[0].Cells[0]; parent.Paragraphs.Clear();
+            parent.Paragraphs.Add(new Paragraph("outer before")); parent.Paragraphs.Add(new Paragraph("outer after"));
+            parent.NestedTables.Add(table); parent.NestedTableParagraphOffsets.Add(1);
+            document.Blocks.Add(outer);
+        }
+        else document.Blocks.Add(table);
+        using var view = Paint.Layout(document);
+        using (var positive = PdfDocument.Open(SaveUnchanged(view, document, paragraph, run)))
+        {
+            positive.GetPage(1).Letters.Count(letter => letter.Value == "1").Should().Be(2);
+            positive.GetPage(1).Letters.Count(letter => letter.Value == "2").Should().Be(2);
+        }
+        var first = table.Rows[0].Cells[0]; var second = table.Rows[0].Cells[1];
+        AssertMutationRefusesSave(view, () =>
+        {
+            var replacement = Table.Create(1, 1).Rows[0].Cells[0];
+            replacement.Paragraphs.Clear(); replacement.Paragraphs.Add(paragraph);
+            table.Rows[0].Cells[1] = replacement;
+        });
+        table.Rows[0].Cells[0].Should().BeSameAs(first);
+        table.Rows[0].Cells[1].Should().NotBeSameAs(second);
+    }, CancellationToken.None);
+
     private static void AssertMutationRefusesSave(DocumentView view, Action mutate, Func<GlyphRunDrawing, bool>? eligible = null)
     {
         var changed = false;
