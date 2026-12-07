@@ -162,10 +162,27 @@ public static class DocumentInspector
     /// </summary>
     public static void PruneOrphanedNoteAndCommentAnchors(TextDocument document)
     {
+        var orphans = FindOrphanedResourceIds(document);
+        foreach (var id in orphans.Footnotes) document.Footnotes.Remove(id);
+        foreach (var id in orphans.Endnotes) document.Endnotes.Remove(id);
+        foreach (var id in orphans.Comments) document.Comments.Remove(id);
+    }
+
+    internal sealed record OrphanedResourceIds(IReadOnlyList<int> Footnotes,
+        IReadOnlyList<int> Endnotes, IReadOnlyList<int> Comments)
+    {
+        internal bool Any => Footnotes.Count != 0 || Endnotes.Count != 0 || Comments.Count != 0;
+    }
+
+    // The reversible host command and the legacy public mutator must use precisely the same
+    // one-pass policy, including actual dictionary keys rather than a resource object's Id.
+    internal static OrphanedResourceIds FindOrphanedResourceIds(TextDocument document)
+    {
         ArgumentNullException.ThrowIfNull(document);
 
         if (document.Footnotes.Count == 0 && document.Endnotes.Count == 0 && document.Comments.Count == 0)
-            return;
+            return new(Array.AsReadOnly(Array.Empty<int>()), Array.AsReadOnly(Array.Empty<int>()),
+                Array.AsReadOnly(Array.Empty<int>()));
 
         var usedFootnoteIds = new HashSet<int>();
         var usedEndnoteIds = new HashSet<int>();
@@ -184,12 +201,10 @@ public static class DocumentInspector
             }
         }
 
-        foreach (var id in document.Footnotes.Keys.Where(id => !usedFootnoteIds.Contains(id)).ToList())
-            document.Footnotes.Remove(id);
-        foreach (var id in document.Endnotes.Keys.Where(id => !usedEndnoteIds.Contains(id)).ToList())
-            document.Endnotes.Remove(id);
-        foreach (var id in document.Comments.Keys.Where(id => !usedCommentIds.Contains(id)).ToList())
-            document.Comments.Remove(id);
+        return new(
+            Array.AsReadOnly(document.Footnotes.Keys.Where(id => !usedFootnoteIds.Contains(id)).ToArray()),
+            Array.AsReadOnly(document.Endnotes.Keys.Where(id => !usedEndnoteIds.Contains(id)).ToArray()),
+            Array.AsReadOnly(document.Comments.Keys.Where(id => !usedCommentIds.Contains(id)).ToArray()));
     }
 
     /// <summary>
