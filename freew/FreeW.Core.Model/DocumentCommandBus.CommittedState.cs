@@ -92,6 +92,10 @@ public sealed partial class DocumentCommandBus
         QueueCommittedTransition(DocumentCommittedTransitionKind.ExternalMutation);
     }
 
+    /// <summary>Reports a host mutation whose source restoration cannot be proved. This explicit
+    /// failure report never attests a trusted checkpoint or publishes the legacy Changed event.</summary>
+    public void RecordUnprovenExternalMutation() => throw new NotSupportedException("External failure reporting is not implemented.");
+
     private bool TryReadCommittedSource(out TextDocument? source)
     {
         source = null;

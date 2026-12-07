@@ -58,6 +58,14 @@ public sealed class OpenDocumentEditingSession : IDisposable
         _authority.Commands.RecordExternalMutation();
     }
 
+    /// <summary>Reports an unproven external source failure without attesting a saved-state identity.
+    /// Hosts still refresh surviving projections; this does not echo the legacy visual Changed event.</summary>
+    public void RecordUnprovenExternalMutation()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _authority.Commands.RecordUnprovenExternalMutation();
+    }
+
     private sealed class CommittedSubscription(OpenDocumentEditingSession owner, IDisposable inner) : IDisposable
     {
         private OpenDocumentEditingSession? _owner = owner;
