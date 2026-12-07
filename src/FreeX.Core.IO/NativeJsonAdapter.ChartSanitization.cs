@@ -90,6 +90,18 @@ public sealed partial class NativeJsonAdapter
         chart.DrawingAnchorKind = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.DrawingAnchorKind, ChartDrawingAnchorKind.Absolute);
         chart.StockSubtype = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.StockSubtype, StockChartSubtype.HighLowClose);
         chart.LineGrouping = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.LineGrouping, ChartLineGrouping.Standard);
+        chart.BarShape = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.BarShape, ChartBarShape.Box);
+        chart.SeriesBarShapes = chart.SeriesBarShapes
+            .Where(entry => entry.Key >= 0 && Enum.IsDefined(entry.Value))
+            .ToDictionary(entry => entry.Key, entry => entry.Value);
+        if (chart.Type is not (ChartType.ThreeDColumn or ChartType.ThreeDBar))
+        {
+            chart.BarShape = ChartBarShape.Box;
+            chart.SeriesBarShapes = [];
+        }
+
+        if (chart.Type is not (ChartType.Surface or ChartType.ThreeDSurface))
+            chart.SurfaceWireframe = false;
         if (chart.Type != ChartType.Stock)
             chart.StockSubtype = StockChartSubtype.HighLowClose;
         chart.PivotSourceFormatId = ClampNullableInt(chart.PivotSourceFormatId, 0, int.MaxValue);

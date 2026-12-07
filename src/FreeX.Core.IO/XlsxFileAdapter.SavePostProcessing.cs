@@ -756,7 +756,12 @@ public sealed partial class XlsxFileAdapter
                 changed |= RewritePreservedPivotValueAndLabelFilters(root, pivot, workbookNs);
                 changed |= RewritePreservedPivotGrandTotals(root, pivot);
                 changed |= RewritePreservedPivotReportLayout(root, pivot, workbookNs);
-                changed |= RewritePreservedPivotDataFieldSummaries(root, pivot, workbookNs, numberFormatIdMap);
+                changed |= RewritePreservedPivotDataFieldSummaries(
+                    root,
+                    pivot,
+                    cache ?? workbook.PivotCaches.FirstOrDefault(candidate => candidate.CacheId == pivot.CacheId),
+                    workbookNs,
+                    numberFormatIdMap);
                 if (changed)
                     XlsxPackageXmlEditor.ReplaceXml(archive, pivotPath, pivotXml);
             }
@@ -1127,10 +1132,12 @@ public sealed partial class XlsxFileAdapter
     private static bool RewritePreservedPivotDataFieldSummaries(
         XElement root,
         PivotTableModel pivot,
+        PivotCacheModel? cache,
         XNamespace workbookNs,
         PivotNumberFormatIdMap numberFormatIdMap)
     {
         var dataFieldsElement = root.Element(workbookNs + "dataFields");
+        var pivotFieldsElement = root.Element(workbookNs + "pivotFields");
         if (dataFieldsElement is null || pivot.DataFields.Count == 0)
             return false;
 
@@ -1155,6 +1162,25 @@ public sealed partial class XlsxFileAdapter
                     "baseField",
                     XlsxPivotTableWriter.ToPivotBaseFieldAttribute(model)?.Value))
                 changed = true;
+
+            // baseItem is an index into the base field's items. Leave the file's index alone while it
+            // still names the model's base item; rewrite it only when the base item was changed.
+            var existingBaseItem = XlsxPivotBaseItem.FromAttributeText(
+                element.Attribute("baseItem")?.Value,
+                model.ShowValuesAs,
+                model.BaseFieldIndex,
+                pivotFieldsElement,
+                workbookNs,
+                cache);
+            // When the new name has no index FreeX can be sure of, the file's index stays.
+            if (!string.Equals(existingBaseItem?.Trim(), model.BaseItem?.Trim(), StringComparison.Ordinal) &&
+                (string.IsNullOrWhiteSpace(model.BaseItem)
+                    ? element.Attribute("baseItem") is { } staleBaseItem && RemoveAttribute(staleBaseItem)
+                    : XlsxPivotBaseItem.ToAttributeText(model, cache, pivotFieldsElement, workbookNs) is { } baseItemText &&
+                      SetPreservedOptionalAttribute(element, "baseItem", baseItemText)))
+            {
+                changed = true;
+            }
 
             string? desiredNumFmtId = null;
             if (model.NumberFormatId is { } numberFormatId)
@@ -1229,6 +1255,12 @@ public sealed partial class XlsxFileAdapter
 
     // Sets attributeName to value when non-null, or removes it when null; returns true only when the XML
     // actually changed. Mirrors XlsxSlicerTimelineStateRewriter.cs's SetOptionalAttribute.
+    private static bool RemoveAttribute(XAttribute attribute)
+    {
+        attribute.Remove();
+        return true;
+    }
+
     private static bool SetPreservedOptionalAttribute(XElement element, string attributeName, string? value)
     {
         var attribute = element.Attribute(attributeName);

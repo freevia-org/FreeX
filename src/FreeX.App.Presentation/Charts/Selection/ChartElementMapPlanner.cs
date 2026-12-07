@@ -545,6 +545,14 @@ public static class ChartElementMapPlanner
         foreach (var cell in series.SurfaceCells)
             shapes.Add(new RectHitShape(cell.Rect));
 
+        foreach (var primitive in series.SurfacePrimitives)
+        {
+            if (primitive.Role == SurfacePrimitiveRole.BandFill && primitive.Points.Count >= 3)
+                shapes.Add(new PolygonHitShape(primitive.Points));
+            else if (primitive.Role == SurfacePrimitiveRole.BandLine && primitive.Points.Count >= 2)
+                shapes.Add(new SegmentsHitShape([(primitive.Points[0], primitive.Points[^1])], 3));
+        }
+
         if (series.Bubbles.Count > 0)
         {
             shapes.Add(new CirclesHitShape(series.Bubbles

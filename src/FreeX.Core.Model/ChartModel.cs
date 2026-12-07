@@ -174,6 +174,29 @@ public sealed class ChartModel
     /// subtypes. <see cref="ChartLineGrouping.Standard"/> is the plain Line chart.
     /// </summary>
     public ChartLineGrouping LineGrouping { get; set; }
+
+    /// <summary>
+    /// 3-D column/bar charts: the chart-wide column shape (<c>&lt;c:shape&gt;</c> on
+    /// <c>&lt;c:bar3DChart&gt;</c>). <see cref="ChartBarShape.Box"/> is the ordinary 3-D column.
+    /// </summary>
+    public ChartBarShape BarShape { get; set; }
+
+    /// <summary>
+    /// 3-D column/bar charts: per-series column shapes (<c>&lt;c:shape&gt;</c> inside a
+    /// <c>&lt;c:ser&gt;</c>, Excel's Format Data Series &gt; Column shape), keyed by series index.
+    /// A series without an entry uses <see cref="BarShape"/>.
+    /// </summary>
+    public Dictionary<int, ChartBarShape> SeriesBarShapes { get; set; } = [];
+
+    /// <summary>
+    /// Surface charts: true for Excel's "Wireframe 3-D Surface" / "Wireframe Contour"
+    /// (<c>&lt;c:wireframe val="1"/&gt;</c>), drawn as band-coloured lines without fills.
+    /// </summary>
+    public bool SurfaceWireframe { get; set; }
+
+    /// <summary>The shape a 3-D column/bar series is drawn as (its own shape, else the chart's).</summary>
+    public ChartBarShape ResolveBarShape(int seriesIndex) =>
+        SeriesBarShapes.TryGetValue(seriesIndex, out var shape) ? shape : BarShape;
     public CellColor? AxisTitleTextColor { get; set; }
     public WorkbookThemeColorReference? AxisTitleTextThemeColor { get; set; }
     public double AxisTitleFontSize { get; set; } = 12;

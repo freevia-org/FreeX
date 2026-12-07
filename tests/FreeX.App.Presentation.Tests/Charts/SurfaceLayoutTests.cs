@@ -17,12 +17,64 @@ public sealed class SurfaceLayoutTests
         ChartLayoutEngine.IsSupported(type).Should().BeTrue();
     }
 
-    // ── Cell count ───────────────────────────────────────────────────────────
+    // ── Value bands ──────────────────────────────────────────────────────────
 
     [Fact]
-    public void LayoutSurface_ProducesExactly_RowsTimesColumns_Cells()
+    public void Bands_FollowTheExplicitValueAxisScale_AndNameEachRange()
     {
-        // 3 series (rows) × 4 categories (columns) = 12 cells
+        var chart = Chart(ChartType.ThreeDSurface, c =>
+        {
+            c.YAxisMinimum = 0;
+            c.YAxisMaximum = 30;
+            c.YAxisMajorUnit = 10;
+        });
+
+        var bands = SurfaceChartPlanner.BuildBands(chart, [Series(0, "S1", 1, 12, 25), Series(1, "S2", 4, 18, 29)]);
+
+        bands.Select(b => b.Label).Should().Equal("0-10", "10-20", "20-30");
+        bands[0].Lower.Should().Be(0);
+        bands[^1].Upper.Should().Be(30);
+    }
+
+    [Fact]
+    public void Bands_AreContiguous_AndCoverTheData_WithAnAutomaticScale()
+    {
+        var bands = SurfaceChartPlanner.BuildBands(
+            Chart(ChartType.Surface),
+            [Series(0, "S1", 3, 47, 18), Series(1, "S2", 9, 33, 51)]);
+
+        bands.Should().HaveCountGreaterThan(1);
+        bands[0].Lower.Should().BeLessThanOrEqualTo(3);
+        bands[^1].Upper.Should().BeGreaterThanOrEqualTo(51);
+        for (var i = 1; i < bands.Count; i++)
+            bands[i].Lower.Should().BeApproximately(bands[i - 1].Upper, 1e-9);
+    }
+
+    [Fact]
+    public void Legend_ListsTheValueBands_NotTheSeries()
+    {
+        var chart = Chart(ChartType.ThreeDSurface, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.Right;
+            c.YAxisMinimum = 0;
+            c.YAxisMaximum = 40;
+            c.YAxisMajorUnit = 10;
+        });
+
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [Series(0, "S1", 1, 39), Series(1, "S2", 12, 22)]));
+
+        layout.Legend.Entries.Select(e => e.Label).Should().Equal("0-10", "10-20", "20-30", "30-40");
+        layout.Legend.Entries.Should().OnlyContain(e => e.IsSurfaceBand);
+        layout.Legend.Entries.Select(e => e.SeriesIndex).Should().Equal(0, 1, 2, 3);
+        layout.SurfaceBands.Should().HaveCount(4);
+    }
+
+    // ── Contour (2-D surface) ────────────────────────────────────────────────
+
+    [Fact]
+    public void Contour_BandPieces_TileTheWholePlotSquare()
+    {
         var request = Request(
             Chart(ChartType.Surface),
             ["A", "B", "C", "D"],
@@ -34,147 +86,162 @@ public sealed class SurfaceLayoutTests
 
         var layout = ChartLayoutEngine.Layout(request);
 
-        layout.Series.Should().HaveCount(1);
-        layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfaceCells);
-        layout.Series[0].SurfaceCells.Should().HaveCount(12, "3 series × 4 categories");
+        layout.Series.Should().ContainSingle();
+        var primitives = layout.Series[0].SurfacePrimitives;
+        layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfacePolygons);
+        var border = primitives.Single(p => p.Role == SurfacePrimitiveRole.Wall);
+        var fills = primitives.Where(p => p.Role == SurfacePrimitiveRole.BandFill).ToList();
+        fills.Should().NotBeEmpty();
+        fills.Select(f => f.BandIndex).Distinct().Count().Should().BeGreaterThan(1, "the values span several bands");
+        fills.Sum(f => Math.Abs(Area(f.Points))).Should().BeApproximately(Math.Abs(Area(border.Points)), 1e-6);
+        primitives.SelectMany(p => p.Points).Should().OnlyContain(p => Inside(p, StandardPlot));
     }
 
     [Fact]
-    public void ThreeDSurface_ProducesHeatmapCells_SameAsRegularSurface()
+    public void Contour_FlatSurface_FallsInOneBand()
     {
-        var request = Request(
-            Chart(ChartType.ThreeDSurface),
-            ["X", "Y"],
-            [
-                Series(0, "A", 1.0, 5.0),
-                Series(1, "B", 3.0, 7.0),
-            ]);
-
-        var layout = ChartLayoutEngine.Layout(request);
-
-        layout.Series[0].Kind.Should().Be(SeriesGeometryKind.SurfaceCells);
-        layout.Series[0].SurfaceCells.Should().HaveCount(4, "2 series × 2 categories");
-    }
-
-    // ── Color gradient ───────────────────────────────────────────────────────
-
-    [Fact]
-    public void MinimumCell_HasBlueColor_And_MaximumCell_HasYellowColor()
-    {
-        // Two series, two categories: values 0 (min) and 100 (max)
-        var request = Request(
-            Chart(ChartType.Surface),
-            ["Low", "High"],
-            [
-                Series(0, "S1", 0.0, 100.0),
-            ]);
-
-        var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
-
-        // Cell at col=0 (value=0) should be blue (68, 114, 196)
-        var minCell = cells.First(c => c.Col == 0);
-        minCell.FillColor.R.Should().Be(68);
-        minCell.FillColor.G.Should().Be(114);
-        minCell.FillColor.B.Should().Be(196);
-
-        // Cell at col=1 (value=100) should be yellow (255, 192, 0)
-        var maxCell = cells.First(c => c.Col == 1);
-        maxCell.FillColor.R.Should().Be(255);
-        maxCell.FillColor.G.Should().Be(192);
-        maxCell.FillColor.B.Should().Be(0);
-    }
-
-    [Fact]
-    public void MinCell_And_MaxCell_HaveDifferentColors()
-    {
-        var request = Request(
-            Chart(ChartType.Surface),
+        var layout = ChartLayoutEngine.Layout(Request(
+            Chart(ChartType.Surface, c => { c.YAxisMinimum = 0; c.YAxisMaximum = 10; c.YAxisMajorUnit = 2; }),
             ["A", "B", "C"],
-            [
-                Series(0, "S1", 10.0, 50.0, 90.0),
-            ]);
+            [Series(0, "S1", 5, 5, 5), Series(1, "S2", 5, 5, 5)]));
 
-        var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
-
-        var minCell = cells.OrderBy(c => c.Value).First();
-        var maxCell = cells.OrderByDescending(c => c.Value).First();
-
-        minCell.FillColor.Should().NotBe(maxCell.FillColor,
-            "minimum and maximum values should map to different colors");
+        layout.Series[0].SurfacePrimitives
+            .Where(p => p.Role == SurfacePrimitiveRole.BandFill)
+            .Select(p => p.BandIndex)
+            .Distinct()
+            .Should().Equal(2);
     }
 
     [Fact]
-    public void AllCells_HaveNonNegativeRGB_AndStayWithinByteRange()
+    public void Contour_LabelsCategoriesUnderThePlot_AndSeriesOnTheLeft()
     {
-        var request = Request(
+        var layout = ChartLayoutEngine.Layout(Request(
             Chart(ChartType.Surface),
+            ["Jan", "Feb", "Mar"],
+            [Series(0, "North", 1, 2, 3), Series(1, "South", 4, 5, 6)]));
+
+        var border = layout.Series[0].SurfacePrimitives.Single(p => p.Role == SurfacePrimitiveRole.Wall).Points;
+        var bottom = border.Max(p => p.Y);
+        var left = border.Min(p => p.X);
+        layout.FreeLabels.Where(l => l.Text is "Jan" or "Feb" or "Mar").Should().HaveCount(3)
+            .And.OnlyContain(l => l.Anchor.Y > bottom);
+        var north = layout.FreeLabels.Single(l => l.Text == "North");
+        var south = layout.FreeLabels.Single(l => l.Text == "South");
+        north.Anchor.X.Should().BeLessThan(left);
+        north.Anchor.Y.Should().BeGreaterThan(south.Anchor.Y, "the first series sits at the bottom of the depth axis");
+    }
+
+    [Fact]
+    public void WireframeContour_DrawsBandColouredContourLines_WithoutFills()
+    {
+        var layout = ChartLayoutEngine.Layout(Request(
+            Chart(ChartType.Surface, c => c.SurfaceWireframe = true),
+            ["A", "B", "C"],
+            [Series(0, "S1", 0, 50, 100), Series(1, "S2", 20, 70, 90)]));
+
+        var primitives = layout.Series[0].SurfacePrimitives;
+        primitives.Should().NotContain(p => p.Role == SurfacePrimitiveRole.BandFill);
+        primitives.Where(p => p.Role == SurfacePrimitiveRole.BandLine).Should().NotBeEmpty()
+            .And.OnlyContain(p => p.Points.Count == 2 && p.BandIndex >= 0);
+    }
+
+    // ── 3-D surface ──────────────────────────────────────────────────────────
+
+    [Fact]
+    public void ThreeDSurface_ProjectsABox_WithGriddedBackWalls_InsideThePlot()
+    {
+        var chart = Chart(ChartType.ThreeDSurface, c => { c.YAxisMinimum = 0; c.YAxisMaximum = 30; c.YAxisMajorUnit = 10; });
+        var layout = ChartLayoutEngine.Layout(Request(
+            chart,
             ["A", "B", "C", "D"],
-            [
-                Series(0, "S1", -100.0, 0.0, 50.0, 200.0),
-                Series(1, "S2", 10.0, 30.0, 80.0, 150.0),
-            ]);
+            [Series(0, "S1", 1, 12, 25, 8), Series(1, "S2", 4, 18, 29, 3), Series(2, "S3", 7, 9, 14, 21)]));
 
-        var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
+        var primitives = layout.Series[0].SurfacePrimitives;
+        // Default view (X 15°, Y 20°): the floor plus the back and left walls are behind the surface.
+        primitives.Count(p => p.Role == SurfacePrimitiveRole.Wall).Should().Be(3);
+        primitives.Count(p => p.Role == SurfacePrimitiveRole.Gridline).Should().Be(4, "two inner band boundaries on two back walls");
+        primitives.Should().Contain(p => p.Role == SurfacePrimitiveRole.BandFill);
+        primitives.Should().Contain(p => p.Role == SurfacePrimitiveRole.MeshLine);
+        primitives.SelectMany(p => p.Points).Should().OnlyContain(p => Inside(p, StandardPlot));
+        var firstFill = primitives.ToList().FindIndex(p => p.Role == SurfacePrimitiveRole.BandFill);
+        primitives.Take(firstFill).Should().OnlyContain(p => p.Role == SurfacePrimitiveRole.Wall || p.Role == SurfacePrimitiveRole.Gridline,
+            "walls are painted behind the surface");
 
-        foreach (var cell in cells)
-        {
-            // CellColor.R/G/B are bytes so they can't go negative or above 255;
-            // just verify the gradient produces valid values for boundary inputs.
-            cell.FillColor.Should().NotBe(default(CellColor), "cell should have a non-default color");
-        }
-    }
-
-    // ── Cell geometry ────────────────────────────────────────────────────────
-
-    [Fact]
-    public void Cells_FillPlotAreaExactly_NoBordersOrGaps()
-    {
-        var plot = new PlotRect(0, 0, 400, 300);
-        var request = Request(
-            Chart(ChartType.Surface),
-            ["A", "B", "C", "D"],
-            [
-                Series(0, "S1", 1.0, 2.0, 3.0, 4.0),
-                Series(1, "S2", 5.0, 6.0, 7.0, 8.0),
-                Series(2, "S3", 9.0, 10.0, 11.0, 12.0),
-            ],
-            plot);
-
-        var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
-
-        // Each cell should be 100×100 (400/4 wide, 300/3 tall).
-        foreach (var cell in cells)
-        {
-            cell.Rect.Width.Should().BeApproximately(100, 1e-6, "width = plot width / category count");
-            cell.Rect.Height.Should().BeApproximately(100, 1e-6, "height = plot height / series count");
-        }
+        layout.FreeLabels.Select(l => l.Text).Should().Contain(["0", "10", "20", "30", "A", "D", "S1", "S3"]);
+        layout.CategoryAxis.Should().BeNull();
+        layout.ValueAxis.Should().BeNull();
     }
 
     [Fact]
-    public void Cells_CoverEntirePlotArea()
+    public void ThreeDSurface_HigherValues_ProjectHigherOnScreen()
     {
-        var plot = new PlotRect(10, 20, 200, 150);
-        var request = Request(
-            Chart(ChartType.Surface),
-            ["A", "B"],
-            [
-                Series(0, "S1", 5.0, 10.0),
-                Series(1, "S2", 3.0, 7.0),
-            ],
-            plot);
+        var chart = Chart(ChartType.ThreeDSurface, c => { c.YAxisMinimum = 0; c.YAxisMaximum = 20; c.YAxisMajorUnit = 10; });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [Series(0, "S1", 0, 20), Series(1, "S2", 0, 20)]));
 
-        var layout = ChartLayoutEngine.Layout(request);
-        var cells = layout.Series[0].SurfaceCells;
-
-        // Total area of all cells should equal the plot area.
-        var totalArea = cells.Sum(c => c.Rect.Width * c.Rect.Height);
-        var plotArea = 200.0 * 150.0;
-        totalArea.Should().BeApproximately(plotArea, 1e-6);
+        var fills = layout.Series[0].SurfacePrimitives.Where(p => p.Role == SurfacePrimitiveRole.BandFill).ToList();
+        var low = fills.Where(f => f.BandIndex == 0).SelectMany(f => f.Points).Average(p => p.Y);
+        var high = fills.Where(f => f.BandIndex == 1).SelectMany(f => f.Points).Average(p => p.Y);
+        high.Should().BeLessThan(low);
     }
+
+    [Fact]
+    public void WireframeThreeDSurface_DrawsBandColouredMeshLines_WithoutFills()
+    {
+        var layout = ChartLayoutEngine.Layout(Request(
+            Chart(ChartType.ThreeDSurface, c => c.SurfaceWireframe = true),
+            ["A", "B", "C"],
+            [Series(0, "S1", 0, 50, 100), Series(1, "S2", 20, 70, 90)]));
+
+        var primitives = layout.Series[0].SurfacePrimitives;
+        primitives.Should().NotContain(p => p.Role == SurfacePrimitiveRole.BandFill || p.Role == SurfacePrimitiveRole.MeshLine);
+        primitives.Where(p => p.Role == SurfacePrimitiveRole.BandLine).Select(p => p.BandIndex).Distinct().Count()
+            .Should().BeGreaterThan(1);
+    }
+
+    [Theory]
+    [InlineData(15, 20)]
+    [InlineData(30, 200)]
+    [InlineData(60, 320)]
+    [InlineData(90, 0)]
+    public void ThreeDSurface_StaysInsideThePlot_ForAnyRotation(int rotX, int rotY)
+    {
+        var chart = Chart(ChartType.ThreeDSurface, c => c.ThreeDView = new Chart3DViewModel { RotationX = rotX, RotationY = rotY });
+        var layout = ChartLayoutEngine.Layout(Request(
+            chart,
+            ["A", "B", "C"],
+            [Series(0, "S1", 3, 9, 4), Series(1, "S2", 8, 2, 6), Series(2, "S3", 5, 7, 1)]));
+
+        layout.Series[0].SurfacePrimitives.Should().Contain(p => p.Role == SurfacePrimitiveRole.BandFill);
+        layout.Series[0].SurfacePrimitives.SelectMany(p => p.Points).Should().OnlyContain(p => Inside(p, StandardPlot));
+    }
+
+    [Fact]
+    public void SingleSeriesSurface_StillSpansTheBox()
+    {
+        var layout = ChartLayoutEngine.Layout(Request(
+            Chart(ChartType.ThreeDSurface),
+            ["A", "B", "C"],
+            [Series(0, "Only", 2, 6, 4)]));
+
+        layout.Series[0].SurfacePrimitives.Should().Contain(p => p.Role == SurfacePrimitiveRole.BandFill);
+    }
+
+    private static double Area(IReadOnlyList<LayoutPoint> points)
+    {
+        var sum = 0.0;
+        for (var i = 0; i < points.Count; i++)
+        {
+            var p = points[i];
+            var q = points[(i + 1) % points.Count];
+            sum += (p.X * q.Y) - (q.X * p.Y);
+        }
+
+        return sum / 2;
+    }
+
+    private static bool Inside(LayoutPoint p, PlotRect plot) =>
+        p.X >= plot.X - 1e-6 && p.X <= plot.X + plot.Width + 1e-6 &&
+        p.Y >= plot.Y - 1e-6 && p.Y <= plot.Y + plot.Height + 1e-6;
 
     [Fact]
     public void Surface_EmptySeriesOrCategories_ReturnsEmptyLayout()

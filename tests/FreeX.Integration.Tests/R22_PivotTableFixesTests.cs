@@ -37,11 +37,9 @@ public sealed class R22_pivot_table_Tests
 
     // --- R22-pivot-table-1 --------------------------------------------------------------------
 
-    // DEFERRED (round 22): the baseItem index<->label write/read fix (R22-pivot-table-1) was reverted
-    // because the writer dropped baseItem entirely when a model-stored label could not be resolved to a
-    // shared-item index (data loss, worse than the non-conformant label form). Needs robust label<->index
-    // handling with shared-items availability + a smoke-test update before re-enabling.
-    [Fact(Skip = "R22-pivot-table-1 (baseItem numeric index) deferred — see round-22 notes")]
+    // Re-enabled with XlsxPivotBaseItem: a name that matches no shared item is kept in FreeX's own
+    // pivot extension instead of being dropped (see PivotBaseItemIndexTests).
+    [Fact]
     public void DifferenceFromBaseItem_SavedAndReloaded_RoundTripsAsNumericIndexResolvingBackToLabel()
     {
         var workbook = new Workbook("PivotBaseItemTest");

@@ -51,6 +51,9 @@ public static partial class ChartRenderer
         for (var seriesOrdinal = 0; seriesOrdinal < series.Length; seriesOrdinal++)
         {
             var barSeries = series[seriesOrdinal];
+            // Cylinder / cone / pyramid series paint their own projected faces.
+            if (barSeries is ShapedRectangleBarSeries { Shape: not ChartBarShape.Box })
+                continue;
             for (var itemIndex = 0; itemIndex < barSeries.Items.Count; itemIndex++)
             {
                 var item = barSeries.Items[itemIndex];
@@ -101,6 +104,8 @@ public static partial class ChartRenderer
         for (var seriesOrdinal = 0; seriesOrdinal < series.Length; seriesOrdinal++)
         {
             var barSeries = series[seriesOrdinal];
+            if (barSeries is ShapedBarSeries { Shape: not ChartBarShape.Box })
+                continue;
             for (var itemIndex = 0; itemIndex < barSeries.Items.Count; itemIndex++)
             {
                 var item = barSeries.Items[itemIndex];

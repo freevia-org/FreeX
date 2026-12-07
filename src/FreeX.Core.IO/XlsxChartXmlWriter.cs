@@ -243,6 +243,16 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "grouping", new XAttribute("val", "standard")),
             BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries));
 
+    internal static string ToXlsxBarShape(ChartBarShape shape) => shape switch
+    {
+        ChartBarShape.Cylinder => "cylinder",
+        ChartBarShape.Cone => "cone",
+        ChartBarShape.ConeToMax => "coneToMax",
+        ChartBarShape.Pyramid => "pyramid",
+        ChartBarShape.PyramidToMax => "pyramidToMax",
+        _ => "box",
+    };
+
     private static XElement CreateNativePlotChart(
         ChartModel chart,
         Workbook workbook,
@@ -260,9 +270,10 @@ internal static partial class XlsxChartXmlWriter
                 BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries, forceLineShapeProperties: true)),
             ChartType.Stock => CreateStockPlotChart(chart, workbook, sheet, chartNs, drawingNs, includeSeries),
             ChartType.Surface => new XElement(chartNs + "surfaceChart",
+                new XElement(chartNs + "wireframe", new XAttribute("val", chart.SurfaceWireframe ? "1" : "0")),
                 BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries)),
             ChartType.ThreeDSurface => new XElement(chartNs + "surface3DChart",
-                new XElement(chartNs + "wireframe", new XAttribute("val", "0")),
+                new XElement(chartNs + "wireframe", new XAttribute("val", chart.SurfaceWireframe ? "1" : "0")),
                 BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries)),
             ChartType.Area or ChartType.StackedArea or ChartType.PercentStackedArea => new XElement(chartNs + "areaChart",
                 new XElement(chartNs + "grouping", new XAttribute("val", ToXlsxAreaGrouping(chart.Type))),
@@ -276,7 +287,7 @@ internal static partial class XlsxChartXmlWriter
                 ToChartBooleanValueXml(chartNs, "varyColors", chart.VaryColorsByPoint),
                 BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, includeSeries),
                 ToBarGapWidthXml(chart, chartNs),
-                new XElement(chartNs + "shape", new XAttribute("val", "box"))),
+                new XElement(chartNs + "shape", new XAttribute("val", ToXlsxBarShape(chart.BarShape)))),
             ChartType.Bubble => new XElement(chartNs + "bubbleChart",
                 BuildBubbleChartSeries(chart, workbook, sheet, chartNs, drawingNs),
                 ToBubbleChartOptionXml(chart, chartNs)),

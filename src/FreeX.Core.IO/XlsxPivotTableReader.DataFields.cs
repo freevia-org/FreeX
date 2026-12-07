@@ -10,7 +10,9 @@ internal static partial class XlsxPivotTableReader
         XNamespace workbookNs,
         IReadOnlyList<PivotCalculatedFieldModel> calculatedFields,
         IReadOnlyDictionary<int, string> calculatedFieldNamesByIndex,
-        IReadOnlyDictionary<int, string> numberFormatCatalog)
+        IReadOnlyDictionary<int, string> numberFormatCatalog,
+        XElement? pivotFieldsElement = null,
+        PivotCacheModel? pivotCache = null)
     {
         if (dataFieldsElement is null)
             return [];
@@ -24,33 +26,65 @@ internal static partial class XlsxPivotTableReader
                 var calculatedFieldName = field.Attribute("calculatedField")?.Value ??
                     (calculatedFieldNamesByIndex.TryGetValue(fieldIndex, out var indexedCalculatedFieldName) ? indexedCalculatedFieldName : null) ??
                     FindCalculatedFieldName(calculatedFields, field.Attribute("name")?.Value);
+                // CT_DataField's real OOXML attribute is showDataAs (ST_ShowDataAs), not showValuesAs --
+                // see ReadPivotShowDataAs below. The earlier showValuesAs name/tokens were a FreeX-only
+                // invention real Excel never writes or recognizes, so "Show Values As" silently vanished
+                // on any exchange with a real Excel file (R36-io-pivot-cache-2-1). showDataAs is read
+                // first as the primary (real-Excel) attribute; when absent we fall back to the legacy
+                // FreeX-only showValuesAs attribute so pivots saved by pre-r36 FreeX builds still load
+                // their Show-Values-As setting (R37-meta-1).
+                // Excel 2010+ modes (% of Parent, % Running Total In, Rank) live in the x14 dataField
+                // extension and win over the base attribute, which Excel omits for them.
+                var showValuesAs = ReadX14PivotShowAs(field, workbookNs) ??
+                    (field.Attribute("showDataAs") is { } showDataAsAttribute
+                        ? ReadPivotShowDataAs(showDataAsAttribute.Value)
+                        : ReadPivotShowValuesAs(field.Attribute("showValuesAs")?.Value));
+                var baseFieldIndex = XlsxXmlAttributeReader.ReadIntAttribute(field, "baseField");
                 return new PivotDataFieldModel(
                     calculatedFieldName is null ? fieldIndex : -1,
                     field.Attribute("name")?.Value ?? "",
                     field.Attribute("subtotal")?.Value ?? "sum",
                     numberFormatId,
                     calculatedFieldName,
-                    // CT_DataField's real OOXML attribute is showDataAs (ST_ShowDataAs), not showValuesAs --
-                    // see ReadPivotShowDataAs below. The earlier showValuesAs name/tokens were a FreeX-only
-                    // invention real Excel never writes or recognizes, so "Show Values As" silently vanished
-                    // on any exchange with a real Excel file (R36-io-pivot-cache-2-1). showDataAs is read
-                    // first as the primary (real-Excel) attribute; when absent we fall back to the legacy
-                    // FreeX-only showValuesAs attribute so pivots saved by pre-r36 FreeX builds still load
-                    // their Show-Values-As setting (R37-meta-1).
-                    // Excel 2010+ modes (% of Parent, % Running Total In, Rank) live in the x14 dataField
-                    // extension and win over the base attribute, which Excel omits for them.
-                    ReadX14PivotShowAs(field, workbookNs) ??
-                    (field.Attribute("showDataAs") is { } showDataAsAttribute
-                        ? ReadPivotShowDataAs(showDataAsAttribute.Value)
-                        : ReadPivotShowValuesAs(field.Attribute("showValuesAs")?.Value)),
-                    XlsxXmlAttributeReader.ReadIntAttribute(field, "baseField"),
-                    field.Attribute("baseItem")?.Value,
+                    showValuesAs,
+                    baseFieldIndex,
+                    // baseItem is an index into the base field's items; the model keeps the item's name.
+                    XlsxPivotBaseItem.FromAttributeText(
+                        field.Attribute("baseItem")?.Value,
+                        showValuesAs,
+                        baseFieldIndex,
+                        pivotFieldsElement,
+                        workbookNs,
+                        pivotCache),
                     numberFormatId is not null && numberFormatCatalog.TryGetValue(numberFormatId.Value, out var formatCode)
                         ? formatCode
                         : null);
             })
             .Where(field => field.SourceFieldIndex >= 0 || field.CalculatedFieldName is not null)
             .ToList();
+    }
+
+    /// <summary>Base item names FreeX kept in its own extension because they matched no cache item.</summary>
+    private static List<PivotDataFieldModel> ApplyFreeXBaseItems(List<PivotDataFieldModel> dataFields, XElement root, XNamespace workbookNs)
+    {
+        var freeXNs = XlsxPivotExtensionReader.FreeXNamespace;
+        var entries = ReadFreeXTableProps(root, workbookNs)?
+            .Elements(freeXNs + "dataFields")
+            .Elements(freeXNs + "dataField");
+        if (entries is null)
+            return dataFields;
+
+        foreach (var entry in entries)
+        {
+            if (XlsxXmlAttributeReader.ReadIntAttribute(entry, "index") is { } index &&
+                index >= 0 && index < dataFields.Count &&
+                entry.Attribute("baseItem")?.Value is { Length: > 0 } baseItem)
+            {
+                dataFields[index] = dataFields[index] with { BaseItem = baseItem };
+            }
+        }
+
+        return dataFields;
     }
 
     private static PivotShowValuesAs? ReadX14PivotShowAs(XElement dataField, XNamespace workbookNs)
