@@ -28,6 +28,8 @@ internal sealed class MailMergeEngine
     private readonly FreeWRibbonHostExecutionPorts _callbacks;
     private readonly Func<string, string?>? _getText;
     private readonly MailMergeSessionWorkflow _workflow = new();
+    private Action<TextDocument>? _presentPreviewDocument;
+    private Action<TextDocument>? _presentGeneratedDocument;
 
     public MailMergeEngine(
         DocumentView editor,
@@ -37,6 +39,36 @@ internal sealed class MailMergeEngine
         _editor = editor ?? throw new ArgumentNullException(nameof(editor));
         _callbacks = callbacks ?? throw new ArgumentNullException(nameof(callbacks));
         _getText = getText;
+    }
+
+    /// <summary>Window-local presentation. Preview documents do not replace the canonical file
+    /// owner; generated output opens independently. Callers without these ports retain the existing
+    /// editor-only behavior. Neither callback is stored by a canonical document authority.</summary>
+    internal void ConfigureDocumentPresentation(Action<TextDocument> presentPreview, Action<TextDocument> presentGenerated)
+    {
+        ArgumentNullException.ThrowIfNull(presentPreview);
+        ArgumentNullException.ThrowIfNull(presentGenerated);
+        _presentPreviewDocument = presentPreview;
+        _presentGeneratedDocument = presentGenerated;
+    }
+
+    private void PresentPreview(TextDocument document)
+    {
+        if (_presentPreviewDocument is { } present) present(document);
+        else _editor.LoadDocument(document);
+    }
+
+    private void PresentGenerated(TextDocument document)
+    {
+        if (_presentGeneratedDocument is not { } present)
+        {
+            _editor.LoadDocument(document);
+            return;
+        }
+        present(document);
+        // The output now has its own window. EndPreview below clears Template, so first return
+        // this window to the still-live canonical template and its existing command history.
+        if (Session.Template is { } template) PresentPreview(template);
     }
 
     /// <summary>The shared session (recipient data + mapping + preview state). Exposed for tests.</summary>
@@ -177,7 +209,7 @@ internal sealed class MailMergeEngine
     {
         var execution = _workflow.FindRecipient(query);
         if (execution.DocumentToLoad is { } document)
-            _editor.LoadDocument(document);
+            PresentPreview(document);
         return execution;
     }
 
@@ -362,7 +394,7 @@ internal sealed class MailMergeEngine
             return null;
         }
 
-        _editor.LoadDocument(execution.Document);
+        PresentGenerated(execution.Document);
         _workflow.CompleteFinish(execution);
         ShowInfo(execution.Message);
         return execution.Document;
@@ -372,7 +404,7 @@ internal sealed class MailMergeEngine
     {
         ArgumentNullException.ThrowIfNull(result);
         ArgumentNullException.ThrowIfNull(result.Document);
-        _editor.LoadDocument(result.Document);
+        PresentGenerated(result.Document);
         _workflow.CompleteFinish(result);
         ShowInfo(result.Message);
         return result.Document;
@@ -548,13 +580,13 @@ internal sealed class MailMergeEngine
     private void Realize(MailMergeSessionTransition transition)
     {
         if (transition.DocumentToLoad is { } document)
-            _editor.LoadDocument(document);
+            PresentPreview(document);
     }
 
     private bool Realize(MailMergePreviewExecution execution)
     {
         if (execution.DocumentToLoad is { } document)
-            _editor.LoadDocument(document);
+            PresentPreview(document);
         if (!execution.Success)
             ShowInfo(execution.Message);
         return execution.Success;
