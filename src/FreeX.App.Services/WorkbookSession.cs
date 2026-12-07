@@ -1,4 +1,5 @@
 using FreeX.App.Presentation;
+using FreeX.App.Presentation.DataAnalysis;
 using FreeX.App.Presentation.Editing;
 using FreeX.App.Presentation.Filtering;
 using FreeX.App.Presentation.GridInteraction;
@@ -2125,6 +2126,41 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulRangeEditResult(result, range);
+        return result;
+    }
+
+    /// <summary>
+    /// Writes a Data Analysis tool's output (Excel's Analysis ToolPak) as one undoable step and
+    /// selects it, switching to the output sheet when it is not the active one.
+    /// </summary>
+    public WorkbookCellEditResult ExecuteDataAnalysisPlan(DataAnalysisPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+
+        if (!plan.IsReady || plan.Command is not { } command)
+        {
+            return new WorkbookCellEditResult(
+                false,
+                plan.ErrorMessage,
+                [],
+                RecalcReport: null);
+        }
+
+        var activeBefore = ActiveSheet.Id;
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        if (!result.Success)
+            return result;
+
+        if (command.OutputRange is not { } outputRange)
+        {
+            ApplySuccessfulHistoryResult(result, CaptureSheetIds());
+            return result;
+        }
+
+        if (outputRange.Start.Sheet == activeBefore)
+            ApplySuccessfulRangeEditResult(result, outputRange);
+        else
+            ApplySuccessfulWorkbookStructureRangeResult(outputRange.Start.Sheet, outputRange);
         return result;
     }
 
