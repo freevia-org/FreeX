@@ -332,8 +332,10 @@ public sealed partial class MainWindow
         if (_worksheetContextMiniToolbarContent is not { } toolbar)
             return false;
 
+        // Popup ownership can form a cycle when logical and visual parent links are mixed.
+        var visited = new HashSet<StyledElement>(ReferenceEqualityComparer.Instance);
         for (var element = source as StyledElement;
-             element is not null;
+             element is not null && visited.Add(element);
              element = element.Parent ?? (element as Visual)?.GetVisualParent())
         {
             if (ReferenceEquals(element, toolbar))

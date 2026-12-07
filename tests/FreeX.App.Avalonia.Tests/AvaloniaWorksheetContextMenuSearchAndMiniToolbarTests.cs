@@ -1,4 +1,12 @@
+using Avalonia;
+using Avalonia.Controls.Primitives;
+using Avalonia.Input;
+using Avalonia.Input.Raw;
+using Avalonia.LogicalTree;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using System.Reflection;
+using Pointer = global::Avalonia.Input.Pointer;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
@@ -236,6 +244,202 @@ public sealed class AvaloniaWorksheetContextMenuSearchAndMiniToolbarTests
         MainWindow.ShouldShowWorksheetContextMiniToolbar(new GridRange(
             new CellAddress(sheetId, 1, 2),
             new CellAddress(sheetId, CellAddress.MaxRow, 2))).Should().BeFalse();
+    }
+
+    [Fact]
+    public Task MiniToolbar_MixedCycleFixture_HasSeparateAcyclicParentChains() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var menu = OpenLiveWorksheetMenu(window);
+            using (var graph = new MiniToolbarMixedCycle(window))
+            {
+                graph.Source.Parent.Should().BeNull();
+                graph.Source.GetVisualParent().Should().BeSameAs(graph.Host);
+                graph.Host.Parent.Should().BeSameAs(graph.Source);
+                graph.Host.GetVisualParent().Should().BeSameAs(graph.Owner);
+                TopLevel.GetTopLevel(graph.Source).Should().BeSameAs(window);
+                MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar")!.IsOpen.Should().BeTrue();
+                // No input/predicate here: prove construction/teardown separately
+                // before running the externally bounded old-loop negative case.
+            }
+            menu.Close();
+            Dispatcher.UIThread.RunJobs();
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MiniToolbar_MixedCycle_RoutedInputReturnsWithoutSpinning(bool pointerPress) => Session.Dispatch(() =>
+    {
+        // OLD CODE CAN SPIN HERE. Run this case alone in an externally bounded
+        // testhost/process group; never Task.Run the UI call or leave a timed-out
+        // dispatcher thread alive. The companion construction test must pass first.
+        var window = new MainWindow([]);
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var menu = OpenLiveWorksheetMenu(window);
+            var popup = MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar")!;
+            using (var graph = new MiniToolbarMixedCycle(window))
+            {
+                if (pointerPress)
+                    RaiseMiniToolbarPress(graph.Source, window, right: true);
+                else
+                    graph.Source.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F24 });
+                if (pointerPress)
+                {
+                    // The real context menu light-dismisses on an outside pointer press.
+                    menu.IsOpen.Should().BeFalse();
+                    popup.IsOpen.Should().BeFalse();
+                    MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeNull();
+                }
+                else
+                {
+                    // An unhandled key leaves the menu open and its toolbar intact.
+                    menu.IsOpen.Should().BeTrue();
+                    MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeSameAs(popup);
+                    popup.IsOpen.Should().BeTrue();
+                }
+            }
+            menu.Close();
+            Dispatcher.UIThread.RunJobs();
+            MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeNull();
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MiniToolbar_RepeatedRoutedRightClick_OpensFreshToolbarAndClosesNormally() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var cell = MiniToolbarField<Control>(window, "_activeCellBorder");
+            cell.Should().NotBeNull();
+            RaiseMiniToolbarPress(cell!, window, right: true);
+            var first = MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar");
+            first.Should().NotBeNull();
+            first!.IsOpen.Should().BeTrue();
+            RaiseMiniToolbarPress(cell!, window, right: true);
+            var second = MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar");
+            second.Should().NotBeNull().And.NotBeSameAs(first);
+            second!.IsOpen.Should().BeTrue();
+            first.IsOpen.Should().BeFalse();
+            MiniToolbarField<ContextMenu>(window, "_worksheetContextMiniToolbarMenu")!.Close();
+            Dispatcher.UIThread.RunJobs();
+            MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeNull();
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MiniToolbar_ActualFontDropdownInput_PreservesToolbarUntilOutsideKey() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            OpenLiveWorksheetMenu(window);
+            var popup = MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar")!;
+            var toolbar = (Border)popup.Child!;
+            var font = (ComboBox)((StackPanel)toolbar.Child!).Children[0];
+            RaiseMiniToolbarPress(font, window, right: false);
+            font.IsDropDownOpen = true;
+            Dispatcher.UIThread.RunJobs();
+            var item = font.ContainerFromIndex(Math.Max(0, font.SelectedIndex));
+            item.Should().NotBeNull("the actual opened dropdown must create a visible selected item");
+            RaiseMiniToolbarPress(item!, window, right: false);
+            Dispatcher.UIThread.RunJobs();
+            MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeSameAs(popup);
+            popup.IsOpen.Should().BeTrue();
+            font.IsDropDownOpen = false;
+            window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.F24 });
+            MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeNull();
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    private static ContextMenu OpenLiveWorksheetMenu(MainWindow window)
+    {
+        var anchor = MiniToolbarField<Control>(window, "_sheetGridHost")!;
+        (typeof(MainWindow).GetMethod("OpenWorksheetCellContextMenu", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingMethodException(nameof(MainWindow), "OpenWorksheetCellContextMenu"))
+            .Invoke(window, [anchor, true, null]);
+        Dispatcher.UIThread.RunJobs();
+        var menu = MiniToolbarField<ContextMenu>(window, "_worksheetContextMiniToolbarMenu");
+        menu.Should().NotBeNull();
+        menu!.IsOpen.Should().BeTrue();
+        MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar")!.IsOpen.Should().BeTrue();
+        return menu;
+    }
+
+    private static T? MiniToolbarField<T>(MainWindow window, string name) where T : class =>
+        (typeof(MainWindow).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new MissingFieldException(nameof(MainWindow), name)).GetValue(window) as T;
+
+    private static void RaiseMiniToolbarPress(Control source, MainWindow window, bool right)
+    {
+        using var pointer = new Pointer(Pointer.GetNextFreeId(), PointerType.Mouse, true);
+        source.RaiseEvent(new PointerPressedEventArgs(source, pointer, window, new Point(1, 1), 0,
+            new PointerPointProperties(right ? RawInputModifiers.RightMouseButton : RawInputModifiers.LeftMouseButton,
+                right ? PointerUpdateKind.RightButtonPressed : PointerUpdateKind.LeftButtonPressed), KeyModifiers.None));
+    }
+
+    private sealed class MiniToolbarMixedCycle : IDisposable
+    {
+        public Panel Owner { get; }
+        public MiniToolbarVisualOnlyHost Host { get; } = new();
+        public Border Source { get; } = new();
+
+        public MiniToolbarMixedCycle(MainWindow window)
+        {
+            Owner = window.GetVisualDescendants().OfType<Panel>().First();
+            Host.AddVisual(Source); // Does not add a logical/inheritance parent.
+            Owner.Children.Add(Host);
+            ((ISetLogicalParent)Host).SetParent(null); // Required before reparenting.
+            ((ISetLogicalParent)Host).SetParent(Source);
+        }
+
+        public void Dispose()
+        {
+            // Break the mixed edge before any popup/window cleanup or routed input.
+            ((ISetLogicalParent)Host).SetParent(null);
+            ((ISetLogicalParent)Host).SetParent(Owner);
+            Owner.Children.Remove(Host);
+            Host.ClearVisuals();
+        }
+    }
+
+    private sealed class MiniToolbarVisualOnlyHost : Control
+    {
+        public void AddVisual(Visual visual) => VisualChildren.Add(visual);
+        public void ClearVisuals() => VisualChildren.Clear();
     }
 
     private static void Click(Button button) =>
