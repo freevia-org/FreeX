@@ -166,7 +166,11 @@ public sealed partial class ReviewingPane : SidePaneBase
 
     private void OnRevisionSelected(object? sender, SelectionChangedEventArgs e)
     {
-        Render(_session.SelectIndex(_revisionList.SelectedIndex));
+        // Selection is already being projected by the ListBox. Replacing its ItemsSource here
+        // would reenter the active selection update; only the navigation outcome needs projection.
+        var outcome = _session.SelectIndex(_revisionList.SelectedIndex);
+        if (outcome.NavigateToRevision is { } target)
+            _editor.NavigateToRevision(target);
     }
 
     /// <summary>Steps through tracked changes using WPF's open, refresh, and wrapping semantics.</summary>
