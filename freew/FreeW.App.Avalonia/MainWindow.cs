@@ -1535,44 +1535,45 @@ public sealed partial class MainWindow : Window
 
     private async Task ReplyToCommentAsync()
     {
-        var editor = _editor;
         var host = CaptureFileInvocation();
-        if (editor.CommentsAtCaret.Count == 0)
+        var editor = ResolveFindDialogEditor();
+        if (editor is null) return;
+        var invocation = editor.CaptureCommentTextInvocation(reply: true, out var missingTarget);
+        if (invocation is null)
         {
-            _status.Text = CommentDialogPresentationPlanner.Text.MissingReplyTargetMessage;
-            editor.Focus();
+            if (missingTarget && IsFileInvocationCurrent(host) && ReferenceEquals(ResolveFindDialogEditor(), editor))
+            { _status.Text = CommentDialogPresentationPlanner.Text.MissingReplyTargetMessage; editor.Focus(); }
             return;
         }
-        var invocation = editor.CaptureCommentTextInvocation(reply: true);
-        if (invocation is null) return;
         var text = await CommentReplyDialog.AskAsync(this, CommentTextEntryKind.Reply);
-        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(editor, _editor)) return;
+        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(ResolveFindDialogEditor(), editor)) return;
         if (string.IsNullOrWhiteSpace(text))
         {
-            if (editor.IsExternalMutationInvocationCurrent(invocation.Source)) { UpdateStatus(editor); editor.Focus(); }
+            if (editor.IsCommentTextInvocationCurrent(invocation)) { UpdateStatus(editor); editor.Focus(); }
             return;
         }
         if (!editor.ApplyCommentTextInvocation(invocation, text)) return;
-        if (IsFileInvocationCurrent(host) && ReferenceEquals(editor, _editor)
-            && editor.IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: false)) editor.Focus();
+        if (IsFileInvocationCurrent(host) && ReferenceEquals(ResolveFindDialogEditor(), editor)
+            && editor.IsCommentTextInvocationCurrent(invocation, afterOwnMutation: true)) editor.Focus();
     }
 
     private async Task NewCommentAsync()
     {
-        var editor = _editor;
         var host = CaptureFileInvocation();
-        var invocation = editor.CaptureCommentTextInvocation(reply: false);
+        var editor = ResolveFindDialogEditor();
+        if (editor is null) return;
+        var invocation = editor.CaptureCommentTextInvocation(reply: false, out _);
         if (invocation is null) return;
         var text = await CommentReplyDialog.AskAsync(this, CommentTextEntryKind.NewComment);
-        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(editor, _editor)) return;
+        if (!IsFileInvocationCurrent(host) || !ReferenceEquals(ResolveFindDialogEditor(), editor)) return;
         if (string.IsNullOrWhiteSpace(text))
         {
-            if (editor.IsExternalMutationInvocationCurrent(invocation.Source)) { UpdateStatus(editor); editor.Focus(); }
+            if (editor.IsCommentTextInvocationCurrent(invocation)) { UpdateStatus(editor); editor.Focus(); }
             return;
         }
         if (!editor.ApplyCommentTextInvocation(invocation, text)) return;
-        if (IsFileInvocationCurrent(host) && ReferenceEquals(editor, _editor)
-            && editor.IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: false)) editor.Focus();
+        if (IsFileInvocationCurrent(host) && ReferenceEquals(ResolveFindDialogEditor(), editor)
+            && editor.IsCommentTextInvocationCurrent(invocation, afterOwnMutation: true)) editor.Focus();
     }
 
     private async Task ShowCommentsAsync(IReadOnlyList<CommentListItem> items)

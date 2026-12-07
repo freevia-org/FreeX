@@ -6,6 +6,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
 using Free.Shared.Shell.Avalonia;
@@ -40,6 +41,8 @@ public sealed class MainWindowCommentAdmissionTests
         window.Editor.CanRedo.Should().BeTrue();
         if (scenario == "comments-only") peer.Editor.SetProtection(ProtectionMode.CommentsOnly);
         window.Editor.FindNext("FIRST").Should().BeTrue(); window.Editor.SelectedText.Should().Be("FIRST");
+        window.Activate(); window.Editor.Focus().Should().BeTrue(); fixture.Pump();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(window.Editor);
         if (reply) window.Editor.CommentsAtCaret.Should().NotBeEmpty();
         var originalParagraph = (Paragraph)source.Blocks[0]; var originalThread = source.Comments[7];
         var originalIds = source.Comments.Keys.ToHashSet(); var originalSnapshot = Snapshot(source);
@@ -124,6 +127,57 @@ public sealed class MainWindowCommentAdmissionTests
         return true;
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData("note", false)]
+    [InlineData("header", true)]
+    [InlineData("cell", true)]
+    public Task UnsupportedOriginalNativeContextNeverFallsBackToTheOuterBody(string context, bool reply) => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var window = fixture.CreateWindow();
+        await fixture.Open(window, "unsupported.docx", "Unsupported contrast", reply, includeNote: context == "note");
+        var source = window.Editor.Document; var owner = Owner(window).Editing;
+        window.Editor.FindNext("FIRST").Should().BeTrue(); window.Activate();
+        DocumentView native = window.Editor;
+        if (context == "note")
+        {
+            var pane = window.GetVisualDescendants().OfType<NotesPane>().Single();
+            pane.ShowAndSelect(true, 47); fixture.Pump();
+            native = pane.GetVisualDescendants().OfType<DocumentView>().Single();
+            native.FindNext("NOTE").Should().BeTrue();
+        }
+        else if (context == "header")
+        {
+            window.Editor.PlaceCaretInHeaderFooter(false, 0, 0); window.Editor.HeaderFooterCaretInfo.Should().NotBeNull();
+        }
+        else
+        {
+            var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear();
+            table.Rows[0].Cells[0].Paragraphs.Add(new Paragraph { Runs = { new Run("CELL target") { CommentId = 7 } } });
+            var index = source.Blocks.Count; source.Blocks.Add(table); owner.RecordExternalMutation(); window.Editor.InvalidateAfterExternalMutation();
+            window.Editor.PlaceCaretInCell(index, 0, 0, 0, 2); window.Editor.CellCaretInfo.Should().NotBeNull();
+        }
+        native.IsVisible.Should().BeTrue(); native.IsEnabled.Should().BeTrue(); native.Focus().Should().BeTrue(); fixture.Pump();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(native);
+        string Observe() => JsonSerializer.Serialize(new { Blocks = source.Blocks.Cast<object>().ToArray(), source.Comments, source.Footnotes, source.Header, source.Footer });
+        var before = Observe(); var state = owner.GetCommittedState(); var dirty = Workflow(window).IsDirty;
+        var caret = native.AutomationSnapshot(); var selection = native.SelectedText;
+        var transitions = new List<DocumentCommittedTransition>(); using var observation = owner.ObserveCommittedTransitions(transitions.Add, _ => { });
+        var operation = (Task)typeof(MainWindow).GetMethod(reply ? "ReplyToCommentAsync" : "NewCommentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;
+        fixture.Pump();
+        var dialogs = window.OwnedWindows.Where(child => child.GetType().Name == "CommentReplyDialog").ToArray();
+        foreach (var dialog in dialogs)
+        {
+            Field<TextBox>(dialog, "_text").Text = "Never redirect to body";
+            dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        }
+        await operation; fixture.Pump();
+        dialogs.Should().BeEmpty("this modal slice is body-only and must refuse unsupported original owners before asking");
+        Observe().Should().Be(before); owner.GetCommittedState().Should().Be(state); transitions.Should().BeEmpty(); Workflow(window).IsDirty.Should().Be(dirty);
+        native.AutomationSnapshot().Should().BeEquivalentTo(caret); native.SelectedText.Should().Be(selection);
+        window.FocusManager.GetFocusedElement().Should().BeSameAs(native);
+        return true;
+    }, CancellationToken.None);
+
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
     {
         document.Properties.Title, document.Protection, document.MarkedAsFinal,
@@ -171,7 +225,7 @@ public sealed class MainWindowCommentAdmissionTests
             window.Show(); Pump(); return window;
         }
 
-        public async Task Open(MainWindow window, string name, string title, bool reply)
+        public async Task Open(MainWindow window, string name, string title, bool reply, bool includeNote = false)
         {
             var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
             var first = new Paragraph("FIRST anchor") { BookmarkName = "OriginalAnchor" };
@@ -184,6 +238,11 @@ public sealed class MainWindowCommentAdmissionTests
             document.Comments[7] = new Comment(7, "Original thread", "SyntheticReviewer", "SR");
             document.Comments[8] = new Comment(8, "Unrelated thread", "SyntheticReviewer", "SR");
             document.Header = new HeaderFooter(title + " HEADER"); document.Footer = new HeaderFooter(title + " FOOTER");
+            if (includeNote)
+            {
+                document.Footnotes[47] = new Footnote(47, "NOTE target");
+                document.Blocks.Add(new Paragraph { Runs = { new Run("") { FootnoteId = 47 } } });
+            }
             document.Properties.Title = title;
             var path = Path.Combine(_directory, name); DocxSnapshotCodec.Write(document, path);
             (await Files(window).OpenPathAsync(path, suppressRecentFiles: true)).Succeeded.Should().BeTrue();

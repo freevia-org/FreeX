@@ -10,22 +10,27 @@ public sealed partial class DocumentView
     internal sealed record CommentTextInvocation(ExternalMutationInvocation Source, object NativeSelection,
         bool IsReply, Paragraph? Paragraph, int BlockIndex, int Start, int End, int? ThreadId, Comment? Thread);
 
-    internal CommentTextInvocation? CaptureCommentTextInvocation(bool reply)
+    private bool IsBodyCommentTextContext => !HasNativeNoteCaret
+        && _cellCaret is null && _hfCaret is null && _shapeCaret is null
+        && _bodyNestedCaret is null && !CurrentFindNestedCueIsActive();
+
+    internal CommentTextInvocation? CaptureCommentTextInvocation(bool reply, out bool missingTarget)
     {
+        missingTarget = false;
+        if (!IsBodyCommentTextContext) return null;
         var source = CaptureExternalMutationInvocation();
         var operation = reply ? RestrictEditingOperationKind.CommentReply : RestrictEditingOperationKind.CommentInsert;
         if (source is null || !AllowsRestrictEditingOperation(operation)) return null;
         var selection = CaptureClipboardSelectionStamp(); // No clipboard I/O or body-edit permission gate.
         if (reply)
         {
-            if (CommentIdAtCaret() is not { } id || !source.Document.Comments.TryGetValue(id, out var thread)) return null;
+            if (CommentIdAtCaret() is not { } id || !source.Document.Comments.TryGetValue(id, out var thread))
+            { missingTarget = true; return null; }
             return new(source, selection, true, null, -1, 0, 0, id, thread);
         }
 
         // The existing New Comment producer supports a body paragraph, not a stale outer body caret
         // underneath a different active text story. Its range rules remain identical to AddComment.
-        if (_cellCaret is not null || _hfCaret is not null || _shapeCaret is not null
-            || _bodyNestedCaret is not null || CurrentFindNestedCueIsActive()) return null;
         var range = NormalizedSelection();
         int block, start, end;
         if (range is { } selected && selected.Start.Block == selected.End.Block && selected.Start.Offset != selected.End.Offset)
@@ -36,13 +41,17 @@ public sealed partial class DocumentView
         return new(source, selection, false, paragraph, block, start, end, null, null);
     }
 
+    internal bool IsCommentTextInvocationCurrent(CommentTextInvocation invocation, bool afterOwnMutation = false)
+    {
+        var operation = invocation.IsReply ? RestrictEditingOperationKind.CommentReply : RestrictEditingOperationKind.CommentInsert;
+        return IsBodyCommentTextContext && IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: !afterOwnMutation)
+            && (afterOwnMutation || MatchesClipboardSelectionStamp(invocation.NativeSelection))
+            && ReferenceEquals(_editingSession.Document, invocation.Source.Document) && AllowsRestrictEditingOperation(operation);
+    }
+
     internal bool ApplyCommentTextInvocation(CommentTextInvocation invocation, string text)
     {
-        if (string.IsNullOrWhiteSpace(text) || !IsExternalMutationInvocationCurrent(invocation.Source)
-            || !MatchesClipboardSelectionStamp(invocation.NativeSelection)
-            || !ReferenceEquals(_editingSession.Document, invocation.Source.Document)) return false;
-        var operation = invocation.IsReply ? RestrictEditingOperationKind.CommentReply : RestrictEditingOperationKind.CommentInsert;
-        if (!AllowsRestrictEditingOperation(operation)) return false;
+        if (string.IsNullOrWhiteSpace(text) || !IsCommentTextInvocationCurrent(invocation)) return false;
         var identity = CurrentCommentIdentity();
         if (invocation.IsReply)
         {
