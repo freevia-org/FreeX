@@ -153,6 +153,12 @@ public sealed class StructuredTableModel
             column.NativeFilterXmls.ToArray(),
             CloneDictionary(column.NativeAttributes))
         {
+            DynamicFilter = column.DynamicFilter is null
+                ? null
+                : column.DynamicFilter with
+                {
+                    NativeAttributes = CloneDictionary(column.DynamicFilter.NativeAttributes)
+                },
             ColorFilter = column.ColorFilter is null
                 ? null
                 : column.ColorFilter with
@@ -224,6 +230,7 @@ public sealed record StructuredTableFilterColumnModel
     public IReadOnlyList<string> NativeFilterXmls { get; init; }
     public IReadOnlyDictionary<string, string>? NativeAttributes { get; init; }
     public string? NativeFilterXml => NativeFilterXmls.Count == 0 ? null : NativeFilterXmls[0];
+    public WorksheetAutoFilterDynamicFilterModel? DynamicFilter { get; init; }
 
     // R107-commands-autofilter-table-color-sync-1: mirrors WorksheetAutoFilterColumnModel.ColorFilter
     // -- a table has no dxfId to give a fresh Filter-by-Cell/Font-Colour criterion until

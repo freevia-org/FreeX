@@ -6,6 +6,44 @@ namespace FreeX.Core.IO;
 
 internal static class XlsxAutoFilterXmlCodec
 {
+    public static XElement WriteDynamicFilter(
+        WorksheetAutoFilterDynamicFilterModel dynamicFilter,
+        XNamespace spreadsheetNs)
+    {
+        var element = new XElement(spreadsheetNs + "dynamicFilter");
+        element.SetAttributeValue("type", string.IsNullOrWhiteSpace(dynamicFilter.Type) ? "aboveAverage" : dynamicFilter.Type);
+        if (dynamicFilter.ValueRaw is not null)
+            element.SetAttributeValue("val", dynamicFilter.ValueRaw);
+        else if (dynamicFilter.Value is not null)
+            element.SetAttributeValue("val", dynamicFilter.Value.Value.ToString(CultureInfo.InvariantCulture));
+        if (dynamicFilter.MaxValueRaw is not null)
+            element.SetAttributeValue("maxVal", dynamicFilter.MaxValueRaw);
+        else if (dynamicFilter.MaxValue is not null)
+            element.SetAttributeValue("maxVal", dynamicFilter.MaxValue.Value.ToString(CultureInfo.InvariantCulture));
+        XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfMissing(element, dynamicFilter.NativeAttributes);
+        return element;
+    }
+
+    public static WorksheetAutoFilterDynamicFilterModel? ReadDynamicFilter(XElement? dynamicFilter)
+    {
+        if (dynamicFilter is null)
+            return null;
+
+        var nativeAttributes = dynamicFilter.Attributes()
+            .Where(attribute =>
+                !IsModeledAttribute(attribute, "type") &&
+                !IsModeledAttribute(attribute, "val") &&
+                !IsModeledAttribute(attribute, "maxVal"))
+            .ToDictionary(attribute => attribute.Name.ToString(), attribute => attribute.Value, StringComparer.Ordinal);
+        return new WorksheetAutoFilterDynamicFilterModel(
+            Type: dynamicFilter.Attribute("type")?.Value,
+            Value: XlsxXmlAttributeReader.ReadDoubleAttribute(dynamicFilter, "val"),
+            MaxValue: XlsxXmlAttributeReader.ReadDoubleAttribute(dynamicFilter, "maxVal"),
+            ValueRaw: dynamicFilter.Attribute("val")?.Value,
+            MaxValueRaw: dynamicFilter.Attribute("maxVal")?.Value,
+            NativeAttributes: nativeAttributes.Count == 0 ? null : nativeAttributes);
+    }
+
     public static XElement WriteColorFilter(
         WorksheetAutoFilterColorFilterModel colorFilter,
         XNamespace spreadsheetNs,

@@ -518,6 +518,9 @@ public sealed class WorksheetFilterWorkflowSession
         if (column.Values.Count > 0 || column.IncludeBlank)
             return new FilterCommand(sheetId, range, columnOffset, IncludeBlank(column.Values, column.IncludeBlank));
 
+        if (column.DynamicFilter is { } dynamicFilter && TryGetAverageDirection(dynamicFilter.Type, out var above))
+            return new AverageFilterCommand(sheetId, range, columnOffset, above);
+
         if (column.ColorFilter is { } colorFilter)
             return TryCreatePersistedColorCommand(sheetId, range, columnOffset, colorFilter);
 

@@ -234,6 +234,40 @@ public sealed class WorksheetFilterWorkflowSessionTests
     }
 
     [Fact]
+    public void CreateReapplyPlan_ReconstructsStructuredTableAverageFilter()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        SetText(sheet, 1, 1, "Score");
+        SetNumber(sheet, 2, 1, 1);
+        SetNumber(sheet, 3, 1, 10);
+        SetNumber(sheet, 4, 1, 5);
+        var range = Range(sheet, 1, 1, 4, 1);
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = range,
+            HasAutoFilter = true
+        });
+
+        var context = new TestCommandContext(workbook);
+        new AverageFilterCommand(sheet.Id, range, 0, above: true).Apply(context).Success.Should().BeTrue();
+        sheet.FilterHiddenRows.Should().BeEquivalentTo(new uint[] { 2, 4 });
+        SetNumber(sheet, 2, 1, 20);
+
+        var session = new WorksheetFilterWorkflowSession();
+        var reapply = session.CreateReapplyPlan(sheet);
+        reapply.Should().NotBeNull();
+        reapply!.DefinitionCount.Should().Be(1);
+        reapply.CreateCommand("Reapply Filters").Apply(context).Success.Should().BeTrue();
+
+        sheet.FilterHiddenRows.Should().BeEquivalentTo(new uint[] { 3, 4 });
+        sheet.FilterHiddenRows.Should().NotContain(2u);
+    }
+
+    [Fact]
     public void SelectionPlanner_ExpandsOnlySingleHeaderCellsInsideFilterRange()
     {
         var sheet = new Workbook("Book").AddSheet("Sheet1");
