@@ -187,10 +187,12 @@ public sealed partial class MainWindow
                 navigation.AutomationNameKey,
                 UiText.Get,
                 StripDisplayMnemonic),
-            AutomationHelpText = FreeXBackstageTextValue.ResolveOptionalKey(
-                navigation.AutomationHelpTextKey,
-                UiText.Get,
-                StripDisplayMnemonic),
+            AutomationHelpText = navigation.Command == FreeXBackstageCommandId.Share
+                ? ResolveLiveBackstageTooltipDescription(navigation)
+                : FreeXBackstageTextValue.ResolveOptionalKey(
+                    navigation.AutomationHelpTextKey,
+                    UiText.Get,
+                    StripDisplayMnemonic),
             TooltipTitle = FreeXBackstageTextValue.ResolveOptionalKey(
                 navigation.TooltipTitleKey,
                 UiText.Get,
