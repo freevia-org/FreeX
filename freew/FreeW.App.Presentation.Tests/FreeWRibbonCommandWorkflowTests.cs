@@ -1023,7 +1023,7 @@ public sealed class FreeWRibbonCommandWorkflowTests
         wpf.Should().NotContain("NativeCanonicalCommands");
         wpf.Should().NotContain("CreateNativeFloatingCommands");
         avalonia.Should().NotContain("RibbonHostCallbacks");
-        avalonia.Should().Contain(
+        avalonia.ReplaceLineEndings("\n").Should().Contain(
             "FreeWRibbonHostExecutionProfile.Register(r, callbacks, registerFileAdapterCommands: true,\n" +
             "            canResolveRevisions: () => editor.CanResolveRevisions);");
         wpfMainWindow.Should().Contain("CanResolveRevisions = () => editor.CanResolveRevisions");
