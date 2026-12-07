@@ -24,7 +24,7 @@ public sealed class NativeBodyRevisionNavigationTests
     public Task PhysicalCellPathCreatesARealCollapsedCaretAndSelectionWithoutEditing(bool nested, bool readOnly) => Run(() =>
     {
         var fixture = Create(nested);
-        if (readOnly) fixture.Document.Protection.Mode = ProtectionMode.ReadOnly;
+        if (readOnly) fixture.Document.Protection = new(ProtectionMode.ReadOnly);
         using var open = new OpenDocumentEditingSession(fixture.Document);
         using var editor = new DocumentView(); editor.AttachDocument(open);
         InWindow(editor, window =>
