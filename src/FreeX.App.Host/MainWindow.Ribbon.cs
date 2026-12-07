@@ -234,6 +234,8 @@ public partial class MainWindow
             "DataForecastGroup" =>
                 normalizedCommandName is "what-if analysis" or
                     "forecast sheet",
+            "DataAnalysisGroup" =>
+                normalizedCommandName is "data analysis",
             "DataOutlineGroup" =>
                 normalizedCommandName is "group" or
                     "ungroup" or

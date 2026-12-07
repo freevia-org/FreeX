@@ -290,6 +290,9 @@ public sealed class AnalysisToolPakEngineTests
         grid[4, 0].Text.Should().Be("AVERAGE(A5:A6)");
         grid[1, 1].Should().Be(AnalysisOutputCell.NotAvailable);
         grid[2, 1].Text.Should().Be("SQRT(SUMXMY2(A3:A4,C3:C4)/2)");
+        grid[1, 0].NumericValue.Should().Be(1.5, "chart output plots the forecast before the sheet recalculates");
+        grid[4, 0].NumericValue.Should().Be(4.5);
+        grid[0, 0].NumericValue.Should().BeNull();
     }
 
     [Fact]
@@ -304,6 +307,9 @@ public sealed class AnalysisToolPakEngineTests
         grid[3, 0].Text.Should().Be("0.7*B6+0.3*C6");
         grid[2, 1].Should().Be(AnalysisOutputCell.NotAvailable);
         grid[3, 1].Text.Should().Be("SQRT(SUMXMY2(B5:B7,C5:C7)/3)");
+        grid[1, 0].NumericValue.Should().Be(3);
+        grid[2, 0].NumericValue.Should().BeApproximately(0.7 * 5 + 0.3 * 3, 1e-12);
+        grid[3, 0].NumericValue.Should().BeApproximately(0.7 * 9 + 0.3 * (0.7 * 5 + 0.3 * 3), 1e-12);
     }
 
     [Fact]

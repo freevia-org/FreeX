@@ -195,7 +195,8 @@ public sealed class RibbonTabParityTests
             "Sort Filter",
             "Tools",
             "Forecast",
-            "Outline");
+            "Outline",
+            "Analysis");
 
         CommandTitles(Group(dataTab, "Get Transform")).Should().Contain("Get Data");
         CommandTitles(Group(dataTab, "Queries Connections")).Should().Contain("Refresh All");
