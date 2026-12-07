@@ -24,20 +24,22 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
     private bool _bound;
     private bool _prepared;
     private bool _started;
+    private DocumentCommandMutationKind _mutationKind;
     public NoteStoryOwner Owner { get; }
     internal NotePlanAnnotationDeltaCommand(NoteEditorPlan plan, NoteStoryOwner owner, IReadOnlyList<Run> affected)
     {
         _expectedPlan = plan; Owner = owner; owner.Validate();
-        _roots = CommentThreadIndex.BuildTopLevelByCommentId(owner.Document);
-        var candidates = affected.Select(run => run.CommentId).OfType<int>().Where(_roots.ContainsKey)
-            .Select(id => _roots[id].Id).ToHashSet();
-        _realBefore = AnnotationCommentCleanupPolicy.RealRoots(AnnotationCommentCleanupPolicy.Paragraphs(owner.Document), _roots);
+        var roots = CommentThreadIndex.BuildTopLevelByCommentId(owner.Document);
+        var candidates = affected.Select(run => run.CommentId).OfType<int>().Where(roots.ContainsKey)
+            .Select(id => roots[id].Id).ToHashSet();
+        _realBefore = AnnotationCommentCleanupPolicy.RealRoots(AnnotationCommentCleanupPolicy.Paragraphs(owner.Document), roots);
         _realBefore.IntersectWith(candidates);
+        _roots = roots.Where(pair => _realBefore.Contains(pair.Value.Id)).ToDictionary(pair => pair.Key, pair => pair.Value);
         _candidates = _realBefore.Where(owner.Document.Comments.ContainsKey)
             .ToDictionary(id => id, id => owner.Document.Comments[id]);
     }
     public string Label => "Clean note annotation resources";
-    public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyText;
+    public DocumentCommandMutationKind MutationKind => _mutationKind;
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + _sourceReaders.Count * 96L
         + _candidates.Values.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content)
             .Sum(paragraph => 256L + paragraph.Runs.Sum(run => 512L + run.Text.Length * 2L + (run.Image?.Bytes.LongLength ?? 0)))
@@ -59,6 +61,7 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
         // Use the existing coalescer and actual contexts, not a manufactured post-plan snapshot.
         var proof = RecordedDocumentReplayGroup.FromApplied([actualAppliedSource]) ?? throw Stale();
         proof.Validate(context, apply: false);
+        _mutationKind = actualAppliedSource.MutationKind;
         var entries = new Dictionary<DocumentOwnershipCapture.Edge, DocumentOwnershipCapture.Entry>(new DocumentOwnershipCapture.EdgeComparer());
         foreach (var step in steps)
             foreach (var pair in step.Before.Entries.Concat(step.After.Entries))
@@ -130,6 +133,25 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
     {
         if (!_started) return;
         ValidateContext(context); ValidateCatalog(apply: false, partial: true);
+        var live = AnnotationCommentCleanupPolicy.Paragraphs(Owner.Document).ToHashSet(ReferenceEqualityComparer.Instance);
+        for (var index = 0; index < _references.Count; index++)
+        {
+            if (!_publishedReferences[index]) continue;
+            var reference = _references[index];
+            if (!live.Contains(reference.Paragraph)
+                || !reference.Paragraph.Runs.SequenceEqual(reference.AfterRuns, ReferenceEqualityComparer.Instance)
+                || !reference.Paragraph.BookmarkBoundaries.SequenceEqual(reference.AfterBookmarks)) throw Stale();
+        }
+        // All owned slots are proved before a first write, including direct compensation. Reserve
+        // inverse capacity now so a resource allocation failure cannot overwrite a foreign slot.
+        Owner.Document.Comments.EnsureCapacity(Owner.Document.Comments.Count + _removedSlots.Count(removed => removed));
+        for (var index = 0; index < _references.Count; index++)
+            if (_publishedReferences[index])
+            {
+                var reference = _references[index];
+                reference.Paragraph.Runs.EnsureCapacity(reference.BeforeRuns.Length);
+                reference.Paragraph.BookmarkBoundaries.EnsureCapacity(reference.BeforeBookmarks.Length);
+            }
         for (var index = _removed.Count - 1; index >= 0; index--)
             if (_removedSlots[index])
             { Owner.Document.Comments.Add(_removed[index].Key, _removed[index].Value); _removedSlots[index] = false; }
