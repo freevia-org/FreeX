@@ -67,11 +67,11 @@ public sealed class PruneOrphanedDocumentResourcesCommand : IDocumentCommand,
                         break;
                     case Run run:
                         Charge(run.Text.Length * 2L);
-                        if (run.Image is { } image) work.Push(image);
-                        if (run.Shape is { } shape) work.Push(shape);
-                        if (run.DrawingGroup is { } group) work.Push(group);
+                        if (run.Image is { } runImage) work.Push(runImage);
+                        if (run.Shape is { } runShape) work.Push(runShape);
+                        if (run.DrawingGroup is { } runGroup) work.Push(runGroup);
                         if (run.PreservedDrawingPreview is { } preview) work.Push(preview);
-                        if (run.EmbeddedObject is { } embedded) work.Push(embedded);
+                        if (run.EmbeddedObject is { } runEmbedded) work.Push(runEmbedded);
                         break;
                     case Shape shape:
                         foreach (var paragraph in shape.TextParagraphs) work.Push(paragraph);
