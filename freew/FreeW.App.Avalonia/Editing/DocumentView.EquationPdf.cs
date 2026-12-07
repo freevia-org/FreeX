@@ -38,7 +38,11 @@ public sealed partial class DocumentView
         private readonly EquationPdfSaveContext? _originalContext;
         private readonly DocumentViewSurfacePlan _surface;
         private readonly int _placementCount;
-        private readonly Dictionary<(Paragraph, int, bool), EquationPdfParagraph> _sources = [];
+        // One canonical paragraph may occur in multiple physical cells. Its graph can be equal
+        // while an admitted occurrence is replaced; retain each complete owner address separately.
+        private readonly Dictionary<EquationPdfOccurrence, EquationPdfParagraph> _sources = [];
+        private readonly record struct EquationPdfOccurrence(Paragraph Paragraph, int Block,
+            int Row, int Column, int ParagraphIndex, BodyNestedParagraph? Body, NativeNoteParagraph? Note);
         private readonly Dictionary<int, PlacedChar> _placements = [];
 
         internal EquationPdfSources(DocumentView owner, EquationPdfSaveContext? originalContext)
@@ -58,7 +62,8 @@ public sealed partial class DocumentView
                     continue;
                 }
                 if (!paragraph.Runs.Any(run => run.Equation is not null)) continue;
-                var key = (paragraph, glyph.Block, glyph.IsCell);
+                var key = new EquationPdfOccurrence(paragraph, glyph.Block, glyph.CellRow,
+                    glyph.CellCol, glyph.CellParaIdx, glyph.BodyTarget, glyph.NoteTarget);
                 if (!_sources.TryGetValue(key, out var source))
                 {
                     source = new(owner, paragraph, glyph);
