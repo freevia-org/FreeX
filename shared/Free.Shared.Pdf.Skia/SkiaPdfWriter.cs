@@ -89,19 +89,33 @@ public static class SkiaPdfWriter
 
     public static IReadOnlyList<byte[]> RenderPagesToPng(PdfContentDocument document, int dpi = 96)
     {
+        return EnumeratePagesToPng(document, dpi).ToArray();
+    }
+
+    /// <summary>
+    /// Renders a document one page at a time. Consumers that compose or upload the output can
+    /// release each encoded page before the next page is rendered instead of retaining the whole
+    /// document's raster output in memory.
+    /// </summary>
+    public static IEnumerable<byte[]> EnumeratePagesToPng(PdfContentDocument document, int dpi = 96)
+    {
         ArgumentNullException.ThrowIfNull(document);
         if (document.Pages.Count == 0)
             throw new InvalidOperationException("Raster rendering requires at least one page.");
         ValidateRasterDpi(dpi);
 
+        return EnumeratePagesToPngCore(document, dpi);
+    }
+
+    private static IEnumerable<byte[]> EnumeratePagesToPngCore(PdfContentDocument document, int dpi)
+    {
         using var typefaces = PdfTypefaceSet.Create();
         using var textRenderer = new FallbackTextRenderer();
         var scale = dpi / 72f;
-        var pages = new List<byte[]>(document.Pages.Count);
         foreach (var page in document.Pages)
         {
-            var width = Math.Max(1, (int)Math.Ceiling(page.WidthPoints * scale));
-            var height = Math.Max(1, (int)Math.Ceiling(page.HeightPoints * scale));
+            var width = Math.Max(1, checked((int)Math.Ceiling(page.WidthPoints * scale)));
+            var height = Math.Max(1, checked((int)Math.Ceiling(page.HeightPoints * scale)));
             using var bitmap = new SKBitmap(width, height, SKColorType.Rgba8888, SKAlphaType.Premul);
             using var canvas = new SKCanvas(bitmap);
             canvas.Clear(SKColors.White);
@@ -110,9 +124,8 @@ public static class SkiaPdfWriter
             canvas.Flush();
             using var image = SKImage.FromBitmap(bitmap);
             using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-            pages.Add(encoded.ToArray());
+            yield return encoded.ToArray();
         }
-        return pages;
     }
 
     /// <summary>

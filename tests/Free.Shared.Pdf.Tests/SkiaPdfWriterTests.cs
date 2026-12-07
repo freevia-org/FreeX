@@ -248,6 +248,30 @@ public sealed class SkiaPdfWriterTests
     }
 
     [Fact]
+    public void EnumeratePagesToPng_RendersEachPageOnlyWhenRequested()
+    {
+        var document = new PdfContentDocument(
+        [
+            new PdfContentPage(12, 12, [new PdfFillRect(0, 0, 12, 12, new PdfColor(0x20, 0x80, 0xC0))]),
+            new PdfContentPage(double.MaxValue, 12, []),
+        ]);
+
+        using var pages = SkiaPdfWriter.EnumeratePagesToPng(document, dpi: 72).GetEnumerator();
+
+        pages.MoveNext().Should().BeTrue();
+        using (var first = SKBitmap.Decode(pages.Current))
+        {
+            first.Should().NotBeNull();
+            first!.Width.Should().Be(12);
+            first.Height.Should().Be(12);
+        }
+
+        FluentActions.Invoking(() => pages.MoveNext())
+            .Should()
+            .Throw<OverflowException>();
+    }
+
+    [Fact]
     public void RenderPagesToPng_BevelIsVisibleAndBoundedToDirectionalBands()
     {
         var group = new PdfEffectGroup(
