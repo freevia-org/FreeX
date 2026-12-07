@@ -78,6 +78,7 @@ public sealed partial class XlsxFileAdapter
         IReadOnlyList<XlsxShapePackagePart> ShapeParts,
         IReadOnlyList<XlsxSparklineLayout> Sparklines,
         IReadOnlyList<FormControlModel> FormControls,
+        IReadOnlyList<OleObjectModel> OleObjects,
         IReadOnlyList<ConditionalFormat> AdvancedConditionalFormats,
         IReadOnlyList<int> ClassicConditionalFormatPriorities,
         IReadOnlyList<IReadOnlyDictionary<string, string>?> ClassicConditionalFormatContainerAttributes,
@@ -345,6 +346,7 @@ public sealed partial class XlsxFileAdapter
         var drawingParts = XlsxWorksheetDrawingPartReader.ReadParts(archive, worksheetPath, worksheetXml, warnings);
         var sparklines = XlsxSparklineMapper.Read(worksheetXml, workbookTheme, indexedColors);
         var formControls = XlsxFormControlMapper.ReadWorksheet(archive, worksheetPath, worksheetXml);
+        var oleObjects = XlsxOleObjectPreviewReader.ReadWorksheet(archive, worksheetPath, worksheetXml);
         var advancedConditionalFormats = ReadAdvancedConditionalFormats(
             worksheetXml, worksheetNs, differentialStyles, workbookTheme, indexedColors,
             out var classicConditionalFormatPriorities, out var classicConditionalFormatContainerAttributes);
@@ -473,6 +475,7 @@ public sealed partial class XlsxFileAdapter
             drawingParts.ShapeParts,
             sparklines,
             formControls,
+            oleObjects,
             advancedConditionalFormats,
             classicConditionalFormatPriorities,
             classicConditionalFormatContainerAttributes,

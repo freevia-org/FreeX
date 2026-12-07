@@ -254,6 +254,73 @@ public sealed class DrawingObjectRenderPlannerTests
         viewport.DrawingObjects[0].DisplayName.Should().Be("First");
     }
 
+    private const string OfficeEffectStyles = """
+        <a:fmtScheme xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" name="Office">
+          <a:fillStyleLst/>
+          <a:lnStyleLst/>
+          <a:effectStyleLst>
+            <a:effectStyle><a:effectLst/></a:effectStyle>
+            <a:effectStyle><a:effectLst/></a:effectStyle>
+            <a:effectStyle>
+              <a:effectLst>
+                <a:outerShdw blurRad="57150" dist="19050" dir="5400000"><a:srgbClr val="000000"><a:alpha val="63000"/></a:srgbClr></a:outerShdw>
+              </a:effectLst>
+            </a:effectStyle>
+          </a:effectStyleLst>
+          <a:bgFillStyleLst/>
+        </a:fmtScheme>
+        """;
+
+    [Theory]
+    [InlineData(1, false)]
+    [InlineData(2, false)]
+    [InlineData(3, true)]
+    public void GetViewport_ShapeThemeEffect_FollowsEffectRefIndex(int effectStyleIndex, bool expectShadow)
+    {
+        var workbook = new Workbook("test")
+        {
+            Theme = WorkbookTheme.Office.WithNativeFormatSchemeXml(OfficeEffectStyles),
+        };
+        var sheet = workbook.AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            UsesThemeEffects = true,
+            ThemeEffectStyleIndex = effectStyleIndex,
+        };
+        sheet.DrawingShapes.Add(shape);
+
+        var viewport = new ViewportService().GetViewport(
+            workbook, sheet.Id, new ViewportRequest(1, 1, 120, 120));
+
+        var effect = viewport.DrawingObjects.Single(b => b.Id == shape.Id).Effect;
+        if (expectShadow)
+            effect!.ThemeEffect!.HasShadow.Should().BeTrue();
+        else
+            effect.Should().BeNull();
+    }
+
+    [Fact]
+    public void GetViewport_AuthoredReflection_CarriesPresetWithoutDropShadow()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            EffectPreset = DrawingShapeEffectPreset.Reflection,
+        };
+        sheet.DrawingShapes.Add(shape);
+
+        var viewport = new ViewportService().GetViewport(
+            workbook, sheet.Id, new ViewportRequest(1, 1, 120, 120));
+
+        var effect = viewport.DrawingObjects.Single(b => b.Id == shape.Id).Effect;
+        effect!.Preset.Should().Be(DrawingShapeEffectPreset.Reflection);
+        effect.Opacity.Should().Be(0);
+        effect.ThemeEffect.Should().BeNull();
+    }
+
     // ── Wave 3: outline width/dash/no-fill + shape text projection ──────────────────────────────
 
     [Fact]

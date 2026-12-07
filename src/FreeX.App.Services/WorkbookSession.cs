@@ -5746,6 +5746,56 @@ public sealed partial class WorkbookSession : IDisposable
                     diff));
         }
 
+        if (mode == BorderDrawMode.Erase)
+        {
+            foreach (var (stripRange, stripDiff) in BorderDrawPlanner.PlanEraseNeighbourEdges(range))
+                commands.Add(CreateBorderDrawStyleCommand(targetSheetIds, stripRange, stripDiff));
+        }
+
+        return ExecuteBorderDrawCommands(label, commands, range);
+    }
+
+    /// <summary>
+    /// Freehand Draw Border: draws (or erases) the single gridline the pointer clicked, on the cell
+    /// and on the neighbour that shares it.
+    /// </summary>
+    public WorkbookCellEditResult SetCellEdgeDrawBorder(
+        CellAddress address,
+        BorderEdge edge,
+        BorderDrawMode mode,
+        BorderStyle borderStyle = BorderStyle.Thin,
+        CellColor? borderColor = null) =>
+        SetEdgeLineDrawBorder(new GridRange(address, address), edge, mode, borderStyle, borderColor);
+
+    /// <summary>Draws or erases one gridline along a single-row (Top/Bottom) or single-column (Left/Right) run of cells.</summary>
+    public WorkbookCellEditResult SetEdgeLineDrawBorder(
+        GridRange cells,
+        BorderEdge edge,
+        BorderDrawMode mode,
+        BorderStyle borderStyle = BorderStyle.Thin,
+        CellColor? borderColor = null)
+    {
+        var targetSheetIds = CurrentGroupedEditSheetIds();
+        var commands = BorderDrawPlanner
+            .PlanEdgeLine(cells, edge, mode, borderStyle, borderColor ?? CellColor.Black)
+            .Select(plan => CreateBorderDrawStyleCommand(targetSheetIds, plan.Range, plan.Diff))
+            .ToList();
+        return ExecuteBorderDrawCommands(BorderDrawPlanner.CommandTitle(mode), commands, cells);
+    }
+
+    private IWorkbookCommand CreateBorderDrawStyleCommand(
+        IReadOnlyList<SheetId> targetSheetIds,
+        GridRange range,
+        StyleDiff diff) =>
+        targetSheetIds.Count > 1
+            ? new GroupedApplyStyleCommand(targetSheetIds, range, diff)
+            : new ApplyStyleCommand(ActiveSheet.Id, RemapRangeToSheet(range, ActiveSheet.Id), diff);
+
+    private WorkbookCellEditResult ExecuteBorderDrawCommands(
+        string label,
+        List<IWorkbookCommand> commands,
+        GridRange range)
+    {
         if (commands.Count == 0)
             return new WorkbookCellEditResult(true, null, [], RecalcReport: null);
 

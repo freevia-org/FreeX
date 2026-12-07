@@ -194,6 +194,13 @@ public sealed class DrawingShapeModel
     public bool HasShadowEffect { get; set; }
     public DrawingShapeEffectPreset EffectPreset { get; set; }
     public bool UsesThemeEffects { get; set; }
+
+    /// <summary>
+    /// The shape style's <c>a:effectRef idx</c>: which theme effect style (1-based) the shape draws
+    /// when <see cref="UsesThemeEffects"/> is set. 0 means unknown, which falls back to the theme's
+    /// first non-empty effect style.
+    /// </summary>
+    public int ThemeEffectStyleIndex { get; set; }
     public bool IsSourceLoaded { get; set; }
 
     /// <summary>
@@ -514,6 +521,18 @@ public sealed class DrawingShapeModel
         Enum.IsDefined(GradientFillDirection)
             ? GradientFillDirection
             : DrawingShapeGradientDirection.DiagonalDown;
+
+    /// <summary>
+    /// The theme effect style this shape draws, after its own spPr effects take over: in DrawingML an
+    /// explicit effect list replaces the style's whole effect list, and explicit sp3d/scene3d replace
+    /// the style's bevel/3-D, so those parts of the theme style no longer draw.
+    /// </summary>
+    public WorkbookThemeEffectDefaults? ResolveThemeEffectStyle(WorkbookTheme theme)
+    {
+        ArgumentNullException.ThrowIfNull(theme);
+        return theme.ResolveShapeEffectStyle(UsesThemeEffects, ThemeEffectStyleIndex)?
+            .WithoutPartsReplacedBy(GetEffectiveEffectPreset());
+    }
 
     public DrawingShapeEffectPreset GetEffectiveEffectPreset()
     {

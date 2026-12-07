@@ -169,7 +169,8 @@ internal sealed record XlsxShapePackagePart(
     WorkbookThemeColorReference? OutlineThemeColor,
     bool HasShadowEffect,
     DrawingShapeEffectPreset EffectPreset,
-    bool UsesThemeEffects,
+    /// <summary>The shape style's &lt;a:effectRef idx&gt; (1-based theme effect style); 0 = no theme effect.</summary>
+    int ThemeEffectStyleIndex,
     int DrawingOrderIndex,
     /// <summary>Pre-rotation width in DIP pixels from &lt;a:xfrm&gt;&lt;a:ext cx&gt;, or null if absent.</summary>
     double? XfrmWidthPixels,
@@ -249,7 +250,10 @@ internal sealed record XlsxShapePackagePart(
     bool PrintObject = true,
     DrawingShapeTextInsets? ShapeTextInsets = null,
     DrawingShapeTextDocument? ShapeTextDocument = null,
-    bool IsConnector = false);
+    bool IsConnector = false)
+{
+    public bool UsesThemeEffects => ThemeEffectStyleIndex > 0;
+}
 
 internal sealed record XlsxWorksheetDrawingPackageParts(
     IReadOnlyList<XlsxChartPackagePart> ChartParts,
@@ -1124,7 +1128,7 @@ internal static partial class XlsxWorksheetDrawingPartReader
             outlineThemeColor,
             hasShadowEffect,
             effectPreset,
-            ReadUsesThemeEffectStyle(shapeElement, drawingNs, spreadsheetDrawingNs),
+            ReadThemeEffectStyleIndex(shapeElement, drawingNs, spreadsheetDrawingNs),
             ReadNearestAnchorOrderIndex(shapeElement),
             xfrmWidthPixels,
             xfrmHeightPixels,
@@ -1448,7 +1452,7 @@ internal static partial class XlsxWorksheetDrawingPartReader
             outlineThemeColor,
             HasShadowEffect: false,
             DrawingShapeEffectPreset.None,
-            UsesThemeEffects: false,
+            ThemeEffectStyleIndex: 0,
             ReadNearestAnchorOrderIndex(cxnSpElement),
             xfrmWidthPixels,
             xfrmHeightPixels,
@@ -1492,7 +1496,7 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 PrintObject: ReadPrintsWithSheet(cxnSpElement), IsConnector: true));
     }
 
-    private static bool ReadUsesThemeEffectStyle(
+    private static int ReadThemeEffectStyleIndex(
         XElement shapeElement,
         XNamespace drawingNs,
         XNamespace spreadsheetDrawingNs)
@@ -1504,7 +1508,9 @@ internal static partial class XlsxWorksheetDrawingPartReader
             .Value;
 
         return int.TryParse(effectStyleIndex, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
-               index > 0;
+               index > 0
+            ? index
+            : 0;
     }
 
     private static (string DrawingPath, XDocument DrawingXml)? ReadDrawingContext(

@@ -217,6 +217,12 @@ public sealed record DrawingObjectEffect(
     public bool HasShadow => Preset is DrawingShapeEffectPreset.Shadow or DrawingShapeEffectPreset.InnerShadow;
     public bool HasGlow => Preset == DrawingShapeEffectPreset.Glow;
     public bool HasSoftEdges => Preset == DrawingShapeEffectPreset.SoftEdges;
+
+    /// <summary>
+    /// The theme effect style the shape references through its style's effectRef, drawn in addition
+    /// to the authored <see cref="Preset"/> (null when the shape uses no theme effect).
+    /// </summary>
+    public WorkbookThemeEffectDefaults? ThemeEffect { get; init; }
 }
 
 public enum DrawingObjectRenderPrimitiveKind

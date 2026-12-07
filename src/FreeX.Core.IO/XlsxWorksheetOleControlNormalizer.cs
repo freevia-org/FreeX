@@ -12,8 +12,8 @@ internal static class XlsxWorksheetOleControlNormalizer
 
     private const string OleObjectRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject";
     private const string OleObjectContentType = "application/vnd.openxmlformats-officedocument.oleObject";
-    private const string DrawingRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing";
-    private const string DrawingContentType = "application/vnd.openxmlformats-officedocument.drawing+xml";
+    private const string EmbeddedPackageRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/package";
+    private const string ImageRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image";
     private const string ControlPropertiesRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/ctrlProp";
     private const string LegacyControlPropertiesRelationshipType = "http://schemas.openxmlformats.org/officeDocument/2006/relationships/control";
     private const string ControlPropertiesContentType = "application/vnd.ms-excel.controlproperties+xml";
@@ -127,7 +127,7 @@ internal static class XlsxWorksheetOleControlNormalizer
             }
 
             changed |= NormalizeOleObjectsElement(oleObjects);
-            if (!oleObjects.Elements(WorksheetNs + "oleObject").Any())
+            if (!EnumerateOleObjectElements(oleObjects).Any())
             {
                 oleObjects.Remove();
                 changed = true;
@@ -171,15 +171,18 @@ internal static class XlsxWorksheetOleControlNormalizer
     {
         var changed = false;
         changed |= XlsxXmlNormalizationHelpers.RemoveUnknownAttributes(oleObjects, NoAttributes, RelNs + "id");
-        changed |= XlsxXmlNormalizationHelpers.RemoveChildElementsExcept(oleObjects, WorksheetNs + "oleObject");
+        changed |= RemoveNonOleObjectChildren(oleObjects);
 
-        foreach (var oleObject in oleObjects.Elements(WorksheetNs + "oleObject").ToList())
+        // Excel 2010+ wraps each <oleObject> in its own mc:AlternateContent (a Choice that carries
+        // objectPr with the preview picture and anchor, plus a bare Fallback), so descend through
+        // those wrappers instead of discarding every modern OLE object as an unknown child.
+        foreach (var oleObject in EnumerateOleObjectElements(oleObjects).ToList())
         {
             changed |= NormalizeOleObjectElement(oleObject);
             if (!ShouldRemoveRelationshipBackedElement(oleObject))
                 continue;
 
-            oleObject.Remove();
+            RemoveControlElement(oleObject);
             changed = true;
         }
 
@@ -213,6 +216,62 @@ internal static class XlsxWorksheetOleControlNormalizer
     /// which <see cref="NormalizeControls"/> deletes the whole block, silently destroying every
     /// legacy form control on the next save. Keep any wrapper that still carries a control.
     /// </summary>
+    private static bool RemoveNonOleObjectChildren(XElement oleObjects)
+    {
+        var changed = false;
+        foreach (var child in oleObjects.Elements().ToList())
+        {
+            if (child.Name == WorksheetNs + "oleObject")
+                continue;
+
+            if (child.Name == McNs + "AlternateContent" && ExpandOleObjectNode(child).Any())
+                continue;
+
+            child.Remove();
+            changed = true;
+        }
+
+        return changed;
+    }
+
+    /// <summary>
+    /// Enumerates the <c>&lt;oleObject&gt;</c> elements of an <c>&lt;oleObjects&gt;</c> block, following
+    /// only the first <c>mc:Choice</c> (or else the <c>mc:Fallback</c>) of each
+    /// <c>mc:AlternateContent</c>, exactly like <see cref="EnumerateControlElements"/>.
+    /// </summary>
+    private static IEnumerable<XElement> EnumerateOleObjectElements(XElement container) =>
+        container.Elements().SelectMany(ExpandOleObjectNode);
+
+    private static IEnumerable<XElement> ExpandOleObjectNode(XElement node)
+    {
+        if (node.Name == WorksheetNs + "oleObject")
+            return [node];
+
+        if (node.Name != McNs + "AlternateContent")
+            return [];
+
+        var preferred = node.Element(McNs + "Choice") ?? node.Element(McNs + "Fallback");
+        return preferred is null ? [] : preferred.Elements().SelectMany(ExpandOleObjectNode);
+    }
+
+    /// <summary>
+    /// Keeps the <c>mc:Fallback</c> twin of a rebound <c>mc:Choice</c> OLE object pointing at the same
+    /// embedding relationship, so older readers that take the Fallback still find the object.
+    /// </summary>
+    private static bool SyncFallbackOleObjectRelationship(XElement oleObject, string relationshipId)
+    {
+        if (oleObject.Parent is not { } choice || choice.Name != McNs + "Choice" ||
+            choice.Parent is not { } alternateContent)
+        {
+            return false;
+        }
+
+        var changed = false;
+        foreach (var fallback in alternateContent.Elements(McNs + "Fallback").Elements(WorksheetNs + "oleObject"))
+            changed |= SetRelationshipId(fallback, relationshipId);
+        return changed;
+    }
+
     private static bool RemoveNonControlChildren(XElement controls)
     {
         var changed = false;
@@ -426,10 +485,9 @@ internal static class XlsxWorksheetOleControlNormalizer
         XDocument worksheetXml)
     {
         var oleObjectsContainer = worksheetXml.Root?.Element(WorksheetNs + "oleObjects");
-        var oleObjects = oleObjectsContainer?
-            .Elements(WorksheetNs + "oleObject")
-            .ToList()
-            ?? [];
+        var oleObjects = oleObjectsContainer is null
+            ? []
+            : EnumerateOleObjectElements(oleObjectsContainer).ToList();
 
         var relationshipsPath = XlsxPackagePath.GetRelationshipPartPath(worksheetPath);
         var relationshipsXml = archive.GetEntry(relationshipsPath) is { } relationshipsEntry
@@ -440,7 +498,7 @@ internal static class XlsxWorksheetOleControlNormalizer
             relationshipsXml,
             worksheetPath,
             archive,
-            IsOleObjectRelationshipType,
+            IsOwnedOleObjectRelationshipType,
             IsValidOleObjectRelationship);
 
         var oleObjectRelationships = relationshipsXml.Root?
@@ -512,7 +570,7 @@ internal static class XlsxWorksheetOleControlNormalizer
 
             if (relationship is null)
             {
-                oleObject.Remove();
+                RemoveControlElement(oleObject);
                 worksheetChanged = true;
                 continue;
             }
@@ -520,13 +578,14 @@ internal static class XlsxWorksheetOleControlNormalizer
             var reboundId = GetPackageRelationshipId(relationship);
             if (string.IsNullOrWhiteSpace(reboundId))
             {
-                oleObject.Remove();
+                RemoveControlElement(oleObject);
                 worksheetChanged = true;
                 continue;
             }
 
             usedRelationshipIds.Add(reboundId);
             worksheetChanged |= SetRelationshipId(oleObject, reboundId);
+            worksheetChanged |= SyncFallbackOleObjectRelationship(oleObject, reboundId);
             EnsureOleObjectContentType(archive, relationship, worksheetPath);
         }
 
@@ -534,10 +593,10 @@ internal static class XlsxWorksheetOleControlNormalizer
             archive,
             worksheetPath,
             relationshipsXml,
-            oleObjectsContainer?.Elements(WorksheetNs + "oleObject").ToList() ?? [],
+            oleObjectsContainer is null ? [] : EnumerateOleObjectElements(oleObjectsContainer).ToList(),
             ref relationshipsChanged);
 
-        if (oleObjectsContainer is not null && !oleObjectsContainer.Elements(WorksheetNs + "oleObject").Any())
+        if (oleObjectsContainer is not null && !EnumerateOleObjectElements(oleObjectsContainer).Any())
         {
             oleObjectsContainer.Remove();
             worksheetChanged = true;
@@ -549,6 +608,13 @@ internal static class XlsxWorksheetOleControlNormalizer
         return worksheetChanged;
     }
 
+    /// <summary>
+    /// An <c>objectPr</c> r:id names the OLE object's cached preview picture, an image relationship
+    /// (Excel writes <c>../media/imageN.emf</c>). Ids that resolve to an existing image part are kept.
+    /// A dangling id is rebound to an image relationship nothing else on the sheet uses (the preview
+    /// whose id was lost); when none is left the id is dropped rather than pointed at an unrelated part
+    /// such as the sheet's drawing, which Excel would reject or show as the wrong picture.
+    /// </summary>
     private static bool RebindObjectPropertiesRelationships(
         ZipArchive archive,
         string worksheetPath,
@@ -556,6 +622,7 @@ internal static class XlsxWorksheetOleControlNormalizer
         IReadOnlyList<XElement> oleObjects,
         ref bool relationshipsChanged)
     {
+        _ = relationshipsChanged;
         var objectPropertiesElements = oleObjects
             .SelectMany(oleObject => oleObject.Elements(WorksheetNs + "objectPr"))
             .Where(objectProperties => objectProperties.Attribute(RelNs + "id") is not null)
@@ -563,77 +630,66 @@ internal static class XlsxWorksheetOleControlNormalizer
         if (objectPropertiesElements.Count == 0)
             return false;
 
-        var drawingRelationships = relationshipsXml.Root?
+        var imageRelationships = relationshipsXml.Root?
             .Elements(PackageRelNs + "Relationship")
-            .Where(relationship => IsValidDrawingRelationship(worksheetPath, relationship, archive))
+            .Where(relationship => IsValidImageRelationship(worksheetPath, relationship, archive))
             .ToList()
             ?? [];
-        var drawingParts = archive.Entries
-            .Select(XlsxPackagePath.NormalizeEntryPath)
-            .Where(IsDrawingPart)
-            .Order(StringComparer.OrdinalIgnoreCase)
-            .ToList();
 
+        // Image ids already claimed elsewhere on the sheet: the background picture, form-control
+        // previews, and every objectPr that already resolves.
+        var root = objectPropertiesElements[0].Document?.Root;
         var usedRelationshipIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        var nextDrawingPartIndex = 0;
-        var worksheetChanged = false;
-        foreach (var objectProperties in objectPropertiesElements)
+        foreach (var element in root?.Descendants() ?? [])
         {
-            var relationshipId = objectProperties.Attribute(RelNs + "id")?.Value;
-            var relationship = FindUnusedValidPackageRelationship(
-                drawingRelationships,
-                [relationshipId],
-                usedRelationshipIds);
-
-            if (relationship is null)
+            if (element.Name != WorksheetNs + "picture" && element.Name != WorksheetNs + "controlPr" &&
+                element.Name != WorksheetNs + "objectPr")
             {
-                relationshipsChanged |= RemoveInvalidObjectPropertiesRelationship(
-                    relationshipsXml,
-                    worksheetPath,
-                    archive,
-                    relationshipId);
-                relationship = FindNextUnusedPackageRelationship(drawingRelationships, usedRelationshipIds);
-            }
-
-            if (relationship is null)
-            {
-                while (nextDrawingPartIndex < drawingParts.Count &&
-                       drawingRelationships.Any(candidate =>
-                           string.Equals(
-                               ResolveRelationshipTarget(worksheetPath, candidate),
-                               drawingParts[nextDrawingPartIndex],
-                               StringComparison.OrdinalIgnoreCase)))
-                {
-                    nextDrawingPartIndex++;
-                }
-
-                if (nextDrawingPartIndex < drawingParts.Count)
-                {
-                    var targetPart = drawingParts[nextDrawingPartIndex++];
-                    relationship = AddPackageRelationship(
-                        relationshipsXml,
-                        worksheetPath,
-                        targetPart,
-                        DrawingRelationshipType);
-                    drawingRelationships.Add(relationship);
-                    relationshipsChanged = true;
-                }
-            }
-
-            var reboundId = relationship is null ? null : GetPackageRelationshipId(relationship);
-            if (string.IsNullOrWhiteSpace(reboundId))
-            {
-                objectProperties.SetAttributeValue(RelNs + "id", null);
-                worksheetChanged = true;
                 continue;
             }
 
-            usedRelationshipIds.Add(reboundId);
-            worksheetChanged |= SetRelationshipId(objectProperties, reboundId);
-            EnsureDrawingContentType(archive, relationship!, worksheetPath);
+            if (element.Attribute(RelNs + "id")?.Value is { Length: > 0 } id &&
+                (element.Name != WorksheetNs + "objectPr" || FindPackageRelationshipById(imageRelationships, id) is not null))
+            {
+                usedRelationshipIds.Add(id);
+            }
+        }
+
+        var worksheetChanged = false;
+        foreach (var objectProperties in objectPropertiesElements)
+        {
+            var relationshipId = objectProperties.Attribute(RelNs + "id")!.Value;
+            if (FindPackageRelationshipById(imageRelationships, relationshipId) is not null)
+                continue;
+
+            var replacement = imageRelationships
+                .Select(GetPackageRelationshipId)
+                .FirstOrDefault(id => !string.IsNullOrWhiteSpace(id) && !usedRelationshipIds.Contains(id!));
+            if (replacement is null)
+            {
+                objectProperties.SetAttributeValue(RelNs + "id", null);
+            }
+            else
+            {
+                usedRelationshipIds.Add(replacement);
+                SetRelationshipId(objectProperties, replacement);
+            }
+
+            worksheetChanged = true;
         }
 
         return worksheetChanged;
+    }
+
+    private static bool IsValidImageRelationship(string worksheetPath, XElement relationship, ZipArchive archive)
+    {
+        if (string.Equals(relationship.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        if (!string.Equals(relationship.Attribute("Type")?.Value, ImageRelationshipType, StringComparison.OrdinalIgnoreCase))
+            return false;
+
+        return archive.GetEntry(ResolveRelationshipTarget(worksheetPath, relationship)) is not null;
     }
 
     private static bool RebindControlPropertiesRelationships(
@@ -885,22 +941,6 @@ internal static class XlsxWorksheetOleControlNormalizer
                archive.GetEntry(targetPart) is not null;
     }
 
-    private static bool IsValidDrawingRelationship(
-        string worksheetPath,
-        XElement relationship,
-        ZipArchive archive)
-    {
-        if (string.Equals(relationship.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
-            return false;
-
-        if (!IsDrawingRelationshipType(relationship))
-            return false;
-
-        var targetPart = ResolveRelationshipTarget(worksheetPath, relationship);
-        return IsDrawingPart(targetPart) &&
-               archive.GetEntry(targetPart) is not null;
-    }
-
     private static bool IsValidOleObjectRelationship(
         string worksheetPath,
         XElement relationship,
@@ -914,11 +954,17 @@ internal static class XlsxWorksheetOleControlNormalizer
                string.Equals(relationshipType, LegacyControlPropertiesRelationshipType, StringComparison.OrdinalIgnoreCase);
     }
 
-    private static bool IsOleObjectRelationshipType(XElement relationship)
+    // Only plain oleObject relationships are pruned when invalid: the "package" type is also used for
+    // unrelated parts (for example extension-list payloads), so it is accepted as an OLE embedding
+    // only when it targets xl/embeddings, and is never removed here.
+    private static bool IsOwnedOleObjectRelationshipType(XElement relationship)
         => string.Equals(relationship.Attribute("Type")?.Value, OleObjectRelationshipType, StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsDrawingRelationshipType(XElement relationship)
-        => string.Equals(relationship.Attribute("Type")?.Value, DrawingRelationshipType, StringComparison.OrdinalIgnoreCase);
+    // Excel links an embedded Office Open XML document (.docx/.pptx/.xlsx) with the "package"
+    // relationship type and every other embedding with "oleObject"; both back an <oleObject r:id>.
+    private static bool IsOleObjectRelationshipType(XElement relationship)
+        => string.Equals(relationship.Attribute("Type")?.Value, OleObjectRelationshipType, StringComparison.OrdinalIgnoreCase) ||
+           string.Equals(relationship.Attribute("Type")?.Value, EmbeddedPackageRelationshipType, StringComparison.OrdinalIgnoreCase);
 
     private static bool IsControlPropertiesPart(string path) =>
         path.StartsWith("xl/ctrlProps/", StringComparison.OrdinalIgnoreCase) &&
@@ -928,11 +974,6 @@ internal static class XlsxWorksheetOleControlNormalizer
         path.StartsWith("xl/embeddings/", StringComparison.OrdinalIgnoreCase) &&
         !path.Contains("/_rels/", StringComparison.OrdinalIgnoreCase) &&
         !path.EndsWith("/", StringComparison.Ordinal);
-
-    private static bool IsDrawingPart(string path) =>
-        path.StartsWith("xl/drawings/", StringComparison.OrdinalIgnoreCase) &&
-        path.EndsWith(".xml", StringComparison.OrdinalIgnoreCase) &&
-        !path.Contains("/_rels/", StringComparison.OrdinalIgnoreCase);
 
     private static bool RemoveInvalidPackageRelationships(
         XDocument relationshipsXml,
@@ -956,29 +997,6 @@ internal static class XlsxWorksheetOleControlNormalizer
         }
 
         return changed;
-    }
-
-    private static bool RemoveInvalidObjectPropertiesRelationship(
-        XDocument relationshipsXml,
-        string worksheetPath,
-        ZipArchive archive,
-        string? relationshipId)
-    {
-        if (string.IsNullOrWhiteSpace(relationshipId))
-            return false;
-
-        var relationship = FindPackageRelationshipById(
-            relationshipsXml.Root?.Elements(PackageRelNs + "Relationship") ?? [],
-            relationshipId);
-        if (relationship is null ||
-            !IsDrawingRelationshipType(relationship) ||
-            IsValidDrawingRelationship(worksheetPath, relationship, archive))
-        {
-            return false;
-        }
-
-        relationship.Remove();
-        return true;
     }
 
     private static string ResolveRelationshipTarget(string worksheetPath, XElement relationship)
@@ -1010,16 +1028,6 @@ internal static class XlsxWorksheetOleControlNormalizer
         {
             XlsxPackageXmlEditor.EnsureSpecificContentType(archive, targetPart, OleObjectContentType);
         }
-    }
-
-    private static void EnsureDrawingContentType(
-        ZipArchive archive,
-        XElement relationship,
-        string worksheetPath)
-    {
-        var targetPart = ResolveRelationshipTarget(worksheetPath, relationship);
-        if (!string.IsNullOrWhiteSpace(targetPart))
-            XlsxPackageXmlEditor.EnsureSpecificContentType(archive, targetPart, DrawingContentType);
     }
 
 }

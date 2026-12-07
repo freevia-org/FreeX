@@ -115,8 +115,10 @@ text bounds, and deferred chart display, stay in `App.UI` or `App.Host`.
 Border gallery presets are modeled as reusable `StyleDiff` planners in `Core.Commands`; `App.Host` only maps menu
 choices to those planners and batches perimeter presets into one undoable command. Draw Border Grid and Erase Border
 use the same remembered line color/style and grouped-sheet command path for clicked or dragged grid ranges. Draw Border
-uses the outline/perimeter planner for clicked or dragged rectangular ranges, including all four edges for a single
-cell; exact Excel freehand stroke fidelity remains a partial UI-fidelity gap.
+uses the outline/perimeter planner for dragged rectangular ranges. As in Excel, a click on a gridline (or a drag along it) draws or
+erases just that line (on both cells that share it, `BorderDrawPlanner.TryHitEdge`/`PlanEdgeCells`), the pen stays on
+until Esc or the same command is clicked again, picking a line color/style turns Draw Border on, and erasing a range
+also clears the facing edges of the cells around it.
 Cell Style gallery commands use the shared `App.Services` preset planner to return deterministic `StyleDiff` values
 for supported font, fill, border, number-format, alignment, and protection fields. The WPF host and Avalonia preview
 shell both route selected-range preset application through the command bus, including workbook-theme-resolved accent
@@ -168,7 +170,8 @@ Conditional Formatting authoring is split between lightweight WPF dialogs in `Ap
 `ConditionalFormat` model consumed by commands and XLSX IO. The rule manager clones the full modeled rule state
 when editing or reordering so advanced rules such as color scales, data bars, icon sets, Top/Bottom, text, and date
 rules do not lose fields. Cell-value thresholds may be constants or formulas, with relative references shifted from the
-conditional-format range anchor, even though full Excel manager UI and icon rendering taxonomy remain partial.
+conditional-format range anchor. All Excel icon sets (including 3 Stars, 3 Triangles and 5 Boxes) render with their own
+glyphs, and the manager shows rules for the selection, the worksheet, or a table, with duplicate, move and Stop If True.
 
 Advanced chart families are modeled through `ChartType` and split between renderable/writable families and explicit
 deferred families in `ChartTypeSupport`. The current renderable parity matrix covers 28 chart types, including classic

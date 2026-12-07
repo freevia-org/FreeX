@@ -276,6 +276,7 @@ public partial class MainWindow
             SheetGrid.NativeSlicers = null;
             SheetGrid.NativeTimelines = null;
             SheetGrid.FormControls = null;
+            SheetGrid.OleObjects = null;
             SheetGrid.WorksheetBackground = null;
             SheetGrid.PivotHeaderDropdowns = null;
             SheetGrid.Sparklines = null;

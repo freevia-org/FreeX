@@ -679,21 +679,20 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         relationshipsXml.Root!.Add(new XElement(
             packageRelNs + "Relationship",
             new XAttribute("Id", "rId4"),
-            new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing"),
-            new XAttribute("Target", "../drawings/drawing1.xml")));
+            new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image"),
+            new XAttribute("Target", "../media/image1.emf")));
         ReplacePackageXml(archive, "xl/worksheets/_rels/sheet1.xml.rels", relationshipsXml);
 
         WritePackageEntry(archive, "xl/drawings/vmlDrawing1.vml", "<xml/>");
-        ReplacePackageXml(archive, "xl/drawings/drawing1.xml", new XDocument(new XElement(
-            XNamespace.Get("http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing") + "wsDr")));
+        WritePackageEntry(archive, "xl/media/image1.emf", "EMF");
         AddPackageContentTypeOverride(
             archive,
             "/xl/drawings/vmlDrawing1.vml",
             "application/vnd.openxmlformats-officedocument.vmlDrawing");
         AddPackageContentTypeOverride(
             archive,
-            "/xl/drawings/drawing1.xml",
-            "application/vnd.openxmlformats-officedocument.drawing+xml");
+            "/xl/media/image1.emf",
+            "image/x-emf");
 
         var contentTypesXml = LoadPackageXml(archive, "[Content_Types].xml");
         contentTypesXml.Root!
@@ -982,7 +981,7 @@ public sealed partial class XlsxNonChartSchemaValidationTests
             .Attribute(relNs + "id")!
             .Value
             .Should()
-            .Be("rId4", "objectPr relationships point at the drawing part, not the embedded OLE object");
+            .Be("rId4", "objectPr relationships point at the object's preview image part, not the embedded OLE object");
         objectProperties
             .Attribute("defaultSize")!
             .Value
@@ -1006,8 +1005,8 @@ public sealed partial class XlsxNonChartSchemaValidationTests
             .ContainSingle();
         relationships.Where(relationship =>
                 relationship.Attribute("Id")?.Value == "rId4" &&
-                relationship.Attribute("Type")?.Value == "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing" &&
-                relationship.Attribute("Target")?.Value == "../drawings/drawing1.xml")
+                relationship.Attribute("Type")?.Value == "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" &&
+                relationship.Attribute("Target")?.Value == "../media/image1.emf")
             .Should()
             .ContainSingle();
 

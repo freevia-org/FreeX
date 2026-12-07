@@ -761,19 +761,51 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     private void BorderEraseMenuItem_Click(object sender, RoutedEventArgs e)
         => BeginBorderDrawMode(BorderDrawMode.Erase);
 
+    // Excel's Draw Border / Draw Border Grid / Erase Border stay on until Esc or until the same
+    // command is clicked again.
     private void BeginBorderDrawMode(BorderDrawMode mode)
     {
-        _borderPickerSession.BeginDrawMode(mode);
+        _borderDrawPressEdge = null;
+        if (!_borderPickerSession.ToggleDrawMode(mode))
+            return;
+
         CancelFormatPainter();
         FocusSheetGridIfNeeded();
     }
 
+    // Set on mouse-down in draw mode when the press landed on a cell's gridline: a click there
+    // draws or erases just that line (freehand Draw Border) instead of the cell's outline.
+    private (CellAddress Address, BorderEdge Edge)? _borderDrawPressEdge;
+
     private void ApplyBorderDrawMode(GridRange range)
     {
-        if (!_borderPickerSession.TryConsumeDrawPlan(out var plan))
+        var pressEdge = _borderDrawPressEdge;
+        _borderDrawPressEdge = null;
+        if (!_borderPickerSession.TryGetDrawPlan(out var plan))
             return;
 
         SheetGrid.SelectedRange = range;
+
+        if (pressEdge is { } edgeHit &&
+            BorderDrawPlanner.IsStrokeAlongEdge(range, edgeHit.Address, edgeHit.Edge))
+        {
+            if (TryExecuteRepeatableGroupedSheetCommand(
+                    BorderDrawPlanner.CommandTitle(plan.Mode),
+                    sheetId => BorderDrawPlanner.CreateEdgeLineCommand(
+                        sheetId,
+                        range,
+                        edgeHit.Edge,
+                        plan.Mode,
+                        plan.Style,
+                        plan.Color)))
+            {
+                UpdateViewport();
+                RefreshToolbar();
+                RefreshStatusBar();
+            }
+
+            return;
+        }
 
         if (!TryExecuteRepeatableGroupedSheetCommand(
                 BorderDrawPlanner.CommandTitle(plan.Mode),

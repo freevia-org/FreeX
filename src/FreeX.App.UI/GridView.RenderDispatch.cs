@@ -168,6 +168,7 @@ public partial class GridView
             NativeTimelines is { Count: > 0 } ||
             Pictures is { Count: > 0 } ||
             TextBoxes is { Count: > 0 } ||
-            FormControls is { Count: > 0 };
+            FormControls is { Count: > 0 } ||
+            OleObjects is { Count: > 0 };
     }
 }

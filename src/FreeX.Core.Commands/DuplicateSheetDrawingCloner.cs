@@ -560,6 +560,7 @@ internal static class DuplicateSheetDrawingCloner
             HasShadowEffect = shape.HasShadowEffect,
             EffectPreset = shape.EffectPreset,
             UsesThemeEffects = shape.UsesThemeEffects,
+            ThemeEffectStyleIndex = shape.ThemeEffectStyleIndex,
             // R127B-clone-editas-parity: see the matching comment on CloneTextBox's DrawingAnchorKind copy.
             DrawingAnchorKind = shape.DrawingAnchorKind,
             // R97-model-drawing-hyperlink-2-2: see the matching comment on CloneTextBox's Hyperlink copy.

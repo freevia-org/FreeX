@@ -569,6 +569,27 @@ internal static partial class XlsxWorksheetMetadataPreserver
         if (copy.Name == workbookNs + "picture" || copy.Name == workbookNs + "legacyDrawing")
             RebindWorksheetElementRelationshipId(copy, sourceArchive, targetArchive, sourceWorksheetPath, targetWorksheetPath, relNs, packageRelNs);
 
+        // <oleObjects> holds one r:id per object (its embedding) plus one per objectPr (its preview
+        // picture), possibly inside mc:AlternateContent Choice/Fallback twins. Relationship merging
+        // renumbers the worksheet's relationships, so remap every id by its target part; otherwise
+        // the OLE normalizer rebinds the stale ids in order and swaps the objects' embeddings.
+        if (copy.Name == workbookNs + "oleObjects")
+        {
+            var relationshipIdMap = XlsxExtensionListPackageRelationshipRebinder.BuildRelationshipIdMap(
+                sourceArchive,
+                targetArchive,
+                sourceWorksheetPath,
+                targetWorksheetPath);
+            if (relationshipIdMap.Count > 0)
+            {
+                foreach (var attribute in copy.DescendantsAndSelf().Attributes(relNs + "id").ToList())
+                {
+                    if (relationshipIdMap.TryGetValue(attribute.Value, out var targetId))
+                        attribute.Value = targetId;
+                }
+            }
+        }
+
         return copy;
     }
 
