@@ -17,9 +17,40 @@ public sealed class BorderPickerSession
 
     public bool IsDrawModeActive => DrawMode != BorderDrawMode.None;
 
-    public void SetStyle(BorderStyle style) => Style = style;
+    /// <summary>
+    /// Sets the line style. Like Excel, picking a line style or color turns on Draw Border when no
+    /// draw mode is active (and keeps Draw Border Grid / Erase if one is).
+    /// </summary>
+    public void SetStyle(BorderStyle style)
+    {
+        Style = style;
+        ActivateDrawAfterPickerChange();
+    }
 
-    public void SetColor(CellColor color) => Color = color;
+    public void SetColor(CellColor color)
+    {
+        Color = color;
+        ActivateDrawAfterPickerChange();
+    }
+
+    private void ActivateDrawAfterPickerChange()
+    {
+        if (DrawMode == BorderDrawMode.None)
+            DrawMode = BorderDrawMode.Draw;
+    }
+
+    /// <summary>
+    /// Clicking the same draw command again turns the mode off, as in Excel. Returns whether a draw
+    /// mode is active afterwards.
+    /// </summary>
+    public bool ToggleDrawMode(BorderDrawMode mode)
+    {
+        if (mode == BorderDrawMode.None)
+            throw new ArgumentException("Border draw mode must be active.", nameof(mode));
+
+        DrawMode = DrawMode == mode ? BorderDrawMode.None : mode;
+        return IsDrawModeActive;
+    }
 
     public void BeginDrawMode(BorderDrawMode mode)
     {
@@ -31,7 +62,11 @@ public sealed class BorderPickerSession
 
     public void CancelDrawMode() => DrawMode = BorderDrawMode.None;
 
-    public bool TryConsumeDrawPlan(out BorderDrawExecutionPlan plan)
+    /// <summary>
+    /// The plan for one stroke. The mode stays on afterwards (Excel keeps the pencil/eraser until
+    /// Esc, the command is clicked again, or cell editing starts).
+    /// </summary>
+    public bool TryGetDrawPlan(out BorderDrawExecutionPlan plan)
     {
         if (!IsDrawModeActive)
         {
@@ -40,7 +75,6 @@ public sealed class BorderPickerSession
         }
 
         plan = new BorderDrawExecutionPlan(DrawMode, Style, Color);
-        DrawMode = BorderDrawMode.None;
         return true;
     }
 }

@@ -673,6 +673,7 @@ public partial class MainWindow
             FreeX.Core.Commands.FormControlListResolver.PopulateSelectedText(sheet, _workbook);
         }
         SheetGrid.FormControls = keepObjectData ? sheet?.FormControls : null;
+        SheetGrid.OleObjects = keepObjectData ? sheet?.OleObjects : null;
         SheetGrid.WorksheetBackground = sheet?.BackgroundImage;
         SheetGrid.ActiveSheetId = _currentSheetId;
         // Mirror the Avalonia shell (MainWindow.cs MapCellFlowDirection/MapCellTextAlignment): bind the

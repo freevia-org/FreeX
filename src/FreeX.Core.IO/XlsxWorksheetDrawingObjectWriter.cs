@@ -1310,6 +1310,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     new XElement(spreadsheetDrawingNs + "cNvSpPr",
                         ToDrawingMovementLocks(drawingNs, "spLocks", shape.DrawingNoMove, shape.DrawingNoResize, shape.DrawingLockAttributes, shape.DrawingLockChildrenXml))),
                 shapeProperties,
+                ToThemeEffectStyleReference(shape, drawingNs, spreadsheetDrawingNs),
                 shape.HasShapeText || shape.ShapeTextInsets is not null || shape.ShapeTextDocument is not null ? ToShapeTxBody(shape, drawingNs, spreadsheetDrawingNs, bindTextRelationship) : null);
 
         return new(spreadsheetDrawingNs + "oneCellAnchor",
@@ -1320,6 +1321,24 @@ internal static class XlsxWorksheetDrawingObjectWriter
             shapeOrConnectorElement,
             ToDrawingClientData(spreadsheetDrawingNs, shape.Locked, shape.PrintObject));
     }
+
+    /// <summary>
+    /// Writes the shape style that points the shape at a theme effect style (a:effectRef idx), so a
+    /// shape that drew the theme's shadow/bevel/reflection keeps it after save. Fill and line are
+    /// always written explicitly in spPr, so the style's lnRef/fillRef (idx 0) change nothing.
+    /// </summary>
+    private static XElement? ToThemeEffectStyleReference(
+        DrawingShapeModel shape,
+        XNamespace drawingNs,
+        XNamespace spreadsheetDrawingNs) =>
+        !shape.UsesThemeEffects
+            ? null
+            : new XElement(spreadsheetDrawingNs + "style",
+                new XElement(drawingNs + "lnRef", new XAttribute("idx", "0")),
+                new XElement(drawingNs + "fillRef", new XAttribute("idx", "0")),
+                new XElement(drawingNs + "effectRef",
+                    new XAttribute("idx", Math.Max(1, shape.ThemeEffectStyleIndex).ToString(System.Globalization.CultureInfo.InvariantCulture))),
+                new XElement(drawingNs + "fontRef", new XAttribute("idx", "minor")));
 
     /// <summary>
     /// R90-shape-5-3: builds a <c>&lt;a:stCxn id="..." idx="..."/&gt;</c>/<c>&lt;a:endCxn .../&gt;</c>

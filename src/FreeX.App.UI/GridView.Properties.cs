@@ -339,6 +339,15 @@ public partial class GridView
         set => SetValue(FormControlsProperty, value);
     }
 
+    public static readonly DependencyProperty OleObjectsProperty =
+        DependencyProperty.Register(nameof(OleObjects), typeof(IReadOnlyList<OleObjectModel>), typeof(GridView),
+            new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender, OnDrawingObjectLayerInputChanged));
+    public IReadOnlyList<OleObjectModel>? OleObjects
+    {
+        get => (IReadOnlyList<OleObjectModel>?)GetValue(OleObjectsProperty);
+        set => SetValue(OleObjectsProperty, value);
+    }
+
     public static readonly DependencyProperty ObjectDisplayModeProperty =
         DependencyProperty.Register(nameof(ObjectDisplayMode), typeof(GridObjectDisplayMode), typeof(GridView),
             new FrameworkPropertyMetadata(GridObjectDisplayMode.All, FrameworkPropertyMetadataOptions.AffectsRender, OnDrawingObjectLayerInputChanged));

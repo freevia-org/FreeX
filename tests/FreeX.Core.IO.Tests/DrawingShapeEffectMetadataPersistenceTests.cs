@@ -86,6 +86,24 @@ public sealed class DrawingShapeEffectMetadataPersistenceTests
     }
 
     [Fact]
+    public void XlsxAdapter_RoundTripsShapeThemeEffectStyleIndex()
+    {
+        var workbook = CreateWorkbookWithShape(DrawingShapeEffectPreset.None);
+        var shape = workbook.GetSheetAt(0).DrawingShapes.Single();
+        shape.UsesThemeEffects = true;
+        shape.ThemeEffectStyleIndex = 3;
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var loadedShape = adapter.Load(stream).GetSheetAt(0).DrawingShapes.Should().ContainSingle().Subject;
+
+        loadedShape.UsesThemeEffects.Should().BeTrue();
+        loadedShape.ThemeEffectStyleIndex.Should().Be(3);
+    }
+
+    [Fact]
     public void XlsxAdapter_RoundTripsDrawingShapeThreeDRotationPresetAsScene3D()
     {
         var workbook = CreateWorkbookWithShape(DrawingShapeEffectPreset.ThreeDRotation);
@@ -118,6 +136,7 @@ public sealed class DrawingShapeEffectMetadataPersistenceTests
     [Theory]
     [InlineData("0", false)]
     [InlineData("1", true)]
+    [InlineData("3", true)]
     public void XlsxDrawingPartReader_ReadsShapeThemeEffectStyleOptIn(string effectRefIndex, bool expected)
     {
         var drawingXml = XDocument.Parse($$"""
@@ -158,6 +177,7 @@ public sealed class DrawingShapeEffectMetadataPersistenceTests
             .Subject;
 
         shape.UsesThemeEffects.Should().Be(expected);
+        shape.ThemeEffectStyleIndex.Should().Be(int.Parse(effectRefIndex, System.Globalization.CultureInfo.InvariantCulture));
         shape.EffectPreset.Should().Be(DrawingShapeEffectPreset.None);
     }
 

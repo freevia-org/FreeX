@@ -6,10 +6,10 @@ using FreeX.Core.IO;
 namespace FreeX.Core.IO.Tests;
 
 /// <summary>
-/// Covers <c>RebindObjectPropertiesRelationships</c> in <see cref="XlsxWorksheetOleControlNormalizer"/>:
-/// when an OLE object's &lt;objectPr&gt; relationship id no longer resolves to a valid drawing
-/// relationship, the fallback assignment must not hand out the same drawing relationship to two
-/// different OLE objects (R26-io-comments-drawings-deep-3).
+/// Covers <c>RebindObjectPropertiesRelationships</c> in <see cref="XlsxWorksheetOleControlNormalizer"/>.
+/// An OLE object's &lt;objectPr r:id&gt; names its cached preview picture (an image relationship to
+/// <c>xl/media/imageN.emf</c>, as Excel writes it). Valid image ids are kept; ids that do not resolve
+/// to an image part are dropped instead of being re-pointed at another part such as the sheet drawing.
 /// </summary>
 public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshipTests
 {
@@ -18,11 +18,11 @@ public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshi
     private static readonly XNamespace PackageRelNs = "http://schemas.openxmlformats.org/package/2006/relationships";
 
     [Fact]
-    public void RebindObjectPropertiesRelationships_TwoDanglingObjectPr_BindToDistinctDrawingRelationships()
+    public void RebindObjectPropertiesRelationships_DanglingOrNonImageIds_BindToDistinctUnusedImages()
     {
         using var package = CreatePackage(
-            objectPr1RelationshipId: "rIdMissingDrawing1",
-            objectPr2RelationshipId: "rIdMissingDrawing2");
+            objectPr1RelationshipId: "rIdMissingImage",
+            objectPr2RelationshipId: "rIdSheetDrawing");
 
         using (var archive = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true))
         {
@@ -31,24 +31,20 @@ public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshi
 
         var (firstObjectPrId, secondObjectPrId) = ReadObjectPropertiesRelationshipIds(package);
 
-        firstObjectPrId.Should().NotBeNullOrWhiteSpace();
-        secondObjectPrId.Should().NotBeNullOrWhiteSpace();
-        secondObjectPrId.Should().NotBe(
-            firstObjectPrId,
-            "each OLE object's preview picture must be bound to its own drawing relationship, not the same one");
-
-        var firstTarget = ResolveDrawingRelationshipTarget(package, firstObjectPrId!);
-        var secondTarget = ResolveDrawingRelationshipTarget(package, secondObjectPrId!);
-        firstTarget.Should().NotBe(secondTarget, "the two OLE objects must not share the same preview drawing part");
-        new[] { firstTarget, secondTarget }.Should().BeEquivalentTo(["../drawings/drawing1.xml", "../drawings/drawing2.xml"]);
+        new[] { firstObjectPrId, secondObjectPrId }.Should().BeEquivalentTo(
+            ["rIdImageA", "rIdImageB"],
+            "each lost preview id is rebound to its own unused image relationship, never to the sheet drawing");
+        ResolveRelationshipTarget(package, "rIdSheetDrawing").Should().Be(
+            "../drawings/drawing1.xml",
+            "the sheet's own drawing relationship must be left alone");
     }
 
     [Fact]
-    public void RebindObjectPropertiesRelationships_AlreadyValidDistinctIds_AreLeftUnchanged()
+    public void RebindObjectPropertiesRelationships_ValidImageIds_AreLeftUnchanged()
     {
         using var package = CreatePackage(
-            objectPr1RelationshipId: "rIdDrawingA",
-            objectPr2RelationshipId: "rIdDrawingB");
+            objectPr1RelationshipId: "rIdImageA",
+            objectPr2RelationshipId: "rIdImageB");
 
         using (var archive = new ZipArchive(package, ZipArchiveMode.Update, leaveOpen: true))
         {
@@ -57,10 +53,10 @@ public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshi
 
         var (firstObjectPrId, secondObjectPrId) = ReadObjectPropertiesRelationshipIds(package);
 
-        firstObjectPrId.Should().Be("rIdDrawingA");
-        secondObjectPrId.Should().Be("rIdDrawingB");
-        ResolveDrawingRelationshipTarget(package, firstObjectPrId!).Should().Be("../drawings/drawing1.xml");
-        ResolveDrawingRelationshipTarget(package, secondObjectPrId!).Should().Be("../drawings/drawing2.xml");
+        firstObjectPrId.Should().Be("rIdImageA");
+        secondObjectPrId.Should().Be("rIdImageB");
+        ResolveRelationshipTarget(package, firstObjectPrId!).Should().Be("../media/image1.emf");
+        ResolveRelationshipTarget(package, secondObjectPrId!).Should().Be("../media/image2.emf");
     }
 
     private static MemoryStream CreatePackage(string objectPr1RelationshipId, string objectPr2RelationshipId)
@@ -89,13 +85,17 @@ public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshi
                 "http://schemas.openxmlformats.org/officeDocument/2006/relationships/oleObject",
                 "../embeddings/oleObject2.bin"),
             XlsxPackageTestFixtures.Relationship(
-                "rIdDrawingA",
-                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing",
-                "../drawings/drawing1.xml"),
+                "rIdImageA",
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+                "../media/image1.emf"),
             XlsxPackageTestFixtures.Relationship(
-                "rIdDrawingB",
+                "rIdImageB",
+                "http://schemas.openxmlformats.org/officeDocument/2006/relationships/image",
+                "../media/image2.emf"),
+            XlsxPackageTestFixtures.Relationship(
+                "rIdSheetDrawing",
                 "http://schemas.openxmlformats.org/officeDocument/2006/relationships/drawing",
-                "../drawings/drawing2.xml"));
+                "../drawings/drawing1.xml"));
 
         const string drawingXml = """<xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing" />""";
 
@@ -105,7 +105,8 @@ public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshi
             ("xl/embeddings/oleObject1.bin", "OLE1"),
             ("xl/embeddings/oleObject2.bin", "OLE2"),
             ("xl/drawings/drawing1.xml", drawingXml),
-            ("xl/drawings/drawing2.xml", drawingXml));
+            ("xl/media/image1.emf", "EMF1"),
+            ("xl/media/image2.emf", "EMF2"));
     }
 
     private static (string? First, string? Second) ReadObjectPropertiesRelationshipIds(MemoryStream package)
@@ -121,7 +122,7 @@ public sealed class XlsxWorksheetOleControlNormalizerObjectPropertiesRelationshi
         return (first, second);
     }
 
-    private static string? ResolveDrawingRelationshipTarget(MemoryStream package, string relationshipId)
+    private static string? ResolveRelationshipTarget(MemoryStream package, string relationshipId)
     {
         package.Position = 0;
         using var archive = new ZipArchive(package, ZipArchiveMode.Read, leaveOpen: true);
