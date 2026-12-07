@@ -144,19 +144,15 @@ internal sealed partial class StyleDialog : FreeWDialogWindow
         new StyleDialog(StyleDialogPlanner.CreateModifySession(document, existing))
             .ShowDialog<StyleDefinitionResult?>(owner);
 
-    public static async Task ShowNewAndApplyAsync(Window owner, DocumentView editor)
+    public static async Task ShowNewAndApplyAsync(Window owner, DocumentView editor, Func<bool>? ownerIsCurrent = null)
     {
-        var definition = await AskNewAsync(owner, editor.Document, editor.CurrentParagraphStyleId);
-        if (definition is null)
-            return;
-
-        editor.CreateParagraphStyleAndApply(
-            definition.Name,
-            definition.BasedOnId,
-            definition.Run,
-            definition.Paragraph,
-            definition.NextStyleId);
-        editor.Focus();
+        var intent = editor.CaptureCustomStyleIntent();
+        if (intent is null || !(ownerIsCurrent?.Invoke() ?? true) || !editor.CanCreateCustomStyle(intent)) return;
+        var definition = await AskNewAsync(owner, intent.Document, editor.CurrentParagraphStyleId);
+        if (definition is null || !(ownerIsCurrent?.Invoke() ?? true) || !editor.IsCustomStyleIntentCurrent(intent)) return;
+        var result = editor.CreateCapturedCustomStyle(intent, definition);
+        if (result is not null && editor.IsCustomStyleResultCurrent(result) && (ownerIsCurrent?.Invoke() ?? true)
+            && editor.IsCustomStyleResultCurrent(result)) editor.Focus();
     }
 
     private async Task AcceptAsync()
@@ -352,46 +348,42 @@ internal sealed class ManageStylesDialog : FreeWDialogWindow
 
     public static async Task ShowAndApplyAsync(Window owner, DocumentView editor, Func<bool>? ownerIsCurrent = null)
     {
-        var target = editor.CaptureNamedStyleTarget();
-        if (target is null) return;
-        var document = editor.Document;
-        bool Current() => ReferenceEquals(document, editor.Document) && (ownerIsCurrent?.Invoke() ?? true)
-            && editor.IsNamedStyleTargetCurrent(target);
+        var intent = editor.CaptureCustomStyleIntent();
+        if (intent is null) return;
+        bool Current() => (ownerIsCurrent?.Invoke() ?? true) && editor.IsCustomStyleIntentCurrent(intent);
+        bool AcceptOwn(DocumentView.CustomStyleResult? result)
+        {
+            if (result is null || !editor.IsCustomStyleResultCurrent(result) || !(ownerIsCurrent?.Invoke() ?? true)
+                || !editor.IsCustomStyleResultCurrent(result)) return false;
+            intent.Catalog = result.Catalog; return true;
+        }
         while (Current())
         {
+            var document = intent.Document;
             var dialog = new ManageStylesDialog(document, editor.CurrentParagraphStyleId,
-                styleId => Current() && editor.CanApplyNamedStyle(target, styleId));
+                styleId => Current() && editor.CanApplyNamedStyle(intent.Target, styleId));
             ManageStyleAction? action;
             editor.DocumentChanged += dialog.SyncButtons;
             editor.CaretMoved += dialog.SyncButtons;
             try { action = await dialog.ShowDialog<ManageStyleAction?>(owner); }
             finally { editor.DocumentChanged -= dialog.SyncButtons; editor.CaretMoved -= dialog.SyncButtons; }
-            if (action is null || !Current())
-                return;
-
+            if (action is null || !Current()) return;
             switch (action)
             {
                 case ManageStyleAction.Apply apply:
-                    if (editor.ApplyNamedStyle(target, apply.StyleId) is not null && (ownerIsCurrent?.Invoke() ?? true))
-                        editor.Focus();
+                    if (editor.ApplyNamedStyle(intent.Target, apply.StyleId) is not null
+                        && (ownerIsCurrent?.Invoke() ?? true) && intent.Catalog.IsCurrent
+                        && editor.IsCustomStyleResultCurrent(new(intent, intent.Catalog, null))) editor.Focus();
                     return;
-
                 case ManageStyleAction.Delete delete:
-                    editor.DeleteParagraphStyle(delete.StyleId);
+                    if (!AcceptOwn(editor.DeleteCapturedCustomStyle(intent, delete.StyleId))) return;
                     continue;
-
                 case ManageStyleAction.Modify modify:
-                    if (!editor.Document.Styles.TryGetValue(modify.StyleId, out var existing))
-                        continue;
-                    var definition = await StyleDialog.AskModifyAsync(owner, editor.Document, existing);
-                    if (definition is null || !Current())
-                        continue;
-                    editor.ModifyParagraphStyle(
-                        modify.StyleId,
-                        definition.Run,
-                        definition.Paragraph,
-                        definition.BasedOnId,
-                        definition.NextStyleId);
+                    // Current pins the exact catalog/definitions used by the presented rows.
+                    if (!document.Styles.TryGetValue(modify.StyleId, out var existing)) return;
+                    var definition = await StyleDialog.AskModifyAsync(owner, document, existing);
+                    if (definition is null) { if (!Current()) return; continue; }
+                    if (!Current() || !AcceptOwn(editor.ModifyCapturedCustomStyle(intent, modify.StyleId, definition))) return;
                     continue;
             }
         }
