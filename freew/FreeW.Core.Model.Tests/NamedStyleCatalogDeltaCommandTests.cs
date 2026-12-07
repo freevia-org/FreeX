@@ -88,6 +88,94 @@ public sealed class NamedStyleCatalogDeltaCommandTests
         bus.Redo().Should().BeTrue(); bus.GetCommittedState().Identity.Should().Be(applied.Identity);
     }
 
+    [Fact]
+    public void CreateLazyApplyUndoBothAndRedoBothRestoresTheSameDefinitionOwners()
+    {
+        var document = TextDocument.CreateEmpty(); var paragraph = (Paragraph)document.Blocks[0];
+        var bus = new DocumentCommandBus(new Context(document)); var saved = bus.GetCommittedState();
+        var creations = 0; DocumentStyle? created = null;
+        bus.Execute(new StyleCatalogCommand("Create Style", current =>
+        {
+            creations++;
+            created = StyleManager.CreateStyle(current, "Owned custom style", "Normal", RunFormatting.Default, ParagraphFormatting.Default);
+        }));
+        var createState = bus.GetCommittedState(); var createdDefinition = created!;
+        DocumentUndoGroupExecutor.Execute(bus, new IDocumentCommand[]
+        {
+            new NamedStyleCatalogDeltaCommand(document, "IntenseQuote"),
+            new SourceBoundParagraphFormattingCommand(document, 0, paragraph, paragraph.Formatting, "IntenseQuote")
+        }, "Apply Style");
+        var applied = bus.GetCommittedState();
+        bus.Undo().Should().BeTrue(); bus.GetCommittedState().Identity.Should().Be(createState.Identity);
+        bus.Undo().Should().BeTrue(); bus.GetCommittedState().Identity.Should().Be(saved.Identity);
+        document.Styles.ContainsKey(createdDefinition.Id).Should().BeFalse();
+        bus.Redo().Should().BeTrue(); document.Styles[createdDefinition.Id].Should().BeSameAs(createdDefinition);
+        creations.Should().Be(1, "Redo restores the accepted catalog rather than rerunning the acquisition callback");
+        Action redoApply = () => bus.Redo(); redoApply.Should().NotThrow();
+        bus.GetCommittedState().Identity.Should().Be(applied.Identity); document.Styles.ContainsKey("IntenseQuote").Should().BeTrue();
+    }
+
+    [Fact]
+    public void LazyApplyDeleteUndoDeleteUndoApplyAndRedoBothPreservesCatalogOwnership()
+    {
+        var document = TextDocument.CreateEmpty(); var paragraph = (Paragraph)document.Blocks[0];
+        var custom = StyleManager.CreateStyle(document, "Owned custom style", "Normal", RunFormatting.Default, ParagraphFormatting.Default);
+        var bus = new DocumentCommandBus(new Context(document)); var saved = bus.GetCommittedState(); var prior = document.Styles.ToArray();
+        DocumentUndoGroupExecutor.Execute(bus, new IDocumentCommand[]
+        {
+            new NamedStyleCatalogDeltaCommand(document, "IntenseQuote"),
+            new SourceBoundParagraphFormattingCommand(document, 0, paragraph, paragraph.Formatting, "IntenseQuote")
+        }, "Apply Style");
+        var applied = bus.GetCommittedState();
+        bus.Execute(new DeleteStyleCommand(custom.Id)); var deleted = bus.GetCommittedState();
+        bus.Undo().Should().BeTrue(); document.Styles[custom.Id].Should().BeSameAs(custom);
+        bus.GetCommittedState().Identity.Should().Be(applied.Identity);
+        Action undoApply = () => bus.Undo(); undoApply.Should().NotThrow();
+        bus.GetCommittedState().Identity.Should().Be(saved.Identity); document.Styles.Keys.Should().Equal(prior.Select(pair => pair.Key));
+        prior.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
+        bus.Redo().Should().BeTrue(); bus.Redo().Should().BeTrue();
+        bus.GetCommittedState().Identity.Should().Be(deleted.Identity); document.Styles.ContainsKey(custom.Id).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LegitimateCatalogRestoreStillRefusesArbitraryEqualDataReplacement(bool delete)
+    {
+        var document = TextDocument.CreateEmpty();
+        var custom = StyleManager.CreateStyle(document, "Owned custom style", "Normal", RunFormatting.Default, ParagraphFormatting.Default);
+        var bus = new DocumentCommandBus(new Context(document));
+        if (delete) bus.Execute(new DeleteStyleCommand(custom.Id));
+        else bus.Execute(new StyleCatalogCommand("Modify Style", current =>
+            StyleManager.ModifyStyle(current, custom.Id, run: current.Styles[custom.Id].Run with { Bold = true })));
+        var foreign = new DocumentStyle(document.Styles["Normal"]); document.Styles["Normal"] = foreign;
+        var before = document.Styles.ToArray();
+        Action undo = () => bus.Undo(); undo.Should().Throw<InvalidOperationException>();
+        document.Styles.Keys.Should().Equal(before.Select(pair => pair.Key));
+        before.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
+        document.Styles["Normal"].Should().BeSameAs(foreign);
+    }
+
+    [Fact]
+    public void ExistingInPlaceCatalogFormattingCallbacksRestoreTheirFrozenValuesOnTheSameInstances()
+    {
+        var document = TextDocument.CreateEmpty(); var original = document.Styles["Normal"];
+        var run = original.Run; var paragraph = original.Paragraph; var numbering = original.PreservedNumbering;
+        var bus = new DocumentCommandBus(new Context(document));
+        bus.Execute(new StyleCatalogCommand("Modify Style", current =>
+        {
+            current.Styles["Normal"].Run = run with { Bold = true, LanguageTag = "el-GR" };
+            current.Styles["Normal"].Paragraph = paragraph with { IndentLeftPt = 23 };
+            current.Styles["Normal"].PreservedNumbering = new PreservedNumbering(7, 2);
+        }));
+        var acceptedRun = original.Run; var acceptedParagraph = original.Paragraph;
+        bus.Undo().Should().BeTrue(); document.Styles["Normal"].Should().BeSameAs(original);
+        original.Run.Should().Be(run); original.Paragraph.IndentLeftPt.Should().Be(paragraph.IndentLeftPt);
+        original.PreservedNumbering.Should().Be(numbering);
+        bus.Redo().Should().BeTrue(); document.Styles["Normal"].Should().BeSameAs(original);
+        original.Run.Should().Be(acceptedRun); original.Paragraph.IndentLeftPt.Should().Be(acceptedParagraph.IndentLeftPt);
+    }
+
     private sealed class Context(TextDocument document) : IDocumentCommandContext
     { public TextDocument Document => document; }
 }
