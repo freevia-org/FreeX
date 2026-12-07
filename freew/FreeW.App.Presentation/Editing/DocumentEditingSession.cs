@@ -1707,6 +1707,27 @@ public sealed class DocumentEditingSession
         return true;
     }
 
+    internal bool TryInsertNamedStyleBodyText(DocumentTextRange range, string text, RunFormatting? formatting,
+        bool trackChanges, bool inheritHyperlink, DocumentTextHyperlink? explicitHyperlink,
+        string styleId, out NamedStyleTextInputReceipt? receipt)
+    {
+        receipt = null;
+        if (string.IsNullOrEmpty(text) || !TryResolveBodySpan(range, false, out var span) || !span.IsCollapsed
+            || !ReferenceEquals(Document, _resourceDocument)) return false;
+        var paragraph = (Paragraph)Document.Blocks[span.Start.BlockIndex];
+        var link = inheritHyperlink ? RevisionEditPlanner.LinkAtOffset(paragraph, span.Start.Offset)
+            : new RevisionEditPlanner.InsertOptions(HyperlinkUrl: explicitHyperlink?.Url,
+                HyperlinkAnchor: explicitHyperlink?.Anchor, HyperlinkTooltip: explicitHyperlink?.Tooltip);
+        var options = link with { Revision = trackChanges ? RevisionKind.Inserted : RevisionKind.None,
+            RevisionAuthor = trackChanges ? ResolveRevisionAuthor() : null,
+            RevisionDateXml = trackChanges ? _revisionDateXml() : null };
+        var command = NamedStyleTextInputCommand.ForBody(Document, span.Start.BlockIndex, span.Start.Offset,
+            text, formatting ?? RevisionEditPlanner.FormattingAtOffset(paragraph, span.Start.Offset), styleId, options);
+        if (command is null) return false;
+        _commands.Execute(command); receipt = command.Receipt;
+        return receipt is not null;
+    }
+
     private bool TryReplaceBodyTextCore(
         DocumentTextRange range,
         string text,

@@ -27,11 +27,13 @@ public readonly record struct DocumentBodyTextInput(
     bool TrackChanges,
     RunFormatting? Formatting = null,
     bool InheritHyperlink = true,
-    DocumentTextHyperlink? Hyperlink = null);
+    DocumentTextHyperlink? Hyperlink = null,
+    string? CharacterStyleId = null);
 
 public readonly record struct DocumentBodyEditorActionResult(
     DocumentTextPosition Caret,
-    DocumentBodyEditorTransition Transition);
+    DocumentBodyEditorTransition Transition,
+    NamedStyleTextInputReceipt? StyledInput = null);
 
 /// <summary>
 /// Interprets portable body selections and orchestrates ordinary editor actions. Renderers translate
@@ -56,6 +58,14 @@ public sealed class DocumentBodyEditingCoordinator
             return false;
 
         var normalized = selection.Normalize();
+        if (input.CharacterStyleId is { } styleId)
+        {
+            if (!_session.TryInsertNamedStyleBodyText(normalized, input.Text, input.Formatting,
+                input.TrackChanges, input.InheritHyperlink, input.Hyperlink, styleId, out var receipt)) return false;
+            result = new(new(normalized.Start.BlockIndex, receipt!.CaretOffset),
+                DocumentBodyEditorTransition.InsertText, receipt);
+            return true;
+        }
         var applied = input.TrackChanges
             ? TryApplyTrackedTextInput(selection, input, out var editResult)
             : TryApplyUntrackedTextInput(selection, input, out editResult);
