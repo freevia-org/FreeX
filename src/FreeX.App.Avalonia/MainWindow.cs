@@ -6205,7 +6205,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, fill, strokeBrush, strokeThickness, dashArray, w, h),
         };
 
-        ApplyDrawingObjectEffect(shapeControl, drawingObject.Effect);
+        shapeControl = ComposeDrawingShapeEffects(
+            shapeControl,
+            (copyFill, copyStroke, copyThickness, copyW, copyH) => drawingObject.ShapeKind == DrawingShapeKind.Ellipse
+                ? CreateEllipseShapeVisual(copyFill, copyStroke, copyThickness, null, copyW, copyH)
+                : CreateDrawingShapeGeometryVisual(drawingObject.ShapeKind, copyFill, copyStroke, copyThickness, null, copyW, copyH),
+            drawingObject.Effect,
+            metadata.FillColor,
+            metadata.OutlineColor,
+            metadata.IsLineLike,
+            w,
+            h);
 
         // Arrowheads for line-like shapes: overlay filled polygons on a Canvas.
         var hasArrowheads = metadata.IsLineLike && metadata.HasArrowheads;
@@ -6544,36 +6554,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (dashArray is not null)
             rect.StrokeDashArray = new AvaloniaList<double>(dashArray);
         return rect;
-    }
-
-    // Approximates the authored shape effect (shadow / glow / soft-edges / bevel / reflection / 3-D)
-    // using Avalonia's bitmap effects. Faithful: outer/inner shadow, glow (offsetless colored shadow),
-    // soft-edges (blur). Approximated: bevel / reflection / 3-D fall back to a light drop shadow so the
-    // shape still reads as "lifted" without the full WPF authored geometry.
-    private static void ApplyDrawingObjectEffect(Control visual, DrawingObjectEffect? effect)
-    {
-        if (effect is null)
-            return;
-
-        var color = effect.Color ?? new CellColor(0, 0, 0);
-        var avColor = Color.FromRgb(color.R, color.G, color.B);
-
-        if (effect.HasSoftEdges)
-        {
-            visual.Effect = new BlurEffect { Radius = effect.BlurRadius };
-            return;
-        }
-
-        // Shadow, glow, and the bevel/reflection/3-D approximations all map onto a drop shadow.
-        // Glow simply uses a zero offset and the glow colour so it reads as a symmetric halo.
-        visual.Effect = new DropShadowEffect
-        {
-            Color = avColor,
-            BlurRadius = effect.BlurRadius,
-            OffsetX = effect.OffsetX,
-            OffsetY = effect.OffsetY,
-            Opacity = effect.Opacity,
-        };
     }
 
     private static Control CreateDrawingImageVisual(

@@ -79,7 +79,10 @@ public static class DrawingObjectRenderMetadataPlanner
             isLineLike,
             shape.HasShapeText,
             HasArrowheads(shape),
-            shape.IsWordArt);
+            shape.IsWordArt)
+        {
+            ThemeEffectStyleIndex = shape.ThemeEffectStyleIndex,
+        };
     }
 
     public static TextBoxRenderMetadata ResolveTextBoxRenderMetadata(
@@ -159,6 +162,7 @@ public static class DrawingObjectRenderMetadataPlanner
             hash.Add(shape.HasShadowEffect);
             hash.Add(shape.EffectPreset);
             hash.Add(shape.UsesThemeEffects);
+            hash.Add(shape.ThemeEffectStyleIndex);
             hash.Add(shape.OutlineWidthPoints);
             hash.Add(shape.OutlineHasNoFill);
             hash.Add(shape.OutlineDash);
@@ -372,7 +376,11 @@ public readonly record struct DrawingShapeRenderMetadata(
     bool IsLineLike,
     bool HasShapeText,
     bool HasArrowheads,
-    bool IsWordArt);
+    bool IsWordArt)
+{
+    /// <summary>The shape's theme effect style index (a:effectRef idx); 0 = first non-empty style.</summary>
+    public int ThemeEffectStyleIndex { get; init; }
+}
 
 public readonly record struct TextBoxRenderMetadata(
     DrawingObjectPaintMetadata Paint,

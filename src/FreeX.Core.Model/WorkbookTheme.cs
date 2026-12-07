@@ -220,93 +220,143 @@ public sealed record WorkbookTheme(
 
     private static WorkbookThemeEffectDefaults? ReadFormatSchemeEffectDefaults(string? formatSchemeXml)
     {
+        // Legacy single-style summary: the first effect style that carries any effect. Shapes that
+        // record their effectRef idx resolve through GetEffectStyle instead.
+        foreach (var style in ReadFormatSchemeEffectStyles(formatSchemeXml))
+        {
+            if (style is { HasAnyEffect: true })
+                return style;
+        }
+
+        return null;
+    }
+
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<string, IReadOnlyList<WorkbookThemeEffectDefaults?>>
+        EffectStyleCache = new();
+
+    /// <summary>
+    /// Returns the theme effect style that a shape's <c>a:effectRef idx</c> points at (1-based,
+    /// matching OOXML: idx 1..3 address effectStyleLst entries; 0 means no theme effect). Returns
+    /// <c>null</c> when that style draws nothing. Themes without native format-scheme XML fall back
+    /// to <see cref="EffectDefaults"/> so programmatic themes keep their single effect.
+    /// </summary>
+    public WorkbookThemeEffectDefaults? GetEffectStyle(int effectStyleIndex)
+    {
+        if (effectStyleIndex <= 0)
+            return null;
+
+        if (string.IsNullOrWhiteSpace(NativeFormatSchemeXml))
+            return EffectDefaults is { HasAnyEffect: true } defaults ? defaults : null;
+
+        var styles = EffectStyleCache.GetValue(NativeFormatSchemeXml, static xml => ReadFormatSchemeEffectStyles(xml));
+        if (styles.Count == 0)
+            return EffectDefaults is { HasAnyEffect: true } fallback ? fallback : null;
+
+        // Indexes past the list clamp to the last style, like Office does for idx > count.
+        var style = styles[Math.Min(effectStyleIndex, styles.Count) - 1];
+        return style is { HasAnyEffect: true } ? style : null;
+    }
+
+    /// <summary>
+    /// Resolves the effect a shape inherits from the theme: none unless the shape references a theme
+    /// effect style; the exact style when the shape recorded its effectRef idx; otherwise the legacy
+    /// first non-empty style.
+    /// </summary>
+    public WorkbookThemeEffectDefaults? ResolveShapeEffectStyle(bool usesThemeEffects, int effectStyleIndex)
+    {
+        if (!usesThemeEffects)
+            return null;
+
+        return effectStyleIndex > 0
+            ? GetEffectStyle(effectStyleIndex)
+            : EffectDefaults is { HasAnyEffect: true } defaults ? defaults : null;
+    }
+
+    private static IReadOnlyList<WorkbookThemeEffectDefaults?> ReadFormatSchemeEffectStyles(string? formatSchemeXml)
+    {
         var formatScheme = TryParseFormatScheme(formatSchemeXml);
         if (formatScheme is null)
-            return null;
+            return [];
 
         try
         {
             XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
             var effectStyleList = formatScheme.Element(drawingNs + "effectStyleLst");
             if (effectStyleList is null)
-                return null;
+                return [];
 
-            XElement? shadowEffect = null;
-            XElement? glowEffect = null;
-            (double Opacity, double OffsetX, double OffsetY, double BlurRadius)? innerShadow = null;
-            var softEdgeRadius = 0d;
-            var hasBevel = false;
-            var hasThreeDRotation = false;
-            foreach (var effectStyle in effectStyleList.Elements(drawingNs + "effectStyle"))
-            {
-                var candidateShadow = FindThemeShadow(effectStyle, drawingNs);
-                var candidateGlow = FindThemeGlow(effectStyle, drawingNs);
-                var candidateInnerShadow = ReadThemeInnerShadow(effectStyle, drawingNs);
-                var candidateSoftEdgeRadius = ReadPositiveCoordinatePixels(
-                    FindThemeSoftEdge(effectStyle, drawingNs)?.Attribute("rad")?.Value);
-                var candidateHasBevel = HasThemeBevel(effectStyle, drawingNs);
-                var candidateHasThreeDRotation = HasThemeThreeDRotation(effectStyle, drawingNs);
-                if (candidateShadow is not null ||
-                    candidateGlow is not null ||
-                    candidateInnerShadow is not null ||
-                    candidateSoftEdgeRadius > 0 ||
-                    candidateHasBevel ||
-                    candidateHasThreeDRotation)
-                {
-                    shadowEffect = candidateShadow;
-                    glowEffect = candidateGlow;
-                    innerShadow = candidateInnerShadow;
-                    softEdgeRadius = candidateSoftEdgeRadius;
-                    hasBevel = candidateHasBevel;
-                    hasThreeDRotation = candidateHasThreeDRotation;
-                    break;
-                }
-            }
-
-            if (shadowEffect is null &&
-                glowEffect is null &&
-                innerShadow is null &&
-                softEdgeRadius <= 0 &&
-                !hasBevel &&
-                !hasThreeDRotation)
-                return null;
-
-            var shadowOpacity = 0d;
-            var offsetX = 0d;
-            var offsetY = 0d;
-            if (shadowEffect is not null)
-            {
-                shadowOpacity = ReadEffectOpacity(shadowEffect, drawingNs);
-                var distancePixels = ReadPositiveCoordinatePixels(shadowEffect.Attribute("dist")?.Value);
-                var directionRadians = ReadAngleRadians(shadowEffect.Attribute("dir")?.Value);
-                offsetX = CleanZero(Math.Round(Math.Cos(directionRadians) * distancePixels, 3));
-                offsetY = CleanZero(Math.Round(Math.Sin(directionRadians) * distancePixels, 3));
-            }
-
-            var glowOpacity = glowEffect is null ? 0d : ReadEffectOpacity(glowEffect, drawingNs);
-            var glowRadius = glowEffect is null ? 0d : ReadPositiveCoordinatePixels(glowEffect.Attribute("rad")?.Value);
-            var glowColor = glowEffect is null ? null : ReadEffectSrgbColor(glowEffect, drawingNs);
-
-            return new WorkbookThemeEffectDefaults(
-                shadowOpacity,
-                offsetX,
-                offsetY,
-                glowOpacity,
-                glowRadius,
-                glowColor,
-                softEdgeRadius,
-                innerShadow?.Opacity ?? 0,
-                innerShadow?.OffsetX ?? 0,
-                innerShadow?.OffsetY ?? 0,
-                innerShadow?.BlurRadius ?? 0,
-                hasBevel,
-                hasThreeDRotation);
+            return effectStyleList
+                .Elements(drawingNs + "effectStyle")
+                .Select(style => ReadThemeEffectStyle(style, drawingNs))
+                .ToArray();
         }
         catch
         {
-            return null;
+            return [];
         }
     }
+
+    private static WorkbookThemeEffectDefaults? ReadThemeEffectStyle(XElement effectStyle, XNamespace drawingNs)
+    {
+        var shadowEffect = FindThemeShadow(effectStyle, drawingNs);
+        var glowEffect = FindThemeGlow(effectStyle, drawingNs);
+        var innerShadow = ReadThemeInnerShadow(effectStyle, drawingNs);
+        var softEdgeRadius = ReadPositiveCoordinatePixels(
+            FindThemeSoftEdge(effectStyle, drawingNs)?.Attribute("rad")?.Value);
+        var hasBevel = HasThemeBevel(effectStyle, drawingNs);
+        var hasThreeDRotation = HasThemeThreeDRotation(effectStyle, drawingNs);
+        var reflection = FindThemeEffectByName(effectStyle, drawingNs, "reflection");
+        if (shadowEffect is null &&
+            glowEffect is null &&
+            innerShadow is null &&
+            softEdgeRadius <= 0 &&
+            !hasBevel &&
+            !hasThreeDRotation &&
+            reflection is null)
+            return null;
+
+        var shadowOpacity = 0d;
+        var offsetX = 0d;
+        var offsetY = 0d;
+        if (shadowEffect is not null)
+        {
+            shadowOpacity = ReadEffectOpacity(shadowEffect, drawingNs);
+            var distancePixels = ReadPositiveCoordinatePixels(shadowEffect.Attribute("dist")?.Value);
+            var directionRadians = ReadAngleRadians(shadowEffect.Attribute("dir")?.Value);
+            offsetX = CleanZero(Math.Round(Math.Cos(directionRadians) * distancePixels, 3));
+            offsetY = CleanZero(Math.Round(Math.Sin(directionRadians) * distancePixels, 3));
+        }
+
+        var glowOpacity = glowEffect is null ? 0d : ReadEffectOpacity(glowEffect, drawingNs);
+        var glowRadius = glowEffect is null ? 0d : ReadPositiveCoordinatePixels(glowEffect.Attribute("rad")?.Value);
+        var glowColor = glowEffect is null ? null : ReadEffectSrgbColor(glowEffect, drawingNs);
+
+        return new WorkbookThemeEffectDefaults(
+            shadowOpacity,
+            offsetX,
+            offsetY,
+            glowOpacity,
+            glowRadius,
+            glowColor,
+            softEdgeRadius,
+            innerShadow?.Opacity ?? 0,
+            innerShadow?.OffsetX ?? 0,
+            innerShadow?.OffsetY ?? 0,
+            innerShadow?.BlurRadius ?? 0,
+            hasBevel,
+            hasThreeDRotation)
+        {
+            ReflectionStartOpacity = reflection is null ? 0 : ReadPercentAttribute(reflection, "stA", 1),
+            ReflectionEndOpacity = reflection is null ? 0 : ReadPercentAttribute(reflection, "endA", 0),
+            ReflectionEndPosition = reflection is null ? 0 : ReadPercentAttribute(reflection, "endPos", 1),
+            ReflectionDistance = reflection is null ? 0 : ReadPositiveCoordinatePixels(reflection.Attribute("dist")?.Value),
+        };
+    }
+
+    private static double ReadPercentAttribute(XElement element, string name, double fallback) =>
+        int.TryParse(element.Attribute(name)?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value)
+            ? Math.Clamp(value / 100000d, 0, 1)
+            : fallback;
 
     private static XElement? TryParseFormatScheme(string? formatSchemeXml)
     {
@@ -590,11 +640,47 @@ public sealed record WorkbookThemeEffectDefaults(
     bool HasBevel = false,
     bool HasThreeDRotation = false)
 {
+    /// <summary>Opacity (0..1) at the top of the reflection (OOXML <c>reflection/@stA</c>).</summary>
+    public double ReflectionStartOpacity { get; init; }
+
+    /// <summary>Opacity (0..1) where the reflection fades out (<c>reflection/@endA</c>).</summary>
+    public double ReflectionEndOpacity { get; init; }
+
+    /// <summary>Fraction (0..1) of the shape height the reflection covers (<c>reflection/@endPos</c>).</summary>
+    public double ReflectionEndPosition { get; init; }
+
+    /// <summary>Gap in pixels between the shape and its reflection (<c>reflection/@dist</c>).</summary>
+    public double ReflectionDistance { get; init; }
+
     public bool HasShadow => ShadowOpacity > 0;
     public bool HasGlow => GlowOpacity > 0 && GlowRadius > 0;
     public bool HasSoftEdge => SoftEdgeRadius > 0;
     public bool HasInnerShadow => InnerShadowOpacity > 0;
-    public bool HasAnyEffect => HasShadow || HasGlow || HasSoftEdge || HasInnerShadow || HasBevel || HasThreeDRotation;
+    public bool HasReflection => ReflectionStartOpacity > 0 && ReflectionEndPosition > 0;
+    public bool HasAnyEffect => HasShadow || HasGlow || HasSoftEdge || HasInnerShadow || HasBevel || HasThreeDRotation || HasReflection;
+
+    /// <summary>
+    /// What of this theme style still draws once a shape's own spPr effect is applied: in DrawingML
+    /// an explicit effect list replaces the style's whole effect list (shadow, glow, soft edge, inner
+    /// shadow, reflection), and explicit sp3d/scene3d replace its bevel/3-D. Null when nothing is left.
+    /// </summary>
+    public WorkbookThemeEffectDefaults? WithoutPartsReplacedBy(DrawingShapeEffectPreset authored)
+    {
+        var resolved = authored switch
+        {
+            DrawingShapeEffectPreset.Shadow or
+            DrawingShapeEffectPreset.InnerShadow or
+            DrawingShapeEffectPreset.Glow or
+            DrawingShapeEffectPreset.SoftEdges or
+            DrawingShapeEffectPreset.Reflection => new WorkbookThemeEffectDefaults(
+                HasBevel: HasBevel,
+                HasThreeDRotation: HasThreeDRotation),
+            DrawingShapeEffectPreset.Bevel => this with { HasBevel = false },
+            DrawingShapeEffectPreset.ThreeDRotation => this with { HasThreeDRotation = false },
+            _ => this,
+        };
+        return resolved.HasAnyEffect ? resolved : null;
+    }
 }
 
 public readonly record struct WorkbookThemeColorReference(
