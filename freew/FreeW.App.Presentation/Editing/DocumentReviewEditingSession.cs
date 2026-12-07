@@ -65,13 +65,15 @@ public sealed record RevisionTargetDecision(
 
     private RevisionEntry? ResolveCurrent(TextDocument document)
     {
-        if (Entry.Target == RevisionEntryTarget.ParagraphProperties && !RevisionList.IsCurrent(document, Entry)) return null;
+        var properties = Entry.Target == RevisionEntryTarget.ParagraphProperties;
+        if (properties && !RevisionList.IsCurrent(document, Entry)) return null;
         var entries = RevisionList.Enumerate(document);
-        if (RevisionIndex < 0 || RevisionIndex >= entries.Count)
-            return null;
-
-        var current = entries[RevisionIndex];
-        return RevisionList.IsSameTarget(current, Entry) ? current : null;
+        if (RevisionIndex >= 0 && RevisionIndex < entries.Count
+            && RevisionList.IsSameTarget(entries[RevisionIndex], Entry))
+            return properties ? Entry : entries[RevisionIndex];
+        // An unrelated earlier revision can shift this row's ordinal without changing its source.
+        // Find only that SAME admitted pPr revision, never the replacement or nearest row.
+        return properties && entries.Any(current => RevisionList.IsSameTarget(current, Entry)) ? Entry : null;
     }
 }
 
@@ -386,7 +388,8 @@ public sealed class DocumentReviewEditingSession
             var current = entries[index];
             if (RevisionList.IsSameTarget(current, entry))
             {
-                return new RevisionTargetDecision(index, TopLevelBlockIndexOf(current.Paragraph), current);
+                return new RevisionTargetDecision(index, TopLevelBlockIndexOf(current.Paragraph),
+                    entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : current);
             }
         }
 

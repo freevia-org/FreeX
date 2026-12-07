@@ -97,6 +97,33 @@ public sealed class ParagraphRevisionEntryIdentityTests
         run.Revision.Should().Be(RevisionKind.None);
     }
 
+    [Fact]
+    public void LongMultiRunPropertiesPreviewIsABoundedLiteralPrefixWithoutChangingSource()
+    {
+        var (document, paragraph, _) = Create(); paragraph.Runs.Clear();
+        var parts = Enumerable.Range(0, 12).Select(index => new string((char)('A' + index), index < 4 ? 17 : 4000)).ToArray();
+        foreach (var part in parts) paragraph.Runs.Add(new Run(part));
+        var runs = paragraph.Runs.ToArray(); var revision = paragraph.ParagraphFormatRevision;
+        var style = paragraph.StyleId; var formatting = paragraph.Formatting;
+        var entry = Entry(document);
+        entry.Text.Length.Should().BeInRange(80, 128);
+        entry.Text.Should().NotBeEmpty();
+        entry.Text.Should().Be(string.Concat(parts)[..entry.Text.Length]);
+        paragraph.Runs.Should().Equal(runs); paragraph.Runs.Select(run => run.Text).Should().Equal(parts);
+        paragraph.ParagraphFormatRevision.Should().BeSameAs(revision); paragraph.StyleId.Should().Be(style);
+        paragraph.Formatting.Should().BeSameAs(formatting);
+    }
+
+    [Fact]
+    public void EmptyPropertiesPreviewUsesPilcrowWithoutAuthoringText()
+    {
+        var (document, paragraph, _) = Create(); paragraph.Runs.Clear();
+        var revision = paragraph.ParagraphFormatRevision; var formatting = paragraph.Formatting;
+        Entry(document).Text.Should().Be(FormattingMarks.Pilcrow.ToString());
+        paragraph.Runs.Should().BeEmpty(); paragraph.ParagraphFormatRevision.Should().BeSameAs(revision);
+        paragraph.Formatting.Should().BeSameAs(formatting);
+    }
+
     private static void AddAlias(TextDocument document, Paragraph paragraph, string location)
     {
         if (location == "body") document.Blocks.Add(paragraph);

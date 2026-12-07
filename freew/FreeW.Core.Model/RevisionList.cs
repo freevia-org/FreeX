@@ -113,13 +113,28 @@ public static class RevisionList
             {
                 var revision = paragraph.ParagraphFormatRevision!;
                 entries.Add(new RevisionEntry(blockIndex, RevisionEntryKind.Formatting, revision.Author, revision.DateXml,
-                    paragraph.PlainText.Length == 0 ? markText : paragraph.PlainText, paragraph, null)
+                    ParagraphPropertiesPreview(paragraph), paragraph, null)
                 { Target = RevisionEntryTarget.ParagraphProperties, PropertiesWitness = witness });
             }
             blockIndex++;
         }
 
         return entries;
+    }
+
+    private static string ParagraphPropertiesPreview(Paragraph paragraph)
+    {
+        const int limit = 96;
+        var preview = new System.Text.StringBuilder(limit);
+        foreach (var run in paragraph.Runs)
+        {
+            var remaining = limit - preview.Length;
+            if (remaining == 0) break;
+            preview.Append(run.Text, 0, Math.Min(remaining, run.Text.Length));
+        }
+        // Do not leave a clipped UTF-16 pair at the end of the literal preview.
+        if (preview.Length > 0 && char.IsHighSurrogate(preview[preview.Length - 1])) preview.Length--;
+        return preview.Length == 0 ? FormattingMarks.Pilcrow.ToString() : preview.ToString();
     }
 
     /// <summary>
