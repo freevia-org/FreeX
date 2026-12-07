@@ -8,25 +8,42 @@ public sealed partial class DocumentView
     // Ephemeral dialog intent only. Neither this native selection stamp nor a renderer callback is
     // passed to the accepted history command: existing Review methods construct pure model payloads.
     internal sealed record CommentTextInvocation(ExternalMutationInvocation Source, object NativeSelection,
-        bool IsReply, Paragraph? Paragraph, int BlockIndex, int Start, int End, int? ThreadId, Comment? Thread);
+        bool IsReply, Paragraph? Paragraph, int BlockIndex, int Start, int End, int? ThreadId, Comment? Thread, ParagraphFormattingTarget? SourceOwner);
 
-    private bool IsBodyCommentTextContext => !HasNativeNoteCaret
-        && _cellCaret is null && _hfCaret is null && _shapeCaret is null
+    private bool IsCommentTextContext(bool reply) => !HasNativeNoteCaret
+        && (reply || _cellCaret is null) && _hfCaret is null && _shapeCaret is null
         && _bodyNestedCaret is null && !CurrentFindNestedCueIsActive();
 
     internal CommentTextInvocation? CaptureCommentTextInvocation(bool reply, out bool missingTarget)
     {
         missingTarget = false;
-        if (!IsBodyCommentTextContext) return null;
+        if (!IsCommentTextContext(reply)) return null;
         var source = CaptureExternalMutationInvocation();
         var operation = reply ? RestrictEditingOperationKind.CommentReply : RestrictEditingOperationKind.CommentInsert;
         if (source is null || !AllowsRestrictEditingOperation(operation)) return null;
         var selection = CaptureClipboardSelectionStamp(); // No clipboard I/O or body-edit permission gate.
         if (reply)
         {
-            if (CommentIdAtCaret() is not { } id || !source.Document.Comments.TryGetValue(id, out var thread))
+            ParagraphFormattingTarget target;
+            int offset;
+            if (_cellCaret is { } cell)
+            {
+                if (GetCellParagraph(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx) is not { } cellParagraph) return null;
+                target = ParagraphFormattingTarget.ForCell(source.Document, cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cellParagraph);
+                offset = cell.Offset;
+            }
+            else
+            {
+                if (source.Document.Blocks.ElementAtOrDefault(_caret.Block) is not Paragraph bodyParagraph) return null;
+                target = ParagraphFormattingTarget.ForBody(source.Document, _caret.Block, bodyParagraph);
+                offset = _caret.Offset;
+            }
+            // Resolve once using the existing body/flat-cell reply policy. Ownership is independent
+            // of CanFormat, because CommentsOnly intentionally allows replying without body edits.
+            if (CommentIdInParagraphAtOffset(target.Paragraph, offset) is not { } id
+                || !source.Document.Comments.TryGetValue(id, out var thread))
             { missingTarget = true; return null; }
-            return new(source, selection, true, null, -1, 0, 0, id, thread);
+            return new(source, selection, true, target.Paragraph, -1, 0, 0, id, thread, target);
         }
 
         // The existing New Comment producer supports a body paragraph, not a stale outer body caret
@@ -38,13 +55,14 @@ public sealed partial class DocumentView
         else (block, start, end) = (_caret.Block, 0, int.MaxValue);
         if (source.Document.Blocks.ElementAtOrDefault(block) is not Paragraph paragraph
             || !IsPlainTextEditable(paragraph) || ParaCells(paragraph).Count == 0) return null;
-        return new(source, selection, false, paragraph, block, start, end, null, null);
+        return new(source, selection, false, paragraph, block, start, end, null, null, null);
     }
 
     internal bool IsCommentTextInvocationCurrent(CommentTextInvocation invocation, bool afterOwnMutation = false)
     {
         var operation = invocation.IsReply ? RestrictEditingOperationKind.CommentReply : RestrictEditingOperationKind.CommentInsert;
-        return IsBodyCommentTextContext && IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: !afterOwnMutation)
+        return IsCommentTextContext(invocation.IsReply) && invocation.SourceOwner?.IsCurrent != false
+            && IsExternalMutationInvocationCurrent(invocation.Source, requireUnchangedSource: !afterOwnMutation)
             && (afterOwnMutation || MatchesClipboardSelectionStamp(invocation.NativeSelection))
             && ReferenceEquals(_editingSession.Document, invocation.Source.Document) && AllowsRestrictEditingOperation(operation);
     }

@@ -129,8 +129,9 @@ public sealed class MainWindowCommentAdmissionTests
 
     [Theory]
     [InlineData("note", false)]
+    [InlineData("note", true)]
     [InlineData("header", true)]
-    [InlineData("cell", true)]
+    [InlineData("cell", false)]
     public Task UnsupportedOriginalNativeContextNeverFallsBackToTheOuterBody(string context, bool reply) => Session.Dispatch<bool>(async () =>
     {
         await using var fixture = new Fixture(); var window = fixture.CreateWindow();
@@ -171,10 +172,74 @@ public sealed class MainWindowCommentAdmissionTests
             dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         }
         await operation; fixture.Pump();
-        dialogs.Should().BeEmpty("this modal slice is body-only and must refuse unsupported original owners before asking");
+        dialogs.Should().BeEmpty("the original owner is unsupported for this operation and must not redirect to body");
         Observe().Should().Be(before); owner.GetCommittedState().Should().Be(state); transitions.Should().BeEmpty(); Workflow(window).IsDirty.Should().Be(dirty);
         native.AutomationSnapshot().Should().BeEquivalentTo(caret); native.SelectedText.Should().Be(selection);
         window.FocusManager.GetFocusedElement().Should().BeSameAs(native);
+        return true;
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData("accept")]
+    [InlineData("comments-only")]
+    [InlineData("caret-to-body")]
+    [InlineData("peer-cell")]
+    [InlineData("peer-thread")]
+    public Task ActualCellReplyRetainsItsOriginalCellAndThread(string scenario) => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var window = fixture.CreateWindow();
+        await fixture.Open(window, "cell-reply.docx", "Cell reply", reply: true);
+        var peer = fixture.OpenPeer(window); var source = window.Editor.Document; var owner = Owner(window).Editing;
+        var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0]; cell.Paragraphs.Clear();
+        var paragraph = new Paragraph { Runs = { new Run("CELL original anchor") { CommentId = 7 } } }; cell.Paragraphs.Add(paragraph);
+        var tableIndex = source.Blocks.Count; source.Blocks.Add(table); owner.RecordExternalMutation(); window.Editor.InvalidateAfterExternalMutation();
+        if (scenario == "comments-only") peer.Editor.SetProtection(ProtectionMode.CommentsOnly);
+        window.Editor.PlaceCaretInCell(tableIndex, 0, 0, 0, 4); window.Editor.CellCaretInfo.Should().NotBeNull();
+        window.Activate(); window.Editor.Focus().Should().BeTrue(); fixture.Pump();
+        window.FocusManager!.GetFocusedElement().Should().BeSameAs(window.Editor);
+        window.Editor.CommentsAtCaret.Should().ContainSingle().Which.Should().BeSameAs(source.Comments[7]);
+        var thread = source.Comments[7]; var state = owner.GetCommittedState();
+        var operation = (Task)typeof(MainWindow).GetMethod("ReplyToCommentAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(window, null)!;
+        fixture.Pump();
+        var dialog = window.OwnedWindows.Where(child => child.GetType().Name == "CommentReplyDialog").Should().ContainSingle().Which;
+        operation.IsCompleted.Should().BeFalse(); Field<TextBox>(dialog, "_text").Text = "Cell reply accepted";
+        if (scenario == "caret-to-body")
+        {
+            window.Editor.FindNext("SECOND").Should().BeTrue(); window.Editor.CellCaretInfo.Should().BeNull();
+            owner.GetCommittedState().Should().Be(state);
+        }
+        else if (scenario == "peer-cell")
+        {
+            var replacement = new TableCell(); replacement.Paragraphs.Clear(); replacement.Paragraphs.Add(paragraph);
+            table.Rows[0].Cells[0] = replacement; owner.RecordExternalMutation(); peer.Editor.InvalidateAfterExternalMutation();
+            table.Rows[0].Cells[0].Should().NotBeSameAs(cell); table.Rows[0].Cells[0].Paragraphs[0].Should().BeSameAs(paragraph);
+        }
+        else if (scenario == "peer-thread")
+        {
+            source.Comments[7] = new Comment(7, "Same ID replacement", "SyntheticReviewer", "SR");
+            owner.RecordExternalMutation(); peer.Editor.InvalidateAfterExternalMutation();
+        }
+        string Observe() => JsonSerializer.Serialize(new { Blocks = source.Blocks.Cast<object>().ToArray(), source.Comments, source.Header, source.Footer });
+        var before = Observe(); var beforeState = owner.GetCommittedState(); var dirty = Workflow(window).IsDirty;
+        var caret = window.Editor.AutomationSnapshot(); var selection = window.Editor.SelectedText;
+        var transitions = new List<DocumentCommittedTransition>(); using var observation = owner.ObserveCommittedTransitions(transitions.Add, _ => { });
+        dialog.GetLogicalDescendants().OfType<Button>().Single(button => button.IsDefault).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await operation; fixture.Pump();
+        if (scenario is "accept" or "comments-only")
+        {
+            thread.Replies.Should().ContainSingle().Which.PlainText.Should().Be("Cell reply accepted");
+            source.Comments[8].Replies.Should().BeEmpty(); source.Comments[7].Should().BeSameAs(thread);
+            transitions.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+            var after = Observe(); var afterState = owner.GetCommittedState();
+            peer.Editor.Undo(); Observe().Should().Be(before); owner.GetCommittedState().Identity.Should().Be(beforeState.Identity);
+            peer.Editor.Redo(); Observe().Should().Be(after); owner.GetCommittedState().Identity.Should().Be(afterState.Identity);
+        }
+        else
+        {
+            Observe().Should().Be(before); thread.Replies.Should().BeEmpty(); owner.GetCommittedState().Should().Be(beforeState);
+            transitions.Should().BeEmpty(); Workflow(window).IsDirty.Should().Be(dirty);
+            window.Editor.AutomationSnapshot().Should().BeEquivalentTo(caret); window.Editor.SelectedText.Should().Be(selection);
+        }
         return true;
     }, CancellationToken.None);
 
