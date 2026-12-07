@@ -94,7 +94,19 @@ public sealed partial class DocumentCommandBus
 
     /// <summary>Reports a host mutation whose source restoration cannot be proved. This explicit
     /// failure report never attests a trusted checkpoint or publishes the legacy Changed event.</summary>
-    public void RecordUnprovenExternalMutation() => throw new NotSupportedException("External failure reporting is not implemented.");
+    public void RecordUnprovenExternalMutation()
+    {
+        if (HasOwnerBinding) { RequireOwner().RecordUnprovenExternalMutation(); return; }
+        using var transitionBoundary = BeginCommittedTransitionBoundary();
+        EnsureOutsideCommandScopeCallback();
+        if (_batch is not null || _commandScope is not null || _committedMutationDepth != 0)
+            throw new InvalidOperationException("External mutation failures require a stable command boundary.");
+        if (GetCommittedState().Availability == DocumentCommittedStateAvailability.InvalidOwner)
+            throw new InvalidOperationException("The original canonical source is no longer current.");
+        // A failure receipt is deliberately not a checkpoint. Only a later explicit trusted
+        // attestation can recover availability, and old history cannot cross this barrier as clean.
+        InvalidateCommittedSource();
+    }
 
     private bool TryReadCommittedSource(out TextDocument? source)
     {

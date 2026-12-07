@@ -143,6 +143,55 @@ public sealed class OpenDocumentExternalMutationProducerTests
         receipts.Should().ContainSingle(); open.GetCommittedState().Identity.Should().Be(reported.Identity);
     });
 
+    [Fact]
+    public Task PeerRefreshFailureDoesNotDowngradeAnAlreadyCommittedHeaderMutation() => Run(() =>
+    {
+        var document = Document(); using var open = new OpenDocumentEditingSession(document);
+        using var origin = new DocumentView(); using var peer = new DocumentView();
+        origin.AttachDocument(open); peer.AttachDocument(open); Layout(origin); Layout(peer);
+        var before = open.GetCommittedState(); var receipts = new List<DocumentCommittedTransition>();
+        using var subscription = open.ObserveCommittedTransitions(receipts.Add, _ => { });
+        var failure = new InvalidOperationException("Synthetic peer refresh failure");
+        peer.DocumentChanged += () => throw failure;
+
+        Action apply = () => origin.ApplyHeaderFooterText(false, "Committed before refresh");
+        apply.Should().Throw<InvalidOperationException>().Which.Should().BeSameAs(failure);
+
+        document.Header!.PlainText.Should().Be("Committed before refresh");
+        receipts.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.ExternalMutation);
+        open.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+        open.GetCommittedState().Identity.Should().NotBe(before.Identity);
+    });
+
+    [Fact]
+    public Task PartialInspectorFailureReportsUncertaintyAndPreservesTheOriginalGuardException() => Run(() =>
+    {
+        var document = Document(); document.Comments[7] = new Comment(7, "Synthetic annotation");
+        ((Paragraph)document.Blocks[0]).Runs[0].CommentId = 7;
+        var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0]; var final = cell.Paragraphs.Single();
+        document.Header = HeaderFooter.FromOrderedBlocks([table, new Paragraph("Tail")]);
+        using var open = new OpenDocumentEditingSession(document);
+        using var origin = new DocumentView(); origin.AttachDocument(open); Layout(origin);
+        // Fault input to the real inspector: its existing story guard runs after Comments.Clear.
+        // Construction/attachment were valid; explicitly report this externally damaged source.
+        cell.Paragraphs.Clear(); open.RecordExternalMutation();
+        var receipts = new List<DocumentCommittedTransition>();
+        using var subscription = open.ObserveCommittedTransitions(receipts.Add, _ => { });
+        try
+        {
+            Action apply = () => origin.ApplyInspectorRemovals(Choice("comments"));
+            var failure = apply.Should().Throw<HeaderFooterIntegrityException>().Which;
+
+            failure.StackTrace.Should().Contain("DocumentInspector.RemoveComments");
+            document.Comments.Should().BeEmpty();
+            ((Paragraph)document.Blocks[0]).Runs[0].CommentId.Should().BeNull();
+            receipts.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.UncertainMutation);
+            open.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Uncertain);
+            open.GetCommittedState().Identity.Should().BeNull();
+        }
+        finally { cell.Paragraphs.Add(final); }
+    });
+
     [Theory]
     [InlineData("back")]
     [InlineData("delete")]

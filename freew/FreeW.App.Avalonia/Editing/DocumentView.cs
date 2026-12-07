@@ -23669,6 +23669,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyHeaderFooterText(bool footer, string text)
     {
+        if (TryApplyCanonicalHeaderFooterText(footer, text)) return;
         var slot = footer ? HeaderFooterSlotKind.Footer : HeaderFooterSlotKind.Header;
         var store = _doc.FinalSectionHeadersFooters;
         var current = HeaderFooterDialogPlanner.GetSlot(store, slot);
@@ -27385,6 +27386,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void ApplyInspectorRemovals(InspectorRemovalChoice choice)
     {
+        if (TryApplyCanonicalInspectorRemovals(choice)) return;
         _editingSession.Review.PlanInspectorRemovals(choice).Apply(_doc);
         InvalidateAfterExternalMutation();
     }
