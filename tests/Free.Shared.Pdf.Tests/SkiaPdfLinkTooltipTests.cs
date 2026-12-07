@@ -15,6 +15,17 @@ public sealed class SkiaPdfLinkTooltipTests
     private const string Uri = "https://example.invalid/a(b)?q=one%20two";
     private const string AuthoredTooltip = "Open (details) \\ next\nΔοκιμή 漢字 🎼\r\ttab";
 
+    [Fact]
+    public void ThePinnedSkiaStringAnnotationOverloadUsesItsExistingAsciiTransport()
+    {
+        const string authored = "https://example.invalid/Δοκιμή/漢字?q=🎼";
+        using var bitmap = new SkiaSharp.SKBitmap(1, 1);
+        using var canvas = new SkiaSharp.SKCanvas(bitmap);
+        using var data = canvas.DrawUrlAnnotation(new SkiaSharp.SKRect(0, 0, 1, 1), authored);
+        var expected = Encoding.ASCII.GetBytes(authored);
+        data.ToArray().Take(expected.Length).Should().Equal(expected);
+    }
+
     [Theory]
     [InlineData("vector")]
     [InlineData("rasterized")]

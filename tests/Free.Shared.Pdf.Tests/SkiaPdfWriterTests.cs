@@ -116,6 +116,14 @@ public sealed class SkiaPdfWriterTests
         var destinations = objects[ReadPdfReference(catalog, "Dests")];
         var destinationPage = objects[ReadPdfMatch(destinations, @"/RasterTarget\s*\[(\d+ 0) R /XYZ 12 65 0\]")];
         destinationPage.Should().Contain("/MediaBox [0 0 110 85]");
+        // Verify the published cross-reference revision through an independent reader as well.
+        using var parsed = UglyToad.PdfPig.PdfDocument.Open(stream.ToArray());
+        var current = parsed.GetPage(1).ExperimentalAccess.GetAnnotations().Should().ContainSingle().Which;
+        current.Content.Should().Be("RasterTarget");
+        current.AnnotationDictionary.TryGet(UglyToad.PdfPig.Tokens.NameToken.Create("Dest"), out UglyToad.PdfPig.Tokens.IToken target).Should().BeTrue();
+        target.Should().BeOfType<UglyToad.PdfPig.Tokens.NameToken>().Which.Data.Should().Be("RasterTarget");
+        Convert.ToDouble(current.Rectangle.Left).Should().Be(10); Convert.ToDouble(current.Rectangle.Bottom).Should().Be(50);
+        Convert.ToDouble(current.Rectangle.Width).Should().Be(40); Convert.ToDouble(current.Rectangle.Height).Should().Be(20);
     }
 
     [Fact]
@@ -759,7 +767,9 @@ public sealed class SkiaPdfWriterTests
     private static Dictionary<string, string> ReadPdfObjects(MemoryStream stream) =>
         Regex.Matches(Encoding.Latin1.GetString(stream.ToArray()), @"(?m)^(\d+ 0) obj\r?\n([\s\S]*?)\r?\nendobj\b")
             .Cast<Match>()
-            .ToDictionary(match => match.Groups[1].Value, match => match.Groups[2].Value);
+            // Catalog/annotation incremental updates legitimately repeat an object generation.
+            .GroupBy(match => match.Groups[1].Value)
+            .ToDictionary(group => group.Key, group => group.Last().Groups[2].Value);
 
     private static string ReadPdfReference(string dictionary, string key) =>
         ReadPdfMatch(dictionary, $@"/{key}\s+(\d+ 0) R\b");
