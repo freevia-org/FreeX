@@ -16429,4 +16429,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Д_исперсія змінної 2 (відома):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Увімкнути багатопотокове обчислення</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Кількість потоків обчислення</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Використовувати всі процесори цього комп’ютера: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Вручну:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Введіть ціле число потоків обчислення від 1 до 1024.</value>
+  </data>
 </root>

@@ -16434,4 +16434,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>2. változó v_arianciája (ismert):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Többszálas számítás engedélyezése</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Számítási szálak száma</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>A számítógép összes processzorának használata: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Kézzel:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>A számítási szálak számát 1 és 1024 közötti egész számként adja meg.</value>
+  </data>
 </root>

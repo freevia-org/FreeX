@@ -16434,4 +16434,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>W_ariancja zmiennej 2 (znana):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Włącz obliczenia wielowątkowe</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Liczba wątków obliczeniowych</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Użyj wszystkich procesorów tego komputera: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Ręcznie:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Wprowadź liczbę całkowitą wątków obliczeniowych z zakresu od 1 do 1024.</value>
+  </data>
 </root>

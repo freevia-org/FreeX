@@ -16397,4 +16397,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_arijanca varijable 2 (poznata):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Omogući višenitni izračun</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Broj niti izračuna</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Koristi sve procesore na ovom računalu: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Ručno:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Unesite cijeli broj niti izračuna od 1 do 1024.</value>
+  </data>
 </root>

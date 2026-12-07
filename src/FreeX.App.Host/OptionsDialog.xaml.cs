@@ -138,9 +138,17 @@ public partial class OptionsDialog : Window
         OptMaxIterations.Text = (_calculationState.MaxCalculationIterations ?? DefaultMaxCalculationIterations).ToString();
         OptMaxChange.Text = (_calculationState.MaxCalculationChange ?? DefaultMaxCalculationChange).ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdateIterativeCalculationFieldsState();
+        OptMultiThreaded.IsChecked = _calculationState.ConcurrentCalculation;
+        OptThreadsAll.Content = UiText.Format("Options_UseAllProcessors", ProcessorCount);
+        OptThreadsAll.IsChecked = _calculationState.ConcurrentManualThreadCount is null;
+        OptThreadsManual.IsChecked = _calculationState.ConcurrentManualThreadCount is not null;
+        OptThreadCount.Text = (_calculationState.ConcurrentManualThreadCount ?? ProcessorCount)
+            .ToString(System.Globalization.CultureInfo.InvariantCulture);
+        UpdateConcurrentCalculationFieldsState();
         OptR1C1.IsChecked = _opts.UseR1C1ReferenceStyle;
         OptFormulasAutocomplete.IsChecked = _opts.EnableFormulaAutoComplete;
         OptProofingIgnoreUppercase.IsChecked = _opts.ProofingIgnoreUppercase;
+        OptProofingIgnoreNumbers.IsChecked = _opts.ProofingIgnoreNumbers;
         OptProofingFlagRepeatedWords.IsChecked = _opts.ProofingFlagRepeatedWords;
         PopulateErrorCheckingRules();
         PopulateProofingCustomDictionaryWords();
@@ -280,6 +288,25 @@ public partial class OptionsDialog : Window
 
     private void IterativeEnabled_Changed(object sender, RoutedEventArgs e) =>
         UpdateIterativeCalculationFieldsState();
+
+    // Excel's "Use all processors on this computer: N".
+    private static int ProcessorCount =>
+        Math.Clamp(Environment.ProcessorCount, 1, CalculationOptionsInputParser.MaxCalculationThreads);
+
+    private void MultiThreaded_Changed(object sender, RoutedEventArgs e) =>
+        UpdateConcurrentCalculationFieldsState();
+
+    private void UpdateConcurrentCalculationFieldsState()
+    {
+        if (OptThreadsAll is null || OptThreadsManual is null || OptThreadCount is null || OptThreadsCaption is null)
+            return;
+
+        var enabled = OptMultiThreaded.IsChecked == true;
+        OptThreadsCaption.IsEnabled = enabled;
+        OptThreadsAll.IsEnabled = enabled;
+        OptThreadsManual.IsEnabled = enabled;
+        OptThreadCount.IsEnabled = enabled && OptThreadsManual.IsChecked == true;
+    }
 
     private void UpdateIterativeCalculationFieldsState()
     {
@@ -501,7 +528,7 @@ public partial class OptionsDialog : Window
                 OptR1C1.IsChecked == true,
                 _opts.ErrorCheckingEnabled,
                 OptProofingIgnoreUppercase.IsChecked == true,
-                _opts.ProofingIgnoreNumbers,
+                OptProofingIgnoreNumbers.IsChecked == true,
                 OptShowFormulaBar.IsChecked == true,
                 OptShowGridlines.IsChecked == true,
                 OptShowHeadings.IsChecked == true,
@@ -547,6 +574,27 @@ public partial class OptionsDialog : Window
             return;
         }
 
+        var concurrentCalculation = OptMultiThreaded.IsChecked == true;
+        int? manualThreadCount = null;
+        if (OptThreadsManual.IsChecked == true)
+        {
+            if (CalculationOptionsInputParser.TryParseThreadCount(OptThreadCount.Text, out var parsedThreads))
+            {
+                manualThreadCount = parsedThreads;
+            }
+            else if (concurrentCalculation)
+            {
+                var presentation = OptionsValidationPresentationPlanner.DescribeCalculationInput(
+                    CalculationOptionsInputError.InvalidThreadCount);
+                ShowInvalidInputWarning(presentation.Message.Resolve(UiText.Get, UiText.Format), OptThreadCount);
+                return;
+            }
+            else
+            {
+                manualThreadCount = _calculationState.ConcurrentManualThreadCount;
+            }
+        }
+
         var saveResult = _dialogSession.Commit(
             input,
             enableFillHandleAndCellDragAndDrop: OptAdvancedFillHandle.IsChecked == true,
@@ -568,7 +616,9 @@ public partial class OptionsDialog : Window
             OptCalcAuto.IsChecked == true,
             iterativeEnabled,
             maxIterations,
-            maxChange);
+            maxChange,
+            concurrentCalculation,
+            manualThreadCount);
 
         DialogResult = true;
     }

@@ -16434,4 +16434,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Muuttujan 2 v_arianssi (tunnettu):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Ota monisäikeinen laskenta käyttöön</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Laskentasäikeiden määrä</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Käytä tämän tietokoneen kaikkia suorittimia: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manuaalisesti:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Anna laskentasäikeiden määräksi kokonaisluku väliltä 1–1024.</value>
+  </data>
 </root>

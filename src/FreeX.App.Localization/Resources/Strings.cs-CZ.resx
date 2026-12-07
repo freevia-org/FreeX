@@ -16397,4 +16397,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>R_ozptyl proměnné 2 (známý):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Povolit vícevláknové výpočty</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Počet výpočetních vláken</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Používat všechny procesory v tomto počítači: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Ručně:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Zadejte celé číslo počtu výpočetních vláken od 1 do 1024.</value>
+  </data>
 </root>

@@ -16397,4 +16397,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>A_thraitheas Athróg 2 (ar eolas):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Cumasaigh ríomh il-snáithe</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Líon na snáitheanna ríomha</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Úsáid gach próiseálaí ar an ríomhaire seo: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>De láimh:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Iontráil slánuimhir snáitheanna ríomha idir 1 agus 1024.</value>
+  </data>
 </root>

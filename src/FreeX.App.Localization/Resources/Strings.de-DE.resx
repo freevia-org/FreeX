@@ -16400,4 +16400,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_arianz von Variable 2 (bekannt):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Multithreadberechnung aktivieren</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Anzahl der Berechnungsthreads</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Alle Prozessoren dieses Computers verwenden: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manuell:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Geben Sie eine ganze Zahl von Berechnungsthreads zwischen 1 und 1024 ein.</value>
+  </data>
 </root>

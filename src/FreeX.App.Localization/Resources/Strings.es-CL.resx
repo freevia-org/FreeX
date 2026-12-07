@@ -16434,4 +16434,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_arianza de la variable 2 (conocida):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Habilitar cálculo multiproceso</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Número de subprocesos de cálculo</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Usar todos los procesadores de este equipo: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manualmente:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Escriba un número entero de subprocesos de cálculo entre 1 y 1024.</value>
+  </data>
 </root>

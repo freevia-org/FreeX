@@ -16434,4 +16434,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Variabel 2 v_arians (känd):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Aktivera flertrådsberäkning</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Antal beräkningstrådar</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Använd alla processorer på den här datorn: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Manuellt:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Ange ett heltal mellan 1 och 1024 för antalet beräkningstrådar.</value>
+  </data>
 </root>

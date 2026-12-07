@@ -217,6 +217,27 @@
                                      Padding="6,0" FontSize="12"/>
                         </Grid>
 
+                        <!-- Excel: File > Options > Advanced > Formulas. -->
+                        <CheckBox x:Name="OptMultiThreaded" Content="{local:Loc Key=Options_EnableMultiThreadedCalculation}"
+                                  AutomationProperties.AutomationId="OptionsMultiThreadedCalculationCheckBox"
+                                  FontSize="12" Margin="0,12,0,6"
+                                  Checked="MultiThreaded_Changed" Unchecked="MultiThreaded_Changed"/>
+                        <TextBlock x:Name="OptThreadsCaption" Text="{local:Loc Key=Options_NumberOfCalculationThreads}"
+                                   FontSize="12" Margin="18,0,0,6"/>
+                        <RadioButton x:Name="OptThreadsAll" GroupName="CalcThreads" FontSize="12"
+                                     AutomationProperties.AutomationId="OptionsCalculationThreadsAllButton"
+                                     Margin="36,0,0,6"
+                                     Checked="MultiThreaded_Changed" Unchecked="MultiThreaded_Changed"/>
+                        <StackPanel Orientation="Horizontal" Margin="36,0,0,0">
+                            <RadioButton x:Name="OptThreadsManual" Content="{local:Loc Key=Options_ManualCalculationThreads}"
+                                         AutomationProperties.AutomationId="OptionsCalculationThreadsManualButton"
+                                         GroupName="CalcThreads" FontSize="12" VerticalAlignment="Center"
+                                         Checked="MultiThreaded_Changed" Unchecked="MultiThreaded_Changed"/>
+                            <TextBox x:Name="OptThreadCount" Width="60" Height="24" Margin="6,0,0,0"
+                                     AutomationProperties.AutomationId="OptionsCalculationThreadCountBox"
+                                     VerticalContentAlignment="Center" Padding="6,0" FontSize="12"/>
+                        </StackPanel>
+
                         <TextBlock Text="{local:Loc Key=Options_WorkingWithFormulas}"
                                    FontWeight="SemiBold" FontSize="13" Margin="0,18,0,5"/>
                         <Rectangle Height="1" Fill="#D4D4D4" Margin="0,0,0,12"/>
@@ -247,6 +268,9 @@
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptProofingIgnoreUppercase"
                                   Content="{local:Loc Key=Options_IgnoreWordsInUPPERCASE}"
+                                  FontSize="12" Margin="0,0,0,6"/>
+                        <CheckBox x:Name="OptProofingIgnoreNumbers"
+                                  Content="{local:Loc Key=Options_IgnoreNumbers}"
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptProofingFlagRepeatedWords"
                                   Content="{local:Loc Key=Options_FlagRepeatedWords}"

@@ -48,7 +48,8 @@ public sealed partial class MainWindow
                     .ToList();
             })),
             ignoreUppercase: options.ProofingIgnoreUppercase,
-            flagRepeatedWords: options.ProofingFlagRepeatedWords);
+            flagRepeatedWords: options.ProofingFlagRepeatedWords,
+            ignoreNumbers: options.ProofingIgnoreNumbers);
         var transition = controller.Start();
 
         if (transition.Status == SpellCheckSessionStatus.Complete)

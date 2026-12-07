@@ -175,6 +175,24 @@ public static class CalculationCommandPolicy
             FailureResourceKey);
     }
 
+    /// <summary>
+    /// Plans a change to multi-threaded calculation. The setting only changes how fast the next
+    /// recalculation runs, never its results, so nothing is recalculated now.
+    /// </summary>
+    public static IterativeCalculationChangePlan PlanConcurrentCalculationChange(
+        bool currentEnabled,
+        int? currentManualThreadCount,
+        bool requestedEnabled,
+        int? requestedManualThreadCount)
+    {
+        var unchanged = currentEnabled == requestedEnabled &&
+                        currentManualThreadCount == requestedManualThreadCount;
+        return new IterativeCalculationChangePlan(
+            unchanged ? null : new SetConcurrentCalculationOptionsCommand(requestedEnabled, requestedManualThreadCount),
+            CalculationRecalculationScope.None,
+            FailureResourceKey);
+    }
+
     public static string ModeDisplayResourceKey(WorkbookCalculationMode mode) =>
         mode switch
         {

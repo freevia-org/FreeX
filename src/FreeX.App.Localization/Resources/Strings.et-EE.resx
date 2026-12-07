@@ -16434,4 +16434,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>Muutuja 2 d_ispersioon (teada):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Luba mitme lõimega arvutus</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Arvutuslõimede arv</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Kasuta selle arvuti kõiki protsessoreid: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Käsitsi:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Sisestage arvutuslõimede arv täisarvuna vahemikus 1–1024.</value>
+  </data>
 </root>

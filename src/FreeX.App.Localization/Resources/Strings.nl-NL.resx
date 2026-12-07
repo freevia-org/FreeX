@@ -16397,4 +16397,19 @@ and {0} more.</value>
   <data name="DataAnalysis_Variable2Variance" xml:space="preserve">
     <value>V_ariantie variabele 2 (bekend):</value>
   </data>
+  <data name="Options_EnableMultiThreadedCalculation" xml:space="preserve">
+    <value>Berekeningen met meerdere threads inschakelen</value>
+  </data>
+  <data name="Options_NumberOfCalculationThreads" xml:space="preserve">
+    <value>Aantal berekeningsthreads</value>
+  </data>
+  <data name="Options_UseAllProcessors" xml:space="preserve">
+    <value>Alle processors op deze computer gebruiken: {0}</value>
+  </data>
+  <data name="Options_ManualCalculationThreads" xml:space="preserve">
+    <value>Handmatig:</value>
+  </data>
+  <data name="Options_InvalidCalculationThreadsMessage" xml:space="preserve">
+    <value>Voer een geheel aantal berekeningsthreads in van 1 tot en met 1024.</value>
+  </data>
 </root>
