@@ -118,7 +118,10 @@ public sealed partial class DocumentView
     {
         var layoutChanged = surface._viewMode != _viewMode || surface._viewDepthLayout != _viewDepthLayout
             || surface._showParagraphMarks != _showParagraphMarks || surface._showRuler != _showRuler
-            || surface._showGridlines != _showGridlines || surface._showTableGridlines != _showTableGridlines;
+            || surface._showGridlines != _showGridlines || surface._showTableGridlines != _showTableGridlines
+            || surface._reviewDisplayState != _reviewDisplayState || surface.ShowMarkupBalloons != ShowMarkupBalloons
+            || surface._noteDraftDisplayContext?.Kind != _noteDraftDisplayContext?.Kind
+            || surface._noteDraftDisplayContext?.Number != _noteDraftDisplayContext?.Number;
         surface._viewMode = _viewMode;
         surface._viewDepthLayout = _viewDepthLayout;
         surface._viewBackgroundColorHex = _viewBackgroundColorHex;
