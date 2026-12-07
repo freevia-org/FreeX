@@ -26,7 +26,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
         DocumentOpenResult? observed = null; var legacyLoads = 0; var names = new List<string?>();
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => Document("prior"),
             (_, _) => { legacyLoads++; return ValueTask.CompletedTask; }, SetCurrentFileName: names.Add)
-        { TryLoadOpenedDocumentAsync = (value, _) => { observed = value; return ValueTask.FromResult(accept); } });
+        { TryLoadOpenedDocumentAsync = (value, _) => { observed = value; return ValueTask.FromResult(accept ? DocumentNativeLoadReceipt.Accept(() => true) : DocumentNativeLoadReceipt.Declined); } });
         var result = await workflow.ApplyOpenResultAsync(origin);
         observed.Should().BeSameAs(origin); observed!.Document.Should().BeSameAs(d);
         observed.SourceLastWriteTimeUtc.Should().Be(origin.SourceLastWriteTimeUtc); observed.IsFileSystemReadOnly.Should().BeTrue();
@@ -48,7 +48,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
         DocumentSnapshotOpenResult? observed = null; var legacyLoads = 0;
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => Document("prior"),
             (_, _) => { legacyLoads++; return ValueTask.CompletedTask; })
-        { TryLoadSnapshotDocumentAsync = (value, _) => { observed = value; return ValueTask.FromResult(accept); } });
+        { TryLoadSnapshotDocumentAsync = (value, _) => { observed = value; return ValueTask.FromResult(accept ? DocumentNativeLoadReceipt.Accept(() => true) : DocumentNativeLoadReceipt.Declined); } });
         var result = await workflow.OpenSnapshotAsync(snapshot, original);
         observed.Should().NotBeNull(); observed!.TargetPath.Should().Be(original); observed.Document.PlainText.Should().Contain("snapshot contents");
         legacyLoads.Should().Be(0); result.Outcome.Should().Be(accept ? DocumentFileExecutionOutcome.Succeeded : DocumentFileExecutionOutcome.Canceled);
@@ -66,7 +66,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
         DocumentImportResult? observed = null; var legacyLoads = 0;
         var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(pdfImportAdapters: [adapter]), new(() => Document("prior"),
             (_, _) => { legacyLoads++; return ValueTask.CompletedTask; })
-        { TryLoadImportedDocumentAsync = (value, _) => { observed = value; return ValueTask.FromResult(accept); } });
+        { TryLoadImportedDocumentAsync = (value, _) => { observed = value; return ValueTask.FromResult(accept ? DocumentNativeLoadReceipt.Accept(() => true) : DocumentNativeLoadReceipt.Declined); } });
         var result = await workflow.ImportPdfTextPathAsync(path);
         observed.Should().NotBeNull(); observed!.Document.Should().BeSameAs(d); observed.Adapter.Should().BeSameAs(adapter);
         legacyLoads.Should().Be(0); result.Outcome.Should().Be(accept ? DocumentFileExecutionOutcome.Succeeded : DocumentFileExecutionOutcome.Canceled);
@@ -101,7 +101,7 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
             (_, _) => throw new InvalidOperationException("typed port required"))
         {
             CaptureLoadCurrentness = () => { var captured = current; return () => ReferenceEquals(current, captured) && firstWindow.IsCurrent; },
-            TryLoadOpenedDocumentAsync = (_, _) => { adopted++; return ValueTask.FromResult(true); }
+            TryLoadOpenedDocumentAsync = (_, _) => { adopted++; return ValueTask.FromResult(DocumentNativeLoadReceipt.Accept(() => true)); }
         });
         var result = await workflow.OpenPathAsync(candidate);
         result.Outcome.Should().Be(DocumentFileExecutionOutcome.Canceled); adopted.Should().Be(0);
@@ -144,7 +144,9 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
                 {
                     result.Document.UpdateFieldsOnOpen.Should().BeTrue();
                     admitted = Own(result.Document); current = admitted; membership = admitted.AttachWindow();
-                    return ValueTask.FromResult(true);
+                    var accepted = admitted; var acceptedWindow = membership;
+                    return ValueTask.FromResult(DocumentNativeLoadReceipt.Accept(() =>
+                        ReferenceEquals(current, accepted) && ReferenceEquals(membership, acceptedWindow) && acceptedWindow.IsCurrent));
                 }
             });
             var result = await workflow.OpenPathAsync(candidatePath);
@@ -188,8 +190,11 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
                 TryLoadOpenedDocumentAsync = async (result, _) =>
                 {
                     admitted = Own(result.Document); current = admitted; membership = admitted.AttachWindow();
+                    var accepted = admitted; var acceptedWindow = membership;
+                    var receipt = DocumentNativeLoadReceipt.Accept(() =>
+                        ReferenceEquals(current, accepted) && ReferenceEquals(membership, acceptedWindow) && acceptedWindow.IsCurrent);
                     entered.SetResult(); await release.Task;
-                    return true; // adoption succeeded before a delayed completion delivered its result
+                    return receipt; // exact accepted-owner witness predates the delayed completion
                 }
             });
             var pending = workflow.OpenPathAsync(path); await entered.Task;
@@ -203,6 +208,70 @@ public sealed class TypedDocumentFileAdoptionTests : IDisposable
             lifecycle.RecentEntries.Select(entry => entry.Path).Should().NotContain(path);
         }
         finally { foreach (var owner in owners) owner.Dispose(); }
+    }
+
+    [Theory]
+    [InlineData("open-path")]
+    [InlineData("open-result")]
+    [InlineData("snapshot")]
+    [InlineData("import")]
+    public async Task EachTypedLoadChecksItsAcceptedWitnessAfterTheFilenameCallback(string operation)
+    {
+        var lifecycle = Lifecycle(); var replacementPath = PathFor("current-owner.docx");
+        var document = Document("accepted native payload"); var source = PathFor("load.docx");
+        DocxSnapshotCodec.Write(document, source); var import = PathFor("load.pdf"); File.WriteAllText(import, "adapter input");
+        var current = true; var adopted = 0; var filenameCallbacks = 0;
+        DocumentNativeLoadReceipt Accept()
+        {
+            adopted++;
+            return DocumentNativeLoadReceipt.Accept(() => current);
+        }
+        var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(pdfImportAdapters: [new ImportAdapter(document)]),
+            new(() => document, (_, _) => throw new InvalidOperationException("typed native adoption is required"),
+                SetCurrentFileName: _ =>
+                {
+                    filenameCallbacks++; current = false; lifecycle.MarkDirtyWithPath(replacementPath);
+                })
+            {
+                TryLoadOpenedDocumentAsync = (_, _) => ValueTask.FromResult(Accept()),
+                TryLoadSnapshotDocumentAsync = (_, _) => ValueTask.FromResult(Accept()),
+                TryLoadImportedDocumentAsync = (_, _) => ValueTask.FromResult(Accept())
+            });
+        var adapter = new DocxFileAdapter();
+        var outcome = operation switch
+        {
+            "open-path" => (await workflow.OpenPathAsync(source)).Outcome,
+            "open-result" => (await workflow.ApplyOpenResultAsync(new(document, source, false,
+                adapter, adapter.Formats[0]))).Outcome,
+            "snapshot" => (await workflow.OpenSnapshotAsync(source, source)).Outcome,
+            "import" => (await workflow.ImportPdfTextPathAsync(import)).Outcome,
+            _ => throw new InvalidOperationException()
+        };
+        outcome.Should().Be(DocumentFileExecutionOutcome.Succeeded); adopted.Should().Be(1); filenameCallbacks.Should().Be(1);
+        lifecycle.CurrentPath.Should().Be(replacementPath); lifecycle.IsDirty.Should().BeTrue();
+        lifecycle.RecentEntries.Select(entry => entry.Path).Should().NotContain(source);
+        workflow.CurrentFileSourceLastWriteTimeUtcForTests.Should().BeNull("retired snapshot/open callbacks cannot adopt an external-write fence");
+    }
+
+    [Fact]
+    public async Task CancellationAfterNativeAdoptionKeepsTheSuccessWithoutPublishingToTheView()
+    {
+        using var cancellation = new CancellationTokenSource(); var lifecycle = Lifecycle(); var names = new List<string?>();
+        var document = Document("actually adopted"); var adapter = new DocxFileAdapter(); var accepted = false;
+        var workflow = new FreeWDocumentFileWorkflow(lifecycle, new(), new(() => document, (_, _) => ValueTask.CompletedTask,
+            SetCurrentFileName: names.Add)
+        {
+            TryLoadOpenedDocumentAsync = (_, _) =>
+            {
+                accepted = true; var receipt = DocumentNativeLoadReceipt.Accept(() => true);
+                cancellation.Cancel(); return ValueTask.FromResult(receipt);
+            }
+        });
+        var path = PathFor("adopted.docx");
+        var result = await workflow.ApplyOpenResultAsync(new(document, path, false, adapter, adapter.Formats[0]),
+            cancellationToken: cancellation.Token);
+        accepted.Should().BeTrue(); result.Outcome.Should().Be(DocumentFileExecutionOutcome.Succeeded);
+        names.Should().BeEmpty(); lifecycle.CurrentPath.Should().BeNull(); lifecycle.RecentEntries.Should().BeEmpty();
     }
 
     [Fact]

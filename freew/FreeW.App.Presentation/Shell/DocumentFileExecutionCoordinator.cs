@@ -61,25 +61,34 @@ public sealed class DocumentFileExecutionCoordinator
             if (request.IsInvocationCurrent?.Invoke() == false)
                 return DocumentOpenExecutionResult.Canceled(new OperationCanceledException("The native open invocation retired during read."));
             cancellationToken.ThrowIfCancellationRequested();
+            DocumentNativeLoadReceipt? native = null;
             if (request.TryLoadOpenedDocumentAsync is { } adopt)
             {
-                if (!await adopt(openResult, cancellationToken))
+                native = await adopt(openResult, cancellationToken);
+                if (!native.Value.Adopted)
                     return DocumentOpenExecutionResult.Canceled(new OperationCanceledException("Native document adoption was declined."));
             }
             else await request.LoadDocumentAsync(openResult.Document, cancellationToken);
 
+            // Successful native adoption is a fact even when its accepted owner retires before
+            // completion. Each subsequent callback needs the SAME admission witness, not a capture
+            // of whatever host happens to be current after an await or another callback.
+            bool SuppressPublication() => native is { } accepted && (!accepted.IsCurrent || cancellationToken.IsCancellationRequested);
+            if (SuppressPublication()) return DocumentOpenExecutionResult.Success(openResult);
             if (request.PrepareFieldContextAsync is not null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await request.PrepareFieldContextAsync(openResult.SavedPath, cancellationToken);
             }
 
+            if (SuppressPublication()) return DocumentOpenExecutionResult.Success(openResult);
             if (openResult.Document.UpdateFieldsOnOpen && request.UpdateFieldsAsync is not null)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 await request.UpdateFieldsAsync(cancellationToken);
             }
 
+            if (SuppressPublication()) return DocumentOpenExecutionResult.Success(openResult);
             cancellationToken.ThrowIfCancellationRequested();
             await request.CompleteOpenAsync(openResult, request.SuppressRecentFiles, cancellationToken);
             return DocumentOpenExecutionResult.Success(openResult);
@@ -201,7 +210,7 @@ public sealed record DocumentOpenExecutionRequest(
     Func<CancellationToken, ValueTask>? UpdateFieldsAsync = null,
     DocumentTemplateOpenMode TemplateMode = DocumentTemplateOpenMode.NewDocument)
 {
-    public Func<DocumentOpenResult, CancellationToken, ValueTask<bool>>? TryLoadOpenedDocumentAsync { get; init; }
+    public Func<DocumentOpenResult, CancellationToken, ValueTask<DocumentNativeLoadReceipt>>? TryLoadOpenedDocumentAsync { get; init; }
     public Func<bool>? IsInvocationCurrent { get; init; }
 }
 

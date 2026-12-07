@@ -1530,7 +1530,7 @@ public sealed partial class MainWindow : Window
 
     private void LoadReviewResult(TextDocument document, string statusText) => RunUiTask(async () =>
     {
-        if (await ReplaceFreshDocumentAsync(document, new(InitiallyDirty: true), CaptureFileInvocation())) _status.Text = statusText;
+        if ((await ReplaceFreshDocumentAsync(document, new(InitiallyDirty: true), CaptureFileInvocation())).IsCurrent) _status.Text = statusText;
     });
 
     private async Task ReplyToCommentAsync()

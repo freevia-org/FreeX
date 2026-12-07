@@ -18,12 +18,12 @@ public sealed record FreeWDocumentFilePorts(
     Func<string, CancellationToken, ValueTask<bool>>? ConfirmExternallyModifiedOverwriteAsync = null)
 {
     // Init-only extensions preserve the existing positional constructor/deconstruction contract.
-    // A configured native adopter must explicitly accept before any legacy path/recents publication.
+    // Native adoption returns its accepting owner's lifetime witness before legacy publication.
     // Captured once before persistence reads; source edits do not invalidate this view/owner witness.
     public Func<Func<bool>>? CaptureLoadCurrentness { get; init; }
-    public Func<DocumentOpenResult, CancellationToken, ValueTask<bool>>? TryLoadOpenedDocumentAsync { get; init; }
-    public Func<DocumentSnapshotOpenResult, CancellationToken, ValueTask<bool>>? TryLoadSnapshotDocumentAsync { get; init; }
-    public Func<DocumentImportResult, CancellationToken, ValueTask<bool>>? TryLoadImportedDocumentAsync { get; init; }
+    public Func<DocumentOpenResult, CancellationToken, ValueTask<DocumentNativeLoadReceipt>>? TryLoadOpenedDocumentAsync { get; init; }
+    public Func<DocumentSnapshotOpenResult, CancellationToken, ValueTask<DocumentNativeLoadReceipt>>? TryLoadSnapshotDocumentAsync { get; init; }
+    public Func<DocumentImportResult, CancellationToken, ValueTask<DocumentNativeLoadReceipt>>? TryLoadImportedDocumentAsync { get; init; }
 }
 
 public sealed record DocumentOpenWorkflowResult(
@@ -201,13 +201,17 @@ public sealed class FreeWDocumentFileWorkflow
             if (CaptureNativeLoadCurrentness()?.Invoke() == false)
                 return new(DocumentFileExecutionOutcome.Canceled, result);
             cancellationToken.ThrowIfCancellationRequested();
+            DocumentNativeLoadReceipt? native = null;
             if (_ports.TryLoadOpenedDocumentAsync is { } adopt)
             {
-                if (!await adopt(result, cancellationToken))
-                    return new(DocumentFileExecutionOutcome.Canceled, result);
+                native = await adopt(result, cancellationToken);
+                if (!native.Value.Adopted) return new(DocumentFileExecutionOutcome.Canceled, result);
             }
             else await _ports.LoadDocumentAsync(result.Document, cancellationToken);
+            bool SuppressPublication() => native is { } accepted && (!accepted.IsCurrent || cancellationToken.IsCancellationRequested);
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
             _ports.SetCurrentFileName?.Invoke(FileName(result.SavedPath));
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
 
             if (result.Document.UpdateFieldsOnOpen && _ports.UpdateFieldsAsync is not null)
             {
@@ -215,6 +219,7 @@ public sealed class FreeWDocumentFileWorkflow
                 await _ports.UpdateFieldsAsync(cancellationToken);
             }
 
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
             PublishOpenedDocument(result, suppressRecentFiles);
             return new(DocumentFileExecutionOutcome.Succeeded, result);
         }
@@ -241,13 +246,17 @@ public sealed class FreeWDocumentFileWorkflow
             var result = _persistence.ImportPdfText(path);
             if (invocationCurrent?.Invoke() == false) return new(DocumentFileExecutionOutcome.Canceled, result);
             cancellationToken.ThrowIfCancellationRequested();
+            DocumentNativeLoadReceipt? native = null;
             if (_ports.TryLoadImportedDocumentAsync is { } adopt)
             {
-                if (!await adopt(result, cancellationToken))
-                    return new(DocumentFileExecutionOutcome.Canceled, result);
+                native = await adopt(result, cancellationToken);
+                if (!native.Value.Adopted) return new(DocumentFileExecutionOutcome.Canceled, result);
             }
             else await _ports.LoadDocumentAsync(result.Document, cancellationToken);
+            bool SuppressPublication() => native is { } accepted && (!accepted.IsCurrent || cancellationToken.IsCancellationRequested);
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
             _ports.SetCurrentFileName?.Invoke(null);
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
             _lifecycle.MarkDirtyWithPath(null);
             return new(DocumentFileExecutionOutcome.Succeeded, result);
         }
@@ -275,13 +284,17 @@ public sealed class FreeWDocumentFileWorkflow
             var result = _persistence.OpenSnapshot(snapshotPath, originalPath);
             if (invocationCurrent?.Invoke() == false) return new(DocumentFileExecutionOutcome.Canceled, result);
             cancellationToken.ThrowIfCancellationRequested();
+            DocumentNativeLoadReceipt? native = null;
             if (_ports.TryLoadSnapshotDocumentAsync is { } adopt)
             {
-                if (!await adopt(result, cancellationToken))
-                    return new(DocumentFileExecutionOutcome.Canceled, result);
+                native = await adopt(result, cancellationToken);
+                if (!native.Value.Adopted) return new(DocumentFileExecutionOutcome.Canceled, result);
             }
             else await _ports.LoadDocumentAsync(result.Document, cancellationToken);
+            bool SuppressPublication() => native is { } accepted && (!accepted.IsCurrent || cancellationToken.IsCancellationRequested);
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
             _ports.SetCurrentFileName?.Invoke(FileName(result.TargetPath));
+            if (SuppressPublication()) return new(DocumentFileExecutionOutcome.Succeeded, result);
             // Recompute the guard baseline from the ORIGINAL path's current on-disk write time, not
             // the snapshot's -- comparing against the snapshot would fire a spurious "modified by
             // someone else" warning on every ordinary recover-then-save (matches FreeX's

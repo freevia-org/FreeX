@@ -95,14 +95,15 @@ public sealed partial class MainWindow
         _fileWorkflow.Workflow.ApplyDocumentState(state.Path, state.IsDirty);
     }
 
-    private async ValueTask<bool> ReplaceFreshDocumentAsync(TextDocument document, OpenDocumentFileOrigin origin,
+    private async ValueTask<DocumentNativeLoadReceipt> ReplaceFreshDocumentAsync(TextDocument document, OpenDocumentFileOrigin origin,
         FileInvocation invocation, CancellationToken cancellationToken = default)
     {
-        if (!IsFileInvocationCurrent(invocation) || cancellationToken.IsCancellationRequested) return false;
+        if (!IsFileInvocationCurrent(invocation) || cancellationToken.IsCancellationRequested) return DocumentNativeLoadReceipt.Declined;
         if (ReferenceEquals(document, invocation.Owner?.Document))
             throw new ArgumentException("Fresh document replacement cannot create a second authority for the live canonical object.", nameof(document));
         OpenDocumentFileSession? candidate = null; OpenDocumentFileWindow? candidateWindow = null;
         var restoreView = _editor.CaptureDocumentAttachmentRollback(); var adopted = false;
+        var receipt = DocumentNativeLoadReceipt.Declined;
         try
         {
             bool Stage()
@@ -119,6 +120,8 @@ public sealed partial class MainWindow
             void Commit()
             {
                 InstallDocumentOwner(candidate!, candidateWindow!);
+                var accepted = CaptureFileInvocation();
+                receipt = DocumentNativeLoadReceipt.Accept(() => IsFileInvocationCurrent(accepted));
             }
             void Rollback()
             {
@@ -134,7 +137,7 @@ public sealed partial class MainWindow
             {
                 try
                 {
-                    if (!Stage() || !IsFileInvocationCurrent(invocation) || cancellationToken.IsCancellationRequested) { Rollback(); return false; }
+                    if (!Stage() || !IsFileInvocationCurrent(invocation) || cancellationToken.IsCancellationRequested) { Rollback(); return DocumentNativeLoadReceipt.Declined; }
                     Commit(); adopted = true;
                 }
                 catch { Rollback(); throw; }
@@ -155,7 +158,7 @@ public sealed partial class MainWindow
                 _mailMerge?.Session.EndPreview();
                 ApplyViewDepthTransition(_viewSession.RestoreLiveEditor(), updateStatus: false);
             }
-            return adopted;
+            return adopted ? receipt : DocumentNativeLoadReceipt.Declined;
         }
         finally
         {
@@ -173,7 +176,7 @@ public sealed partial class MainWindow
             GetDocument: () => CanonicalFileDocument,
             LoadDocumentAsync: async (document, token) =>
             {
-                if (!await ReplaceFreshDocumentAsync(document, new(), Invocation(), token)) throw new DocumentReplacementDeclinedException();
+                if (!(await ReplaceFreshDocumentAsync(document, new(), Invocation(), token)).Adopted) throw new DocumentReplacementDeclinedException();
             },
             ConfirmSaveCompatibilityAsync: (plan, _) => new(SaveCompatibilityWarningDialog.ShowAsync(this, plan)),
             ConfirmExternallyModifiedOverwriteAsync: (path, token) => _fileWorkflow.ConfirmExternallyModifiedOverwriteAsync(path, token))
@@ -209,7 +212,7 @@ public sealed partial class MainWindow
             new(
                 LoadNewDocumentAsync: async () =>
                 {
-                    if (!await ReplaceFreshDocumentAsync(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create(), new(), invocation))
+                    if (!(await ReplaceFreshDocumentAsync(FreeW.App.Presentation.Documents.FreeWNewBlankDocumentFactory.Create(), new(), invocation)).Adopted)
                         throw new DocumentReplacementDeclinedException();
                 },
                 PickOpenPathAsync: request => _documentOpenPickerOverride?.Invoke(request) ?? PromptOpenPathAsync(request),
@@ -263,10 +266,12 @@ public sealed partial class MainWindow
     }
     private bool CompleteDocumentOwnerSave(FileInvocation invocation, OpenDocumentFileSaveResult result, DocumentSaveExecutionKind kind)
     {
+        if (!IsFileInvocationCurrent(invocation)) return result.Succeeded;
         if (result.Adopted && result.Target is { } target && kind == DocumentSaveExecutionKind.Save)
             _fileWorkflow.Workflow.MarkSavedWithPath(target.Path, suppressRecentFiles: false, beforeChanged: SyncDocumentFileChrome);
         if (!IsFileInvocationCurrent(invocation)) return result.Succeeded;
         SyncDocumentFileChrome();
+        if (!IsFileInvocationCurrent(invocation)) return result.Succeeded;
         return ApplyFileFeedback(FreeWDocumentFileFeedbackPlanner.PlanSave(
             new(result.Outcome, result.Target, result.CompatibilityPlan, result.Exception), kind, result.Target?.Path ?? string.Empty));
     }
