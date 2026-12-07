@@ -1,5 +1,5 @@
 using FreeW.App.Presentation.Shell;
-using System.Reflection;
+using BindingFlags = System.Reflection.BindingFlags;
 using System.Runtime.CompilerServices;
 using Avalonia.Input;
 using FreeW.App.Presentation.Editing;
@@ -435,11 +435,11 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
                 var target = footnote ? document.Footnotes[47].Content[0] : document.Endnotes[48].Content[0];
                 var nested = Table.Create(1, 1); nested.Rows[0].Cells[0].Paragraphs.Clear();
                 nested.Rows[0].Cells[0].Paragraphs.Add(target);
-                var table = Table.Create(1, 1); var cell = table.Rows[0].Cells[0];
+                var orderedTable = Table.Create(1, 1); var cell = orderedTable.Rows[0].Cells[0];
                 cell.Paragraphs.Clear(); cell.Paragraphs.Add(Literal(footnote ? "FOOTNOTE_TAIL" : "ENDNOTE_TAIL"));
                 cell.NestedTables.Add(nested); cell.NestedTableParagraphOffsets.Add(0);
-                if (footnote) document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [table]);
-                else document.Endnotes[48] = Endnote.FromOrderedBlocks(48, [table]);
+                if (footnote) document.Footnotes[47] = Footnote.FromOrderedBlocks(47, [orderedTable]);
+                else document.Endnotes[48] = Endnote.FromOrderedBlocks(48, [orderedTable]);
             }
         }
         return document;
