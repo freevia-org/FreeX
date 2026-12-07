@@ -89,7 +89,17 @@ public sealed partial class NativeJsonAdapter
             sharedItems,
             sharedItemKinds,
             TrimToNull(dto.Formula),
-            dto.IsDatabaseField);
+            dto.IsDatabaseField,
+            ValidEnumOrDefault(dto.Grouping, PivotFieldGrouping.None),
+            dto.GroupStart,
+            dto.GroupEnd,
+            dto.GroupInterval,
+            TrimToNull(dto.GroupStartDate),
+            TrimToNull(dto.GroupEndDate),
+            dto.GroupItems?.Where(item => item is not null).ToList(),
+            dto.GroupBaseFieldIndex is >= 0 ? dto.GroupBaseFieldIndex : null,
+            dto.GroupParentFieldIndex is >= 0 ? dto.GroupParentFieldIndex : null,
+            dto.DiscreteGroupMap?.ToList());
     }
 
     private static PivotTableModel? TryLoadPivotTable(
@@ -350,7 +360,17 @@ public sealed partial class NativeJsonAdapter
             SharedItems = field.SharedItems?.ToList(),
             SharedItemKinds = field.SharedItemKinds?.Select(kind => kind.ToString()).ToList(),
             Formula = field.Formula,
-            IsDatabaseField = field.IsDatabaseField
+            IsDatabaseField = field.IsDatabaseField,
+            Grouping = field.Grouping,
+            GroupStart = field.GroupStart,
+            GroupEnd = field.GroupEnd,
+            GroupInterval = field.GroupInterval,
+            GroupStartDate = field.GroupStartDate,
+            GroupEndDate = field.GroupEndDate,
+            GroupItems = field.GroupItems?.ToList(),
+            GroupBaseFieldIndex = field.GroupBaseFieldIndex,
+            GroupParentFieldIndex = field.GroupParentFieldIndex,
+            DiscreteGroupMap = field.DiscreteGroupMap?.ToList()
         };
 
     private static PivotTableDto? ToPivotTableDto(Workbook workbook, Sheet sheet, PivotTableModel pivot)

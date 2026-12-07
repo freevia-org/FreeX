@@ -289,6 +289,8 @@ public class ProtectionGuardCoverageTests
         ["SetPivotFieldItemExpandedCommand"] = "Changes PivotTable item visibility and enforces UsePivotTableReports; requires pivot/cache model.",
         ["ChangePivotTableSourceCommand"] = "Pivot source change; requires pivot model.",
         ["RenamePivotTableCommand"] = "Pivot rename; requires pivot model.",
+        ["GroupPivotFieldCommand"] = "Pivot date/number grouping; guards UsePivotTableReports itself, requires pivot/cache model.",
+        ["GroupPivotItemsCommand"] = "Pivot Group Selection; guards UsePivotTableReports itself, requires pivot/cache model.",
         ["SetSlicerSelectionCommand"] = "Slicer selection; requires slicer model.",
         ["AddSlicerCommand"] = "Slicer insertion; requires pivot + slicer models.",
         ["SetTimelineRangeCommand"] = "Timeline range; requires timeline model.",
