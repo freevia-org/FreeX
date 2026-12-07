@@ -15,7 +15,14 @@ public sealed record FreeWDocumentFilePorts(
     // r137-remediation2: asks the user whether to overwrite a save target that was modified by
     // another program since it was opened/last saved. Null (the default) means the host wired
     // nothing, which SaveTargetAsync treats as "always decline" -- never silently overwrite.
-    Func<string, CancellationToken, ValueTask<bool>>? ConfirmExternallyModifiedOverwriteAsync = null);
+    Func<string, CancellationToken, ValueTask<bool>>? ConfirmExternallyModifiedOverwriteAsync = null)
+{
+    // Init-only extensions preserve the existing positional constructor/deconstruction contract.
+    // A configured native adopter must explicitly accept before any legacy path/recents publication.
+    public Func<DocumentOpenResult, CancellationToken, ValueTask<bool>>? TryLoadOpenedDocumentAsync { get; init; }
+    public Func<DocumentSnapshotOpenResult, CancellationToken, ValueTask<bool>>? TryLoadSnapshotDocumentAsync { get; init; }
+    public Func<DocumentImportResult, CancellationToken, ValueTask<bool>>? TryLoadImportedDocumentAsync { get; init; }
+}
 
 public sealed record DocumentOpenWorkflowResult(
     DocumentFileExecutionOutcome Outcome,
@@ -178,7 +185,12 @@ public sealed class FreeWDocumentFileWorkflow
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
-            await _ports.LoadDocumentAsync(result.Document, cancellationToken);
+            if (_ports.TryLoadOpenedDocumentAsync is { } adopt)
+            {
+                if (!await adopt(result, cancellationToken))
+                    return new(DocumentFileExecutionOutcome.Canceled, result);
+            }
+            else await _ports.LoadDocumentAsync(result.Document, cancellationToken);
             _ports.SetCurrentFileName?.Invoke(FileName(result.SavedPath));
 
             if (result.Document.UpdateFieldsOnOpen && _ports.UpdateFieldsAsync is not null)
@@ -210,7 +222,12 @@ public sealed class FreeWDocumentFileWorkflow
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = _persistence.ImportPdfText(path);
-            await _ports.LoadDocumentAsync(result.Document, cancellationToken);
+            if (_ports.TryLoadImportedDocumentAsync is { } adopt)
+            {
+                if (!await adopt(result, cancellationToken))
+                    return new(DocumentFileExecutionOutcome.Canceled, result);
+            }
+            else await _ports.LoadDocumentAsync(result.Document, cancellationToken);
             _ports.SetCurrentFileName?.Invoke(null);
             _lifecycle.MarkDirtyWithPath(null);
             return new(DocumentFileExecutionOutcome.Succeeded, result);
@@ -236,7 +253,12 @@ public sealed class FreeWDocumentFileWorkflow
         {
             cancellationToken.ThrowIfCancellationRequested();
             var result = _persistence.OpenSnapshot(snapshotPath, originalPath);
-            await _ports.LoadDocumentAsync(result.Document, cancellationToken);
+            if (_ports.TryLoadSnapshotDocumentAsync is { } adopt)
+            {
+                if (!await adopt(result, cancellationToken))
+                    return new(DocumentFileExecutionOutcome.Canceled, result);
+            }
+            else await _ports.LoadDocumentAsync(result.Document, cancellationToken);
             _ports.SetCurrentFileName?.Invoke(FileName(result.TargetPath));
             // Recompute the guard baseline from the ORIGINAL path's current on-disk write time, not
             // the snapshot's -- comparing against the snapshot would fire a spurious "modified by

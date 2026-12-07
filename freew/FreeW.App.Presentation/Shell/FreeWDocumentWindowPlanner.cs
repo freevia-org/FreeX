@@ -34,13 +34,17 @@ public sealed class FreeWDocumentWindowPlanner
 
         var snapshot = DocxSnapshotCodec.Clone(document);
 
-        var windowNumber = Interlocked.Increment(ref _lastWindowNumber);
+        var windowNumber = ReserveNextViewNumber();
         return new FreeWDocumentWindowPlan(
             snapshot,
             string.IsNullOrWhiteSpace(currentPath) ? null : currentPath,
             isDirty,
             windowNumber);
     }
+
+    /// <summary>Reserves a view label without serializing or replacing the canonical document.
+    /// Live shared-window hosts use this; CreateNext retains its legacy snapshot behavior.</summary>
+    public int ReserveNextViewNumber() => Interlocked.Increment(ref _lastWindowNumber);
 
     public static string FormatWindowSuffix(int windowNumber)
     {
