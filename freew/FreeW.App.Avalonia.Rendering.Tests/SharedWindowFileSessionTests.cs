@@ -66,6 +66,38 @@ public sealed class SharedWindowFileSessionTests
         return true;
     }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task HeaderFooterPromptEditSharesDirtyStateAndPeerSaveClosesWithoutAnotherPrompt(bool footer) => Session.Dispatch<bool>(async () =>
+    {
+        await using var fixture = new Fixture(); var source = fixture.CreateSource();
+        var path = fixture.PathFor("shared-story.docx"); DocxSnapshotCodec.Write(Document("saved body"), path);
+        (await Files(source).OpenPathAsync(path, suppressRecentFiles: true)).Succeeded.Should().BeTrue();
+        var child = fixture.OpenNewWindow(source);
+        Workflow(source).IsDirty.Should().BeFalse(); Workflow(child).IsDirty.Should().BeFalse();
+
+        const string text = "Edited shared page story";
+        child.Editor.ApplyHeaderFooterText(footer, text); fixture.Pump();
+        child.Editor.Document.Should().BeSameAs(source.Editor.Document);
+        Workflow(source).IsDirty.Should().BeTrue(); Workflow(child).IsDirty.Should().BeTrue();
+        var save = (Task<bool>)typeof(MainWindow).GetMethod("SaveAsync", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(source, null)!;
+        (await save).Should().BeTrue();
+        var reopened = DocxReader.Read(path); var story = footer ? reopened.Footer : reopened.Header;
+        story.Should().NotBeNull(); string.Join("", story!.Paragraphs.Select(paragraph => paragraph.PlainText)).Should().Be(text);
+        Workflow(source).IsDirty.Should().BeFalse(); Workflow(child).IsDirty.Should().BeFalse();
+        Workflow(source).CurrentPath.Should().Be(path); Workflow(child).CurrentPath.Should().Be(path);
+
+        foreach (var window in new[] { child, source })
+        {
+            window.Close(); var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(5);
+            while (window.IsVisible && DateTime.UtcNow < deadline) { fixture.Pump(); await Task.Delay(5); }
+            window.IsVisible.Should().BeFalse();
+        }
+        fixture.ClosePrompts.Should().Be(0, "the peer save established the canonical story edit's saved state");
+        fixture.ConflictMessages.Should().BeEmpty(); return true;
+    }, CancellationToken.None);
+
     [Fact]
     public Task NewInOneWindowMovesOnlyThatViewToAnIndependentUntitledDocument() => Session.Dispatch<bool>(async () =>
     {
