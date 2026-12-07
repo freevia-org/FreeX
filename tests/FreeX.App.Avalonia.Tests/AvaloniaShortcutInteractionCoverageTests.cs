@@ -6,6 +6,7 @@ using FluentAssertions;
 using FreeX.App.Presentation.InteractionValidation;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
+using WorkbookSaveAsPickerSelection = FreeX.App.Avalonia.MainWindow.WorkbookSaveAsPickerSelection;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -325,6 +326,85 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
                 window.Close();
             }
 
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    public async Task SaveWatchdog_DrainsOwnedDispatchBeforeResettingFixture(int interactionIndex)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var interaction = InteractiveValidationInventory.KeyboardShortcuts
+                .Single(scenario => scenario.Id == "shortcut.file.save")
+                .Interactions[interactionIndex];
+            var releasePicker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var enteredPicker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var window = new MainWindow([]);
+            Func<WorkbookSaveAsCommandPickerPlan, Task<WorkbookSaveAsPickerSelection?>> previousPicker =
+                _ => Task.FromResult<WorkbookSaveAsPickerSelection?>(null);
+            window.WorkbookSaveAsPickerOverrideForTest = previousPicker;
+            Task<(bool Passed, string Note)>? exercise = null;
+            string? savePath = null;
+            window.Show();
+            try
+            {
+                exercise = window.ExerciseShortcutInteractionAsync(
+                    interaction,
+                    interactionId: $"shortcut.file.save:{interactionIndex}",
+                    beforeSavePickerForTest: path =>
+                    {
+                        savePath = path;
+                        enteredPicker.SetResult();
+                        return releasePicker.Task;
+                    });
+                await enteredPicker.Task;
+                var producerSession = window.Session;
+
+                // Cross the real five-second watchdog while the real Save As route owns
+                // the picker. Release and drain before asserting, including on the old path.
+                await Task.Delay(TimeSpan.FromMilliseconds(5300));
+                var returnedBeforeProducer = exercise.IsCompleted;
+                var pickerRestoredBeforeProducer = ReferenceEquals(
+                    window.WorkbookSaveAsPickerOverrideForTest, previousPicker);
+                var savingBeforeRelease = window.IsSavingForTest;
+                releasePicker.TrySetResult();
+                var result = await exercise;
+                while (window.IsSavingForTest)
+                    await Task.Delay(10);
+
+                returnedBeforeProducer.Should().BeFalse("the save still owns the fixture at the watchdog deadline");
+                pickerRestoredBeforeProducer.Should().BeFalse("cleanup must wait for the real producer");
+                savingBeforeRelease.Should().BeTrue();
+                result.Passed.Should().BeFalse("the original five-second watchdog remains a failure");
+                result.Note.Should().Contain("five seconds");
+                window.Session.Should().BeSameAs(producerSession);
+                window.IsSavingForTest.Should().BeFalse();
+                window.WorkbookSaveAsPickerOverrideForTest.Should().BeSameAs(previousPicker);
+                File.Exists(savePath).Should().BeFalse("the terminal save target is cleaned after its writer finishes");
+
+                var close = InteractiveValidationInventory.KeyboardShortcuts
+                    .Single(scenario => scenario.Id == "shortcut.file.close-workbook")
+                    .Interactions[0];
+                var closeResult = await window.ExerciseShortcutInteractionAsync(
+                    close, interactionId: "shortcut.file.close-workbook:0");
+                closeResult.Passed.Should().BeTrue(closeResult.Note);
+                window.IsVisible.Should().BeFalse();
+            }
+            finally
+            {
+                releasePicker.TrySetResult();
+                if (exercise is not null)
+                    await exercise;
+                while (window.IsSavingForTest)
+                    await Task.Delay(10);
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+                if (savePath is not null)
+                    File.Delete(savePath);
+            }
             return true;
         }, CancellationToken.None);
     }

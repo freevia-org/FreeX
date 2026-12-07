@@ -301,7 +301,8 @@ public sealed partial class MainWindow
     internal async Task<(bool Passed, string Note)> ExerciseShortcutInteractionAsync(
         ShortcutInteractionDescriptor interaction,
         bool replaceSession = true,
-        string? interactionId = null)
+        string? interactionId = null,
+        Func<string, Task>? beforeSavePickerForTest = null)
     {
         var mappedSteps = new List<(Key Key, KeyModifiers Modifiers)>();
         if (interaction.Steps.Count == 0)
@@ -325,7 +326,7 @@ public sealed partial class MainWindow
             ResetShortcutValidationState(
                 interaction.Context,
                 replaceSession || requiresFreshSemanticFixture);
-            semanticProbe = PrepareShortcutSemanticProbe(interactionId, interaction);
+            semanticProbe = PrepareShortcutSemanticProbe(interactionId, interaction, beforeSavePickerForTest);
             for (var index = 0; index < mappedSteps.Count; index++)
             {
                 var step = mappedSteps[index];
@@ -380,7 +381,8 @@ public sealed partial class MainWindow
 
     private ShortcutSemanticProbe PrepareShortcutSemanticProbe(
         string? interactionId,
-        ShortcutInteractionDescriptor interaction)
+        ShortcutInteractionDescriptor interaction,
+        Func<string, Task>? beforeSavePickerForTest)
     {
         if (IsFillSelectionInteraction(interactionId))
         {
@@ -407,9 +409,12 @@ public sealed partial class MainWindow
                 throw new InvalidOperationException(edit.ErrorMessage ?? "Could not dirty the save validation workbook.");
 
             var previousPicker = _workbookSaveAsPickerOverride;
-            _workbookSaveAsPickerOverride = _ =>
-                Task.FromResult<WorkbookSaveAsPickerSelection?>(
-                    CreateTransientWorkbookSaveAsSelection(path));
+            _workbookSaveAsPickerOverride = async _ =>
+            {
+                if (beforeSavePickerForTest is not null)
+                    await beforeSavePickerForTest(path);
+                return CreateTransientWorkbookSaveAsSelection(path);
+            };
             return ShortcutSemanticProbe.ForSave(this, path, previousPicker);
         }
 
@@ -687,9 +692,16 @@ public sealed partial class MainWindow
         Task dispatch,
         IReadOnlySet<global::Avalonia.Controls.Window> ownedBefore)
     {
-        var deadline = DateTimeOffset.UtcNow.AddSeconds(5);
-        while (!dispatch.IsCompleted && DateTimeOffset.UtcNow < deadline)
+        var started = System.Diagnostics.Stopwatch.GetTimestamp();
+        string? watchdogState = null;
+        while (!dispatch.IsCompleted)
         {
+            if (watchdogState is null &&
+                System.Diagnostics.Stopwatch.GetElapsedTime(started) >= TimeSpan.FromSeconds(5))
+            {
+                watchdogState = $"dispatch={dispatch.Status}, saving={_isSaving}, " +
+                    $"fileOperationActive={_fileOperationCancellationSession.IsActive}, visible={IsVisible}";
+            }
             await Dispatcher.UIThread.InvokeAsync(() =>
             {
                 var newlyOwned = OwnedWindows
@@ -700,9 +712,26 @@ public sealed partial class MainWindow
             await Task.Delay(10);
         }
 
-        if (!dispatch.IsCompleted)
-            throw new TimeoutException("Shortcut dispatch did not settle within five seconds after closing newly opened owned windows.");
-        await dispatch;
+        // A failed watchdog must not release a live producer's picker, delete its save
+        // target, reset its session, or let the next catalog row reuse its window.
+        // Keep pumping owned dialogs until that same dispatch is terminal; the watchdog
+        // still fails even if the operation subsequently succeeds. The test host's hang
+        // timeout bounds a producer that never terminates.
+        try
+        {
+            await dispatch;
+        }
+        catch (Exception ex) when (watchdogState is not null)
+        {
+            throw new TimeoutException(WatchdogFailureNote() + " The dispatch subsequently faulted.", ex);
+        }
+        if (watchdogState is not null)
+            throw new TimeoutException(WatchdogFailureNote());
+
+        string WatchdogFailureNote() =>
+            "Shortcut dispatch did not settle within five seconds after closing newly opened owned windows. " +
+            $"At the watchdog: {watchdogState}. The owned dispatch was drained before fixture cleanup " +
+            $"(elapsed={System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalSeconds:F3}s).";
     }
 
     private static bool TryResolveSharedShortcutInteraction(
