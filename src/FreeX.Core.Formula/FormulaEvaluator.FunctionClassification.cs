@@ -187,7 +187,11 @@ public sealed partial class FormulaEvaluator
         // can run against it. Without this, a bare CellRefNode falls through to a plain scalar
         // with no row provenance and the hidden-row/nested-aggregate checks are silently skipped
         // (see R57-formula-subtotal-aggregate-5-2).
-        "SUBTOTAL", "AGGREGATE"
+        "SUBTOTAL", "AGGREGATE",
+        // LARGE/SMALL ignore a logical or text cell reached through a reference (LARGE(A1,1) with
+        // A1 = TRUE is #NUM!) but coerce the same value written directly (LARGE(TRUE,1) = 1), so
+        // their array argument must arrive as a range when it is a bare cell reference.
+        "LARGE", "SMALL"
     };
 
     private static bool IsAggregateFunction(string name) =>
@@ -303,6 +307,7 @@ public sealed partial class FormulaEvaluator
         {
             "SUBTOTAL" => argIndex >= 1,
             "AGGREGATE" => argIndex >= 2,
+            "LARGE" or "SMALL" => argIndex == 0,
             _ => true
         };
 

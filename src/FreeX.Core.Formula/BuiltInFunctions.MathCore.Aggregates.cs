@@ -148,15 +148,19 @@ public static partial class BuiltInFunctions
         var secondIsReferenceArray = second is RangeValue;
         var firstRange = first is RangeValue range0 ? range0 : SingleCellArray(first);
         var secondRange = second is RangeValue range1 ? range1 : SingleCellArray(second);
-        if (firstRange.RowCount != secondRange.RowCount || firstRange.ColCount != secondRange.ColCount)
+        // Excel pairs the two arrays element by element in row order, so only the counts must
+        // match: a 3x1 range pairs with a 1x3 range (Excel's cached SUMX2MY2(B8:B10,G8:I8) in
+        // Apache POI's FormulaEvalTestData). With no numeric pair at all the result is #DIV/0!.
+        var count = firstRange.RowCount * firstRange.ColCount;
+        if (count != secondRange.RowCount * secondRange.ColCount)
             return ErrorValue.NA;
 
         double total = 0;
-        for (var row = 0; row < firstRange.RowCount; row++)
-            for (var col = 0; col < firstRange.ColCount; col++)
+        var pairs = 0;
+        for (var index = 0; index < count; index++)
             {
-                var left = firstRange.Cells[row, col];
-                var right = secondRange.Cells[row, col];
+                var left = firstRange.Cells[index / firstRange.ColCount, index % firstRange.ColCount];
+                var right = secondRange.Cells[index / secondRange.ColCount, index % secondRange.ColCount];
                 if (left is ErrorValue leftError) return leftError;
                 if (right is ErrorValue rightError) return rightError;
                 if (!TrySumXPairNumber(left, firstIsReferenceArray, out var x, out var leftErrorValue))
@@ -172,10 +176,11 @@ public static partial class BuiltInFunctions
                 }
 
                 total += map(x, y);
+                pairs++;
                 if (!double.IsFinite(total)) return ErrorValue.Num;
             }
 
-        return NumberResult(total);
+        return pairs == 0 ? ErrorValue.DivByZero : NumberResult(total);
     }
 
     private static bool TrySumXPairNumber(ScalarValue value, bool isReferenceArray, out double number, out ErrorValue? error)
