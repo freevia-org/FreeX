@@ -62,6 +62,32 @@ public sealed class NamedStyleCatalogDeltaCommandTests
         document.Styles[style.Id].Should().BeSameAs(definition); p.Runs[0].StyleId.Should().Be(style.Id);
     }
 
+    [Fact]
+    public void LazyApplyThenModifyUndoModifyUndoApplyKeepsLegitimateCatalogOwnershipAndSavedIdentity()
+    {
+        var document = TextDocument.CreateEmpty(); var paragraph = (Paragraph)document.Blocks[0];
+        var bus = new DocumentCommandBus(new Context(document)); var saved = bus.GetCommittedState();
+        saved.Availability.Should().Be(DocumentCommittedStateAvailability.Available); saved.Identity.Should().NotBeNull();
+        var before = document.Styles.ToArray();
+        DocumentUndoGroupExecutor.Execute(bus, new IDocumentCommand[]
+        {
+            new NamedStyleCatalogDeltaCommand(document, "IntenseQuote"),
+            new SourceBoundParagraphFormattingCommand(document, 0, paragraph, paragraph.Formatting, "IntenseQuote")
+        }, "Apply Style");
+        var applied = bus.GetCommittedState(); applied.Identity.Should().NotBe(saved.Identity);
+        bus.Execute(new StyleCatalogCommand("Modify Style", current =>
+            StyleManager.ModifyStyle(current, "IntenseQuote", run: current.Styles["IntenseQuote"].Run with { ColorHex = "#123456" })));
+        bus.Undo().Should().BeTrue(); bus.GetCommittedState().Identity.Should().Be(applied.Identity);
+        Action undoApply = () => bus.Undo(); undoApply.Should().NotThrow(
+            "Undo of a legitimate later catalog command must restore the ownership needed by the earlier typed delta");
+        document.Styles.ContainsKey("IntenseQuote").Should().BeFalse();
+        document.Styles.Keys.Should().Equal(before.Select(pair => pair.Key));
+        before.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
+        bus.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+        bus.GetCommittedState().Identity.Should().Be(saved.Identity);
+        bus.Redo().Should().BeTrue(); bus.GetCommittedState().Identity.Should().Be(applied.Identity);
+    }
+
     private sealed class Context(TextDocument document) : IDocumentCommandContext
     { public TextDocument Document => document; }
 }

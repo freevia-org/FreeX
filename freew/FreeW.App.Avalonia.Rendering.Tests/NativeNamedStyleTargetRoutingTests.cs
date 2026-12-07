@@ -1,3 +1,4 @@
+using FreeW.App.Presentation.Shell;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using Avalonia.Input;
@@ -214,9 +215,15 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             var id = kind == "paragraph" ? "IntenseQuote" : "IntenseEmphasis";
             document.Styles.ContainsKey(id).Should().BeFalse(); editor.Document.Styles.ContainsKey(id).Should().BeFalse();
             var before = Snapshot(document); var title = window.Title; var existing = document.Styles.ToArray();
+            var fileOwner = (OpenDocumentFileSession)typeof(MainWindow).GetField("_documentSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(window)!;
+            var saved = fileOwner.Editing.GetCommittedState(); saved.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+            saved.Identity.Should().NotBeNull(); saved.Identity.Should().Be(fileOwner.SavedIdentity); fileOwner.IsDirty.Should().BeFalse();
             editor.ApplyNamedStyle(id).Should().Be(id); Layout(window);
             document.Styles.ContainsKey(id).Should().BeTrue("the canonical file, not just its note projection, owns style resources");
             editor.Document.Styles.ContainsKey(id).Should().BeTrue();
+            var acceptedState = fileOwner.Editing.GetCommittedState();
+            acceptedState.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+            acceptedState.Identity.Should().NotBe(saved.Identity); fileOwner.IsDirty.Should().BeTrue();
             var added = document.Styles[id]; var target = Target(document, surface);
             if (kind == "paragraph") target.StyleId.Should().Be(id);
             else target.Runs.Where(run => run.Text.Length > 0).Should().OnlyContain(run => run.StyleId == id);
@@ -232,10 +239,16 @@ public sealed class NativeNamedStyleTargetRoutingTests(Xunit.Abstractions.ITestO
             window.Editor.Undo(); Layout(window); Snapshot(document).Should().Be(before);
             document.Styles.ContainsKey(id).Should().BeFalse(); editor.Document.Styles.ContainsKey(id).Should().BeFalse();
             window.Title.Should().Be(title, "Undo restores the actual saved source, including its catalog");
+            var undoneState = fileOwner.Editing.GetCommittedState();
+            undoneState.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+            undoneState.Identity.Should().Be(saved.Identity); fileOwner.IsDirty.Should().BeFalse();
             window.Editor.CanUndo.Should().BeFalse(); window.Editor.CanRedo.Should().BeTrue();
             existing.Should().OnlyContain(pair => ReferenceEquals(pair.Value, document.Styles[pair.Key]));
             window.Editor.Redo(); Layout(window); Snapshot(document).Should().Be(after);
             document.Styles[id].Should().BeSameAs(added); window.Editor.CanRedo.Should().BeFalse();
+            var redoneState = fileOwner.Editing.GetCommittedState();
+            redoneState.Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+            redoneState.Identity.Should().Be(acceptedState.Identity); fileOwner.IsDirty.Should().BeTrue();
         }, ordered);
 
     public static IEnumerable<object[]> TrackedRefusalCases =>
