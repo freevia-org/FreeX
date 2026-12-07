@@ -16,6 +16,7 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
     private readonly HashSet<Paragraph> _covered = new(ReferenceEqualityComparer.Instance);
     private readonly List<(int Key, Comment Value)> _removed = [];
     private readonly List<AnnotationCommentCleanupPolicy.ReferenceRemoval> _references = [];
+    private readonly List<AnnotationReferenceOwnership> _referenceParents = [];
     private readonly HashSet<int> _lost = [];
     private object?[] _beforeOutside = [];
     private object?[] _afterOutside = [];
@@ -99,6 +100,8 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
             if (_candidates.TryGetValue(id, out var comment)) _removed.Add((id, comment));
         foreach (var paragraph in AnnotationCommentCleanupPolicy.Paragraphs(Owner.Document))
             if (AnnotationCommentCleanupPolicy.PlanReferenceRemoval(paragraph, _roots, _lost) is { } plan) _references.Add(plan);
+        foreach (var reference in _references)
+            if (!_covered.Contains(reference.Paragraph)) _referenceParents.Add(AnnotationReferenceOwnership.Prepare(Owner.Document, reference.Paragraph));
         _removedSlots = new bool[_removed.Count]; _publishedReferences = new bool[_references.Count];
         _beforeOutside = ReadOutside(); _prepared = true;
     }
@@ -200,6 +203,7 @@ internal sealed class NotePlanAnnotationDeltaCommand : INotePlanPostCommand,
         foreach (var entry in _removed) capture.Add(Owner.Document, "annotation-comment:" + entry.Key,
             () => [Owner.Document.Comments.GetValueOrDefault(entry.Key)]);
         foreach (var reference in _references) capture.Block(reference.Paragraph);
+        foreach (var parent in _referenceParents) parent.Capture(capture);
         capture.Add(this, "outside-anchors", ReadOutside);
     }
     public void ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
