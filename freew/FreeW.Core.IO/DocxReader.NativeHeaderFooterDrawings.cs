@@ -341,7 +341,11 @@ public static partial class DocxReader
         // This is a refusal/dispatch fence, not name-based admission. The existing decoder tries
         // WordArt before Shape; a rich shape cannot be certified if that route would flatten it.
         if (NativeRoutesToWordArt(shape, decoderName)) return NativeWordArt(shape, grouped);
-        if (grouped && NativeLegacyPlaceholder(shape)) return true;
+        // These prefix branches precede ordinary Shape decoding in ReadDrawingGroup. A failed
+        // finite certificate must not fall through to a different representation that the decoder
+        // would discard. A real text body keeps the payload-first WordArt/Shape route above/below.
+        if (grouped && shape.Element(Wps + "txbx")?.Element(W + "txbxContent") is null
+            && NativeRoutesToLegacyPlaceholder(decoderName)) return NativeLegacyPlaceholder(shape);
         if (!NativeNode(shape, "", Wps + "cNvPr", Wps + "cNvSpPr", Wps + "cNvCnPr", Wps + "spPr", Wps + "txbx", Wps + "bodyPr")
             || !NativeOne(shape, Wps + "spPr") || !NativeOne(shape, Wps + "bodyPr")
             || shape.Elements(Wps + "cNvSpPr").Count() + shape.Elements(Wps + "cNvCnPr").Count() != 1) return false;
@@ -448,6 +452,12 @@ public static partial class DocxReader
     private static bool NativeRectanglePreset(XElement preset)
         => NativeNode(preset, "prst", A + "avLst") && NativeRequiredValue(preset, "prst", "rect")
             && NativeOne(preset, A + "avLst") && NativeEmpty(preset.Element(A + "avLst")!);
+
+    private static bool NativeRoutesToLegacyPlaceholder(string? name)
+        => name is not null && (name.StartsWith("GroupChild:Image", StringComparison.Ordinal)
+            || name.StartsWith("GroupChild:Chart:", StringComparison.Ordinal)
+            || name.StartsWith("GroupChild:SmartArt", StringComparison.Ordinal)
+            || name.StartsWith("GroupChild:WordArt:", StringComparison.Ordinal));
 
     private static bool NativeLegacyPlaceholder(XElement shape)
     {

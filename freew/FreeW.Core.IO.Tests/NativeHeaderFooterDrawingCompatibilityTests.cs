@@ -57,6 +57,24 @@ public sealed class NativeHeaderFooterDrawingCompatibilityTests
         AssertValid(input); AssertSourceRetainedOrRefused(input);
     }
 
+    [Theory]
+    [InlineData("GroupChild:Image:UnrecognizedSuffix")]
+    [InlineData("GroupChild:SmartArtUnrecognizedSuffix")]
+    [InlineData("GroupChild:Chart:UnrecognizedKind")]
+    [InlineData("GroupChild:WordArt:FillBlue")]
+    public void TextlessLegacyDecoderPrefixesOutsideFiniteProtocolRequireActualSourceRetention(string marker)
+    {
+        var input = Patch(Write(GroupDocument(new Shape(ShapeKind.Rectangle, 90, 40, "#C0C0C0"))), root =>
+            root.Descendants(Wpg + "wgp").Single().Elements(Wps + "wsp").First()
+                .Element(Wps + "cNvPr")!.SetAttributeValue("name", marker));
+        AssertValid(input);
+        var source = Xml(input).Descendants(Wpg + "wgp").Single().Elements(Wps + "wsp").First();
+        ((string?)source.Element(Wps + "cNvPr")!.Attribute("name")).Should().Be(marker);
+        source.Elements(Wps + "txbx").Should().BeEmpty("no actual text payload can take precedence over the legacy decoder prefix");
+        ((string?)source.Element(Wps + "spPr")!.Element(A + "solidFill")!.Element(A + "srgbClr")!.Attribute("val")).Should().Be("C0C0C0");
+        AssertSourceRetainedOrRefused(input);
+    }
+
     [Fact]
     public void RichTextboxWhoseLabelSelectsWordArtMustNotFlattenItsParagraphAndRevisionData()
     {
