@@ -26,6 +26,9 @@ public sealed class StoryParagraphCompositionLedger
         bool FieldLocked, bool FieldCodeVisible, int? OriginalRunIndex, int OriginOffset, long? InsertedVersion);
 
     public enum Phase { Active, Accepted, Canceled }
+    /// <summary>Virtual native marked selections can split a grapheme, but never a UTF16 scalar.
+    /// This does not change the canonical editor's grapheme navigation policy.</summary>
+    public enum RangeBoundaryPolicy { Grapheme, UnicodeScalar }
     public enum OperationStatus { Updated, Accepted, Canceled, NoChange, Refused, Stale }
     public enum RefusalReason { InvalidRange, InvalidText, InvalidTypingStyle, UnsupportedTransition, Completed, VersionExhausted }
 
@@ -75,7 +78,9 @@ public sealed class StoryParagraphCompositionLedger
 
     private readonly Snapshot _original;
     private Snapshot _current;
-    private StoryParagraphCompositionLedger(Snapshot original) => _original = _current = original;
+    private readonly RangeBoundaryPolicy _boundaryPolicy;
+    private StoryParagraphCompositionLedger(Snapshot original, RangeBoundaryPolicy boundaryPolicy)
+    { _original = _current = original; _boundaryPolicy = boundaryPolicy; }
     public Snapshot Current => _current;
 
     /// <summary>
@@ -83,15 +88,16 @@ public sealed class StoryParagraphCompositionLedger
     /// structural/owned paragraph payloads need separate edit/cleanup policy and are not admitted here.
     /// A null result is unsupported input or an unsafe initial UTF-16/grapheme selection.
     /// </summary>
-    public static StoryParagraphCompositionLedger? Create(Paragraph source, TextRange selection)
+    public static StoryParagraphCompositionLedger? Create(Paragraph source, TextRange selection,
+        RangeBoundaryPolicy boundaryPolicy = RangeBoundaryPolicy.Grapheme)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (!Supported(source) || !RangeFits(source.PlainText, selection)) return null;
+        if (!Enum.IsDefined(boundaryPolicy) || !Supported(source) || !RangeFits(source.PlainText, selection, boundaryPolicy)) return null;
         var pieces = source.Runs.Select((run, index) => new Piece(run.Text, run.Formatting, run.StyleId,
             run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip, run.FieldLocked, run.FieldCodeVisible,
             index, 0, null)).ToArray();
         return new(new Snapshot(0, Phase.Active, pieces, selection, null, null,
-            source.Formatting, source.StyleId, source.MarkFormatting));
+            source.Formatting, source.StyleId, source.MarkFormatting), boundaryPolicy);
     }
 
     public Result SetMarked(long expectedVersion, string text, TextRange selectedInNewMark,
@@ -213,12 +219,15 @@ public sealed class StoryParagraphCompositionLedger
         return true;
     }
 
-    private static bool RangeFits(string text, TextRange range) => range.Start >= 0 && range.Length >= 0
+    private bool RangeFits(string text, TextRange range) => RangeFits(text, range, _boundaryPolicy);
+    private static bool RangeFits(string text, TextRange range, RangeBoundaryPolicy policy) => range.Start >= 0 && range.Length >= 0
         && range.Start <= text.Length && range.Length <= text.Length - range.Start
-        && Boundary(text, range.Start) && Boundary(text, range.Start + range.Length);
+        && Boundary(text, range.Start, policy) && Boundary(text, range.Start + range.Length, policy);
 
-    private static bool Boundary(string text, int offset) => offset == 0 || offset == text.Length
-        || Array.BinarySearch(StringInfo.ParseCombiningCharacters(text), offset) >= 0;
+    private static bool Boundary(string text, int offset, RangeBoundaryPolicy policy) => offset == 0 || offset == text.Length
+        || (policy == RangeBoundaryPolicy.UnicodeScalar
+            ? !(char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset]))
+            : Array.BinarySearch(StringInfo.ParseCombiningCharacters(text), offset) >= 0);
 
     private static bool Literal(string text)
     {

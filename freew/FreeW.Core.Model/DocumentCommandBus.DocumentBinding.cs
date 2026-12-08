@@ -95,6 +95,8 @@ public sealed partial class DocumentCommandBus
             catch { _lastFailureLeftSourceUnchanged = true; throw; }
             _lastFailureLeftSourceUnchanged = false;
         }
+        private bool PureChildRefusal => ShapeTextCommandAdmission.IsPureRefusal(child)
+            || child is PreparedBodyCompositionCommand { PureAdmissionRefusal: true };
         public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
         public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
         {
@@ -117,12 +119,14 @@ public sealed partial class DocumentCommandBus
         public void ValidateApplyOwnership(IDocumentCommandContext context)
         {
             ValidateAdmission(context);
-            if (child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateApplyOwnership(viewContext);
+            try { if (child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateApplyOwnership(viewContext); }
+            catch { _lastFailureLeftSourceUnchanged = PureChildRefusal; throw; }
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
             ValidateAdmission(context);
-            if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateRevertOwnership(viewContext);
+            try { if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded) guarded.ValidateRevertOwnership(viewContext); }
+            catch { _lastFailureLeftSourceUnchanged = PureChildRefusal; throw; }
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
@@ -133,9 +137,9 @@ public sealed partial class DocumentCommandBus
             }
             catch
             {
-                // This flag is freshly set only by the two sealed shape commands' pure
-                // ReadOnly/Final pre-write guard, never by an arbitrary child exception.
-                _lastFailureLeftSourceUnchanged = ShapeTextCommandAdmission.IsPureRefusal(child);
+                // Only these concrete commands certify an invocation-local pre-write refusal.
+                // An arbitrary child exception is never proof of unchanged source.
+                _lastFailureLeftSourceUnchanged = PureChildRefusal;
                 throw;
             }
         }
@@ -157,7 +161,7 @@ public sealed partial class DocumentCommandBus
             }
             catch (Exception failure)
             {
-                if (ShapeTextCommandAdmission.IsPureRefusal(child))
+                if (PureChildRefusal)
                 {
                     _lastFailureLeftSourceUnchanged = true; _needsRevert = false;
                     throw; // The child's Apply recheck refused before publishing any source.
