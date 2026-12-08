@@ -28,6 +28,7 @@ public sealed class KeepWithNextTablePaginationTests
     [InlineData("kept-chain")]
     [InlineData("tail-not-reserved")]
     [InlineData("repeated-header")]
+    [InlineData("repeated-header-no-keep")]
     [InlineData("huge-splittable")]
     [InlineData("huge-cantsplit")]
     [InlineData("overpage-chain")]
@@ -71,16 +72,28 @@ public sealed class KeepWithNextTablePaginationTests
                     actual.Papers.Should().HaveCount(2);
                     break;
                 case "repeated-header":
-                    // A repeating table header is itself the first authored row. Keeping it with
-                    // the heading must not reserve every later body row or suppress later repeats.
-                    (20d + 30).Should().BeLessThan(capacity - 100);
-                    On(actual, "HEADING", 0);
-                    actual.Markers["ROW0"].Select(point => point.Page).Should().Equal(0, 1, 2);
+                    // This header paragraph explicitly keeps with the first BODY row. That is
+                    // authored keepNext, NOT an automatic grouping implication of tblHeader.
+                    fixture.Table.Rows[0].Cells[0].Paragraphs.Single().Formatting.KeepWithNext.Should().BeTrue();
+                    (20d + 30 + 80).Should().BeGreaterThan(capacity - 100).And.BeLessThan(capacity);
+                    (20d + 30 + 80 + 80).Should().BeGreaterThan(capacity,
+                        "the terminal table must not be reserved whole just to satisfy its leading kept group");
+                    On(actual, "HEADING", 1);
+                    actual.Markers["ROW0"].Select(point => point.Page).Should().Equal(1, 2);
                     On(actual, "ROW1", 1); On(actual, "ROW2", 2);
                     actual.Papers.Should().HaveCount(3);
                     foreach (var page in new[] { 1, 2 })
                         actual.Markers["ROW0"].Single(point => point.Page == page).Baseline.Y.Should()
                             .BeLessThan(actual.Markers[page == 1 ? "ROW1" : "ROW2"].Single().Baseline.Y);
+                    break;
+                case "repeated-header-no-keep":
+                    // Separate existing repetition-only source contract. Do not infer this
+                    // compatibility behavior proves Word/WPF automatically allows orphan headers.
+                    fixture.Table.Rows[0].Cells[0].Paragraphs.Single().Formatting.KeepWithNext.Should().BeFalse();
+                    (20d + 30).Should().BeLessThan(capacity - 100);
+                    On(actual, "HEADING", 0);
+                    actual.Markers["ROW0"].Select(point => point.Page).Should().Equal(0, 1, 2);
+                    On(actual, "ROW1", 1); On(actual, "ROW2", 2); actual.Papers.Should().HaveCount(3);
                     break;
                 case "huge-splittable":
                 case "huge-cantsplit":
@@ -101,7 +114,10 @@ public sealed class KeepWithNextTablePaginationTests
                     break;
                 case "overpage-chain":
                     (10d * 20 + 40).Should().BeGreaterThan(capacity);
-                    actual.Papers.Length.Should().BeInRange(2, 4);
+                    // OOXML keepNext: an oversized kept set starts on a new page and then flows
+                    // with breaks as needed. The preceding unkept FILL is not part of that set.
+                    On(actual, "FILL", 0); On(actual, "CHAIN00", 1);
+                    actual.Papers.Length.Should().BeInRange(3, 4);
                     var chain = Enumerable.Range(0, 10).Select(index => $"CHAIN{index:D2}").Append("ROW0").ToArray();
                     for (var index = 1; index < chain.Length; index++) Before(actual, chain[index - 1], chain[index]);
                     foreach (var page in Enumerable.Range(0, actual.Papers.Length))
@@ -197,24 +213,25 @@ public sealed class KeepWithNextTablePaginationTests
         {
             "kept-chain" or "header-capacity" => new[] { 60d },
             "tail-not-reserved" => new[] { 40d, 50, 50 },
-            "repeated-header" => new[] { 30d, 80, 80 },
+            "repeated-header" or "repeated-header-no-keep" => new[] { 30d, 80, 80 },
             "huge-splittable" or "huge-cantsplit" => new[] { 300d },
             "overpage-chain" => new[] { 40d },
             _ => new[] { 80d },
         };
         var table = Table.Create(heights.Length, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 360;
         table.ColumnWidthsPt.Clear(); table.ColumnWidthsPt.Add(360); table.DefaultCellMargins = new TableCellMargins(0, 0, 0, 0);
-        table.Formatting = table.Formatting with { Borders = false, HeaderRow = false, BandedRows = false,
-            RepeatHeaderRow = scenario == "repeated-header" };
+        var repeat = scenario is "repeated-header" or "repeated-header-no-keep";
+        table.Formatting = table.Formatting with { Borders = false, HeaderRow = false, BandedRows = false, RepeatHeaderRow = repeat };
         for (var row = 0; row < heights.Length; row++)
         {
             table.Rows[row].HeightPt = heights[row]; table.Rows[row].HeightRule = TableRowHeightRule.Exact;
             table.Rows[row].AllowBreakAcrossPages = scenario != "huge-cantsplit";
-            table.Rows[row].IsRepeatingHeader = scenario == "repeated-header" && row == 0;
-            var cell = table.Rows[row].Cells[0]; cell.Paragraphs.Clear(); cell.Paragraphs.Add(Text($"ROW{row}", 20));
+            table.Rows[row].IsRepeatingHeader = repeat && row == 0;
+            var cell = table.Rows[row].Cells[0]; cell.Paragraphs.Clear();
+            cell.Paragraphs.Add(Text($"ROW{row}", 20, scenario == "repeated-header" && row == 0));
         }
         document.Blocks.Add(table); HeaderFooter.ValidateOrderedDocumentOwnership(document);
-        return new(document, table, heading, markers, scenario == "repeated-header");
+        return new(document, table, heading, markers, repeat);
     }
 
     private sealed class Fixture : IDisposable
