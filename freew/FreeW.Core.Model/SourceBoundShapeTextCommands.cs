@@ -48,7 +48,9 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         + _beforeState.Sum(state => (long)state.EstimatedBytes) + _afterState.Sum(state => (long)state.EstimatedBytes));
     public bool HasEffect(IDocumentCommandContext context)
     {
-        Validate(context, false); return !_beforeState.SequenceEqual(_afterState) || !_before.BookmarkBoundaries.SequenceEqual(_after.BookmarkBoundaries);
+        Validate(context, false);
+        return ShapeTextCommandAdmission.AllowsWrite(context.Document)
+            && (!_beforeState.SequenceEqual(_afterState) || !_before.BookmarkBoundaries.SequenceEqual(_after.BookmarkBoundaries));
     }
     private void Validate(IDocumentCommandContext context, bool undo)
     {
@@ -61,7 +63,11 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
             || !_source.BookmarkBoundaries.SequenceEqual((undo ? _after : _before).BookmarkBoundaries)
             || _beforeState.Any(state => !state.IsCurrent) || _afterState.Any(state => !state.IsCurrent)) throw ShapeTextSourceTarget.Stale();
     }
-    private void Available() => _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
+    private void Available()
+    {
+        ShapeTextCommandAdmission.RequireWrite(_target.Document);
+        _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
+    }
     public void Apply(IDocumentCommandContext context)
     {
         if (_applied) throw ShapeTextSourceTarget.Stale();
@@ -133,7 +139,9 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 384L + _before.Concat(_after).Sum(state => state.EstimatedBytes));
     public bool HasEffect(IDocumentCommandContext context)
     {
-        Validate(context, false); return _before.Length != _after.Length || _before.Where((state, index) => !state.SameValues(_after[index])).Any();
+        Validate(context, false);
+        return ShapeTextCommandAdmission.AllowsWrite(context.Document)
+            && (_before.Length != _after.Length || _before.Where((state, index) => !state.SameValues(_after[index])).Any());
     }
     private static Paragraph Clone(Paragraph source)
     {
@@ -154,7 +162,7 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     }
     public void Apply(IDocumentCommandContext context)
     {
-        if (_applied) throw ShapeTextSourceTarget.Stale(); Validate(context, false); _target.ValidateAvailability(); Publish(_after);
+        if (_applied) throw ShapeTextSourceTarget.Stale(); Validate(context, false); Available(); Publish(_after);
         if (_afterMirror is null)
         {
             _target.SyncMirror(); _afterMirror = _target.AnchorRun.Text;
@@ -176,7 +184,12 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     }
     void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context, false);
     void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) { if (_applied) Validate(context, true); }
-    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) { Validate(context, false); _target.ValidateAvailability(); }
+    private void Available()
+    {
+        ShapeTextCommandAdmission.RequireWrite(_target.Document);
+        _target.ValidateAvailability();
+    }
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) { Validate(context, false); Available(); }
     void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
     {
@@ -194,6 +207,19 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
             || !view.Read<Paragraph>(_target.Shape, "text").SequenceEqual(expected.Select(state => state.Paragraph), ReferenceEqualityComparer.Instance)
             || _before.Concat(_after).Any(state => !state.MatchesRecorded(view)))
             throw ShapeTextSourceTarget.Stale();
+    }
+}
+
+// These document-wide gates also apply to canonical peers without a native editor. Refuse an
+// initial submission before the bus opens a committed operation; inverse history and source
+// currency stay independent. The caller still plans tracking and range-specific form policy.
+internal static class ShapeTextCommandAdmission
+{
+    internal static bool AllowsWrite(TextDocument document) =>
+        !document.MarkedAsFinal && document.Protection.Mode != ProtectionMode.ReadOnly;
+    internal static void RequireWrite(TextDocument document)
+    {
+        if (!AllowsWrite(document)) throw new InvalidOperationException("The document does not allow shape text edits.");
     }
 }
 
