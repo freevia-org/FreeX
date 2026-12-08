@@ -75,8 +75,10 @@ public sealed class AutoFilterCriteriaFlyoutTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task DatePresetFiltersTheColumnAndReopensAsADynamicPreset()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task DatePresetFiltersTheColumnAndReopensAsADynamicPreset(bool useTable)
     {
         await Session.Dispatch(() =>
         {
@@ -84,7 +86,8 @@ public sealed class AutoFilterCriteriaFlyoutTests
             using var fixture = new FilterFixture(
                 [DateTimeValue.FromDateTime(today.AddDays(-1)),
                  DateTimeValue.FromDateTime(today),
-                 DateTimeValue.FromDateTime(today.AddDays(1))]);
+                 DateTimeValue.FromDateTime(today.AddDays(1))],
+                useTable);
             var panel = fixture.Open();
             var datePreset = Find<ComboBox>(panel, "AutoFilterDatePresetBox");
             var firstOperator = Find<ComboBox>(panel, "AutoFilterCriteriaOperatorBox");
@@ -97,8 +100,14 @@ public sealed class AutoFilterCriteriaFlyoutTests
             Assert.Equal(expectedCriteria, RawCriteria(panel).Text);
             Click(panel, "AutoFilterOkButton");
             Assert.Equal([2u, 4u], fixture.Sheet.FilterHiddenRows.Order());
-            Assert.Equal("today", fixture.Sheet.AutoFilter!.FilterColumns.Single().DynamicFilter!.Type);
-            Assert.Empty(fixture.Sheet.AutoFilter.FilterColumns.Single().CustomFilters);
+            var dynamicFilterType = useTable
+                ? Assert.Single(fixture.Sheet.StructuredTables.Single().FilterColumns).DynamicFilter?.Type
+                : Assert.Single(fixture.Sheet.AutoFilter!.FilterColumns).DynamicFilter?.Type;
+            var customFilterCount = useTable
+                ? Assert.Single(fixture.Sheet.StructuredTables.Single().FilterColumns).CustomFilters.Count
+                : Assert.Single(fixture.Sheet.AutoFilter!.FilterColumns).CustomFilters.Count;
+            Assert.Equal("today", dynamicFilterType);
+            Assert.Equal(0, customFilterCount);
 
             panel = fixture.Open();
             Assert.Equal(0, Find<ComboBox>(panel, "AutoFilterDatePresetBox").SelectedIndex);

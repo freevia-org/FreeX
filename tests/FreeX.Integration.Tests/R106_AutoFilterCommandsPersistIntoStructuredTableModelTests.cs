@@ -155,6 +155,57 @@ public sealed class R106_AutoFilterCommandsPersistIntoStructuredTableModelTests
         sheet.StructuredTables[0].FilterColumns.Should().BeEmpty();
     }
 
+    [Fact]
+    public void DynamicDateFilterCommand_StructuredTableRange_PersistsAndReappliesAsRelativePreset()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var today = DateOnly.FromDateTime(DateTime.Today);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Date"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), DateTimeValue.FromDateTime(today.AddDays(-1).ToDateTime(TimeOnly.MinValue)));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), DateTimeValue.FromDateTime(today.ToDateTime(TimeOnly.MinValue)));
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1));
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 9,
+            Name = "DateTable",
+            DisplayName = "DateTable",
+            Range = range,
+            HasAutoFilter = true,
+            Columns = { new StructuredTableColumnModel(1, "Date") }
+        });
+
+        var command = new FilterConditionCommand(sheet.Id, range, 0, new DynamicDateFilterCriterion("today"));
+        command.Apply(context).Success.Should().BeTrue();
+
+        sheet.FilterHiddenRows.Should().Contain(2u).And.NotContain(3u);
+        sheet.AutoFilter.Should().BeNull();
+        sheet.StructuredTables[0].FilterColumns.Should().ContainSingle();
+        sheet.StructuredTables[0].FilterColumns[0].DynamicFilter!.Type.Should().Be("today");
+        sheet.StructuredTables[0].FilterColumns[0].CustomFilters.Should().BeEmpty();
+
+        var adapter = new XlsxFileAdapter();
+        using var stream = new MemoryStream();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var reloaded = adapter.Load(stream);
+        var reloadedSheet = reloaded.Sheets[0];
+        var reloadedTable = reloadedSheet.StructuredTables.Single();
+        reloadedTable.FilterColumns.Should().ContainSingle();
+        reloadedTable.FilterColumns[0].DynamicFilter!.Type.Should().Be("today");
+        reloadedTable.FilterColumns[0].CustomFilters.Should().BeEmpty();
+
+        new ApplyStructuredTableFiltersCommand(reloadedSheet.Id, reloadedTable.Id)
+            .Apply(new TestCommandContext(reloaded))
+            .Success.Should().BeTrue();
+        reloadedSheet.FilterHiddenRows.Should().Contain(2u).And.NotContain(3u);
+
+        command.Revert(context);
+        sheet.StructuredTables[0].FilterColumns.Should().BeEmpty();
+        sheet.FilterHiddenRows.Should().BeEmpty();
+    }
+
     /// <summary>
     /// No-regression sibling: the SAME three commands applied against a plain worksheet-level
     /// AutoFilter range (no structured table at all) must keep behaving exactly as R33 already
