@@ -176,7 +176,7 @@ public sealed class FindReplaceDialogXamlTests
     }
 
     [Fact]
-    public void Dialog_KeepsFormatPickersOutOfTheCompactSurfaceUntilOptionsAreExpanded()
+    public void Dialog_OpensReplaceOptionsAndFormatPickersExpandedButCanCollapseThem()
     {
         StaTestRunner.Run(() =>
         {
@@ -195,11 +195,7 @@ public sealed class FindReplaceDialogXamlTests
                 var format = GetPrivateControl<Button>(dialog, "ReplaceFindFormatButton");
                 var chooseFromCell = GetPrivateControl<Button>(dialog, "ReplaceFindChooseFormatFromCellButton");
 
-                format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-
-                options.IsExpanded = true;
-
+                options.IsExpanded.Should().BeTrue();
                 format.Visibility.Should().Be(System.Windows.Visibility.Visible);
                 chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
 
@@ -207,6 +203,11 @@ public sealed class FindReplaceDialogXamlTests
 
                 format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
                 chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
+
+                options.IsExpanded = true;
+
+                format.Visibility.Should().Be(System.Windows.Visibility.Visible);
+                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
             }
             finally
             {

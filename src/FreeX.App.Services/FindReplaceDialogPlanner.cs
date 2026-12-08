@@ -33,6 +33,9 @@ public static class FindReplaceDialogPlanner
     /// </summary>
     public static double ResolveWpfWidth(bool optionsExpanded, bool resultsVisible) =>
         optionsExpanded || resultsVisible ? WpfExpandedWidth : WpfCompactWidth;
+
+    /// <summary>Excel opens Replace with advanced search options visible; Find starts compact.</summary>
+    public static bool OptionsExpandedAtOpen(bool replaceMode) => replaceMode;
     public const double RootMargin = 12;
     public const double AvaloniaRootRightMargin = 28;
     public const double AvaloniaRootBottomMargin = 44;
