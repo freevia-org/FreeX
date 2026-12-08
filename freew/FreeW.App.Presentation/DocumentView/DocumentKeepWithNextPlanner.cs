@@ -17,20 +17,27 @@ public static class DocumentKeepWithNextPlanner
         for (var index = 0; index < units.Count; index++)
         {
             var unit = units[index];
+            if (!double.IsFinite(unit.FullHeightDip) || unit.FullHeightDip < 0
+                || !double.IsFinite(unit.LeadingHeightDip) || unit.LeadingHeightDip < 0)
+                throw new ArgumentOutOfRangeException(nameof(units));
             if (index > 0 && unit.BarrierBefore) break;
-            height += unit.KeepsNext ? unit.FullHeightDip : unit.LeadingHeightDip;
+            var continues = unit.KeepsNext && !unit.BarrierAfter;
+            height += continues ? unit.FullHeightDip : unit.LeadingHeightDip;
             count++;
-            if (!unit.KeepsNext || unit.BarrierAfter) break;
+            if (!continues) break;
         }
         return new(count > 1 ? height : 0, count);
     }
 
     public static DocumentKeepPlacement Place(double required, double position, double currentCapacity, double freshCapacity)
     {
+        if (!double.IsFinite(required) || required < 0 || !double.IsFinite(position) || position < 0
+            || !double.IsFinite(currentCapacity) || currentCapacity < 0 || !double.IsFinite(freshCapacity) || freshCapacity < 0)
+            throw new ArgumentOutOfRangeException(nameof(required), "Keep placement requires finite nonnegative measurements.");
         if (required <= 0) return DocumentKeepPlacement.Stay;
         if (required > freshCapacity)
             return position > 0 ? DocumentKeepPlacement.OversizedHeadOnFreshPage : DocumentKeepPlacement.Stay;
-        return position + required > currentCapacity ? DocumentKeepPlacement.NextPage : DocumentKeepPlacement.Stay;
+        return position + required > currentCapacity + 1e-6 ? DocumentKeepPlacement.NextPage : DocumentKeepPlacement.Stay;
     }
 
     /// <summary>Union legal whole-row intervals with explicitly authored outgoing row keeps.

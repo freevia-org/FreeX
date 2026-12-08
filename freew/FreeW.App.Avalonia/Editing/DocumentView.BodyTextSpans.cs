@@ -543,12 +543,13 @@ public sealed partial class DocumentView
         {
             _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
             var keep = DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(pf);
-            if (keep || pf.KeepWithNext)
+            var keepNext = pf.KeepWithNext && !BodyKeepHandled(block);
+            if (keep || keepNext)
             {
-                var follow = pf.KeepWithNext ? MeasureKeepWithNextFollowOnHeight(block, textWidth) : 0;
-                ReserveCompleteParagraph(prepared.Sum(item => item.Height) + (pf.KeepWithNext ? pf.SpaceAfterPt * PxPerPoint + follow : 0));
+                var follow = keepNext ? MeasureKeepWithNextFollowOnHeight(block, textWidth) : 0;
+                ReserveCompleteParagraph(prepared.Sum(item => item.Height) + (keepNext ? pf.SpaceAfterPt * PxPerPoint + follow : 0));
             }
-            var widowBreak = !keep && !pf.KeepWithNext && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf)
+            var widowBreak = !keep && !keepNext && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf)
                 ? PlanWidowOrphanBreak(prepared.Select(item => item.Height).ToArray()) : -1;
             for (var lineIndex = 0; lineIndex < prepared.Count; lineIndex++)
             {

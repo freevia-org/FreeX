@@ -7762,6 +7762,7 @@ public sealed partial class DocumentView : Control
             _doc.MultiLevelList.NumberFormats, _doc.MultiLevelList.LevelTexts);
         var preservedNumberingMarkers = PreservedNumberingMarkerPlanner.Build(_doc);
         var hiddenBlocks = _outlineCollapse.BuildHiddenBlockIndices(_doc);
+        using var keepPass = new BodyKeepPass(this, hiddenBlocks);
         for (var blockIndex = 0; blockIndex < _doc.Blocks.Count; blockIndex++)
         {
             if (hiddenBlocks.Contains(blockIndex))
@@ -7852,6 +7853,7 @@ public sealed partial class DocumentView : Control
                     // The shared sequence is intentionally left untouched here.
                 }
 
+                PrepareBodyKeep(blockIndex, paragraph, textWidth, inset);
                 LayoutParagraphPaged(blockIndex, paragraph, textWidth, inset, marker);
 
                 if (paragraph.SectionBreak is { BreakKind: not SectionBreakKind.Continuous } sectionBreak)
@@ -10192,7 +10194,7 @@ public sealed partial class DocumentView : Control
         // divergence from WPF. Approximate the same outcome: when reserving this paragraph as a unit,
         // also require room for the space-after gap and at least the first line of the next paragraph;
         // if that combined block does not fit, the whole heading paragraph moves to the next page.
-        var keepWithNext = pf.KeepWithNext;
+        var keepWithNext = pf.KeepWithNext && !BodyKeepHandled(blockIndex);
         var supportsCompleteParagraphPlanning = indentFirst == 0
             && dropCapPlan is null
             && _wrapExclusions.Count == 0
@@ -10970,8 +10972,6 @@ public sealed partial class DocumentView : Control
         // `modelCell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default` resolution.
         TableCellMargins ResolveCellMargins(TableCell cell) =>
             cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
-        var defaultCellMargins = table.DefaultCellMargins ?? TableCellMargins.Default;
-        var defaultVerticalPad = (defaultCellMargins.TopPt + defaultCellMargins.BottomPt) * PxPerPoint;
         // Word preserves the nominal table grid and treats tblCellSpacing as a gap around each
         // physical cell surface. Keep row measurement and pagination on the nominal grid; only
         // the painted cell and its content origin consume this surface reservation.
@@ -11045,14 +11045,6 @@ public sealed partial class DocumentView : Control
                 Math.Max(1, height - top - bottom));
         }
 
-        (double Before, double After) CellParagraphSpacing(Paragraph paragraph)
-        {
-            var formatting = ResolveParagraphFmt(paragraph);
-            return (
-                formatting.SpaceBeforeIsSet ? Math.Max(0, formatting.SpaceBeforePt) * PxPerPoint : 0,
-                formatting.SpaceAfterIsSet ? Math.Max(0, formatting.SpaceAfterPt) * PxPerPoint : 0);
-        }
-
         // AV-TBL: glyphOffset is unique within this table block and is used as PlacedChar.Offset so
         // TryGetCaretRect can match (Block == tableBlockIndex && Offset == glyphOffset).
         var glyphOffset = 0;
@@ -11065,46 +11057,10 @@ public sealed partial class DocumentView : Control
         // so results are identical — just computed early enough to sum across rows.
         var rowHeights = new double[table.Rows.Count];
         for (var pr = 0; pr < table.Rows.Count; pr++)
-        {
-            var prRow = table.Rows[pr];
-            var prRowHeight = Build("Ag", RunFormatting.Default).Height + defaultVerticalPad;
-            foreach (var projected in TableGridProjection.ProjectRow(prRow))
-            {
-                var cell = projected.Cell;
-                var cellIndex = projected.CellIndex;
-                var prCol = projected.StartColumn;
-                if (prCol >= cols)
-                    break;
-                var prSpan = TableGridProjection.SpanWithinWidth(projected, cols);
-                double prCellWidth = 0;
-                for (var s = 0; s < prSpan; s++)
-                    prCellWidth += colWidths[prCol + s];
-
-                var prFmt = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                    ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
-                    : RunFormatting.Default;
-                if (EffectiveFillFor(pr, cellIndex).EffectiveBold)
-                    prFmt = prFmt with { Bold = true };
-
-                var prMargins = ResolveCellMargins(cell);
-                var prHorizontalPad = (prMargins.LeftPt + prMargins.RightPt) * PxPerPoint;
-                var prVerticalPad = (prMargins.TopPt + prMargins.BottomPt) * PxPerPoint;
-                var prInnerW = Math.Max(10, prCellWidth - prHorizontalPad);
-                var prParagraphs = cell.Paragraphs.Count > 0
-                    ? cell.Paragraphs
-                    : [new Paragraph()];
-                var prCellHeight = prParagraphs.Sum(paragraph =>
-                {
-                    var spacing = CellParagraphSpacing(paragraph);
-                    return WrapCellLines(blockIndex, importedTableCellSpacing, cell, paragraph, prFmt, prInnerW, forceBold: EffectiveFillFor(pr, cellIndex).EffectiveBold).Sum(line => line.Height)
-                        + spacing.Before + spacing.After;
-                }) + prVerticalPad;
-                if (prCellHeight > prRowHeight)
-                    prRowHeight = prCellHeight;
-            }
-            rowHeights[pr] = ApplyAuthoredTableRowHeight(prRow, prRowHeight) + flowCellSpacingRowReservation
-                + (rowBorderBands[pr] + rowBorderBands[pr + 1]) / 2;
-        }
+            rowHeights[pr] = MeasureKeepTableRow(blockIndex, table, pr, cols, colWidths, rowBorderBands,
+                preservedNumberingMarkers, importedTableCellSpacing, flowCellSpacingRowReservation, false).Height;
+        var measuredKeep = _bodyKeepPass is { } keepPass && keepPass.Tables.TryGetValue(blockIndex, out var keepTable)
+            && ReferenceEquals(keepTable.Source, table) ? keepTable : null;
 
         var floatingAnchorContentY = _layoutContentY;
         var floatingPlacement = tableLayoutPlan.FloatingPosition is { } floatingPosition
@@ -11124,7 +11080,7 @@ public sealed partial class DocumentView : Control
         // WPF suppresses synthetic table page segments when a vertical merge is present. The
         // shared layout plan already records that eligibility fact, so use it as the cross-platform
         // authority instead of repeating headers across a merge boundary.
-        var shouldRenderPlannedTablePages = _viewMode == DocumentViewMode.PrintLayout
+        var shouldRenderPlannedTablePages = measuredKeep is null && _viewMode == DocumentViewMode.PrintLayout
             && tableLayoutPlan.Pagination.Pages.Count > 1
             && !tableLayoutPlan.HasVerticalMerges;
         var plannedPagesByFirstSourceRow = shouldRenderPlannedTablePages
@@ -11154,56 +11110,10 @@ public sealed partial class DocumentView : Control
             // AV-TBL: carry the TableCell model reference and actual column index so we can emit
             // per-paragraph, per-character cell-aware PlacedChars for caret routing.
             // BE2: CellParas holds wrapped lines per-paragraph (outer list = para, inner = wrapped lines).
-            var measured = new List<(TableCell Cell, int CellIndex, int StartCol, int Span, List<List<CellWrappedLine>> CellParas, List<(double Before, double After)> ParagraphSpacings, List<double> MarkerInsets, RunFormatting Fmt)>();
-            var rowHeight = Build("Ag", RunFormatting.Default).Height + defaultVerticalPad;
-            foreach (var projected in TableGridProjection.ProjectRow(row))
-            {
-                var cell = projected.Cell;
-                var cellIndex = projected.CellIndex;
-                var col = projected.StartColumn;
-                if (col >= cols)
-                    break;
-                var span = TableGridProjection.SpanWithinWidth(projected, cols);
-                double cellWidth = 0;
-                for (var s = 0; s < span; s++)
-                    cellWidth += colWidths[col + s];
-
-                var fmt = cell.Paragraphs.Count > 0 && cell.Paragraphs[0].Runs.Count > 0
-                    ? ResolveRunFmt(cell.Paragraphs[0].Runs[0], cell.Paragraphs[0])
-                    : RunFormatting.Default;
-                var cellAppearance = EffectiveFillFor(r, cellIndex);
-                if (cellAppearance.EffectiveBold)
-                    fmt = fmt with { Bold = true };
-
-                // BE2: wrap each cell paragraph independently so multi-paragraph cells render on
-                // separate visual lines instead of collapsing onto one line via a '\n' glyph.
-                var cellMargins = ResolveCellMargins(cell);
-                var horizontalPad = (cellMargins.LeftPt + cellMargins.RightPt) * PxPerPoint;
-                var verticalPad = (cellMargins.TopPt + cellMargins.BottomPt) * PxPerPoint;
-                var innerW = Math.Max(10, cellWidth - horizontalPad);
-                var cellParagraphs = cell.Paragraphs.Count > 0
-                    ? cell.Paragraphs
-                    : [new Paragraph()];
-                var markerInsets = cellParagraphs.Select(paragraph =>
-                    preservedNumberingMarkers.TryGetValue(paragraph, out var marker)
-                        ? Build(marker.Text, ResolveListMarkerFormatting(paragraph, cellAppearance.EffectiveBold)).WidthIncludingTrailingWhitespace + 6
-                        : 0d).ToList();
-                var paragraphSpacings = cellParagraphs.Select(CellParagraphSpacing).ToList();
-                var cellParas = cellParagraphs.Select((paragraph, paragraphIndex) =>
-                    WrapCellLines(blockIndex, importedTableCellSpacing, cell, paragraph, fmt, Math.Max(10, innerW - markerInsets[paragraphIndex]),
-                        forceBold: cellAppearance.EffectiveBold, captureDiagnostics: true)).ToList();
-                var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
-                var cellHeight = lines.Sum(l => l.Height)
-                    + paragraphSpacings.Sum(spacing => spacing.Before + spacing.After)
-                    + verticalPad;
-                if (cellHeight > rowHeight)
-                    rowHeight = cellHeight;
-
-                measured.Add((cell, cellIndex, col, span, cellParas, paragraphSpacings, markerInsets, fmt));
-            }
-
-            rowHeight = ApplyAuthoredTableRowHeight(row, rowHeight) + flowCellSpacingRowReservation
-                + (rowBorderBands[r] + rowBorderBands[r + 1]) / 2;
+            var rowMeasurement = MeasureKeepTableRow(blockIndex, table, r, cols, colWidths, rowBorderBands,
+                preservedNumberingMarkers, importedTableCellSpacing, flowCellSpacingRowReservation, true);
+            var measured = rowMeasurement.Cells;
+            var rowHeight = rowMeasurement.Height;
 
             // Treat the row as a unit: reserve space on the current page (or push to next).
             var leadingBorder = r == 0 ? rowBorderBands[0] / 2 : 0;
@@ -11415,6 +11325,15 @@ public sealed partial class DocumentView : Control
             }
 
             _layoutContentY = rowContentY + leadingBorder + rowHeight + trailingBorder;
+        }
+
+        if (measuredKeep is not null)
+        {
+            RenderKeepMeasuredTable(measuredKeep, rowHeights, rowBorderBands,
+                (row, y) => RenderTableRow(row, y));
+            RegisterBodyTableBorderGroup(tableBorderSources, table);
+            _layoutContentY += 8;
+            return;
         }
 
         for (var r = 0; r < table.Rows.Count; r++)

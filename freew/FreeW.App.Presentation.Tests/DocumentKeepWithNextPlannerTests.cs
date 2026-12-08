@@ -23,6 +23,32 @@ public sealed class DocumentKeepWithNextPlannerTests
     }
 
     [Fact]
+    public void TerminalParagraphBeforeABarrierUsesItsLeadingRequirement()
+    {
+        var result = DocumentKeepWithNextPlanner.Measure([
+            new(20, 20, true), new(200, 20, true, BarrierAfter: true)]);
+        result.Should().Be(new DocumentKeepRequirement(40, 2));
+        DocumentKeepWithNextPlanner.Place(result.HeightDip, 100, 180, 180).Should().Be(DocumentKeepPlacement.Stay);
+    }
+
+    [Fact]
+    public void InvalidMeasurementsNeverSilentlyBecomeAStayDecision()
+    {
+        foreach (var invalid in new[] { double.NaN, double.PositiveInfinity, -1d })
+        {
+            Action full = () => DocumentKeepWithNextPlanner.Measure([new(invalid, 20, true)]);
+            Action leading = () => DocumentKeepWithNextPlanner.Measure([new(20, invalid, false)]);
+            Action required = () => DocumentKeepWithNextPlanner.Place(invalid, 0, 180, 180);
+            Action position = () => DocumentKeepWithNextPlanner.Place(20, invalid, 180, 180);
+            Action current = () => DocumentKeepWithNextPlanner.Place(20, 0, invalid, 180);
+            Action fresh = () => DocumentKeepWithNextPlanner.Place(20, 0, 180, invalid);
+            full.Should().Throw<ArgumentOutOfRangeException>(); leading.Should().Throw<ArgumentOutOfRangeException>();
+            required.Should().Throw<ArgumentOutOfRangeException>(); position.Should().Throw<ArgumentOutOfRangeException>();
+            current.Should().Throw<ArgumentOutOfRangeException>(); fresh.Should().Throw<ArgumentOutOfRangeException>();
+        }
+    }
+
+    [Fact]
     public void AFirstRowRequirementCanMoveTheHeadingWithoutReservingTheWholeTable()
     {
         var result = DocumentKeepWithNextPlanner.Measure([new(20, 20, true), new(300, 80, false)]);
