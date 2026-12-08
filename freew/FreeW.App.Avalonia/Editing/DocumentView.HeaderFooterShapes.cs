@@ -47,7 +47,8 @@ public sealed partial class DocumentView
         int PageIndex, double FrameLeft, Shape? Shape, FreeW.Core.Model.DrawingGroup? Group,
         double Width, double Height, bool IsFloating);
     private sealed record HfShapePaint(FloatingShapeData? Shape, FloatingGroupData? Group, Rect Clip,
-        bool BehindText, int ZOrder, IReadOnlyList<HeaderFooterShapeRenderInstance> Instances);
+        bool BehindText, int ZOrder, IReadOnlyList<HeaderFooterShapeRenderInstance> Instances,
+        HfDrawingAnchor Anchor);
     private readonly List<HfShapePaint> _headerFooterShapePaint = [];
     private IReadOnlyList<HeaderFooterShapeRenderInstance> _headerFooterShapeInstances = Array.Empty<HeaderFooterShapeRenderInstance>();
 
@@ -56,7 +57,12 @@ public sealed partial class DocumentView
         HeaderFooterShapeLayoutIsCurrent ? _headerFooterShapeInstances : Array.Empty<HeaderFooterShapeRenderInstance>();
 
     public bool IsHeaderFooterShapeRenderInstanceCurrent(HeaderFooterShapeRenderInstance instance) =>
-        HeaderFooterShapeLayoutIsCurrent && ReferenceEquals(instance.SourceTarget.Document, _doc)
+        HeaderFooterShapeLayoutIsCurrent && HeaderFooterShapeSourceIsCurrent(instance);
+
+    // Export can materialize print geometry through Relayout without arranging a native control.
+    // Source/binding currentness remains mandatory independently of visual layout validity.
+    private bool HeaderFooterShapeSourceIsCurrent(HeaderFooterShapeRenderInstance instance) =>
+        ReferenceEquals(instance.SourceTarget.Document, _doc)
         && ReferenceEquals(_doc, CommandSourceDocument)
         && ReferenceEquals(instance.Binding, _caretBindingIdentity)
         && (!_hasOpenDocumentBinding || _documentViewLease?.IsCurrent == true && IsSharedDocumentBindingCurrent)
@@ -163,7 +169,7 @@ public sealed partial class DocumentView
             }
             if (occurrence.Count == 0) continue;
             var copied = Array.AsReadOnly(occurrence.ToArray());
-            _headerFooterShapePaint.Add(new(shapeData, groupData, clip, behind, zOrder, copied));
+            _headerFooterShapePaint.Add(new(shapeData, groupData, clip, behind, zOrder, copied, anchor));
             instances.AddRange(occurrence);
         }
         _headerFooterShapeInstances = Array.AsReadOnly(instances.ToArray());

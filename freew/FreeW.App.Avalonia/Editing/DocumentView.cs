@@ -4449,6 +4449,13 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        // The live compositor paints HF-behind before BODY floating drawings. Reuse these same
+        // buckets so later insertion/count bookkeeping also includes the physical HF occurrences.
+        foreach (var (pageIndex, operations) in BuildHeaderFooterShapePdfOps(behindText: true, pageHeightPt))
+        {
+            while (floatingBehindOpsByPage.Count <= pageIndex) floatingBehindOpsByPage.Add([]);
+            floatingBehindOpsByPage[pageIndex].AddRange(operations);
+        }
         AddFloatingDrawingOps(behindText: true, target: floatingBehindOpsByPage);
         AddFloatingDrawingOps(behindText: false, target: floatingInFrontOpsByPage);
 
@@ -4726,6 +4733,12 @@ public sealed partial class DocumentView : Control
                 EnsurePage(textPage);
                 pagesOps[textPage].AddRange(BuildPdfHeaderFooterText(item, textPage, pageHeightPt, shapedFonts));
             }
+        }
+
+        foreach (var (pageIndex, operations) in BuildHeaderFooterShapePdfOps(behindText: false, pageHeightPt))
+        {
+            EnsurePage(pageIndex);
+            pagesOps[pageIndex].AddRange(operations);
         }
 
         foreach (var surface in _noteTableSurfaces)
@@ -6585,15 +6598,14 @@ public sealed partial class DocumentView : Control
         if (plan.Text is null)
             return;
 
-        var cachedLayout = _floatingShapes
-            .Concat(_inlineShapes)
-            .FirstOrDefault(item => item.BlockIndex == snapshot.BlockIndex
-                && item.RunIndex == snapshot.RunIndex)
-            ?.TextLayout;
-        var layout = cachedLayout ?? DrawingObjectTextLayoutPlanner.LayoutPlan(
+        // Regenerate from this exact immutable leaf plan. A BODY (block,run) tuple cannot identify
+        // a grouped child or an HF occurrence, and rotated text needs the same swapped local frame
+        // as native paint/caret layout. No sibling/outer drawing's mutable cache is consulted.
+        var rotated = plan.Text.Direction is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270;
+        var layout = DrawingObjectTextLayoutPlanner.LayoutPlan(
             plan.Text,
-            sourceRect.Width,
-            sourceRect.Height,
+            rotated ? sourceRect.Height : sourceRect.Width,
+            rotated ? sourceRect.Width : sourceRect.Height,
             (value, formatting) => Build(value, formatting).WidthIncludingTrailingWhitespace,
             formatting => Build("Ag", formatting).Height);
         if (layout is null)
@@ -6665,6 +6677,18 @@ public sealed partial class DocumentView : Control
                     plan.Text.Direction == ShapeTextDirection.Rotate90 ? 90 : -90,
                     textOps));
             }
+        }
+
+        // Match native shape-text clipping after its local text-direction transform, before the
+        // outer shape/group transforms. Insets change layout margins, not this frame clip policy.
+        if (ops.Count > textStartIndex)
+        {
+            var textOps = ops.Skip(textStartIndex).ToArray();
+            ops.RemoveRange(textStartIndex, ops.Count - textStartIndex);
+            ops.Add(new PdfClipGroup(
+                (sourceRect.Left - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt,
+                pageHeightPt - (sourceRect.Bottom - pageTopDip) / PxPerPoint,
+                sourceRect.Width / PxPerPoint, sourceRect.Height / PxPerPoint, textOps));
         }
     }
 

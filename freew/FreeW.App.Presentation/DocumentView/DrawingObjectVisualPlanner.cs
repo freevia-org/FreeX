@@ -101,6 +101,9 @@ public sealed record DrawingObjectTextPlan(
 {
     public IReadOnlyList<DrawingObjectTextParagraphPlan> Paragraphs { get; init; } = [];
 
+    /// <summary>Immutable authored source values; null retains the existing generic-plan contract.</summary>
+    public ShapeTextBodyProperties? BodyProperties { get; init; }
+
     public bool IsRich => Paragraphs
         .SelectMany(paragraph => paragraph.Runs)
         .Any(run => run.Formatting != RunFormatting.Default);
@@ -163,7 +166,8 @@ public static class DrawingObjectTextLayoutPlanner
             && shape.TextParagraphs[0].Formatting == ParagraphFormatting.Default;
         return new DrawingObjectTextPlan(shape.PlainText, shape.TextDirection)
         {
-            Paragraphs = isCompactPlainText ? [] : paragraphs
+            Paragraphs = isCompactPlainText ? [] : paragraphs,
+            BodyProperties = shape.TextBodyProperties,
         };
     }
 
@@ -196,7 +200,8 @@ public static class DrawingObjectTextLayoutPlanner
             };
         }
 
-        var contentWidth = Math.Max(1, widthDip - TextInsetDip * 2);
+        var frame = ShapeTextFramePlanner.Resolve(plan.BodyProperties, widthDip, heightDip);
+        var contentWidth = frame.Width;
         var lines = new List<TextLayoutLine>();
         var current = new TextLayoutLine(0, lineHeight(RunFormatting.Default), TextAlignment.Left);
         lines.Add(current);
@@ -337,6 +342,13 @@ public static class DrawingObjectTextLayoutPlanner
 
         var glyphs = new List<DrawingObjectTextGlyphPlan>();
         var carets = new List<DrawingObjectTextCaretStopPlan>();
+        // Measure the whole text block before applying its anchor or clipping. Centering the
+        // smallest text bounds is separate from paragraph alignment within those bounds.
+        var naturalWidth = lines.Max(line => line.Width);
+        var naturalHeight = lines.Sum(line => line.LineHeight);
+        var alignmentWidth = frame.CenterTextBounds ? naturalWidth : contentWidth;
+        var blockX = frame.Left + (frame.CenterTextBounds ? (contentWidth - naturalWidth) / 2 : 0);
+        var blockY = frame.Top + ShapeTextFramePlanner.VerticalOffset(frame, naturalHeight);
         var y = 0d;
         for (var linePosition = 0; linePosition < lines.Count; linePosition++)
         {
@@ -346,13 +358,13 @@ public static class DrawingObjectTextLayoutPlanner
                 $"Floating shape text line indexes must be monotonic; expected {linePosition}, got {line.Index}.");
             var alignmentOffset = line.Alignment switch
             {
-                TextAlignment.Center => Math.Max(0, (contentWidth - line.Width) / 2),
-                TextAlignment.Right => Math.Max(0, contentWidth - line.Width),
+                TextAlignment.Center => Math.Max(0, (alignmentWidth - line.Width) / 2),
+                TextAlignment.Right => Math.Max(0, alignmentWidth - line.Width),
                 _ => 0
             };
             foreach (var glyph in line.Glyphs)
             {
-                if (y >= heightDip)
+                if (frame.IsLegacy ? y >= heightDip : blockY + y >= heightDip || blockY + y + line.LineHeight <= 0)
                     continue;
                 glyphs.Add(new DrawingObjectTextGlyphPlan(
                     glyph.Character,
@@ -360,23 +372,23 @@ public static class DrawingObjectTextLayoutPlanner
                     glyph.RunIndex,
                     glyph.Offset,
                     line.Index,
-                    TextInsetDip + alignmentOffset + glyph.X,
-                    TextInsetDip + y + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting),
+                    blockX + alignmentOffset + glyph.X,
+                    blockY + y + RunBaselinePositionPlanner.ResolveOffsetDip(glyph.Formatting),
                     glyph.Width,
                     glyph.Height,
                     glyph.Formatting));
             }
             foreach (var caret in line.CaretStops)
             {
-                if (y >= heightDip)
+                if (frame.IsLegacy ? y >= heightDip : blockY + y >= heightDip || blockY + y + line.LineHeight <= 0)
                     continue;
                 carets.Add(new DrawingObjectTextCaretStopPlan(
                     caret.ParagraphIndex,
                     caret.RunIndex,
                     caret.Offset,
                     line.Index,
-                    TextInsetDip + alignmentOffset + caret.X,
-                    TextInsetDip + y + RunBaselinePositionPlanner.ResolveOffsetDip(caret.Formatting),
+                    blockX + alignmentOffset + caret.X,
+                    blockY + y + RunBaselinePositionPlanner.ResolveOffsetDip(caret.Formatting),
                     line.LineHeight));
             }
             y += line.LineHeight;
