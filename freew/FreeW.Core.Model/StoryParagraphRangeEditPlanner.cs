@@ -20,10 +20,12 @@ public static class StoryParagraphRangeEditPlanner
     /// Replaces a forward range on an already-ordered, contiguous canonical paragraph slice. The caller
     /// owns container/child barriers and must publish with a source-bound command, then recapture the
     /// accepted caret by the returned indices. The plan's run references belong only to detached nodes.
+    /// Tracked author/date values are explicit nullable inputs; no context/provider/clock is consulted.
     /// </summary>
     public static StoryParagraphRangeEditPlan Plan(IReadOnlyList<Paragraph> sourceParagraphs,
         StoryParagraphRangePoint start, StoryParagraphRangePoint end, string replacement,
-        RunFormatting? typingFormatting = null, bool trackRevisions = false)
+        RunFormatting? typingFormatting = null, bool trackRevisions = false,
+        string? revisionAuthor = null, string? revisionDateXml = null)
     {
         ArgumentNullException.ThrowIfNull(sourceParagraphs); ArgumentNullException.ThrowIfNull(replacement);
         if (sourceParagraphs.Count == 0 || sourceParagraphs.Any(paragraph => paragraph is null)
@@ -35,7 +37,8 @@ public static class StoryParagraphRangeEditPlanner
         var collapsed = sourceParagraphs.Count == 1 && Compare(start, end) == 0;
         if (collapsed && replacement.Length == 0)
             return new(StoryParagraphRangeEditOutcome.NoChange, [], 0, start, RawOffset(first, start));
-        if (trackRevisions) return Refuse("Tracked structural range replacement requires a tracked paragraph-mark plan.");
+        if (trackRevisions) return ShapeTextParagraphEditPlanner.Plan(sourceParagraphs, start, end, replacement,
+            typingFormatting, revisionAuthor, revisionDateXml);
         if (sourceParagraphs.Any(paragraph => paragraph.SectionBreak is not null
             || paragraph.SpanningFieldStart is not null || paragraph.SpanningFieldOwner is not null || paragraph.EndsSpanningField
             || paragraph.MarkRevision != RevisionKind.None || paragraph.ParagraphFormatRevision is not null
@@ -189,13 +192,13 @@ public static class StoryParagraphRangeEditPlanner
         var cut = Boundary(point); var order = boundary.CompareTo(cut.Index);
         return order != 0 ? order : -cut.Offset.CompareTo(0);
     }
-    private static int RawOffset(Paragraph paragraph, StoryParagraphRangePoint point) =>
+    internal static int RawOffset(Paragraph paragraph, StoryParagraphRangePoint point) =>
         paragraph.Runs.Take(point.RunIndex).Sum(run => run.Text.Length) + point.Offset;
     private static int StartPrefixRunCount(StoryParagraphRangePoint point)
     {
         var cut = Boundary(point); return cut.Index + (cut.Offset > 0 ? 1 : 0);
     }
-    private static IEnumerable<Run> SelectedRuns(IReadOnlyList<Paragraph> paragraphs, StoryParagraphRangePoint start, StoryParagraphRangePoint end)
+    internal static IEnumerable<Run> SelectedRuns(IReadOnlyList<Paragraph> paragraphs, StoryParagraphRangePoint start, StoryParagraphRangePoint end)
     {
         for (var p = 0; p < paragraphs.Count; p++)
         for (var r = 0; r < paragraphs[p].Runs.Count; r++)
@@ -205,7 +208,7 @@ public static class StoryParagraphRangeEditPlanner
             if (from > 0 && to < 0) yield return paragraphs[p].Runs[r];
         }
     }
-    private static StoryParagraphRangePoint PointAtBoundary(Paragraph paragraph, int boundary) =>
+    internal static StoryParagraphRangePoint PointAtBoundary(Paragraph paragraph, int boundary) =>
         boundary < paragraph.Runs.Count ? new(paragraph.Runs[boundary], boundary, 0)
         : paragraph.Runs.Count == 0 ? new(null, 0, 0)
         : new(paragraph.Runs[^1], paragraph.Runs.Count - 1, paragraph.Runs[^1].Text.Length, StoryParagraphRunEditPlanner.IsAtomic(paragraph.Runs[^1]));
