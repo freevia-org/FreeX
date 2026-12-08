@@ -150,6 +150,9 @@ public enum ImageRecolorMode
 /// </summary>
 public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, ImageFormat format = ImageFormat.Png)
 {
+    /// <summary>Separate authored outer-container and picture-object labels; immutable clone-safe data.</summary>
+    public DrawingNonVisualNames? NonVisualNames { get; set; }
+
     /// <summary>The raw image bytes, stored verbatim in their original <see cref="Format"/>.</summary>
     public byte[] Bytes { get; } = bytes;
 

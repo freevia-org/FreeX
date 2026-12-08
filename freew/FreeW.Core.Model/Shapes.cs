@@ -507,6 +507,12 @@ public sealed class Shape
     /// </summary>
     public string? AltText { get; set; }
 
+    /// <summary>Authored nonvisual labels; they are source data, never editing/ownership authority.</summary>
+    public DrawingNonVisualNames? NonVisualNames { get; set; }
+
+    /// <summary>Optional authored text-body margins and anchoring; native layout support is separate.</summary>
+    public ShapeTextBodyProperties? TextBodyProperties { get; set; }
+
     /// <summary>
     /// Text direction for text-box shapes. Ignored for non-text-box shapes.
     /// Maps onto <c>wps:bodyPr/@vert</c> / <c>wps:bodyPr/@rot</c>.

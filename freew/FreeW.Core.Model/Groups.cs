@@ -13,6 +13,9 @@ namespace FreeW.Core.Model;
 /// </summary>
 public sealed class DrawingGroup
 {
+    /// <summary>Separate authored outer-container and group-object labels.</summary>
+    public DrawingNonVisualNames? NonVisualNames { get; set; }
+
     /// <summary>
     /// Group-level floating placement (anchor mode, offsets from page/margin/column, z-order).
     /// Always non-null for a group (groups are always floating).

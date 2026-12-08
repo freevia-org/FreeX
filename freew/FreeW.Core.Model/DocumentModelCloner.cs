@@ -393,6 +393,8 @@ public static class DocumentModelCloner
             OutlineDash = source.OutlineDash,
             OutlineCompound = source.OutlineCompound,
             AltText = source.AltText,
+            NonVisualNames = source.NonVisualNames,
+            TextBodyProperties = source.TextBodyProperties,
             TextDirection = source.TextDirection,
             Placement = source.Placement?.Clone(),
             ExtendedFill = source.ExtendedFill is { } fill ? CloneShapeFill(fill) : null,
@@ -477,7 +479,8 @@ public static class DocumentModelCloner
             HeightPt = source.HeightPt,
             RotationAngle = source.RotationAngle,
             FlipH = source.FlipH,
-            FlipV = source.FlipV
+            FlipV = source.FlipV,
+            NonVisualNames = source.NonVisualNames
         };
         foreach (var child in source.Children)
             clone.Children.Add(CloneDrawingGroupChild(child, context));

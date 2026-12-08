@@ -159,6 +159,43 @@ public static partial class DocxWriter
             throw new InvalidDataException("A cell percentage width must be finite and nonnegative.");
     }
 
+    private static void ValidateDrawingSourceProperties(TextDocument document)
+    {
+        var seen = new HashSet<object>(ReferenceEqualityComparer.Instance);
+        void Names(DrawingNonVisualNames? names)
+        {
+            if (names?.ContainerName is { } container) System.Xml.XmlConvert.VerifyXmlChars(container);
+            if (names?.ObjectName is { } sourceObject) System.Xml.XmlConvert.VerifyXmlChars(sourceObject);
+        }
+        void Drawing(object drawing)
+        {
+            if (!seen.Add(drawing)) return;
+            switch (drawing)
+            {
+                case InlineImage image: Names(image.NonVisualNames); break;
+                case Shape shape:
+                    Names(shape.NonVisualNames);
+                    if (shape.TextBodyProperties?.Anchor is { } anchor) _ = ShapeTextAnchorToken(anchor);
+                    Paragraphs(shape.TextParagraphs); break;
+                case DrawingGroup group:
+                    Names(group.NonVisualNames); foreach (var child in group.Children) Drawing(child); break;
+            }
+        }
+        void Paragraphs(IEnumerable<Paragraph> paragraphs)
+        {
+            foreach (var paragraph in paragraphs)
+                foreach (var run in paragraph.Runs)
+                {
+                    if (run.Image is { } image) Drawing(image);
+                    if (run.Shape is { } shape) Drawing(shape);
+                    if (run.DrawingGroup is { } group) Drawing(group);
+                }
+        }
+        Paragraphs(TextDocumentStoryTraversal.EnumerateParagraphs(document,
+            FlattenComments(document).SelectMany(comment => comment.Content),
+            TextDocumentStoryTraversalOptions.IncludeNestedTables | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs));
+    }
+
     public static void Write(TextDocument document, string path)
     {
         DocxSnapshotCodec.RefuseSnapshotMetadata(document);
@@ -166,6 +203,7 @@ public static partial class DocxWriter
         ValidateOrderedHeaderFooterStories(document);
         ValidateOrderedNoteStories(document);
         ValidateCellPreferredWidths(document);
+        ValidateDrawingSourceProperties(document);
         _ = BuildDocumentDefaults(document); // Reject an unsafe source overlay before truncating a file.
         _ = PrepareNativeThemeWrite(document, DocxWriteOptions.Docx);
         if (PreservedHeaderFooterSources(document).Any())
@@ -200,6 +238,7 @@ public static partial class DocxWriter
         ValidateOrderedHeaderFooterStories(document, options);
         ValidateOrderedNoteStories(document);
         ValidateCellPreferredWidths(document);
+        ValidateDrawingSourceProperties(document);
         _ = BuildDocumentDefaults(document); // Reject unsafe source edits before writing any ZIP bytes.
         var (themePartName, themeDocument, preservedParts, nativeThemeParts) = PrepareNativeThemeWrite(document, options);
         // Belt-and-braces guard against dangling comment markup: the writer never emits a
@@ -5286,7 +5325,8 @@ public static partial class DocxWriter
     /// </summary>
     private static XElement BuildDocPr(ImagePart part)
     {
-        var docPr = new XElement(Wp + "docPr", new XAttribute("id", part.DrawingId), new XAttribute("name", part.FileName));
+        var docPr = new XElement(Wp + "docPr", new XAttribute("id", part.DrawingId),
+            new XAttribute("name", part.Image.NonVisualNames?.ContainerName ?? part.FileName));
         if (!string.IsNullOrEmpty(part.Image.AltText))
             docPr.Add(new XAttribute("descr", part.Image.AltText));
         if (part.Image.IsDecorative)
@@ -5541,7 +5581,7 @@ public static partial class DocxWriter
                 new XElement(Pic + "pic",
                     new XAttribute(XNamespace.Xmlns + "pic", Pic.NamespaceName),
                     new XElement(Pic + "nvPicPr",
-                        new XElement(Pic + "cNvPr", new XAttribute("id", (uint)part.DrawingId), new XAttribute("name", part.FileName)),
+                        new XElement(Pic + "cNvPr", new XAttribute("id", (uint)part.DrawingId), new XAttribute("name", part.Image.NonVisualNames?.ObjectName ?? part.FileName)),
                         new XElement(Pic + "cNvPicPr")),
                     blipFill,
                     spPr)));
@@ -5790,6 +5830,9 @@ public static partial class DocxWriter
             new XElement(Wps + (isConnector ? "cNvCnPr" : "cNvSpPr")),
             spPr);
 
+        if (shape.NonVisualNames?.ObjectName is { } objectName)
+            wsp.AddFirst(new XElement(Wps + "cNvPr", new XAttribute("id", ids.NextShapeDrawingId()), new XAttribute("name", objectName)));
+
         // A text box carries its body paragraphs in wps:txbx/w:txbxContent. They share the owning story's
         // hyperlinks, numbering plan, and IdAllocator so nested ids continue the same sequence.
         if (shape.HasText)
@@ -5821,12 +5864,13 @@ public static partial class DocxWriter
             var rot = shape.TextDirection == ShapeTextDirection.Rotate90 ? 5400000 : -5400000;
             bodyPr.Add(new XAttribute("rot", rot));
         }
+        WriteShapeTextBodyProperties(bodyPr, shape.TextBodyProperties);
         wsp.Add(bodyPr);
 
         // wp:docPr carries the accessibility description (@descr) when AltText is set.
         var docPr = new XElement(Wp + "docPr",
             new XAttribute("id", (uint)docPrId),
-            new XAttribute("name", name));
+            new XAttribute("name", shape.NonVisualNames?.ContainerName ?? name));
         if (shape.AltText is { Length: > 0 } altText)
             docPr.Add(new XAttribute("descr", altText));
 
@@ -5848,6 +5892,24 @@ public static partial class DocxWriter
                     new XAttribute("r", 0), new XAttribute("b", 0)),
                 docPr,
                 graphic));
+    }
+
+    private static string ShapeTextAnchorToken(ShapeTextAnchor anchor) => anchor switch
+    {
+        ShapeTextAnchor.Top => "t", ShapeTextAnchor.Center => "ctr", ShapeTextAnchor.Bottom => "b",
+        ShapeTextAnchor.Justified => "just", ShapeTextAnchor.Distributed => "dist",
+        _ => throw new InvalidDataException("The shape text-body anchor is unsupported."),
+    };
+
+    private static void WriteShapeTextBodyProperties(XElement body, ShapeTextBodyProperties? properties)
+    {
+        if (properties is null) return;
+        if (properties.LeftInsetEmu is { } left) body.Add(new XAttribute("lIns", left));
+        if (properties.TopInsetEmu is { } top) body.Add(new XAttribute("tIns", top));
+        if (properties.RightInsetEmu is { } right) body.Add(new XAttribute("rIns", right));
+        if (properties.BottomInsetEmu is { } bottom) body.Add(new XAttribute("bIns", bottom));
+        if (properties.Anchor is { } anchor) body.Add(new XAttribute("anchor", ShapeTextAnchorToken(anchor)));
+        if (properties.AnchorCenter is { } center) body.Add(new XAttribute("anchorCtr", center ? "1" : "0"));
     }
 
     // ── Shape fill / effect helpers (W24) ────────────────────────────────────────────────────────
@@ -6485,7 +6547,7 @@ public static partial class DocxWriter
         var groupDocPrId = ids.NextShapeDrawingId();
         var docPr = new XElement(Wp + "docPr",
             new XAttribute("id", groupDocPrId),
-            new XAttribute("name", "Group " + groupDocPrId));
+            new XAttribute("name", group.NonVisualNames?.ContainerName ?? "Group " + groupDocPrId));
 
         // Build child elements inside wpg:wgp.
         var children = new List<XElement>();
@@ -6558,7 +6620,7 @@ public static partial class DocxWriter
             new XAttribute(XNamespace.Xmlns + "wps", Wps.NamespaceName),
             new XElement(Wpg + "cNvPr",
                 new XAttribute("id", groupDocPrId),
-                new XAttribute("name", "Group " + groupDocPrId)),
+                new XAttribute("name", group.NonVisualNames?.ObjectName ?? "Group " + groupDocPrId)),
             new XElement(Wpg + "cNvGrpSpPr"),
             grpSpPr);
         foreach (var child in children) wgp.Add(child);
@@ -6641,7 +6703,7 @@ public static partial class DocxWriter
         TextDocument? document = null)
     {
         var drawing = BuildShapeDrawing(shape, ids, hyperlinks, validCommentIds, preservedNumbering, restartOverrides, images, groupImages, document);
-        return BuildDrawingGroupRichWspChild(drawing, xfrm, childName);
+        return BuildDrawingGroupRichWspChild(drawing, xfrm, shape.NonVisualNames?.ObjectName ?? childName);
     }
 
     private static XElement BuildDrawingGroupWordArtChild(
@@ -6663,7 +6725,7 @@ public static partial class DocxWriter
         var pic = new XElement(drawing.Descendants(Pic + "pic").First());
         var cNvPr = pic.Element(Pic + "nvPicPr")?.Element(Pic + "cNvPr");
         if (cNvPr is not null)
-            cNvPr.SetAttributeValue("name", childName);
+            cNvPr.SetAttributeValue("name", part.Image.NonVisualNames?.ObjectName ?? childName);
         var spPr = pic.Element(Pic + "spPr");
         spPr?.Element(A + "xfrm")?.ReplaceWith(new XElement(xfrm));
         return pic;
@@ -6698,6 +6760,7 @@ public static partial class DocxWriter
         childDocPr.SetAttributeValue("name", childName);
 
         ReplaceChildTransform(wsp, xfrm);
+        wsp.Element(Wps + "cNvPr")?.Remove();
         wsp.AddFirst(childDocPr);
         return wsp;
     }

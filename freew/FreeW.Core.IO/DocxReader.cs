@@ -6095,6 +6095,7 @@ public static partial class DocxReader
             AltText = string.IsNullOrEmpty(descr) ? null : descr,
             LinkedImageTarget = linkedTarget,
             IsDecorative = ReadDecorativeFlag(docPrEl),
+            NonVisualNames = ReadDrawingNames(docPrEl, FindOwnOne(container, Pic + "pic")?.Element(Pic + "nvPicPr")?.Element(Pic + "cNvPr")),
         };
 
         // A wp:anchor is a floating image: recover wrapping mode, offsets and anchors. A wp:inline reads
@@ -6809,7 +6810,11 @@ public static partial class DocxReader
         var hasTextBody = wsp.Element(Wps + "txbx")?.Element(W + "txbxContent") is not null;
         var kind = ShapeKindFromPreset(preset, hasTextBody);
 
-        var shape = new Shape(kind, widthPt, heightPt);
+        var shape = new Shape(kind, widthPt, heightPt)
+        {
+            NonVisualNames = ReadDrawingNames(container!.Element(Wp + "docPr"), wsp.Element(Wps + "cNvPr")),
+            TextBodyProperties = ReadShapeTextBodyProperties(wsp.Element(Wps + "bodyPr")),
+        };
 
         // a:xfrm: rotation (degrees, stored as integer × 60000), flipH, flipV.
         var shapeXfrm = spPr?.Element(A + "xfrm");
@@ -7061,6 +7066,31 @@ public static partial class DocxReader
         }
 
         return shape;
+    }
+
+    private static DrawingNonVisualNames? ReadDrawingNames(XElement? container, XElement? sourceObject)
+    {
+        var outer = (string?)container?.Attribute("name"); var inner = (string?)sourceObject?.Attribute("name");
+        return outer is null && inner is null ? null : new(outer, inner);
+    }
+
+    private static ShapeTextBodyProperties? ReadShapeTextBodyProperties(XElement? body)
+    {
+        if (body is null) return null;
+        int? Inset(string name) => body.Attribute(name) is not { } attribute ? null
+            : int.TryParse(attribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var value) ? value
+            : throw new InvalidDataException($"The shape text-body {name} is not a coordinate32 value.");
+        ShapeTextAnchor? anchor = (string?)body.Attribute("anchor") switch
+        {
+            null => null, "t" => ShapeTextAnchor.Top, "ctr" => ShapeTextAnchor.Center, "b" => ShapeTextAnchor.Bottom,
+            "just" => ShapeTextAnchor.Justified, "dist" => ShapeTextAnchor.Distributed,
+            _ => throw new InvalidDataException("The shape text-body anchor is unsupported."),
+        };
+        bool? center = body.Attribute("anchorCtr") is not { } centered ? null
+            : OoxmlBooleanLexical.TryParse(centered.Value)
+                ?? throw new InvalidDataException("The shape text-body anchorCtr is not a boolean.");
+        var properties = new ShapeTextBodyProperties(Inset("lIns"), Inset("tIns"), Inset("rIns"), Inset("bIns"), anchor, center);
+        return properties == new ShapeTextBodyProperties() ? null : properties;
     }
 
     /// <summary>
@@ -10163,7 +10193,10 @@ public static partial class DocxReader
         var wgp = anchor.Descendants(Wpg + "wgp").FirstOrDefault();
         if (wgp is null) return null;
 
-        var group = new DrawingGroup();
+        var group = new DrawingGroup
+        {
+            NonVisualNames = ReadDrawingNames(anchor.Element(Wp + "docPr"), wgp.Element(Wpg + "cNvPr")),
+        };
         ApplyFloatingPlacement(anchor, group.Placement);
 
         // Overall extent from wp:extent.
@@ -10271,6 +10304,11 @@ public static partial class DocxReader
                     ?? (object?)ReadShape(fakeRun!, archive, imageRelationships, hyperlinkRelationships, numbering)
                     ?? new Shape(ShapeKind.Rectangle, cw, ch);
             }
+
+            // The fake run's docPr was copied from this object's cNvPr. It is not an authored
+            // outer container role, so only capture the original indexed object's name here.
+            if (child is Shape namedShape) namedShape.NonVisualNames = ReadDrawingNames(null, childDocPr);
+            else if (child is InlineImage namedImage) namedImage.NonVisualNames = ReadDrawingNames(null, childDocPr);
 
             if (child is not null && !isNestedGroup)
             {
