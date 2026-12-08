@@ -267,9 +267,15 @@ public sealed class HeaderFooterShapeTextCommandRoundTripTests
         else if (table) root.Elements(W + "tbl").Should().ContainSingle();
         else root.Elements(W + "p").Should().ContainSingle();
         foreach (var name in new[] { "docProps/core.xml", "docProps/app.xml" })
-            EntryXml(bytes, name).Descendants().Where(element => element.Name.LocalName is
+        {
+            using var archive = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read);
+            var entry = archive.GetEntry(name);
+            if (entry is null) continue; // Omitted optional properties contain no personal metadata.
+            using var source = entry.Open();
+            XDocument.Load(source).Descendants().Where(element => element.Name.LocalName is
                 "creator" or "lastModifiedBy" or "Company" or "Manager" or "HyperlinkBase")
                 .Should().OnlyContain(element => string.IsNullOrWhiteSpace(element.Value));
+        }
     }
     private static void AssertStoryImageReference(byte[] bytes, string storyPart, byte[] image)
     {
