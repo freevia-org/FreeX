@@ -211,7 +211,7 @@ public sealed class AllStoryParagraphPropertiesReviewTests
     }
 
     [Fact]
-    public void GroupOnlyPropertiesFollowAnchorAndNestedChildOrderWithoutAddingLegacyGroupRows()
+    public void GroupedReviewRowsPreserveLegacyOrdinalsAndExactNestedChildOrder()
     {
         var document = NewDocument(); var host = Pending("host"); var direct = Pending("direct");
         var first = Pending("group first"); var nested = Pending("group nested"); var following = Pending("following");
@@ -221,32 +221,69 @@ public sealed class AllStoryParagraphPropertiesReviewTests
         host.Runs.Add(Run.FromShape(directShape)); host.Runs.Add(Run.FromDrawingGroup(group));
         document.Blocks.Add(host); document.Blocks.Add(following);
         var entries = RevisionList.Enumerate(document);
-        var legacy = entries.Where(entry => entry.Target != RevisionEntryTarget.ParagraphProperties).ToArray();
+        var runAndMarks = entries.Where(entry => entry.Target != RevisionEntryTarget.ParagraphProperties).ToArray();
+        runAndMarks.Should().HaveCount(15);
+        runAndMarks.Select(entry => entry.Paragraph).Should().Equal(Enumerable.Repeat(host, 3).Concat(Enumerable.Repeat(direct, 3))
+            .Concat(Enumerable.Repeat(first, 3)).Concat(Enumerable.Repeat(nested, 3)).Concat(Enumerable.Repeat(following, 3)));
+        runAndMarks.Select(entry => entry.BlockIndex).Should().Equal(Enumerable.Repeat(1, 3).Concat(Enumerable.Repeat(2, 9)).Concat(Enumerable.Repeat(3, 3)));
+        var legacy = runAndMarks.Where(entry => ReferenceEquals(entry.Paragraph, host)
+            || ReferenceEquals(entry.Paragraph, direct) || ReferenceEquals(entry.Paragraph, following)).ToArray();
+        legacy.Should().HaveCount(9);
         legacy.Select(entry => entry.Paragraph).Should().Equal(
             Enumerable.Repeat(host, 3).Concat(Enumerable.Repeat(direct, 3)).Concat(Enumerable.Repeat(following, 3)));
-        // Legacy navigation ordinals remain unchanged despite the pPr-only grouped extension.
+        // New rows use the existing anchor emission position without renumbering any legacy row.
         legacy.Select(entry => entry.BlockIndex).Should().Equal(Enumerable.Repeat(1, 3).Concat(Enumerable.Repeat(2, 3)).Concat(Enumerable.Repeat(3, 3)));
+        AssertLegacyCopies(legacy[..3], host, 1); AssertLegacyCopies(legacy[3..6], direct, 1); AssertLegacyCopies(legacy[6..], following, 1);
+        AssertGrouped(first, firstShape, [0]); AssertGrouped(nested, nestedShape, [1, 0]);
         entries.Where(entry => entry.Target == RevisionEntryTarget.ParagraphProperties).Select(entry => entry.Paragraph)
             .Should().Equal(host, direct, first, nested, following);
+        void AssertGrouped(Paragraph paragraph, Shape shape, int[] path)
+        {
+            var added = runAndMarks.Where(entry => ReferenceEquals(entry.Paragraph, paragraph)).ToArray();
+            AssertLegacyCopies(added, paragraph, 1); added.Select(entry => entry.BlockIndex).Should().Equal(2, 2, 2);
+            foreach (var row in added)
+            {
+                var target = RevisionList.ResolveNavigationTarget(document, row); target.Should().NotBeNull();
+                target!.RootIndex.Should().Be(1); target.Paragraph.Should().BeSameAs(paragraph);
+                target.Shape!.Shape.Should().BeSameAs(shape); target.Shape.AnchorParagraph.Should().BeSameAs(host);
+                target.Shape.AnchorRunIndex.Should().Be(2); target.Shape.ChildPath.Should().Equal(path);
+            }
+        }
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void BulkResolutionIncludesGroupedPropertiesButPreservesTheExistingGroupedRunAndMarkScope(bool accept)
+    public void BulkResolutionSettlesGroupedRunMarkAndPropertiesWithOriginalGraphUndoRedo(bool accept)
     {
         var f = Fixture.Create("group-body"); f.ValidateGraph();
         PropertiesEntry(f.Document, f.Source);
         var bus = new DocumentCommandBus(new Context(f.Document)); var source = new SourceState(f);
+        var before = bus.GetCommittedState(); var retainedRun = f.Source.Runs[0]; var changed = 0; bus.Changed += () => changed++;
         (accept ? RevisionResolutionCoordinator.AcceptAll(bus, f.Document)
             : RevisionResolutionCoordinator.RejectAll(bus, f.Document)).Should().BeTrue();
-        AssertResolved(f, resolved: true, accept: accept);
-        // Grouped run/mark revisions are outside the established legacy bulk scope. The new
-        // paragraph-properties capability must not silently resolve those independent revisions.
-        f.Source.Runs[0].Revision.Should().Be(RevisionKind.Deleted);
-        f.Source.Runs[0].FormatRevision.Should().BeSameAs(f.RunRevision); f.Source.MarkRevision.Should().Be(RevisionKind.Inserted);
-        bus.Undo().Should().BeTrue(); source.AssertUnchanged(f);
-        bus.Redo().Should().BeTrue(); AssertResolved(f, resolved: true, accept: accept);
+        AssertFullResolution(); var acceptedIdentity = bus.GetCommittedState().Identity; acceptedIdentity.Should().NotBe(before.Identity);
+        changed.Should().Be(1); bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
+        bus.Undo().Should().BeTrue(); source.AssertUnchanged(f); bus.GetCommittedState().Identity.Should().Be(before.Identity);
+        bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeTrue();
+        bus.Redo().Should().BeTrue(); AssertFullResolution(); bus.GetCommittedState().Identity.Should().Be(acceptedIdentity);
+        changed.Should().Be(3); bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
+        void AssertFullResolution()
+        {
+            f.Source.StyleId.Should().Be(accept ? "Current" : "Prior");
+            f.Source.Formatting.Should().BeSameAs(accept ? f.Current : f.Previous); f.Source.ParagraphFormatRevision.Should().BeNull();
+            f.Source.MarkRevision.Should().Be(RevisionKind.None); f.Source.MarkRevisionAuthor.Should().BeNull(); f.Source.MarkRevisionDateXml.Should().BeNull();
+            f.TextBox!.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(f.Source);
+            if (accept) { f.Source.Runs.Should().BeEmpty(); f.Source.PlainText.Should().BeEmpty(); }
+            else
+            {
+                f.Source.Runs.Should().ContainSingle().Which.Should().BeSameAs(retainedRun); f.Source.PlainText.Should().Be("same literal");
+                retainedRun.Revision.Should().Be(RevisionKind.None); retainedRun.RevisionAuthor.Should().BeNull(); retainedRun.RevisionDateXml.Should().BeNull();
+                retainedRun.FormatRevision.Should().BeNull(); retainedRun.Formatting.Should().BeSameAs(f.RunRevision.PreviousFormatting);
+            }
+            f.Anchor!.Text.Should().BeEmpty(); source.AssertOuterOwnershipUnchanged(f);
+            RevisionList.Enumerate(f.Document).Should().BeEmpty(); TrackChanges.HasRevisions(f.Document).Should().BeFalse();
+        }
     }
 
     [Theory]
@@ -354,6 +391,12 @@ public sealed class AllStoryParagraphPropertiesReviewTests
             entries[copy * 3].Kind.Should().Be(RevisionEntryKind.Deletion);
             entries[copy * 3 + 1].Run.Should().BeSameAs(source.Runs[0]); entries[copy * 3 + 1].Kind.Should().Be(RevisionEntryKind.Formatting);
             entries[copy * 3 + 2].Run.Should().BeNull(); entries[copy * 3 + 2].Kind.Should().Be(RevisionEntryKind.Insertion);
+            entries[copy * 3].Should().Be(new RevisionEntry(entries[copy * 3].BlockIndex, RevisionEntryKind.Deletion,
+                source.Runs[0].RevisionAuthor, source.Runs[0].RevisionDateXml, source.Runs[0].Text, source, source.Runs[0]));
+            entries[copy * 3 + 1].Should().Be(new RevisionEntry(entries[copy * 3 + 1].BlockIndex, RevisionEntryKind.Formatting,
+                source.Runs[0].FormatRevision!.Author, source.Runs[0].FormatRevision!.DateXml, source.Runs[0].Text, source, source.Runs[0]));
+            entries[copy * 3 + 2].Should().Be(new RevisionEntry(entries[copy * 3 + 2].BlockIndex, RevisionEntryKind.Insertion,
+                source.MarkRevisionAuthor, source.MarkRevisionDateXml, FormattingMarks.Pilcrow.ToString(), source, null));
         }
     }
     private static TextDocument NewDocument()
@@ -542,7 +585,7 @@ public sealed class AllStoryParagraphPropertiesReviewTests
                 section.HeadersFooters.Header, section.HeadersFooters.Footer, section.HeadersFooters.EvenHeader,
                 section.HeadersFooters.EvenFooter, section.HeadersFooters.FirstHeader, section.HeadersFooters.FirstFooter }).ToArray();
         }
-        internal void AssertOtherSourceUnchanged(Fixture f)
+        internal void AssertOuterOwnershipUnchanged(Fixture f)
         {
             f.Document.Blocks.Should().Equal(_blocks, (a, b) => ReferenceEquals(a, b));
             f.Document.Footnotes.ToArray().Should().Equal(_footnotes, (a, b) => a.Key == b.Key && ReferenceEquals(a.Value, b.Value));
@@ -551,6 +594,10 @@ public sealed class AllStoryParagraphPropertiesReviewTests
                 section.HeadersFooters.Header, section.HeadersFooters.Footer, section.HeadersFooters.EvenHeader,
                 section.HeadersFooters.EvenFooter, section.HeadersFooters.FirstHeader, section.HeadersFooters.FirstFooter }).ToArray();
             stories.Should().Equal(_stories, (a, b) => ReferenceEquals(a, b));
+        }
+        internal void AssertOtherSourceUnchanged(Fixture f)
+        {
+            AssertOuterOwnershipUnchanged(f);
             f.Source.Runs.Should().Equal(_runs, (a, b) => ReferenceEquals(a, b));
             f.Source.Runs[0].Text.Should().Be("same literal"); f.Source.Runs[0].FormatRevision.Should().BeSameAs(f.RunRevision);
             f.Source.Runs[0].Revision.Should().Be(RevisionKind.Deleted); f.Source.MarkRevision.Should().Be(RevisionKind.Inserted);
