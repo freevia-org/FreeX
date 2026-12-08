@@ -43,7 +43,7 @@ public static class TrackChanges
         if (document.Endnotes.Values.Any(endnote => endnote.OrderedStory is { } story ? HeaderFooterHasRevisions(story.Storage) : endnote.Content.Any(ParagraphHasRevisions)))
             return true;
 
-        return RevisionList.GroupedPropertiesOwners(document).Count != 0;
+        return RevisionList.GroupedPropertiesOwners(document).Count != 0 || RevisionList.HasGroupedRunOrMarkRevision(document);
     }
 
     private static bool HeaderFooterHasRevisions(HeaderFooter? headerFooter) =>
@@ -87,11 +87,12 @@ public static class TrackChanges
                 ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null))
             || document.Endnotes.Values.Any(note => note.OrderedStory is { } story
                 ? OrderedChanges(story.Storage, story.OrderedBlocks) : ParagraphChanges(note.Content, null))
-            || RevisionList.GroupedPropertiesOwners(document).Count != 0;
+            || RevisionList.GroupedPropertiesOwners(document).Count != 0
+            || RevisionList.GroupedRevisionShapes(document, drop).Any(shape => ParagraphChanges(shape.TextParagraphs, null, directShapes: false));
 
-        bool OwnParagraph(Paragraph paragraph) => paragraph.MarkRevision != RevisionKind.None
+        bool OwnParagraph(Paragraph paragraph, bool directShapes = true) => paragraph.MarkRevision != RevisionKind.None
             || paragraph.ParagraphFormatRevision is not null || paragraph.Runs.Any(run => run.Revision != RevisionKind.None
-                || run.FormatRevision is not null || run.Shape is { } shape && ParagraphChanges(shape.TextParagraphs, null));
+                || run.FormatRevision is not null || directShapes && run.Shape is { } shape && ParagraphChanges(shape.TextParagraphs, null));
         bool BlockChanges(IList<Block> blocks)
         {
             for (var index = 0; index < blocks.Count; index++)
@@ -104,13 +105,13 @@ public static class TrackChanges
                 else if (blocks[index] is Table table && TableChanges(table)) return true;
             return false;
         }
-        bool ParagraphChanges(IList<Paragraph> paragraphs, TableCell? cell)
+        bool ParagraphChanges(IList<Paragraph> paragraphs, TableCell? cell, bool directShapes = true)
         {
             for (var index = 0; index < paragraphs.Count; index++)
             {
                 var paragraph = paragraphs[index];
                 if (!CanResolveContainerMark(paragraphs, index, cell, drop)) continue;
-                if (OwnParagraph(paragraph)) return true;
+                if (OwnParagraph(paragraph, directShapes)) return true;
             }
             return false;
         }
@@ -166,11 +167,14 @@ public static class TrackChanges
     {
         HeaderFooter.ValidateOrderedDocumentOwnership(document);
         ValidateTableControlResolution(document, accept ? RevisionKind.Deleted : RevisionKind.Inserted);
-        // Add only supported, unambiguous grouped pPr metadata. Group run/mark scope is unchanged.
+        // Grouped properties and run/mark containers use their separately admitted physical owners;
+        // the legacy direct-story walk below retains its established order and scope.
         var groupedProperties = RevisionList.GroupedPropertiesOwners(document);
         var resolved = 0;
         foreach (var owner in groupedProperties)
             if (ResolveParagraphProperties(owner.Paragraph, accept)) resolved++;
+        foreach (var shape in RevisionList.GroupedRevisionShapes(document, accept ? RevisionKind.Deleted : RevisionKind.Inserted))
+            resolved += ResolveParagraphContainer(shape.TextParagraphs, accept, resolveDirectShapes: false);
         resolved += ResolveBlockList(document.Blocks, accept);
         var orderedStories = new HashSet<HeaderFooter>(ReferenceEqualityComparer.Instance);
 
@@ -490,7 +494,7 @@ public static class TrackChanges
             || ParagraphMarkResolution.CanSplice(paragraphs, index, 1, 0, ownerCell, out _);
     }
 
-    private static int ResolveParagraphContainer(IList<Paragraph> paragraphs, bool accept, TableCell? ownerCell = null)
+    private static int ResolveParagraphContainer(IList<Paragraph> paragraphs, bool accept, TableCell? ownerCell = null, bool resolveDirectShapes = true)
     {
         var dropKind = accept ? RevisionKind.Deleted : RevisionKind.Inserted;
         var resolved = 0;
@@ -501,7 +505,7 @@ public static class TrackChanges
             // Validate the actual cell boundary before resolving even this paragraph's runs.
             // A refused mark remains pending; it is not an accepted no-op or a cleared mark.
             if (!CanResolveContainerMark(paragraphs, index, ownerCell, dropKind)) { index++; continue; }
-            resolved += ResolveRunsAndFormat(paragraph, accept, dropKind);
+            resolved += ResolveRunsAndFormat(paragraph, accept, dropKind, resolveDirectShapes);
             if (paragraph.MarkRevision == RevisionKind.None) { index++; continue; }
             if (paragraph.MarkRevision == dropKind)
             {
@@ -549,7 +553,7 @@ public static class TrackChanges
     // tracked formatting change (FormatRevision on runs, ParagraphFormatRevision on the paragraph) is
     // resolved independently of any insert/delete mark: accept keeps the current formatting and clears
     // the mark; reject restores the previous formatting. Kept runs have their revision metadata cleared.
-    private static int ResolveRunsAndFormat(Paragraph paragraph, bool accept, RevisionKind dropKind)
+    private static int ResolveRunsAndFormat(Paragraph paragraph, bool accept, RevisionKind dropKind, bool resolveDirectShapes = true)
     {
         var resolved = 0;
         // Paragraph-level tracked formatting change (w:pPrChange): accept keeps current formatting,
@@ -575,8 +579,13 @@ public static class TrackChanges
                 // (Run.Shape) whose own txbxContent paragraphs have independent tracked changes
                 // (DocxReader parses w:txbxContent through the same ReadParagraph path as body text) —
                 // resolve those recursively so Accept/Reject All reach revisions nested in shapes.
-                if (run.Shape is { } unmarkedShape)
-                    resolved += ResolveParagraphContainer(unmarkedShape.TextParagraphs, accept);
+                if (resolveDirectShapes && run.Shape is { } unmarkedShape)
+                {
+                    var text = unmarkedShape.PlainText;
+                    var changes = ResolveParagraphContainer(unmarkedShape.TextParagraphs, accept);
+                    if (changes > 0 && unmarkedShape.PlainText != text) run.Text = unmarkedShape.PlainText;
+                    resolved += changes;
+                }
                 continue;
             }
             if (run.Revision == dropKind)
@@ -589,8 +598,13 @@ public static class TrackChanges
                 run.RevisionAuthor = null;
                 run.RevisionDateXml = null;
                 run.MoveRevisionId = null; resolved++;
-                if (run.Shape is { } keptShape)
-                    resolved += ResolveParagraphContainer(keptShape.TextParagraphs, accept);
+                if (resolveDirectShapes && run.Shape is { } keptShape)
+                {
+                    var text = keptShape.PlainText;
+                    var changes = ResolveParagraphContainer(keptShape.TextParagraphs, accept);
+                    if (changes > 0 && keptShape.PlainText != text) run.Text = keptShape.PlainText;
+                    resolved += changes;
+                }
             }
         }
         return resolved;

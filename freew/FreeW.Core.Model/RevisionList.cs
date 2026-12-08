@@ -44,6 +44,7 @@ public sealed record RevisionEntry(
     }
     internal RevisionList.ParagraphPropertiesWitness? PropertiesWitness { get; init; }
     internal RevisionList.NavigationStamp? NavigationOwner { get; init; }
+    internal RevisionList.GroupedRevisionWitness? GroupedWitness { get; init; }
 
     // Navigation authority is deliberately excluded from the public record's pre-existing value
     // contract. A new enumeration must not make otherwise equal legacy rows unequal.
@@ -94,6 +95,8 @@ public static partial class RevisionList
         var paragraphs = EnumerateParagraphs(document).ToArray();
         var properties = ledger.EmissionPoints(paragraphs);
         var navigation = NavigationEmissionOwners(document, ledger, paragraphs);
+        var grouped = ledger.NavigationOccurrences.Where(owner => owner.Grouped).ToLookup(owner => owner.EmissionAnchor, ReferenceEqualityComparer.Instance);
+        var emittedGrouped = new HashSet<Paragraph>(ReferenceEqualityComparer.Instance);
         var blockIndex = 0;
         foreach (var paragraph in paragraphs)
         {
@@ -126,6 +129,8 @@ public static partial class RevisionList
                     entries.Add(StampNavigation(document, entry, new NavigationOccurrence(witness.Owner,
                         navigation[blockIndex]?.Attachment, navigation[blockIndex]?.DisplayParagraphIndex ?? -1), -1));
                 }
+            if (emittedGrouped.Add(paragraph))
+                foreach (var owner in grouped[paragraph]) AppendGroupedRows(document, entries, owner, blockIndex, navigation[blockIndex]);
             blockIndex++;
         }
 
@@ -198,6 +203,7 @@ public static partial class RevisionList
         if (!ValidTarget(entry)) return false;
         if (entry.Target == RevisionEntryTarget.ParagraphProperties)
             return entry.PropertiesWitness?.IsCurrent(document, entry) == true;
+        if (entry.GroupedWitness is { } grouped) return grouped.IsCurrent(document, entry);
         return Enumerate(document).Any(current => IsSameTarget(current, entry));
     }
 
@@ -207,17 +213,19 @@ public static partial class RevisionList
         ArgumentNullException.ThrowIfNull(left); ArgumentNullException.ThrowIfNull(right);
         if (!ValidTarget(left) || !ValidTarget(right) || left.Target != right.Target || left.Kind != right.Kind
             || !ReferenceEquals(left.Paragraph, right.Paragraph) || !ReferenceEquals(left.Run, right.Run)) return false;
+        if (left.GroupedWitness is not null || right.GroupedWitness is not null)
+            return left.GroupedWitness is { } grouped && right.GroupedWitness is { } other && grouped.SameSource(other);
         return left.Target != RevisionEntryTarget.ParagraphProperties
             || left.PropertiesWitness is { } first && right.PropertiesWitness is { } second && first.SameSource(second);
     }
-    private static bool ValidTarget(RevisionEntry entry) => entry.Target switch
+    private static bool ValidTarget(RevisionEntry entry) => (entry.GroupedWitness is null || entry.GroupedWitness.Matches(entry)) && (entry.Target switch
     {
         RevisionEntryTarget.Run => entry.Run is not null && (entry.Kind is RevisionEntryKind.Insertion or RevisionEntryKind.Deletion or RevisionEntryKind.Formatting),
         RevisionEntryTarget.ParagraphMark => entry.Run is null && (entry.Kind is RevisionEntryKind.Insertion or RevisionEntryKind.Deletion),
         RevisionEntryTarget.ParagraphProperties => entry.Run is null && entry.Kind == RevisionEntryKind.Formatting
             && entry.PropertiesWitness?.MatchesEntry(entry) == true,
         _ => false,
-    };
+    });
     // Undo runs after resolution removed the revision. Only its original physical owner may
     // receive the retained snapshot; initial Apply/Redo additionally requires the pending source.
     internal static bool IsParagraphPropertiesHistoryTargetCurrent(TextDocument document, RevisionEntry entry, bool apply) =>
@@ -230,13 +238,23 @@ public static partial class RevisionList
 
     private static bool Resolve(TextDocument document, RevisionEntry entry, bool accept, bool apply = true)
     {
-        if (!IsCurrent(document, entry)) return false;
+        if (!IsCurrent(document, entry) || entry.GroupedWitness is { } grouped && !grouped.CanMutate(document)) return false;
+        var mirror = apply ? CaptureDirectMirror(document, entry.Paragraph) : null;
+        var resolved = ResolveCurrent(document, entry, accept, apply);
+        if (resolved && apply && mirror is { } direct && ReferenceEquals(direct.Run.Shape, direct.Shape)
+            && direct.Shape.PlainText != direct.Text) direct.Run.Text = direct.Shape.PlainText;
+        return resolved;
+    }
+    private static bool ResolveCurrent(TextDocument document, RevisionEntry entry, bool accept, bool apply)
+    {
         var paragraph = entry.Paragraph;
         var run = entry.Run;
         if (entry.Target == RevisionEntryTarget.ParagraphProperties)
             return !apply || TrackChanges.ResolveParagraphProperties(paragraph, accept);
         if (entry.Target == RevisionEntryTarget.ParagraphMark)
-            return ResolveMarkRevision(document, paragraph, accept, apply);
+            return entry.GroupedWitness is { } owner
+                ? ResolveMarkAtParagraphIndex(owner.Shape.TextParagraphs, owner.ParagraphIndex, accept, apply, null)
+                : ResolveMarkRevision(document, paragraph, accept, apply);
         if (run is null) return false;
         if (!apply) return true;
 

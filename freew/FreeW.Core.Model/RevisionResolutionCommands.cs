@@ -23,13 +23,15 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
 
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
         (_replayOwnership ??= new(context.Document, includeParagraphPropertiesOwners: ParagraphPropertiesHistoryTarget is not null
-            || ResolvesAllProperties && RevisionList.GroupedPropertiesOwners(context.Document).Count != 0)).Capture(capture, context);
+            || ResolvesAllProperties && RevisionList.GroupedPropertiesOwners(context.Document).Count != 0
+            || RevisionList.GroupedRevisionShapes(context.Document).Count != 0)).Capture(capture, context);
 
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
         (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
 
     protected abstract bool Resolve(TextDocument document);
     protected virtual RevisionEntry? ParagraphPropertiesHistoryTarget => null;
+    protected virtual RevisionEntry? GroupedRevisionHistoryTarget => null;
     protected virtual bool ResolvesAllProperties => false;
 
     private void ValidateParagraphPropertiesHistoryTarget(TextDocument document, bool apply)
@@ -53,6 +55,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
     protected static Paragraph? GetEntrySnapshotParagraph(TextDocument document, RevisionEntry entry)
     {
         if (entry.Target == RevisionEntryTarget.ParagraphProperties) return entry.Paragraph;
+        if (entry.GroupedWitness is not null) return null; // Group marks/runs retain their exact container and anchor.
         // Resolving a paragraph mark can merge its container; a single-paragraph snapshot cannot undo it.
         if (entry.Run is null)
             return null;
@@ -69,6 +72,13 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
     {
         _lastFailureLeftSourceUnchanged = false;
         ValidateParagraphPropertiesHistoryTarget(context.Document, apply: true);
+        if (GroupedRevisionHistoryTarget is { } grouped)
+        {
+            _lastFailureLeftSourceUnchanged = true;
+            if (!RevisionList.IsGroupedRevisionHistoryTargetCurrent(context.Document, grouped))
+                throw new InvalidOperationException("The grouped revision lost its original source or edit availability.");
+            _lastFailureLeftSourceUnchanged = false;
+        }
         IRevisionSnapshot snapshot = CaptureSnapshot(context.Document,
             GetTargetParagraph(context.Document) is { } paragraph ? [paragraph] : null, ParagraphPropertiesHistoryTarget, ResolvesAllProperties);
         WasResolved = Resolve(context.Document);
@@ -175,12 +185,15 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         private (Footnote Note, NoteOrderedStory? Story)[]? _appliedFootnoteStories;
         private (Endnote Note, NoteOrderedStory? Story)[]? _appliedEndnoteStories;
         private readonly (Section Section, SectionHeadersFooters Owners, HeaderFooter?[] Stories)[] _originalSections;
+        private readonly GroupedRevisionSnapshot[] _groupedRevisions;
 
         private DocumentSnapshot(TextDocument document, List<Block> blocks, StorySnapshotGraph graph, bool includeGroupedProperties)
         {
             _document = document;
             _blocks = blocks;
             _graph = graph;
+            _groupedRevisions = RevisionList.GroupedRevisionShapes(document).Select(shape => new GroupedRevisionSnapshot(document, shape)).ToArray();
+            foreach (var grouped in _groupedRevisions) graph.CaptureContainer(grouped.Shape.TextParagraphs);
             _groupedProperties = includeGroupedProperties
                 ? RevisionList.GroupedPropertiesOwners(document).Select(owner => new GroupedPropertiesSnapshot(owner)).ToArray() : [];
             _originalSections = document.Sections.Select(section => (section, section.HeadersFooters, Slots(section.HeadersFooters))).ToArray();
@@ -189,7 +202,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         public int EstimatedBytes => 128 + _blocks.Count * 16 + (_appliedBlocks?.Length ?? 0) * IntPtr.Size
             + _originalSections.Length * 128 + (_appliedSectionSlots?.Length ?? 0) * 7 * IntPtr.Size
             + ((_appliedFootnotes?.Length ?? 0) + (_appliedEndnotes?.Length ?? 0)) * 32 + _graph.EstimatedBytes
-            + _groupedProperties.Sum(snapshot => snapshot.EstimatedBytes);
+            + _groupedProperties.Sum(snapshot => snapshot.EstimatedBytes) + _groupedRevisions.Sum(snapshot => snapshot.EstimatedBytes);
         public IReadOnlyList<ParagraphSnapshot> ParagraphSnapshots => _graph.ParagraphSnapshots;
 
         public static DocumentSnapshot Capture(TextDocument document, bool includeGroupedProperties)
@@ -227,6 +240,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         public void SealAfterResolution()
         {
             _graph.SealAfterResolution();
+            foreach (var grouped in _groupedRevisions) grouped.SealAfterResolution();
             var groupedBoundaries = RevisionList.SealAppliedPropertiesOwners(_groupedProperties.Select(snapshot => snapshot.Owner).ToArray());
             for (var index = 0; index < _groupedProperties.Length; index++) _groupedProperties[index].SealAfterResolution(groupedBoundaries[index]);
             _appliedBlocks = _document.Blocks.ToArray();
@@ -260,6 +274,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
                 || _appliedEndnoteStories is null || _appliedEndnoteStories.Any(pair => !ReferenceEquals(pair.Note.OrderedStory, pair.Story)))
                 throw new InvalidOperationException("A resolved note or header/footer attachment changed before Undo.");
             RevisionList.ValidateAppliedPropertiesOwners(document, _groupedProperties.Select(snapshot => snapshot.AppliedBoundary).ToArray());
+            foreach (var grouped in _groupedRevisions) grouped.ValidateRestore(document);
             _graph.Restore();
             foreach (var snapshot in _groupedProperties) snapshot.Restore();
             document.Blocks.Clear();
@@ -270,7 +285,43 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             [slots.Header, slots.Footer, slots.FirstHeader, slots.FirstFooter, slots.EvenHeader, slots.EvenFooter];
     }
 
-    // The added bulk scope is pPr only: no grouped run/mark state is resolved or overwritten.
+    // Grouped run/mark settlement retains exact containers, even when an accepted mark removes
+    // its original paragraph. Applied membership/owner edges are checked before any restoration.
+    private sealed class GroupedRevisionSnapshot
+    {
+        internal Shape Shape { get; }
+        private readonly RevisionList.ParagraphPropertiesOwner[] _owners;
+        private Paragraph[]? _applied;
+        private Run[][]? _appliedRuns;
+        private ShapeTextParagraphState[]? _appliedValues;
+        private RevisionList.PropertiesAppliedBoundary[]? _boundaries;
+        internal GroupedRevisionSnapshot(TextDocument document, Shape shape)
+        {
+            Shape = shape;
+            _owners = shape.TextParagraphs.Select(paragraph => RevisionList.CaptureUniqueParagraphSourceOwner(document, paragraph, shape)
+                ?? throw new InvalidOperationException("The grouped revision container lost its unique source owner.")).ToArray();
+        }
+        internal int EstimatedBytes => (int)Math.Min(int.MaxValue, 128L + _owners.Sum(owner => (long)owner.EstimatedBytes * 2)
+            + (_applied?.Length ?? 0) * IntPtr.Size + (_appliedRuns?.Sum(runs => (long)runs.Length * IntPtr.Size) ?? 0)
+            + (_appliedValues?.Sum(state => state.EstimatedBytes) ?? 0));
+        internal void SealAfterResolution()
+        {
+            _applied = Shape.TextParagraphs.ToArray(); _appliedRuns = _applied.Select(paragraph => paragraph.Runs.ToArray()).ToArray();
+            _appliedValues = _applied.Select(paragraph => new ShapeTextParagraphState(paragraph)).ToArray();
+            _boundaries = RevisionList.SealAppliedPropertiesOwners(_owners);
+        }
+        internal void ValidateRestore(TextDocument document)
+        {
+            if (_applied is null || _appliedRuns is null || _appliedValues is null || _boundaries is null
+                || !Shape.TextParagraphs.SequenceEqual(_applied, ReferenceEqualityComparer.Instance)
+                || _applied.Where((paragraph, index) => !paragraph.Runs.SequenceEqual(_appliedRuns[index], ReferenceEqualityComparer.Instance)).Any()
+                || _appliedValues.Any(state => !state.IsCurrent))
+                throw new InvalidOperationException("The grouped revision's applied paragraph membership changed before Undo.");
+            RevisionList.ValidateAppliedPropertiesOwners(document, _boundaries);
+        }
+    }
+
+    // This retained snapshot remains pPr-only; grouped run/mark containers use the separate graph above.
     private sealed class GroupedPropertiesSnapshot(RevisionList.ParagraphPropertiesOwner owner)
     {
         private readonly ParagraphFormatting _formatting = owner.Paragraph.Formatting;
@@ -635,6 +686,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         int? MoveRevisionId,
         FormatRevision? FormatRevision,
         RunFormatting Formatting,
+        string? DirectShapeMirror,
         int EstimatedBytes)
     {
         public static RunSnapshot Capture(Run run) => new(
@@ -645,6 +697,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             run.MoveRevisionId,
             run.FormatRevision,
             run.Formatting,
+            run.Shape is null ? null : run.Text,
             128 + run.Text.Length * sizeof(char));
 
         public void Restore()
@@ -655,6 +708,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             Run.MoveRevisionId = MoveRevisionId;
             Run.FormatRevision = FormatRevision;
             Run.Formatting = Formatting;
+            if (DirectShapeMirror is not null) Run.Text = DirectShapeMirror;
         }
     }
 }
@@ -685,6 +739,7 @@ internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResol
 {
     protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
         entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : null;
+    protected override RevisionEntry? GroupedRevisionHistoryTarget => entry.GroupedWitness is null ? null : entry;
 
     public override string Label => "Accept Change";
 
@@ -699,6 +754,7 @@ internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResol
 {
     protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
         entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : null;
+    protected override RevisionEntry? GroupedRevisionHistoryTarget => entry.GroupedWitness is null ? null : entry;
 
     public override string Label => "Reject Change";
 
