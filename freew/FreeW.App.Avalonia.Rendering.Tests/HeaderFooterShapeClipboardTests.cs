@@ -222,6 +222,143 @@ public sealed class HeaderFooterShapeClipboardTests
         fixture.Changed.Should().Be(changesAfterDrift); fixture.Receipts.Should().Equal(receiptsAfterDrift);
     });
 
+    [Theory]
+    [InlineData("cut", "theme")]
+    [InlineData("cut", "script-fonts")]
+    [InlineData("cut", "default-run-flag")]
+    [InlineData("cut", "default-paragraph-flag")]
+    [InlineData("cut", "font-owner")]
+    [InlineData("cut", "font-bytes")]
+    [InlineData("paste", "theme")]
+    [InlineData("paste", "script-fonts")]
+    [InlineData("paste", "default-run-flag")]
+    [InlineData("paste", "default-paragraph-flag")]
+    [InlineData("paste", "font-owner")]
+    [InlineData("paste", "font-bytes")]
+    public Task PendingClipboardIntentRefusesChangedInheritedOrEmbeddedFontContext(string operation, string change) => InWindow("literal", false, async fixture =>
+    {
+        fixture.SelectToken(); var view = fixture.View; var stamp = view.CaptureClipboardSelectionStamp();
+        view.MatchesClipboardSelectionStamp(stamp).Should().BeTrue(); var state = fixture.State;
+        var before = ClipboardContextSnapshot(fixture.Document); var caret = view.HeaderFooterShapeCaretInfo;
+        var paragraph = fixture.Shape.TextParagraphs[0]; var runs = paragraph.Runs.ToArray();
+        var fontIndex = fixture.Document.EmbeddedFonts.FindIndex(font => string.Equals(font.Family, "Carlito", StringComparison.OrdinalIgnoreCase));
+        fontIndex.Should().BeGreaterThanOrEqualTo(0); var originalFont = fixture.Document.EmbeddedFonts[fontIndex];
+        fixture.Clipboard.Content = new(Text: "LATE_TEXT");
+        if (operation == "cut") fixture.Clipboard.HoldWrite(); else fixture.Clipboard.HoldRead();
+        var pending = fixture.Start(operation);
+        if (operation == "cut")
+        {
+            fixture.Clipboard.WriteCalls.Should().Be(1); fixture.Clipboard.ReadCalls.Should().Be(0);
+            fixture.Clipboard.Written!.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat, PlatformClipboardFormatScope.Application).Should().NotBeNullOrEmpty();
+        }
+        else { fixture.Clipboard.ReadCalls.Should().Be(1); fixture.Clipboard.WriteCalls.Should().Be(0); }
+        pending.IsCompleted.Should().BeFalse("the original shell operation must really be suspended at platform clipboard I/O before context drift");
+        var copiedBytes = fixture.Clipboard.Written?.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat, PlatformClipboardFormatScope.Application);
+        var copiedHash = FontBytesHash(copiedBytes);
+        // Deliberately raw, fixture-owned mutations: unchanged bus state/generation is an
+        // adversarial precondition, not a clean-file certificate for unreported model writes.
+        switch (change)
+        {
+            case "theme":
+                fixture.Document.Theme = fixture.Document.Theme with
+                { BodyFont = fixture.Document.Theme.BodyFont == "Times New Roman" ? "Arial" : "Times New Roman" }; break;
+            case "script-fonts":
+                var scripts = fixture.Document.ThemeScriptFonts ?? new ThemeScriptFonts();
+                fixture.Document.ThemeScriptFonts = scripts with { MinorEastAsia = scripts.MinorEastAsia == "Arial" ? "Times New Roman" : "Arial" }; break;
+            case "default-run-flag": fixture.Document.UseWordApplicationDefaultRunFormatting = !fixture.Document.UseWordApplicationDefaultRunFormatting; break;
+            case "default-paragraph-flag": fixture.Document.UseWordApplicationDefaultLineSpacing = !fixture.Document.UseWordApplicationDefaultLineSpacing; break;
+            case "font-owner":
+                fixture.Document.EmbeddedFonts[fontIndex] = originalFont with { };
+                fixture.Document.EmbeddedFonts[fontIndex].Should().NotBeSameAs(originalFont);
+                FontBytesHash(fixture.Document.EmbeddedFonts[fontIndex].Regular).Should().Be(FontBytesHash(originalFont.Regular)); break;
+            case "font-bytes":
+                originalFont.Regular.Should().NotBeNull(); var bytes = originalFont.Regular!;
+                var originalHash = FontBytesHash(bytes); AdvanceSfntRevision(bytes);
+                fixture.Document.EmbeddedFonts[fontIndex].Should().BeSameAs(originalFont); originalFont.Regular.Should().BeSameAs(bytes);
+                FontBytesHash(bytes).Should().NotBe(originalHash); break;
+            default: throw new ArgumentOutOfRangeException(nameof(change));
+        }
+        var afterDrift = ClipboardContextSnapshot(fixture.Document); var fontOwnersAfterDrift = fixture.Document.EmbeddedFonts.ToArray();
+        if (change != "font-owner") afterDrift.Should().NotBe(before, "this case must actually change its captured context data");
+        fixture.State.Should().Be(state); paragraph.Runs.SequenceEqual(runs, ReferenceEqualityComparer.Instance).Should().BeTrue(); view.SelectedText.Should().Be("TARGET");
+        var matchedAfterDrift = view.MatchesClipboardSelectionStamp(stamp);
+        if (operation == "cut") fixture.Clipboard.CompleteWrite(PlatformClipboardWriteResult.Success()); else fixture.Clipboard.CompleteRead();
+        await pending;
+        fixture.Shape.TextParagraphs[0].Should().BeSameAs(paragraph);
+        paragraph.PlainText.Should().Be("TARGETtail", "a completed old clipboard intent cannot edit text after its source context changed; stamp matched after drift: {0}", matchedAfterDrift);
+        paragraph.Runs.SequenceEqual(runs, ReferenceEqualityComparer.Instance).Should().BeTrue(); fixture.AssertBodyUnchanged(); view.SelectedText.Should().Be("TARGET"); view.HeaderFooterShapeCaretInfo.Should().Be(caret);
+        SameClipboardContext(afterDrift, fixture.Document);
+        fixture.Document.EmbeddedFonts.SequenceEqual(fontOwnersAfterDrift, ReferenceEqualityComparer.Instance).Should().BeTrue();
+        fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+        matchedAfterDrift.Should().BeFalse("HF clipboard source currency includes theme/default flags and exact embedded font source/programs");
+        if (operation == "cut") FontBytesHash(fixture.Clipboard.Written!.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat, PlatformClipboardFormatScope.Application)).Should().Be(copiedHash);
+    });
+
+    [Theory]
+    [InlineData("cut")]
+    [InlineData("paste")]
+    public Task UnchangedHeldClipboardContextStillAppliesExactlyOneSourceGesture(string operation) => InWindow("literal", false, async fixture =>
+    {
+        fixture.SelectToken(); var stamp = fixture.View.CaptureClipboardSelectionStamp(); var before = ClipboardContextSnapshot(fixture.Document); var state = fixture.State;
+        fixture.Clipboard.Content = new(Text: "LATE_TEXT"); if (operation == "cut") fixture.Clipboard.HoldWrite(); else fixture.Clipboard.HoldRead();
+        var pending = fixture.Start(operation);
+        if (operation == "cut") fixture.Clipboard.WriteCalls.Should().Be(1); else fixture.Clipboard.ReadCalls.Should().Be(1);
+        pending.IsCompleted.Should().BeFalse(); fixture.View.MatchesClipboardSelectionStamp(stamp).Should().BeTrue();
+        SameClipboardContext(before, fixture.Document); fixture.AssertNoTransitions();
+        if (operation == "cut") fixture.Clipboard.CompleteWrite(PlatformClipboardWriteResult.Success()); else fixture.Clipboard.CompleteRead();
+        await pending;
+        fixture.Shape.TextParagraphs[0].PlainText.Should().Be(operation == "cut" ? "tail" : "LATE_TEXTtail"); fixture.AssertBodyUnchanged();
+        var accepted = ClipboardContextSnapshot(fixture.Document); var acceptedState = fixture.State;
+        acceptedState.Identity.Should().NotBe(state.Identity); fixture.Receipts.Should().ContainSingle();
+        fixture.View.Undo(); SameClipboardContext(before, fixture.Document); fixture.State.Identity.Should().Be(state.Identity); fixture.View.SelectedText.Should().Be("TARGET");
+        fixture.View.Redo(); SameClipboardContext(accepted, fixture.Document); fixture.State.Identity.Should().Be(acceptedState.Identity);
+        if (operation == "cut") fixture.Clipboard.WriteCalls.Should().Be(1); else fixture.Clipboard.ReadCalls.Should().Be(1);
+    });
+
+    private static string ClipboardContextSnapshot(TextDocument document) => JsonSerializer.Serialize(new
+    {
+        source = Snapshot(document), document.DefaultRun, document.DefaultParagraph, document.Theme, document.ThemeScriptFonts,
+        document.UseWordApplicationDefaultRunFormatting, document.UseWordApplicationDefaultLineSpacing,
+        fonts = document.EmbeddedFonts.Select(font => new { font.Family, regular = FontBytesHash(font.Regular), bold = FontBytesHash(font.Bold), italic = FontBytesHash(font.Italic), boldItalic = FontBytesHash(font.BoldItalic) }).ToArray()
+    });
+    private static string? FontBytesHash(byte[]? bytes) => bytes is null ? null : Convert.ToHexString(SHA256.HashData(bytes));
+    private static void SameClipboardContext(string expected, TextDocument document)
+    {
+        var actual = ClipboardContextSnapshot(document); (actual == expected).Should().BeTrue("the full fixture source and clipboard context must remain exact; expected SHA {0}, actual SHA {1}",
+            FontBytesHash(System.Text.Encoding.UTF8.GetBytes(expected)), FontBytesHash(System.Text.Encoding.UTF8.GetBytes(actual)));
+    }
+    private static void AdvanceSfntRevision(byte[] bytes)
+    {
+        // Modify only this document's owned valid SFNT metadata. DocumentEmbeddedFontScope
+        // already cloned the programs on attachment; no installed/shared font cache is changed.
+        bytes.Length.Should().BeGreaterThan(12); var tableCount = bytes[4] * 256 + bytes[5];
+        bytes.Length.Should().BeGreaterThan(12 + tableCount * 16); var headRecord = -1;
+        for (var index = 0; index < tableCount; index++)
+        {
+            var record = 12 + index * 16;
+            if (bytes[record] == 'h' && bytes[record + 1] == 'e' && bytes[record + 2] == 'a' && bytes[record + 3] == 'd') { headRecord = record; break; }
+        }
+        headRecord.Should().BeGreaterThanOrEqualTo(12); var head = checked((int)SfntWord(bytes, headRecord + 8)); var length = checked((int)SfntWord(bytes, headRecord + 12));
+        length.Should().BeGreaterThanOrEqualTo(12); (head + length).Should().BeLessThanOrEqualTo(bytes.Length);
+        WriteSfntWord(bytes, head + 4, unchecked(SfntWord(bytes, head + 4) + 1)); WriteSfntWord(bytes, head + 8, 0);
+        WriteSfntWord(bytes, headRecord + 4, SfntChecksum(bytes, head, length));
+        WriteSfntWord(bytes, head + 8, unchecked(0xB1B0AFBAu - SfntChecksum(bytes, 0, bytes.Length)));
+        SfntChecksum(bytes, 0, bytes.Length).Should().Be(0xB1B0AFBAu);
+    }
+    private static uint SfntWord(byte[] bytes, int offset) => (uint)bytes[offset] << 24 | (uint)bytes[offset + 1] << 16 | (uint)bytes[offset + 2] << 8 | bytes[offset + 3];
+    private static void WriteSfntWord(byte[] bytes, int offset, uint value)
+    { bytes[offset] = (byte)(value >> 24); bytes[offset + 1] = (byte)(value >> 16); bytes[offset + 2] = (byte)(value >> 8); bytes[offset + 3] = (byte)value; }
+    private static uint SfntChecksum(byte[] bytes, int start, int length)
+    {
+        uint sum = 0;
+        for (var index = 0; index < length; index += 4)
+        {
+            uint word = 0; for (var part = 0; part < 4; part++) word = word << 8 | (index + part < length ? bytes[start + index + part] : 0u);
+            sum = unchecked(sum + word);
+        }
+        return sum;
+    }
+
     private sealed class Fixture(MainWindow window, ControlledClipboard clipboard, TestTemporaryDirectory temporary)
     {
         internal MainWindow Window { get; } = window; internal DocumentView View => Window.Editor;
