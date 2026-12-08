@@ -10,18 +10,19 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private DocumentTextInputMethodClient? _textInputMethodClient;
+    private bool _textInputMethodInitialized;
+    private bool _refreshingTextInputMethod;
 
-    // Avalonia 12.0.4's TextInputMethodClient and AvaloniaNativeTextInputMethod are the contract here.
-    // Pinned source: AvaloniaUI/Avalonia a8dd6417fd8918570edefdbecd92d16ac7620069,
+    // TextInputMethodClient and AvaloniaNativeTextInputMethod are the managed contract here.
+    // Audited vendor source: 106800d95337eb92053f1f31f8ed0a7ee0ca0559,
     // src/Avalonia.Base/Input/TextInput/TextInputMethodClient.cs and
     // src/Avalonia.Native/AvaloniaNativeTextInputMethod.cs.
-    // Composition is deliberately not advertised: the renderer needs a transient inline projection
-    // before marked text can reflow without changing model offsets, selections or undo history.
+    // Preedit is exposed only by a client with an independently prepared drawing owner.
     private void InitializeTextInputMethod()
     {
-        if (_textInputMethodClient is not null)
+        if (_textInputMethodInitialized)
             return;
-        _textInputMethodClient = new(this);
+        _textInputMethodInitialized = true;
         TextInputMethodClientRequested += OnTextInputMethodClientRequested;
         CaretMoved += RefreshTextInputMethod;
         DocumentChanged += RefreshTextInputMethod;
@@ -36,6 +37,7 @@ public sealed partial class DocumentView
         if (!ReferenceEquals(e.Source, this))
             return;
         RefreshTextInputMethod();
+        PrepareTextInputMethodPreeditClient();
         if (_textInputMethodClient is { HasContext: true } client)
         {
             e.Client = client;
@@ -47,16 +49,36 @@ public sealed partial class DocumentView
     {
         // Legacy placements may raise CaretMoved inside a compound gesture. Its final event, after
         // the command scope closes, publishes the coherent text and selection together.
-        if (_textGestureActive || _textInputMethodClient is not { } client)
+        if (_textGestureActive || _refreshingTextInputMethod)
             return;
-        var previouslyAvailable = client.HasContext;
-        var context = TryGetTextInputMethodContext(out var rect);
-        client.Update(context, rect);
-        if (previouslyAvailable != client.HasContext && IsFocused)
-            RaiseEvent(new TextInputMethodClientRequeryRequestedEventArgs
+        _refreshingTextInputMethod = true;
+        try
+        {
+            var previous = _textInputMethodClient;
+            var context = TryGetTextInputMethodContext(out var rect);
+            if (context is null) RetireTextInputMethodClient();
+            else
             {
-                RoutedEvent = InputMethod.TextInputMethodClientRequeryRequestedEvent,
-            });
+                if (_textInputMethodClient is not { } client || !client.SameBinding(context)
+                    || HasActivePreedit(client) && !PreeditSourceIsCurrent(client))
+                {
+                    RetireTextInputMethodClient();
+                    // Retiring a client publishes callbacks. Reacquire only the current ordinary
+                    // context, never install the old invocation's source after a rebind observer.
+                    context = TryGetTextInputMethodContext(out rect);
+                    if (context is not null && _textInputMethodClient is null)
+                        _textInputMethodClient = new(this, context, supportsPreedit: false);
+                }
+                if (context is not null && _textInputMethodClient is { } current && current.SameBinding(context))
+                    current.Update(context, rect);
+            }
+            if (!ReferenceEquals(previous, _textInputMethodClient) && IsFocused)
+                RaiseEvent(new TextInputMethodClientRequeryRequestedEventArgs
+                {
+                    RoutedEvent = InputMethod.TextInputMethodClientRequeryRequestedEvent,
+                });
+        }
+        finally { _refreshingTextInputMethod = false; }
     }
 
     private enum TextInputStory { Body, Cell, HeaderFooter, Shape }
@@ -77,6 +99,7 @@ public sealed partial class DocumentView
     private TextInputMethodContext? TryGetTextInputMethodContext(out Rect rect)
     {
         rect = default;
+        if (_isPreeditDrawingSurface) return null;
         if (HasHeaderFooterShapeCaretDomain) return null; // No stale BODY native range while HF composition is unimplemented.
         if (!IsFocused || !FreeWNativeTextContextCapability.AllowsClient(TopLevel.GetTopLevel(this))
             || !IsEffectivelyEnabled || IsEditingLocked || _textGestureActive
@@ -238,10 +261,12 @@ public sealed partial class DocumentView
         offset >= 0 && offset <= text.Length
         && (offset == 0 || offset == text.Length || Array.BinarySearch(StringInfo.ParseCombiningCharacters(text), offset) >= 0);
 
-    private void ApplyTextInputMethodSelection(TextSelection selection)
+    private void ApplyTextInputMethodSelection(DocumentTextInputMethodClient client, TextSelection selection)
     {
         // Native ranges are UTF-16 offsets in the supplied paragraph. Reject unsafe requests rather
         // than clamping them to a different character or mapping through a field/object projection.
+        if (!ReferenceEquals(client, _textInputMethodClient) || !client.HasContext) return;
+        if (HasActivePreedit(client)) { RetireTextInputMethodClient(); return; }
         var context = TryGetTextInputMethodContext(out _);
         if (context is null || !IsTextInputMethodBoundary(context.Text, selection.Start)
             || !IsTextInputMethodBoundary(context.Text, selection.End) || context.Selection == selection)
@@ -279,20 +304,29 @@ public sealed partial class DocumentView
         ScrollToCaretRequested?.Invoke();
     }
 
-    private sealed class DocumentTextInputMethodClient(DocumentView owner) : TextInputMethodClient
+    private sealed class DocumentTextInputMethodClient(DocumentView owner, TextInputMethodContext initial, bool supportsPreedit) : TextInputMethodClient
     {
-        private TextInputMethodContext? _context;
+        private readonly object _binding = owner._caretBindingIdentity;
+        private readonly TextDocument _document = initial.Document;
+        private readonly TextInputStory _story = initial.Story;
+        private TextInputMethodContext? _context = initial;
         private Rect _cursorRectangle;
+        public PreeditRenderOwner? Preedit { get; set; }
         public bool HasContext => _context is not null;
+        public TextInputMethodContext? Context => _context;
+        public bool SameBinding(TextInputMethodContext context) => ReferenceEquals(_binding, owner._caretBindingIdentity)
+            && ReferenceEquals(_document, context.Document) && _story == context.Story;
         public override Visual TextViewVisual => owner;
-        public override bool SupportsPreedit => false;
+        public override bool SupportsPreedit => supportsPreedit;
         // This is a fixed capability. An unsafe active context detaches the client instead; changing
         // this property dynamically also prevents Avalonia.Native from unsubscribing its old client.
         public override bool SupportsSurroundingText => true;
         public override string SurroundingText => _context?.Text ?? string.Empty;
         // View-local DIP: the native bridge transforms this visual to the root. The parent
         // LayoutTransformControl/ScrollViewer apply zoom and scrolling exactly once.
-        public override Rect CursorRectangle => _cursorRectangle;
+        public override Rect CursorRectangle => owner.TryGetPreeditCursor(this, out var rect) ? rect : _cursorRectangle;
+        public override void SetPreeditText(string? preeditText) => owner.SetBodyPreedit(this, preeditText, null);
+        public override void SetPreeditText(string? preeditText, int? cursorPos) => owner.SetBodyPreedit(this, preeditText, cursorPos);
         public override TextSelection Selection
         {
             get
@@ -306,13 +340,16 @@ public sealed partial class DocumentView
                     ? new(Math.Min(selection.Start, selection.End), Math.Max(selection.Start, selection.End))
                     : selection;
             }
-            set => owner.ApplyTextInputMethodSelection(value);
+            set => owner.ApplyTextInputMethodSelection(this, value);
         }
+
+        public void NotifyPreeditCursorChanged() => RaiseCursorRectangleChanged();
 
         public void Update(TextInputMethodContext? context, Rect cursorRectangle)
         {
             var previous = _context;
             var previousRectangle = _cursorRectangle;
+            if (previous != context) owner.ClearClientPreedit(this);
             _context = context;
             _cursorRectangle = context is null ? default : cursorRectangle;
             if (previous?.Selection != context?.Selection)

@@ -6840,6 +6840,7 @@ public sealed partial class DocumentView : Control
 
     protected override Size MeasureOverride(Size availableSize)
     {
+        if (TryMeasureBodyPreedit(availableSize, out var preeditSize)) return preeditSize;
         if (TryMeasureDrawingPreview(availableSize, out var previewSize)) return previewSize;
         var width = double.IsFinite(availableSize.Width) && availableSize.Width > 0
             ? availableSize.Width
@@ -12882,6 +12883,7 @@ public sealed partial class DocumentView : Control
 
     public override void Render(DrawingContext context)
     {
+        if (TryRenderBodyPreedit(context)) return;
         if (TryRenderDrawingPreview(context)) return;
         // In projected page flow Bounds.Width is the scrollable grid/strip width, while the layout pass
         // was measured against the viewport width. Re-running from Bounds.Width would progressively
@@ -18801,6 +18803,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        RetireActivePreedit();
         DropDrawingPreviewForInput();
         base.OnPointerPressed(e);
 
@@ -19299,6 +19302,11 @@ public sealed partial class DocumentView : Control
     {
         DropDrawingPreviewForInput();
         base.OnTextInput(e);
+        if (!string.IsNullOrEmpty(e.Text) && e.Text is not ("\r" or "\n") && TryCommitBodyPreedit(e.Text))
+        {
+            e.Handled = true;
+            return;
+        }
         if (HasHeaderFooterShapeCaretDomain)
         {
             if (!string.IsNullOrEmpty(e.Text) && e.Text != "\r" && e.Text != "\n") InsertText(e.Text);
@@ -19478,6 +19486,8 @@ public sealed partial class DocumentView : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
+            or Key.PageUp or Key.PageDown or Key.Back or Key.Delete) RetireActivePreedit();
         DropDrawingPreviewForInput();
         base.OnKeyDown(e);
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
@@ -27434,6 +27444,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        RetireActivePreedit();
         DropDrawingPreview(invalidated: true);
         RetireStalePendingNamedStyle();
         RefreshEmbeddedFonts();

@@ -39,6 +39,7 @@ public sealed partial class DocumentView
 
     private void ReleaseOpenDocumentAttachment(bool replacingBinding)
     {
+        RetireTextInputMethodClient();
         ClearHeaderFooterShapeCaret();
         DropDrawingPreview();
         _invalidatedDrawingPreview = null;

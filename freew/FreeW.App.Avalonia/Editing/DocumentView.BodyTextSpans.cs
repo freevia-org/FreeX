@@ -75,6 +75,7 @@ public sealed partial class DocumentView
 
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
+        RetireTextInputMethodClient();
         ReleaseEmbeddedFonts();
         base.OnDetachedFromVisualTree(e);
     }
