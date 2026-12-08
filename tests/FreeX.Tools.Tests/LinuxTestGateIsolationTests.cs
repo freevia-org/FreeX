@@ -65,9 +65,9 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
 
     private sealed class RequiresGitValidatorShellFactAttribute : FactAttribute
     {
-        public RequiresGitValidatorShellFactAttribute()
+        public RequiresGitValidatorShellFactAttribute(bool requireRsync = false)
         {
-            foreach (var tool in new[] { ExternalToolPreconditions.PowerShell7, "git" })
+            foreach (var tool in new[] { ExternalToolPreconditions.PowerShell7, "git" }.Concat(requireRsync ? new[] { "rsync" } : Array.Empty<string>()))
             {
                 if (!ExternalToolPreconditions.IsAvailable(tool))
                 {
@@ -269,6 +269,125 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
         }
     }
 
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void SelectedManifestRequirementChoosesFullOrShallowHistory()
+    {
+        foreach (var selectRequiredGate in new[] { false, true })
+        {
+            using var fixture = new Fixture();
+            fixture.RequireFullHistory("beta-linux");
+            fixture.InitializeGit(linked: false);
+            var result = fixture.Run("-GateId " + (selectRequiredGate ? "beta-linux" : "alpha-linux") + " -ExpectedCommit " + fixture.Head);
+            result.ExitCode.Should().Be(0, result.CombinedOutput);
+            fixture.Git("rev-parse --is-shallow-repository", fixture.CapturedSource).Should().Be(selectRequiredGate ? "false" : "true");
+            fixture.Git("rev-list --count HEAD", fixture.CapturedSource).Should().Be(selectRequiredGate ? "2" : "1");
+            fixture.Git("rev-parse HEAD", fixture.CapturedSource).Should().Be(fixture.Head);
+            fixture.Git("remote get-url origin", fixture.CapturedSource).Should().Be(Fixture.Upstream);
+            fixture.InnerScript.Should().Contain(selectRequiredGate ? "if [ 'true' = 'true' ]" : "if [ 'false' = 'true' ]");
+        }
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void DefaultLinuxSelectionHonorsAnyRequiredHistoryButIgnoresWindowsOnlyRequirements()
+    {
+        using (var required = new Fixture())
+        {
+            required.RequireFullHistory("beta-linux"); required.InitializeGit(linked: false);
+            required.Run("").ExitCode.Should().Be(0);
+            required.Git("rev-list --count HEAD", required.CapturedSource).Should().Be("2");
+        }
+        using (var otherPlatform = new Fixture())
+        {
+            otherPlatform.RequireFullHistory("windows-only"); otherPlatform.InitializeGit(linked: false);
+            otherPlatform.Run("").ExitCode.Should().Be(0);
+            otherPlatform.Git("rev-parse --is-shallow-repository", otherPlatform.CapturedSource).Should().Be("true");
+        }
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7)]
+    public void RequiredHistoryRejectsNonGitSourceBeforeDocker()
+    {
+        using var fixture = new Fixture(); fixture.RequireFullHistory("beta-linux");
+        var result = fixture.Run("-GateId beta-linux");
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain("require full history from a Git source worktree");
+        fixture.Calls.Should().BeEmpty();
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void RequiredHistoryRejectsShallowSourceWithoutDeepeningOrWritingItsFiles()
+    {
+        using var fixture = new Fixture(); fixture.RequireFullHistory("beta-linux");
+        fixture.InitializeGit(linked: false); fixture.MakeSourceShallow();
+        var source = File.ReadAllText(Path.Combine(fixture.RootPath, "Probe.cs"));
+        var result = fixture.Run("-GateId beta-linux -ExpectedCommit " + fixture.Head);
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain("source repository is shallow");
+        fixture.Calls.Should().BeEmpty();
+        fixture.Git("rev-parse --is-shallow-repository").Should().Be("true");
+        File.ReadAllText(Path.Combine(fixture.RootPath, "Probe.cs")).Should().Be(source);
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "git")]
+    public void RequiredHistoryRefusesAHistoryRaceBeforeRunningTheContainer()
+    {
+        using var fixture = new Fixture(); fixture.RequireFullHistory("beta-linux");
+        fixture.InitializeGit(linked: false); fixture.ShallowDuringImageInspection = true;
+        var result = fixture.Run("-GateId beta-linux -ExpectedCommit " + fixture.Head);
+        result.ExitCode.Should().NotBe(0);
+        result.NormalizedCombinedOutput.Should().Contain("source repository is shallow");
+        fixture.Calls.Should().NotContain(args => args[0] == "run");
+        fixture.Git("rev-parse --is-shallow-repository").Should().Be("true");
+    }
+
+    [RequiresGitValidatorShellFact]
+    public void RequiredGeneratedValidatorRejectsShallowHistoryWithTheSameHeadAndTree()
+    {
+        using var fixture = new Fixture(); fixture.RequireFullHistory("beta-linux");
+        fixture.InitializeGit(linked: false);
+        fixture.Run("-GateId beta-linux -ExpectedCommit " + fixture.Head).ExitCode.Should().Be(0);
+        fixture.RunGeneratedValidator(ValidatorShell.Value!).ExitCode.Should().Be(0);
+        var tree = fixture.Git("rev-parse HEAD^{tree}", fixture.CapturedSource);
+        File.WriteAllText(Path.Combine(fixture.CapturedSource, ".git", "shallow"), fixture.Head + "\n");
+        fixture.Git("rev-parse --is-shallow-repository", fixture.CapturedSource).Should().Be("true");
+        fixture.Git("rev-parse HEAD", fixture.CapturedSource).Should().Be(fixture.Head);
+        fixture.Git("rev-parse HEAD^{tree}", fixture.CapturedSource).Should().Be(tree);
+        fixture.RunGeneratedValidator(ValidatorShell.Value!).ExitCode.Should().NotBe(0);
+    }
+
+    [RequiresGitValidatorShellFact(true)]
+    public void GeneratedSyncExcludesHostCachesPreservesReceiverCachesAndTransfersTheRawFeed()
+    {
+        using var fixture = new Fixture(); fixture.Run("").ExitCode.Should().Be(0);
+        fixture.InnerScript.Should().NotContain("--delete-excluded");
+        var source = Path.Combine(fixture.RootPath, "sync-source");
+        var target = Path.Combine(fixture.RootPath, "sync-target");
+        foreach (var cache in new[] { "nuget-packages", "nuget-http-cache", "dotnet-home" })
+        {
+            var relative = Path.Combine(".dependencies", cache);
+            Directory.CreateDirectory(Path.Combine(source, relative)); Directory.CreateDirectory(Path.Combine(target, relative));
+            File.WriteAllText(Path.Combine(source, relative, "host-only"), "do not transfer host cache");
+            File.WriteAllText(Path.Combine(target, relative, "linux-only"), "keep receiver cache");
+        }
+        var feed = Path.Combine(".dependencies", "avalonia-grid", "pinned-feed");
+        Directory.CreateDirectory(Path.Combine(source, feed)); Directory.CreateDirectory(Path.Combine(target, feed));
+        byte[] raw = [0, 1, 255, 13, 10, 0, 88];
+        File.WriteAllBytes(Path.Combine(source, feed, "fixture.nupkg"), raw);
+        File.WriteAllText(Path.Combine(source, feed, ".ready"), "raw fingerprint\n");
+        File.WriteAllText(Path.Combine(target, feed, "stale"), "delete stale feed content");
+        fixture.RunGeneratedSync(ValidatorShell.Value!, source, target).ExitCode.Should().Be(0);
+        foreach (var cache in new[] { "nuget-packages", "nuget-http-cache", "dotnet-home" })
+        {
+            var relative = Path.Combine(".dependencies", cache);
+            File.Exists(Path.Combine(target, relative, "host-only")).Should().BeFalse();
+            File.ReadAllText(Path.Combine(target, relative, "linux-only")).Should().Be("keep receiver cache");
+            File.ReadAllText(Path.Combine(source, relative, "host-only")).Should().Be("do not transfer host cache");
+        }
+        File.ReadAllBytes(Path.Combine(target, feed, "fixture.nupkg")).Should().Equal(raw);
+        File.ReadAllText(Path.Combine(target, feed, ".ready")).Should().Be("raw fingerprint\n");
+        File.Exists(Path.Combine(target, feed, "stale")).Should().BeFalse();
+    }
+
     private static string Value(string[] args, string name) => args[Array.IndexOf(args, name) + 1];
     private static IEnumerable<string> Mounts(string[] args) => args.Select((arg, index) => (arg, index))
         .Where(item => item.arg == "-v").Select(item => args[item.index + 1]);
@@ -278,12 +397,14 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
     {
         private readonly TestTemporaryDirectory _temporary = new("linux-gate-cli-");
         private string? _linkedRoot;
-        private string Root => _linkedRoot ?? _temporary.Path;
+        private string? _shallowRoot;
+        private string Root => _shallowRoot ?? _linkedRoot ?? _temporary.Path;
         public string RootPath => Root;
         public string Head { get; private set; } = "";
         public const string Upstream = "https://github.com/example/freew-probe.git";
         public string AssemblyName { get; } = "ProvenanceProbe" + Guid.NewGuid().ToString("N");
         public bool MutateDuringImageInspection { get; set; }
+        public bool ShallowDuringImageInspection { get; set; }
         public string CapturedSource => Path.Combine(_temporary.Path, "captured-source");
         public string? MetadataMountPath => File.Exists(Path.Combine(Root, "captured-mount.txt"))
             ? File.ReadAllText(Path.Combine(Root, "captured-mount.txt")) : null;
@@ -310,9 +431,27 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
                 """);
         }
 
+        public void RequireFullHistory(string gateId)
+        {
+            var manifest = Path.Combine(Root, "eng", "test-gates.json");
+            var source = File.ReadAllText(manifest);
+            var id = "\"id\":\"" + gateId + "\"";
+            source.Should().Contain(id);
+            File.WriteAllText(manifest, source.Replace(id, id + ",\"requiresFullHistory\":true", StringComparison.Ordinal));
+        }
+
+        public void MakeSourceShallow()
+        {
+            var sourceUri = new Uri(Path.GetFullPath(Root)).AbsoluteUri;
+            var clone = Path.Combine(_temporary.Path, "shallow-source");
+            Git("clone --quiet --no-local --depth 1 \"" + sourceUri + "\" \"" + clone + "\"");
+            _shallowRoot = clone;
+            Git("rev-parse --is-shallow-repository").Should().Be("true");
+        }
+
         public void InitializeGit(bool linked)
         {
-            File.WriteAllText(Path.Combine(Root, ".gitignore"), "invoke.ps1\ndocker-calls.jsonl\ncaptured-*\nlinked-source/\nartifacts/\nbin/\nobj/\n.dependencies/\n");
+            File.WriteAllText(Path.Combine(Root, ".gitignore"), "invoke.ps1\ndocker-calls.jsonl\ncaptured-*\nlinked-source/\nshallow-source/\nartifacts/\nbin/\nobj/\n.dependencies/\n");
             File.WriteAllText(Path.Combine(Root, ".gitattributes"), "*.cs text eol=lf\n*.ps1 text eol=lf\n");
             File.WriteAllText(Path.Combine(Root, "Probe.cs"), "public static class Probe { public static int Value => 1; }\n");
             File.WriteAllText(Path.Combine(Root, "Probe.csproj"), "<Project Sdk=\"Microsoft.NET.Sdk\"><PropertyGroup><TargetFramework>net10.0</TargetFramework><AssemblyName>" + AssemblyName + "</AssemblyName><ContinuousIntegrationBuild>true</ContinuousIntegrationBuild><DebugType>portable</DebugType></PropertyGroup></Project>");
@@ -361,6 +500,22 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
             return TestProcessRunner.Run(shell, "\"" + path + "\"", CapturedSource, TimeSpan.FromSeconds(30));
         }
 
+        public PowerShellResult RunGeneratedSync(string shell, string source, string destination)
+        {
+            var inner = InnerScript;
+            var start = inner.IndexOf("rsync -a --delete", StringComparison.Ordinal);
+            var tail = "/repo-src/ /repo/";
+            start.Should().BeGreaterThanOrEqualTo(0);
+            var end = inner.IndexOf(tail, start, StringComparison.Ordinal) + tail.Length;
+            end.Should().BeGreaterThan(start);
+            static string Literal(string value) => "'" + value.Replace("'", "'\\''") + "'";
+            var sync = inner[start..end].Replace("/repo-src/", Literal(source + Path.DirectorySeparatorChar), StringComparison.Ordinal)
+                .Replace("/repo/", Literal(destination + Path.DirectorySeparatorChar), StringComparison.Ordinal);
+            var path = Path.Combine(Root, "captured-sync.sh");
+            File.WriteAllText(path, "set -euo pipefail\n" + sync + "\n");
+            return TestProcessRunner.Run(shell, "\"" + path + "\"", Root, TimeSpan.FromSeconds(30));
+        }
+
         public PowerShellResult Run(string arguments)
         {
             var bootstrap = Path.Combine(Root, "invoke.ps1");
@@ -371,6 +526,9 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
                     Add-Content -LiteralPath __CALLS__ -Value (ConvertTo-Json -Compress -InputObject $callArgs)
                     if (__MUTATE__ -and $callArgs[0] -eq 'image' -and $callArgs[1] -eq 'inspect') {
                         Add-Content -LiteralPath __PROBE__ -Value '// raced source'
+                    }
+                    if (__SHALLOW__ -and $callArgs[0] -eq 'image' -and $callArgs[1] -eq 'inspect') {
+                        [System.IO.File]::WriteAllText((Join-Path __ROOT__ '.git/shallow'), __HEAD__ + "`n")
                     }
                     if ($callArgs[0] -eq 'run') {
                         $suffix = ':/run-gates.sh:ro'
@@ -407,6 +565,9 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
                 .Replace("__CAPTURE__", Literal(CapturedSource))
                 .Replace("__PROBE__", Literal(Path.Combine(Root, "Probe.cs")))
                 .Replace("__MUTATE__", MutateDuringImageInspection ? "$true" : "$false")
+                .Replace("__SHALLOW__", ShallowDuringImageInspection ? "$true" : "$false")
+                .Replace("__ROOT__", Literal(Root))
+                .Replace("__HEAD__", Literal(Head))
                 .Replace("__SCRIPT__", Literal(Path.Combine(Root, "tools", "Run-LinuxTestGate.ps1")))
                 .Replace("__ARGUMENTS__", arguments);
             File.WriteAllText(bootstrap, script);

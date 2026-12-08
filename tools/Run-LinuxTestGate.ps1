@@ -12,7 +12,9 @@ requested gate id, on -Platform linux. It does not reimplement gate selection lo
 .PARAMETER GateId
 One or more gate ids to run. Defaults to every commit gate in eng/test-gates.json whose
 platforms include "linux" (freex-portable-unix, freex-avalonia, freew-core-portable,
-freep-core-portable as of this writing -- read from the manifest, not hardcoded).
+freew-avalonia-rendering, freep-core-portable as of this writing -- read from the manifest, not hardcoded).
+Selected gates declaring requiresFullHistory require a nonshallow Git source and receive full
+metadata history; other subsets retain the shallow snapshot and non-Git source behavior.
 
 .PARAMETER Rebuild
 Force a Docker image rebuild even if an image tagged with the current Dockerfile content
@@ -102,6 +104,8 @@ function Get-LinuxGateSourceState {
     $head = Invoke-LinuxGateGit $Directory @('rev-parse', 'HEAD')
     $tree = Invoke-LinuxGateGit $Directory @('rev-parse', 'HEAD^{tree}')
     $status = Invoke-LinuxGateGit $Directory @('status', '--porcelain', '--untracked-files=normal')
+    $shallow = Invoke-LinuxGateGit $Directory @('rev-parse', '--is-shallow-repository')
+    if ($shallow -notin @('true', 'false')) { throw 'Unable to establish Linux gate source history depth.' }
     $origin = @(& git --no-optional-locks -C $Directory remote get-url origin 2>$null)
     if ($LASTEXITCODE -ne 0) { $origin = @() }
     $settings = @{}
@@ -112,6 +116,7 @@ function Get-LinuxGateSourceState {
     return [pscustomobject]@{
         Head = [string]$head; Tree = [string]$tree
         IsClean = [string]::IsNullOrWhiteSpace([string]$status)
+        IsShallow = $shallow -eq 'true'
         Origin = $origin -join "`n"; Settings = $settings
     }
 }
@@ -124,12 +129,29 @@ function Assert-LinuxGateExpectedSource {
     if (-not $State.IsClean) { throw 'ExpectedCommit requires a clean source worktree.' }
 }
 
+function Assert-LinuxGateHistorySource {
+    param([AllowNull()][object]$State, [bool]$RequireFullHistory)
+    if (-not $RequireFullHistory) { return }
+    if ($null -eq $State) { throw 'Selected Linux gates require full history from a Git source worktree.' }
+    if ($State.IsShallow) { throw 'Selected Linux gates require full history; the source repository is shallow.' }
+}
+
 function New-LinuxGateGitMetadata {
-    param([string]$Directory, [string]$Destination, [object]$State)
-    # file:// forces a real shallow transfer, including for a linked/detached worktree.
+    param([string]$Directory, [string]$Destination, [object]$State, [bool]$RequireFullHistory = $false)
+    Assert-LinuxGateHistorySource $State $RequireFullHistory
+    if ($RequireFullHistory -and (Invoke-LinuxGateGit $Directory @('rev-parse', '--is-shallow-repository')) -ne 'false') {
+        throw 'Selected Linux gates require full history; source history changed before staging.'
+    }
+    # file:// forces a real transfer, including for a linked/detached worktree.
     # No alternates, commondir, host metadata mounts, checkout, or source reset are used.
     $sourceUri = [uri]::new([System.IO.Path]::GetFullPath($Directory), [System.UriKind]::Absolute).AbsoluteUri
-    $null = Invoke-LinuxGateGit $Directory @('clone', '--quiet', '--no-local', '--depth', '1', '--single-branch', '--no-checkout', $sourceUri, $Destination)
+    $cloneArguments = @('clone', '--quiet', '--no-local')
+    if (-not $RequireFullHistory) { $cloneArguments += @('--depth', '1') }
+    $cloneArguments += @('--single-branch', '--no-checkout', $sourceUri, $Destination)
+    $null = Invoke-LinuxGateGit $Directory $cloneArguments
+    if ($RequireFullHistory -and (Invoke-LinuxGateGit $Destination @('rev-parse', '--is-shallow-repository')) -ne 'false') {
+        throw 'Selected Linux gates require full history; staged metadata is shallow.'
+    }
     $head = Invoke-LinuxGateGit $Destination @('rev-parse', 'HEAD')
     if ($head -ne $State.Head) { throw 'Source HEAD changed while staging Linux gate Git metadata.' }
     if ([string]::IsNullOrWhiteSpace($State.Origin)) {
@@ -198,15 +220,20 @@ if ($resolvedGateIds.Count -eq 0) {
 }
 
 Write-Host "Linux commit gates to run: $($resolvedGateIds -join ', ')"
+$requiresFullHistory = @($manifest.gates | Where-Object {
+    $resolvedGateIds -contains [string]$_.id -and
+    $_.PSObject.Properties.Name -contains 'requiresFullHistory' -and [bool]$_.requiresFullHistory
+}).Count -gt 0
 
 $sourceState = Get-LinuxGateSourceState $repoRoot
 Assert-LinuxGateExpectedSource $sourceState $ExpectedCommit
+Assert-LinuxGateHistorySource $sourceState $requiresFullHistory
 $scratchDir = Join-Path ([System.IO.Path]::GetTempPath()) ("freex-linux-testgate-" + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Path $scratchDir -Force | Out-Null
 try {
     $metadataPath = $null
     if ($null -ne $sourceState) {
-        $metadataPath = New-LinuxGateGitMetadata $repoRoot (Join-Path $scratchDir 'git-source') $sourceState
+        $metadataPath = New-LinuxGateGitMetadata $repoRoot (Join-Path $scratchDir 'git-source') $sourceState $requiresFullHistory
     }
     if ([string]::IsNullOrWhiteSpace($ExpectedCommit)) {
         Write-Warning 'Source is not an exact committed snapshot verification; use -ExpectedCommit to require one.'
@@ -265,7 +292,9 @@ foreach ($volumeName in @($nugetVolume, $repoVolume)) {
 # runs and give real incremental-build speedups -- a bind-mounted Windows filesystem is slow for the
 # large number of small files MSBuild/NuGet write under bin/obj, but the volume lives entirely inside
 # the Linux VM/container storage. NuGet's global packages folder is likewise redirected to a separate
-# named volume so restores are warm across runs too.
+# named volume so restores are warm across runs too. Host-local NuGet/HTTP/dotnet-home caches
+# are excluded too: the raw pinned grid feed still transfers, while target-side caches remain
+# protected by ordinary exclude semantics (never --delete-excluded).
 $gateIdList = $resolvedGateIds -join " "
 $extraArgLines = ""
 if ($NoBuild) { $extraArgLines += "    args+=(-NoBuild)`n" }
@@ -285,6 +314,9 @@ rsync -a --delete \
     --exclude='obj/' \
     --exclude='.worktrees/' \
     --exclude='artifacts/' \
+    --exclude='/.dependencies/nuget-packages' \
+    --exclude='/.dependencies/nuget-http-cache' \
+    --exclude='/.dependencies/dotnet-home' \
     /repo-src/ /repo/
 __COPY_GIT_METADATA__
 resultsRelativePath=__RESULTS_PATH_LITERAL__
@@ -340,7 +372,13 @@ validate_git_source() {
     actualTree=$(runuser -u app -- git -c safe.directory=/repo -C /repo rev-parse 'HEAD^{tree}') || return 1
     test "$actualHead" = '__HEAD__' || return 1
     test "$actualTree" = '__TREE__' || return 1
-'@.Replace('__HEAD__', $sourceState.Head).Replace('__TREE__', $sourceState.Tree)
+    if [ '__REQUIRE_FULL_HISTORY__' = 'true' ]; then
+        local shallow
+        shallow=$(runuser -u app -- git -c safe.directory=/repo -C /repo rev-parse --is-shallow-repository) || return 1
+        test "$shallow" = 'false' || return 1
+    fi
+'@.Replace('__HEAD__', $sourceState.Head).Replace('__TREE__', $sourceState.Tree).
+    Replace('__REQUIRE_FULL_HISTORY__', ([string]$requiresFullHistory).ToLowerInvariant())
     if (-not [string]::IsNullOrWhiteSpace($ExpectedCommit)) {
         $validateSource += @'
 
@@ -375,6 +413,7 @@ $innerScript = $innerScript.Replace('__COPY_GIT_METADATA__', $copyMetadata).
 
     $beforeRun = Get-LinuxGateSourceState $repoRoot
     Assert-LinuxGateExpectedSource $beforeRun $ExpectedCommit
+    Assert-LinuxGateHistorySource $beforeRun $requiresFullHistory
     if ($null -ne $sourceState -and ($null -eq $beforeRun -or $beforeRun.Head -ne $sourceState.Head)) {
         throw 'Source HEAD changed during Linux gate preparation.'
     }
@@ -383,6 +422,8 @@ $innerScript = $innerScript.Replace('__COPY_GIT_METADATA__', $copyMetadata).
         Tree = $(if ($null -ne $sourceState) { $sourceState.Tree } else { $null })
         ExpectedCommit = $ExpectedCommit
         StrictCommittedSourceRequested = -not [string]::IsNullOrWhiteSpace($ExpectedCommit)
+        RequiresFullHistory = $requiresFullHistory
+        SourceHistoryIsShallow = $(if ($null -ne $beforeRun) { $beforeRun.IsShallow } else { $null })
         CleanBeforeContainer = $null -ne $beforeRun -and $beforeRun.IsClean
         SourceValidation = $(if ([string]::IsNullOrWhiteSpace($ExpectedCommit)) { 'not_requested' } else { 'pending' })
         GitInputScope = 'Tracked files and nonignored source; ignored dependencies and generated/native assets need independent verification.'
@@ -416,7 +457,9 @@ $innerScript = $innerScript.Replace('__COPY_GIT_METADATA__', $copyMetadata).
     & docker @runArguments
     $exitCode = $LASTEXITCODE
     $runStopwatch.Stop()
-    Assert-LinuxGateExpectedSource (Get-LinuxGateSourceState $repoRoot) $ExpectedCommit
+    $afterRun = Get-LinuxGateSourceState $repoRoot
+    Assert-LinuxGateExpectedSource $afterRun $ExpectedCommit
+    Assert-LinuxGateHistorySource $afterRun $requiresFullHistory
     if (-not [string]::IsNullOrWhiteSpace($ExpectedCommit)) {
         $sourceReceipt.SourceValidation = $(if ($exitCode -eq 0) { 'passed' } else { 'container_failed' })
     }
