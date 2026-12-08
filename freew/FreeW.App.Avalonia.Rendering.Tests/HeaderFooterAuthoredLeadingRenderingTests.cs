@@ -83,7 +83,7 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
                     LineRule = naturalFormatting.LineRule, LineHeightPt = naturalFormatting.LineHeightPt,
                     LineSpacing = naturalFormatting.LineSpacing, LineSpacingIsSet = naturalFormatting.LineSpacingIsSet,
                     InheritedLineSpacing = naturalFormatting.InheritedLineSpacing,
-                }).Should().Be(naturalFormatting, "every non-line axis of this compatibility pair must be identical");
+                }).Should().BeEquivalentTo(naturalFormatting, "every non-line value of these independent fixtures must be identical");
                 var ordinary = Paint(natural); var refusedSmallBand = Paint(small);
                 (1 * DipPerPoint).Should().BeLessThan(refusedSmallBand.HeaderNaturalHeight);
                 refusedSmallBand.HeaderBaselines.Should().Equal(ordinary.HeaderBaselines);
