@@ -1116,7 +1116,8 @@ internal static class DuplicateSheetDrawingCloner
             Top = chart.Top,
             Width = chart.Width,
             Height = chart.Height,
-            DrawingAnchorKind = chart.DrawingAnchorKind
+            DrawingAnchorKind = chart.DrawingAnchorKind,
+            DrawingAnchorEditAs = chart.DrawingAnchorEditAs
         };
 
     private static CellAddress RemapAddress(CellAddress address, SheetId sheetId) =>

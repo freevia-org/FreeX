@@ -937,6 +937,13 @@ internal static class XlsxWorksheetChartWriter
         var from = ToAnchorMarker(sheet, chart.Left, chart.Top);
         var to = ToAnchorMarker(sheet, chart.Left + chart.Width, chart.Top + chart.Height);
         return new XElement(spreadsheetDrawingNs + "twoCellAnchor",
+            chart.DrawingAnchorEditAs is { } editAs ? new XAttribute("editAs", editAs switch
+            {
+                ChartDrawingAnchorEditAs.TwoCell => "twoCell",
+                ChartDrawingAnchorEditAs.OneCell => "oneCell",
+                ChartDrawingAnchorEditAs.Absolute => "absolute",
+                _ => throw new ArgumentOutOfRangeException(nameof(chart.DrawingAnchorEditAs))
+            }) : null,
             ToAnchorMarkerXml("from", from, spreadsheetDrawingNs),
             ToAnchorMarkerXml("to", to, spreadsheetDrawingNs),
             ToChartFrameOrAlternateContent(chart, chartIndex, chartRelId, chartRelationshipType, objectHyperlinkRelId, spreadsheetDrawingNs, drawingNs, chartNs, chartExNs, relNs, markupCompatNs),

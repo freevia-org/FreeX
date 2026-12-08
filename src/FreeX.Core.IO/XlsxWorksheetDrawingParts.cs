@@ -277,7 +277,8 @@ internal sealed record XlsxDrawingAnchor(
     double? ToRowOffset,
     double? ToColumnOffset,
     double? Width,
-    double? Height);
+    double? Height,
+    ChartDrawingAnchorEditAs? EditAs = null);
 
 internal static partial class XlsxWorksheetDrawingPartReader
 {
