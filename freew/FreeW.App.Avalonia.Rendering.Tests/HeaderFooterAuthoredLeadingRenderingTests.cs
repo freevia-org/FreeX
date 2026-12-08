@@ -38,8 +38,14 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
             {
                 var shortPaint = Paint(shortSingle); var tallPaint = Paint(tallSingle);
                 shortPaint.HeaderBaselines.Should().ContainSingle(); tallPaint.HeaderBaselines.Should().ContainSingle();
-                shortPaint.HeaderBaselines[0].Should().BeApproximately(tallPaint.HeaderBaselines[0], .05,
-                    "authored leading changes line advance, not the fixed first-line origin/font");
+                shortPaint.HeaderNaturalHeight.Should().BeGreaterThan(0);
+                tallPaint.HeaderNaturalHeight.Should().BeApproximately(shortPaint.HeaderNaturalHeight, .001);
+                (20 * DipPerPoint).Should().BeGreaterThan(Math.Max(shortPaint.HeaderNaturalHeight, tallPaint.HeaderNaturalHeight),
+                    "BOTH authored line heights exceed the actual selected font's natural line spacing");
+                // ECMA w:line exact/atLeast centers text when the line box is larger than text:
+                // https://learn.microsoft.com/en-us/dotnet/api/documentformat.openxml.wordprocessing.spacingbetweenlines.line
+                (tallPaint.HeaderBaselines[0] - shortPaint.HeaderBaselines[0]).Should().BeApproximately(20 * DipPerPoint, .05,
+                    "the40pt larger line box contributes20pt above the same natural text");
                 (tallPaint.BodyBaseline - shortPaint.BodyBaseline).Should().BeApproximately(40 * DipPerPoint, .05,
                     "10pt header distance plus 20/60pt advance ends at30/70pt; BODY must move40pt");
                 var shortLines = Paint(shortMulti); var tallLines = Paint(tallMulti);
@@ -131,8 +137,8 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
         public void Dispose() { _observer.Dispose(); _owner.Changed -= Changed; View.Dispose(); _owner.Dispose(); }
     }
 
-    private sealed record Glyph(string Text, Point Baseline, Color Color, string FontHash);
-    private sealed record Painted(Rect Paper, double[] HeaderBaselines, double BodyBaseline);
+    private sealed record Glyph(string Text, Point Baseline, Color Color, string FontHash, double NaturalHeight);
+    private sealed record Painted(Rect Paper, double[] HeaderBaselines, double BodyBaseline, double HeaderNaturalHeight);
     private static Painted Paint(Fixture fixture)
     {
         var glyphs = new Dictionary<GlyphRunDrawing, Glyph>(ReferenceEqualityComparer.Instance); var drawing = new DrawingGroup();
@@ -142,7 +148,8 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
                 || brush.Color != HeaderColor && brush.Color != BodyColor) return;
             run.GlyphTypeface.PlatformTypeface.TryGetStream(out var stream).Should().BeTrue();
             using (stream) glyphs[node] = new(run.Characters.Span.ToString(), run.BaselineOrigin, brush.Color,
-                Convert.ToHexStringLower(SHA256.HashData(stream!)));
+                Convert.ToHexStringLower(SHA256.HashData(stream!)), run.GlyphTypeface.Metrics.LineSpacing
+                    * run.FontRenderingEmSize / run.GlyphTypeface.Metrics.DesignEmHeight);
         }))
         { using var context = drawing.Open(); fixture.View.Render(context); }
         var nodes = Drawings(drawing, Matrix.Identity).ToArray();
@@ -164,7 +171,7 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
         var headerBaselines = header.Select(glyph => glyph.Baseline.Y - paper.Top).DistinctBy(y => Math.Round(y, 3)).Order().ToArray();
         var bodyBaseline = body.Select(glyph => glyph.Baseline.Y - paper.Top)
             .DistinctBy(y => Math.Round(y, 3)).Should().ContainSingle().Which;
-        return new(paper, headerBaselines, bodyBaseline);
+        return new(paper, headerBaselines, bodyBaseline, header.Max(glyph => glyph.NaturalHeight));
     }
     private static void CheckPdf(Fixture fixture, Painted paint)
     {
