@@ -178,7 +178,8 @@ public sealed class NativeHeaderFooterDrawingTextMetadataTests
         ((string?)change.Attribute(W + "date")).Should().Be(Date); var prior = change.Element(W + "pPr")!;
         ((string?)prior.Element(W + "pStyle")?.Attribute(W + "val")).Should().Be(absent ? null : "PreviousInner");
         prior.Element(W + "bidi").Should().NotBeNull();
-        ((string?)prior.Element(W + "bidi")!.Attribute(W + "val")).Should().BeOneOf(null, "1", "true", "on");
+        var previousDirectionToken = (string?)prior.Element(W + "bidi")!.Attribute(W + "val");
+        (previousDirectionToken is null or "1" or "true" or "on").Should().BeTrue("the authored previous bidi declaration remains present and true");
         ((string?)prior.Element(W + "tabs")!.Element(W + "tab")!.Attribute(W + "pos")).Should().Be("1080");
         var mark = current.Element(W + "rPr")!; ((string?)mark.Element(W + "ins")!.Attribute(W + "author")).Should().Be("Mark reviewer");
         ((string?)mark.Element(W + "ins")!.Attribute(W + "date")).Should().Be(Date);
