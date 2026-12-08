@@ -6562,8 +6562,8 @@ public static partial class DocxWriter
         {
             var child = group.Children[i];
             var (ox, oy) = i < group.ChildOffsets.Count ? group.ChildOffsets[i] : (0.0, 0.0);
-            var childW = group.ChildWidthPt(i);
-            var childH = group.ChildHeightPt(i);
+            var childW = child is WordArt { WidthPt: > 0 } sizedWordArtWidth ? sizedWordArtWidth.WidthPt.Value : group.ChildWidthPt(i);
+            var childH = child is WordArt { HeightPt: > 0 } sizedWordArtHeight ? sizedWordArtHeight.HeightPt.Value : group.ChildHeightPt(i);
 
             var xfrm = new XElement(A + "xfrm",
                 new XElement(A + "off",
