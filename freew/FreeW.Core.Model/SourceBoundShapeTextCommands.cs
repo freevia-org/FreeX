@@ -23,6 +23,14 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         _target = target; _index = paragraphIndex; _source = source; Label = label; _beforeMirror = target.AnchorRun.Text;
         _beforeAnchor = new(RevisionEditPlanner.CloneRunWithText(target.AnchorRun, target.AnchorRun.Text));
         target.ValidateSource(target.Document); target.ValidateParagraph(paragraphIndex, source);
+        if (plan.StartOffset < 0 || plan.EndOffset < plan.StartOffset || plan.EndOffset > source.PlainText.Length
+            || plan.CaretOffset < 0 || plan.CaretOffset > plan.Runs.Sum(run => run.Text.Length)
+            || StoryParagraphRunEditPlanner.PlanReplace(source, plan.StartOffset, plan.EndOffset, [new Run(string.Empty)]) is null)
+            throw new ArgumentException("The shape text plan has an invalid or partial atomic source range.", nameof(plan));
+        var lockedBefore = source.Runs.Where(run => ShapeTextSourceTarget.Locked(run.Control?.LockMode)).Select(run => new NoteRunState(run));
+        var lockedAfter = plan.Runs.Where(run => ShapeTextSourceTarget.Locked(run.Control?.LockMode)).Select(run => new NoteRunState(run));
+        if (!lockedBefore.SequenceEqual(lockedAfter))
+            throw new ArgumentException("The shape text plan changes locked source content outside its admitted range.", nameof(plan));
         _initial = source.Runs.ToArray();
         _before = new(_initial.Select(Clone).ToArray(), source.BookmarkBoundaries.ToArray(), 0, 0, 0);
         _after = plan with { Runs = plan.Runs.Select(Clone).ToArray(), BookmarkBoundaries = plan.BookmarkBoundaries.ToArray() };
