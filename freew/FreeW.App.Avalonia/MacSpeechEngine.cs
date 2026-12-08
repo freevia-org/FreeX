@@ -23,6 +23,11 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
     private readonly Action<int, JsonElement>? _observe;
     private readonly Action<Action> _postProgress;
     private Process? _process;
+    private Task _pump = Task.CompletedTask;
+
+    // Observes the actual current utterance lifetime, including pipe drainage and process cleanup.
+    // It does not expose a process or grant permission to replace an operation.
+    internal Task CurrentPump { get { lock (_gate) return _pump; } }
     private Action? _completion;
     private Action<SpeechProgressRange>? _progress;
     private SpeechProgressRange? _pendingProgress;
@@ -118,13 +123,15 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
             start.ArgumentList.Add("--volume");
             start.ArgumentList.Add((_settings.Volume / 100f).ToString("R", CultureInfo.InvariantCulture));
             process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Read Aloud.");
+            Task pump;
             lock (_gate)
             {
                 if (_disposed || generation != _generation) { StopOwned(process); process.Dispose(); return; }
                 _process = process;
+                var owned = process;
+                _pump = pump = Task.Run(() => RunAsync(owned, text, generation));
             }
-            var owned = process;
-            _ = Task.Run(() => RunAsync(owned, text, generation));
+            _ = ObserveAsync(pump, generation);
         }
         catch (Exception)
         {
@@ -156,17 +163,38 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         return true;
     }
 
-    private async Task RunAsync(Process process, string text, long generation)
+    private async Task ObserveAsync(Task pump, long generation)
     {
         try
         {
-            // Drain both outputs while writing; neither diagnostics nor a long segment may fill a pipe.
-            var errors = process.StandardError.ReadToEndAsync();
-            var input = WriteInputAsync();
+            await pump.ConfigureAwait(false);
+        }
+        catch (Exception error)
+        {
+            // Includes task scheduling/unexpected cleanup faults, not only protocol-loop awaits.
+            // Report without logging the document text or the helper's diagnostic output.
+            Trace.TraceError("Read Aloud background operation failed ({0}).", error.GetType().Name);
+            Fail(generation, "Read Aloud stopped unexpectedly.");
+        }
+    }
+
+    private async Task RunAsync(Process process, string text, long generation)
+    {
+        using var ioCancellation = new CancellationTokenSource();
+        Task? input = null;
+        Task<string>? errors = null;
+        Exception? fault = null;
+        string? failure = null;
+        var naturalCompletion = false;
+        var cleanupFailed = false;
+        try
+        {
+            // Keep every started I/O task reachable on parse, observer, write and exit failures.
+            errors = process.StandardError.ReadToEndAsync(ioCancellation.Token);
+            input = WriteInputAsync();
             var completed = 0;
             var cancelled = false;
-            string? failure = null;
-            while (await process.StandardOutput.ReadLineAsync().ConfigureAwait(false) is { } line)
+            while (await process.StandardOutput.ReadLineAsync(ioCancellation.Token).ConfigureAwait(false) is { } line)
             {
                 using var document = JsonDocument.Parse(line);
                 var message = document.RootElement;
@@ -200,30 +228,57 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
             await input.ConfigureAwait(false);
             await process.WaitForExitAsync().ConfigureAwait(false);
             await errors.ConfigureAwait(false);
-            if (process.ExitCode == 0 && completed == 1 && !cancelled && failure is null)
-            {
-                lock (_gate)
-                {
-                    if (generation != _generation) return;
-                    _process = null;
-                    _naturalCompleted = true;
-                }
-                PostCompletion(generation);
-            }
-            else Fail(generation, failure ?? "Read Aloud stopped unexpectedly.");
-
-            async Task WriteInputAsync()
-            {
-                await process.StandardInput.WriteAsync(text).ConfigureAwait(false);
-                process.StandardInput.Close();
-            }
+            naturalCompletion = process.ExitCode == 0 && completed == 1 && !cancelled && failure is null;
         }
-        catch (Exception) { Fail(generation, "Read Aloud stopped unexpectedly."); }
+        catch (Exception error) { fault = error; }
         finally
         {
-            StopOwned(process);
-            lock (_gate) { if (ReferenceEquals(_process, process)) _process = null; }
-            process.Dispose();
+            // Cleanup errors must neither escape a discarded pump nor skip observing its I/O.
+            var reaped = false;
+            try { StopOwned(process); reaped = true; }
+            catch (Exception error) { fault ??= error; cleanupFailed = true; }
+            try { ioCancellation.Cancel(); }
+            catch (Exception error) { fault ??= error; }
+            foreach (var task in new Task?[] { input, errors })
+            {
+                if (task is null) continue;
+                try { await task.ConfigureAwait(false); }
+                catch (OperationCanceledException) when (ioCancellation.IsCancellationRequested) { }
+                catch (Exception error) { fault ??= error; }
+            }
+            if (reaped)
+            {
+                lock (_gate) { if (ReferenceEquals(_process, process)) _process = null; }
+                try { process.Dispose(); }
+                catch (Exception error) { fault ??= error; cleanupFailed = true; }
+            }
+            // An unreaped process stays owned by the engine for a later explicit Stop/Dispose.
+        }
+        if (fault is not null)
+        {
+            bool current;
+            lock (_gate) current = !_disposed && generation == _generation && _completion is not null;
+            // Pipe cancellation from an explicitly retired utterance is expected. Cleanup failure
+            // remains diagnostic even when its old generation can no longer notify the UI.
+            if (!current && !cleanupFailed) return;
+            Trace.TraceError("Read Aloud operation or cleanup failed ({0}).", fault.GetType().Name);
+            Fail(generation, "Read Aloud stopped unexpectedly.");
+        }
+        else if (naturalCompletion)
+        {
+            lock (_gate)
+            {
+                if (_disposed || generation != _generation) return;
+                _naturalCompleted = true;
+            }
+            PostCompletion(generation);
+        }
+        else Fail(generation, failure ?? "Read Aloud stopped unexpectedly.");
+
+        async Task WriteInputAsync()
+        {
+            try { await process.StandardInput.WriteAsync(text.AsMemory(), ioCancellation.Token).ConfigureAwait(false); }
+            finally { process.StandardInput.Close(); }
         }
     }
 
@@ -295,7 +350,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
 
     private bool ReconcileControl()
     {
-        if (!_ready || !_started || _controlPending || _naturalCompleted || _nativePaused == _desiredPaused) return true;
+        if (!_ready || !_started || _controlPending || _terminalReceived || _naturalCompleted || _nativePaused == _desiredPaused) return true;
         if (_process is null || _process.HasExited || SendSignal(_process.Id, _desiredPaused ? 30 : 31) != 0) return false;
         // macOS SIGUSR1/SIGUSR2. Serialize requests against actual native delegate acknowledgements:
         // a rapid Resume/Pause must not leave both signals pending in the child at once.
@@ -310,12 +365,16 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         Process? process;
         lock (_gate)
         {
-            ++_generation; process = _process; _process = null; _completion = null;
+            ++_generation; process = _process; _completion = null;
             _progress = null; _pendingProgress = null; _receivedProgressSequence = 0;
             _progressPosted = _terminalReceived = false;
             _ready = _started = _nativePaused = _controlPending = _desiredPaused = _naturalCompleted = false;
         }
-        if (process is not null) StopOwned(process);
+        if (process is not null)
+        {
+            StopOwned(process);
+            lock (_gate) { if (ReferenceEquals(_process, process)) _process = null; }
+        }
     }
 
     private void PostCompletion(long generation) => Dispatcher.UIThread.Post(() =>
@@ -335,7 +394,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         lock (_gate)
         {
             if (_disposed || generation != _generation || _completion is null) return;
-            _completion = null;
+            _completion = null; _naturalCompleted = false;
             _progress = null; _pendingProgress = null;
         }
         BackendFailed?.Invoke(reason);
@@ -350,7 +409,11 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
                 if (process.HasExited) return;
                 SendSignal(process.Id, 15); // Graceful native cancellation; never kill a system voice service.
                 try { process.StandardInput.Close(); } catch (Exception) { }
-                if (!process.WaitForExit(2000)) { process.Kill(entireProcessTree: false); process.WaitForExit(2000); }
+                if (!process.WaitForExit(2000))
+                {
+                    process.Kill(entireProcessTree: false);
+                    if (!process.WaitForExit(2000)) throw new TimeoutException("The owned Read Aloud helper did not exit.");
+                }
             }
             catch (InvalidOperationException) { } // Another owner operation already reaped/disposed this child.
             catch (System.ComponentModel.Win32Exception) when (Exited(process)) { }
@@ -364,7 +427,7 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
 
     public void Dispose()
     {
-        lock (_gate) { if (_disposed) return; _disposed = true; }
+        lock (_gate) { if (_disposed && _process is null) return; _disposed = true; }
         Stop();
     }
 
