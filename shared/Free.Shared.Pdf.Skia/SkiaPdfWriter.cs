@@ -1336,7 +1336,7 @@ public static class SkiaPdfWriter
             || !double.IsFinite(text.X) || !float.IsFinite((float)text.X) || !float.IsFinite(baseline))
             throw new InvalidDataException("Shaped text requires a finite origin and positive representable font size.");
         var utf8 = Encoding.UTF8.GetBytes(text.Text);
-        using var font = new SKFont(typeface, (float)text.FontSize);
+        using var font = SkiaPdfTextFont.Create(typeface, (float)text.FontSize);
         using var builder = new SKTextBlobBuilder();
         var buffer = builder.AllocatePositionedTextRun(font, shaping.Glyphs.Count, utf8.Length);
         var advance = 0d;
