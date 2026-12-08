@@ -15,6 +15,8 @@ public static class DocumentShapeClipboardBuilder
         ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(ranges);
         if (ranges.Count == 0) return new(string.Empty, null, null, "The selection is empty.");
         var selected = new List<Paragraph>(); var text = new List<string>(); string? refusal = null;
+        if (ranges.Any(range => range.Paragraph.BookmarkNames.Count != 0 || range.Paragraph.BookmarkBoundaries.Count != 0))
+            refusal = "The original source requires complete bookmark/reference remapping.";
         var seen = new HashSet<Paragraph>(ReferenceEqualityComparer.Instance);
         for (var index = 0; index < ranges.Count; index++)
         {

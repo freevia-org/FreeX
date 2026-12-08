@@ -46,7 +46,8 @@ public sealed class PasteSourceBoundShapeTextParagraphsCommand : IDocumentComman
     private readonly Run[][] _beforeRuns;
     private Paragraph[]? _afterParagraphs;
     private Run[][]? _afterRuns;
-    private bool _catalogApplied, _textStarted, _applied, _pureAdmissionRefusal;
+    private int _insertedStyleCount;
+    private bool _textStarted, _applied, _pureAdmissionRefusal;
     public PasteSourceBoundShapeTextParagraphsCommand(ShapeTextSourceTarget target, IReadOnlyList<Paragraph> replacement,
         TextDocument clipboardSource, string label = "Paste")
     {
@@ -91,14 +92,21 @@ public sealed class PasteSourceBoundShapeTextParagraphsCommand : IDocumentComman
         + (_afterCatalog?.EstimatedBytes ?? 0) + _added.LongLength * 768 + _context.EstimatedBytes);
     private void Validate(IDocumentCommandContext context, bool undo)
     {
-        _pureAdmissionRefusal = false; _target.ValidateSource(context.Document);
-        if ((undo ? _afterCatalog : _beforeCatalog)?.MatchesCurrent(context.Document) != true || !_context.Matches(context.Document)
+        _pureAdmissionRefusal = false; var document = SourceDocument(context);
+        if ((undo ? _afterCatalog : _beforeCatalog)?.MatchesCurrent(document) != true || !_context.Matches(document)
             || !SameRunOwners(undo)
             || !_added.Select((pair, index) => NamedStyleCatalogDeltaCommand.SameDefinition(pair.Value, _addedPolicy[index])).All(current => current))
             throw new InvalidOperationException("The shape paste catalog or default/font source changed outside history.");
         var text = (IDocumentCommandOwnershipPreflight)_text;
         if (undo) text.ValidateRevertOwnership(context); else text.ValidateApplyOwnership(context);
     }
+    private TextDocument SourceDocument(IDocumentCommandContext context)
+    {
+        // Sample an adversarial host context once, then use the admitted canonical source. The
+        // context getter may return a different document on its next read; it is never a writer.
+        var observed = context.Document; _target.ValidateSource(observed); return _target.Document;
+    }
+    private sealed class CapturedContext(TextDocument document) : IDocumentCommandContext { public TextDocument Document => document; }
     private bool SameRunOwners(bool undo)
     {
         var paragraphs = undo ? _afterParagraphs : _beforeParagraphs; var runs = undo ? _afterRuns : _beforeRuns;
@@ -108,45 +116,53 @@ public sealed class PasteSourceBoundShapeTextParagraphsCommand : IDocumentComman
     }
     private void Availability(IDocumentCommandContext context)
     {
-        ShapeTextCommandAdmission.RequireWrite(context.Document, ref _pureAdmissionRefusal);
-        if (context.Document.TrackRevisions || context.Document.Protection.Mode == ProtectionMode.TrackChangesOnly)
+        var document = SourceDocument(context);
+        ShapeTextCommandAdmission.RequireWrite(document, ref _pureAdmissionRefusal);
+        if (document.TrackRevisions || document.Protection.Mode == ProtectionMode.TrackChangesOnly)
         { _pureAdmissionRefusal = true; throw new InvalidOperationException("Tracked native rich paste needs an explicit incoming-revision composition."); }
         try { ((IDocumentCommandAvailabilityPreflight)_text).ValidateApplyAvailability(context); }
         catch { _pureAdmissionRefusal = _text.PureAdmissionRefusal; throw; }
     }
     public bool HasEffect(IDocumentCommandContext context)
-    { Validate(context, false); return ShapeTextCommandAdmission.AllowsWrite(context.Document) && _text.HasEffect(context); }
+    { Validate(context, false); return ShapeTextCommandAdmission.AllowsWrite(_target.Document) && _text.HasEffect(context); }
     public void Apply(IDocumentCommandContext context)
     {
-        Validate(context, false); Availability(context); _catalogApplied = _textStarted = false;
-        context.Document.Styles.EnsureCapacity(context.Document.Styles.Count + _added.Length);
+        Validate(context, false); Availability(context); _insertedStyleCount = 0; _textStarted = false;
+        var document = _target.Document;
+        document.Styles.EnsureCapacity(document.Styles.Count + _added.Length);
         try
         {
-            foreach (var pair in _added) context.Document.Styles.Add(pair.Key, pair.Value);
-            _catalogApplied = true; _textStarted = true; _text.Apply(context);
+            foreach (var pair in _added)
+            {
+                document.Styles.Add(pair.Key, pair.Value);
+                _insertedStyleCount++; // Only this successful insertion is owned by rollback.
+            }
+            _textStarted = true; _text.Apply(context);
             _afterParagraphs ??= _target.Shape.TextParagraphs.ToArray(); _afterRuns ??= _afterParagraphs.Select(paragraph => paragraph.Runs.ToArray()).ToArray();
-            _afterCatalog = NamedStyleInputCatalogSnapshot.CaptureState(context.Document); _applied = true;
+            _afterCatalog = NamedStyleInputCatalogSnapshot.CaptureState(document); _applied = true;
         }
         catch (Exception failure)
         {
             var errors = new List<Exception>();
-            if (_textStarted) try { _text.Revert(context); } catch (Exception error) { errors.Add(error); }
-            if (_catalogApplied) try { RemoveAdded(context.Document); } catch (Exception error) { errors.Add(error); }
-            _catalogApplied = _textStarted = _applied = false;
+            if (_textStarted) try { _text.Revert(new CapturedContext(document)); } catch (Exception error) { errors.Add(error); }
+            if (_insertedStyleCount != 0) try { RemoveAdded(); } catch (Exception error) { errors.Add(error); }
+            _textStarted = _applied = false;
             if (errors.Count != 0) throw new AggregateException(new[] { failure }.Concat(errors));
             throw;
         }
     }
     public void Revert(IDocumentCommandContext context)
     {
-        if (!_applied) return; Validate(context, true); _text.Revert(context); RemoveAdded(context.Document);
-        _catalogApplied = _textStarted = _applied = false;
+        if (!_applied) return; Validate(context, true); _text.Revert(context); RemoveAdded();
+        _textStarted = _applied = false;
     }
-    private void RemoveAdded(TextDocument document)
+    private void RemoveAdded()
     {
-        if (_added.Any(pair => !document.Styles.TryGetValue(pair.Key, out var value) || !ReferenceEquals(value, pair.Value)))
+        var document = _target.Document; var inserted = _added.Take(_insertedStyleCount).ToArray();
+        if (inserted.Any(pair => !document.Styles.TryGetValue(pair.Key, out var value) || !ReferenceEquals(value, pair.Value)))
             throw new InvalidOperationException("The paste no longer owns its inserted style definitions.");
-        foreach (var pair in _added) document.Styles.Remove(pair.Key);
+        foreach (var pair in inserted) document.Styles.Remove(pair.Key);
+        _insertedStyleCount = 0;
     }
     void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context, false);
     void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) { if (_applied) Validate(context, true); }

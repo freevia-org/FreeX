@@ -124,6 +124,78 @@ public sealed class ShapeClipboardRichPasteTests
         catalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, f.Document.Styles[pair.Key])); f.Bus.CanUndo.Should().BeFalse();
     }
 
+    [Fact]
+    public void ContextRetargetAfterCatalogAdmissionRollsBackOnlyTheCapturedDocument()
+    {
+        var f = Create(false); var command = Command(f, "X", "Copied"); var foreign = TextDocument.CreateEmpty();
+        var foreignParagraph = (Paragraph)foreign.Blocks[0]; foreignParagraph.Runs.Add(new Run("FOREIGN"));
+        var ownCatalog = f.Document.Styles.ToArray(); var foreignCatalog = foreign.Styles.ToArray(); var switched = false;
+        var context = new GetterContext(() =>
+        {
+            if (f.Document.Styles.ContainsKey("Copied")) { switched = true; return foreign; }
+            return f.Document;
+        });
+        Action apply = () => command.Apply(context); apply.Should().Throw<InvalidOperationException>(); switched.Should().BeTrue("the real child preflight must observe the retarget after own catalog insertion");
+        f.Shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(f.Source); f.Source.PlainText.Should().Be("ABCD"); command.IsApplied.Should().BeFalse();
+        f.Document.Styles.Should().HaveCount(ownCatalog.Length); ownCatalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, f.Document.Styles[pair.Key]));
+        foreign.Styles.Should().HaveCount(foreignCatalog.Length); foreignCatalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, foreign.Styles[pair.Key]));
+        foreignParagraph.PlainText.Should().Be("FOREIGN"); foreign.Styles.ContainsKey("Copied").Should().BeFalse();
+    }
+
+    [Fact]
+    public void RetargetAtEveryObservedContextReadCannotWriteForeignCatalogOrText()
+    {
+        var control = Create(false); var reads = 0; var controlCommand = Command(control, "X", "Copied");
+        controlCommand.Apply(new GetterContext(() => { reads++; return control.Document; })); controlCommand.IsApplied.Should().BeTrue(); reads.Should().BeGreaterThan(0);
+        var refused = 0;
+        for (var boundary = 1; boundary <= reads + 1; boundary++)
+        {
+            var f = Create(false); var command = Command(f, "X", "Copied"); var foreign = TextDocument.CreateEmpty();
+            var foreignSource = (Paragraph)foreign.Blocks[0]; foreignSource.Runs.Add(new Run("FOREIGN"));
+            var own = f.Document.Styles.ToArray(); var foreignCatalog = foreign.Styles.ToArray(); var observed = 0;
+            var context = new GetterContext(() => ++observed >= boundary ? foreign : f.Document);
+            Exception? failure = null; try { command.Apply(context); } catch (InvalidOperationException error) { failure = error; }
+            foreign.Styles.Should().HaveCount(foreignCatalog.Length); foreignCatalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, foreign.Styles[pair.Key]));
+            foreignSource.PlainText.Should().Be("FOREIGN"); foreign.Styles.ContainsKey("Copied").Should().BeFalse();
+            if (failure is not null)
+            {
+                refused++; command.IsApplied.Should().BeFalse(); f.Source.PlainText.Should().Be("ABCD");
+                f.Shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(f.Source);
+                f.Document.Styles.Should().HaveCount(own.Length); own.Should().OnlyContain(pair => ReferenceEquals(pair.Value, f.Document.Styles[pair.Key]));
+            }
+            else { command.IsApplied.Should().BeTrue(); f.Shape.TextParagraphs[0].PlainText.Should().Be("AXD"); }
+        }
+        refused.Should().Be(reads, "each actual source-context read is guarded, while the beyond-last-read positive applies only to its captured source");
+    }
+
+    [Fact]
+    public void RealPngPayloadRefusesBeforeAnyStyleOrSourceMutation()
+    {
+        var f = Create(false); var payload = Incoming(f.Document, "X", "Copied"); var paragraph = (Paragraph)payload.Blocks[0];
+        var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z/D/PwAG/gL+DHWJ3gAAAABJRU5ErkJggg==");
+        paragraph.Runs.Add(Run.FromImage(new InlineImage(png, 12, 12))); var original = paragraph.Runs.ToArray();
+        StoryParagraphRichPastePlanner.IsSupportedPayload(payload, out var reason).Should().BeFalse(); reason.Should().NotBeNullOrEmpty();
+        var plan = Plan(f, paragraph); plan.Outcome.Should().Be(StoryParagraphRangeEditOutcome.Refused);
+        PasteSourceBoundShapeTextParagraphsCommand.TryCreate(f.Target, [f.Source], payload, out var command, out _).Should().BeFalse(); command.Should().BeNull();
+        paragraph.Runs.Should().Equal(original); paragraph.Runs[^1].Image!.Bytes.Should().Equal(png);
+        f.Shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(f.Source); f.Document.Styles.ContainsKey("Copied").Should().BeFalse(); f.Bus.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ABookmarkedMiddleSourceParagraphCannotDisappearThroughPrefixSuffixComposition()
+    {
+        var first = new Paragraph("AB"); var middle = new Paragraph("CD"); var last = new Paragraph("EF");
+        middle.BookmarkNames.Add("middle"); middle.BookmarkBoundaries.AddRange([new("pair", BookmarkBoundaryKind.Start, 0), new("pair", BookmarkBoundaryKind.End, 1)]);
+        var sourceRuns = new[] { first, middle, last }.Select(paragraph => paragraph.Runs.ToArray()).ToArray();
+        var plan = StoryParagraphRichPastePlanner.Plan([first, middle, last], new(first.Runs[0], 0, 1), new(last.Runs[0], 0, 1), [new Paragraph("X")]);
+        plan.Outcome.Should().Be(StoryParagraphRangeEditOutcome.Refused); plan.RefusalReason.Should().Contain("bookmark");
+        new[] { first, middle, last }.Select(paragraph => paragraph.PlainText).Should().Equal("AB", "CD", "EF");
+        middle.BookmarkNames.Should().Equal("middle"); middle.BookmarkBoundaries.Should().HaveCount(2);
+        new[] { first, middle, last }.Select((paragraph, index) => paragraph.Runs.SequenceEqual(sourceRuns[index], ReferenceEqualityComparer.Instance)).Should().OnlyContain(same => same);
+    }
+
+    private sealed class GetterContext(Func<TextDocument> read) : IDocumentCommandContext { public TextDocument Document => read(); }
+
     private sealed record Fixture(TextDocument Document, Paragraph Source, Shape Shape, ShapeTextSourceTarget Target, DocumentCommandBus Bus);
     private static Fixture Create(bool grouped)
     {

@@ -71,4 +71,24 @@ public sealed class DocumentShapeClipboardBuilderTests
         var runs = paragraph.Runs.ToArray(); var result = DocumentShapeClipboardBuilder.Build(document, [new(paragraph, problem == "surrogate" ? 2 : 0, paragraph.PlainText.Length)]);
         result.NativeDocument.Should().BeNull(); result.RefusalReason.Should().NotBeNullOrEmpty(); paragraph.Runs.Should().Equal(runs);
     }
+    [Fact]
+    public void PartialCopyDoesNotClampAnUnselectedBookmarkPairIntoItsNativeFragment()
+    {
+        var document = TextDocument.CreateEmpty(); var paragraph = new Paragraph(); paragraph.Runs.AddRange([new Run("AB"), new Run("CD")]);
+        paragraph.BookmarkBoundaries.AddRange([new("outside", BookmarkBoundaryKind.Start, 0), new("outside", BookmarkBoundaryKind.End, 1)]);
+        var originalRuns = paragraph.Runs.ToArray(); var boundaries = paragraph.BookmarkBoundaries.ToArray();
+        var result = DocumentShapeClipboardBuilder.Build(document, [new(paragraph, 2, 4)]);
+        result.Text.Should().Be("CD"); result.NativeDocument.Should().BeNull(); result.RefusalReason.Should().Contain("bookmark");
+        paragraph.Runs.Should().Equal(originalRuns); paragraph.BookmarkBoundaries.Should().Equal(boundaries); paragraph.PlainText.Should().Be("ABCD");
+    }
+
+    [Fact]
+    public void RealPngNeverBecomesASupportedNativeTextboxTextFragment()
+    {
+        var document = TextDocument.CreateEmpty(); var png = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z/D/PwAG/gL+DHWJ3gAAAABJRU5ErkJggg==");
+        var paragraph = new Paragraph("AB"); var image = Run.FromImage(new InlineImage(png, 12, 12)); paragraph.Runs.Add(image);
+        var result = DocumentShapeClipboardBuilder.Build(document, [new(paragraph, 0, paragraph.PlainText.Length, true)]);
+        result.NativeDocument.Should().BeNull(); result.RefusalReason.Should().NotBeNullOrEmpty(); paragraph.Runs[^1].Should().BeSameAs(image); image.Image!.Bytes.Should().Equal(png);
+    }
+
 }

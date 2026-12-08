@@ -19,6 +19,8 @@ public static class StoryParagraphRichPastePlanner
 
     public static bool AreSupportedParagraphs(IReadOnlyList<Paragraph> paragraphs, out string? refusalReason)
     {
+        if (NeedsBookmarkTransfer(paragraphs))
+        { refusalReason = "The fragment requires bookmark/reference remapping."; return false; }
         foreach (var paragraph in paragraphs)
         {
             if (paragraph.MarkFormatting?.TextEffects is not null || paragraph.SectionBreak is not null || paragraph.SpanningFieldStart is not null || paragraph.SpanningFieldOwner is not null
@@ -26,7 +28,7 @@ public static class StoryParagraphRichPastePlanner
                 || paragraph.Frame is not null || paragraph.LegacyTextBoxFrame is not null || paragraph.FrameHorizontalAlignment is not null)
             { refusalReason = "The fragment needs section, numbering, spanning-field or frame transfer."; return false; }
             foreach (var run in paragraph.Runs)
-                if (run.FootnoteId is not null || run.EndnoteId is not null || run.NoteReferenceMark is not null || run.CommentId is not null
+                if (run.Image is not null || run.FootnoteId is not null || run.EndnoteId is not null || run.NoteReferenceMark is not null || run.CommentId is not null
                     || run.IsCommentReference || run.PreservedDrawing is not null || run.PreservedDrawingPreview is not null
                     || run.SubDocument is not null || run.Citation is not null || run.Chart is not null || run.EmbeddedObject is not null
                     || run.Shape is not null || run.DrawingGroup is not null || run.SmartArt is not null || run.WordArt is not null
@@ -43,7 +45,8 @@ public static class StoryParagraphRichPastePlanner
         ArgumentNullException.ThrowIfNull(sources); ArgumentNullException.ThrowIfNull(incoming);
         if (incoming.Count == 0) return Refuse("The paragraph fragment is empty.");
         if (!AreSupportedParagraphs(incoming, out var reason)) return Refuse(reason!);
-        if (NeedsBookmarkTransfer(incoming)) return Refuse("Rich paste requires bookmark/reference remapping.");
+        if (NeedsBookmarkTransfer(incoming) || NeedsBookmarkTransfer(sources))
+            return Refuse("Rich paste requires complete source and incoming bookmark/reference remapping.");
         // Reuse the established source/lock/atomic/field boundaries. The detached sentinel is
         // discarded, and no placeholder, callback or fake BODY owner reaches the source model.
         var admission = StoryParagraphRangeEditPlanner.Plan(sources, start, end, "\uFFFC");
