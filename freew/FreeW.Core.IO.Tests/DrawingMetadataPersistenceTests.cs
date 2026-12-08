@@ -56,7 +56,7 @@ public sealed class DrawingMetadataPersistenceTests
     public void ExistingNondefaultGeometryPlacementAndParagraphAlignmentRemainSupported(bool footer)
     {
         var document = Create(footer, false, false); var shape = TextShape(document, footer, false, false);
-        shape.Kind = ShapeKind.RoundedRectangle; shape.WidthPt = 200000; shape.HeightPt = 72;
+        shape.Kind = ShapeKind.RoundedRectangle; shape.WidthPt = 240; shape.HeightPt = 72;
         shape.RotationAngle = 37.5; shape.FlipH = true; shape.FlipV = true;
         shape.TextDirection = ShapeTextDirection.Rotate270;
         shape.TextParagraphs[0].Formatting = shape.TextParagraphs[0].Formatting with { Alignment = TextAlignment.Center };
@@ -65,12 +65,12 @@ public sealed class DrawingMetadataPersistenceTests
             HorizontalOffsetPt = -12.5, VerticalOffsetPt = 19.75, ZOrderIndex = 9 };
         var input = Save(document); AssertValid(input); AssertGeometry(input, footer);
         var read = Read(input); var recovered = TextShape(read, footer, false, false);
-        recovered.Kind.Should().Be(ShapeKind.RoundedRectangle); recovered.WidthPt.Should().Be(200000);
+        recovered.Kind.Should().Be(ShapeKind.RoundedRectangle); recovered.WidthPt.Should().Be(240);
         recovered.RotationAngle.Should().Be(37.5); recovered.FlipH.Should().BeTrue(); recovered.FlipV.Should().BeTrue();
         recovered.TextDirection.Should().Be(ShapeTextDirection.Rotate270);
         recovered.Placement!.HorizontalOffsetPt.Should().Be(-12.5); recovered.Placement.VerticalOffsetPt.Should().Be(19.75);
         recovered.TextParagraphs[0].Formatting.Alignment.Should().Be(TextAlignment.Center);
-        AssertGeometry(Save(read), footer); AssertGeometry(Save(DocxSnapshotCodec.Clone(read)), footer);
+        AssertGeometry(Save(read), footer); AssertGeometry(Save(CheckedSnapshotClone(read)), footer);
     }
 
     [Theory]
@@ -81,11 +81,14 @@ public sealed class DrawingMetadataPersistenceTests
         var image = new InlineImage(Png.ToArray(), 24, 18) { RotationAngle = 13.25, FlipH = true,
             CropLeft = .1, CropRight = .05, CropTop = .2 };
         anchor.Runs.Insert(0, Run.FromImage(image));
-        var input = Patch(Save(source), footer, root =>
+        var input = Patch(WriteFixture(source), footer, root =>
         {
             var drawing = root.Descendants(W + "drawing").First();
             drawing.Descendants(Wp + "docPr").Single().SetAttributeValue("name", "Picture container Ж");
             drawing.Descendants(Pic + "cNvPr").Single().SetAttributeValue("name", "Picture object Ω");
+            // CT_BlipFillProperties orders crop before stretch; author the original independently.
+            var fill = drawing.Descendants(Pic + "blipFill").Single();
+            var crop = fill.Element(A + "srcRect")!; crop.Remove(); fill.Element(A + "stretch")!.AddBeforeSelf(crop);
             // Author a valid independent source even if the existing HF writer reused image/shape IDs.
             var id = 100;
             foreach (var properties in root.Descendants(Wp + "docPr")) properties.SetAttributeValue("id", id++);
@@ -99,7 +102,7 @@ public sealed class DrawingMetadataPersistenceTests
         AssertPicture(Save(document), footer);
         var clone = Create(false, false, false); clone.Header = null;
         SetStory(clone, footer, DocumentModelCloner.CloneHeaderFooter(story, RevisionClonePolicy.Preserve)!);
-        AssertPicture(Save(clone), footer); AssertPicture(Save(DocxSnapshotCodec.Clone(document)), footer);
+        AssertPicture(Save(clone), footer); AssertPicture(Save(CheckedSnapshotClone(document)), footer);
         var target = ShapeTextSourceTarget.ForHeaderFooter(document, 0, true, Slot(footer), 0, story.Paragraphs[0], 1);
         var text = target.Shape.TextParagraphs[1]; var bus = new DocumentCommandBus(new Context(document));
         var plan = StoryParagraphRunEditPlanner.PlanReplace(text, 0, 3, [new Run("dog", text.Runs[0].Formatting)]);
@@ -111,15 +114,17 @@ public sealed class DrawingMetadataPersistenceTests
     }
 
     private static byte[] Authored(bool footer, bool grouped, bool nested, string variant) =>
-        Patch(Save(Create(footer, grouped, nested)), footer, root =>
+        Patch(WriteFixture(Create(footer, grouped, nested)), footer, root =>
         {
             var drawing = root.Element(W + "p")!.Element(W + "r")!.Element(W + "drawing")!;
+            // The root group is wpg:wgp; its nested groups are wpg:grpSp, not another root wgp.
+            foreach (var child in drawing.Descendants(Wpg + "wgp").Skip(1).ToArray()) child.Name = Wpg + "grpSp";
             drawing.Descendants(Wp + "docPr").First().SetAttributeValue("name", variant == "zero-empty" ? "" : "Outer Δ label");
             var shape = SourceShape(drawing, grouped, nested);
             if (grouped)
             {
                 var group = drawing.Descendants(Wpg + "wgp").First(); group.Element(Wpg + "cNvPr")!.SetAttributeValue("name", "Group inner Ω");
-                if (nested) group.Elements(Wpg + "wgp").Single().Element(Wpg + "cNvPr")!.SetAttributeValue("name", "Nested inner Ж");
+                if (nested) group.Elements(Wpg + "grpSp").Single().Element(Wpg + "cNvPr")!.SetAttributeValue("name", "Nested inner Ж");
             }
             var nonvisual = shape.Element(Wps + "cNvPr");
             if (variant == "absent") nonvisual?.Remove();
@@ -149,7 +154,7 @@ public sealed class DrawingMetadataPersistenceTests
         {
             var group = drawing.Descendants(Wpg + "wgp").First();
             ((string?)group.Element(Wpg + "cNvPr")!.Attribute("name")).Should().Be("Group inner Ω");
-            if (nested) ((string?)group.Elements(Wpg + "wgp").Single().Element(Wpg + "cNvPr")!.Attribute("name")).Should().Be("Nested inner Ж");
+            if (nested) ((string?)group.Elements(Wpg + "grpSp").Single().Element(Wpg + "cNvPr")!.Attribute("name")).Should().Be("Nested inner Ж");
         }
         if (variant == "absent") shape.Element(Wps + "cNvPr").Should().BeNull();
         else ((string?)shape.Element(Wps + "cNvPr")?.Attribute("name")).Should().Be(variant == "zero-empty" ? "" : "Text object Ψ");
@@ -164,7 +169,7 @@ public sealed class DrawingMetadataPersistenceTests
         copy.Should().NotBeSameAs(original); copy.Paragraphs[0].Should().NotBeSameAs(original.Paragraphs[0]);
         var clone = new TextDocument(); clone.Properties.Clear(); clone.Blocks.Add(new Paragraph("BODY_UNCHANGED")); SetStory(clone, footer, copy);
         AssertMetadata(Save(clone), footer, grouped, nested, variant);
-        AssertMetadata(Save(DocxSnapshotCodec.Clone(document)), footer, grouped, nested, variant);
+        AssertMetadata(Save(CheckedSnapshotClone(document)), footer, grouped, nested, variant);
     }
     private static void EditSplitAndReplay(TextDocument document, bool footer, bool grouped, bool nested)
     {
@@ -196,14 +201,14 @@ public sealed class DrawingMetadataPersistenceTests
     {
         if (!grouped) return drawing.Descendants(A + "graphicData").Single().Element(Wps + "wsp")!;
         var group = drawing.Descendants(Wpg + "wgp").First();
-        if (nested) group = group.Elements(Wpg + "wgp").Single();
+        if (nested) group = group.Elements(Wpg + "grpSp").Single();
         return group.Elements(Wps + "wsp").First();
     }
     private static void AssertGeometry(byte[] bytes, bool footer)
     {
         var drawing = Xml(bytes, Part(footer)).Descendants(W + "drawing").Single();
         var anchor = drawing.Element(Wp + "anchor")!;
-        ((string?)anchor.Element(Wp + "extent")!.Attribute("cx")).Should().Be("2540000000");
+        ((string?)anchor.Element(Wp + "extent")!.Attribute("cx")).Should().Be("3048000");
         anchor.Element(Wp + "positionH")!.Element(Wp + "posOffset")!.Value.Should().Be("-158750");
         anchor.Element(Wp + "positionV")!.Element(Wp + "posOffset")!.Value.Should().Be("250825");
         var shape = SourceShape(drawing, false, false); var transform = shape.Element(Wps + "spPr")!.Element(A + "xfrm")!;
@@ -242,7 +247,9 @@ public sealed class DrawingMetadataPersistenceTests
     private static void AssertValid(byte[] bytes)
     {
         using var stream = new MemoryStream(bytes, writable: false); using var package = WordprocessingDocument.Open(stream, false);
-        new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(package).Select(error => error.Description).Should().BeEmpty();
+        new OpenXmlValidator(FileFormatVersions.Microsoft365).Validate(package).Select(error =>
+            $"{error.Part?.Uri} {error.Path?.XPath} [{error.Node?.NamespaceUri}:{error.Node?.LocalName}]: {error.Description}")
+            .Should().BeEmpty();
         package.PackageProperties.Creator.Should().BeNullOrEmpty(); package.PackageProperties.LastModifiedBy.Should().BeNullOrEmpty();
     }
     private static byte[] Patch(byte[] bytes, bool footer, Action<XElement> mutate)
@@ -256,7 +263,16 @@ public sealed class DrawingMetadataPersistenceTests
         return output.ToArray();
     }
     private static TextDocument Read(byte[] bytes) { using var input = new MemoryStream(bytes, writable: false); return DocxFileAdapter.Docx().Load(input); }
-    private static byte[] Save(TextDocument document) { using var output = new MemoryStream(); DocxFileAdapter.Docx().Save(document, output); return output.ToArray(); }
+    // Only the independently patched ORIGINAL fixture bypasses schema checking until patching is complete.
+    private static byte[] WriteFixture(TextDocument document)
+    { using var output = new MemoryStream(); DocxFileAdapter.Docx().Save(document, output); return output.ToArray(); }
+    private static byte[] Save(TextDocument document)
+    { var bytes = WriteFixture(document); AssertValid(bytes); return bytes; }
+    private static TextDocument CheckedSnapshotClone(TextDocument document)
+    {
+        using var encoded = new MemoryStream(); DocxSnapshotCodec.FileAdapter.Save(document, encoded); AssertValid(encoded.ToArray());
+        return DocxSnapshotCodec.Clone(document);
+    }
     private static XDocument Xml(byte[] bytes, string name)
     { using var zip = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read); using var input = zip.GetEntry(name)!.Open(); return XDocument.Load(input); }
     private static string Part(bool footer) => footer ? "word/footer1.xml" : "word/header1.xml";
