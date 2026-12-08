@@ -86,6 +86,9 @@ public sealed class DrawingMetadataPersistenceTests
             var drawing = root.Descendants(W + "drawing").First();
             drawing.Descendants(Wp + "docPr").Single().SetAttributeValue("name", "Picture container Ж");
             drawing.Descendants(Pic + "cNvPr").Single().SetAttributeValue("name", "Picture object Ω");
+            // Author a valid independent source even if the existing HF writer reused image/shape IDs.
+            var id = 100;
+            foreach (var properties in root.Descendants(Wp + "docPr")) properties.SetAttributeValue("id", id++);
         });
         AssertValid(input); AssertPicture(input, footer);
         var document = Read(input); var story = Story(document, footer);
