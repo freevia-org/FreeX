@@ -71,7 +71,7 @@ public sealed class DrawingGroup
         Shape s => s.WidthPt,
         Chart c => c.WidthPt,
         SmartArt sa => sa.WidthPt,
-        WordArt wa => wa.FontSizePt * Math.Max(1, wa.Text.Length) * 0.62,
+        WordArt wa => wa.WidthPt is > 0 ? wa.WidthPt.Value : wa.FontSizePt * Math.Max(1, wa.Text.Length) * 0.62,
         DrawingGroup group => group.WidthPt,
         _ => 36
     };
@@ -83,7 +83,7 @@ public sealed class DrawingGroup
         Shape s => s.HeightPt,
         Chart c => c.HeightPt,
         SmartArt sa => sa.HeightPt,
-        WordArt wa => wa.FontSizePt * 1.6,
+        WordArt wa => wa.HeightPt is > 0 ? wa.HeightPt.Value : wa.FontSizePt * 1.6,
         DrawingGroup group => group.HeightPt,
         _ => 36
     };

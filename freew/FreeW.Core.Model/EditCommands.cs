@@ -5065,8 +5065,8 @@ public sealed class ChangeDrawingGroupChildZOrderCommand : IDocumentCommand
 }
 
 /// <summary>
-/// Set the local width and height of one group child. WordArt has no stored width/height;
-/// its font size is scaled proportionally so its derived child bounds follow the resize gesture.
+/// Set the local width and height of one group child. Already-framed WordArt keeps its authored
+/// text formatting; only unframed WordArt retains proportional font-size resizing for derived bounds.
 /// </summary>
 public sealed class SetDrawingGroupChildSizeCommand : IDocumentCommand
 {
@@ -5078,6 +5078,7 @@ public sealed class SetDrawingGroupChildSizeCommand : IDocumentCommand
     private double _previousWidthPt;
     private double _previousHeightPt;
     private double _previousWordArtFontSizePt;
+    private (WordArt Source, double? WidthPt, double? HeightPt)? _previousWordArtFrame;
     private bool _applied;
 
     public SetDrawingGroupChildSizeCommand(
@@ -5120,6 +5121,7 @@ public sealed class SetDrawingGroupChildSizeCommand : IDocumentCommand
 
     public void Apply(IDocumentCommandContext context)
     {
+        _previousWordArtFrame = null;
         if (_widthPt <= 0 || _heightPt <= 0
             || !TryMutate(context, _widthPt, _heightPt,
                 out _previousWidthPt, out _previousHeightPt, out _previousWordArtFontSizePt))
@@ -5132,6 +5134,19 @@ public sealed class SetDrawingGroupChildSizeCommand : IDocumentCommand
     {
         if (!_applied)
             return;
+
+        if (_previousWordArtFrame is { } frame)
+        {
+            // Restore raw axes, not their fallback dimensions, and only on the captured model child.
+            if (TryGetChild(context, out _, out var child) && ReferenceEquals(child, frame.Source))
+            {
+                frame.Source.WidthPt = frame.WidthPt;
+                frame.Source.HeightPt = frame.HeightPt;
+            }
+            _previousWordArtFrame = null;
+            _applied = false;
+            return;
+        }
 
         TryMutate(context, _previousWidthPt, _previousHeightPt,
             out _, out _, out _,
@@ -5183,6 +5198,13 @@ public sealed class SetDrawingGroupChildSizeCommand : IDocumentCommand
                 return true;
             case WordArt wordArt:
                 previousWordArtFontSize = wordArt.FontSizePt;
+                if (restoreWordArtFontSizePt is null && (wordArt.WidthPt is > 0 || wordArt.HeightPt is > 0))
+                {
+                    _previousWordArtFrame = (wordArt, wordArt.WidthPt, wordArt.HeightPt);
+                    wordArt.WidthPt = width;
+                    wordArt.HeightPt = height;
+                    return true;
+                }
                 wordArt.FontSizePt = restoreWordArtFontSizePt
                     ?? wordArt.FontSizePt * Math.Min(
                         width / Math.Max(0.01, previousWidth),
