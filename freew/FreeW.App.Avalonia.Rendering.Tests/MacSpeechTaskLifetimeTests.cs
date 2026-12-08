@@ -62,7 +62,7 @@ public sealed class MacSpeechTaskLifetimeTests
 
     [MacSpeechTheory]
     [InlineData(true)]
-    public Task StopDuringBlockedInputSettlesTheActualPumpWithoutFailureOrCompletion(bool unused) => Session.Dispatch<bool>(async () =>
+    public Task StopDuringBlockedInputSettlesTheActualPumpWithoutFailureOrCompletion(bool _) => Session.Dispatch<bool>(async () =>
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         using var fixture = new HelperFixture("blocked-input");
@@ -98,7 +98,7 @@ public sealed class MacSpeechTaskLifetimeTests
 
     [MacSpeechTheory]
     [InlineData(true)]
-    public Task NativeCompletionIsDeliveredOnceAfterCleanupAndTheEngineCanRecoverAfterFault(bool unused) => Session.Dispatch<bool>(async () =>
+    public Task NativeCompletionIsDeliveredOnceAfterCleanupAndTheEngineCanRecoverAfterFault(bool _) => Session.Dispatch<bool>(async () =>
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         using var fixture = new HelperFixture("malformed-json");
@@ -141,7 +141,7 @@ public sealed class MacSpeechTaskLifetimeTests
 
     [MacSpeechTheory]
     [InlineData(true)]
-    public Task TerminalProtocolWaitsForExitAndPendingPauseDoesNotSignalAFinishedUtterance(bool unused) => Session.Dispatch<bool>(async () =>
+    public Task TerminalProtocolWaitsForExitAndPendingPauseDoesNotSignalAFinishedUtterance(bool _) => Session.Dispatch<bool>(async () =>
     {
         if (!OperatingSystem.IsMacOS()) throw new PlatformNotSupportedException();
         using var fixture = new HelperFixture("deferred-exit");
@@ -178,7 +178,6 @@ public sealed class MacSpeechTaskLifetimeTests
         }
     }, CancellationToken.None);
 
-    [System.Runtime.Versioning.SupportedOSPlatform("macos")]
     private sealed class HelperFixture : IDisposable
     {
         private readonly TestTemporaryDirectory _directory = new("freew-mac-speech-lifetime-");
@@ -212,7 +211,9 @@ public sealed class MacSpeechTaskLifetimeTests
                 catch (ArgumentException) { return true; }
             }
         }
+        [System.Runtime.Versioning.SupportedOSPlatform("macos")]
         internal HelperFixture(string scenario) => Write(scenario);
+        [System.Runtime.Versioning.SupportedOSPlatform("macos")]
         internal void Write(string scenario)
         {
             var script = new StringBuilder("#!/bin/sh\n");
