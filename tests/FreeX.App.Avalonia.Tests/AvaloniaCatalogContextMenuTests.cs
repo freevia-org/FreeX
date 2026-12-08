@@ -67,6 +67,36 @@ public sealed class AvaloniaCatalogContextMenuTests
         last.IsEnabled.Should().BeFalse();
     });
 
+    [Theory]
+    [InlineData("Bold")]
+    [InlineData("Italic")]
+    [InlineData("Underline")]
+    public Task RibbonQatCustomization_ResolvesIconOnlyCommandsByStableId(string commandId) =>
+        RunOnUiThread(() =>
+        {
+            var button = new Button
+            {
+                Tag = commandId,
+                Content = new Grid(),
+            };
+
+            MainWindow.TryResolveRibbonQuickAccessCommand(button, out var command).Should().BeTrue();
+            command.Id.Should().Be(commandId);
+        });
+
+    [Fact]
+    public Task RibbonQatCustomization_FallsBackToLocalizedVisibleCommandText() => RunOnUiThread(() =>
+    {
+        var button = new Button
+        {
+            Tag = "custom-command-with-no-qat-entry",
+            Content = new TextBlock { Text = "Bold" },
+        };
+
+        MainWindow.TryResolveRibbonQuickAccessCommand(button, out var command).Should().BeTrue();
+        command.Id.Should().Be(QuickAccessToolbarCommandIds.Bold);
+    });
+
     [Fact]
     public Task QatHistory_RendersCountsAutomationAndEmptyPlaceholder() => RunOnUiThread(() =>
     {
