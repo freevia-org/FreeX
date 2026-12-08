@@ -271,20 +271,61 @@ public sealed class HeaderFooterShapeCaretTests
     public Task NativeLiteralTypingUsesTrackedInsertionAndWithdrawingOwnTextKeepsTheOriginal(bool forced) => Run(() =>
     {
         using var fixture = new Fixture("direct", forced ? "track-only" : "tracking"); var view = fixture.View; view.RevisionAuthor = "Editor";
+        using var dateProvider = StructuralRevisionTestProviders.InstallDateProvider(view, () => StructuralRevisionTestProviders.DateXml);
         view.PlaceCaretInHeaderFooterShape(fixture.Instance().SourceTarget, 0, 0, 3).Should().BeTrue(); Type(view, "X");
         var insertion = fixture.Shape.TextParagraphs[0].Runs.Should().ContainSingle(run => run.Text == "X" && run.Revision == RevisionKind.Inserted).Which;
-        insertion.RevisionAuthor.Should().Be("Editor"); insertion.RevisionDateXml.Should().NotBeNullOrWhiteSpace();
+        insertion.RevisionAuthor.Should().Be("Editor"); insertion.RevisionDateXml.Should().Be(StructuralRevisionTestProviders.DateXml);
         ShapeText(fixture.Shape).Should().Be("TARXGET"); Press(view, Key.Back); ShapeText(fixture.Shape).Should().Be("TARGET");
         fixture.Shape.TextParagraphs[0].Runs.Should().OnlyContain(run => run.Revision == RevisionKind.None);
         view.Undo(); ShapeText(fixture.Shape).Should().Be("TARXGET"); view.Redo(); ShapeText(fixture.Shape).Should().Be("TARGET");
         view.PlaceCaretInHeaderFooterShape(fixture.Instance().SourceTarget, 0, 0, 3).Should().BeTrue(); Press(view, Key.Delete);
         var deleted = fixture.Shape.TextParagraphs[0].Runs.Should().ContainSingle(run => run.Revision == RevisionKind.Deleted && run.Text == "G").Which;
-        deleted.RevisionAuthor.Should().Be("Editor"); deleted.RevisionDateXml.Should().NotBeNullOrWhiteSpace();
+        deleted.RevisionAuthor.Should().Be("Editor"); deleted.RevisionDateXml.Should().Be(StructuralRevisionTestProviders.DateXml);
         ShapeText(fixture.Shape).Should().Be("TARGET"); Caret(view, 0, 4);
         view.Undo(); fixture.Shape.TextParagraphs[0].Runs.Should().OnlyContain(run => run.Revision == RevisionKind.None); view.Redo();
-        var beforeSplit = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState(); Press(view, Key.Enter);
-        SamePayload(beforeSplit, fixture.Document); fixture.Owner.GetCommittedState().Should().Be(state);
-        // Tracked paragraph-mark planning is deliberately OPEN; refusal is not feature-completion evidence.
+        var beforeSplit = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState();
+        var originalParagraph = fixture.Shape.TextParagraphs[0]; var originalBody = BodyText(fixture.Document); Press(view, Key.Enter);
+        ShapeText(fixture.Shape).Should().Be("TARG\nET"); fixture.Shape.TextParagraphs.Should().HaveCount(2);
+        var mark = fixture.Shape.TextParagraphs[0]; mark.MarkRevision.Should().Be(RevisionKind.Inserted);
+        mark.MarkRevisionAuthor.Should().Be("Editor"); mark.MarkRevisionDateXml.Should().Be(StructuralRevisionTestProviders.DateXml);
+        fixture.Shape.TextParagraphs[1].MarkRevision.Should().Be(RevisionKind.None); Caret(view, 1, 0);
+        BodyText(fixture.Document).Should().Be(originalBody); var accepted = Snapshot(fixture.Document); var acceptedState = fixture.Owner.GetCommittedState();
+        acceptedState.Identity.Should().NotBe(state.Identity); view.Undo(); SamePayload(beforeSplit, fixture.Document);
+        fixture.Shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(originalParagraph);
+        fixture.Owner.GetCommittedState().Identity.Should().Be(state.Identity); Caret(view, 0, 4);
+        view.Redo(); SamePayload(accepted, fixture.Document); fixture.Owner.GetCommittedState().Identity.Should().Be(acceptedState.Identity); Caret(view, 1, 0);
+    });
+
+    [Theory]
+    [InlineData("binding")]
+    [InlineData("selection")]
+    [InlineData("tracking")]
+    [InlineData("protection")]
+    [InlineData("source")]
+    public Task StructuralDateProviderCannotRetargetOrChangeTheAdmittedHfEdit(string change) => Run(() =>
+    {
+        using var fixture = new Fixture("direct", "tracking"); var view = fixture.View; view.RevisionAuthor = "Editor";
+        view.PlaceCaretInHeaderFooterShape(fixture.Instance().SourceTarget, 0, 0, 3).Should().BeTrue();
+        var original = fixture.Shape.TextParagraphs[0]; var originalRun = original.Runs[0];
+        var replacement = CreateDocument("direct", null, "OTHER", out _, out _); using var replacementOwner = new OpenDocumentEditingSession(replacement);
+        var replacementBefore = Snapshot(replacement); var state = fixture.Owner.GetCommittedState(); var reads = 0; string? afterCallback = null;
+        var changes = 0; var receipts = new List<DocumentCommittedTransition>(); fixture.Owner.Changed += () => changes++;
+        using var observer = fixture.Owner.ObserveCommittedTransitions(receipts.Add, fault => throw fault.Exception);
+        using var provider = StructuralRevisionTestProviders.InstallDateProvider(view, () =>
+        {
+            reads++;
+            if (change == "binding") view.AttachDocument(replacementOwner);
+            else if (change == "selection") Press(view, Key.Left);
+            else if (change == "tracking") fixture.Document.TrackRevisions = false;
+            else if (change == "protection") fixture.Document.Protection = new(ProtectionMode.ReadOnly);
+            else originalRun.Formatting = originalRun.Formatting with { Italic = true };
+            afterCallback = Snapshot(fixture.Document); return StructuralRevisionTestProviders.DateXml;
+        });
+        Press(view, Key.Enter); reads.Should().Be(1); afterCallback.Should().NotBeNull(); SamePayload(afterCallback!, fixture.Document);
+        SamePayload(replacementBefore, replacement); fixture.Shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(original);
+        original.Runs.Should().ContainSingle().Which.Should().BeSameAs(originalRun);
+        fixture.Owner.GetCommittedState().Should().Be(state); changes.Should().Be(0); receipts.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse(); view.ShapeTextCaretInfo.Should().BeNull();
     });
 
     [Theory]
