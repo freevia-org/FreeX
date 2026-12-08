@@ -7102,13 +7102,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         IReadOnlyList<RowMetric> rowMetrics,
         IReadOnlyList<ColMetric> colMetrics,
         bool showHeadings,
-        double zoomFactor)
+        double zoomFactor,
+        ViewportModel? renderingViewport = null)
     {
         if (cellsByAddress.Count == 0)
             return;
 
+        var overflowViewport = renderingViewport ?? _session.Viewport;
         var rowTopByRow = new Dictionary<uint, double>(rowMetrics.Count);
-        var rowTop = showHeadings ? GetColumnHeaderHeight(_session.Viewport, zoomFactor) : 0;
+        var rowTop = showHeadings ? GetColumnHeaderHeight(overflowViewport, zoomFactor) : 0;
         foreach (var metric in rowMetrics)
         {
             rowTopByRow[metric.Row] = rowTop;
@@ -7116,7 +7118,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var colLeftByCol = new Dictionary<uint, double>(colMetrics.Count);
-        var colLeft = showHeadings ? GetRowHeaderWidth(_session.Viewport, zoomFactor) : 0;
+        var colLeft = showHeadings ? GetRowHeaderWidth(overflowViewport, zoomFactor) : 0;
         foreach (var metric in colMetrics)
         {
             colLeftByCol[metric.Col] = colLeft;
@@ -7229,7 +7231,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     cellRight,
                     cellsByAddress,
                     colMetrics,
-                    zoomFactor);
+                    zoomFactor,
+                    renderingViewport);
                 AddCellTextOverflowExtension(
                     layer,
                     cell,
@@ -7257,7 +7260,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     left,
                     cellsByAddress,
                     colMetrics,
-                    zoomFactor);
+                    zoomFactor,
+                    renderingViewport);
                 AddCellTextOverflowExtension(
                     layer,
                     cell,
@@ -7294,15 +7298,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double cellRight,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellsByAddress,
         IReadOnlyList<ColMetric> colMetrics,
-        double zoomFactor)
+        double zoomFactor,
+        ViewportModel? renderingViewport = null)
     {
+        var viewport = renderingViewport ?? _session.Viewport;
+        var frozenCols = renderingViewport is null
+            ? _session.GetEffectiveFrozenCols()
+            : renderingViewport.FrozenPanes?.Cols ?? 0;
         var availability = ViewportGeometryPlanner.CalculateOverflowAvailability(
             row,
             colMetrics[colIndex].Col,
             colIndex,
             colMetrics,
-            _session.GetEffectiveFrozenCols(),
-            CreateAvaloniaViewportGeometrySettings(_session.Viewport, showHeadings: false, zoomFactor: zoomFactor),
+            frozenCols,
+            CreateAvaloniaViewportGeometrySettings(viewport, showHeadings: false, zoomFactor: zoomFactor),
             ViewportOverflowTraversal.VisibleMetrics,
             (rowNumber, columnNumber) => IsOverflowOccupied(rowNumber, columnNumber, cellsByAddress));
         return cellRight + availability.RightWidth;
@@ -7314,15 +7323,20 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         double cellLeft,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellsByAddress,
         IReadOnlyList<ColMetric> colMetrics,
-        double zoomFactor)
+        double zoomFactor,
+        ViewportModel? renderingViewport = null)
     {
+        var viewport = renderingViewport ?? _session.Viewport;
+        var frozenCols = renderingViewport is null
+            ? _session.GetEffectiveFrozenCols()
+            : renderingViewport.FrozenPanes?.Cols ?? 0;
         var availability = ViewportGeometryPlanner.CalculateOverflowAvailability(
             row,
             colMetrics[colIndex].Col,
             colIndex,
             colMetrics,
-            _session.GetEffectiveFrozenCols(),
-            CreateAvaloniaViewportGeometrySettings(_session.Viewport, showHeadings: false, zoomFactor: zoomFactor),
+            frozenCols,
+            CreateAvaloniaViewportGeometrySettings(viewport, showHeadings: false, zoomFactor: zoomFactor),
             ViewportOverflowTraversal.VisibleMetrics,
             (rowNumber, columnNumber) => IsOverflowOccupied(rowNumber, columnNumber, cellsByAddress));
         return cellLeft - availability.LeftWidth;
