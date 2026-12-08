@@ -3758,12 +3758,25 @@ public sealed partial class MainWindow : Window
         var editor = source ?? ResolveClipboardEditor(forMutation: false);
         if (editor is null || !IsLiveFindEditor(editor))
             return new FreeWClipboardTransferResult(FreeWClipboardTransferStatus.Unsupported);
+        var shapeClipboard = editor.HasHeaderFooterShapeClipboardDomain;
+        var shapeSelection = shapeClipboard ? editor.CaptureClipboardSelectionStamp() : null;
         var (document, ranges) = editor.GetSelectionRichSnapshot();
+        var selectedText = editor.SelectedText;
         TextDocument? richDocument = null;
         // ...and alongside it FreeW's own flavour, which keeps what RTF/HTML cannot express — a content
         // control, a tracked change's author, a comment anchor — for a paste back into FreeW.
         TextDocument? nativeDocument = null;
-        if (editor.TryGetDisplaySelectionProjection(out var paragraph, out var projection))
+        if (shapeClipboard)
+        {
+            var fragment = DocumentShapeClipboardBuilder.Build(document, ranges);
+            if (!editor.HasHeaderFooterShapeClipboardDomain || !ReferenceEquals(editor.Document, document)
+                || !editor.MatchesClipboardSelectionStamp(shapeSelection!))
+                return new FreeWClipboardTransferResult(FreeWClipboardTransferStatus.Unsupported);
+            selectedText = fragment.Text;
+            richDocument = fragment.RichDocument;
+            nativeDocument = fragment.NativeDocument;
+        }
+        else if (editor.TryGetDisplaySelectionProjection(out var paragraph, out var projection))
         {
             var projected = FreeWDisplaySelectionClipboardBuilder.Build(document, paragraph, projection);
             richDocument = projected.RichDocument;
@@ -3776,7 +3789,7 @@ public sealed partial class MainWindow : Window
         }
         var result = await FreeWClipboardApplicationWorkflow.WriteSelectionAsync(
             _platformClipboard,
-            editor.SelectedText,
+            selectedText,
             richDocument,
             nativeDocument,
             requireNativeDocument: requireNativeDocument);
