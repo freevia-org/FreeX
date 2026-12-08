@@ -1,0 +1,181 @@
+using System.Reflection;
+using System.Threading;
+
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using FluentAssertions;
+
+using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Services;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection("AvaloniaHeadless")]
+public sealed class AvaloniaScreenPictureObjectOverlayTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task ScreenPictureOverlay_RendersRangeObjectsAndTranslatedChartWithoutSelectionChrome()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var ownedResources = new List<IDisposable>();
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ScreenPictureObjects");
+                window.Session.SelectSheet(sheet.Id);
+                sheet.ShowHeadings = false;
+
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Series"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("North"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("South"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(15));
+
+                var range = new GridRange(
+                    new CellAddress(sheet.Id, 5, 3),
+                    new CellAddress(sheet.Id, 16, 6));
+                window.Session.SelectRange(range);
+                var originLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, range.Start.Col - 1);
+                var originTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, range.Start.Row - 1);
+                var chart = new ChartModel
+                {
+                    Type = ChartType.Column,
+                    DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2)),
+                    Left = originLeft + 17,
+                    Top = originTop + 23,
+                    Width = 100,
+                    Height = 80,
+                };
+                sheet.Charts.Add(chart);
+
+                var shape = new DrawingShapeModel
+                {
+                    Anchor = range.Start,
+                    Width = 40,
+                    Height = 25,
+                    Kind = DrawingShapeKind.Rectangle,
+                    HasFill = true,
+                    FillColor = new CellColor(210, 30, 40),
+                    OutlineHasNoFill = true,
+                };
+                sheet.DrawingShapes.Add(shape);
+
+                ScreenPictureViewportPlanner.TryPlan(
+                        window.Session.ComputeRangeMetrics,
+                        range,
+                        zoomFactor: 1,
+                        minimumColumnWidthDip: 0,
+                        minimumRowHeightDip: 0,
+                        out var plan)
+                    .Should().BeTrue();
+                var viewport = window.Session.BuildScreenPictureViewport(plan);
+                viewport.DrawingObjects.Should().ContainSingle(item => item.Id == shape.Id);
+                viewport.ChartDataCells.Should().Contain(item => item.SheetId == sheet.Id && item.Row == 2 && item.Col == 2,
+                    "chart source values remain available even though their cells lie outside the copied range");
+
+                var overlay = (Canvas)InvokePrivate(
+                    window,
+                    "CreateScreenPictureObjectOverlay",
+                    viewport,
+                    plan,
+                    1d,
+                    ownedResources)!;
+
+                overlay.IsHitTestVisible.Should().BeFalse();
+                overlay.Children.Should().HaveCount(2, "one passive chart and one anchored drawing shape are painted");
+                var chartVisual = overlay.Children.Single(child =>
+                    (AutomationProperties.GetAutomationId(child) ?? string.Empty)
+                    .StartsWith("ScreenPictureChart", StringComparison.Ordinal));
+                Canvas.GetLeft(chartVisual).Should().BeApproximately(17, 0.001);
+                Canvas.GetTop(chartVisual).Should().BeApproximately(23, 0.001);
+                AutomationProperties.GetAutomationId(chartVisual).Should().NotContain("SelectionAdorner");
+                var shapeVisual = overlay.Children.Single(child =>
+                    (AutomationProperties.GetAutomationId(child) ?? string.Empty)
+                    .StartsWith("ScreenPictureDrawingObjectShape", StringComparison.Ordinal));
+                overlay.Children.ToList().IndexOf(chartVisual).Should().BeLessThan(overlay.Children.ToList().IndexOf(shapeVisual),
+                    "Excel paints charts below shapes when no explicit drawing z-order is present");
+
+                sheet.DrawingObjectZOrder.Add(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Shape, shape.Id));
+                sheet.DrawingObjectZOrder.Add(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, chart.Id));
+                var explicitlyOrderedOverlay = (Canvas)InvokePrivate(
+                    window,
+                    "CreateScreenPictureObjectOverlay",
+                    viewport,
+                    plan,
+                    1d,
+                    ownedResources)!;
+                var explicitlyOrderedShape = explicitlyOrderedOverlay.Children.Single(child =>
+                    (AutomationProperties.GetAutomationId(child) ?? string.Empty)
+                    .StartsWith("ScreenPictureDrawingObjectShape", StringComparison.Ordinal));
+                var explicitlyOrderedChart = explicitlyOrderedOverlay.Children.Single(child =>
+                    (AutomationProperties.GetAutomationId(child) ?? string.Empty)
+                    .StartsWith("ScreenPictureChart", StringComparison.Ordinal));
+                explicitlyOrderedOverlay.Children.ToList().IndexOf(explicitlyOrderedShape)
+                    .Should().BeLessThan(explicitlyOrderedOverlay.Children.ToList().IndexOf(explicitlyOrderedChart),
+                        "authored drawing-object order overrides the default chart-behind-shapes order");
+
+                var options = GetLiveOptions(window);
+                var originalDisplay = options.ObjectsDisplay;
+                try
+                {
+                    options.ObjectsDisplay = AppOptionsObjectDisplay.Placeholders;
+                    var placeholders = (Canvas)InvokePrivate(
+                        window,
+                        "CreateScreenPictureObjectOverlay",
+                        viewport,
+                        plan,
+                        1d,
+                        ownedResources)!;
+                    placeholders.Children.Should().HaveCount(2);
+                    placeholders.Children.Should().OnlyContain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty).StartsWith("ScreenPicturePlaceholder", StringComparison.Ordinal));
+
+                    options.ObjectsDisplay = AppOptionsObjectDisplay.Nothing;
+                    var hidden = (Canvas)InvokePrivate(
+                        window,
+                        "CreateScreenPictureObjectOverlay",
+                        viewport,
+                        plan,
+                        1d,
+                        ownedResources)!;
+                    hidden.Children.Should().BeEmpty("the Excel object-display option hides all drawing layers");
+                }
+                finally
+                {
+                    options.ObjectsDisplay = originalDisplay;
+                }
+
+                window.Session.SelectedRange.Should().Be(range);
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+            }
+            finally
+            {
+                foreach (var resource in ownedResources)
+                    resource.Dispose();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    private static object? InvokePrivate(object target, string name, params object?[] args) =>
+        target.GetType()
+            .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
+            ?.Invoke(target, args);
+
+    private static AppOptions GetLiveOptions(MainWindow window)
+    {
+        var session = typeof(MainWindow)
+            .GetField("_optionsRuntimeSession", BindingFlags.Instance | BindingFlags.NonPublic)
+            ?.GetValue(window);
+        return (AppOptions?)session?.GetType().GetProperty("LiveOptions")?.GetValue(session)
+            ?? throw new InvalidOperationException("The Avalonia options runtime session was unavailable.");
+    }
+}

@@ -87,6 +87,7 @@ home_handlers = {}
 # Data Bars / Color Scales are leaf commands in the shared definition (the archived XAML used
 # SubmenuOpened), and the accounting entries use unique ids rather than the old repeated command name.
 declarative_home_handler_overrides = {
+    "Copy as Picture (As Shown on Screen)": "CopyAsPictureAsShownOnScreenMenuItem_Click",
     "3 Arrows": "CfIconSetPresetMenuItem_Click",
     "3 Arrows (Gray)": "CfIconSetPresetMenuItem_Click",
     "3 Flags": "CfIconSetPresetMenuItem_Click",

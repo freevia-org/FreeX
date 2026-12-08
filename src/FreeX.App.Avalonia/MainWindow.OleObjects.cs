@@ -46,7 +46,7 @@ public sealed partial class MainWindow
 }
 
 /// <summary>Draws one OLE object's cached preview (or a framed placeholder when it has none).</summary>
-internal sealed class OleObjectPreviewVisual : Control
+internal sealed class OleObjectPreviewVisual : Control, IDisposable
 {
     private static readonly IBrush PlaceholderFill = Brushes.White;
     private static readonly IPen PlaceholderPen = new ImmutablePen(new ImmutableSolidColorBrush(Color.FromRgb(128, 128, 128)), 1);
@@ -75,6 +75,11 @@ internal sealed class OleObjectPreviewVisual : Control
     protected override void OnDetachedFromVisualTree(VisualTreeAttachmentEventArgs e)
     {
         base.OnDetachedFromVisualTree(e);
+        Dispose();
+    }
+
+    public void Dispose()
+    {
         _raster?.Dispose();
         _raster = null;
     }

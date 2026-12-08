@@ -83,7 +83,8 @@ public sealed partial class MainWindow
         IReadOnlyList<string> availableItems,
         double width,
         double height,
-        double zoomFactor)
+        double zoomFactor,
+        bool interactive = true)
     {
         // Theme the slicer from its built-in style (SlicerStyleLight1..6) against the workbook theme.
         var style = SlicerStyleColors.Resolve(slicer.StyleName, _session.Workbook.Theme);
@@ -157,12 +158,15 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(canvas, $"Slicer{slicer.Name}");
         AutomationProperties.SetName(canvas, UiText.Format("Slicer_AutomationNameFormat", layout.Caption));
 
-        canvas.PointerPressed += (_, args) =>
+        if (interactive)
         {
-            var point = args.GetCurrentPoint(canvas).Position;
-            HandleSlicerPointer(slicer, availableItems, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
-            args.Handled = true;
-        };
+            canvas.PointerPressed += (_, args) =>
+            {
+                var point = args.GetCurrentPoint(canvas).Position;
+                HandleSlicerPointer(slicer, availableItems, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
+                args.Handled = true;
+            };
+        }
 
         return canvas;
     }
@@ -201,7 +205,8 @@ public sealed partial class MainWindow
         TimelineLayoutModel layout,
         double width,
         double height,
-        double zoomFactor)
+        double zoomFactor,
+        bool interactive = true)
     {
         var canvas = new Canvas
         {
@@ -265,12 +270,15 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(canvas, $"Timeline{timeline.Name}");
         AutomationProperties.SetName(canvas, UiText.Format("Timeline_AutomationNameFormat", layout.Caption));
 
-        canvas.PointerPressed += (_, args) =>
+        if (interactive)
         {
-            var point = args.GetCurrentPoint(canvas).Position;
-            HandleTimelinePointer(timeline, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
-            args.Handled = true;
-        };
+            canvas.PointerPressed += (_, args) =>
+            {
+                var point = args.GetCurrentPoint(canvas).Position;
+                HandleTimelinePointer(timeline, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
+                args.Handled = true;
+            };
+        }
 
         return canvas;
     }

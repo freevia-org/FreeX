@@ -82,8 +82,10 @@ public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
                 adapter.Save(window.Session.Workbook, stream);
                 stream.Position = 0;
                 var reloaded = adapter.Load(stream);
+                // XLSX XML normalizes CRLF text runs to LF when loaded back into the workbook model.
+                var persistedExpected = expected.Replace(editor.NewLine, "\n", StringComparison.Ordinal);
                 reloaded.Sheets.Single(sheet => sheet.Name == window.Session.ActiveSheet.Name)
-                    .TextBoxes.Should().ContainSingle().Which.Text.Should().Be(expected);
+                    .TextBoxes.Should().ContainSingle().Which.Text.Should().Be(persistedExpected);
 
                 var committedDepth = window.Session.UndoStackDepth;
                 window.BeginTextBoxInlineEditForTest(textBox.Id);

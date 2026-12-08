@@ -4114,6 +4114,26 @@ public sealed partial class WorkbookSession : IDisposable
             range.Start.Sheet,
             ClipboardViewportPlanner.BuildFullRangeViewportRequest(range));
 
+    /// <summary>Measures a selected range and builds its bounded screen-picture viewport.</summary>
+    public (double Width, double Height, int VisibleRows, int VisibleColumns)
+        ComputeRangeMetrics(GridRange range) => _viewportService.ComputeRangeMetrics(Workbook, range);
+
+    /// <summary>
+    /// Builds the selected-range viewport for a screen-picture surface, preserving this workbook
+    /// window's Show Formulas state while excluding split/freeze panes and non-cell overlays.
+    /// Callers must run <see cref="ScreenPictureViewportPlanner.TryPlan"/> first.
+    /// </summary>
+    public ViewportModel BuildScreenPictureViewport(ScreenPictureViewportPlan plan)
+    {
+        var request = ScreenPictureViewportPlanner.BuildRequest(plan) with
+        {
+            ShowFormulasOverride = GetEffectiveShowFormulas(plan.Range.Start.Sheet)
+        };
+        return ScreenPictureViewportPlanner.TrimToRange(
+            _viewportService.GetViewport(Workbook, plan.Range.Start.Sheet, request),
+            plan.Range);
+    }
+
     /// <summary>
     /// r164 remediation, dense whole-sheet enumeration: the range a copy/cut actually captures. Only
     /// an UNBOUNDED selection (a column header click, or Ctrl+A) is narrowed, and only in the

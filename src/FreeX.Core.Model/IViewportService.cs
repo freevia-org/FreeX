@@ -27,6 +27,14 @@ public interface IViewportService
         ComputeRowMetricsSummary(Workbook workbook, SheetId sheetId, ViewportRequest request);
 
     /// <summary>
+    /// Computes visible row/column extents for a bounded range without materializing display
+    /// cells. Exporters use this to enforce image/allocation limits before requesting a range
+    /// viewport.
+    /// </summary>
+    (double Width, double Height, int VisibleRows, int VisibleColumns)
+        ComputeRangeMetrics(Workbook workbook, GridRange range);
+
+    /// <summary>
     /// Maps a pixel coordinate back to a cell address (for mouse clicks).
     /// </summary>
     CellAddress? HitTest(Workbook workbook, SheetId sheetId, double x, double y, double zoom);

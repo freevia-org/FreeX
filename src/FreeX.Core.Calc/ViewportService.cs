@@ -34,6 +34,20 @@ public sealed partial class ViewportService : IViewportService
         return (lastVisibleRow, rowOutlineGroups);
     }
 
+    public (double Width, double Height, int VisibleRows, int VisibleColumns)
+        ComputeRangeMetrics(Workbook workbook, GridRange range)
+    {
+        var sheet = workbook.GetSheet(range.Start.Sheet);
+        if (sheet is null)
+            return (0, 0, 0, 0);
+
+        var rows = BuildRowMetrics(sheet, range.Start.Row, range.End.Row, double.MaxValue);
+        var columns = BuildColMetrics(sheet, range.Start.Col, range.End.Col, double.MaxValue);
+        var height = rows.Count == 0 ? 0 : rows[^1].TopOffset + rows[^1].Height;
+        var width = columns.Count == 0 ? 0 : columns[^1].LeftOffset + columns[^1].Width;
+        return (width, height, rows.Count, columns.Count);
+    }
+
     public ViewportModel GetViewport(Workbook workbook, SheetId sheetId, ViewportRequest request)
     {
         var sheet = workbook.GetSheet(sheetId);
