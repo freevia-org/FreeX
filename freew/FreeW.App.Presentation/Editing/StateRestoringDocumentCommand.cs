@@ -64,6 +64,23 @@ public sealed class StateRestoringDocumentCommand<TState> : IDocumentCommand
         return FromApplied(command, before, after, recipient.Restore, estimatedStateBytes);
     }
 
+    /// <summary>Standalone view state can outlive its originating renderer without retaining it.
+    /// The caller supplies an unbound static restorer; model replay remains in the source command.</summary>
+    public static StateRestoringDocumentCommand<TState> FromAppliedWithWeakRecipient<TView>(
+        IDocumentCommand command, TState before, TState after, TView view,
+        Action<TView, TState> restore, int estimatedStateBytes) where TView : class
+    {
+        ArgumentNullException.ThrowIfNull(view); ArgumentNullException.ThrowIfNull(restore);
+        if (restore.Target is not null) throw new ArgumentException("The weak restorer must be static.", nameof(restore));
+        var recipient = new WeakRecipient<TView>(view, restore);
+        return FromApplied(command, before, after, recipient.Restore, estimatedStateBytes);
+    }
+    private sealed class WeakRecipient<TView>(TView view, Action<TView, TState> restore) where TView : class
+    {
+        private readonly WeakReference<TView> _view = new(view);
+        internal void Restore(TState state) { if (_view.TryGetTarget(out var target)) restore(target, state); }
+    }
+
     public void Apply(IDocumentCommandContext context)
     {
         _command.Apply(context);
