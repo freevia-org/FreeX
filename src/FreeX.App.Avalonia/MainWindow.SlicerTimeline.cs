@@ -228,8 +228,8 @@ public sealed partial class MainWindow
             Margin = new Thickness(layout.DateLabelRect.Left * zoomFactor, layout.DateLabelRect.Top * zoomFactor, 0, 0),
         });
 
-        // Granularity dropdown label ("MONTHS ▾" etc.) — the pointer route below cycles the
-        // shared timeline granularity command, matching the WPF/native timeline behavior.
+        // Granularity dropdown label ("MONTHS ▾" etc.). A transparent, keyboard-accessible button
+        // overlays it and opens the same four explicit choices as the WPF native timeline.
         if (layout.GranularityDropdownRect.Width > 0)
         {
             canvas.Children.Add(new TextBlock
@@ -245,6 +245,30 @@ public sealed partial class MainWindow
                 TextAlignment = TextAlignment.Right,
                 IsHitTestVisible = false,
             });
+
+            if (interactive)
+            {
+                var button = new Button
+                {
+                    Width = Math.Max(1, layout.GranularityDropdownRect.Width * zoomFactor),
+                    Height = Math.Max(1, layout.GranularityDropdownRect.Height * zoomFactor),
+                    Padding = new Thickness(0),
+                    Background = Brushes.Transparent,
+                    BorderBrush = Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Focusable = true,
+                    HorizontalContentAlignment = global::Avalonia.Layout.HorizontalAlignment.Right,
+                    VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
+                    Margin = new Thickness(layout.GranularityDropdownRect.Left * zoomFactor, layout.GranularityDropdownRect.Top * zoomFactor, 0, 0),
+                    Flyout = BuildTimelineGranularityFlyout(timeline, layout.Granularity),
+                };
+                AutomationProperties.SetAutomationId(button, $"TimelineGranularityDropdown_{timeline.Name}");
+                AutomationProperties.SetName(
+                    button,
+                    $"{layout.Caption} granularity: {TimelineGranularityOptions.MenuLabel(layout.Granularity)}");
+                ToolTip.SetTip(button, "Choose timeline granularity");
+                canvas.Children.Add(button);
+            }
         }
 
         // Clear-filter (×) icon — shown when a date range filter is active.
@@ -275,7 +299,11 @@ public sealed partial class MainWindow
             canvas.PointerPressed += (_, args) =>
             {
                 var point = args.GetCurrentPoint(canvas).Position;
-                HandleTimelinePointer(timeline, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
+                var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
+                if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint))
+                    return;
+
+                HandleTimelinePointer(timeline, layout, layoutPoint);
                 args.Handled = true;
             };
         }
@@ -351,6 +379,35 @@ public sealed partial class MainWindow
             return;
 
         CommitFilterPlan(plan, $"Timeline: {layout.Caption}");
+    }
+
+    internal MenuFlyout BuildTimelineGranularityFlyout(
+        TimelineModel timeline,
+        TimelineGranularity currentGranularity)
+    {
+        var flyout = new MenuFlyout();
+        foreach (var granularity in TimelineGranularityOptions.All)
+        {
+            var label = TimelineGranularityOptions.MenuLabel(granularity);
+            var item = new MenuItem
+            {
+                Header = label,
+                IsChecked = granularity == currentGranularity,
+                ToggleType = MenuItemToggleType.Radio,
+                GroupName = $"TimelineGranularity_{timeline.Name}",
+            };
+            AutomationProperties.SetAutomationId(item, $"TimelineGranularity_{label}");
+            AutomationProperties.SetName(item, label);
+            item.Click += (_, _) =>
+            {
+                var plan = PivotApplication.PlanTimelineGranularity(timeline.Name, granularity);
+                if (plan is not null)
+                    CommitFilterPlan(plan, $"Timeline: {timeline.Name}");
+            };
+            flyout.Items.Add(item);
+        }
+
+        return flyout;
     }
 
     private void CommitFilterPlan(PivotApplicationPlan plan, string status)
