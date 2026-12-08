@@ -49,6 +49,9 @@ public static partial class DocxReader
         // other source graph edges, including an authored empty rels part, stay whole-source.
         var referencedIds = root.DescendantsAndSelf().Attributes().Where(attribute => attribute.Name.Namespace == R)
             .Select(attribute => attribute.Value).ToHashSet(StringComparer.Ordinal);
+        foreach (var drawing in drawings)
+            if (NativeChartRelationshipIds(drawing, archive, partPath, source.Relationships) is { } chartIds)
+                referencedIds.UnionWith(chartIds);
         if (!source.ValidRelationships || rawRelationships is not null && source.Relationships.Count == 0
             || source.Relationships.Keys.Any(id => !referencedIds.Contains(id))
             || HasNonWhitespaceText(root) || !TryGetNativeHeaderFooterBlocks(root, out var blocks)
@@ -62,12 +65,48 @@ public static partial class DocxReader
         if (!RemoveUnusedNativeRootIgnorable(ordinary, ordinary)
             || OrdinaryHeaderFooterSourceReason(ordinary) is not null
             || HasDuplicateNativeProperties(ordinary) || HasUnrepresentedNativeValues(ordinary)
-            || ordinary.Descendants(W + "tbl").Any(table => !HasCompleteFixedHeaderFooterGrid(table)))
+            || ordinary.Descendants(W + "tbl").Any(table => !HasCompleteNativeDrawingGrid(table)))
             return ReadPreservedHeaderFooterSource(root, partPath, archive, document, "UnmappedNativeDrawingStory");
         try { PreflightOrderedHeaderFooterContainer(root, partPath, new OrderedHeaderFooterSourcePlan(), 0, false); }
         catch (OrderedHeaderFooterUnsupportedException error)
         { return ReadPreservedHeaderFooterSource(root, partPath, archive, document, error.Reason); }
-        return ReadOrderedHeaderFooter(root, partPath, archive, document, context, hyperlinks, numbering);
+        var ordered = ReadOrderedHeaderFooter(root, partPath, archive, document, context, hyperlinks, numbering);
+        // Preserve the established default single-table projection using the SAME decoded table/leaf
+        // objects. Mixed roots stay ordered; do not create a Table alias on an ordered story.
+        if (ordered.OrderedBlocks is [Table table])
+        {
+            var legacyTableStory = new HeaderFooter { Table = table };
+            legacyTableStory.Paragraphs.AddRange(EnumerateTableParagraphs(table));
+            return legacyTableStory;
+        }
+        return ordered;
+    }
+
+    // Absence is an independently stored nullable cell-width intent. Only the recognition COPY
+    // receives its effective grid width; original decoding retains null and writing omits tcW.
+    // Explicit, auto, duplicate or unrecognized widths still cross the unchanged strict grid guard.
+    private static bool HasCompleteNativeDrawingGrid(XElement table)
+    {
+        if (HasCompleteFixedHeaderFooterGrid(table)) return true;
+        var grids = table.Elements(W + "tblGrid").ToArray();
+        if (grids.Length != 1) return false;
+        var columns = grids[0].Elements(W + "gridCol").ToArray();
+        if (columns.Length is 0 or > 64) return false;
+        foreach (var row in table.Elements(W + "tr"))
+        {
+            var cells = row.Elements(W + "tc").ToArray();
+            if (cells.Length != columns.Length) return false;
+            for (var index = 0; index < cells.Length; index++)
+            {
+                var properties = cells[index].Elements(W + "tcPr").ToArray();
+                if (properties.Length > 1 || !PositiveDxa(columns[index], out var width)) return false;
+                if (properties.SingleOrDefault()?.Elements(W + "tcW").Any() == true) continue;
+                var cellProperties = properties.SingleOrDefault();
+                if (cellProperties is null) { cellProperties = new XElement(W + "tcPr"); cells[index].AddFirst(cellProperties); }
+                cellProperties.AddFirst(new XElement(W + "tcW", new XAttribute(W + "w", width), new XAttribute(W + "type", "dxa")));
+            }
+        }
+        return HasCompleteFixedHeaderFooterGrid(table);
     }
 
     // Opaque chart/SmartArt groups keep their existing preserved-run representation. All XML is
@@ -79,10 +118,8 @@ public static partial class DocxReader
         if (!drawing.Descendants(Wpg + "wgp").Any()
             || !drawing.Descendants().Any(element => element.Name == C + "chart" || element.Name == Dgm + "relIds")) return false;
         if (!TryNativeRelationships(raw, out var relationships)) return false;
-        var referenceAttributes = drawing.DescendantsAndSelf().Attributes().Where(attribute => attribute.Name.Namespace == R).ToArray();
-        if (referenceAttributes.Any(attribute => attribute.Name.LocalName is not ("id" or "embed" or "link" or "dm" or "lo" or "qs" or "cs"))) return false;
-        var ids = referenceAttributes.Select(attribute => attribute.Value).Distinct(StringComparer.Ordinal).ToArray();
-        if (ids.Length == 0) return false;
+        var ids = NativeChartRelationshipIds(drawing, archive, partPath, relationships);
+        if (ids is null || ids.Count == 0) return false;
         var overrides = ReadContentTypeOverrides(archive); var defaults = ReadContentTypeDefaults(archive);
         foreach (var id in ids)
         {
@@ -103,6 +140,32 @@ public static partial class DocxReader
             if (expected is null || expected != relationship.Type) return false;
         }
         return true;
+    }
+
+    private static HashSet<string>? NativeChartRelationshipIds(XElement drawing, ZipArchive archive, string partPath,
+        IReadOnlyDictionary<string, OpcRelationship> relationships)
+    {
+        if (!drawing.Descendants(Wpg + "wgp").Any()
+            || !drawing.Descendants().Any(element => element.Name == C + "chart" || element.Name == Dgm + "relIds")) return null;
+        var attributes = drawing.DescendantsAndSelf().Attributes().Where(attribute => attribute.Name.Namespace == R).ToArray();
+        if (attributes.Any(attribute => attribute.Name.LocalName is not ("id" or "embed" or "link" or "dm" or "lo" or "qs" or "cs"))) return null;
+        var ids = attributes.Select(attribute => attribute.Value).ToHashSet(StringComparer.Ordinal);
+        // Match the existing preservation path's additional SmartArt edge exactly. It is not an
+        // arbitrary unused relationship: dataModelExt names the story's rendered diagram part.
+        foreach (var id in ids.ToArray())
+        {
+            if (!relationships.TryGetValue(id, out var relationship) || relationship.IsExternal || relationship.Type != DiagramDataRelType) continue;
+            var target = OpcPathHelper.ResolveAbsolutePartName(OpcPathHelper.GetPartDirectoryName("/" + partPath.TrimStart('/')), relationship.Target);
+            if (target is null || LoadPart(archive, target.TrimStart('/')) is not { } data) return null;
+            foreach (var extension in data.Descendants(Dsp + "dataModelExt"))
+            {
+                var renderedId = (string?)extension.Attribute("relId");
+                if (renderedId is null || !relationships.TryGetValue(renderedId, out var rendered)
+                    || rendered.IsExternal || rendered.Type != DiagramDrawingRelType) return null;
+                ids.Add(renderedId);
+            }
+        }
+        return ids;
     }
 
     private static bool TryNativeRelationships(XDocument? source, out Dictionary<string, OpcRelationship> relationships)
