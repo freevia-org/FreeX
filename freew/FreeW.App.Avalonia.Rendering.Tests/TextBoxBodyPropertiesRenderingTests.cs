@@ -7,6 +7,7 @@ using Avalonia.Input;
 using Avalonia.Media;
 using Free.Shared.AppServices.Printing;
 using Free.Shared.Pdf;
+using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Avalonia.Pdf;
 using FreeW.App.Presentation.Editing;
