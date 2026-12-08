@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 using ModelGroup = FreeW.Core.Model.DrawingGroup;
 
