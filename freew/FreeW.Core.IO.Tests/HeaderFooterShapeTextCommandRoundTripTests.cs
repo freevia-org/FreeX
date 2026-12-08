@@ -4,7 +4,7 @@ using System.Xml.Linq;
 namespace FreeW.Core.IO.Tests;
 
 /// <summary>Public default DOCX import, canonical HF textbox commands, and fresh default reopen.
-/// Relationship-backed preserved groups and mixed-root topology are separate admission contrasts.
+/// Unsupported part-local groups and mixed-root topology are separate admission contrasts.
 /// These tests do not substitute the explicit StrictOrdered import profile.</summary>
 public sealed class HeaderFooterShapeTextCommandRoundTripTests
 {
@@ -95,37 +95,79 @@ public sealed class HeaderFooterShapeTextCommandRoundTripTests
     }
 
     [Fact]
-    public void RelationshipBackedGroupKeepsItsDependencyBytesWithoutAcquiringTextCommandAuthority()
+    public void SimpleImageGroupKeepsRealImageBytesThroughCanonicalTextEditAndDefaultSave()
     {
-        var input = Write(Create(footer: false, grouped: true, nested: false, table: false, image: true));
-        AssertSourcePackage(input, footer: false, mixed: false, table: false);
+        var source = Create(footer: false, grouped: true, nested: false, table: false, image: true);
+        var sourceGroup = source.Header!.Paragraphs[0].Runs[1].DrawingGroup!;
+        sourceGroup.IsValid.Should().BeTrue();
+        sourceGroup.Children[1].Should().BeOfType<InlineImage>().Which.Bytes.Should().Equal(Png);
+        var input = Write(source); AssertSourcePackage(input, footer: false, mixed: false, table: false);
+        // A marker-only GroupChild:Image placeholder is not an image preservation success.
+        // Check real Word-visible dependency bytes BEFORE the reader or command can run.
+        AssertStoryImageReference(input, "word/header1.xml", Png);
         var document = ReadDefault(input); var story = Story(document, footer: false);
         var anchor = AssertAnchor(story, table: false, mixed: false); var run = anchor.Runs[1];
+        run.Shape.Should().BeNull(); run.PreservedDrawing.Should().BeNull();
+        var group = run.DrawingGroup.Should().BeOfType<DrawingGroup>().Subject;
+        group.Children.Should().HaveCount(2); group.ChildOffsets[1].X.Should().BeApproximately(150, .01);
+        var image = group.Children[1].Should().BeOfType<InlineImage>().Subject;
+        image.Bytes.Should().Equal(Png); image.WidthPt.Should().BeApproximately(16, .01); image.HeightPt.Should().BeApproximately(12, .01);
+        var target = ShapeTextSourceTarget.ForHeaderFooter(document, 0, true,
+            StoryHeaderFooterSlot.Header, 0, anchor, 1, [0]);
+        target.IsCurrent.Should().BeTrue(); target.Shape.TextParagraphs.Select(paragraph => paragraph.PlainText).Should().Equal("first", "cat");
+        var paragraph = target.Shape.TextParagraphs[1]; var beforeRuns = paragraph.Runs.ToArray();
+        var bus = new DocumentCommandBus(new Context(document));
+        var plan = StoryParagraphRunEditPlanner.PlanReplace(paragraph, 0, 3, [new Run("dog", paragraph.Runs[0].Formatting)]);
+        plan.Should().NotBeNull(); bus.Execute(new EditShapeTextParagraphCommand(target, 1, paragraph, plan!));
+        paragraph.PlainText.Should().Be("dog"); group.Children[1].Should().BeSameAs(image); image.Bytes.Should().Equal(Png);
+        bus.Undo().Should().BeTrue(); paragraph.PlainText.Should().Be("cat"); paragraph.Runs.Should().Equal(beforeRuns);
+        bus.Redo().Should().BeTrue(); paragraph.PlainText.Should().Be("dog"); target.IsCurrent.Should().BeTrue();
+        var saved = SaveDefault(document); AssertStoryImageReference(saved, "word/header1.xml", Png);
+        group.Children[1].Should().BeSameAs(image); image.Bytes.Should().Equal(Png);
+        document.Blocks.Single().Should().BeOfType<Paragraph>().Which.PlainText.Should().Be("BODY_UNCHANGED");
+        var reopened = ReadDefault(saved); var again = AssertAnchor(Story(reopened, false), false, false).Runs[1];
+        again.PreservedDrawing.Should().BeNull();
+        var freshGroup = again.DrawingGroup.Should().BeOfType<DrawingGroup>().Subject;
+        freshGroup.Children.Should().HaveCount(2);
+        freshGroup.Children[1].Should().BeOfType<InlineImage>().Which.Bytes.Should().Equal(Png);
+        var freshTarget = ShapeTextSourceTarget.ForHeaderFooter(reopened, 0, true,
+            StoryHeaderFooterSlot.Header, 0, Story(reopened, false).Paragraphs[0], 1, [0]);
+        freshTarget.IsCurrent.Should().BeTrue();
+        freshTarget.Shape.TextParagraphs.Select(value => value.PlainText).Should().Equal("first", "dog");
+    }
+
+    [Fact]
+    public void PartLocalChartAndSmartArtGroupKeepsDependencyBytesWithoutTextCommandAuthority()
+    {
+        // Same proven local-relationship fixture shape as DrawingGroupRoundTripTests, with blank
+        // package metadata. Charts/SmartArt are preserved in HF rather than granted textbox authority.
+        var input = PartLocalChartAndSmartArtHeader(); AssertBlankMetadata(input);
+        var document = ReadDefault(input); var story = Story(document, footer: false);
+        story.Paragraphs.Should().ContainSingle(); var anchor = story.Paragraphs[0];
+        anchor.Runs.Should().ContainSingle(); var run = anchor.Runs[0];
         run.Shape.Should().BeNull(); run.DrawingGroup.Should().BeNull();
         run.PreservedDrawing.Should().NotBeNull(); var preserved = run.PreservedDrawing!;
-        preserved.References.Should().ContainSingle();
-        var reference = preserved.References[0];
-        reference.RelationshipType.Should().EndWith("/image");
-        var resource = document.Preserved.Parts.Single(part => part.PartName == reference.PreservedPartName);
-        resource.Bytes.Should().Equal(Png);
-        Entry(input, reference.PreservedPartName.TrimStart('/')).Should().Equal(Png);
+        preserved.References.Should().HaveCount(6);
+        var dependencyParts = new[] { "word/charts/chart1.xml", "word/diagrams/data1.xml", "word/diagrams/layout1.xml",
+            "word/diagrams/quickStyle1.xml", "word/diagrams/colors1.xml", "word/diagrams/drawing1.xml" };
+        foreach (var part in dependencyParts)
+            document.Preserved.Parts.Single(value => value.PartName == "/" + part).Bytes.Should().Equal(Entry(input, part));
         Action capture = () => ShapeTextSourceTarget.ForHeaderFooter(document, 0, true,
-            StoryHeaderFooterSlot.Header, 0, anchor, 1, [0]);
+            StoryHeaderFooterSlot.Header, 0, anchor, 0, [0]);
         capture.Should().Throw<InvalidOperationException>();
-        var runs = anchor.Runs.ToArray(); var parts = document.Preserved.Parts.ToArray();
-        var saved = SaveDefault(document);
+        var runs = anchor.Runs.ToArray(); var saved = SaveDefault(document);
         anchor.Runs.Should().Equal(runs); run.PreservedDrawing.Should().BeSameAs(preserved);
-        document.Preserved.Parts.Should().Equal(parts);
-        foreach (var part in parts) Entry(saved, part.PartName.TrimStart('/')).Should().Equal(part.Bytes);
-        AssertStoryImageReference(saved, "word/header1.xml", Png);
-        EntryXml(saved, "word/_rels/document.xml.rels").Root!.Elements(Rel + "Relationship")
-            .Should().NotContain(element => ((string?)element.Attribute("Type"))!.EndsWith("/image", StringComparison.Ordinal));
-        var reopened = ReadDefault(saved); var again = AssertAnchor(Story(reopened, false), false, false).Runs[1];
-        again.Shape.Should().BeNull(); again.DrawingGroup.Should().BeNull();
-        again.PreservedDrawing.Should().NotBeNull();
-        again.PreservedDrawing!.References.Should().ContainSingle();
-        reopened.Preserved.Parts.Single(part => part.PartName == again.PreservedDrawing.References[0].PreservedPartName)
-            .Bytes.Should().Equal(Png);
+        foreach (var part in dependencyParts) Entry(saved, part).Should().Equal(Entry(input, part));
+        var relationships = EntryXml(saved, "word/_rels/header1.xml.rels").Root!.Elements(Rel + "Relationship").ToArray();
+        relationships.Should().HaveCount(6);
+        relationships.Count(value => ((string?)value.Attribute("Type"))!.EndsWith("/chart", StringComparison.Ordinal)).Should().Be(1);
+        relationships.Count(value => ((string?)value.Attribute("Type"))!.Contains("diagram", StringComparison.OrdinalIgnoreCase)).Should().Be(5);
+        EntryXml(saved, "word/_rels/document.xml.rels").Root!.Elements(Rel + "Relationship").Should().NotContain(value =>
+            ((string?)value.Attribute("Type"))!.EndsWith("/chart", StringComparison.Ordinal)
+            || ((string?)value.Attribute("Type"))!.Contains("diagram", StringComparison.OrdinalIgnoreCase));
+        var fresh = Story(ReadDefault(saved), false).Paragraphs.Single().Runs.Single();
+        fresh.Shape.Should().BeNull(); fresh.DrawingGroup.Should().BeNull();
+        fresh.PreservedDrawing.Should().NotBeNull(); fresh.PreservedDrawing!.References.Should().HaveCount(6);
     }
 
     [Theory]
@@ -266,6 +308,10 @@ public sealed class HeaderFooterShapeTextCommandRoundTripTests
         if (mixed) root.Elements().Select(element => element.Name).Should().Equal(W + "p", W + "tbl", W + "p");
         else if (table) root.Elements(W + "tbl").Should().ContainSingle();
         else root.Elements(W + "p").Should().ContainSingle();
+        AssertBlankMetadata(bytes);
+    }
+    private static void AssertBlankMetadata(byte[] bytes)
+    {
         foreach (var name in new[] { "docProps/core.xml", "docProps/app.xml" })
         {
             using var archive = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read);
@@ -287,6 +333,56 @@ public sealed class HeaderFooterShapeTextCommandRoundTripTests
         var target = (string)relationship.Attribute("Target")!;
         var part = new Uri(new Uri("https://package.invalid/" + storyPart), target).AbsolutePath.TrimStart('/');
         Entry(bytes, part).Should().Equal(image);
+    }
+    private static byte[] PartLocalChartAndSmartArtHeader()
+    {
+        var chart = Chart.Create(ChartKind.Column, ["One", "Two"], [5.0, 8.0], title: "Grouped values");
+        chart.WidthPt = 90; chart.HeightPt = 48;
+        var smartArt = SmartArt.Create(SmartArtKind.Process, ["Plan", "Finish"]);
+        smartArt.WidthPt = 84; smartArt.HeightPt = 42;
+        var group = new DrawingGroup { WidthPt = 200, HeightPt = 90 };
+        group.Children.Add(chart); group.ChildOffsets.Add((0, 0));
+        group.Children.Add(smartArt); group.ChildOffsets.Add((108, 18));
+        var document = new TextDocument(); document.Properties.Clear();
+        var paragraph = new Paragraph(); paragraph.Runs.Add(Run.FromDrawingGroup(group)); document.Blocks.Add(paragraph);
+        var bytes = Write(document);
+        var sourceDocument = EntryXml(bytes, "word/document.xml");
+        var drawing = new XElement(sourceDocument.Descendants(W + "drawing").Single());
+        var originalRelationships = EntryXml(bytes, "word/_rels/document.xml.rels").Root!.Elements(Rel + "Relationship").ToArray();
+        static bool IsDependency(XElement relationship) => ((string?)relationship.Attribute("Type"))!
+            .EndsWith("/chart", StringComparison.Ordinal) || ((string?)relationship.Attribute("Type"))!
+            .Contains("diagram", StringComparison.OrdinalIgnoreCase);
+        var groupRelationships = originalRelationships.Where(IsDependency).Select(value => new XElement(value)).ToArray();
+        groupRelationships.Should().HaveCount(6);
+        var body = sourceDocument.Root!.Element(W + "body")!;
+        body.ReplaceNodes(new XElement(W + "p", new XElement(W + "r", new XElement(W + "t", "BODY_UNCHANGED"))),
+            new XElement(W + "sectPr", new XElement(W + "headerReference",
+                new XAttribute(W + "type", "default"), new XAttribute(R + "id", "rIdHeader1"))));
+        var documentRelationships = new XDocument(new XElement(Rel + "Relationships",
+            originalRelationships.Where(value => !IsDependency(value)).Select(value => new XElement(value)),
+            new XElement(Rel + "Relationship", new XAttribute("Id", "rIdHeader1"),
+                new XAttribute("Type", R.NamespaceName + "/header"), new XAttribute("Target", "header1.xml"))));
+        var header = new XDocument(new XElement(W + "hdr", new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName),
+            new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName), new XElement(W + "p", new XElement(W + "r", drawing))));
+        var contentTypes = EntryXml(bytes, "[Content_Types].xml");
+        XNamespace ct = "http://schemas.openxmlformats.org/package/2006/content-types";
+        contentTypes.Root!.Add(new XElement(ct + "Override", new XAttribute("PartName", "/word/header1.xml"),
+            new XAttribute("ContentType", "application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml")));
+        using var source = new ZipArchive(new MemoryStream(bytes, writable: false), ZipArchiveMode.Read);
+        using var output = new MemoryStream();
+        using (var destination = new ZipArchive(output, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            foreach (var entry in source.Entries)
+            {
+                if (entry.FullName is "[Content_Types].xml" or "word/document.xml" or "word/_rels/document.xml.rels") continue;
+                using var input = entry.Open(); using var target = destination.CreateEntry(entry.FullName).Open(); input.CopyTo(target);
+            }
+            Add("[Content_Types].xml", contentTypes); Add("word/document.xml", sourceDocument);
+            Add("word/_rels/document.xml.rels", documentRelationships); Add("word/header1.xml", header);
+            Add("word/_rels/header1.xml.rels", new XDocument(new XElement(Rel + "Relationships", groupRelationships)));
+            void Add(string name, XDocument xml) { using var target = destination.CreateEntry(name).Open(); xml.Save(target); }
+        }
+        return output.ToArray();
     }
     private static HeaderFooter Story(TextDocument document, bool footer) =>
         (footer ? document.FinalSectionHeadersFooters.Footer : document.FinalSectionHeadersFooters.Header)!;
