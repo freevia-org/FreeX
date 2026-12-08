@@ -353,6 +353,7 @@
                                     <ScrollViewer Margin="1"
                                                   Background="White"
                                                   SnapsToDevicePixels="True"
+                                                  CanContentScroll="True"
                                                   KeyboardNavigation.DirectionalNavigation="Contained">
                                         <ItemsPresenter/>
                                     </ScrollViewer>
@@ -370,6 +371,21 @@
                     </ControlTemplate>
                 </Setter.Value>
             </Setter>
+        </Style>
+
+        <!-- The in-cell data-validation picker can contain Excel's full 32,767-entry list. -->
+        <Style x:Key="VirtualizedItemsComboBoxStyle"
+               TargetType="ComboBox"
+               BasedOn="{StaticResource {x:Type ComboBox}}">
+            <Setter Property="ItemsPanel">
+                <Setter.Value>
+                    <ItemsPanelTemplate>
+                        <VirtualizingStackPanel/>
+                    </ItemsPanelTemplate>
+                </Setter.Value>
+            </Setter>
+            <Setter Property="VirtualizingPanel.IsVirtualizing" Value="True"/>
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
         </Style>
 
         <Style TargetType="ComboBoxItem">
