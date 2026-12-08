@@ -307,7 +307,8 @@ public sealed partial class NativeJsonAdapter
         Top = chart.Top,
         Width = chart.Width,
         Height = chart.Height,
-        DrawingAnchorKind = chart.DrawingAnchorKind
+        DrawingAnchorKind = chart.DrawingAnchorKind,
+        DrawingAnchorEditAs = chart.DrawingAnchorEditAs
     };
 
     /// <summary>

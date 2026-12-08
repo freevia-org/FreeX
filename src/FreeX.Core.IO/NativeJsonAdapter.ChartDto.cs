@@ -337,6 +337,7 @@ public sealed partial class NativeJsonAdapter
         public double Width { get; set; } = 400;
         public double Height { get; set; } = 300;
         public ChartDrawingAnchorKind DrawingAnchorKind { get; set; } = ChartDrawingAnchorKind.Absolute;
+        public ChartDrawingAnchorEditAs? DrawingAnchorEditAs { get; set; }
     }
 
     private sealed class ChartSurfaceFormatDto
