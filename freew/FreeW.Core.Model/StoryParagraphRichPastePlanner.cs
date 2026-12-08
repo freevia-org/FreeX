@@ -64,6 +64,17 @@ public static class StoryParagraphRichPastePlanner
         if ((left[0].Runs.Count != 0 || right[1].Runs.Count != 0)
             && output.Any(paragraph => paragraph.BlockContentControl is not null || paragraph.BlockCustomXml is not null))
             return Refuse("A wrapped clipboard fragment cannot absorb destination prefix or suffix text.");
+        if (output.Length == 1)
+        {
+            // No incoming break was selected. In particular, replacing text in the middle of
+            // a destination paragraph cannot restyle its retained prefix/suffix or import pPrChange.
+            // Incoming runs (including character-style links) and admitted wrappers stay intact.
+            head.Formatting = first.Formatting with { TabStops = first.Formatting.TabStops.ToArray() };
+            head.StyleId = first.StyleId;
+            head.ParagraphFormatRevision = first.ParagraphFormatRevision is { } revision ? revision with
+            { PreviousParagraphFormatting = revision.PreviousParagraphFormatting with { TabStops = revision.PreviousParagraphFormatting.TabStops.ToArray() } } : null;
+            head.PreservedNumbering = first.PreservedNumbering;
+        }
         var headRuns = head.Runs.ToArray(); var headBoundaries = head.BookmarkBoundaries.ToArray();
         head.Runs.Clear(); head.Runs.AddRange(left[0].Runs); head.Runs.AddRange(headRuns);
         head.BookmarkBoundaries.Clear(); head.BookmarkBoundaries.AddRange(left[0].BookmarkBoundaries);

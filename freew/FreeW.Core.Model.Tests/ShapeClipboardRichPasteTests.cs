@@ -194,6 +194,40 @@ public sealed class ShapeClipboardRichPasteTests
         new[] { first, middle, last }.Select((paragraph, index) => paragraph.Runs.SequenceEqual(sourceRuns[index], ReferenceEqualityComparer.Instance)).Should().OnlyContain(same => same);
     }
 
+    [Fact]
+    public void NoBreakPastePreservesDestinationParagraphPolicyAndIncomingRunMetadataAcrossHistory()
+    {
+        var f = Create(false); var currentTabs = new List<TabStop> { new(18) };
+        f.Source.StyleId = "Destination";
+        f.Source.Formatting = ParagraphFormatting.Default with { Alignment = TextAlignment.Right, SpaceAfterPt = 24, SpaceAfterIsSet = true, TabStops = currentTabs };
+        f.Source.ParagraphFormatRevision.Should().BeNull("an authored absence must not acquire the incoming pPrChange");
+        f.Document.Styles["Destination"] = new DocumentStyle { Id = "Destination", Name = "Destination", Paragraph = f.Source.Formatting };
+        var payload = Incoming(f.Document, "X", "Copied"); var incoming = (Paragraph)payload.Blocks[0];
+        incoming.StyleId = "IncomingParagraph"; incoming.Formatting = ParagraphFormatting.Default with { Alignment = TextAlignment.Center, SpaceAfterPt = 72, TabStops = [new(90)] };
+        incoming.ParagraphFormatRevision = new(ParagraphFormatting.Default with { Alignment = TextAlignment.Justify }, "Incoming prior", "incoming-date") { PreviousStyle = new("Normal") };
+        incoming.Runs[0].Formatting = RunFormatting.Default with { Bold = true, ColorHex = "#702080" };
+        payload.Styles["IncomingParagraph"] = new DocumentStyle { Id = "IncomingParagraph", Name = "Incoming paragraph", Paragraph = incoming.Formatting };
+        var sourcePayload = System.Text.Json.JsonSerializer.Serialize(f.Source); var incomingPayload = System.Text.Json.JsonSerializer.Serialize(incoming);
+        var plan = Plan(f, incoming); plan.Outcome.Should().Be(StoryParagraphRangeEditOutcome.Planned);
+        AssertParagraph(plan.Paragraphs.Single());
+        System.Text.Json.JsonSerializer.Serialize(f.Source).Should().Be(sourcePayload); System.Text.Json.JsonSerializer.Serialize(incoming).Should().Be(incomingPayload);
+        var bus = new DocumentCommandBus(new Context(f.Document)); var before = bus.GetCommittedState(); var catalog = f.Document.Styles.ToArray();
+        bus.Execute(new PasteSourceBoundShapeTextParagraphsCommand(f.Target, plan.Paragraphs, payload)); var accepted = bus.GetCommittedState(); AssertParagraph(f.Shape.TextParagraphs.Single());
+        f.Source.Runs.Should().ContainSingle(); System.Text.Json.JsonSerializer.Serialize(f.Source).Should().Be(sourcePayload);
+        bus.Undo().Should().BeTrue(); f.Shape.TextParagraphs.Should().ContainSingle().Which.Should().BeSameAs(f.Source);
+        System.Text.Json.JsonSerializer.Serialize(f.Source).Should().Be(sourcePayload); bus.GetCommittedState().Identity.Should().Be(before.Identity);
+        f.Document.Styles.Should().HaveCount(catalog.Length); catalog.Should().OnlyContain(pair => ReferenceEquals(pair.Value, f.Document.Styles[pair.Key]));
+        bus.Redo().Should().BeTrue(); AssertParagraph(f.Shape.TextParagraphs.Single()); bus.GetCommittedState().Identity.Should().Be(accepted.Identity);
+        void AssertParagraph(Paragraph actual)
+        {
+            actual.PlainText.Should().Be("AXD"); actual.StyleId.Should().Be("Destination");
+            actual.Formatting.Should().BeEquivalentTo(f.Source.Formatting); actual.ParagraphFormatRevision.Should().BeEquivalentTo(f.Source.ParagraphFormatRevision);
+            actual.Formatting.TabStops.Should().NotBeSameAs(currentTabs); actual.ParagraphFormatRevision.Should().BeNull();
+            var run = actual.Runs.Should().ContainSingle(item => item.Text == "X").Which;
+            run.StyleId.Should().Be(incoming.Runs[0].StyleId); run.Formatting.Should().Be(incoming.Runs[0].Formatting); run.HyperlinkUrl.Should().Be(incoming.Runs[0].HyperlinkUrl);
+        }
+    }
+
     private sealed class GetterContext(Func<TextDocument> read) : IDocumentCommandContext { public TextDocument Document => read(); }
 
     private sealed record Fixture(TextDocument Document, Paragraph Source, Shape Shape, ShapeTextSourceTarget Target, DocumentCommandBus Bus);
