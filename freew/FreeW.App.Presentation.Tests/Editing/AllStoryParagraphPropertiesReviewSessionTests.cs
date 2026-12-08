@@ -87,13 +87,59 @@ public sealed class AllStoryParagraphPropertiesReviewSessionTests
     }
 
     [Fact]
-    public void PortableBulkReviewIncludesGroupPropertiesWithoutChangingLegacyGroupedRunOrMarkRevisions()
+    public void PortableBulkReviewSettlesGroupedRunMarkAndPropertiesWithOriginalGraphUndoRedo()
     {
         var f = Fixture.Create("group"); f.Validate(); PropertiesEntry(f);
+        var source = new SourceState(f); var run = f.Source.Runs[0]; var rawRun = run.Formatting;
+        var markAuthor = f.Source.MarkRevisionAuthor; var markDate = f.Source.MarkRevisionDateXml;
+        var runAuthor = run.RevisionAuthor; var runDate = run.RevisionDateXml;
+        var blocks = f.Document.Blocks.ToArray(); var body = (Paragraph)blocks[0]; var bodyRuns = body.Runs.ToArray();
+        var carrier = (Paragraph)blocks[1]; var carrierRuns = carrier.Runs.ToArray(); var anchor = carrierRuns[1];
+        var outer = anchor.DrawingGroup!; var outerChildren = outer.Children.Cast<object>().ToArray();
+        var inner = (DrawingGroup)outerChildren[0]; var innerChildren = inner.Children.Cast<object>().ToArray();
+        var shape = (Shape)innerChildren[0]; var shapeParagraphs = shape.TextParagraphs.ToArray();
+        var before = f.Session.Commands.GetCommittedState().Identity;
+
         f.Session.Review.TryResolveAllRevisions(RevisionResolutionAction.Reject).Should().BeTrue();
-        AssertResolved(f, true, false);
-        f.Session.Commands.Undo().Should().BeTrue(); AssertResolved(f, false, false);
-        f.Session.Commands.Redo().Should().BeTrue(); AssertResolved(f, true, false);
+        AssertFullResolution();
+        var accepted = f.Session.Commands.GetCommittedState().Identity; accepted.Should().NotBe(before);
+        f.Session.Commands.CanUndo.Should().BeTrue(); f.Session.Commands.CanRedo.Should().BeFalse();
+
+        f.Session.Commands.Undo().Should().BeTrue();
+        source.AssertUnchanged(f); AssertResolved(f, false, false); AssertPhysicalGraph();
+        run.Formatting.Should().BeSameAs(rawRun);
+        run.RevisionAuthor.Should().Be(runAuthor); run.RevisionDateXml.Should().Be(runDate);
+        f.Source.MarkRevisionAuthor.Should().Be(markAuthor); f.Source.MarkRevisionDateXml.Should().Be(markDate);
+        f.Session.Commands.GetCommittedState().Identity.Should().Be(before);
+        f.Session.Commands.CanUndo.Should().BeFalse(); f.Session.Commands.CanRedo.Should().BeTrue();
+
+        f.Session.Commands.Redo().Should().BeTrue(); AssertFullResolution();
+        f.Session.Commands.GetCommittedState().Identity.Should().Be(accepted);
+        f.Session.Commands.CanUndo.Should().BeTrue(); f.Session.Commands.CanRedo.Should().BeFalse();
+
+        void AssertFullResolution()
+        {
+            f.Source.StyleId.Should().Be("Prior"); f.Source.Formatting.Should().BeSameAs(f.Previous);
+            f.Source.ParagraphFormatRevision.Should().BeNull();
+            f.Source.MarkRevision.Should().Be(RevisionKind.None);
+            f.Source.MarkRevisionAuthor.Should().BeNull(); f.Source.MarkRevisionDateXml.Should().BeNull();
+            f.Source.Runs.Should().ContainSingle().Which.Should().BeSameAs(run);
+            run.Text.Should().Be("same literal"); run.Revision.Should().Be(RevisionKind.None);
+            run.RevisionAuthor.Should().BeNull(); run.RevisionDateXml.Should().BeNull();
+            run.FormatRevision.Should().BeNull(); run.Formatting.Should().BeSameAs(f.RunRevision.PreviousFormatting);
+            anchor.Text.Should().BeEmpty(); AssertPhysicalGraph();
+            f.Session.Review.ListRevisions().Should().BeEmpty(); TrackChanges.HasRevisions(f.Document).Should().BeFalse();
+        }
+        void AssertPhysicalGraph()
+        {
+            f.Document.Blocks.Should().Equal(blocks, (a, b) => ReferenceEquals(a, b));
+            body.Runs.Should().Equal(bodyRuns, (a, b) => ReferenceEquals(a, b)); body.PlainText.Should().Be("BODY TRAP");
+            carrier.Runs.Should().Equal(carrierRuns, (a, b) => ReferenceEquals(a, b));
+            anchor.DrawingGroup.Should().BeSameAs(outer);
+            outer.Children.Cast<object>().Should().Equal(outerChildren, (a, b) => ReferenceEquals(a, b));
+            inner.Children.Cast<object>().Should().Equal(innerChildren, (a, b) => ReferenceEquals(a, b));
+            shape.TextParagraphs.Should().Equal(shapeParagraphs, (a, b) => ReferenceEquals(a, b));
+        }
     }
 
     private static RevisionEntry PropertiesEntry(Fixture f)
