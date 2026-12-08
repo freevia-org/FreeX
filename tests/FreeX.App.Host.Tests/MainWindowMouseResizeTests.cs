@@ -452,6 +452,10 @@ public sealed class MainWindowMouseResizeTests
             ComputeRowMetricsSummary(Workbook workbook, SheetId sheetId, ViewportRequest request) =>
             inner.ComputeRowMetricsSummary(workbook, sheetId, request);
 
+        public (double Width, double Height, int VisibleRows, int VisibleColumns)
+            ComputeRangeMetrics(Workbook workbook, GridRange range) =>
+            inner.ComputeRangeMetrics(workbook, range);
+
         public CellAddress? HitTest(Workbook workbook, SheetId sheetId, double x, double y, double zoom) =>
             inner.HitTest(workbook, sheetId, x, y, zoom);
 

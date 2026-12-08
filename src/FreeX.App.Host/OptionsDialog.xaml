@@ -399,8 +399,9 @@
                                   IsEnabled="False"
                                   FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptEaseQuickAnalysis"
+                                  AutomationProperties.AutomationId="OptionsShowQuickAnalysisOnSelectionCheckBox"
                                   Content="{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}"
-                                  IsChecked="True" IsEnabled="False" FontSize="12" Margin="0,0,0,6"/>
+                                  IsChecked="True" FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptEaseAccessibilityDisplay"
                                   Content="{local:Loc Key=Options_OptimizeDisplayForAccessibility}"
                                   IsEnabled="False"

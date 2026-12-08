@@ -61,6 +61,10 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     // while entering a formula. This is separate from Advanced's cell-value autocomplete setting.
     public bool EnableFormulaAutoComplete { get; set; } = true;
 
+    // Ease of Access — Excel's "Show Quick Analysis options on selection" controls the
+    // selection-edge affordance. Keep the existing behavior enabled for new profiles.
+    public bool ShowQuickAnalysisOptionsOnSelection { get; set; } = true;
+
     // Formulas — parity with Excel's "Use GetPivotData functions for PivotTable references"
     // (File > Options > Formulas). When off, clicking a pivot cell while building a formula
     // inserts a plain A1-style reference instead of a GETPIVOTDATA(...) call.
@@ -145,6 +149,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         AutoCalculate = source.AutoCalculate;
         UseR1C1ReferenceStyle = source.UseR1C1ReferenceStyle;
         EnableFormulaAutoComplete = source.EnableFormulaAutoComplete;
+        ShowQuickAnalysisOptionsOnSelection = source.ShowQuickAnalysisOptionsOnSelection;
         GenerateGetPivotData = source.GenerateGetPivotData;
         ErrorCheckingEnabled = source.ErrorCheckingEnabled;
         ProofingIgnoreUppercase = source.ProofingIgnoreUppercase;

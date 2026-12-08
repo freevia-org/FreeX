@@ -70,6 +70,67 @@ public partial class MainWindow
     private void CopyAsPictureAsPrintedMenuItem_Click(object sender, RoutedEventArgs e) =>
         CopySelectedRangeAsPrintedPicture();
 
+    private void CopyAsPictureAsShownOnScreenMenuItem_Click(object sender, RoutedEventArgs e) =>
+        CopySelectedRangeAsShownOnScreenPicture();
+
+    private void CopySelectedRangeAsShownOnScreenPicture()
+    {
+        if (_isOpeningFile || _isSavingFile)
+            return;
+
+        _drawingObjectClipboard.Clear();
+        if (TryCopySelectedDrawingObject(isCut: false))
+            return;
+
+        if (SheetGrid.SelectedRange is not { } range)
+            return;
+        if (SheetGrid.SelectedRanges is { Count: > 1 })
+        {
+            ShowCommandError(new CommandOutcome(false, "Copy as Picture supports one contiguous cell range."), "Copy as Picture");
+            return;
+        }
+
+        var sheet = _workbook.GetSheet(range.Start.Sheet);
+        if (sheet is null || !ScreenPictureViewportPlanner.TryPlan(
+                _viewportService,
+                _workbook,
+                range,
+                SheetGrid.ZoomFactor,
+                out var plan))
+        {
+            ShowCommandError(new CommandOutcome(false, "The selected range is too large to copy as one bitmap."), "Copy as Picture");
+            return;
+        }
+
+        try
+        {
+            var request = ScreenPictureViewportPlanner.BuildRequest(plan) with
+            {
+                ShowFormulasOverride = GetEffectiveViewState(sheet).ShowFormulas
+            };
+            var viewport = ScreenPictureViewportPlanner.TrimToRange(
+                _viewportService.GetViewport(_workbook, sheet.Id, request),
+                range);
+            var bitmap = SheetGrid.RenderScreenPictureSurface(viewport, plan.PixelWidth, plan.PixelHeight);
+            if (bitmap is null)
+            {
+                ShowCommandError(new CommandOutcome(false, "The selected range could not be rendered as one bitmap."), "Copy as Picture");
+                return;
+            }
+
+            SetClipboardDataWithRetry(new PlatformClipboardContent(
+                Image: new PlatformClipboardImage(
+                    EncodeBitmapSourceToPng(bitmap),
+                    bitmap.PixelWidth,
+                    bitmap.PixelHeight)));
+            RefreshStatusBar();
+        }
+        catch (Exception ex)
+        {
+            ShowCommandError(new CommandOutcome(false, $"Copy as Picture failed: {ex.Message}"), "Copy as Picture");
+        }
+    }
+
     private void CopySelectedRangeAsPrintedPicture()
     {
         if (_isOpeningFile || _isSavingFile)

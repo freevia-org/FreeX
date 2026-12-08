@@ -83,8 +83,8 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         var source = MainWindowSource();
 
         source.Should().Contain(
-            "private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null)");
-        source.Should().Contain("var selected = IsSelectedCell(address, mergeRegion);");
+            "private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true)");
+        source.Should().Contain("var selected = includeSelection && IsSelectedCell(address, mergeRegion);");
     }
 
     // ── H30: Shrink to fit must shrink the font, not ellipsis-truncate at full size ──────────
