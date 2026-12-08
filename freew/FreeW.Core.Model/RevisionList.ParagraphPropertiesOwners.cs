@@ -201,11 +201,21 @@ public static partial class RevisionList
 
     private sealed class PropertiesOwnerCycleException() : InvalidOperationException("Cyclic paragraph-properties source ownership supplies no review authority.") { }
 
+    // A drawing's stable anchor needs physical source ownership even while a permission-only
+    // change makes pPr editing ineligible. This grants no edit permission or revision authority.
+    internal static ParagraphPropertiesOwner? CaptureUniqueParagraphSourceOwner(TextDocument document, Paragraph paragraph, Shape? shape = null)
+    {
+        var ledger = PropertiesOwnerLedger.Capture(document);
+        return ledger.IsValid && ledger.Count(paragraph) == 1 && (shape is null || ledger.ShapeCount(shape) == 1)
+            ? ledger.NavigationOccurrences.Single(owner => ReferenceEquals(owner.Paragraph, paragraph)) : null;
+    }
+
     private sealed class PropertiesOwnerLedger
     {
         private readonly TextDocument _document;
         private readonly List<ParagraphPropertiesOwner> _occurrences = [];
         private readonly Dictionary<Paragraph, int> _counts = new(ReferenceEqualityComparer.Instance);
+        private readonly Dictionary<Shape, int> _shapeCounts = new(ReferenceEqualityComparer.Instance);
         private readonly HashSet<object> _ancestry = new(ReferenceEqualityComparer.Instance);
         private Paragraph? _lastLegacy;
         internal bool IsValid { get; private set; }
@@ -224,6 +234,7 @@ public static partial class RevisionList
             catch (PropertiesOwnerCycleException) { return new(document); }
         }
         internal int Count(Paragraph paragraph) => _counts.GetValueOrDefault(paragraph);
+        internal int ShapeCount(Shape shape) => _shapeCounts.GetValueOrDefault(shape);
         internal bool TryGetOwner(Paragraph paragraph, out ParagraphPropertiesOwner owner)
         {
             owner = null!;
@@ -364,6 +375,7 @@ public static partial class RevisionList
         }
         private void Shape(Shape shape, List<PropertiesEdge> path, bool eligible, bool note, bool grouped, HeaderAttachment[]? attachments)
         {
+            _shapeCounts[shape] = _shapeCounts.GetValueOrDefault(shape) + 1;
             Enter(shape);
             try
             {

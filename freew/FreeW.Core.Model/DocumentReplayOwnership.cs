@@ -61,6 +61,7 @@ internal sealed class DocumentOwnershipCapture
         if (!_seen.Add(block)) return;
         if (block is Paragraph paragraph)
         {
+            Add(paragraph, "paragraph-policy", () => [new ParagraphReplayPolicyToken(paragraph)]);
             Add(paragraph, "runs", () => paragraph.Runs.Cast<object?>().ToArray());
             Add(paragraph, "controls", () => paragraph.Runs.Select(run => (object?)run.Control).ToArray());
             Add(paragraph, "note-runs", () => paragraph.Runs.Select(run => (object?)new NoteRunState(run)).ToArray());
@@ -108,7 +109,8 @@ internal sealed class DocumentOwnershipView
     internal readonly Dictionary<DocumentOwnershipCapture.Edge, DocumentOwnershipCapture.Entry> Entries;
     internal DocumentOwnershipView(Dictionary<DocumentOwnershipCapture.Edge, DocumentOwnershipCapture.Entry> entries) => Entries = entries;
     internal int EstimatedBytes => (int)Math.Min(int.MaxValue, 64L + Entries.Values.Sum(entry => 80L
-        + entry.Values.LongLength * IntPtr.Size + entry.Values.OfType<NoteRunState>().Sum(state => (long)state.EstimatedBytes)));
+        + entry.Values.LongLength * IntPtr.Size + entry.Values.OfType<NoteRunState>().Sum(state => (long)state.EstimatedBytes)
+            + entry.Values.OfType<ParagraphReplayPolicyToken>().Sum(state => state.EstimatedBytes)));
     internal T[] Read<T>(object owner, string member) => Entries.TryGetValue(new(owner, member), out var entry)
         ? entry.Values.Cast<T>().ToArray() : throw Stale();
     internal Block? BlockAt(TextDocument document, int index) => Entries.TryGetValue(new(document, "block:" + index), out var entry)
