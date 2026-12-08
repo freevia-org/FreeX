@@ -1170,29 +1170,48 @@ public static partial class DocxWriter
 
     // HF parts own their image relationships. Do not reuse the body drawing maps: normal
     // run images, nested textbox images and direct group pictures must share this one order.
-    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterImageSources(IEnumerable<Paragraph> paragraphs)
+    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterImageSources(IEnumerable<Paragraph> paragraphs) =>
+        EnumerateHeaderFooterImageSources(paragraphs, new HashSet<object>(ReferenceEqualityComparer.Instance));
+
+    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterImageSources(
+        IEnumerable<Paragraph> paragraphs, HashSet<object> ancestry)
     {
         foreach (var paragraph in paragraphs)
             foreach (var run in paragraph.Runs)
             {
                 if (run.Image is { } image) yield return (run, image);
                 if (run.Shape is { } shape)
-                    foreach (var source in EnumerateHeaderFooterImageSources(shape.TextParagraphs)) yield return source;
+                    foreach (var source in EnumerateHeaderFooterShapeImageSources(shape, ancestry)) yield return source;
                 if (run.DrawingGroup is { } group)
-                    foreach (var source in EnumerateHeaderFooterGroupImageSources(group)) yield return source;
+                    foreach (var source in EnumerateHeaderFooterGroupImageSources(group, ancestry)) yield return source;
             }
     }
 
-    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterGroupImageSources(DrawingGroup group)
+    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterShapeImageSources(Shape shape, HashSet<object> ancestry)
     {
-        foreach (var child in group.Children)
+        if (!ancestry.Add(shape)) throw new InvalidDataException("Header/footer image source drawings must be acyclic.");
+        try
         {
-            if (child is InlineImage image) yield return (null, image);
-            else if (child is Shape shape)
-                foreach (var source in EnumerateHeaderFooterImageSources(shape.TextParagraphs)) yield return source;
-            else if (child is DrawingGroup nested)
-                foreach (var source in EnumerateHeaderFooterGroupImageSources(nested)) yield return source;
+            foreach (var source in EnumerateHeaderFooterImageSources(shape.TextParagraphs, ancestry)) yield return source;
         }
+        finally { ancestry.Remove(shape); }
+    }
+
+    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterGroupImageSources(DrawingGroup group, HashSet<object> ancestry)
+    {
+        if (!ancestry.Add(group)) throw new InvalidDataException("Header/footer image source drawings must be acyclic.");
+        try
+        {
+            foreach (var child in group.Children)
+            {
+                if (child is InlineImage image) yield return (null, image);
+                else if (child is Shape shape)
+                    foreach (var source in EnumerateHeaderFooterShapeImageSources(shape, ancestry)) yield return source;
+                else if (child is DrawingGroup nested)
+                    foreach (var source in EnumerateHeaderFooterGroupImageSources(nested, ancestry)) yield return source;
+            }
+        }
+        finally { ancestry.Remove(group); }
     }
 
     /// <summary>

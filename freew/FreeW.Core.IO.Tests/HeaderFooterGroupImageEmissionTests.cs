@@ -46,6 +46,23 @@ public sealed class HeaderFooterGroupImageEmissionTests
         AssertWrites(fixture, footer, mixed);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CyclicGroupImageSourceRefusesBeforeWritingAnyPackageBytes(bool footer)
+    {
+        var image = Image(7); var group = Group(TextBox(), image); group.Children[0] = group;
+        var host = new Paragraph("HOST"); host.Runs.Add(Run.FromDrawingGroup(group));
+        var document = new TextDocument(); document.Properties.Clear(); document.Blocks.Add(new Paragraph("BODY_UNCHANGED"));
+        var story = new HeaderFooter { Paragraphs = { host } };
+        if (footer) document.Footer = story; else document.Header = story;
+        var children = group.Children.ToArray(); var runs = host.Runs.ToArray();
+        using var output = new MemoryStream(); output.Write([9, 8, 7]); output.Position = 1;
+        Action write = () => DocxWriter.Write(document, output);
+        write.Should().Throw<InvalidDataException>(); output.ToArray().Should().Equal(9, 8, 7);
+        host.Runs.Should().Equal(runs); group.Children.Should().Equal(children); image.Bytes.Should().Equal(Png(7));
+    }
+
     private static void AssertWrites(Fixture fixture, bool footer, bool mixed)
     {
         var hostRuns = fixture.Host.Runs.ToArray(); var roots = fixture.Document.Blocks.ToArray();
