@@ -1,5 +1,6 @@
 using System.IO.Compression;
 using System.Reflection;
+using System.Text;
 using System.Text.Json;
 using System.Xml.Linq;
 using DocumentFormat.OpenXml;
@@ -29,6 +30,7 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
     {
         using var input = Fixture(family, footer);
         AssertSchemaValid(input);
+        var expectedResolved = ReadOriginalPriorAsNormalParagraph(input, footer);
         var document = Read(input); var target = Target(document, footer);
         var revision = target.ParagraphFormatRevision.Should().NotBeNull().And.BeOfType<ParagraphFormatRevision>().Which;
         var previous = revision.PreviousParagraphFormatting;
@@ -45,7 +47,7 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
         actual.ParagraphFormatRevision!.Author.Should().Be(Author); actual.ParagraphFormatRevision.DateXml.Should().Be(Date);
         actual.ParagraphFormatRevision.PreviousStyle!.StyleId.Should().Be(PriorStyle);
         AssertFormatting(actual.ParagraphFormatRevision.PreviousParagraphFormatting, previous);
-        ResolveRejectAndReplay(reopened, footer, saveResolved: true);
+        ResolveRejectAndReplay(reopened, footer, expectedResolved);
         AssertSourceReferences(document, footer, source);
     }
 
@@ -55,11 +57,12 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
     public void SelectiveRejectRestoresTheWholeDecodedPriorBeforeAnySave(bool footer)
     {
         using var input = Fixture("all", footer);
-        AssertSchemaValid(input); var document = Read(input); var previous = Target(document, footer).ParagraphFormatRevision!.PreviousParagraphFormatting;
+        AssertSchemaValid(input); var expectedResolved = ReadOriginalPriorAsNormalParagraph(input, footer);
+        var document = Read(input); var previous = Target(document, footer).ParagraphFormatRevision!.PreviousParagraphFormatting;
         AssertFamily(previous, "widow-on"); AssertFamily(previous, "hyphen-on"); AssertFamily(previous, "lines-on");
         AssertFamily(previous, "border"); AssertFamily(previous, "shading"); AssertFamily(previous, "tabs");
         AssertFamily(previous, "indents");
-        ResolveRejectAndReplay(document, footer, saveResolved: true);
+        ResolveRejectAndReplay(document, footer, expectedResolved);
     }
 
     [Theory]
@@ -68,7 +71,8 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
     public void OppositeCurrentDirectionDoesNotRewritePriorLogicalAxesOrPriorStyle(bool previousRtl)
     {
         using var input = Fixture("logical", footer: previousRtl, previousRtl: previousRtl);
-        AssertSchemaValid(input); var document = Read(input); var target = Target(document, previousRtl);
+        AssertSchemaValid(input); var expectedResolved = ReadOriginalPriorAsNormalParagraph(input, previousRtl);
+        var document = Read(input); var target = Target(document, previousRtl);
         var revision = target.ParagraphFormatRevision!; var previous = revision.PreviousParagraphFormatting;
         previous.LogicalIndents.Should().Be(new ParagraphLogicalIndents(18, 36, 42, 54));
         previous.RtlIsSet.Should().BeFalse("the previous snapshot inherits its captured style's direction");
@@ -87,7 +91,7 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
             ((string?)prior.Element(W + "pStyle")!.Attribute(W + "val")).Should().Be(PriorStyle);
             var fresh = Read(saved); var freshTarget = Target(fresh, previousRtl);
             AssertFormatting(freshTarget.ParagraphFormatRevision!.PreviousParagraphFormatting, previous);
-            ResolveRejectAndReplay(fresh, previousRtl, saveResolved: true);
+            ResolveRejectAndReplay(fresh, previousRtl, expectedResolved);
             var commands = new DocumentCommandBus(new Context(fresh));
             var row = RevisionList.Enumerate(fresh).Should().ContainSingle(entry => entry.Target == RevisionEntryTarget.ParagraphProperties).Which;
             RevisionResolutionCoordinator.Reject(commands, fresh, row).Should().BeTrue();
@@ -150,7 +154,7 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
         AssertOpaqueSaveKeepsPart(input, footer);
     }
 
-    private static void ResolveRejectAndReplay(TextDocument document, bool footer, bool saveResolved)
+    private static void ResolveRejectAndReplay(TextDocument document, bool footer, NormalRoleExpectation expectedResolved)
     {
         var target = Target(document, footer); var source = Capture(document, footer);
         var previous = source.Revision.PreviousParagraphFormatting; var priorStyle = source.Revision.PreviousStyle!.StyleId;
@@ -163,12 +167,15 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
         commands.Redo().Should().BeTrue(); target.Formatting.Should().BeSameAs(previous);
         target.StyleId.Should().Be(priorStyle); target.ParagraphFormatRevision.Should().BeNull(); changed.Should().Be(3);
         AssertGraphReferences(document, footer, source);
-        if (saveResolved)
-        {
-            using var saved = Write(document); var fresh = Read(saved); var resolved = Target(fresh, footer);
-            resolved.ParagraphFormatRevision.Should().BeNull(); resolved.StyleId.Should().Be(priorStyle);
-            AssertFormatting(resolved.Formatting, previous); changed.Should().Be(3);
-        }
+        expectedResolved.StyleId.Should().Be(priorStyle);
+        using var saved = Write(document); var fresh = Read(saved); var resolved = Target(fresh, footer);
+        resolved.ParagraphFormatRevision.Should().BeNull(); resolved.StyleId.Should().Be(expectedResolved.StyleId);
+        // A normal paragraph is read with document defaults; the nested previous-pPr parser has
+        // no such context. Derive ALL expected normal-role fields from the original source XML,
+        // never from this writer's output and never by ignoring an unused line-spacing axis.
+        AssertFormatting(resolved.Formatting, expectedResolved.Formatting);
+        ParagraphStyleCascade.ResolveDirection(fresh, resolved).Should().Be(expectedResolved.EffectiveRtl);
+        changed.Should().Be(3);
         // Return to the accepted pending source for caller checks, using actual history.
         commands.Undo().Should().BeTrue(); AssertSourceReferences(document, footer, source); changed.Should().Be(4);
     }
@@ -186,8 +193,82 @@ public sealed class HeaderFooterPreviousParagraphPropertiesTests
         var diagnostic = string.Join(" | ", differences)
             + $" | neutral source annotations: actualLine={JsonSerializer.Serialize(actual.InheritedLineSpacing)}; expectedLine={JsonSerializer.Serialize(expected.InheritedLineSpacing)}"
             + $"; actualParagraph={JsonSerializer.Serialize(actual.InheritedParagraphSpacing)}; expectedParagraph={JsonSerializer.Serialize(expected.InheritedParagraphSpacing)}";
-        (actual with { TabStops = expected.TabStops }).Should().Be(expected,
+        (ComparableDecorationXml(actual) with { TabStops = expected.TabStops }).Should().Be(ComparableDecorationXml(expected),
             "all modeled scalar, presence, source and decoration fields must survive; tab list identity alone is not data. Property differences: {0}", diagnostic);
+    }
+
+    private sealed record NormalRoleExpectation(ParagraphFormatting Formatting, string? StyleId, bool EffectiveRtl);
+    private static NormalRoleExpectation ReadOriginalPriorAsNormalParagraph(Stream original, bool footer)
+    {
+        original.Position = 0; using var promoted = new MemoryStream(); original.CopyTo(promoted); promoted.Position = 0;
+        using (var zip = new ZipArchive(promoted, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var entry = zip.GetEntry(Part(footer))!; XElement root;
+            using (var source = entry.Open()) root = XDocument.Load(source).Root!;
+            var current = root.Elements(W + "p").First().Element(W + "pPr")!;
+            var previous = current.Element(W + "pPrChange")!.Elements(W + "pPr").Should().ContainSingle().Which;
+            current.ReplaceWith(new XElement(previous));
+            entry.Delete(); using var output = zip.CreateEntry(Part(footer)).Open(); new XDocument(root).Save(output);
+        }
+        var expectedDocument = Read(promoted); var target = Target(expectedDocument, footer);
+        target.ParagraphFormatRevision.Should().BeNull();
+        return new(target.Formatting, target.StyleId, ParagraphStyleCascade.ResolveDirection(expectedDocument, target));
+    }
+
+    private static ParagraphFormatting ComparableDecorationXml(ParagraphFormatting formatting)
+    {
+        ParagraphBorderStroke? Edge(ParagraphBorderStroke? edge) => edge is null ? null : edge with { SourceXml = SemanticXml(edge.SourceXml) };
+        var border = formatting.BorderDefinition;
+        return formatting with
+        {
+            BorderDefinition = border is null ? null : border with { SourceXml = SemanticXml(border.SourceXml),
+                Edges = new(Edge(border.Edges.Top), Edge(border.Edges.Left), Edge(border.Edges.Bottom),
+                    Edge(border.Edges.Right), Edge(border.Edges.Between), Edge(border.Edges.Bar)) },
+            Shading = formatting.Shading is not { } shading ? null : shading with { SourceXml = SemanticXml(shading.SourceXml) },
+        };
+    }
+
+    private static string? SemanticXml(string? source)
+    {
+        if (source is null) return null;
+        var result = new StringBuilder(); Element(XElement.Parse(source, LoadOptions.PreserveWhitespace)); return result.ToString();
+        void Token(string kind, string value) => result.Append(kind).Append(value.Length).Append(':').Append(value);
+        void Element(XElement element)
+        {
+            Token("E", element.Name.NamespaceName); Token("L", element.Name.LocalName);
+            // Retain every nonredundant binding as well: unknown QName-valued payload must not
+            // compare equal after a namespace rebinding. Repeated child declarations are syntax.
+            foreach (var attribute in element.Attributes().Where(attribute => attribute.IsNamespaceDeclaration)
+                .OrderBy(attribute => attribute.Name.ToString(), StringComparer.Ordinal))
+            {
+                var prefix = attribute.Name.LocalName == "xmlns" ? "" : attribute.Name.LocalName;
+                var inherited = prefix.Length == 0 ? element.Parent?.GetDefaultNamespace() : element.Parent?.GetNamespaceOfPrefix(prefix);
+                if (inherited?.NamespaceName == attribute.Value) continue;
+                Token("N", prefix); Token("U", attribute.Value);
+            }
+            foreach (var attribute in element.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration)
+                .OrderBy(attribute => attribute.Name.NamespaceName, StringComparer.Ordinal).ThenBy(attribute => attribute.Name.LocalName, StringComparer.Ordinal))
+            {
+                Token("A", attribute.Name.NamespaceName); Token("L", attribute.Name.LocalName); Token("V", attribute.Value);
+            }
+            var preserveSpace = element.AncestorsAndSelf().Select(parent => (string?)parent.Attribute(XNamespace.Xml + "space"))
+                .FirstOrDefault(value => value is not null) == "preserve";
+            foreach (var node in element.Nodes())
+            {
+                if (node is XElement child) Element(child);
+                else if (node is XText text)
+                {
+                    // Only this known element-only decoration container has ignorable indentation.
+                    // Unknown payload/leaf whitespace and xml:space=preserve remain exact.
+                    if (element.Name == W + "pBdr" && !preserveSpace && string.IsNullOrWhiteSpace(text.Value)) continue;
+                    Token("T", text.Value);
+                }
+                else if (node is XComment comment) Token("C", comment.Value);
+                else if (node is XProcessingInstruction instruction) { Token("P", instruction.Target); Token("D", instruction.Data); }
+                else Token("O", node.ToString(SaveOptions.DisableFormatting));
+            }
+            Token("Z", "");
+        }
     }
 
     private static void AssertFamily(ParagraphFormatting value, string family)
