@@ -203,13 +203,37 @@ public sealed class NativeRichTextHeaderFooterImportTests
     public void UnsupportedNearMissKeepsLegacyDefaultAndWholeSourceOnlyWhenExplicitlyRequested(string mutation)
     {
         using var input = ChangedPackage("word/header1.xml", root => Mutate(root, mutation));
-        var current = DocxFileAdapter.Docx().Load(input).Sections[0].HeadersFooters.Header!;
+        var currentDocument = DocxFileAdapter.Docx().Load(input);
+        var current = currentDocument.Sections[0].HeadersFooters.Header!;
         current.HasOrderedBlocks.Should().BeFalse();
-        current.OriginalSource.Should().BeNull();
-        input.Position = 0;
-        var legacy = DocxFileAdapter.Docx(HeaderFooterImportMode.Legacy).Load(input).Sections[0].HeadersFooters.Header!;
-        current.Paragraphs.Select(paragraph => paragraph.PlainText)
-            .Should().Equal(legacy.Paragraphs.Select(paragraph => paragraph.PlainText));
+        if (mutation == "drawing")
+        {
+            // Deliberately incomplete drawing safety input. Default drawing admission now
+            // preserves unknown source instead of silently flattening/discarding that payload.
+            current.IsReadOnly.Should().BeTrue(); current.Paragraphs.Should().BeEmpty(); current.Table.Should().BeNull();
+            current.OriginalSource.Should().NotBeNull();
+            current.OriginalSource!.MatchesParts(currentDocument.Preserved.Parts, currentDocument.Preserved.ContentTypeDefaults).Should().BeTrue();
+            var originalHeader = Entry(input, "word/header1.xml");
+            currentDocument.Preserved.Parts.Single(part => part.PartName == "/word/header1.xml").Bytes.Should().Equal(originalHeader);
+            var commands = new DocumentCommandBus(new NativeDrawingContext(currentDocument));
+            commands.Execute(new ReplaceParagraphRunsCommand(0, paragraph =>
+            { paragraph.Runs.Clear(); paragraph.Runs.Add(new Run("BODY_EDITED", RunFormatting.Default)); }));
+            using var defaultSaved = new MemoryStream(); DocxFileAdapter.Docx().Save(currentDocument, defaultSaved);
+            Entry(defaultSaved, "word/header1.xml").Should().Equal(originalHeader);
+            defaultSaved.Position = 0;
+            var reopened = DocxFileAdapter.Docx().Load(defaultSaved);
+            reopened.Blocks[0].Should().BeOfType<Paragraph>().Which.PlainText.Should().Be("BODY_EDITED");
+            reopened.Sections[0].HeadersFooters.Header!.OriginalSource.Should().NotBeNull();
+            reopened.Sections[0].HeadersFooters.Header!.OriginalSource!.MatchesParts(reopened.Preserved.Parts, reopened.Preserved.ContentTypeDefaults).Should().BeTrue();
+        }
+        else
+        {
+            current.OriginalSource.Should().BeNull();
+            input.Position = 0;
+            var legacy = DocxFileAdapter.Docx(HeaderFooterImportMode.Legacy).Load(input).Sections[0].HeadersFooters.Header!;
+            current.Paragraphs.Select(paragraph => paragraph.PlainText)
+                .Should().Equal(legacy.Paragraphs.Select(paragraph => paragraph.PlainText));
+        }
         input.Position = 0;
         var preserving = DocxFileAdapter.Docx(HeaderFooterImportMode.SupportedOrderedOrPreserveSource);
         var document = preserving.Load(input);
@@ -428,4 +452,7 @@ public sealed class NativeRichTextHeaderFooterImportTests
 
     private static Stream Fixture() => File.OpenRead(TestWorkspaceFileLocator.Find("freew", "FreeW.Core.IO.Tests",
         "Fixtures", "NativeHeaderFooterSdt", "unbound-richtext-six-slots.docx"));
+    private sealed class NativeDrawingContext(TextDocument document) : IDocumentCommandContext
+    { public TextDocument Document => document; }
+
 }

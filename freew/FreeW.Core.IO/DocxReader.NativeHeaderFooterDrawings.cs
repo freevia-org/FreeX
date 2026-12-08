@@ -219,7 +219,8 @@ public static partial class DocxReader
             : payload.Element(Pic + "spPr")?.Element(A + "xfrm");
         if (!NativeTransform(transform, false, out var frame) || frame.X != 0 || frame.Y != 0
             || frame.Width != width || frame.Height != height) return false;
-        return payload.Name == Wps + "wsp" ? NativeShape(payload, source, grouped: false) : NativePicture(payload, source);
+        return payload.Name == Wps + "wsp" ? NativeShape(payload, source, grouped: false,
+            containerName: (string?)container.Element(Wp + "docPr")?.Attribute("name")) : NativePicture(payload, source);
     }
 
     private static bool NativeContainer(XElement container, bool floating, out long width, out long height)
@@ -334,8 +335,13 @@ public static partial class DocxReader
         return true;
     }
 
-    private static bool NativeShape(XElement shape, NativeDrawingSource source, bool grouped)
+    private static bool NativeShape(XElement shape, NativeDrawingSource source, bool grouped, string? containerName = null)
     {
+        var decoderName = grouped ? (string?)shape.Element(Wps + "cNvPr")?.Attribute("name") : containerName;
+        // This is a refusal/dispatch fence, not name-based admission. The existing decoder tries
+        // WordArt before Shape; a rich shape cannot be certified if that route would flatten it.
+        if (NativeRoutesToWordArt(shape, decoderName)) return NativeWordArt(shape, grouped);
+        if (grouped && NativeLegacyPlaceholder(shape)) return true;
         if (!NativeNode(shape, "", Wps + "cNvPr", Wps + "cNvSpPr", Wps + "cNvCnPr", Wps + "spPr", Wps + "txbx", Wps + "bodyPr")
             || !NativeOne(shape, Wps + "spPr") || !NativeOne(shape, Wps + "bodyPr")
             || shape.Elements(Wps + "cNvSpPr").Count() + shape.Elements(Wps + "cNvCnPr").Count() != 1) return false;
@@ -367,6 +373,105 @@ public static partial class DocxReader
         var content = textbox.Element(W + "txbxContent")!;
         if (!NativeNodeCore(content, "", [W + "p"], repeated: W + "p") || !content.HasElements) return false;
         return NativeMappedTextStory(content, source);
+    }
+
+    private static bool NativeRoutesToWordArt(XElement shape, string? decoderName)
+    {
+        var content = shape.Element(Wps + "txbx")?.Element(W + "txbxContent");
+        if (content is null) return false;
+        var properties = content.Descendants(W + "r").FirstOrDefault()?.Element(W + "rPr");
+        if (properties is not null && InferWordArtStyle(properties) is not null) return true;
+        var warp = (string?)shape.Element(Wps + "bodyPr")?.Element(A + "prstTxWarp")?.Attribute("prst");
+        var marked = decoderName?.StartsWith("WordArt", StringComparison.Ordinal) == true
+            || decoderName?.StartsWith("GroupChild:WordArt:", StringComparison.Ordinal) == true;
+        return !string.IsNullOrWhiteSpace(warp) || marked && shape.Element(Wps + "spPr") is { } geometry && InferWordArtStyle(geometry) is not null;
+    }
+
+    private static bool NativeWordArt(XElement shape, bool grouped)
+    {
+        // Closed FillBlue producer/decoder contract: arbitrary DrawingML effects or merely
+        // successful preset inference are not evidence that all authored style data is retained.
+        if (!NativeNode(shape, "", Wps + "cNvPr", Wps + "cNvSpPr", Wps + "spPr", Wps + "txbx", Wps + "bodyPr")
+            || !NativeOne(shape, Wps + "cNvSpPr") || !NativeEmpty(shape.Element(Wps + "cNvSpPr")!)
+            || !NativeOne(shape, Wps + "spPr") || !NativeOne(shape, Wps + "txbx") || !NativeOne(shape, Wps + "bodyPr")) return false;
+        if (shape.Element(Wps + "cNvPr") is { } names && !NativeNames(names, allowDescription: grouped)) return false;
+        var geometry = shape.Element(Wps + "spPr")!;
+        if (!NativeNode(geometry, "", A + "xfrm", A + "prstGeom", A + "solidFill") || !NativeOne(geometry, A + "xfrm")
+            || !NativeOne(geometry, A + "prstGeom") || !NativeOne(geometry, A + "solidFill")
+            || !NativeRectanglePreset(geometry.Element(A + "prstGeom")!) || !NativeColorFill(geometry.Element(A + "solidFill")!)
+            || !string.Equals((string?)geometry.Element(A + "solidFill")!.Element(A + "srgbClr")!.Attribute("val"), "1F4E79", StringComparison.OrdinalIgnoreCase)) return false;
+        var body = shape.Element(Wps + "bodyPr")!;
+        if (!NativeNode(body, "", A + "prstTxWarp", A + "noAutofit", A + "spAutoFit", A + "normAutofit")) return false;
+        if (body.Element(A + "prstTxWarp") is { } warp)
+        {
+            if (!NativeNode(warp, "prst", A + "avLst") || !NativeOne(warp, A + "avLst") || !NativeEmpty(warp.Element(A + "avLst")!)
+                || WarpFromToken((string?)warp.Attribute("prst")) == WordArtWarp.None) return false;
+        }
+        var fitting = body.Elements().Where(element => element.Name != A + "prstTxWarp").ToArray();
+        if (fitting.Length > 1) return false;
+        foreach (var fit in fitting)
+        {
+            if (fit.Name != A + "normAutofit") { if (!NativeEmpty(fit)) return false; continue; }
+            if (!NativeNode(fit, "fontScale lnSpcReduction")) return false;
+            foreach (var attribute in fit.Attributes().Where(attribute => !attribute.IsNamespaceDeclaration))
+                if (!int.TryParse(attribute.Value, NumberStyles.None, CultureInfo.InvariantCulture, out _)) return false;
+        }
+        var textbox = shape.Element(Wps + "txbx")!;
+        if (!NativeNode(textbox, "", W + "txbxContent") || !NativeOne(textbox, W + "txbxContent")) return false;
+        var content = textbox.Element(W + "txbxContent")!;
+        if (!NativeWordNode(content, "", W + "p") || !NativeOne(content, W + "p")) return false;
+        var paragraph = content.Element(W + "p")!;
+        if (!NativeWordNode(paragraph, "", W + "r") || !NativeOne(paragraph, W + "r")) return false;
+        var run = paragraph.Element(W + "r")!;
+        if (!NativeWordNode(run, "", W + "rPr", W + "t") || !NativeOne(run, W + "rPr") || !NativeOne(run, W + "t")) return false;
+        var text = run.Element(W + "t")!;
+        if (text.HasElements || text.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name != XNamespace.Xml + "space")
+            || text.Attribute(XNamespace.Xml + "space") is { Value: not ("default" or "preserve") }) return false;
+        var formatting = run.Element(W + "rPr")!;
+        if (!NativeWordNode(formatting, "", W + "rFonts", W + "b", W + "sz", W + "szCs")
+            || !NativeOne(formatting, W + "sz") || !NativeOne(formatting, W + "szCs")) return false;
+        if (formatting.Element(W + "b") is { } bold && (!NativeWordNode(bold, "val")
+            || bold.Attribute(W + "val") is { Value: not ("1" or "true" or "on") })) return false;
+        var size = formatting.Element(W + "sz")!; var complexSize = formatting.Element(W + "szCs")!;
+        if (!NativeWordNode(size, "val") || !NativeWordNode(complexSize, "val")
+            || !int.TryParse((string?)size.Attribute(W + "val"), NumberStyles.None, CultureInfo.InvariantCulture, out var halfPoints) || halfPoints <= 0
+            || !int.TryParse((string?)complexSize.Attribute(W + "val"), NumberStyles.None, CultureInfo.InvariantCulture, out var complexHalfPoints) || halfPoints != complexHalfPoints) return false;
+        if (formatting.Element(W + "rFonts") is { } fonts)
+        {
+            var family = (string?)fonts.Attribute(W + "ascii");
+            if (!NativeWordNode(fonts, "ascii hAnsi cs") || string.IsNullOrWhiteSpace(family)
+                || (string?)fonts.Attribute(W + "hAnsi") != family || (string?)fonts.Attribute(W + "cs") != family) return false;
+        }
+        return true;
+    }
+
+    private static bool NativeRectanglePreset(XElement preset)
+        => NativeNode(preset, "prst", A + "avLst") && NativeRequiredValue(preset, "prst", "rect")
+            && NativeOne(preset, A + "avLst") && NativeEmpty(preset.Element(A + "avLst")!);
+
+    private static bool NativeLegacyPlaceholder(XElement shape)
+    {
+        // A finite historical wire protocol, not an image/media certificate. Placeholder dimensions
+        // and transforms remain real source values; no pixels or diagram data are manufactured.
+        var names = shape.Element(Wps + "cNvPr"); var marker = (string?)names?.Attribute("name");
+        var known = marker is "GroupChild:Image" or "GroupChild:SmartArt";
+        const string chartPrefix = "GroupChild:Chart:";
+        if (marker?.StartsWith(chartPrefix, StringComparison.Ordinal) == true)
+            known = Enum.TryParse<ChartKind>(marker[chartPrefix.Length..], out var kind) && Enum.IsDefined(kind)
+                && marker[chartPrefix.Length..] == kind.ToString();
+        if (!known || !NativeNode(shape, "", Wps + "cNvPr", Wps + "cNvSpPr", Wps + "spPr", Wps + "bodyPr")
+            || !NativeOne(shape, Wps + "cNvPr") || !NativeNames(names, false)
+            || !NativeOne(shape, Wps + "cNvSpPr") || !NativeOne(shape, Wps + "spPr") || !NativeOne(shape, Wps + "bodyPr")
+            || !NativeEmpty(shape.Element(Wps + "bodyPr")!)) return false;
+        var nonvisual = shape.Element(Wps + "cNvSpPr")!;
+        if (!NativeNode(nonvisual, "", A + "spLocks")) return false;
+        if (nonvisual.Element(A + "spLocks") is { } locks && (!NativeNode(locks, "noChangeArrowheads")
+            || !NativeBool(locks.Attribute("noChangeArrowheads"), out var locked) || !locked)) return false;
+        var geometry = shape.Element(Wps + "spPr")!;
+        return NativeNode(geometry, "", A + "xfrm", A + "prstGeom", A + "solidFill")
+            && NativeOne(geometry, A + "xfrm") && NativeOne(geometry, A + "prstGeom") && NativeOne(geometry, A + "solidFill")
+            && NativeRectanglePreset(geometry.Element(A + "prstGeom")!) && NativeColorFill(geometry.Element(A + "solidFill")!)
+            && string.Equals((string?)geometry.Element(A + "solidFill")!.Element(A + "srgbClr")!.Attribute("val"), "C0C0C0", StringComparison.OrdinalIgnoreCase);
     }
 
     // Validate each role BEFORE removing it from a recognition copy. Current/previous pPr,
