@@ -95,7 +95,7 @@ public static partial class RevisionList
         var paragraphs = EnumerateParagraphs(document).ToArray();
         var properties = ledger.EmissionPoints(paragraphs);
         var navigation = NavigationEmissionOwners(document, ledger, paragraphs);
-        var grouped = ledger.NavigationOccurrences.Where(owner => owner.Grouped).ToLookup(owner => owner.EmissionAnchor, ReferenceEqualityComparer.Instance);
+        var grouped = GroupedListingOwners(ledger).ToLookup(owner => owner.EmissionAnchor, ReferenceEqualityComparer.Instance);
         var emittedGrouped = new HashSet<Paragraph>(ReferenceEqualityComparer.Instance);
         var blockIndex = 0;
         foreach (var paragraph in paragraphs)

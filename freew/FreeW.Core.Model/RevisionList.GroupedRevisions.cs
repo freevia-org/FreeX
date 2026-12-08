@@ -59,8 +59,19 @@ public static partial class RevisionList
             paragraph.MarkRevisionAuthor, paragraph.MarkRevisionDateXml, FormattingMarks.Pilcrow.ToString(), null, -1);
     }
 
-    internal static bool HasGroupedRunOrMarkRevision(TextDocument document) => PropertiesOwnerLedger.Capture(document).NavigationOccurrences
-        .Any(owner => owner.Grouped && OwnRunOrMarkRevision(owner.Paragraph));
+    // Capability and physical ambiguity are separate from locks/read-only editing policy.
+    // Stored Word-unsupported note/nested textboxes remain data, without newly granted rows.
+    private static bool SupportedGroupedSource(ParagraphPropertiesOwner owner)
+    {
+        var edges = owner.NavigationEdges();
+        return owner.Grouped && !edges.Any(edge => edge.Kind == PropertiesEdgeKind.Note)
+            && edges.Count(edge => edge.Kind == PropertiesEdgeKind.ShapeParagraph) == 1;
+    }
+    private static IEnumerable<ParagraphPropertiesOwner> GroupedListingOwners(PropertiesOwnerLedger ledger) =>
+        ledger.NavigationOccurrences.Where(owner => SupportedGroupedSource(owner) && ledger.Count(owner.Paragraph) == 1
+            && ledger.ShapeCount((Shape)owner.NavigationEdges().Last(edge => edge.Kind == PropertiesEdgeKind.ShapeParagraph).Owner) == 1);
+    internal static bool HasGroupedRunOrMarkRevision(TextDocument document) => GroupedListingOwners(PropertiesOwnerLedger.Capture(document))
+        .Any(owner => OwnRunOrMarkRevision(owner.Paragraph));
     internal static bool IsGroupedRevisionHistoryTargetCurrent(TextDocument document, RevisionEntry entry) =>
         ValidTarget(entry) && entry.GroupedWitness is { } witness && witness.IsCurrent(document, entry) && witness.CanMutate(document);
 
@@ -68,7 +79,7 @@ public static partial class RevisionList
     {
         var ledger = PropertiesOwnerLedger.Capture(document);
         if (!ledger.IsValid) return [];
-        var shapes = ledger.Owners.Where(owner => owner.Grouped)
+        var shapes = ledger.Owners.Where(SupportedGroupedSource)
             .Select(owner => (Shape)owner.NavigationEdges().Last(edge => edge.Kind == PropertiesEdgeKind.ShapeParagraph).Owner)
             .Distinct<Shape>(ReferenceEqualityComparer.Instance);
         return shapes.Where(shape => ledger.ShapeCount(shape) == 1 && shape.TextParagraphs.Any(OwnRunOrMarkRevision)
