@@ -27,12 +27,20 @@ public sealed class MacSpeechTaskLifetimeTests
         using var fixture = new HelperFixture(scenario);
         var failed = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var failures = 0; var completions = 0; var reapedWhenReported = false;
+        var protocol = new ConcurrentQueue<string?>();
+        var unexpectedObserverFailures = new ConcurrentQueue<string>();
+        var intentionalObserverFaultReached = false;
         using var engine = new MacSpeechEngine(new ReadAloudSettings(Volume: 0), fixture.Executable,
             (pid, message) =>
             {
-                fixture.Observe(pid);
-                if (scenario == "observer-fault" && message.GetProperty("event").GetString() == "started")
+                var name = message.GetProperty("event").GetString(); protocol.Enqueue(name);
+                try { fixture.Observe(pid); }
+                catch (Exception error) { unexpectedObserverFailures.Enqueue(error.GetType().FullName!); throw; }
+                if (scenario == "observer-fault" && name == "started")
+                {
+                    intentionalObserverFaultReached = true;
                     throw new InvalidOperationException("Synthetic observer fault");
+                }
             });
         engine.BackendFailed += reason =>
         {
@@ -51,6 +59,17 @@ public sealed class MacSpeechTaskLifetimeTests
             reapedWhenReported.Should().BeTrue("failure notification cannot precede process/pipe cleanup");
             actualPump.IsCompletedSuccessfully.Should().BeTrue("the background operation fault was observed");
             failures.Should().Be(1); completions.Should().Be(0); fixture.IsReaped.Should().BeTrue();
+            unexpectedObserverFailures.Should().BeEmpty("an unrelated fixture observer fault cannot satisfy a protocol failure case");
+            protocol.Count(name => name == "ready").Should().Be(1);
+            if (scenario == "observer-fault")
+            {
+                intentionalObserverFaultReached.Should().BeTrue();
+                protocol.Should().Equal("ready", "started");
+            }
+            else intentionalObserverFaultReached.Should().BeFalse();
+            if (scenario == "duplicate-completion") protocol.Should().Equal("ready", "completed", "completed");
+            if (scenario == "closed-input") protocol.Should().Equal("ready", "completed");
+            if (scenario is "malformed-json" or "exit-without-completion") protocol.Should().Equal("ready");
             return true;
         }
         finally
@@ -224,6 +243,8 @@ public sealed class MacSpeechTaskLifetimeTests
             }
             catch (ArgumentException) { } // Fast synthetic exit already reaped.
             catch (InvalidOperationException) when (process?.HasExited == true) { }
+            catch (System.ComponentModel.Win32Exception error) when (OperatingSystem.IsMacOS() && error.NativeErrorCode == 3)
+            { } // ESRCH: already gone. Leave it unregistered; this never authorizes PID cleanup.
             catch (System.ComponentModel.Win32Exception) when (process?.HasExited == true) { }
             finally { process?.Dispose(); }
         }
