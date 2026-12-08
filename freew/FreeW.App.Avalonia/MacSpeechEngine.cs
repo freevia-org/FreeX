@@ -131,7 +131,12 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
                 var owned = process;
                 _pump = pump = Task.Run(() => RunAsync(owned, text, generation));
             }
-            _ = ObserveAsync(pump, generation);
+            AvaloniaUiTaskGuard.Run(() => pump, error =>
+            {
+                // The shared observer also contains a failure reporter that faults during UI shutdown.
+                Trace.TraceError("Read Aloud background operation failed ({0}).", error.GetType().Name);
+                Fail(generation, "Read Aloud stopped unexpectedly.");
+            });
         }
         catch (Exception)
         {
@@ -161,21 +166,6 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         sequence = parsedSequence;
         range = parsedRange;
         return true;
-    }
-
-    private async Task ObserveAsync(Task pump, long generation)
-    {
-        try
-        {
-            await pump.ConfigureAwait(false);
-        }
-        catch (Exception error)
-        {
-            // Includes task scheduling/unexpected cleanup faults, not only protocol-loop awaits.
-            // Report without logging the document text or the helper's diagnostic output.
-            Trace.TraceError("Read Aloud background operation failed ({0}).", error.GetType().Name);
-            Fail(generation, "Read Aloud stopped unexpectedly.");
-        }
     }
 
     private async Task RunAsync(Process process, string text, long generation)
