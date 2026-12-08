@@ -20,7 +20,7 @@ using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
 // Normal Skia/public-client requirements; no AppKit candidate-window or physical-key claim.
-public sealed class BodyPreeditLifecycleBoundaryTests
+public sealed partial class BodyPreeditLifecycleBoundaryTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
