@@ -646,6 +646,11 @@ public sealed partial class MainWindow
                 new Thickness(0, OptionsDialogPlanner.LanguageDescriptionTopMargin, 0, 0)));
         languagePanel.Spacing = 0;
 
+        var quickAnalysisSelectionOptionsBox = OptionsCheckBox(
+            OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
+            isChecked: current.ShowQuickAnalysisOptionsOnSelection,
+            height: OptionsDialogPlanner.EaseCheckBoxHeight);
+        AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, "OptionsShowQuickAnalysisOnSelectionCheckBox");
         var easePanel = OptionsCategoryPanel(
             OptionsSectionHeader(
                 OptionsText("Options_EaseOfAccessOptions"),
@@ -657,7 +662,7 @@ public sealed partial class MainWindow
                 OptionsCheckBox(OptionsText("Options_ProvideFeedbackWithSound"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
-                OptionsCheckBox(OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"), isChecked: true, isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
+                quickAnalysisSelectionOptionsBox,
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_OptimizeDisplayForAccessibility"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
@@ -1371,7 +1376,8 @@ public sealed partial class MainWindow
                         : current.AppLanguage,
                     crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
                     formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true,
-                    proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true))
+                    proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true,
+                    showQuickAnalysisOptionsOnSelection: quickAnalysisSelectionOptionsBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(
@@ -1454,6 +1460,7 @@ public sealed partial class MainWindow
                 HideFormulaFunctionAutocomplete();
             _avaloniaQuickAccessOptions = current;
             RebuildAvaloniaQuickAccessToolbar();
+            RefreshQuickAnalysisSelectionVisibilityForSharedOptions();
 
             // Same shared-AppOptions defect as the QAT context menu's
             // ApplyAvaloniaQuickAccessCustomization (MainWindow.CatalogContextMenus.cs): the Options

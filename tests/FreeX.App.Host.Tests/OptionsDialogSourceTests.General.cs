@@ -134,6 +134,13 @@ public sealed partial class OptionsDialogSourceTests
         xaml.Should().Contain("Options_EaseOfAccessOptions");
         xaml.Should().Contain("Content=\"{local:Loc Key=Options_ProvideFeedbackWithSound}\"");
         xaml.Should().Contain("Content=\"{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}\"");
+        var quickAnalysisOption = xaml[xaml.IndexOf("x:Name=\"OptEaseQuickAnalysis\"", StringComparison.Ordinal)..];
+        quickAnalysisOption = quickAnalysisOption[..quickAnalysisOption.IndexOf("/>", StringComparison.Ordinal)];
+        quickAnalysisOption.Should().NotContain("IsEnabled=\"False\"");
+        quickAnalysisOption.Should().Contain("AutomationProperties.AutomationId=\"OptionsShowQuickAnalysisOnSelectionCheckBox\"");
+        var source = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");
+        source.Should().Contain("OptEaseQuickAnalysis.IsChecked = _opts.ShowQuickAnalysisOptionsOnSelection;");
+        source.Should().Contain("showQuickAnalysisOptionsOnSelection: OptEaseQuickAnalysis.IsChecked == true");
         xaml.Should().Contain("Content=\"{local:Loc Key=Options_OptimizeDisplayForAccessibility}\"");
         xaml.Should().Contain("Margin=\"0,0,0,6\" FontSize=\"12\"");
     }

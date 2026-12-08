@@ -6,6 +6,7 @@ using System.Windows.Input;
 using FluentAssertions;
 using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.UI;
+using FreeX.App.Services;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Formula;
@@ -31,6 +32,23 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
             harness.ClickQuickAnalysisSelectionButton();
             harness.IsQuickAnalysisPopupOpen.Should().BeTrue();
             harness.QuickAnalysisPopupTabHeaders.Should().Contain("Formatting");
+        });
+    }
+
+    [Fact]
+    public void SelectionEdgeQuickAnalysisButton_RespectsAndRefreshesTheInstancePreference()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var options = new AppOptions { ShowQuickAnalysisOptionsOnSelection = false };
+            using var harness = MainWindowHarness.Create(options);
+            harness.SelectRange(1, 1, 3, 2);
+
+            harness.QuickAnalysisSelectionButtonVisibility.Should().Be(Visibility.Collapsed);
+
+            options.ShowQuickAnalysisOptionsOnSelection = true;
+            harness.RefreshQuickAnalysisSelectionButton();
+            harness.QuickAnalysisSelectionButtonVisibility.Should().Be(Visibility.Visible);
         });
     }
 
@@ -229,6 +247,12 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
             PumpDispatcher();
         }
 
+        public void RefreshQuickAnalysisSelectionButton()
+        {
+            _window.RefreshQuickAnalysisSelectionButtonForTest();
+            PumpDispatcher();
+        }
+
         public void ClearSelection()
         {
             _selectedRange = null;
@@ -331,8 +355,9 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
             return headers;
         }
 
-        public static MainWindowHarness Create()
+        public static MainWindowHarness Create(AppOptions? options = null)
         {
+            options ??= new AppOptions();
             var workbook = new Workbook("Book1");
             workbook.AddSheet("Sheet1");
             var workbookRef = new WorkbookRef { Current = workbook };
@@ -346,7 +371,8 @@ public sealed class MainWindowQuickAnalysisKeyboardTests
                 [],
                 workbookRef,
                 workbook,
-                NullUserMessageService.Instance)
+                NullUserMessageService.Instance,
+                options: options)
             {
                 WindowState = WindowState.Normal,
                 Width = 1280,
