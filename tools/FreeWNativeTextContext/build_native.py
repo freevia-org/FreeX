@@ -30,7 +30,7 @@ HEADER_SHA256 = "c2774d6f6eaa8cf4446859cb2b51ae3d9e61d4af73816f0e487083dc08592f7
 AUTOMATION_SHA256 = "590c28b7a840ed31872541e1b7f6bf508c3b167c72de7197860f1aaaf1f1ab27"
 SOURCE_SHA256 = "5a4909912e8ba73ca2186f922cf20f7c6afc0c4b55b199b8084f123148471493"
 IDL_SHA256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725"
-PATCH_SHA256 = "f6d7b955e381f9c792d5345fdf779419f92914c7c7bb3ff88b0930223ffdb135"
+PATCH_SHA256 = "a32ea93966412e1d7924ad404dee53b3f59a1f681278124eea6c830f766bb1b0"
 MARKER = "FreeW_AvaloniaNative_TextContext_V1"
 LIBRARY = "libAvaloniaNative.dylib"
 PACKAGE_IDS = frozenset(("Avalonia", "Avalonia.Controls.ColorPicker", "Avalonia.Desktop",
@@ -209,6 +209,10 @@ def main():
     validate_review_archive(review)
     if digest(stock) != STOCK_SHA256:
         raise SystemExit("Stock library must be the exact canonical v5 native")
+    from validate_nil_parent_evidence import (HARNESS, RUNNER, BINARY, CONTRACT,
+        HARNESS_SHA256, RUNNER_SHA256, validate_sources, validate_nil_parent_evidence)
+    # Check the immutable safety harness/runner before any SDK/native operation.
+    validate_sources(tool)
     patch = tool / "avalonia-12.0.4-text-context.patch"
     if output.parent == EXTERNAL:
         raise SystemExit("Use an ignored project artifacts folder, not the top of the external drive.")
@@ -278,7 +282,10 @@ def main():
     result = {"upstreamCommit": COMMIT, **dependency_manifest_fields(), "patchSha256": PATCH_SHA256, "idlSha256": IDL_SHA256,
         "generatorVersion": "0.11.4", "runtime": "osx-arm64", "commands": commands, "result": "failed",
         "builderSourceSha256": digest(Path(__file__).resolve()),
-        "modifierHarnessSha256": digest(tool / "ModifierKeyNativeTests.mm")}
+        "modifierHarnessSha256": digest(tool / "ModifierKeyNativeTests.mm"),
+        "nilParentSafetyContract": CONTRACT, "nilParentHarnessSha256": HARNESS_SHA256,
+        "nilParentRunnerSha256": RUNNER_SHA256,
+        "nilParentValidatorSha256": digest(tool / "validate_nil_parent_evidence.py")}
     dotnet_build_started = False
     try:
         sdk = run("sdk", [dotnet, "--version"]).strip()
@@ -414,12 +421,40 @@ def main():
             result["stockModifierRegression"] = stock_modifier
             result["patchedModifierRegression"] = patched_modifier
             shutil.copy2(tool / "ModifierKeyNativeTests.mm", output / "ModifierKeyNativeTests.mm")
-            if digest(library) != result["signedLibrarySha256"]:
-                raise RuntimeError("Verified native library bytes changed after signing.")
+            safety = output / "nil-parent-safety"
+            safety.mkdir()
+            for name in (HARNESS, RUNNER, "validate_nil_parent_evidence.py"):
+                shutil.copy2(tool / name, safety / name)
+            nil_harness = safety / BINARY
+            run("nil-parent-harness-build", ["xcrun", "clang++", "-std=c++17", "-fobjc-arc", "-fblocks", "-arch", "arm64",
+                "-isysroot", sdk_path, "-mmacosx-version-min=12.0", "-Wno-deprecated-declarations",
+                "-framework", "AppKit", "-framework", "Foundation",
+                safety / HARNESS, "-o", nil_harness], kind="Build")
+            result["nilParentHarnessBinarySha256"] = digest(nil_harness)
+            # The pinned runner isolates all five hazardous selectors and retains/reaps each child.
+            # Stock exit1 is expected ONLY after validating five actual SIGSEGV/handler139 records.
+            for variant, leaf, leaf_hash, expected in (
+                    ("stock", stock, result["stockLibrarySha256"], 1),
+                    ("private", library, result["signedLibrarySha256"], 0)):
+                run("nil-parent-" + variant, [sys.executable, tool / RUNNER, "--execute",
+                    "--binary", nil_harness, "--binary-sha256", result["nilParentHarnessBinarySha256"],
+                    "--source-sha256", HARNESS_SHA256, "--library", leaf, "--library-sha256", leaf_hash,
+                    "--scratch-root", env["TMPDIR"], "--output", safety / variant,
+                    "--timeout-seconds", "30"], expected=expected, kind="Test")
+            result["nilParentSafety"] = validate_nil_parent_evidence(
+                safety, result["stockLibrarySha256"], result["signedLibrarySha256"])
+            (safety / "verification.json").write_text(json.dumps(result["nilParentSafety"], indent=2) + "\n")
+            result["nilParentSafetyEvidenceSha256"] = digest(safety / "verification.json")
+            if digest(library) != result["signedLibrarySha256"] or digest(stock) != result["stockLibrarySha256"]:
+                raise RuntimeError("Verified native library bytes changed after safety tests.")
             manifest = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": COMMIT, **dependency_manifest_fields(),
                 "patchSha256": PATCH_SHA256, "idlSha256": IDL_SHA256, "generatorVersion": "0.11.4",
                 "libraryFile": LIBRARY, "librarySha256": result["signedLibrarySha256"],
-                "markerSymbol": MARKER, "markerAbi": "cdecl:int32(void)"}
+                "markerSymbol": MARKER, "markerAbi": "cdecl:int32(void)",
+                "nilParentSafetyContract": CONTRACT,
+                "nilParentHarnessSha256": HARNESS_SHA256, "nilParentRunnerSha256": RUNNER_SHA256,
+                "nilParentValidatorSha256": result["nilParentValidatorSha256"],
+                "nilParentSafetyEvidenceSha256": result["nilParentSafetyEvidenceSha256"]}
             (output / "FreeW.NativeTextContext.json").write_text(json.dumps(manifest, indent=2) + "\n")
             result["result"] = "passed"
             print("Verified pre-signed library SHA256: " + result["signedLibrarySha256"], flush=True)

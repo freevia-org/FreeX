@@ -10,7 +10,7 @@ namespace FreeW.App.Avalonia.Editing;
 internal static class FreeWNativeTextContextCapability
 {
     internal const string UpstreamCommit = "a8dd6417fd8918570edefdbecd92d16ac7620069";
-    internal const string PatchSha256 = "f6d7b955e381f9c792d5345fdf779419f92914c7c7bb3ff88b0930223ffdb135";
+    internal const string PatchSha256 = "a32ea93966412e1d7924ad404dee53b3f59a1f681278124eea6c830f766bb1b0";
     internal const string IdlSha256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
     internal const string DependencyCommit = "25062f638fc9e6446311a21fbcbfd9c08e1536e8";
     internal const string DependencyTree = "722437248d4ede40bb8218010389340b8823c659";

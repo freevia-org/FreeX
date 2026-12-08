@@ -14,7 +14,31 @@ diff --git a/native/Avalonia.Native/src/OSX/AvnView.mm b/native/Avalonia.Native/
  
  static uint8_t ModifierKeyMask(AvnInputModifiers modifiers)
  {
-@@ -819,13 +825,20 @@
+@@ -790,8 +796,11 @@
+         markedText = (NSString*) string;
+     }
+     
++    auto parent = _parent.tryGet();
++    if(parent == nullptr){
++        return;
++    }
+     _markedRange = NSMakeRange(_selectedRange.location, [markedText length]);
+-    auto parent = _parent.tryGet();
+ 
+     if(parent->InputMethod->IsActive()){
+         parent->InputMethod->Client->SetPreeditText((char*)[markedText UTF8String]);
+@@ -801,6 +810,10 @@
+ - (void)unmarkText
+ {
+     auto parent = _parent.tryGet();
++    if(parent == nullptr){
++        _markedRange = NSMakeRange(_selectedRange.location, 0);
++        return;
++    }
+     if(parent->InputMethod->IsActive()){
+         parent->InputMethod->Client->SetPreeditText(nullptr);
+     }
+@@ -819,13 +832,20 @@
  
  - (NSAttributedString *)attributedSubstringForProposedRange:(NSRange)range actualRange:(NSRangePointer)actualRange
  {
@@ -42,7 +66,20 @@ diff --git a/native/Avalonia.Native/src/OSX/AvnView.mm b/native/Avalonia.Native/
  }
  
  - (void)insertText:(id)string replacementRange:(NSRange)replacementRange
-@@ -1022,7 +1035,10 @@
+@@ -861,6 +881,12 @@
+ - (NSRect)firstRectForCharacterRange:(NSRange)range actualRange:(NSRangePointer)actualRange
+ {
+     auto parent = _parent.tryGet();
++    if(parent == nullptr){
++        if(actualRange){
++            *actualRange = NSMakeRange(NSNotFound, 0);
++        }
++        return NSZeroRect;
++    }
+     if(!parent->InputMethod->IsActive()){
+         return NSZeroRect;
+     }
+@@ -1022,7 +1048,10 @@
  }
  
  - (void) setSelection:(int)start :(int)end{

@@ -65,7 +65,7 @@ def verify_managed_native(path):
 
 
 def read_current_pins(tool, repo):
-    names = {"COMMIT", "SOURCE_SHA256", "IDL_SHA256", "PATCH_SHA256", "MARKER", "LIBRARY",
+    names = {"COMMIT", "SOURCE_SHA256", "IDL_SHA256", "PATCH_SHA256", "MARKER", "LIBRARY", "STOCK_SHA256",
         "DEPENDENCY_COMMIT", "DEPENDENCY_TREE", "DEPENDENCY_PATCH_SHA256", "DEPENDENCY_ARCHIVE_SHA256",
         "MANAGED_NATIVE_SHA256", "MANAGED_NATIVE_VERSION"}
     pins = {}
@@ -142,6 +142,25 @@ def verify_modifier_evidence(directory, verification):
             raise RuntimeError("Native modifier report file differs from build verification")
 
 
+def verify_nil_parent_evidence(directory, verification, manifest, stock_hash):
+    from validate_nil_parent_evidence import (CONTRACT, HARNESS_SHA256, RUNNER_SHA256,
+        validate_nil_parent_evidence)
+    if verification.get("stockLibrarySha256") != stock_hash:
+        raise RuntimeError("Native nil-parent baseline is not the canonical stock leaf")
+    evidence = directory / "nil-parent-safety"
+    actual = validate_nil_parent_evidence(evidence, verification.get("stockLibrarySha256"),
+        verification.get("signedLibrarySha256"))
+    expected = {"nilParentSafetyContract": CONTRACT, "nilParentHarnessSha256": HARNESS_SHA256,
+        "nilParentRunnerSha256": RUNNER_SHA256,
+        "nilParentValidatorSha256": digest(Path(__file__).with_name("validate_nil_parent_evidence.py")),
+        "nilParentSafetyEvidenceSha256": digest(evidence / "verification.json")}
+    if any(verification.get(key) != value or manifest.get(key) != value for key, value in expected.items()) \
+            or verification.get("nilParentHarnessBinarySha256") != actual["binarySha256"] \
+            or verification.get("nilParentSafety") != actual \
+            or json.loads((evidence / "verification.json").read_text()) != actual:
+        raise RuntimeError("Native nil-parent safety evidence is missing, stale or disagrees with raw observations")
+
+
 def verify_native_artifact(directory, pins, runtime, sdk):
     verification = json.loads((directory / "build-verification.json").read_text())
     manifest = json.loads((directory / MANIFEST_NAME).read_text())
@@ -169,6 +188,7 @@ def verify_native_artifact(directory, pins, runtime, sdk):
             or json.loads((directory / "stock-regression.json").read_text()) != red:
         raise RuntimeError("Native regression reports disagree with build verification")
     verify_modifier_evidence(directory, verification)
+    verify_nil_parent_evidence(directory, verification, manifest, pins["STOCK_SHA256"])
     if digest(directory / "avalonia-12.0.4-text-context.patch") != pins["PATCH_SHA256"]:
         raise RuntimeError("Native artifact patch bytes do not match the tracked patch")
     signed_hash = manifest.get("librarySha256")
@@ -332,6 +352,7 @@ def main():
             "stock-modifier-regression.json", "patched-modifier-regression.json", "ModifierKeyNativeTests.mm",
             "avalonia-12.0.4-text-context.patch", "Avalonia-LICENSE.txt", "v5-composition-verification.json", MANIFEST_NAME]:
         shutil.copy2(native / name, evidence / name)
+    shutil.copytree(native / "nil-parent-safety", evidence / "nil-parent-safety")
     commands = []
     env = dict(os.environ, TMPDIR=str(scratch_root), DOTNET_ROOT=str(dotnet.parent),
         PATH=str(dotnet.parent) + os.pathsep + os.environ.get("PATH", ""), NUGET_PACKAGES=str(packages),
@@ -401,6 +422,8 @@ def main():
         "distribution": "local preview; ad-hoc signed; not notarized", "commands": commands, "result": "failed",
         "nativeCapability": native_manifest, "nativeBuildVerificationSha256": digest(native / "build-verification.json"),
         "nativeCompositionVerificationSha256": digest(native / "v5-composition-verification.json"),
+        "nativeNilParentSafety": native_verification["nilParentSafety"],
+        "nativeNilParentSafetyEvidenceSha256": native_verification["nilParentSafetyEvidenceSha256"],
         "preSigningNativeSha256": native_verification.get("preSigningLibrarySha256"),
         "signedNativeSha256": signed_hash, "managedNativeSha256": MANAGED_NATIVE_SHA256,
         "upstreamSourceSha256": pins["SOURCE_SHA256"], "idlSha256": pins["IDL_SHA256"],
