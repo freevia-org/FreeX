@@ -1,0 +1,243 @@
+using Avalonia;
+using Avalonia.Input.TextInput;
+using FreeW.App.Presentation.Editing;
+using FreeW.Core.Model;
+using Ledger = FreeW.Core.Model.StoryParagraphCompositionLedger;
+
+namespace FreeW.App.Avalonia.Editing;
+
+public sealed partial class DocumentView
+{
+    private static long _nextCompositionLease;
+    private PreparedBodyCompositionTransaction? PrepareBodyComposition(TextInputMethodContext context)
+    {
+        if (!IsBodyPreeditContext(context) || !IsFocused || !IsEffectivelyEnabled || IsEditingLocked
+            || _pendingNamedStyle is not null || !ReferenceEquals(_editingSession.Document, context.Document)
+            || CaptureExternalMutationInvocation() is null) return null;
+        return PreparedBodyCompositionTransaction.Prepare(_editingSession, context.BlockIndex,
+            new(Math.Min(context.Selection.Start, context.Selection.End), Math.Abs(context.Selection.End - context.Selection.Start)));
+    }
+    private Ledger.TypingStyle CompositionTypingStyle(TextInputMethodContext context)
+    {
+        var start = Math.Min(context.Selection.Start, context.Selection.End); var paragraph = context.Paragraph!;
+        var link = ActiveLink(paragraph, start);
+        return new(PendingFontFormattingForCurrentCaret(paragraph, start) ?? ActiveFormatting(paragraph, start),
+            HyperlinkUrl: link?.Url, HyperlinkAnchor: link?.Anchor, HyperlinkTooltip: link?.Tooltip);
+    }
+
+    // Only an eligible BODY client advertises the optional protocol. A fresh unsupported story keeps
+    // its legacy normal-input client. Once this interface is claimed, refusal never means RawText.
+    private sealed class BodyCompositionTextInputMethodClient : DocumentTextInputMethodClient, ITextCompositionClient
+    {
+        private readonly DocumentView _owner;
+        private CompositionState? _state;
+        private TextCompositionRequest? _lastRequest;
+        private TextCompositionResult? _lastResult;
+        private long _lastOperation;
+        private sealed record CompositionState(long Lease, PreparedBodyCompositionTransaction Transaction,
+            Ledger.TypingStyle Style, TextInputMethodContext Context, ExternalMutationInvocation Invocation);
+        internal BodyCompositionTextInputMethodClient(DocumentView owner, TextInputMethodContext context)
+            : base(owner, context, true) { _owner = owner; }
+        public void ClearComposition() => _state = null;
+        private bool Current(CompositionState state) => ReferenceEquals(_owner._textInputMethodClient, this)
+            && HasContext && SameBinding(state.Context) && _owner.IsFocused && _owner.IsEffectivelyEnabled
+            && !_owner.IsEditingLocked && state.Transaction.IsCurrent
+            && _owner.IsExternalMutationInvocationCurrent(state.Invocation)
+            && _owner.TryGetTextInputMethodContext(out _) == state.Context
+            && _owner.CompositionTypingStyle(state.Context) == state.Style;
+        public TextCompositionSnapshot? GetCompositionSnapshot()
+        {
+            if (_state is { } existing)
+            {
+                if (Current(existing)) return Snapshot(existing);
+                _owner.ClearClientPreedit(this); return null;
+            }
+            if (!ReferenceEquals(_owner._textInputMethodClient, this) || Context is not { } context
+                || !SameBinding(context) || _owner.PrepareBodyComposition(context) is not { } transaction
+                || _owner.CaptureExternalMutationInvocation() is not { } invocation) return null;
+            var style = _owner.CompositionTypingStyle(context);
+            var lease = System.Threading.Interlocked.Increment(ref _nextCompositionLease);
+            if (lease <= 0) return null;
+            var state = new CompositionState(lease, transaction, style, context, invocation);
+            // A surrounding-text query does not clone a drawing document. Only the first marked
+            // operation needs that surface; ordinary same-client committed updates stay lightweight.
+            if (!Current(state)) return null;
+            _state = state; _lastOperation = 0;
+            return Snapshot(state);
+        }
+        private static TextCompositionSnapshot Snapshot(CompositionState state)
+        {
+            var value = state.Transaction.Draft.Current;
+            return new(state.Lease, value.Version, value.Text, Range(value.Selection), value.Mark is { } mark ? Range(mark) : null);
+        }
+        private static TextCompositionRange Range(Ledger.TextRange range) => new(range.Start, range.Length);
+        private static Ledger.TextRange? Range(TextCompositionRange? range) => range is { } value ? new(value.Start, value.Length) : null;
+        public TextCompositionResult ApplyComposition(TextCompositionRequest request)
+        {
+            ArgumentNullException.ThrowIfNull(request);
+            // Retry is idempotent even if the successful command's Changed observer detached this client.
+            if (_lastRequest == request && _lastResult is { } cached)
+                return cached with { Snapshot = _state is { } current && Current(current) ? cached.Snapshot : null };
+            TextCompositionResult Refused() => new(TextCompositionStatus.Refused, TextCompositionEffect.NoChange, request.OperationId, null);
+            if (request.OperationId <= 0 || !Enum.IsDefined(request.Kind) || _state is not { } state
+                || request.LeaseId != state.Lease || request.OperationId <= _lastOperation
+                || request.ExpectedRevision != state.Transaction.Draft.Current.Version || !Current(state)) return Refused();
+            var draft = state.Transaction.Draft;
+            Ledger.Result result;
+            switch (request.Kind)
+            {
+                case TextCompositionOperation.SetMarked:
+                    if (request.SelectionInMarkedText is not { } selected) return Refused();
+                    result = draft.SetMarked(request.ExpectedRevision, request.Text, new(selected.Start, selected.Length), state.Style, Range(request.ReplacementRange));
+                    break;
+                case TextCompositionOperation.Insert:
+                    result = draft.Insert(request.ExpectedRevision, request.Text, state.Style, Range(request.ReplacementRange)); break;
+                case TextCompositionOperation.Accept:
+                    result = draft.Accept(request.ExpectedRevision); break;
+                case TextCompositionOperation.Cancel:
+                    result = draft.Cancel(request.ExpectedRevision); break;
+                default: return Refused();
+            }
+            if (result.Status is Ledger.OperationStatus.Refused or Ledger.OperationStatus.Stale) return Refused();
+            var snapshot = Snapshot(state); var effect = TextCompositionEffect.NoChange;
+            if (result.Status == Ledger.OperationStatus.Updated)
+            {
+                // Provider/font snapshot work can run callbacks; the prepared authority/style was
+                // captured first and must still match afterward, before publishing any visual draft.
+                if (Preedit is not { } projection || !projection.IsCurrent(_owner))
+                {
+                    _owner.ClearClientPreedit(this);
+                    projection = _owner.PrepareBodyPreedit(this, state.Context);
+                    if (projection is null || !Current(state)) { projection?.Dispose(); return Refused(); }
+                    Preedit = projection; _state = state;
+                }
+                projection.SetVirtual(result.State); _owner._bodyPreedit = projection;
+                _owner.InvalidateMeasure(); _owner.InvalidateVisual(); NotifyPreeditCursorChanged(); effect = TextCompositionEffect.Draft;
+            }
+            else if (result.Status == Ledger.OperationStatus.Canceled)
+            { _owner.ClearClientPreedit(this); _owner.InvalidateMeasure(); _owner.InvalidateVisual(); effect = TextCompositionEffect.Canceled; }
+            else if (result.Status == Ledger.OperationStatus.Accepted)
+            {
+                var command = state.Transaction.CreateCommand();
+                if (command is null) { _owner.ClearClientPreedit(this); return Refused(); }
+                var committed = _owner.CommitBodyComposition(command, state.Context, this);
+                effect = committed ? TextCompositionEffect.Committed : TextCompositionEffect.NoChange;
+                // Publication may have rebound/closed this view or made another accepted source edit.
+                // Its own command receipt still proves acceptance; only query data is retired.
+                if (!ReferenceEquals(_owner._textInputMethodClient, this) || !SameBinding(state.Context)
+                    || command.Receipt?.IsCurrent != true) snapshot = null;
+            }
+            if (effect == TextCompositionEffect.Draft && !Current(state)) snapshot = null;
+            _lastOperation = request.OperationId; _lastRequest = request;
+            return _lastResult = new(TextCompositionStatus.Handled, effect, request.OperationId, snapshot);
+        }
+        private DocumentView? GeometrySurface(long lease, long revision, out CompositionState? state)
+        {
+            state = _state;
+            if (state is null || state.Lease != lease || state.Transaction.Draft.Current.Version != revision || !Current(state)) return null;
+            if (Preedit is { HasDraft: true } projection)
+            { _owner.LayoutBodyPreedit(projection, _owner.Bounds.Size); return projection.IsCurrent(_owner) ? projection.Surface : null; }
+            return _owner;
+        }
+        public TextCompositionGeometry? GetCompositionGeometry(long leaseId, long revision, TextCompositionRange range)
+        {
+            var surface = GeometrySurface(leaseId, revision, out var state);
+            if (surface is null || state is null || !range.Fits(state.Transaction.Draft.Current.Text)) return null;
+            var geometry = surface.BodyCompositionGeometry(state.Context.BlockIndex, range);
+            return Current(state) ? geometry : null;
+        }
+        public int? GetCompositionIndex(long leaseId, long revision, Point point)
+        {
+            var surface = GeometrySurface(leaseId, revision, out var state);
+            if (surface is null || state is null || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return null;
+            var hit = surface.BodyCompositionIndex(state.Context.BlockIndex, point);
+            return Current(state) ? hit : null;
+        }
+    }
+
+    private static void RestoreCompositionCaret(DocumentView view, TextCaretState state) => view.RestoreTextCaretState(state);
+    private bool CommitBodyComposition(PreparedBodyCompositionCommand command, TextInputMethodContext context, DocumentTextInputMethodClient origin)
+    {
+        var bus = _bus; var before = CaptureTextCaretState(); var recipient = _textStateRecipient;
+        using var scope = bus.BeginCommandScope(() =>
+        {
+            RefreshBoundSessionFromObservedModel(); _layoutDirty = true; _cells.Clear();
+            _bodyCaretAffinity = null; _pendingBodyHitAffinity = null;
+        });
+        _textGestureActive = true;
+        try
+        {
+            bus.Execute(command);
+            if (command.Receipt is not { } receipt) { scope.Commit(command.Label); return false; }
+            if (ReferenceEquals(_doc, receipt.Document) && ReferenceEquals(_caretBindingIdentity, before.BindingIdentity))
+            {
+                ClearPendingFontFormatting(); _caret = new(context.BlockIndex, command.CaretOffset + command.SelectionLength);
+                _selectionAnchor = new(context.BlockIndex, command.CaretOffset); InvalidateLayoutAndVisual();
+            }
+            var after = ReferenceEquals(_caretBindingIdentity, before.BindingIdentity) ? CaptureTextCaretState() : before;
+            _textGestureActive = false;
+            scope.Commit(command.Label, accepted => recipient is not null
+                ? StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithRecipient(accepted, before, after, recipient, EstimateTextCaretStateBytes(before, after))
+                : StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithWeakRecipient(accepted, before, after, this, RestoreCompositionCaret, EstimateTextCaretStateBytes(before, after)));
+            CaretMoved?.Invoke();
+            return true;
+        }
+        catch when (scope.IsCommitted) { return true; } // Observer failure is not a new refusal/retry.
+        finally
+        {
+            _textGestureActive = false;
+            if (!scope.IsCompleted) scope.Rollback();
+            // Clear only the originating client's detached drawing owner. A Changed observer may
+            // have installed a new client/composition, which this completed gesture does not own.
+            ClearClientPreedit(origin);
+        }
+    }
+
+    private TextCompositionGeometry? BodyCompositionGeometry(int block, TextCompositionRange range)
+    {
+        if (_layoutDirty) Relayout();
+        foreach (var item in _bodyTextLines.Where(item => item.Block == block))
+        {
+            var first = item.Line.FirstTextSourceIndex; var end = first + item.Line.Length;
+            if (range.Start < first || range.Start >= end && !(range.Length == 0 && range.Start == end)) continue;
+            var origin = BodyTextOrigin(item);
+            if (range.Length == 0)
+            {
+                var x = item.Line.GetDistanceFromCharacterHit(new(range.Start, 0));
+                return new(range, new Rect(origin.X + x, origin.Y, 1.5, item.Line.Height));
+            }
+            var last = Math.Min(range.End, end);
+            var bounds = item.Line.GetTextBounds(range.Start, last - range.Start);
+            if (bounds.Count == 0) return null;
+            var rect = bounds[0].Rectangle.Translate(new Vector(origin.X, origin.Y));
+            for (var index = 1; index < bounds.Count; index++) rect = rect.Union(bounds[index].Rectangle.Translate(new Vector(origin.X, origin.Y)));
+            return new(new(range.Start, last - range.Start), rect);
+        }
+        // Conventional literal lines are laid out as source-indexed glyph cells. Return the first
+        // actual line fragment, never a body ordinal/cue or an invented whole-range caret rectangle.
+        var glyphs = _placed.Where(glyph => glyph.Block == block && glyph.ShapedText is null && (range.Length == 0 || !glyph.Sentinel)).ToArray();
+        var firstGlyph = glyphs.Where(value => value.Offset == range.Start).Select(value => (PlacedChar?)value).FirstOrDefault();
+        if (firstGlyph is not { } glyph) return null;
+        if (range.Length == 0) return new(range, new Rect(glyph.X, glyph.Y, 1.5, glyph.LineHeight));
+        var line = glyphs.Where(value => value.Offset >= range.Start && value.Offset < range.End && value.Y == glyph.Y).ToArray();
+        if (line.Length == 0) return null;
+        return new(new(range.Start, line[^1].Offset + 1 - range.Start), new Rect(line.Min(value => value.X), glyph.Y,
+            line.Max(value => value.X + value.W) - line.Min(value => value.X), glyph.LineHeight));
+    }
+    private int? BodyCompositionIndex(int block, Point point)
+    {
+        if (_layoutDirty) Relayout();
+        foreach (var item in _bodyTextLines.Where(item => item.Block == block))
+        {
+            var origin = BodyTextOrigin(item);
+            if (point.Y < origin.Y || point.Y > origin.Y + item.Line.Height) continue;
+            var hit = item.Line.GetCharacterHitFromDistance(point.X - origin.X);
+            return hit.FirstCharacterIndex + hit.TrailingLength;
+        }
+        var glyphs = _placed.Where(glyph => glyph.Block == block && glyph.ShapedText is null && !glyph.Sentinel
+            && point.Y >= glyph.Y && point.Y <= glyph.Y + glyph.LineHeight).ToArray();
+        if (glyphs.Length == 0) return null;
+        var closest = glyphs.MinBy(glyph => Math.Abs(point.X - glyph.X - glyph.W / 2))!;
+        return closest.Offset + (point.X > closest.X + closest.W / 2 ? 1 : 0);
+    }
+}

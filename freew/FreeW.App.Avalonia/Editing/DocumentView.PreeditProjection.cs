@@ -30,6 +30,7 @@ public sealed partial class DocumentView
         public string Draft { get; private set; } = string.Empty;
         public int Start { get; } = Math.Min(context.Selection.Start, context.Selection.End);
         public int End { get; } = Math.Max(context.Selection.Start, context.Selection.End);
+        public int MarkStart { get; private set; } = Math.Min(context.Selection.Start, context.Selection.End);
         public int Block { get; } = context.BlockIndex;
         public bool IsCurrent(DocumentView owner) => ReferenceEquals(owner._textInputMethodClient, Client)
             && Client.HasContext && SourceIsCurrent();
@@ -55,7 +56,17 @@ public sealed partial class DocumentView
             Surface._selectionAnchor = Surface._caret;
             Surface._bodyCaretAffinity = null;
             Surface.InvalidateLayoutAndVisual();
-            HasDraft = true; Draft = text;
+            HasDraft = true; Draft = text; MarkStart = Start;
+        }
+
+        public void SetVirtual(StoryParagraphCompositionLedger.Snapshot snapshot)
+        {
+            var value = snapshot.ToParagraph(); paragraph.Runs.Clear(); paragraph.Runs.AddRange(value.Runs);
+            Surface._caret = new(Block, snapshot.Selection.Start + snapshot.Selection.Length);
+            Surface._selectionAnchor = new(Block, snapshot.Selection.Start);
+            Surface._bodyCaretAffinity = null; Surface.InvalidateLayoutAndVisual();
+            HasDraft = true; MarkStart = snapshot.Mark?.Start ?? snapshot.Selection.Start;
+            Draft = snapshot.Mark is { } mark ? snapshot.Text.Substring(mark.Start, mark.Length) : string.Empty;
         }
 
         private static void AddFragment(List<FreeW.Core.Model.Run> runs, FreeW.Core.Model.Run source, string text)
@@ -137,7 +148,12 @@ public sealed partial class DocumentView
             || !IsBodyPreeditContext(context)) return;
         if (previous.Preedit is { } prepared && prepared.IsCurrent(this)) return;
         ClearClientPreedit(previous);
-        var candidate = previous.SupportsPreedit ? previous : new DocumentTextInputMethodClient(this, context, true);
+        var eligible = PrepareBodyComposition(context) is not null;
+        if (previous is BodyCompositionTextInputMethodClient && !eligible)
+        { RetireTextInputMethodClient(); RefreshTextInputMethod(); return; }
+        var candidate = previous.SupportsPreedit ? previous : eligible
+            ? new BodyCompositionTextInputMethodClient(this, context)
+            : new DocumentTextInputMethodClient(this, context, true);
         var projection = PrepareBodyPreedit(candidate, context);
         if (projection is null)
         {
@@ -166,6 +182,7 @@ public sealed partial class DocumentView
 
     private void ClearClientPreedit(DocumentTextInputMethodClient client)
     {
+        if (client is BodyCompositionTextInputMethodClient composition) composition.ClearComposition();
         if (ReferenceEquals(_preeditCommit?.Client, client)) _preeditCommit = null;
         var previous = client.Preedit; client.Preedit = null;
         if (ReferenceEquals(previous, _bodyPreedit)) _bodyPreedit = null;
@@ -285,7 +302,7 @@ public sealed partial class DocumentView
         using (var buffer = drawing.Open())
         {
             projection.Surface.Render(buffer);
-            projection.Surface.DrawBodyPreeditUnderline(buffer, projection.Block, projection.Start, projection.Start + projection.Draft.Length);
+            projection.Surface.DrawBodyPreeditUnderline(buffer, projection.Block, projection.MarkStart, projection.MarkStart + projection.Draft.Length);
             if (projection.Surface.TryGetCaretRect(out var caret)) buffer.FillRectangle(Brushes.Black, caret);
         }
         if (!projection.IsCurrent(this)) { RetireTextInputMethodClient(); return false; }

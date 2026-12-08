@@ -304,7 +304,7 @@ public sealed partial class DocumentView
         ScrollToCaretRequested?.Invoke();
     }
 
-    private sealed class DocumentTextInputMethodClient(DocumentView owner, TextInputMethodContext initial, bool supportsPreedit) : TextInputMethodClient
+    private class DocumentTextInputMethodClient(DocumentView owner, TextInputMethodContext initial, bool supportsPreedit) : TextInputMethodClient
     {
         private readonly object _binding = owner._caretBindingIdentity;
         private readonly TextDocument _document = initial.Document;

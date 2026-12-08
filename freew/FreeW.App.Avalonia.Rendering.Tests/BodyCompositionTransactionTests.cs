@@ -1,0 +1,192 @@
+using System.Text.Json;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Input;
+using Avalonia.Input.TextInput;
+using FreeW.App.Avalonia.Editing;
+using FreeW.App.Presentation.Editing;
+using FreeW.Core.Model;
+using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
+
+namespace FreeW.App.Avalonia.Rendering.Tests;
+
+// Optional-client/public renderer component controls. No physical IME or Word verdict.
+public sealed class BodyCompositionTransactionTests
+{
+    private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
+    private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
+    [Fact]
+    public Task ChangedCandidateCommitsOneGestureAndPeerReplayRetainsExactAcceptedOwners() => Run(() =>
+    {
+        using var fixture = new Fixture(); var source = fixture.Paragraph.Runs.ToArray(); var saved = fixture.Owner.GetCommittedState();
+        var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!; initial.Text.Should().Be("LEFTtargetRIGHT");
+        var draft = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "DRAFT", selected: new(2, 0));
+        draft.Effect.Should().Be(TextCompositionEffect.Draft); Layout(fixture.View); Capture(fixture.View).Text.Should().Be("LEFTDRAFTRIGHT");
+        fixture.Paragraph.Runs.Should().Equal(source); fixture.Owner.GetCommittedState().Should().Be(saved); fixture.View.SelectedText.Should().Be("target");
+        // Final candidate differs from the draft. Explicit operation kind, not text equality, commits it.
+        var finalRequest = new TextCompositionRequest(initial.LeaseId, draft.Snapshot!.Revision, 2, TextCompositionOperation.Insert, "FINAL", null, null);
+        var final = client.ApplyComposition(finalRequest); final.Status.Should().Be(TextCompositionStatus.Handled); final.Effect.Should().Be(TextCompositionEffect.Committed);
+        fixture.Paragraph.PlainText.Should().Be("LEFTFINALRIGHT"); fixture.Transitions.Should().ContainSingle();
+        var accepted = fixture.Paragraph.Runs.ToArray(); var acceptedState = fixture.Owner.GetCommittedState();
+        client.ApplyComposition(finalRequest).Effect.Should().Be(TextCompositionEffect.Committed); fixture.Transitions.Should().ContainSingle();
+        fixture.CloseOrigin();
+        using var peer = new DocumentView(); peer.AttachDocument(fixture.Owner);
+        peer.Undo(); fixture.Paragraph.Runs.Should().Equal(source); fixture.Owner.GetCommittedState().Identity.Should().Be(saved.Identity);
+        peer.Redo(); fixture.Paragraph.Runs.Should().Equal(accepted); fixture.Owner.GetCommittedState().Identity.Should().Be(acceptedState.Identity);
+    });
+    [Fact]
+    public Task ExplicitMovedMarkPreservesEarlierDraftAndAcceptsWholeVirtualStorage() => Run(() =>
+    {
+        using var fixture = new Fixture("0123456789ABCDEFGHIJ", "89A");
+        var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var first = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "abcd", selected: new(3, 0));
+        var moved = Apply(client, first.Snapshot!, 2, TextCompositionOperation.SetMarked, "Z", new(1, 2), new(0, 0));
+        moved.Snapshot!.Text.Should().Be("0Z34567abcdBCDEFGHIJ"); moved.Snapshot.MarkedRange.Should().Be(new TextCompositionRange(1, 1));
+        moved.Snapshot.Selection.Should().Be(new TextCompositionRange(1, 0)); Layout(fixture.View);
+        Capture(fixture.View).Text.Should().Be(moved.Snapshot.Text); fixture.Paragraph.PlainText.Should().Be("0123456789ABCDEFGHIJ");
+        var accepted = Apply(client, moved.Snapshot, 3, TextCompositionOperation.Accept);
+        accepted.Effect.Should().Be(TextCompositionEffect.Committed); fixture.Paragraph.PlainText.Should().Be("0Z34567abcdBCDEFGHIJ");
+        fixture.View.Undo(); fixture.Paragraph.PlainText.Should().Be("0123456789ABCDEFGHIJ"); fixture.View.Redo();
+        fixture.Paragraph.PlainText.Should().Be("0Z34567abcdBCDEFGHIJ");
+    });
+    [Fact]
+    public Task NativeScalarMarkedSelectionIsNotSilentlyExpandedToAGrapheme() => Run(() =>
+    {
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var marked = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "Ae\u0301Z", selected: new(2, 1));
+        marked.Snapshot!.Selection.Should().Be(new TextCompositionRange(6, 1));
+        var moved = Apply(client, marked.Snapshot, 2, TextCompositionOperation.SetMarked, "Q", new(6, 1), new(1, 0));
+        moved.Snapshot!.Text.Should().Be("LEFTAeQZRIGHT"); moved.Snapshot.Selection.Should().Be(new TextCompositionRange(7, 0));
+        fixture.Paragraph.PlainText.Should().Be("LEFTtargetRIGHT");
+        Apply(client, moved.Snapshot, 3, TextCompositionOperation.Cancel).Effect.Should().Be(TextCompositionEffect.Canceled);
+        fixture.View.CanUndo.Should().BeFalse(); fixture.View.SelectedText.Should().Be("target");
+    });
+    [Fact]
+    public Task CancelLeavesTheNextOrdinaryRoutedInputAsOneIndependentGesture() => Run(() =>
+    {
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var draft = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "DRAFT", selected: new(5, 0));
+        Apply(client, draft.Snapshot!, 2, TextCompositionOperation.Cancel).Effect.Should().Be(TextCompositionEffect.Canceled);
+        fixture.Owner.GetCommittedState().Should().Be(fixture.Initial); fixture.Transitions.Should().BeEmpty();
+        Type(fixture.View, "ordinary"); fixture.Paragraph.PlainText.Should().Be("LEFTordinaryRIGHT"); fixture.Transitions.Should().ContainSingle();
+        fixture.View.Undo(); fixture.Paragraph.PlainText.Should().Be("LEFTtargetRIGHT"); fixture.View.CanUndo.Should().BeFalse();
+    });
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public Task AClaimedOldClientCannotCommitIntoAReplacementOwner(bool sameDocument) => Run(() =>
+    {
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var draft = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "VISIBLE", selected: new(7, 0));
+        var document = sameDocument ? fixture.Document : Source("OTHERguardTAIL"); using var replacement = new OpenDocumentEditingSession(document);
+        fixture.View.AttachDocument(replacement); Layout(fixture.View); fixture.View.Focus().Should().BeTrue();
+        var before = Raw(document); var state = replacement.GetCommittedState();
+        Apply(client, draft.Snapshot!, 2, TextCompositionOperation.Insert, "LATE").Status.Should().Be(TextCompositionStatus.Refused);
+        Raw(document).Should().Be(before); replacement.GetCommittedState().Should().Be(state); fixture.Transitions.Should().BeEmpty();
+    });
+    [Fact]
+    public Task AcceptedObserverRebindStillReturnsCommittedAndDuplicateCannotTouchNewDocument() => Run(() =>
+    {
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        using var replacement = new OpenDocumentEditingSession(Source("OTHERguardTAIL")); var replacementBefore = Raw(replacement.Document);
+        fixture.Owner.Changed += () => fixture.View.AttachDocument(replacement);
+        var request = new TextCompositionRequest(initial.LeaseId, initial.Revision, 1, TextCompositionOperation.Insert, "ONCE", null, null);
+        var result = client.ApplyComposition(request); result.Status.Should().Be(TextCompositionStatus.Handled); result.Effect.Should().Be(TextCompositionEffect.Committed);
+        result.Snapshot.Should().BeNull(); fixture.Paragraph.PlainText.Should().Be("LEFTONCERIGHT");
+        client.ApplyComposition(request).Effect.Should().Be(TextCompositionEffect.Committed);
+        Raw(replacement.Document).Should().Be(replacementBefore); fixture.Transitions.Should().ContainSingle();
+    });
+    [Fact]
+    public Task FreshUnsupportedStyledBodyRetainsOrdinaryTypingWithoutClaimingV2() => Run(() =>
+    {
+        using var fixture = new Fixture(styled: true);
+        var request = Request(fixture.View); request.Client.Should().NotBeAssignableTo<ITextCompositionClient>();
+        Type(fixture.View, "NORMAL"); fixture.Paragraph.PlainText.Should().Be("LEFTNORMALRIGHT"); fixture.Transitions.Should().ContainSingle();
+    });
+    [Fact]
+    public Task ActivePolicyRefusalConsumesTheExplicitCallbackWithoutCanonicalInputFallback() => Run(() =>
+    {
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var draft = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "VISIBLE", selected: new(7, 0));
+        fixture.Document.Protection = new(ProtectionMode.ReadOnly); var before = Raw(fixture.Document);
+        Apply(client, draft.Snapshot!, 2, TextCompositionOperation.Insert, "DENIED").Status.Should().Be(TextCompositionStatus.Refused);
+        Raw(fixture.Document).Should().Be(before); fixture.Transitions.Should().BeEmpty(); fixture.View.CanUndo.Should().BeFalse();
+    });
+    [Fact]
+    public Task WrappedGeometryReportsAnActualFirstFragmentAndPointMapsToItsVirtualIndex() => Run(() =>
+    {
+        using var fixture = new Fixture(wrapped: true); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        const string text = "MMMMMMMMMMMMMMMMMMMMMMMM";
+        var marked = Apply(client, initial, 1, TextCompositionOperation.SetMarked, text, selected: new(text.Length, 0)); Layout(fixture.View);
+        var paint = Capture(fixture.View); paint.Text.Should().Be("LEFT" + text + "RIGHT");
+        paint.Runs.Select(run => run.Baseline.Y).Distinct().Count().Should().BeGreaterThan(1, "the independent actual glyph capture must wrap");
+        var geometry = client.GetCompositionGeometry(initial.LeaseId, marked.Snapshot!.Revision, new(4, text.Length));
+        geometry.Should().NotBeNull(); geometry!.ActualRange.Start.Should().Be(4); geometry.ActualRange.Length.Should().BeInRange(1, text.Length - 1);
+        geometry.Rect.Width.Should().BeGreaterThan(0); geometry.Rect.Height.Should().BeGreaterThan(0);
+        var point = new Point(geometry.Rect.Left + .01, geometry.Rect.Center.Y);
+        client.GetCompositionIndex(initial.LeaseId, marked.Snapshot.Revision, point).Should().Be(4);
+        fixture.Paragraph.PlainText.Should().Be("LEFTtargetRIGHT"); fixture.Owner.GetCommittedState().Should().Be(fixture.Initial);
+    });
+    [Fact]
+    public Task AcceptedMixedFormattingMatchesAnIndependentOrdinaryRoutedInput()
+        => Run(() =>
+    {
+        string expected; Paint.PaintSnapshot expectedPaint;
+        using (var control = new Fixture(mixed: true))
+        { Type(control.View, "FINAL"); Layout(control.View); expected = Raw(control.Document); expectedPaint = Capture(control.View); }
+        using var fixture = new Fixture(mixed: true); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        Apply(client, initial, 1, TextCompositionOperation.Insert, "FINAL").Effect.Should().Be(TextCompositionEffect.Committed); Layout(fixture.View);
+        Raw(fixture.Document).Should().Be(expected); Paint.AssertPhysicalEquivalent(Paint.PhysicalGlyphs(Capture(fixture.View)), Paint.PhysicalGlyphs(expectedPaint));
+    });
+    private static TextCompositionResult Apply(ITextCompositionClient client, TextCompositionSnapshot snapshot, long operation,
+        TextCompositionOperation kind, string text = "", TextCompositionRange? replacement = null, TextCompositionRange? selected = null)
+        => client.ApplyComposition(new(snapshot.LeaseId, snapshot.Revision, operation, kind, text, replacement, selected));
+    private static void Type(DocumentView view, string text)
+    { var input = new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = text }; view.RaiseEvent(input); input.Handled.Should().BeTrue(); }
+    private static TextInputMethodClientRequestedEventArgs Request(DocumentView view)
+    { var request = new TextInputMethodClientRequestedEventArgs { RoutedEvent = InputElement.TextInputMethodClientRequestedEvent }; view.RaiseEvent(request); return request; }
+    private static ITextCompositionClient Client(DocumentView view)
+    { var client = Request(view).Client; client.Should().BeAssignableTo<ITextCompositionClient>(); return (ITextCompositionClient)client!; }
+    private static void Layout(DocumentView view) { view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200)); }
+    private static Paint.PaintSnapshot Capture(DocumentView view) => Paint.Capture(view.Render);
+    private static string Raw(TextDocument document) => JsonSerializer.Serialize(new
+    { document.Blocks, document.Styles, document.DefaultRun, document.DefaultParagraph });
+    private static TextDocument Source(string text, bool mixed = false)
+    {
+        var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Properties.Clear();
+        var formatting = DocumentEmbeddedFontTests.Formatting(); document.DefaultRun = formatting;
+        var paragraph = new Paragraph { StyleId = "Normal" };
+        if (mixed && text == "LEFTtargetRIGHT")
+        {
+            paragraph.Runs.Add(new("LEFT", formatting with { Bold = true }));
+            paragraph.Runs.Add(new("target", formatting with { Italic = true }) { HyperlinkUrl = "https://example.invalid/" });
+            paragraph.Runs.Add(new("RIGHT", formatting with { ColorHex = "#602B80" }));
+        }
+        else paragraph.Runs.Add(new(text, formatting));
+        document.Blocks.Add(paragraph); return document;
+    }
+    private sealed class Fixture : IDisposable
+    {
+        public TextDocument Document { get; }
+        public Paragraph Paragraph { get; }
+        public OpenDocumentEditingSession Owner { get; }
+        public DocumentView View { get; }
+        public Window Window { get; }
+        public DocumentCommittedStateSnapshot Initial { get; }
+        public List<DocumentCommittedTransition> Transitions { get; } = [];
+        private readonly IDisposable _observe;
+        private bool _closed;
+        public Fixture(string text = "LEFTtargetRIGHT", string selection = "target", bool wrapped = false, bool styled = false, bool mixed = false)
+        {
+            Document = Source(text, mixed); if (wrapped) Document.Page.MarginRightPt = 420;
+            Paragraph = (Paragraph)Document.Blocks[0]; if (styled) Paragraph.Runs[0].StyleId = "Strong";
+            Owner = new(Document); View = new DocumentView(); View.AttachDocument(Owner);
+            Window = new Window { Content = View, Width = 900, Height = 800 };
+            Window.Show(); Layout(View); View.Focus().Should().BeTrue(); View.FindNext(selection).Should().BeTrue();
+            View.SelectedText.Should().Be(selection); Initial = Owner.GetCommittedState();
+            _observe = Owner.ObserveCommittedTransitions(Transitions.Add, _ => { });
+        }
+        public void CloseOrigin() { if (_closed) return; _closed = true; Window.Close(); View.Dispose(); }
+        public void Dispose() { try { CloseOrigin(); } finally { _observe.Dispose(); Owner.Dispose(); } }
+    }
+}
