@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.TextInput;
+using Avalonia.Media;
 using Free.Shared.AppServices;
 using Free.Shared.Pdf.Skia;
 using FreeW.App.Avalonia.Editing;
@@ -123,6 +124,73 @@ public sealed class BodyPreeditLifecycleBoundaryTests
         fixture.AssertUntouched();
     });
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task MixedFormatSelectionDraftMatchesTheNormalCommittedInputInBothDirections(bool reversed) => Run(() =>
+    {
+        // The reference really commits through TextInput before this fixture receives focus.
+        // No transient projection code or inferred insertion-format policy creates the oracle.
+        var expected = CommittedMixedInput(reversed);
+        using var fixture = new Fixture(configure: MixedFormatting);
+        var client = Client(fixture.View);
+        client.Selection = reversed ? new TextSelection(10, 4) : new TextSelection(4, 10);
+        Layout(fixture.View); fixture.View.SelectedText.Should().Be("target");
+        var selection = client.Selection;
+        var original = CaptureMixed(fixture.View);
+        original.First.Text.Should().Be("LEFTtar"); original.Second.Text.Should().Be("getRIGHT");
+
+        client.SetPreeditText("WIDE"); Layout(fixture.View);
+        var actual = CaptureMixed(fixture.View);
+        AssertColorPaint(actual.First, expected.First); AssertColorPaint(actual.Second, expected.Second);
+        client.Selection.Should().Be(selection); fixture.View.SelectedText.Should().Be("target");
+        fixture.AssertUntouched();
+    });
+
+    private sealed record MixedPaint(Paint.PaintSnapshot First, Paint.PaintSnapshot Second);
+    private static MixedPaint CommittedMixedInput(bool reversed)
+    {
+        using var control = new Fixture(configure: MixedFormatting);
+        var client = Client(control.View);
+        client.Selection = reversed ? new TextSelection(10, 4) : new TextSelection(4, 10);
+        Layout(control.View); control.View.SelectedText.Should().Be("target");
+        var commits = new List<DocumentCommittedTransition>();
+        using var observe = control.File.Editing.ObserveCommittedTransitions(commits.Add, _ => { });
+        var input = new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "WIDE" };
+        control.View.RaiseEvent(input); input.Handled.Should().BeTrue(); Layout(control.View);
+        control.Document.Paragraphs.Single().PlainText.Should().Be("LEFTWIDERIGHT");
+        commits.Should().ContainSingle().Which.Kind.Should().Be(DocumentCommittedTransitionKind.HistoryCommit);
+        control.File.IsDirty.Should().BeTrue(); control.View.CanUndo.Should().BeTrue();
+        var painted = CaptureMixed(control.View);
+        painted.First.Runs.Should().NotBeEmpty(); painted.Second.Runs.Should().NotBeEmpty();
+        (painted.First.Text + painted.Second.Text).Should().Be("LEFTWIDERIGHT");
+        return painted;
+    }
+    private static void MixedFormatting(TextDocument document)
+    {
+        var paragraph = document.Paragraphs.Single(); paragraph.Runs.Clear();
+        var regular = DocumentEmbeddedFontTests.Formatting();
+        paragraph.Runs.Add(new FreeW.Core.Model.Run("LEFTtar", regular with { FontSizePt = 12, ColorHex = "#602B80" }));
+        paragraph.Runs.Add(new FreeW.Core.Model.Run("getRIGHT", regular with { FontSizePt = 24, ColorHex = "#176B45" }));
+        paragraph.PlainText.Should().Be(SourceText);
+    }
+    private static MixedPaint CaptureMixed(DocumentView view)
+    {
+        var result = new MixedPaint(Paint.Capture(view.Render, Color.Parse("#602B80")),
+            Paint.Capture(view.Render, Color.Parse("#176B45")));
+        var font = DocumentEmbeddedFontTests.Hash(DocumentEmbeddedFontTests.FontBytes(view.Document, false));
+        result.First.Runs.Concat(result.Second.Runs).Should().OnlyContain(run => DocumentEmbeddedFontTests.Hash(run.FontBytes) == font);
+        return result;
+    }
+    private static void AssertColorPaint(Paint.PaintSnapshot actual, Paint.PaintSnapshot expected)
+    {
+        actual.Text.Should().Be(expected.Text);
+        var glyphs = Paint.PhysicalGlyphs(actual); var reference = Paint.PhysicalGlyphs(expected);
+        Paint.AssertPhysicalEquivalent(glyphs, reference);
+        glyphs[0].XDip.Should().BeApproximately(reference[0].XDip, .001);
+        glyphs[0].YDip.Should().BeApproximately(reference[0].YDip, .001);
+    }
+
     private sealed record ExpectedPaint(Paint.PaintSnapshot Paint, Rect Caret);
     private static ExpectedPaint Expected(string draft, int? cursor = null)
     {
@@ -191,13 +259,14 @@ public sealed class BodyPreeditLifecycleBoundaryTests
         private DocumentCommittedStateSnapshot InitialState { get; }
         private List<DocumentCommittedTransition> Transitions { get; } = [];
 
-        public Fixture(string text = SourceText, string selection = "target")
+        public Fixture(string text = SourceText, string selection = "target", Action<TextDocument>? configure = null)
         {
             _draftPath = Path.Combine(_temporary, "draft.docx");
             Document = DocumentEmbeddedFontTests.Document(); Document.Blocks.Clear(); Document.Properties.Clear();
             var formatting = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" };
             Document.DefaultRun = formatting;
             Document.Blocks.Add(new Paragraph { StyleId = "Normal", Runs = { new FreeW.Core.Model.Run(text, formatting) } });
+            configure?.Invoke(Document);
             if (OperatingSystem.IsMacOS())
                 Path.GetFullPath(_temporary).Should().StartWith("/Volumes/MacMini Work/Tmp/",
                     "the normal test controller must provide owned external TMPDIR");
