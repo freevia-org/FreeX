@@ -88,6 +88,8 @@ public sealed partial class NativeJsonAdapter
         chart.DataLabelNumberFormat = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.DataLabelNumberFormat, ChartDataLabelNumberFormat.General);
         chart.DataLabelNumberFormatCode = string.IsNullOrWhiteSpace(chart.DataLabelNumberFormatCode) ? null : chart.DataLabelNumberFormatCode;
         chart.DrawingAnchorKind = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.DrawingAnchorKind, ChartDrawingAnchorKind.Absolute);
+        if (chart.DrawingAnchorEditAs is { } drawingAnchorEditAs && !Enum.IsDefined(drawingAnchorEditAs))
+            chart.DrawingAnchorEditAs = null;
         chart.StockSubtype = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.StockSubtype, StockChartSubtype.HighLowClose);
         chart.LineGrouping = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.LineGrouping, ChartLineGrouping.Standard);
         chart.BarShape = NativeJsonValueSanitizer.ValidEnumOrDefault(chart.BarShape, ChartBarShape.Box);

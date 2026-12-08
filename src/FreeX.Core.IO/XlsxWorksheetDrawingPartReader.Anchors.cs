@@ -104,7 +104,14 @@ internal static partial class XlsxWorksheetDrawingPartReader
             toRowOffset,
             toColOffset,
             Width: null,
-            Height: null);
+            Height: null,
+            EditAs: anchor.Attribute("editAs")?.Value switch
+            {
+                "twoCell" => ChartDrawingAnchorEditAs.TwoCell,
+                "oneCell" => ChartDrawingAnchorEditAs.OneCell,
+                "absolute" => ChartDrawingAnchorEditAs.Absolute,
+                _ => null
+            });
     }
 
     private static XlsxDrawingAnchor? TryReadOneCellAnchor(XElement anchor)

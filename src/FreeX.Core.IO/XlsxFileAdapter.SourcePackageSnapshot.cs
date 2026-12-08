@@ -175,6 +175,8 @@ public sealed partial class XlsxFileAdapter
         WriteFingerprintNumber(stream, chart.Height);
         WriteFingerprintToken(stream, "\t");
         WriteFingerprintNumber(stream, (int)chart.DrawingAnchorKind);
+        WriteFingerprintToken(stream, "\t");
+        WriteFingerprintNumber(stream, chart.DrawingAnchorEditAs is { } drawingAnchorEditAs ? (int)drawingAnchorEditAs : -1);
         WriteDrawingObjectHyperlinkFingerprint(stream, chart.Hyperlink);
         WriteFingerprintToken(stream, "\n");
     }

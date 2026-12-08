@@ -790,6 +790,11 @@ public sealed class ChartModel
     public double Width  { get; set; } = 400;
     public double Height { get; set; } = 300;
     public ChartDrawingAnchorKind DrawingAnchorKind { get; set; } = ChartDrawingAnchorKind.Absolute;
+    /// <summary>
+    /// Optional source <c>xdr:twoCellAnchor/@editAs</c>. Null preserves omission (whose Excel default
+    /// is twoCell); this behavior is distinct from <see cref="DrawingAnchorKind"/>, the physical element.
+    /// </summary>
+    public ChartDrawingAnchorEditAs? DrawingAnchorEditAs { get; set; }
 
     public CellColor? ResolveChartDefaultTextColor(WorkbookTheme theme) =>
         ChartDefaultTextThemeColor?.Resolve(theme) ?? ChartDefaultTextColor;
