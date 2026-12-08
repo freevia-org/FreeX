@@ -2,6 +2,10 @@ using System.Diagnostics.CodeAnalysis;
 using Avalonia;
 using Avalonia.Input;
 using Avalonia.Media;
+using Free.Shared.Ribbon;
+using Free.Shared.Shell;
+using Free.Shared.Shell.Avalonia;
+using FreeW.App.Presentation.ContextMenus;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.App.Presentation.Ribbon;
@@ -204,8 +208,26 @@ public sealed partial class DocumentView
         }
         if (args.Key == Key.Enter) { InsertParagraphBreak(); return true; }
         if (args.Key == Key.Tab) { if ((args.KeyModifiers & KeyModifiers.Shift) == 0) InsertText("\t"); return true; }
-        // Clipboard/IME/full font command wiring is deliberately a separate owner. These keys
-        // must not operate on a hidden BODY selection while that integration remains unfinished.
+        if (AvaloniaKeyModifiersMapper.FromAvalonia(args.KeyModifiers, KeyModifierMetaPolicy.AsControl) == FreeKeyModifiers.Control)
+        {
+            // The shell's existing event pins this exact editor through asynchronous clipboard I/O.
+            // Consume here so neither the BODY key handler nor the window bubble dispatches twice.
+            if (args.Key == Key.A) { TrySelectAllHeaderFooterShapeText(); return true; }
+            var clipboardCommand = args.Key switch
+            {
+                Key.C => FreeWContextMenuPlanner.EditorCopy,
+                Key.X => FreeWContextMenuPlanner.EditorCut,
+                Key.V => FreeWContextMenuPlanner.EditorPaste,
+                _ => null,
+            };
+            if (clipboardCommand is not null)
+            {
+                ContextMenuCommandRequested?.Invoke(new RibbonCommandId(clipboardCommand));
+                return true;
+            }
+        }
+        // Modified clipboard shortcuts and full font command wiring stay consumed until they have
+        // their exact shell routes; none may act on a hidden BODY selection or become ordinary Paste.
         if (command && (args.Key is Key.A or Key.C or Key.X or Key.V or Key.B or Key.I or Key.U)) return true;
         var plan = DocumentTextNavigationPlanner.Plan(ToEditorInputKey(args.Key),
             (args.KeyModifiers & KeyModifiers.Control) != 0, (args.KeyModifiers & KeyModifiers.Meta) != 0,
