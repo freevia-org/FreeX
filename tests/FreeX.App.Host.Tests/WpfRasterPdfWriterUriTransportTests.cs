@@ -1,4 +1,5 @@
 using System.IO;
+using SharedPdfLinkOverlay = global::Free.Shared.Pdf.PdfLinkOverlay;
 using FluentAssertions;
 using Free.Shared.Pdf;
 using Free.Shared.Pdf.Wpf;
@@ -19,7 +20,7 @@ public sealed class WpfRasterPdfWriterUriTransportTests
     {
         StaTestRunner.Run(() =>
         {
-            var overlay = new PdfLinkOverlay(10, 10, 20, 10, source, "Open");
+            var overlay = new SharedPdfLinkOverlay(10, 10, 20, 10, source, "Open");
             using var input = new MemoryStream(WpfRasterPdfWriter.WriteToBytes(Document(overlay)));
             using var pdf = PdfReader.Open(input, PdfDocumentOpenMode.Import);
             var annotation = Link(pdf);
@@ -38,7 +39,7 @@ public sealed class WpfRasterPdfWriterUriTransportTests
         {
             const string authored = "https://example.invalid/Δ";
             using var input = new MemoryStream(WpfRasterPdfWriter.WriteToBytes(Document(
-                new PdfLinkOverlay(10, 10, 20, 10, authored, tooltip))));
+                new SharedPdfLinkOverlay(10, 10, 20, 10, authored, tooltip))));
             using var pdf = PdfReader.Open(input, PdfDocumentOpenMode.Import);
             Link(pdf).Elements.GetString("/Contents").Should().Be(tooltip ?? authored);
         });
@@ -91,7 +92,7 @@ public sealed class WpfRasterPdfWriterUriTransportTests
         return item.Should().BeAssignableTo<PdfDictionary>().Which;
     }
 
-    private static PdfRasterDocument Document(PdfLinkOverlay overlay) =>
+    private static PdfRasterDocument Document(SharedPdfLinkOverlay overlay) =>
         new([new PdfRasterPage(100, 80, [], LinkOverlays: [overlay])]);
 
     private static PdfRasterDocument InvalidDocument(string kind)
@@ -99,6 +100,6 @@ public sealed class WpfRasterPdfWriterUriTransportTests
         var suffix = kind == "nul" ? "\0tail" : new string(kind == "high-surrogate" ? (char)0xd800 : (char)0xdc00, 1);
         suffix[0].Should().Be(kind == "nul" ? '\0' : kind == "high-surrogate" ? (char)0xd800 : (char)0xdc00);
         return new([new PdfRasterPage(100, 80, []), new PdfRasterPage(100, 80, [], LinkOverlays:
-            [new PdfLinkOverlay(10, 10, 20, 10, "https://example.invalid/" + suffix, "Invalid")])]);
+            [new SharedPdfLinkOverlay(10, 10, 20, 10, "https://example.invalid/" + suffix, "Invalid")])]);
     }
 }
