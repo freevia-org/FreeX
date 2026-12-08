@@ -285,12 +285,15 @@ public sealed class StoryParagraphRangeEditPlannerTests
     }
 
     [Fact]
-    public void TrackChangesRequestIsRefusedRatherThanSilentlyDeletingOrInsertingUntrackedContent()
+    public void TrackedRangeRetainsSelectedTextAndMarksTheOriginalBoundary()
     {
         var sources = Sources(2); var before = Snapshot(sources);
         var result = StoryParagraphRangeEditPlanner.Plan(sources, Point(sources[0], 7), Point(sources[^1], 5), "X", trackRevisions: true);
-        result.Outcome.Should().Be(StoryParagraphRangeEditOutcome.Refused);
-        result.RefusalReason.Should().Contain("Tracked"); Snapshot(sources).Should().Be(before);
+        result.Outcome.Should().Be(StoryParagraphRangeEditOutcome.Planned); result.Paragraphs.Should().HaveCount(2);
+        result.Paragraphs.Select(paragraph => paragraph.MarkRevision).Should().Equal(RevisionKind.Deleted, RevisionKind.None);
+        string.Concat(result.Paragraphs.SelectMany(paragraph => paragraph.Runs).Where(run => run.Revision == RevisionKind.Deleted).Select(run => run.Text)).Should().Be("LEFTRIGHT");
+        string.Concat(result.Paragraphs.SelectMany(paragraph => paragraph.Runs).Where(run => run.Revision == RevisionKind.Inserted).Select(run => run.Text)).Should().Be("X");
+        Snapshot(sources).Should().Be(before);
     }
 
     [Fact]
