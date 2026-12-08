@@ -13023,7 +13023,12 @@ public sealed partial class DocumentView : Control
 
         DrawLineNumbers(context);
 
-        // Behind-text pass: planner snapshots merge all floating kinds into one z-ordered band.
+        // Header/footer anchors can overlap BODY text. Their behind-document pass must share
+        // this paint layer rather than running after the BODY glyphs in the HF text pass.
+        if (_viewMode == DocumentViewMode.PrintLayout)
+            DrawHeaderFooterShapes(context, behindText: true);
+
+        // Behind-text pass: planner snapshots merge BODY floating kinds into one z-ordered band.
         foreach (var snapshot in DocumentViewLayoutPlanner.BuildFloatingObjectDrawOrder(_floatingSnapshots, behindText: true))
             DrawFloatingObjectSnapshot(context, snapshot);
 
@@ -13340,7 +13345,6 @@ public sealed partial class DocumentView : Control
         {
             DrawHeaderFooterTableSurfaces(context);
             DrawHeaderFooterParagraphDecorations(context);
-            DrawHeaderFooterShapes(context, behindText: true);
             foreach (var item in _headerFooterItems)
             {
                 using var tableClip = PushHeaderFooterTableClip(context, item);
