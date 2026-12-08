@@ -339,7 +339,7 @@ public sealed class NativeHeaderFooterDrawingAdmissionTests
         story.OrderedBlocks!.Select(block => block.GetType()).Should().Equal(typeof(Paragraph), typeof(Table), typeof(Paragraph));
         story.Paragraphs.Select(paragraph => paragraph.PlainText).Take(2).Should().Equal("LEAD", "CELL_UNCHANGED");
         story.Paragraphs.Last().PlainText.Should().Be("TAIL");
-        var table = (Table)story.OrderedBlocks[1]; table.ColumnWidthsPt.Should().Equal(180, 180);
+        var table = (Table)story.OrderedBlocks![1]; table.ColumnWidthsPt.Should().Equal(180, 180);
         var anchor = table.Rows[0].Cells[1].Paragraphs.Single(); anchor.Should().BeSameAs(story.Paragraphs[2]);
         anchor.Runs[0].Text.Should().Be("ANCHOR"); return anchor;
     }
