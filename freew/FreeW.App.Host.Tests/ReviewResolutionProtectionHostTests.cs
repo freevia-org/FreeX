@@ -19,20 +19,38 @@ public sealed class ReviewResolutionProtectionHostTests
                 { PreviousStyle = new("Normal") } };
         document.Blocks.Add(paragraph);
         var editor = new DocumentView(); editor.LoadModel(document);
-        var entry = editor.ListRevisions().Single(); entry.Target.Should().Be(RevisionEntryTarget.ParagraphProperties);
+        var staleEntry = editor.ListRevisions().Single(); staleEntry.Target.Should().Be(RevisionEntryTarget.ParagraphProperties);
         editor.CanResolveRevisions.Should().BeTrue();
         if (final) editor.SetMarkedAsFinal(true); else editor.SetProtection(ProtectionMode.ReadOnly);
-        var before = JsonSerializer.Serialize((object)paragraph);
+
+        // WPF commits its projection before changing protection; ListRevisions also commits.
+        // Sample the protected document's CURRENT physical owner, as the Reviewing Pane refresh does.
+        var entry = editor.ListRevisions().Single();
+        var currentParagraph = document.Paragraphs.Single();
+        currentParagraph.Should().NotBeSameAs(paragraph);
+        currentParagraph.ParagraphFormatRevision.Should().BeSameAs(paragraph.ParagraphFormatRevision);
+        RevisionList.IsCurrent(document, staleEntry).Should().BeFalse();
+        RevisionList.IsCurrent(document, entry).Should().BeTrue();
+        var before = JsonSerializer.Serialize((object)currentParagraph);
+        var detachedBefore = JsonSerializer.Serialize((object)paragraph);
         editor.CanResolveRevisions.Should().BeFalse();
         editor.NavigateToRevision(entry); // Navigation is not an edit permission.
         editor.AcceptRevision(entry).Should().BeFalse(); editor.RejectRevision(entry).Should().BeFalse();
         editor.TryResolveAllRevisions(RevisionResolutionAction.Accept).Should().BeFalse();
         editor.TryResolveAllRevisions(RevisionResolutionAction.Reject).Should().BeFalse();
         editor.AcceptAllRevisions(); editor.RejectAllRevisions(); // Existing void APIs stay guarded.
-        JsonSerializer.Serialize((object)paragraph).Should().Be(before);
+        document.Paragraphs.Single().Should().BeSameAs(currentParagraph);
+        JsonSerializer.Serialize((object)currentParagraph).Should().Be(before);
+        RevisionList.IsCurrent(document, entry).Should().BeTrue();
         if (final) editor.SetMarkedAsFinal(false); else editor.SetProtection(ProtectionMode.None);
         editor.CanResolveRevisions.Should().BeTrue();
+        document.Paragraphs.Single().Should().BeSameAs(currentParagraph);
+        RevisionList.IsCurrent(document, entry).Should().BeTrue();
+        editor.RejectRevision(staleEntry).Should().BeFalse();
+        JsonSerializer.Serialize((object)currentParagraph).Should().Be(before);
         editor.RejectRevision(entry).Should().BeTrue();
-        paragraph.ParagraphFormatRevision.Should().BeNull(); paragraph.StyleId.Should().Be("Normal");
+        document.Paragraphs.Single().Should().BeSameAs(currentParagraph);
+        currentParagraph.ParagraphFormatRevision.Should().BeNull(); currentParagraph.StyleId.Should().Be("Normal");
+        JsonSerializer.Serialize((object)paragraph).Should().Be(detachedBefore);
     }
 }
