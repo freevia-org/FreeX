@@ -1139,39 +1139,60 @@ public static partial class DocxWriter
             ? partFileName[..^4]
             : partFileName;
         var images = new List<ImagePart>();
-        // Widened to EnumerateHyperlinkParagraphs (not content.Paragraphs directly) so a picture inside a
-        // text box anchored in this header/footer is collected too, matching the body-level fix in
-        // CollectImages: a text box's own paragraphs otherwise never get visited and their images are
-        // silently dropped on save. See BuildHeaderFooterImagesByRun, which replays the same walk order.
-        foreach (var paragraph in EnumerateHyperlinkParagraphs(content.Paragraphs))
-            foreach (var run in paragraph.Runs)
-                if (run.Image is { } image)
-                {
-                    var index = images.Count + 1;
-                    // The rId is part-local (lives in word/_rels/<part>.xml.rels), so a plain rIdImgN never
-                    // collides with the document-level image ids. The media file name embeds the part stem so
-                    // each part's media files are unique within word/media/, and carries the image's real
-                    // extension so non-PNG header/footer images round-trip too.
-                    images.Add(CreateImagePart(
-                        image,
-                        $"rIdImg{index}",
-                        NextAvailablePartFileName(usedPartNames, "word/media", $"{stem}_image", InlineImage.ExtensionFor(image.Format)),
-                        (uint)index,
-                        usedPartNames));
-                }
+        foreach (var source in EnumerateHeaderFooterImageSources(content.Paragraphs))
+        {
+            var index = images.Count + 1;
+            images.Add(CreateImagePart(
+                source.Image,
+                $"rIdImg{index}",
+                NextAvailablePartFileName(usedPartNames, "word/media", $"{stem}_image", InlineImage.ExtensionFor(source.Image.Format)),
+                (uint)index,
+                usedPartNames));
+        }
         return images;
     }
 
-    /// <summary>Maps each image run in a header/footer part to its <see cref="ImagePart"/> (same walk as collection).</summary>
-    private static Dictionary<Run, ImagePart> BuildHeaderFooterImagesByRun(HeaderFooterPart part)
+    /// <summary>Maps both source kinds in the exact part-local collection order.</summary>
+    private static Dictionary<Run, ImagePart> BuildHeaderFooterImagesByRun(HeaderFooterPart part,
+        Dictionary<InlineImage, ImagePart> groupImages)
     {
         var map = new Dictionary<Run, ImagePart>();
         var next = 0;
-        foreach (var paragraph in EnumerateHyperlinkParagraphs(part.Content.Paragraphs))
-            foreach (var run in paragraph.Runs)
-                if (run.Image is not null && next < part.Images.Count)
-                    map[run] = part.Images[next++];
+        foreach (var source in EnumerateHeaderFooterImageSources(part.Content.Paragraphs))
+            if (next < part.Images.Count)
+            {
+                var image = part.Images[next++];
+                if (source.Run is { } run) map[run] = image;
+                else groupImages[source.Image] = image;
+            }
         return map;
+    }
+
+    // HF parts own their image relationships. Do not reuse the body drawing maps: normal
+    // run images, nested textbox images and direct group pictures must share this one order.
+    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterImageSources(IEnumerable<Paragraph> paragraphs)
+    {
+        foreach (var paragraph in paragraphs)
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.Image is { } image) yield return (run, image);
+                if (run.Shape is { } shape)
+                    foreach (var source in EnumerateHeaderFooterImageSources(shape.TextParagraphs)) yield return source;
+                if (run.DrawingGroup is { } group)
+                    foreach (var source in EnumerateHeaderFooterGroupImageSources(group)) yield return source;
+            }
+    }
+
+    private static IEnumerable<(Run? Run, InlineImage Image)> EnumerateHeaderFooterGroupImageSources(DrawingGroup group)
+    {
+        foreach (var child in group.Children)
+        {
+            if (child is InlineImage image) yield return (null, image);
+            else if (child is Shape shape)
+                foreach (var source in EnumerateHeaderFooterImageSources(shape.TextParagraphs)) yield return source;
+            else if (child is DrawingGroup nested)
+                foreach (var source in EnumerateHeaderFooterGroupImageSources(nested)) yield return source;
+        }
     }
 
     /// <summary>
@@ -2125,8 +2146,8 @@ public static partial class DocxWriter
             new XAttribute(XNamespace.Xmlns + "w", W.NamespaceName),
             new XAttribute(XNamespace.Xmlns + "r", R.NamespaceName));
 
-        // Header/footer runs may carry inline images and verbatim-preserved charts; each resolves through the
-        // header/footer's local relationships. Other drawing maps remain empty. The IdAllocator is part-local.
+        // Header/footer runs and groups use this part's own image relationships. Preserved charts keep
+        // their local graph; modeled chart/SmartArt maps remain empty. The IdAllocator is part-local.
         var hasImages = part.Images.Count > 0;
         if (hasImages)
         {
@@ -2142,7 +2163,8 @@ public static partial class DocxWriter
             root.Add(new XAttribute(XNamespace.Xmlns + "w10", W10.NamespaceName));
         }
 
-        var imagesByRun = hasImages ? BuildHeaderFooterImagesByRun(part) : new Dictionary<Run, ImagePart>();
+        var groupImages = new Dictionary<InlineImage, ImagePart>();
+        var imagesByRun = hasImages ? BuildHeaderFooterImagesByRun(part, groupImages) : new Dictionary<Run, ImagePart>();
         var preservedDrawingRelIds = part.PreservedDrawings
             .ToDictionary(drawing => drawing.PartName, drawing => drawing.RelationshipId, StringComparer.Ordinal);
         IEnumerable<Paragraph> revisionParagraphs = part.Content.HasOrderedBlocks ? part.Content.Paragraphs
@@ -2153,6 +2175,7 @@ public static partial class DocxWriter
         {
             Document = document,
             Images = imagesByRun,
+            GroupImages = groupImages,
             PreservedDrawingRelIds = preservedDrawingRelIds
         };
 
