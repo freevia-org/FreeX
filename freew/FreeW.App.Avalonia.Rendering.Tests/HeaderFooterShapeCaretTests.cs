@@ -50,6 +50,41 @@ public sealed class HeaderFooterShapeCaretTests
         view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
     });
 
+    [Fact]
+    public Task FullyClippedTableCaretPlacementRefusesWithoutChangingSourceOrExistingCaret() => Run(() =>
+    {
+        using var fixture = new Fixture("ordered-clipped"); var view = fixture.View; var instance = fixture.Instance();
+        var stop = instance.CaretStops.First(item => item.ParagraphIndex == 0 && item.RunIndex == 0 && item.Offset == 2);
+        stop.Rect.Intersects(instance.Clip).Should().BeFalse("the authored short row must genuinely clip this floating textbox caret");
+        var before = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState(); var caret = PaintCaret(view).Bounds;
+        var info = view.HeaderFooterShapeCaretInfo; var changes = 0; fixture.Owner.Changed += () => changes++;
+        view.PlaceCaretInHeaderFooterShape(instance.SourceTarget, 0, 0, 2).Should().BeFalse(); Layout(view);
+        view.HeaderFooterShapeCaretInfo.Should().Be(info); view.ShapeTextCaretInfo.Should().BeNull();
+        EqualRect(PaintCaret(view).Bounds, caret); SamePayload(before, fixture.Document);
+        fixture.Owner.GetCommittedState().Should().Be(state); changes.Should().Be(0); view.CanUndo.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task TrueEmptyFramePointerThenInputKeepsTheTypedBlockedDomainAndNeverEditsBody() => Run(() =>
+    {
+        using var fixture = new Fixture("empty"); var view = fixture.View; var instance = fixture.Instance();
+        fixture.Shape.TextParagraphs.Should().BeEmpty("this is a truly empty textbox, not an empty authored paragraph");
+        var frame = PaintedGeometry(view, Color.Parse("#A7D96D")).Should().ContainSingle().Which;
+        var point = instance.Bounds.Center; frame.Contains(point).Should().BeTrue("the pointer must reach an actually visible native frame");
+        var windowPoint = view.TranslatePoint(point, fixture.Window); windowPoint.Should().NotBeNull();
+        var before = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState(); var body = BodyText(fixture.Document);
+        var changes = 0; var receipts = new List<DocumentCommittedTransition>(); fixture.Owner.Changed += () => changes++;
+        using var observer = fixture.Owner.ObserveCommittedTransitions(receipts.Add, fault => throw fault.Exception);
+        fixture.Window.MouseDown(windowPoint!.Value, MouseButton.Left); fixture.Window.MouseUp(windowPoint.Value, MouseButton.Left);
+        view.HeaderFooterShapeCaretInfo.Should().BeNull("virtual empty caret creation remains an explicit follow-through");
+        view.ShapeTextCaretInfo.Should().BeNull(); view.HasUnsupportedRichDisplaySelection().Should().BeTrue();
+        view.GetSelectionRichSnapshot().Ranges.Should().BeEmpty();
+        Type(view, "BLOCKED"); Press(view, Key.Back); Press(view, Key.Delete); Press(view, Key.Enter);
+        fixture.Shape.TextParagraphs.Should().BeEmpty(); BodyText(fixture.Document).Should().Be(body); SamePayload(before, fixture.Document);
+        fixture.Owner.GetCommittedState().Should().Be(state); changes.Should().Be(0); receipts.Should().BeEmpty();
+        view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
+    });
+
     [Theory]
     [InlineData("direct")]
     [InlineData("group")]
@@ -304,7 +339,7 @@ public sealed class HeaderFooterShapeCaretTests
         if (kind == "field") { target.Runs.Clear(); target.Runs.Add(new("A")); target.Runs.Add(new("DATE") { FieldKind = RunFieldKind.Date }); target.Runs.Add(new("B")); }
         shape = new Shape(ShapeKind.TextBox, kind.EndsWith("wrapped", StringComparison.Ordinal) ? 60 : 220, kind.EndsWith("wrapped", StringComparison.Ordinal) ? 220 : 90, "#A7D96D")
         { Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront, HorizontalOffsetPt = 15, VerticalOffsetPt = 25 }, RotationAngle = kind == "rotated" ? 27 : 0 };
-        shape.TextParagraphs.Add(target);
+        if (kind != "empty") shape.TextParagraphs.Add(target);
         if (kind == "multi-wrapped") shape.TextParagraphs.Add(Text("SECOND PARA WRAPPED END", "HF_TARGET"));
         anchor = Text("HF_ANCHOR", "Normal");
         ModelGroup? group = null;
@@ -313,7 +348,7 @@ public sealed class HeaderFooterShapeCaretTests
             group = new ModelGroup { WidthPt = 280, HeightPt = 120, RotationAngle = kind == "group" ? 19 : 0,
                 FlipH = kind == "group", Placement = new FloatingPlacement { Wrapping = ImageWrapping.InFront, HorizontalOffsetPt = 15, VerticalOffsetPt = 25 } };
             group.Children.Add(new Shape(ShapeKind.Rectangle, 10, 10, "#FFFFFF")); group.Children.Add(shape);
-            group.ChildOffsets.Add((0, 0)); group.ChildOffsets.Add((10, 5)); anchor.Runs.Add(ModelRun.FromDrawingGroup(group));
+            group.ChildOffsets.Add((0, 0)); group.ChildOffsets.Add((kind == "behind-group" ? 0 : 10, 5)); anchor.Runs.Add(ModelRun.FromDrawingGroup(group));
         }
         else anchor.Runs.Add(ModelRun.FromShape(shape));
         if (kind is "behind" or "behind-group")
@@ -323,9 +358,10 @@ public sealed class HeaderFooterShapeCaretTests
             if (group is not null) group.Placement = placement; else shape.Placement = placement;
         }
         HeaderFooter story;
-        if (kind == "ordered")
+        if (kind is "ordered" or "ordered-clipped")
         {
             var table = Table.Create(1, 1); table.AutoFit = AutoFitMode.Fixed; table.PreferredWidthPt = 360; table.ColumnWidthsPt.Clear(); table.ColumnWidthsPt.Add(360);
+            if (kind == "ordered") { table.Rows[0].HeightPt = 160; table.Rows[0].HeightRule = TableRowHeightRule.AtLeast; }
             table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(anchor); story = HeaderFooter.FromOrderedBlocks([table]);
         }
         else story = new HeaderFooter { Paragraphs = { anchor } };
@@ -346,16 +382,37 @@ public sealed class HeaderFooterShapeCaretTests
     private static void Layout(DocumentView view) { view.Measure(new Size(900, 800)); view.Arrange(new Rect(0, 0, 900, 800)); }
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
     private static Point Center(DocumentView.HeaderFooterShapeQuad quad) => new((quad.TopLeft.X + quad.TopRight.X + quad.BottomRight.X + quad.BottomLeft.X) / 4, (quad.TopLeft.Y + quad.TopRight.Y + quad.BottomRight.Y + quad.BottomLeft.Y) / 4);
-    private sealed record CaretPaint(Geometry Geometry, Matrix Transform)
-    { internal Rect Bounds => Geometry.Bounds.TransformToAABB(Transform); internal bool Contains(Point point) => Geometry.FillContains(point.Transform(Transform.Invert())); }
-    private static CaretPaint PaintCaret(DocumentView view)
-    { var group = new DrawingGroup(); using (var context = group.Open()) view.Render(context); return Carets(group, Matrix.Identity).Should().ContainSingle("one exact normal native caret must paint").Which; }
-    private static IEnumerable<CaretPaint> Carets(DrawingGroup group, Matrix parent)
+    private sealed record PaintClip(Geometry Shape, Matrix Transform);
+    private sealed record CaretPaint(Geometry Shape, Matrix Transform, IReadOnlyList<PaintClip> Clips)
+    {
+        internal Rect Bounds
+        {
+            get
+            {
+                var bounds = Shape.Bounds.TransformToAABB(Transform);
+                foreach (var clip in Clips) bounds = bounds.Intersect(clip.Shape.Bounds.TransformToAABB(clip.Transform));
+                return bounds;
+            }
+        }
+        internal bool Contains(Point point) => Shape.FillContains(point.Transform(Transform.Invert()))
+            && Clips.All(clip => clip.Shape.FillContains(point.Transform(clip.Transform.Invert())));
+    }
+    private static CaretPaint PaintCaret(DocumentView view) => PaintedGeometry(view, Colors.Black)
+        .Should().ContainSingle("one visible exact native caret must paint through its real clips").Which;
+    private static CaretPaint[] PaintedGeometry(DocumentView view, Color color)
+    { var group = new DrawingGroup(); using (var context = group.Open()) view.Render(context); return GeometryPaints(group, Matrix.Identity, color, []).ToArray(); }
+    private static IEnumerable<CaretPaint> GeometryPaints(DrawingGroup group, Matrix parent, Color color, IReadOnlyList<PaintClip> parents)
     {
         var transform = (group.Transform?.Value ?? Matrix.Identity) * parent;
+        IReadOnlyList<PaintClip> clips = group.ClipGeometry is { } clip ? [.. parents, new PaintClip(clip, transform)] : parents;
         foreach (var child in group.Children)
-            if (child is DrawingGroup nested) foreach (var caret in Carets(nested, transform)) yield return caret;
-            else if (child is GeometryDrawing { Geometry: { } geometry, Pen: null, Brush: ISolidColorBrush brush } && brush.Color == Colors.Black) yield return new(geometry, transform);
+            if (child is DrawingGroup nested) foreach (var caret in GeometryPaints(nested, transform, color, clips)) yield return caret;
+            else if (child is GeometryDrawing { Geometry: { } geometry, Brush: ISolidColorBrush brush } painted && brush.Color == color
+                && (color != Colors.Black || painted.Pen is null))
+            {
+                var paint = new CaretPaint(geometry, transform, clips.ToArray());
+                if (paint.Bounds.Width > 0 && paint.Bounds.Height > 0) yield return paint;
+            }
     }
     private static void EqualRect(Rect actual, Rect expected) { actual.X.Should().BeApproximately(expected.X, 0.001); actual.Y.Should().BeApproximately(expected.Y, 0.001); actual.Width.Should().BeApproximately(expected.Width, 0.001); actual.Height.Should().BeApproximately(expected.Height, 0.001); }
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new { body = document.Blocks.Cast<Paragraph>().ToArray(), header = document.FinalSectionHeadersFooters.Header,
