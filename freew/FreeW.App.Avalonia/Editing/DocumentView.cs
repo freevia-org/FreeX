@@ -6896,6 +6896,7 @@ public sealed partial class DocumentView : Control
         _shapeTextCaretStops.Clear();
         ClearHeaderFooterTableLayout();
         _headerFooterItems.Clear();
+        ClearHeaderFooterShapes();
         ClearNoteTextLayouts();       // AV-NOTERENDER: lines before their caches/font scope
         _noteSeparators.Clear();      // AV-NOTERENDER
         _endnoteExtentDip = 0;        // AV-NOTERENDER
@@ -7080,6 +7081,7 @@ public sealed partial class DocumentView : Control
         }
 
         ApplyProjectedPageFlowTransform();
+        BuildHeaderFooterShapes();
     }
 
     private void ApplyPageVerticalAlignment()
@@ -8266,7 +8268,8 @@ public sealed partial class DocumentView : Control
                     CaptureHeaderFooterParagraphDecoration(hf, para, paraIdx, pf, paragraphFirst,
                         _contentLeft, paragraphTop, availWidth, y - paragraphTop, pageNumber - 1);
             }
-            if (EmitHeaderFooterCaseParagraph(para, y, availWidth, paraTarget, slot,
+            if (!para.Runs.Any(run => run.Shape is not null || run.DrawingGroup is not null)
+                && EmitHeaderFooterCaseParagraph(para, y, availWidth, paraTarget, slot,
                 pageNumberText, pageCount, sectionOrdinal, sectionPageCount, tableStyleBold, out var caseReservation))
             {
                 y += caseReservation;
@@ -8374,6 +8377,22 @@ public sealed partial class DocumentView : Control
                     ? caseFieldText : HeaderFooterVisualPlanner.ResolveFieldText(run, fieldResolutionContext);
                 var isField = fieldText is not null;
                 var text = fieldText ?? run.Text;
+                if (CreateHeaderFooterDrawing(run, para, paraTarget, runIndex, pageNumber - 1,
+                        _contentLeft) is { } drawing)
+                {
+                    FlushText();
+                    segments.Add(new HfSegment
+                    {
+                        StopIndex = stopIndex, Drawing = drawing, Fmt = effectiveFormatting,
+                        ModelStart = modelOffset, RunIndex = runIndex, Control = run.Control,
+                        Width = drawing.IsFloating ? 0 : drawing.Width,
+                        Height = drawing.IsFloating ? 0 : drawing.Height,
+                    });
+                    modelOffset += run.Text.Length;
+                    segModelStart = modelOffset;
+                    continue;
+                }
+
                 if (run.Image is { } image)
                 {
                     FlushText();
@@ -8453,13 +8472,13 @@ public sealed partial class DocumentView : Control
 
             // Whether the paragraph contains any tab characters at all.
             var hasAnyTab = stopIndex > 0;
-            var hasVisualObjects = segments.Any(s => s.Image is not null || s.EmbeddedObject is not null);
+            var hasVisualObjects = segments.Any(s => s.Image is not null || s.EmbeddedObject is not null || s.Drawing is not null);
 
             // Compute the line height from the first non-empty segment (or use DefaultFontSizePt).
             var lineH = DefaultFontSizePt * PxPerPoint * 1.3;
             foreach (var segment in segments)
             {
-                if (segment.Image is not null || segment.EmbeddedObject is not null)
+                if (segment.Image is not null || segment.EmbeddedObject is not null || segment.Drawing is not null)
                 {
                     lineH = Math.Max(lineH, segment.Height);
                     continue;
@@ -8489,7 +8508,7 @@ public sealed partial class DocumentView : Control
             var defaultRightPx  = availWidth;
 
             double SegmentWidth(HfSegment segment) =>
-                segment.Image is not null || segment.EmbeddedObject is not null
+                segment.Image is not null || segment.EmbeddedObject is not null || segment.Drawing is not null
                     ? segment.Width
                     : string.IsNullOrEmpty(segment.Text)
                         ? 0
@@ -8502,6 +8521,7 @@ public sealed partial class DocumentView : Control
                 {
                     Text             = segment.Text,
                     Fmt              = segment.Fmt,
+                    Drawing          = segment.Drawing,
                     Image            = segment.Image,
                     ImageSignature   = segment.ImageSignature,
                     EmbeddedObject   = segment.EmbeddedObject,
@@ -8510,14 +8530,14 @@ public sealed partial class DocumentView : Control
                     Control          = segment.Control,
                     Slot             = slot,
                     Width            = width,
-                    Height           = segment.Image is not null || segment.EmbeddedObject is not null
+                    Height           = segment.Image is not null || segment.EmbeddedObject is not null || segment.Drawing is not null
                         ? segment.Height
                         : lineH,
                     X                = itemX,
                     Y                = y,
                     AvailableWidth   = 0,
                     Alignment        = TextAlignment.Left,
-                    Target           = segment.Image is null && segment.EmbeddedObject is null ? paraTarget : null,
+                    Target           = segment.Image is null && segment.EmbeddedObject is null && segment.Drawing is null ? paraTarget : null,
                     LineHeight       = lineH,
                     ModelStartOffset = segment.ModelStart,
                     OwnerTarget      = paraTarget,
@@ -8548,7 +8568,7 @@ public sealed partial class DocumentView : Control
             else if (!hasAnyTab)
             {
                 var visible = segments
-                    .Where(s => s.Image is not null || s.EmbeddedObject is not null || !string.IsNullOrEmpty(s.Text))
+                    .Where(s => s.Image is not null || s.EmbeddedObject is not null || s.Drawing is not null || !string.IsNullOrEmpty(s.Text))
                     .ToList();
                 if (visible.Count == 0)
                 {
@@ -8585,7 +8605,7 @@ public sealed partial class DocumentView : Control
                 foreach (var group in segments.GroupBy(s => s.StopIndex).OrderBy(g => g.Key))
                 {
                     var visible = group
-                        .Where(s => s.Image is not null || s.EmbeddedObject is not null || !string.IsNullOrEmpty(s.Text))
+                        .Where(s => s.Image is not null || s.EmbeddedObject is not null || s.Drawing is not null || !string.IsNullOrEmpty(s.Text))
                         .ToList();
                     if (visible.Count == 0)
                         continue;
@@ -13320,9 +13340,11 @@ public sealed partial class DocumentView : Control
         {
             DrawHeaderFooterTableSurfaces(context);
             DrawHeaderFooterParagraphDecorations(context);
+            DrawHeaderFooterShapes(context, behindText: true);
             foreach (var item in _headerFooterItems)
             {
                 using var tableClip = PushHeaderFooterTableClip(context, item);
+                if (item.Drawing is not null) continue;
                 DrawHeaderFooterSelection(context, item);
                 if (item.CaseLayout is { } projected)
                 {
@@ -13392,6 +13414,8 @@ public sealed partial class DocumentView : Control
 
                 context.DrawText(ft, new Point(item.X + alignOffset, item.Y + baselineOffsetDip));
             }
+
+            DrawHeaderFooterShapes(context, behindText: false);
 
             // AV-NOTERENDER: footnote-band separators + footnote/endnote text (pre-computed in
             // BuildFootnoteItems / BuildEndnoteItems). Separators draw first so the text sits below them.
@@ -14162,7 +14186,7 @@ public sealed partial class DocumentView : Control
     /// Applies rotation/flip transforms around the shape centre when present, then draws
     /// the geometry (fill + outline) followed by any centred shape text.
     /// </summary>
-    private void DrawFloatingShape(DrawingContext context, FloatingShapeData sd)
+    private void DrawFloatingShape(DrawingContext context, FloatingShapeData sd, bool bodyInteraction = true)
     {
         var rect = sd.Rect;
         var cx = rect.X + rect.Width  / 2;
@@ -14240,7 +14264,7 @@ public sealed partial class DocumentView : Control
             {
                 var origin = ShapeTextLayoutOrigin(rect, textLayout);
                 using var clip = context.PushClip(rect);
-                DrawShapeTextSelection(context, sd, rect, textLayout, origin, new Point(cx, cy));
+                if (bodyInteraction) DrawShapeTextSelection(context, sd, rect, textLayout, origin, new Point(cx, cy));
                 IDisposable? rotation = null;
                 if (sd.TextDirection is ShapeTextDirection.Rotate90 or ShapeTextDirection.Rotate270)
                 {
@@ -14284,7 +14308,7 @@ public sealed partial class DocumentView : Control
                 // Suppressed while a range selection is active, matching the body/header-footer carets.
                 // The extra block/run/child-path check guards against drawing the caret while rendering a
                 // different (non-active) shape that merely shares this pass's loop.
-                if (IsFocused && CurrentShapeTextSelection is null
+                if (bodyInteraction && IsFocused && CurrentShapeTextSelection is null
                     && TryGetActiveShapeCaretStop(out var caretStop)
                     && caretStop.BlockIndex == sd.BlockIndex
                     && caretStop.RunIndex == sd.RunIndex
@@ -28747,6 +28771,7 @@ public sealed partial class DocumentView : Control
         public int ModelStart;
         public InlineImage? Image;
         public string? ImageSignature;
+        public HfDrawingAnchor? Drawing;
         public EmbeddedObjectVisualPlan? EmbeddedObject;
         public AvaloniaRenderedImage? EmbeddedObjectIcon;
         public int RunIndex = -1;
@@ -28773,6 +28798,7 @@ public sealed partial class DocumentView : Control
         public TextAlignment Alignment;
         public InlineImage? Image;
         public string? ImageSignature;
+        public HfDrawingAnchor? Drawing;
         public EmbeddedObjectVisualPlan? EmbeddedObject;
         public AvaloniaRenderedImage? EmbeddedObjectIcon;
         public int RunIndex = -1;
@@ -29102,7 +29128,8 @@ public sealed partial class DocumentView : Control
     private FloatingGroupData BuildFloatingGroupData(
         FreeW.Core.Model.DrawingGroup group,
         DocumentFloatingObjectSnapshot snapshot,
-        IReadOnlyList<int>? pathPrefix = null)
+        IReadOnlyList<int>? pathPrefix = null,
+        bool publishBodyCaretStops = true)
     {
         var children = new List<FloatingGroupChildData>();
         var planChildren = DrawingObjectVisualPlanner.BuildVisualPlan(group, snapshot)
@@ -29173,7 +29200,7 @@ public sealed partial class DocumentView : Control
                     childData.Shape.Model = childShape;
                     childData.Shape.TextLayout = BuildFloatingShapeTextLayout(
                         childData.Shape, childRect);
-                    BuildShapeTextCaretStops(childData.Shape);
+                    if (publishBodyCaretStops) BuildShapeTextCaretStops(childData.Shape);
                     break;
 
                 case DocumentFloatingObjectKind.Chart when child is Chart chart:
@@ -29208,7 +29235,7 @@ public sealed partial class DocumentView : Control
                             nestedGroup.FlipH,
                             nestedGroup.FlipV,
                             snapshot.WrapTextSide),
-                        childPath);
+                        childPath, publishBodyCaretStops);
                     break;
 
                 default:
@@ -30126,7 +30153,7 @@ public sealed partial class DocumentView : Control
     /// and dispatching to the child-type-specific draw method. Z-order within the group follows child
     /// list order (no per-child z-order on the DrawingGroup model — children are always painted front-to-back).
     /// </summary>
-    private void DrawFloatingGroup(DrawingContext context, FloatingGroupData gd)
+    private void DrawFloatingGroup(DrawingContext context, FloatingGroupData gd, bool bodyInteraction = true)
     {
         IDisposable? transformState = null;
         if (gd.RotationAngle != 0 || gd.FlipH || gd.FlipV)
@@ -30149,7 +30176,7 @@ public sealed partial class DocumentView : Control
                     break;
 
                 case FloatingGroupChildData.ChildKind.Shape when child.Shape is { } sd:
-                    DrawFloatingShape(context, sd);
+                    DrawFloatingShape(context, sd, bodyInteraction);
                     break;
 
                 case FloatingGroupChildData.ChildKind.Chart when child.Chart is { } cd:
@@ -30165,7 +30192,7 @@ public sealed partial class DocumentView : Control
                     break;
 
                 case FloatingGroupChildData.ChildKind.Group when child.Group is { } nestedGroup:
-                    DrawFloatingGroup(context, nestedGroup);
+                    DrawFloatingGroup(context, nestedGroup, bodyInteraction);
                     break;
             }
         }

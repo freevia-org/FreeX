@@ -238,7 +238,7 @@ public sealed partial class DocumentView
                         : HeaderFooterTableParagraphMap.ResolveParagraphIndex(story,
                             new HeaderFooterTableParagraphAddress(cell.RowIndex, cell.CellIndex, paragraphIndex));
                     var target = targetFactory is not null && flatIndex >= 0 ? targetFactory(flatIndex) : null;
-                    var casePlan = paragraph.Runs.Any(run => run.Text.Contains('\t')) ? null
+                    var casePlan = paragraph.Runs.Any(run => run.Text.Contains('\t') || run.Shape is not null || run.DrawingGroup is not null) ? null
                         : BuildHeaderFooterCasePlan(paragraph, cell.Fill.EffectiveBold,
                             CaseFieldContext(pageNumberText, pageCount, sectionOrdinal, sectionPageCount), allowOrdinaryFields: true);
                     if (story.HasOrderedBlocks && paragraph.Runs.Count == 0)
@@ -289,7 +289,7 @@ public sealed partial class DocumentView
                         for (var index = before; index < _headerFooterItems.Count; index++)
                         {
                             var item = _headerFooterItems[index];
-                            if (item.Image is not null || item.EmbeddedObject is not null)
+                            if (item.Image is not null || item.EmbeddedObject is not null || item.Drawing is { IsFloating: false })
                                 natural = Math.Max(natural, item.Y - y + item.Height);
                             else if (HeaderFooterContainsSoftBreak(item.Text))
                             {
