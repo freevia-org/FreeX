@@ -50,13 +50,15 @@ public sealed partial class MainWindow
                     return;
                 }
 
+                var pixelWidth = checked((int)visual.Bounds.Width);
+                var pixelHeight = checked((int)visual.Bounds.Height);
                 using var target = new global::Avalonia.Media.Imaging.RenderTargetBitmap(
-                    new global::Avalonia.PixelSize(plan.PixelWidth, plan.PixelHeight),
+                    new global::Avalonia.PixelSize(pixelWidth, pixelHeight),
                     new global::Avalonia.Vector(96, 96));
                 target.Render(visual);
                 using var stream = new MemoryStream();
                 target.Save(stream);
-                var image = new PlatformClipboardImage(stream.ToArray(), plan.PixelWidth, plan.PixelHeight);
+                var image = new PlatformClipboardImage(stream.ToArray(), pixelWidth, pixelHeight);
                 var write = await _platformClipboard.WriteAsync(new PlatformClipboardContent(Image: image));
                 if (write.Status == PlatformClipboardWriteStatus.Unavailable)
                 {
@@ -89,6 +91,24 @@ public sealed partial class MainWindow
         var sheet = _session.ActiveSheet;
         if (viewport.RowMetrics.Count == 0 || viewport.ColMetrics.Count == 0)
             return null;
+
+        // Mixed small and ordinary metrics grow by each cell's display minimum. Bound the
+        // complete rendered extent before building controls or allocating the bitmap.
+        if (!ScreenPictureViewportPlanner.TryPlan(
+                _ => (
+                    viewport.ColMetrics.Sum(metric => Math.Max(MinimumDisplayedColumnWidth, metric.Width)),
+                    viewport.RowMetrics.Sum(metric => Math.Max(MinimumDisplayedRowHeight, metric.Height)),
+                    viewport.RowMetrics.Count,
+                    viewport.ColMetrics.Count),
+                plan.Range,
+                zoomFactor,
+                minimumColumnWidthDip: 0,
+                minimumRowHeightDip: 0,
+                out var renderedPlan))
+        {
+            return null;
+        }
+        plan = renderedPlan;
 
         var cellsByAddress = viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col));
         var rowMetrics = viewport.RowMetrics;
@@ -165,8 +185,11 @@ public sealed partial class MainWindow
             }
         }
 
-        AddCellTextOverflowOverlayToGrid(grid, cellsByAddress, rowMetrics, colMetrics, showHeadings: false, zoomFactor);
+        AddCellTextOverflowOverlayToGrid(
+            grid, cellsByAddress, rowMetrics, colMetrics,
+            showHeadings: false, zoomFactor, renderingViewport: viewport);
         var objectOverlay = CreateScreenPictureObjectOverlay(viewport, plan, zoomFactor, ownedResources);
+        objectOverlay.ZIndex = 100;
         global::Avalonia.Controls.Grid.SetRowSpan(objectOverlay, rowMetrics.Count);
         global::Avalonia.Controls.Grid.SetColumnSpan(objectOverlay, colMetrics.Count);
         grid.Children.Add(objectOverlay);

@@ -356,6 +356,61 @@ public sealed class NativeDocumentActivationPreservationTests
             context.AssertRecentFiles(b, c);
     });
 
+    // These are harness watchdog contracts, not native activation latency assertions.
+    [Fact]
+    public Task ActivationWatchdog_CompletedSuccessAfterDeadline_IsAccepted() => Run(async context =>
+    {
+        (await context.CompleteAsync(Task.CompletedTask, watchdogTimeout: TimeSpan.Zero)).Should().Be(0);
+    });
+
+    [Fact]
+    public Task ActivationWatchdog_CompletedFaultAfterDeadline_PropagatesOriginalFailure() => Run(async context =>
+    {
+        var expected = new InvalidOperationException("synthetic activation task failure");
+        var operation = Task.FromException(expected);
+        try
+        {
+            var actual = await Assert.ThrowsAsync<InvalidOperationException>(() =>
+                context.CompleteAsync(operation, watchdogTimeout: TimeSpan.Zero));
+            actual.Should().BeSameAs(expected);
+        }
+        finally
+        {
+            // Observe the controlled fault even when the old watchdog masks it in the red baseline.
+            _ = operation.Exception;
+        }
+    });
+
+    [Fact]
+    public Task ActivationWatchdog_CompletedCancellationAfterDeadline_PropagatesCancellation() => Run(async context =>
+    {
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var operation = Task.FromCanceled(cancellation.Token);
+        var actual = await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            context.CompleteAsync(operation, watchdogTimeout: TimeSpan.Zero));
+        actual.CancellationToken.Should().Be(cancellation.Token);
+    });
+
+    [Fact]
+    public Task ActivationWatchdog_PendingTaskAfterDeadline_StillTimesOut() => Run(async context =>
+    {
+        var pending = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        try
+        {
+            var actual = await Assert.ThrowsAsync<TimeoutException>(() =>
+                context.CompleteAsync(pending.Task, watchdogTimeout: TimeSpan.Zero));
+            actual.Message.Should().Be("The shipping native activation did not complete after its dialogs were canceled.");
+            pending.Task.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            // Retire and await this exact controlled task; no background worker or orphan is created.
+            pending.TrySetResult();
+            await pending.Task;
+        }
+    });
+
     private static Task Run(Func<ActivationContext, Task> test) => Session.Dispatch(async () =>
     {
         Windows().Should().BeEmpty("this fixture must not own another test's shipping windows");
@@ -532,7 +587,10 @@ public sealed class NativeDocumentActivationPreservationTests
 
         // Cancel unexpected real dialogs so a regression becomes an assertion, not a hung host.
         // The busy-window case deliberately retains its already pending ordinary-Open dialog.
-        public async Task<int> CompleteAsync(Task task, Window? retainedDialog = null)
+        public async Task<int> CompleteAsync(
+            Task task,
+            Window? retainedDialog = null,
+            TimeSpan? watchdogTimeout = null)
         {
             var dismissed = new HashSet<Window>();
             var elapsed = Stopwatch.StartNew();
@@ -544,7 +602,7 @@ public sealed class NativeDocumentActivationPreservationTests
                         CancelDialog(dialog);
                 if (!task.IsCompleted)
                     await Task.Delay(10);
-                if (elapsed.Elapsed > TimeSpan.FromSeconds(15))
+                if (!task.IsCompleted && elapsed.Elapsed > (watchdogTimeout ?? TimeSpan.FromSeconds(15)))
                     throw new TimeoutException("The shipping native activation did not complete after its dialogs were canceled.");
             } while (!task.IsCompleted);
             try
