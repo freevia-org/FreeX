@@ -155,14 +155,49 @@ static void RunInsertRebaseCases(void) {
     }
 }
 
+// Observation-first extension: an active mark and an explicit absolute CURRENT-storage
+// insert range are independent state. No predicted final selection/storage golden is used.
+static void RunActiveMarkInsertCases(void) {
+    NSArray *vectors = @[
+        @{@"case": @"marked-insert-before-shorter", @"replacement": Range(NSMakeRange(4, 3)), @"text": @"X"},
+        @{@"case": @"marked-insert-before-longer", @"replacement": Range(NSMakeRange(4, 3)), @"text": @"LONGER"},
+        @{@"case": @"marked-insert-overlap-left-shorter", @"replacement": Range(NSMakeRange(10, 3)), @"text": @"X"},
+        @{@"case": @"marked-insert-overlap-left-longer", @"replacement": Range(NSMakeRange(10, 3)), @"text": @"LONGER"},
+        @{@"case": @"marked-insert-exact-mark-shorter", @"replacement": Range(NSMakeRange(11, 5)), @"text": @"X"},
+        @{@"case": @"marked-insert-exact-mark-longer", @"replacement": Range(NSMakeRange(11, 5)), @"text": @"LONGER"},
+        @{@"case": @"marked-insert-after-shorter", @"replacement": Range(NSMakeRange(19, 3)), @"text": @"X"},
+        @{@"case": @"marked-insert-after-longer", @"replacement": Range(NSMakeRange(19, 3)), @"text": @"LONGER"},
+    ];
+    for (NSDictionary *vector in vectors) {
+        RunCase(vector[@"case"], ^(Probe *p, NSMutableDictionary *d) {
+            d[@"inputs"] = @{@"initialText": InitialText, @"initialSelection": Range(NSMakeRange(11, 2)),
+                @"markedText": @"DRAFT", @"selectedInNewMark": Range(NSMakeRange(2, 1)),
+                @"markedReplacement": Range(NSMakeRange(NSNotFound, 0)),
+                @"insertReplacement": vector[@"replacement"], @"insertText": vector[@"text"]};
+            [p.view setSelectedRange:NSMakeRange(11, 2)]; Stage(p, d, @"selected-before-mark");
+            @try { Mark(p, @"DRAFT", NSMakeRange(2, 1), NSMakeRange(NSNotFound, 0)); }
+            @finally { Stage(p, d, @"after-mark"); }
+            @try { [p.view insertText:vector[@"text"] replacementRange:ReadRange(vector[@"replacement"])]; }
+            @finally { Stage(p, d, @"after-insert"); }
+        }, ^(NSDictionary *d, NSMutableArray *c) {
+            Check(c, @"initial-selection-established", [d[@"stages"][1][@"selected"] isEqual:Range(NSMakeRange(11, 2))]);
+            RelativeSelection(d[@"stages"][2], NSMakeRange(2, 1), c);
+            // Final storage, selection, mark and notifications remain observations. In particular
+            // do not infer whether an earlier mark is first removed, accepted or independently kept.
+        });
+    }
+}
+
 int main(int argc, const char *argv[]) {
     BOOL insertRebase = argc == 3 && strcmp(argv[1], "--case-set") == 0
         && strcmp(argv[2], "insert-rebase-v1") == 0;
-    if (argc != 1 && !insertRebase) {
+    BOOL activeMarkInsert = argc == 3 && strcmp(argv[1], "--case-set") == 0
+        && strcmp(argv[2], "active-mark-insert-v1") == 0;
+    if (argc != 1 && !insertRebase && !activeMarkInsert) {
         fputs("{\"kind\":\"fatal\",\"error\":\"unknown-case-set\"}\n", stdout);
         return 64;
     }
-    NSString *protocol = insertRebase ? @"ime-insert-rebase-v1" : @"ime-reference-v1";
+    NSString *protocol = activeMarkInsert ? @"ime-active-mark-insert-v1" : insertRebase ? @"ime-insert-rebase-v1" : @"ime-reference-v1";
     struct rlimit zero = {0, 0}; setrlimit(RLIMIT_CORE, &zero);
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -173,7 +208,9 @@ int main(int argc, const char *argv[]) {
                @"appKitVersion": @(NSAppKitVersionNumber), @"windowCreated": @NO,
                @"screenObserved": @NO, @"physicalIme": @NO});
 
-        if (insertRebase) {
+        if (activeMarkInsert) {
+            RunActiveMarkInsertCases();
+        } else if (insertRebase) {
             RunInsertRebaseCases();
         } else {
         RunCase(@"initial-mark-unspecified", ^(Probe *p, NSMutableDictionary *d) {

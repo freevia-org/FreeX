@@ -24,8 +24,15 @@ INSERT_REBASE_CASES = (
     "insert-selection-shorter", "insert-selection-longer",
     "insert-after-shorter", "insert-after-longer",
 )
+ACTIVE_MARK_INSERT_CASES = (
+    "marked-insert-before-shorter", "marked-insert-before-longer",
+    "marked-insert-overlap-left-shorter", "marked-insert-overlap-left-longer",
+    "marked-insert-exact-mark-shorter", "marked-insert-exact-mark-longer",
+    "marked-insert-after-shorter", "marked-insert-after-longer",
+)
 CASE_SETS = {"legacy": (PROTOCOL, CASES),
-             "insert-rebase-v1": ("ime-insert-rebase-v1", INSERT_REBASE_CASES)}
+             "insert-rebase-v1": ("ime-insert-rebase-v1", INSERT_REBASE_CASES),
+             "active-mark-insert-v1": ("ime-active-mark-insert-v1", ACTIVE_MARK_INSERT_CASES)}
 
 
 def sha(path):
