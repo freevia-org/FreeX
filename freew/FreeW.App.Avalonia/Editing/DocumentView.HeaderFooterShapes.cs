@@ -94,7 +94,7 @@ public sealed partial class DocumentView
         var heightPt = group?.HeightPt ?? shape!.HeightPt;
         var width = (widthPt > 0 ? widthPt : 120) * PxPerPoint;
         var height = (heightPt > 0 ? heightPt : 80) * PxPerPoint;
-        return new(paragraph, run, runIndex, target, pageIndex, frameLeft, shape, group, width, height, floating);
+        return new(paragraph, run, runIndex, target.Value, pageIndex, frameLeft, shape, group, width, height, floating);
     }
 
     // Materialize only the final items: ordered/table-local Y, footer shifts and projected page flow
