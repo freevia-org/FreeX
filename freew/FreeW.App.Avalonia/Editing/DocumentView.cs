@@ -26227,7 +26227,7 @@ public sealed partial class DocumentView : Control
 
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
-        if (HasHeaderFooterShapeCaretDomain) return Array.Empty<DocumentFormattingTextRange>();
+        if (HasHeaderFooterShapeCaretDomain) return HeaderFooterShapeSelectionFormattingRanges();
         var ranges = new List<DocumentFormattingTextRange>();
         if (_bodyNestedCaret is not null)
             return TryBodySelectionFormattingRanges(out var bodyRanges) ? bodyRanges : ranges;

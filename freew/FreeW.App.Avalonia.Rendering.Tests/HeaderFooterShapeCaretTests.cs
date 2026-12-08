@@ -216,7 +216,10 @@ public sealed class HeaderFooterShapeCaretTests
         using var fixture = new Fixture("direct"); var view = fixture.View;
         view.PlaceCaretInHeaderFooterShape(fixture.Instance().SourceTarget, 0, 0, 1).Should().BeTrue(); Press(view, Key.Right, KeyModifiers.Shift);
         view.SelectedText.Should().Be("A"); view.GetSelectionRichSnapshot().Document.Should().BeSameAs(fixture.Owner.Document);
-        view.GetSelectionRichSnapshot().Ranges.Should().BeEmpty(); view.TryGetDisplaySelectionProjection(out _, out _).Should().BeFalse();
+        var selectedSource = view.GetSelectionRichSnapshot().Ranges.Should().ContainSingle().Which;
+        selectedSource.Paragraph.Should().BeSameAs(fixture.Shape.TextParagraphs[0]);
+        selectedSource.StartOffset.Should().Be(1); selectedSource.EndOffset.Should().Be(2);
+        view.TryGetDisplaySelectionProjection(out _, out _).Should().BeFalse();
         view.HasUnsupportedRichDisplaySelection().Should().BeTrue(); view.IsDisplaySelectionDeletionBlocked().Should().BeTrue();
         var before = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState();
         view.TryDeleteSelection().Should().BeFalse(); view.PastePlainText("PASTE").Should().BeFalse(); view.PasteMergeFormatting("PASTE").Should().BeFalse();

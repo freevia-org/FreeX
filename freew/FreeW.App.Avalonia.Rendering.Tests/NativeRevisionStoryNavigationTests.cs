@@ -152,7 +152,22 @@ public sealed class NativeRevisionStoryNavigationTests
                     if (surface.EndsWith("-cell", StringComparison.Ordinal))
                         intendedEditor.CaretTableCell().Should().NotBeNull();
                 }
-                else if (surface.EndsWith("-shape", StringComparison.Ordinal))
+                else if (surface == "header-shape")
+                {
+                    intendedEditor.HeaderFooterShapeCaretInfo.Should().NotBeNull();
+                    var shapeCaret = intendedEditor.HeaderFooterShapeCaretInfo!.Value;
+                    shapeCaret.ParagraphIndex.Should().Be(0);
+                    shapeCaret.Slot.Should().Be(StoryHeaderFooterSlot.Header);
+                    shapeCaret.SourceTarget.Shape.TextParagraphs[shapeCaret.ParagraphIndex].Should().BeSameAs(target);
+                    intendedEditor.ShapeTextCaretInfo.Should().BeNull("HF navigation has its own physical source, never a fictional BODY address");
+                    intendedEditor.TryGetHeaderFooterShapeRenderInstance(shapeCaret.SourceTarget, shapeCaret.PhysicalPageIndex, out var instance)
+                        .Should().BeTrue();
+                    var stop = instance.CaretStops.Last(item => item.ParagraphIndex == shapeCaret.ParagraphIndex
+                        && item.RunIndex == shapeCaret.RunIndex && item.Offset == shapeCaret.Offset);
+                    intendedEditor.CaretLeft.Should().BeApproximately(stop.Rect.X, 0.001);
+                    intendedEditor.CaretTop.Should().BeApproximately(stop.Rect.Y, 0.001);
+                }
+                else if (surface == "body-shape")
                 {
                     intendedEditor.ShapeTextCaretInfo.Should().NotBeNull();
                     intendedEditor.ShapeTextCaretInfo!.Value.TextParagraphIndex.Should().Be(0);
