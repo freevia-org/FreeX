@@ -101,7 +101,18 @@ public sealed class NativeHeaderFooterDrawingCompatibilityTests
             NonVisualNames = grouped ? new(null, "GroupChild:Image") : new("Container Ω", "Object Ψ"),
             RotationAngle = 15, FlipH = true,
         };
-        if (grouped) return Write(GroupDocument(wordArt));
+        if (grouped)
+        {
+            // Author the input frame independently: the group writer historically replaced the
+            // explicit WordArt extent with its text-size estimate. Reader fidelity must be tested
+            // against the authored wire, and public Save must preserve that same frame.
+            return Patch(Write(GroupDocument(wordArt)), root =>
+            {
+                var extent = root.Descendants(Wpg + "wgp").Single().Elements(Wps + "wsp").First()
+                    .Element(Wps + "spPr")!.Element(A + "xfrm")!.Element(A + "ext")!;
+                extent.SetAttributeValue("cx", "1143000"); extent.SetAttributeValue("cy", "508000");
+            });
+        }
         var document = Base(); var anchor = new Paragraph(); anchor.Runs.Add(Run.FromWordArt(wordArt));
         document.Header = new HeaderFooter { Paragraphs = { anchor } }; return Write(document);
     }
@@ -138,6 +149,9 @@ public sealed class NativeHeaderFooterDrawingCompatibilityTests
     private static void AssertWordArtXml(byte[] bytes, bool grouped)
     {
         var root = Xml(bytes); var shape = root.Descendants(Wps + "wsp").First();
+        var extent = shape.Element(Wps + "spPr")!.Element(A + "xfrm")!.Element(A + "ext")!;
+        ((string?)extent.Attribute("cx")).Should().Be("1143000", "the original and saved authored frame is 90pt wide");
+        ((string?)extent.Attribute("cy")).Should().Be("508000", "the original and saved authored frame is 40pt high");
         ((string?)shape.Element(Wps + "spPr")!.Element(A + "solidFill")!.Element(A + "srgbClr")!.Attribute("val")).Should().Be("1F4E79");
         ((string?)shape.Element(Wps + "cNvPr")!.Attribute("name")).Should().Be(grouped ? "GroupChild:Image" : "Object Ψ");
         if (!grouped) ((string?)root.Descendants(Wp + "docPr").Single().Attribute("name")).Should().Be("Container Ω");
