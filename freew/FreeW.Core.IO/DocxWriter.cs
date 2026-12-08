@@ -5402,9 +5402,7 @@ public static partial class DocxWriter
             part.NativeArtisticSourceRelationshipId
                 ?? (part.HasEmbeddedPayload ? part.RelationshipId : null),
             image.HasBakedArtisticEffectPreview);
-        var blipFill = new XElement(Pic + "blipFill",
-            blip,
-            new XElement(A + "stretch", new XElement(A + "fillRect")));
+        var blipFill = new XElement(Pic + "blipFill", blip);
         if (image.HasCrop)
         {
             // DrawingML srcRect uses per-mille (×100000) integer percentages for each edge.
@@ -5415,6 +5413,8 @@ public static partial class DocxWriter
                 new XAttribute("t", ToPerMille(image.CropTop)),
                 new XAttribute("b", ToPerMille(image.CropBottom))));
         }
+
+        blipFill.Add(new XElement(A + "stretch", new XElement(A + "fillRect")));
 
         // pic:spPr: xfrm + preset geometry + optional a:ln border + optional a:effectLst.
         var spPr = new XElement(Pic + "spPr",
@@ -6585,6 +6585,8 @@ public static partial class DocxWriter
         var nested = new XElement(BuildDrawingGroupDrawing(group, drawings, hyperlinks, preservedNumbering, restartOverrides)
             .Descendants(Wpg + "wgp")
             .Single());
+        // wgp is the top-level graphicData payload; a nested Word group is grpSp.
+        nested.Name = Wpg + "grpSp";
         var nestedXfrm = nested.Element(Wpg + "grpSpPr")?.Element(A + "xfrm");
         if (nestedXfrm is null)
             return nested;

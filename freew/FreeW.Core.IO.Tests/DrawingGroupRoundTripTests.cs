@@ -738,7 +738,8 @@ public sealed class DrawingGroupRoundTripTests
     {
         var document = DocumentWith(NestedGroup());
         var xml = DocXml(document);
-        xml.Descendants(Wpg + "wgp").Should().HaveCount(2, "nested groups remain native wpg:wgp payloads");
+        xml.Descendants(Wpg + "wgp").Should().ContainSingle("only the root is wpg:wgp");
+        xml.Descendants(Wpg + "grpSp").Should().ContainSingle("nested Word groups use wpg:grpSp");
 
         var recovered = RoundTrip(document);
         var outer = ((Paragraph)recovered.Blocks[0]).Runs.Single().DrawingGroup!;

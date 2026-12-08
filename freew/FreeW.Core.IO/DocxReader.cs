@@ -10198,11 +10198,12 @@ public static partial class DocxReader
             element.Name == Wps + "wsp"
             || element.Name == Pic + "pic"
             || element.Name == Wpg + "graphicFrame"
-            || element.Name == Wpg + "wgp"))
+            || element.Name == Wpg + "grpSp" || element.Name == Wpg + "wgp"))
         {
             var isShape = groupChild.Name == Wps + "wsp";
             var isPicture = groupChild.Name == Pic + "pic";
-            var isNestedGroup = groupChild.Name == Wpg + "wgp";
+            // Keep reading the former nested-wgp encoding, but also accept schema-correct grpSp.
+            var isNestedGroup = groupChild.Name == Wpg + "grpSp" || groupChild.Name == Wpg + "wgp";
             var childDocPr = isShape
                 ? groupChild.Element(Wps + "cNvPr") ?? groupChild.Element(Wp + "docPr")
                 : isPicture
@@ -10379,6 +10380,7 @@ public static partial class DocxReader
         IReadOnlyDictionary<string, string> hyperlinkRelationships,
         IReadOnlyDictionary<int, ListKind> numbering)
     {
+        var rootGroup = new XElement(group) { Name = Wpg + "wgp" };
         var run = new XElement(W + "r",
             new XElement(W + "drawing",
                 new XElement(Wp + "anchor",
@@ -10388,7 +10390,7 @@ public static partial class DocxReader
                     new XElement(A + "graphic",
                         new XElement(A + "graphicData",
                             new XAttribute("uri", GroupGraphicDataUri),
-                            new XElement(group))))));
+                            rootGroup)))));
         return ReadDrawingGroup(run, archive, imageRelationships, hyperlinkRelationships, numbering);
     }
 
