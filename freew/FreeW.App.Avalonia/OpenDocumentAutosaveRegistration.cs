@@ -1,5 +1,4 @@
 using System.Runtime.CompilerServices;
-using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeW.App.Presentation.Shell;
 
@@ -10,18 +9,10 @@ namespace FreeW.App.Avalonia;
 internal sealed class OpenDocumentAutosaveRegistration : IDisposable
 {
     private static readonly ConditionalWeakTable<OpenDocumentFileSession, OpenDocumentAutosaveRegistration> Owners = new();
-    private static readonly EmergencySnapshotFanOut<OpenDocumentAutosaveRegistration> Emergencies = new(static entry => entry.SnapshotEmergency());
-    private readonly AutosavePeriodicTaskLoop _loop;
-    private Action? _snapshot;
-    private Action? _emergency;
-    private IDisposable? _emergencyLease;
-    private bool _started;
+    private readonly AvaloniaAutosaveRuntime<OpenDocumentFileSession> _runtime;
     private bool _disposed;
-    public OpenDocumentAutosaveRegistration(TimeSpan interval, Action snapshot, Action emergency)
-    {
-        _snapshot = snapshot; _emergency = emergency;
-        _loop = new(interval, () => InvokeOnActor(_snapshot));
-    }
+    public OpenDocumentAutosaveRegistration(TimeSpan interval, Action snapshot, Action emergency) =>
+        _runtime = new(interval, snapshot, emergency);
     public static void Bind(OpenDocumentFileSession owner, OpenDocumentAutosaveRegistration registration) => Owners.Add(owner, registration);
     public static void Start(OpenDocumentFileSession owner)
     {
@@ -29,20 +20,13 @@ internal sealed class OpenDocumentAutosaveRegistration : IDisposable
     }
     private void Start()
     {
-        if (_disposed || _started) return;
-        _started = true; _emergencyLease = Emergencies.Register(this); _loop.Start();
+        if (!_disposed) _runtime.Start();
     }
-    private static void InvokeOnActor(Action? action)
-    {
-        if (action is not null) AvaloniaBoundedDispatcherTransaction.TryExecute(action, TimeSpan.FromSeconds(8));
-    }
-    private void SnapshotEmergency() => InvokeOnActor(_emergency);
-    public static void TrySnapshotAll() => Emergencies.TrySnapshotAll();
-    internal static int ActiveCount => Emergencies.ActiveCount;
+    public static void TrySnapshotAll() => AvaloniaAutosaveRuntime<OpenDocumentFileSession>.TrySnapshotAll();
+    internal static int ActiveCount => AvaloniaAutosaveRuntime<OpenDocumentFileSession>.ActiveCount;
     public void Dispose()
     {
-        if (_disposed) return; _disposed = true;
-        _snapshot = null; _emergency = null;
-        try { _emergencyLease?.Dispose(); } finally { _loop.Dispose(); }
+        if (_disposed) return;
+        _disposed = true; _runtime.Dispose();
     }
 }

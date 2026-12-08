@@ -36,16 +36,11 @@ public sealed record AvaloniaAutosaveHostCallbacks<TDocument>(
 /// </summary>
 public sealed class AvaloniaAutosaveHost<TDocument> : IDisposable
 {
-    private static readonly EmergencySnapshotFanOut<AvaloniaAutosaveHost<TDocument>> EmergencySnapshots =
-        new(static host => host.TryEmergencySnapshot());
-    private static readonly TimeSpan EmergencySnapshotDispatcherTimeout = TimeSpan.FromSeconds(8);
-
     private readonly AutosaveApplicationProfile<TDocument> _profile;
     private readonly AvaloniaAutosaveHostCallbacks<TDocument> _callbacks;
     private readonly Func<string, string?>? _getText;
     private readonly AutosaveRecoveryPromptMode _startupPromptMode;
-    private readonly IDisposable _emergencySnapshotRegistration;
-    private readonly AutosavePeriodicTaskLoop _periodicLoop;
+    private readonly AvaloniaAutosaveRuntime<AvaloniaAutosaveHost<TDocument>> _runtime;
 
     public AvaloniaAutosaveHost(
         AutosaveApplicationProfile<TDocument> profile,
@@ -69,41 +64,35 @@ public sealed class AvaloniaAutosaveHost<TDocument> : IDisposable
             ? AutosaveRecoveryPromptMode.StartupQuotedDisplayName
             : AutosaveRecoveryPromptMode.Startup;
         Session = sessionFactory?.Invoke(ports) ?? new AutosaveApplicationSession<TDocument>(profile, ports);
-        _periodicLoop = new AutosavePeriodicTaskLoop(
-            profile.Interval,
-            () => AvaloniaBoundedDispatcherTransaction.TryExecute(
-                Session.Snapshot,
-                EmergencySnapshotDispatcherTimeout));
-        _emergencySnapshotRegistration = EmergencySnapshots.Register(this);
+        _runtime = new(profile.Interval, Session.Snapshot, Session.TryEmergencySnapshot);
+        _runtime.RegisterEmergencySnapshots();
     }
 
     /// <summary>The shared autosave session this host schedules.</summary>
     public AutosaveApplicationSession<TDocument> Session { get; }
 
     /// <summary>Number of live hosts of this document type eligible for emergency fan-out.</summary>
-    public static int ActiveCount => EmergencySnapshots.ActiveCount;
+    public static int ActiveCount => AvaloniaAutosaveRuntime<AvaloniaAutosaveHost<TDocument>>.ActiveCount;
 
     /// <summary>
     /// Best-effort emergency snapshot for this window's document. Must never throw -- delegates to
     /// <see cref="AutosaveApplicationSession{TDocument}.TryEmergencySnapshot"/>, which is never-throw
     /// by design.
     /// </summary>
-    public void TryEmergencySnapshot() => AvaloniaBoundedDispatcherTransaction.TryExecute(
-        Session.TryEmergencySnapshot,
-        EmergencySnapshotDispatcherTimeout);
+    public void TryEmergencySnapshot() => _runtime.TryEmergencySnapshot();
 
     /// <summary>
     /// Attempts an emergency snapshot for every live window's document. Wired as the Avalonia
     /// desktop profile's crash-handler hook.
     /// </summary>
-    public static void TrySnapshotAll() => EmergencySnapshots.TrySnapshotAll();
+    public static void TrySnapshotAll() => AvaloniaAutosaveRuntime<AvaloniaAutosaveHost<TDocument>>.TrySnapshotAll();
 
     /// <summary>
     /// Start the periodic autosave loop. Safe to call from any thread. The shared timer remains
     /// renderer-neutral; each complete snapshot transaction is marshalled through the bounded
     /// Avalonia dispatcher bridge.
     /// </summary>
-    public void Start() => _periodicLoop.Start();
+    public void Start() => _runtime.Start();
 
     /// <summary>
     /// Stop the loop and delete the current-session snapshot (clean exit). Awaitable so the window's
@@ -111,7 +100,7 @@ public sealed class AvaloniaAutosaveHost<TDocument> : IDisposable
     /// </summary>
     public async Task StopAsync()
     {
-        await _periodicLoop.StopAsync();
+        await _runtime.StopAsync();
         Session.CompleteCleanExit();
     }
 
@@ -169,8 +158,7 @@ public sealed class AvaloniaAutosaveHost<TDocument> : IDisposable
 
     public void Dispose()
     {
-        _emergencySnapshotRegistration.Dispose();
-        _periodicLoop.Dispose();
+        _runtime.Dispose();
         Session.Dispose();
     }
 

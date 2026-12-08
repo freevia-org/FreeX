@@ -8,16 +8,11 @@ using FreeW.Core.Model;
 namespace FreeW.App.Avalonia;
 
 /// <summary>
-/// FreeW's binding of the shared <see cref="AvaloniaAutosaveHost{TDocument}"/> (periodic loop,
-/// emergency fan-out, clean-exit stop, startup/manual recovery, recovery prompt) to its editor and
-/// file workflow. Only the document ports, the guarded restore, and the new-window / dirty-gate
-/// callbacks are FreeW-specific.
-///
-/// <para>
-/// Call <see cref="Start"/> after the window opens and <see cref="StopAsync"/> after the
-/// dirty-gate has passed (on close). On startup, call <see cref="OfferRecoveryAsync"/> to
-/// surface any snapshot from a previous crashed session.
-/// </para>
+/// FreeW's legacy window-host binding and canonical document-owner chooser binding. Shared Avalonia
+/// code owns scheduling, emergency dispatch and recovery presentation. The canonical file session
+/// owns its source, dirty/adoption gate and last-window clean exit.
+/// Call Start after the window opens. StopAsync completes only the legacy window host; canonical
+/// document cleanup belongs to OpenDocumentFileSession.CloseAsync, not an individual peer window.
 /// </summary>
 internal sealed partial class AutosaveAdapter : IDisposable
 {
@@ -30,16 +25,8 @@ internal sealed partial class AutosaveAdapter : IDisposable
         Func<AutosaveRecoveryCandidate, Task<bool>>? recoverInNewWindowAsync = null,
         Func<Task<bool>>? confirmDiscardOrSaveAsync = null,
         Func<TextDocument?>? getMailMergeTemplate = null,
-        // Round-172 finding shared-autosave-recovery/F3: the window's REAL FreeWDocumentFileWorkflow
-        // -- the object that owns the external-modification write-time guard
-        // (_currentFileSourceLastWriteTimeUtc) and whose OpenSnapshotAsync is the only place that
-        // re-arms it correctly on recovery (see the restore callback below). MainWindow always
-        // supplies its own _documentFileWorkflow here so recovery shares the SAME FileCommandWorkflow
-        // identity and guard state that the window's real Ctrl+S save goes through. Left null (as
-        // every pre-existing test double here does), a fresh, fully-functional workflow is built over
-        // the same `workflow`/`editor` -- still a genuine guarded OpenSnapshotAsync, just not the
-        // window's shared instance, which is irrelevant for tests that never assert cross-object guard
-        // state.
+        // Compatibility callers must share their guarded workflow's file identity and write-time
+        // baseline. Canonical MainWindow bindings use the separate document-owner overload.
         FreeWDocumentFileWorkflow? documentFileWorkflow = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
@@ -106,7 +93,7 @@ internal sealed partial class AutosaveAdapter : IDisposable
     public void TryEmergencySnapshot()
     {
         if (_host is not null) _host.TryEmergencySnapshot();
-        else AvaloniaBoundedDispatcherTransaction.TryExecute(() => _getDocumentOwner?.Invoke()?.TryEmergencySnapshot(), TimeSpan.FromSeconds(8));
+        else AvaloniaAutosaveRuntime<OpenDocumentFileSession>.TryEmergencySnapshot(() => _getDocumentOwner?.Invoke()?.TryEmergencySnapshot());
     }
 
     /// <summary>
