@@ -52,7 +52,7 @@ public sealed class ShapeTextAdmissionFailureProofTests
     }
 
     [Fact]
-    public void BoundWrapperDoesNotTrustAnArbitraryChildsClaimedNoWriteProof()
+    public void BoundWrapperDoesNotTrustAnArbitraryChildsPublicNoWriteClaim()
     {
         var f = ShapeTextFixture.Create(); var context = new ShapeTextFixture.Context(f.Document);
         var owner = new DocumentCommandBus(context); var view = DocumentCommandBus.CreateDocumentBound(owner, f.Document, context);
@@ -81,11 +81,13 @@ public sealed class ShapeTextAdmissionFailureProofTests
         RevisionKind Revision, string? Author, string? Date)[] Payload(Shape shape) => shape.TextParagraphs
         .SelectMany(paragraph => paragraph.Runs.Select(run => (run.Text, paragraph.StyleId, paragraph.Formatting,
             run.Formatting, run.Revision, run.RevisionAuthor, run.RevisionDateXml))).ToArray();
-    private sealed class UntrustedProofFailure(Paragraph source) : IDocumentCommand, IDocumentCommandFailureProof
+    private sealed class UntrustedProofFailure(Paragraph source) : IDocumentCommand
     {
         public string Label => "untrusted proof";
         public InvalidOperationException Failure { get; } = new("arbitrary child failure");
         public int InverseCalls { get; private set; }
+        // An external public command can claim this name, but cannot implement the assembly's
+        // internal trusted proof interface. Its failed inverse must still make state uncertain.
         public bool LastFailureLeftSourceUnchanged => true;
         public void Apply(IDocumentCommandContext context) { source.Runs[0].Text = "uncompensated"; throw Failure; }
         public void Revert(IDocumentCommandContext context) => InverseCalls++;
