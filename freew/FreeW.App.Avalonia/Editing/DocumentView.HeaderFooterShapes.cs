@@ -48,10 +48,13 @@ public sealed partial class DocumentView
     private readonly List<HfShapePaint> _headerFooterShapePaint = [];
     private IReadOnlyList<HeaderFooterShapeRenderInstance> _headerFooterShapeInstances = Array.Empty<HeaderFooterShapeRenderInstance>();
 
-    public IReadOnlyList<HeaderFooterShapeRenderInstance> HeaderFooterShapeRenderInstances => _headerFooterShapeInstances;
+    private bool HeaderFooterShapeLayoutIsCurrent => _laidOutWidth > 0 && IsMeasureValid && IsArrangeValid;
+    public IReadOnlyList<HeaderFooterShapeRenderInstance> HeaderFooterShapeRenderInstances =>
+        HeaderFooterShapeLayoutIsCurrent ? _headerFooterShapeInstances : Array.Empty<HeaderFooterShapeRenderInstance>();
 
     public bool IsHeaderFooterShapeRenderInstanceCurrent(HeaderFooterShapeRenderInstance instance) =>
-        ReferenceEquals(instance.SourceTarget.Document, _doc) && ReferenceEquals(_doc, CommandSourceDocument)
+        HeaderFooterShapeLayoutIsCurrent && ReferenceEquals(instance.SourceTarget.Document, _doc)
+        && ReferenceEquals(_doc, CommandSourceDocument)
         && ReferenceEquals(instance.Binding, _caretBindingIdentity)
         && (!_hasOpenDocumentBinding || _documentViewLease?.IsCurrent == true && IsSharedDocumentBindingCurrent)
         && (!HasBoundHistory || IsBoundHistoryCurrent)

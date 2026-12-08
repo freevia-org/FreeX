@@ -27471,6 +27471,7 @@ public sealed partial class DocumentView : Control
 
     private void InvalidateLayoutAndVisual()
     {
+        ClearHeaderFooterShapes();
         _laidOutWidth = -1;
         InvalidateMeasure();
         InvalidateVisual();
