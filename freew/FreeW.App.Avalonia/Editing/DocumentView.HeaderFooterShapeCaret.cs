@@ -226,7 +226,14 @@ public sealed partial class DocumentView
                 return true;
             }
         }
-        // Modified clipboard shortcuts and full font command wiring stay consumed until they have
+        if (args.Key == Key.V
+            && AvaloniaKeyModifiersMapper.FromAvalonia(args.KeyModifiers, KeyModifierMetaPolicy.AsControl)
+                == (FreeKeyModifiers.Control | FreeKeyModifiers.Shift))
+        {
+            ContextMenuCommandRequested?.Invoke(new RibbonCommandId("freew.paste-plain"));
+            return true;
+        }
+        // Other modified clipboard shortcuts and full font command wiring stay consumed until they have
         // their exact shell routes; none may act on a hidden BODY selection or become ordinary Paste.
         if (command && (args.Key is Key.A or Key.C or Key.X or Key.V or Key.B or Key.I or Key.U)) return true;
         var plan = DocumentTextNavigationPlanner.Plan(ToEditorInputKey(args.Key),

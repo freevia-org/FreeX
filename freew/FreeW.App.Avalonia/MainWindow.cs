@@ -3900,6 +3900,9 @@ public sealed partial class MainWindow : Window
             case FreeWContextMenuPlanner.EditorPaste:
                 await PasteAsync(target);
                 break;
+            case "freew.paste-plain":
+                await PastePlainTextAsync(target);
+                break;
             case FreeWContextMenuPlanner.EditorDelete:
                 source.TryDeleteSelection();
                 break;
@@ -4005,9 +4008,12 @@ public sealed partial class MainWindow : Window
         return true;
     }
 
-    private async Task PastePlainTextAsync()
+    private Task PastePlainTextAsync() => CaptureClipboardTarget(forMutation: true) is { } target
+        ? PastePlainTextAsync(target) : Task.CompletedTask;
+
+    private async Task PastePlainTextAsync(ClipboardEditorTarget target)
     {
-        if (CaptureClipboardTarget(forMutation: true) is not { } target) return;
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         var transfer = await FreeWClipboardApplicationWorkflow.ReadTextAsync(_platformClipboard);
         if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         ApplyClipboardText(transfer, DocumentPasteTextKind.TextOnly, target.Editor);
