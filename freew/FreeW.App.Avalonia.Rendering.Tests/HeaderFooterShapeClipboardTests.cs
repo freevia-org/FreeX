@@ -406,6 +406,69 @@ public sealed class HeaderFooterShapeClipboardTests
         }
     });
 
+    [Theory]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Shift, false, true)]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, false, true)]
+    [InlineData(KeyModifiers.Meta | KeyModifiers.Shift, true, true)]
+    [InlineData(KeyModifiers.Control | KeyModifiers.Alt, false, false)]
+    public Task ModifiedHfPasteShortcutPreservesItsExactCatalogMeaning(KeyModifiers modifiers, bool readOnly, bool textOnly) => InWindow("literal", false, async fixture =>
+    {
+        fixture.SelectToken(); var view = fixture.View;
+        TopLevel.GetTopLevel(view).Should().BeSameAs(fixture.Window); view.IsFocused.Should().BeTrue();
+        var invocation = view.CaptureExternalMutationInvocation(); invocation.Should().NotBeNull(); invocation!.IsCanonical.Should().BeTrue();
+        invocation.Document.Should().BeSameAs(fixture.Document); invocation.Lease!.IsCurrent.Should().BeTrue();
+        var normalized = Free.Shared.Shell.Avalonia.AvaloniaKeyModifiersMapper.FromAvalonia(modifiers, Free.Shared.Shell.KeyModifierMetaPolicy.AsControl);
+        FreeWKeyboardCommand? expected = textOnly ? FreeWKeyboardCommand.PasteTextOnly : null;
+        FreeWKeyboardShortcutCatalog.Resolve(FreeWKeyboardKey.V, normalized).Should().Be(expected,
+            "Shift+command V is text-only; Alt+Control V has no current portable shortcut mapping");
+        if (readOnly) fixture.Document.Protection = new(ProtectionMode.ReadOnly);
+        view.IsEditingLocked.Should().Be(readOnly);
+        const string plain = "TEXT_ONLY_KEYS"; var incoming = Incoming();
+        fixture.Document.Styles.Should().NotContainKey("PastedCharacter");
+        fixture.Clipboard.Content = FreeWClipboardApplicationWorkflow.CreateWriteContent(plain, incoming, incoming)!;
+        Native(fixture.Clipboard.Content).Blocks.Cast<Paragraph>().Single().PlainText.Should().Be("RICH");
+        fixture.Clipboard.Content.Text.Should().Be(plain); // Both actual formats are present and intentionally different.
+        var before = ClipboardContextSnapshot(fixture.Document); var state = fixture.State; var caret = view.HeaderFooterShapeCaretInfo;
+        var originalRun = fixture.Shape.TextParagraphs[0].Runs[0]; var originalFormatting = originalRun.Formatting;
+        var originalStyle = originalRun.StyleId; var originalHyperlink = originalRun.HyperlinkUrl; var committed = new TaskCompletionSource<bool>();
+        using var observer = invocation.Session!.ObserveCommittedTransitions(_ => committed.TrySetResult(true), fault => committed.TrySetException(fault.Exception));
+        fixture.Clipboard.HoldRead();
+        try
+        {
+            var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.V, KeyModifiers = modifiers };
+            view.RaiseEvent(args); Dispatcher.UIThread.RunJobs(); args.Handled.Should().BeTrue();
+            fixture.Clipboard.WriteCalls.Should().Be(0);
+            if (readOnly || !textOnly)
+            {
+                fixture.Clipboard.ReadCalls.Should().Be(0, "a protected write or unmapped chord must not become ordinary/rich Paste");
+                SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+                view.SelectedText.Should().Be("TARGET"); view.HeaderFooterShapeCaretInfo.Should().Be(caret); fixture.AssertBodyUnchanged(); return;
+            }
+            fixture.Clipboard.ReadCalls.Should().Be(1, "the real supported text-only shell shortcut must reach platform I/O");
+            SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+            fixture.Clipboard.CompleteRead(); await committed.Task.WaitAsync(TimeSpan.FromSeconds(5)); await DrainRoutedClipboardContinuations();
+            var paragraph = fixture.Shape.TextParagraphs[0]; paragraph.PlainText.Should().Be(plain + "tail");
+            fixture.Shape.PlainText.Should().NotContain("RICH"); fixture.Document.Styles.Should().NotContainKey("PastedCharacter");
+            var offset = 0;
+            foreach (var run in paragraph.Runs)
+            {
+                if (offset < plain.Length && run.Text.Length > 0)
+                {
+                    run.Formatting.Should().Be(originalFormatting); run.StyleId.Should().Be(originalStyle);
+                    run.HyperlinkUrl.Should().Be(originalHyperlink);
+                }
+                offset += run.Text.Length;
+            }
+            fixture.AssertBodyUnchanged(); view.SelectedText.Should().BeEmpty(); view.ShapeTextCaretInfo.Should().BeNull();
+            var accepted = ClipboardContextSnapshot(fixture.Document); var acceptedState = fixture.State;
+            acceptedState.Identity.Should().NotBe(state.Identity); fixture.Receipts.Should().ContainSingle();
+            view.Undo(); SameClipboardContext(before, fixture.Document); fixture.State.Identity.Should().Be(state.Identity);
+            view.SelectedText.Should().Be("TARGET"); view.HeaderFooterShapeCaretInfo.Should().Be(caret);
+            view.Redo(); SameClipboardContext(accepted, fixture.Document); fixture.State.Identity.Should().Be(acceptedState.Identity); fixture.AssertBodyUnchanged();
+        }
+        finally { fixture.Clipboard.RefuseOutstanding(); await DrainRoutedClipboardContinuations(); }
+    });
+
     private static async Task DrainRoutedClipboardContinuations()
     {
         var drained = new TaskCompletionSource<bool>();
