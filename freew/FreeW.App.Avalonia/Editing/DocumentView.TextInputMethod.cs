@@ -14,7 +14,7 @@ public sealed partial class DocumentView
     private bool _refreshingTextInputMethod;
 
     // TextInputMethodClient and AvaloniaNativeTextInputMethod are the managed contract here.
-    // Audited vendor source: 106800d95337eb92053f1f31f8ed0a7ee0ca0559,
+    // Audited vendor source: 25062f638fc9e6446311a21fbcbfd9c08e1536e8,
     // src/Avalonia.Base/Input/TextInput/TextInputMethodClient.cs and
     // src/Avalonia.Native/AvaloniaNativeTextInputMethod.cs.
     // Preedit is exposed only by a client with an independently prepared drawing owner.
