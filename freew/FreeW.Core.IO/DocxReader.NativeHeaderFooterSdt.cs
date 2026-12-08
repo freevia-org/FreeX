@@ -7,14 +7,16 @@ namespace FreeW.Core.IO;
 public static partial class DocxReader
 {
     private static bool IsNativeRichTextHeaderFooterSource(XElement root, string partPath)
+        => TryGetNativeHeaderFooterBlocks(root, out var blocks)
+            && IsNativeMixedHeaderFooterPayload(root, partPath, blocks);
+
+    // Drawing recognition reuses the exact unbound wrapper boundary; only its independently
+    // certified p/table payload may have a different block count. The ordinary route stays p/tbl/p.
+    private static bool TryGetNativeHeaderFooterBlocks(XElement root, out XElement[] blocks)
     {
-        var children = root.Elements().ToArray();
-        // The same ordinary payload can be authored directly in a story, without an SDT.
-        // It must cross every payload guard used by the existing unbound rich-text class.
-        if (children.Length == 3)
-            return IsNativeMixedHeaderFooterPayload(root, partPath, children);
-        if (children.Length != 1 || children[0].Name != W + "sdt" || HasNonWhitespaceText(root))
-            return false;
+        blocks = root.Elements().ToArray();
+        if (blocks.Length != 1 || blocks[0].Name != W + "sdt") return true;
+        var children = blocks;
         var wrapper = children[0];
         var properties = wrapper.Element(W + "sdtPr");
         var content = wrapper.Element(W + "sdtContent");
@@ -50,7 +52,8 @@ public static partial class DocxReader
                 return false;
         }
 
-        return IsNativeMixedHeaderFooterPayload(root, partPath, content.Elements().ToArray());
+        blocks = content.Elements().ToArray();
+        return true;
     }
 
     private static bool IsNativeMixedHeaderFooterPayload(XElement root, string partPath, XElement[] blocks)

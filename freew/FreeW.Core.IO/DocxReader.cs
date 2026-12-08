@@ -1848,8 +1848,13 @@ public static partial class DocxReader
             return ReadSupportedOrPreservedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
         if (storyMode == HeaderFooterImportMode.StrictOrdered)
             return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
-        if (storyMode == HeaderFooterImportMode.NativeRichTextSubset && IsNativeRichTextHeaderFooterSource(root, partPath))
-            return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
+        if (storyMode == HeaderFooterImportMode.NativeRichTextSubset)
+        {
+            if (ReadNativeDrawingHeaderFooter(root, partPath, archive, document,
+                partRelationships, partHyperlinks, numbering) is { } drawingStory) return drawingStory;
+            if (IsNativeRichTextHeaderFooterSource(root, partPath))
+                return ReadOrderedHeaderFooter(root, partPath, archive, document, partRelationships, partHyperlinks, numbering);
+        }
 
         var result = new HeaderFooter();
 
@@ -5018,6 +5023,7 @@ public static partial class DocxReader
         // a local group verbatim when it has a relationship-backed child graph.
         if (preservedDrawingTarget is not null
             && preservedDrawingRelationshipTargets is not null
+            && !IsCertifiedNativeHeaderFooterRun(r, preservedDrawingRelationshipTargets)
             && CapturePartLocalDrawingGroup(r, archive, preservedDrawingTarget, preservedDrawingRelationshipTargets) is { } localDrawingGroup)
         {
             var groupRun = new Run(string.Empty) { PreservedDrawing = localDrawingGroup, HyperlinkUrl = hyperlinkUrl, HyperlinkAnchor = hyperlinkAnchor, HyperlinkTooltip = hyperlinkTooltip, CommentId = commentId };
