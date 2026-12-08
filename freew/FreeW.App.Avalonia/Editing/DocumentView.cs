@@ -8306,6 +8306,14 @@ public sealed partial class DocumentView : Control
                 continue;
             }
 
+            if (EmitHeaderFooterAuthoredLeadingParagraph(para, y, availWidth, paraTarget, slot,
+                tableStyleBold, out var authoredReservation))
+            {
+                y += authoredReservation;
+                CaptureDecoration();
+                continue;
+            }
+
             if (HeaderFooterUsesSharedLiteralLayout(para))
             {
                 using var layout = BuildHeaderFooterParagraphLayout(para);

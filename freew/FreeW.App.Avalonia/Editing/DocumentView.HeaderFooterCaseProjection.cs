@@ -299,16 +299,17 @@ public sealed partial class DocumentView
         var plan = BuildHeaderFooterCasePlan(paragraph, tableBold, CaseFieldContext(pageNumber, pageCount, section, sectionCount));
         if (plan is null) return false;
         var pf = ResolveParagraphFmt(paragraph); var legacyBand = !HeaderFooterUsesSharedLiteralLayout(paragraph);
+        var authoredLeading = HeaderFooterHasAuthoredLeading(pf) ? pf : null;
         var text = plan.Projection.VisualText; var parts = new List<(HfCaseLayout Layout, int Stop)>(); var from = 0; var stop = 0;
         for (var i = 0; i <= text.Length; i++)
             if (i == text.Length || text[i] == '\t')
             {
-                if (i > from) parts.Add((CaseLayout(plan, from, i - from, width, false, ModelAlignment.Left, null, legacyBand), stop));
+                if (i > from) parts.Add((CaseLayout(plan, from, i - from, width, false, ModelAlignment.Left, authoredLeading, legacyBand), stop));
                 from = i + 1; stop++;
             }
         if (parts.Count == 0) return false;
         var firstHeight = parts.Max(p => p.Layout.NaturalHeights.FirstOrDefault());
-        reservation = legacyBand ? parts.Max(p => p.Layout.Height)
+        reservation = authoredLeading is not null || legacyBand ? parts.Max(p => p.Layout.Height)
             : Math.Max(DefaultFontSizePt * PxPerPoint * 1.3, firstHeight * 1.15)
             + parts.Max(p => Math.Max(0, p.Layout.Height - p.Layout.NaturalHeights.FirstOrDefault()));
         foreach (var part in parts)
