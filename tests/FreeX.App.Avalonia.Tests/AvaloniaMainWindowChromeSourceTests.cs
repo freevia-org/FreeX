@@ -358,6 +358,11 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         source.Should().Contain("UpdateSheetTabsContourLayer();");
         source.Should().Contain("private void UpdateSheetTabNavigationVisibility()");
         source.Should().Contain("private void UpdateSheetTabsContourLayer()");
+        // The active contour follows the laid-out tab button (WPF TransformToAncestor), not
+        // estimated widths, and the tab draws no second grey outline of its own.
+        source.Should().Contain("activeControl.TranslatePoint(new Point(0, 0), _sheetTabsContourLayer)");
+        source.Should().Contain("panel.LayoutUpdated += OnSheetTabStripLayoutUpdated;");
+        source.Should().NotContain("BorderThickness = tab.IsActive ? new Thickness(1, 1, 1, 0)");
         source.Should().NotContain("AddGridChild(chrome, _horizontalWorksheetScrollBar, 1, 0);");
     }
 

@@ -2214,25 +2214,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (activeIndex < 0)
             return;
 
-        var activeLeft = HeaderColumnWidth;
-        var activeWidth = EstimateSheetTabWidth(activeIndex);
-        if (_sheetTabsHost.Content is Panel tabPanel)
+        // WPF RenderSheetTabsOverlay places the contour from the realized tab container's own
+        // bounds (TransformToAncestor). Do the same here: translate the laid-out active tab button
+        // into the contour layer so the outline tracks the real tab regardless of the platform's
+        // font metrics, the strip's leading inset and the scroll offset. Before the first layout
+        // pass of a freshly rebuilt strip the button has no bounds yet; draw nothing then and let
+        // the deferred refresh queued by the tab button's layout redraw it, instead of guessing
+        // from estimated widths (which drifted off the active tab on macOS).
+        if (!TryGetActiveSheetTabContourBounds(activeIndex, out var activeLeft, out var activeRight))
         {
-            activeLeft += tabPanel.Children
-                .Take(activeIndex)
-                .OfType<Control>()
-                .Sum(control => control.Bounds.Width > 0 ? control.Bounds.Width : EstimateSheetTabWidth(control));
-            if (activeIndex < tabPanel.Children.Count && tabPanel.Children[activeIndex] is Control activeControl)
-                activeWidth = activeControl.Bounds.Width > 0 ? activeControl.Bounds.Width : activeWidth;
-        }
-        else
-        {
+            if (_sheetTabsHost.Content is Panel { Children.Count: > 0 })
+                return;
+            activeLeft = HeaderColumnWidth + SheetTabStripLeadingInset - _sheetTabsScroller.Offset.X;
             for (var i = 0; i < activeIndex; i++)
                 activeLeft += EstimateSheetTabWidth(i);
+            activeRight = activeLeft + EstimateSheetTabWidth(activeIndex);
         }
 
-        activeLeft -= _sheetTabsScroller.Offset.X;
-        var activeRight = activeLeft + activeWidth;
+        var activeWidth = activeRight - activeLeft;
         var horizontalRuleLeft = 0d;
         var horizontalRuleRight = totalWidth;
         var contourLeft = HeaderColumnWidth;
@@ -2272,6 +2271,39 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             $"L {Geom(activeRight)} {Geom(sideY)} " +
             $"C {Geom(activeRight)} {Geom(sideY - 4)} {Geom(activeRight)} {Geom(topY)} {Geom(rightJoin)} {Geom(topY)}";
         AddSheetTabContourPath(path, strokeThickness: 1.0);
+    }
+
+    private void OnSheetTabStripLayoutUpdated(object? sender, EventArgs args)
+    {
+        // One-shot: the first layout pass of a rebuilt strip gives every tab its real bounds.
+        // Later moves are covered by SizeChanged/ScrollChanged, so the (global) LayoutUpdated
+        // subscription must not stay attached and redraw on every layout pass of the window.
+        if (sender is not Panel panel || panel.Children.Count == 0 || panel.Children[0].Bounds.Width <= 0)
+            return;
+        panel.LayoutUpdated -= OnSheetTabStripLayoutUpdated;
+        if (ReferenceEquals(_sheetTabsHost.Content, panel))
+            UpdateSheetTabsContourLayer();
+    }
+
+    private bool TryGetActiveSheetTabContourBounds(int activeIndex, out double left, out double right)
+    {
+        left = right = 0;
+        if (_sheetTabsHost.Content is not Panel tabPanel ||
+            activeIndex >= tabPanel.Children.Count ||
+            tabPanel.Children[activeIndex] is not Control activeControl ||
+            activeControl.Bounds.Width <= 0)
+            return false;
+
+        var topLeft = activeControl.TranslatePoint(new Point(0, 0), _sheetTabsContourLayer);
+        var topRight = activeControl.TranslatePoint(new Point(activeControl.Bounds.Width, 0), _sheetTabsContourLayer);
+        if (topLeft is not { } l || topRight is not { } r)
+            return false;
+
+        // The tab fill sits above the contour layer, so a stroke centred on the button edge would
+        // lose its inner half under the white fill. Draw the sides just outside the tab.
+        left = l.X - 0.5;
+        right = r.X + 0.5;
+        return true;
     }
 
     private void AddSheetTabContourLine(double left, double right, double y)
@@ -4967,8 +4999,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 Focusable = true,
                 Padding = new Thickness(8, 0, 8, 0),
                 Background = tabFill,
-                BorderBrush = Brush(213, 217, 223),
-                BorderThickness = tab.IsActive ? new Thickness(1, 1, 1, 0) : new Thickness(0),
+                // WPF draws no border on the tab itself: the accent contour from the overlay layer
+                // is the active tab's only outline. A second grey box here doubled the outline.
+                BorderBrush = Brushes.Transparent,
+                BorderThickness = new Thickness(0),
+                CornerRadius = new CornerRadius(0, 0, 4, 4),
                 Content = content,
                 Tag = tab.Id,
                 Margin = tab.IsActive ? new Thickness(0, -1, 0, 0) : new Thickness(0),
@@ -4987,8 +5022,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 // The active tab does not react to the pointer.
                 button.Resources["ButtonBackgroundPointerOver"] = tabFill;
                 button.Resources["ButtonBackgroundPressed"] = tabFill;
-                button.Resources["ButtonBorderBrushPointerOver"] = button.BorderBrush;
-                button.Resources["ButtonBorderBrushPressed"] = button.BorderBrush;
+                button.Resources["ButtonBorderBrushPointerOver"] = Brushes.Transparent;
+                button.Resources["ButtonBorderBrushPressed"] = Brushes.Transparent;
             }
 
             button.Resources["ButtonForegroundPointerOver"] = label.Foreground;
@@ -5008,6 +5043,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         DetachNewSheetButtonFromParent();
         panel.Children.Add(_newSheetButton);
+        // The contour is placed from the laid-out tab bounds, which only exist after this new strip
+        // has been measured and arranged. Redraw it whenever the strip's layout settles.
+        panel.SizeChanged += (_, _) => UpdateSheetTabsContourLayer();
+        panel.LayoutUpdated += OnSheetTabStripLayoutUpdated;
         return panel;
     }
 
