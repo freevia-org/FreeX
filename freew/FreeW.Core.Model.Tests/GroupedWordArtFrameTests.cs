@@ -92,6 +92,53 @@ public sealed class GroupedWordArtFrameTests
         fixture.AssertOtherSourceUnchanged(); fixture.Changed.Should().Be(3);
     }
 
+    [Theory]
+    [InlineData(WordArtTextFitMode.Unspecified)]
+    [InlineData(WordArtTextFitMode.ShapeAutoFit)]
+    [InlineData(WordArtTextFitMode.NormalAutoFit)]
+    public void AuthoredFrameResizePreservesOtherFitModesAndTheirSourceMetadata(WordArtTextFitMode mode)
+    {
+        var fixture = new Fixture(200, 80, nested: true);
+        fixture.WordArt.TextFitMode = mode;
+        if (mode == WordArtTextFitMode.NormalAutoFit)
+        {
+            fixture.WordArt.NormalAutoFitFontScale = 80000;
+            fixture.WordArt.NormalAutoFitLineSpacingReduction = 12000;
+        }
+        fixture.WordArt.TextFitMode.Should().Be(mode);
+        AssertAuthoredFrameRoundTrip(fixture);
+    }
+
+    [Theory]
+    [InlineData(0d, 80d)]
+    [InlineData(200d, 0d)]
+    public void PartialFrameUndoRestoresTheOriginalRawZeroAxis(double width, double height)
+    {
+        var fixture = new Fixture(width, height, nested: false);
+        AssertAuthoredFrameRoundTrip(fixture);
+    }
+
+    private static void AssertAuthoredFrameRoundTrip(Fixture fixture)
+    {
+        (fixture.WordArt.WidthPt is > 0 || fixture.WordArt.HeightPt is > 0).Should().BeTrue();
+        var originalWidth = fixture.WordArt.WidthPt; var originalHeight = fixture.WordArt.HeightPt;
+        var originalFont = fixture.WordArt.FontSizePt; var before = Snapshot(fixture.WordArt);
+        var expected = fixture.WordArt.Clone(); expected.WidthPt = 400; expected.HeightPt = 160;
+        var after = Snapshot(expected);
+        var command = new SetDrawingGroupChildSizeCommand(0, 0, fixture.Path, 400, 160);
+        command.HasEffect(fixture.Context).Should().BeTrue(); fixture.Bus.Execute(command);
+        fixture.WordArt.WidthPt.Should().Be(400); fixture.WordArt.HeightPt.Should().Be(160);
+        fixture.WordArt.FontSizePt.Should().Be(originalFont);
+        Snapshot(fixture.WordArt).Should().Be(after, "a model frame-size request preserves all authored font and fit metadata");
+        fixture.AssertOtherSourceUnchanged(); fixture.Changed.Should().Be(1);
+        new SetDrawingGroupChildSizeCommand(0, 0, fixture.Path, 400, 160).HasEffect(fixture.Context).Should().BeFalse();
+        fixture.Bus.Undo().Should().BeTrue();
+        fixture.WordArt.WidthPt.Should().Be(originalWidth); fixture.WordArt.HeightPt.Should().Be(originalHeight);
+        Snapshot(fixture.WordArt).Should().Be(before); fixture.AssertOtherSourceUnchanged(); fixture.Changed.Should().Be(2);
+        fixture.Bus.Redo().Should().BeTrue(); Snapshot(fixture.WordArt).Should().Be(after);
+        fixture.AssertOtherSourceUnchanged(); fixture.Changed.Should().Be(3);
+    }
+
     private static string Snapshot(object source) => JsonSerializer.Serialize(source, source.GetType());
 
     private sealed class TestContext(TextDocument document) : IDocumentCommandContext
