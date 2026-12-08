@@ -218,12 +218,23 @@ public sealed class AvaloniaAutosaveRecoveryHostTests
         foreach (var source in sources)
         {
             source.Should().Contain("AvaloniaAutosaveHost<")
-                .And.Contain("_host.OfferRecoveryAsync(")
-                .And.Contain("_host.RecoverManuallyAsync(")
                 .And.NotContain("AvaloniaAutosaveRecoveryHost.")
                 .And.NotContain("RecoveryWorkflow.RunAsync(")
                 .And.NotContain("RecoverIntoCurrentWindowGatedAsync");
+            (source.Contains("_host.OfferRecoveryAsync(", StringComparison.Ordinal)
+                || source.Contains("_host?.OfferRecoveryAsync(", StringComparison.Ordinal)).Should().BeTrue();
+            (source.Contains("_host.RecoverManuallyAsync(", StringComparison.Ordinal)
+                || source.Contains("_host?.RecoverManuallyAsync(", StringComparison.Ordinal)).Should().BeTrue();
         }
+
+        var documentBinding = File.ReadAllText(Path.Combine(root,
+            "freew", "FreeW.App.Avalonia", "AutosaveAdapter.DocumentOwner.cs"));
+        documentBinding.Should().Contain("AvaloniaAutosaveRecoveryHost.RecoverOwnedAsync(")
+            .And.NotContain("AutosaveRecoveryWorkflow")
+            .And.NotContain("AutosaveRecoveryPromptMode")
+            .And.NotContain("AvaloniaRecoveryPromptDialogComposer")
+            .And.NotContain("class DocumentRecoveryPrompt")
+            .And.NotContain("RecoverIntoCurrentWindowGatedAsync");
     }
 
     private static Task OnUiThread(Func<Window, Task> action) => Session.Dispatch(async () =>

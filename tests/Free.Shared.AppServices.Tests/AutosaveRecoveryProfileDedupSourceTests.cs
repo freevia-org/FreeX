@@ -36,7 +36,11 @@ public sealed class AutosaveRecoveryProfileDedupSourceTests
             foreach (var regex in new[] { MirrorEnum, MirrorType, IntBridgeCast })
             {
                 foreach (Match match in regex.Matches(text))
+                {
+                    if (regex == MirrorType && IsCanonicalAutosaveFactory(file, text, match))
+                        continue;
                     offenders.Add($"{Path.GetFileName(file)}: {match.Value}");
+                }
             }
         }
 
@@ -96,7 +100,12 @@ public sealed class AutosaveRecoveryProfileDedupSourceTests
             var text = File.ReadAllText(file);
             foreach (var token in SharedHostOrchestrationTokens)
             {
-                if (text.Contains(token, StringComparison.Ordinal))
+                // This binding calls shared invocation policy; it must not implement it locally.
+                var inspected = token == "AvaloniaAutosaveRecoveryHost"
+                    && file.Replace('\\', '/').EndsWith("/FreeW.App.Avalonia/AutosaveAdapter.DocumentOwner.cs", StringComparison.Ordinal)
+                    ? text.Replace("AvaloniaAutosaveRecoveryHost.RecoverOwnedAsync(", "", StringComparison.Ordinal)
+                    : text;
+                if (inspected.Contains(token, StringComparison.Ordinal))
                     offenders.Add($"{Path.GetFileName(file)}: {token}");
             }
 
@@ -161,4 +170,13 @@ public sealed class AutosaveRecoveryProfileDedupSourceTests
 
     private static string Read(params string[] parts) =>
         File.ReadAllText(TestWorkspaceFileLocator.FindFromWorkspaceRoot(parts));
+
+    private static bool IsCanonicalAutosaveFactory(string file, string source, Match match) =>
+        match.Groups[2].Value == "OpenDocumentFileAutosavePorts"
+        && file.Replace('\\', '/').EndsWith("/FreeW.App.Presentation/Shell/OpenDocumentFileSession.cs", StringComparison.Ordinal)
+        // A factory consuming the shared ports/session is not another recovery ports model.
+        // An added data member or record body no longer matches this exact factory contract.
+        && Regex.IsMatch(source,
+            @"public\s+sealed\s+record\s+OpenDocumentFileAutosavePorts\(\s*Func<AutosaveDocumentPorts<TextDocument>,\s*FreeWAutosaveSession>\s+CreateSession,\s*Func<TimeSpan,\s*Action,\s*Action,\s*IDisposable>\?\s+Register\s*=\s*null\);",
+            RegexOptions.CultureInvariant);
 }
