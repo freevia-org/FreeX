@@ -315,6 +315,104 @@ public sealed class HeaderFooterShapeClipboardTests
         if (operation == "cut") fixture.Clipboard.WriteCalls.Should().Be(1); else fixture.Clipboard.ReadCalls.Should().Be(1);
     });
 
+    [Theory]
+    [InlineData("copy", KeyModifiers.Control, false)]
+    [InlineData("cut", KeyModifiers.Control, false)]
+    [InlineData("paste", KeyModifiers.Control, false)]
+    [InlineData("all", KeyModifiers.Control, false)]
+    [InlineData("copy", KeyModifiers.Meta, false)]
+    [InlineData("cut", KeyModifiers.Meta, false)]
+    [InlineData("paste", KeyModifiers.Meta, false)]
+    [InlineData("all", KeyModifiers.Meta, false)]
+    [InlineData("copy", KeyModifiers.Meta, true)]
+    [InlineData("cut", KeyModifiers.Meta, true)]
+    [InlineData("paste", KeyModifiers.Meta, true)]
+    [InlineData("all", KeyModifiers.Meta, true)]
+    public Task FocusedHfClipboardShortcutRoutesThroughTheRealWindow(string operation, KeyModifiers modifiers, bool readOnly) => InWindow("literal", false, async fixture =>
+    {
+        fixture.SelectToken(); var view = fixture.View;
+        TopLevel.GetTopLevel(view).Should().BeSameAs(fixture.Window); view.IsFocused.Should().BeTrue();
+        var invocation = view.CaptureExternalMutationInvocation(); invocation.Should().NotBeNull(); invocation!.IsCanonical.Should().BeTrue();
+        invocation.Document.Should().BeSameAs(fixture.Document); invocation.Lease!.IsCurrent.Should().BeTrue();
+        if (readOnly) fixture.Document.Protection = new(ProtectionMode.ReadOnly);
+        view.IsEditingLocked.Should().Be(readOnly);
+        var before = ClipboardContextSnapshot(fixture.Document); var state = fixture.State; var caret = view.HeaderFooterShapeCaretInfo;
+        var source = fixture.Shape.TextParagraphs[0].Runs[0]; var committed = new TaskCompletionSource<bool>();
+        using var observer = invocation.Session!.ObserveCommittedTransitions(_ => committed.TrySetResult(true), fault => committed.TrySetException(fault.Exception));
+        fixture.Clipboard.Content = new(Text: "KEY_PASTE");
+        if (operation is "copy" or "cut") fixture.Clipboard.HoldWrite();
+        if (operation == "paste") fixture.Clipboard.HoldRead();
+        try
+        {
+            var key = operation switch { "copy" => Key.C, "cut" => Key.X, "paste" => Key.V, "all" => Key.A, _ => throw new ArgumentOutOfRangeException(nameof(operation)) };
+            // Raise an actual routed key on the attached, focused native editor. No private shell
+            // invocation, physical-key simulation, target injection or direct application command.
+            var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers };
+            view.RaiseEvent(args); Dispatcher.UIThread.RunJobs(); args.Handled.Should().BeTrue();
+            if (readOnly && (operation is "cut" or "paste"))
+            {
+                fixture.Clipboard.ReadCalls.Should().Be(0); fixture.Clipboard.WriteCalls.Should().Be(0);
+                SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+                view.SelectedText.Should().Be("TARGET"); view.HeaderFooterShapeCaretInfo.Should().Be(caret); fixture.AssertBodyUnchanged();
+                return; // A policy-positive refusal, not proof that an asynchronous command started.
+            }
+            if (operation == "all")
+            {
+                view.SelectedText.Should().Be("TARGETtail\nSECOND", "the routed Select All must address the active HF textbox, never BODY");
+                view.GetSelectionRichSnapshot().Ranges.Select(range => range.Paragraph).Should().Equal(fixture.Shape.TextParagraphs);
+                fixture.Clipboard.ReadCalls.Should().Be(0); fixture.Clipboard.WriteCalls.Should().Be(0);
+                SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions(); fixture.AssertBodyUnchanged(); return;
+            }
+            if (operation is "copy" or "cut")
+            {
+                fixture.Clipboard.WriteCalls.Should().Be(1, "the routed shortcut must start the original shell clipboard write"); fixture.Clipboard.ReadCalls.Should().Be(0);
+                var payload = fixture.Clipboard.Written; payload.Should().NotBeNull(); payload!.Text.Should().Be("TARGET");
+                var paragraph = Native(payload).Blocks.Cast<Paragraph>().Should().ContainSingle().Which;
+                paragraph.PlainText.Should().Be("TARGET"); var copiedRun = paragraph.Runs.Should().ContainSingle().Which;
+                copiedRun.Formatting.Should().Be(source.Formatting); copiedRun.StyleId.Should().Be(source.StyleId);
+                SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+                var nativeHash = FontBytesHash(payload.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat, PlatformClipboardFormatScope.Application));
+                fixture.Clipboard.CompleteWrite(PlatformClipboardWriteResult.Success());
+                if (operation == "cut") await committed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+                await DrainRoutedClipboardContinuations();
+                fixture.Clipboard.Written.Should().BeSameAs(payload);
+                FontBytesHash(payload.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat, PlatformClipboardFormatScope.Application)).Should().Be(nativeHash);
+                if (operation == "copy")
+                {
+                    SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+                    view.SelectedText.Should().Be("TARGET"); view.HeaderFooterShapeCaretInfo.Should().Be(caret); fixture.AssertBodyUnchanged(); return;
+                }
+            }
+            else
+            {
+                fixture.Clipboard.ReadCalls.Should().Be(1, "the routed Paste must start the original shell clipboard read"); fixture.Clipboard.WriteCalls.Should().Be(0);
+                SameClipboardContext(before, fixture.Document); fixture.State.Should().Be(state); fixture.AssertNoTransitions();
+                fixture.Clipboard.CompleteRead(); await committed.Task.WaitAsync(TimeSpan.FromSeconds(5)); await DrainRoutedClipboardContinuations();
+            }
+            fixture.Shape.TextParagraphs[0].PlainText.Should().Be(operation == "cut" ? "tail" : "KEY_PASTEtail");
+            fixture.AssertBodyUnchanged(); view.SelectedText.Should().BeEmpty(); view.ShapeTextCaretInfo.Should().BeNull();
+            var accepted = ClipboardContextSnapshot(fixture.Document); var acceptedState = fixture.State;
+            acceptedState.Identity.Should().NotBe(state.Identity); fixture.Receipts.Should().ContainSingle();
+            view.Undo(); SameClipboardContext(before, fixture.Document); fixture.State.Identity.Should().Be(state.Identity);
+            view.SelectedText.Should().Be("TARGET"); view.HeaderFooterShapeCaretInfo.Should().Be(caret);
+            view.Redo(); SameClipboardContext(accepted, fixture.Document); fixture.State.Identity.Should().Be(acceptedState.Identity); fixture.AssertBodyUnchanged();
+        }
+        finally
+        {
+            // RunUiTask's private observer has no public Task handle. Observe actual I/O and, for
+            // mutations, the canonical receipt above; settle the SAME held I/O and drain its UI work
+            // before the existing fixture closes/disposes the canonical window and autosave owner.
+            fixture.Clipboard.RefuseOutstanding(); await DrainRoutedClipboardContinuations();
+        }
+    });
+
+    private static async Task DrainRoutedClipboardContinuations()
+    {
+        var drained = new TaskCompletionSource<bool>();
+        Dispatcher.UIThread.Post(() => drained.TrySetResult(true), DispatcherPriority.Background);
+        Dispatcher.UIThread.RunJobs(); await drained.Task.WaitAsync(TimeSpan.FromSeconds(5)); Dispatcher.UIThread.RunJobs();
+    }
+
     private static string ClipboardContextSnapshot(TextDocument document) => JsonSerializer.Serialize(new
     {
         source = Snapshot(document), document.DefaultRun, document.DefaultParagraph, document.Theme, document.ThemeScriptFonts,
