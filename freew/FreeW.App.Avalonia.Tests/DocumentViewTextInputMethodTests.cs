@@ -28,7 +28,8 @@ public sealed class DocumentViewTextInputMethodTests
         client.Selection.Should().Be(new TextSelection(0, 0));
         client.TextViewVisual.Should().BeSameAs(view);
         client.SupportsSurroundingText.Should().BeTrue();
-        client.SupportsPreedit.Should().BeFalse("inline marked-text layout is a separate renderer migration");
+        client.SupportsPreedit.Should().Be(story == "body",
+            "literal body clients advertise their prepared transient drawing owner; other stories keep their existing capability");
 
         client.Selection = new(4, 1);
         var expectedNativeRange = OperatingSystem.IsMacOS() ? new TextSelection(1, 4) : new TextSelection(4, 1);
@@ -565,11 +566,11 @@ public sealed class DocumentViewTextInputMethodTests
     }, CancellationToken.None);
 
     [Fact]
-    public Task PreeditCapabilityRemainsDisabledUntilInlineCompositionCanReflow() => Session.Dispatch(() =>
+    public Task BodyPreeditCapabilityKeepsDraftTextOutsideTheCanonicalModel() => Session.Dispatch(() =>
     {
         using var fixture = new Fixture("body", "abcd");
         var client = Client(fixture.View);
-        client.SupportsPreedit.Should().BeFalse();
+        client.SupportsPreedit.Should().BeTrue("the literal body has a prepared independent drawing owner");
         client.SetPreeditText("未確定", 1);
         fixture.Paragraph.PlainText.Should().Be("abcd");
         fixture.View.CanUndo.Should().BeFalse();
