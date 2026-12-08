@@ -327,15 +327,15 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// AvaloniaWorkbookWindowRegistry.NotifyQuickAccessToolbarChanged: rebuilds this window's Quick
-    /// Access Toolbar after ANOTHER window in the process customized the shared
-    /// FreeXOptionsRuntimeSession.LiveOptions QuickAccessToolbarCommands / QuickAccessToolbarBelowRibbon
-    /// (via that window's own QAT context menu, or its Options dialog). _avaloniaQuickAccessOptions
-    /// already aliases that same shared LiveOptions instance (see PopulateQuickAccessToolbar), so this
-    /// only needs to rebuild the chrome from its current values -- no re-fetch required. Mirrors the
-    /// WPF host's MainWindow.QuickAccessToolbar.cs ApplyQuickAccessToolbarChanged.
+    /// AvaloniaWorkbookWindowRegistry.NotifyQuickAccessToolbarChanged: refreshes this window's
+    /// shared-options chrome after another window changes an instance-wide display preference.
+    /// That includes the Quick Access Toolbar and selection-edge Quick Analysis affordance.
     /// </summary>
-    internal void ApplyQuickAccessToolbarChanged() => RebuildAvaloniaQuickAccessToolbar();
+    internal void ApplyQuickAccessToolbarChanged()
+    {
+        RebuildAvaloniaQuickAccessToolbar();
+        RefreshQuickAnalysisSelectionVisibilityForSharedOptions();
+    }
 
     private QuickAccessToolbarHistoryMenuState CreateAvaloniaQuickAccessHistoryState(string commandId)
     {

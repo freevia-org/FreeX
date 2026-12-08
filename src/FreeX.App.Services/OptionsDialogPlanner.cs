@@ -158,7 +158,8 @@ public static class OptionsDialogPlanner
         string? AppLanguage = null,
         bool? CrashAnalyticsEnabled = null,
         bool? FormulaAutoComplete = null,
-        bool? ProofingFlagRepeatedWords = null);
+        bool? ProofingFlagRepeatedWords = null,
+        bool? ShowQuickAnalysisOptionsOnSelection = null);
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -236,7 +237,8 @@ public static class OptionsDialogPlanner
         string? appLanguage = null,
         bool? crashAnalyticsEnabled = null,
         bool? formulaAutoComplete = null,
-        bool? proofingFlagRepeatedWords = null)
+        bool? proofingFlagRepeatedWords = null,
+        bool? showQuickAnalysisOptionsOnSelection = null)
     {
         input = null!;
 
@@ -275,7 +277,8 @@ public static class OptionsDialogPlanner
             appLanguage,
             crashAnalyticsEnabled,
             formulaAutoComplete,
-            proofingFlagRepeatedWords);
+            proofingFlagRepeatedWords,
+            showQuickAnalysisOptionsOnSelection);
         return true;
     }
 
@@ -306,6 +309,7 @@ public static class OptionsDialogPlanner
             ProofingIgnoreUppercase = input.ProofingIgnoreUppercase,
             ProofingIgnoreNumbers = input.ProofingIgnoreNumbers,
             ProofingFlagRepeatedWords = input.ProofingFlagRepeatedWords ?? existing.ProofingFlagRepeatedWords,
+            ShowQuickAnalysisOptionsOnSelection = input.ShowQuickAnalysisOptionsOnSelection ?? existing.ShowQuickAnalysisOptionsOnSelection,
             ShowFormulaBar = input.ShowFormulaBar,
             ShowGridlines = input.ShowGridlines,
             ShowHeadings = input.ShowHeadings,
@@ -410,6 +414,7 @@ public static class OptionsDialogPlanner
         if (edited.ProofingIgnoreUppercase != openTimeSnapshot.ProofingIgnoreUppercase) merged.ProofingIgnoreUppercase = edited.ProofingIgnoreUppercase;
         if (edited.ProofingIgnoreNumbers != openTimeSnapshot.ProofingIgnoreNumbers) merged.ProofingIgnoreNumbers = edited.ProofingIgnoreNumbers;
         if (edited.ProofingFlagRepeatedWords != openTimeSnapshot.ProofingFlagRepeatedWords) merged.ProofingFlagRepeatedWords = edited.ProofingFlagRepeatedWords;
+        if (edited.ShowQuickAnalysisOptionsOnSelection != openTimeSnapshot.ShowQuickAnalysisOptionsOnSelection) merged.ShowQuickAnalysisOptionsOnSelection = edited.ShowQuickAnalysisOptionsOnSelection;
         if (edited.ShowFormulaBar != openTimeSnapshot.ShowFormulaBar) merged.ShowFormulaBar = edited.ShowFormulaBar;
         if (edited.FormulaBarExpanded != openTimeSnapshot.FormulaBarExpanded) merged.FormulaBarExpanded = edited.FormulaBarExpanded;
         if (edited.MoveSelectionAfterEnter != openTimeSnapshot.MoveSelectionAfterEnter) merged.MoveSelectionAfterEnter = edited.MoveSelectionAfterEnter;

@@ -13,6 +13,7 @@ using Avalonia.Threading;
 
 using FluentAssertions;
 
+using FreeX.App.Services;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -56,6 +57,61 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 await DrainAsync();
 
                 GetPrivateField<Flyout>(window, "_quickAnalysisFlyout")?.IsOpen.Should().BeTrue();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SelectionEdgeQuickAnalysisButton_RespectsAndRefreshesTheInstancePreference()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var options = new AppOptions { ShowQuickAnalysisOptionsOnSelection = false };
+            var runtimeSession = new FreeXOptionsRuntimeSession(
+                options,
+                load: () => options.Clone(),
+                save: _ => true);
+            var window = new MainWindow([], null!, runtimeSession);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(3));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(4));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 2)));
+                window.Session.UpdateViewportSize(881, 1440);
+                var refreshShell = typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                refreshShell.Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                GetPrivateField<Button>(window, "_quickAnalysisSelectionButton").Should().BeNull();
+
+                options.ShowQuickAnalysisOptionsOnSelection = true;
+                refreshShell.Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                GetPrivateField<Button>(window, "_quickAnalysisSelectionButton").Should().NotBeNull();
+
+                options.ShowQuickAnalysisOptionsOnSelection = false;
+                refreshShell.Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                GetPrivateField<Button>(window, "_quickAnalysisSelectionButton").Should().BeNull();
             }
             finally
             {

@@ -324,11 +324,10 @@ public sealed class WorkbookWindowRegistry
     }
 
     /// <summary>
-    /// Broadcasts a Quick Access Toolbar customization (command set or below-ribbon placement)
-    /// to every OTHER registered window in the process, regardless of document. The QAT
-    /// customization is stored in the single process-wide AppOptions instance every window
-    /// shares (same pattern as <see cref="BroadcastFormulaBarVisibility"/>), so a change applied
-    /// in one window must be reflected live in every sibling window's toolbar chrome too.
+    /// Broadcasts shared Options chrome changes to every OTHER registered window in the process,
+    /// regardless of document. This includes Quick Access Toolbar customization and the
+    /// selection-edge Quick Analysis preference, both stored in the process-wide AppOptions
+    /// instance every window shares.
     /// </summary>
     public void BroadcastQuickAccessToolbarChanged(IWorkbookWindow origin)
     {

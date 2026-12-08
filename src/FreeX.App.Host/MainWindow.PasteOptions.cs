@@ -46,6 +46,12 @@ public partial class MainWindow
 
     private void RefreshQuickAnalysisSelectionButton()
     {
+        if (!_options.ShowQuickAnalysisOptionsOnSelection)
+        {
+            HideQuickAnalysisSelectionButton();
+            return;
+        }
+
         var selection = QuickAnalysisSelectionAffordancePlanner.Plan(
             _workbook.GetSheet(_currentSheetId),
             SheetGrid.SelectedRange);
