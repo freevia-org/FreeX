@@ -48,6 +48,7 @@ public sealed partial class DocumentView
         public double[] Advances { get; }
         public double[] Baselines { get; }
         public double[] NaturalHeights { get; }
+        private double[]? _authoredLeadingOffsets;
         public double Width => Layout.WidthIncludingTrailingWhitespace;
         public bool HasControls => Plan.Projection.Spans.Any(span => span.VisualStart < VisualStart + VisualLength
             && span.VisualStart + span.VisualLength > VisualStart && Plan.Projection.Tokens[span.SourceTokenIndex].SourceToken.Control is not null);
@@ -117,6 +118,29 @@ public sealed partial class DocumentView
                 throw;
             }
         }
+        public bool CanPositionAuthoredLeading(ParagraphFormatting formatting) =>
+            formatting.LineRule != LineSpacingRule.Exact
+            || NaturalHeights.All(height => ApplyLineSpacing(height, formatting) >= height);
+
+        // Called only for the new whole-paragraph authored-leading route, BEFORE any render item
+        // is published. Existing table/default case layouts retain their constructed positions.
+        public void PositionAuthoredLeading(ParagraphFormatting formatting)
+        {
+            if (!CanPositionAuthoredLeading(formatting))
+                throw new ArgumentException("A clipped Exact band cannot use authored glyph positioning.", nameof(formatting));
+            _authoredLeadingOffsets ??= new double[Tops.Length];
+            var top = 0d;
+            for (var index = 0; index < Tops.Length; index++)
+            {
+                var advance = ApplyLineSpacing(NaturalHeights[index], formatting);
+                var offset = HeaderFooterAuthoredGlyphOffset(NaturalHeights[index], advance, formatting);
+                Tops[index] = top; Advances[index] = advance;
+                Baselines[index] += offset - _authoredLeadingOffsets[index];
+                _authoredLeadingOffsets[index] = offset;
+                top += advance;
+            }
+        }
+
         public void Draw(DocumentView owner, DrawingContext context, Point origin)
         {
             foreach (var span in Plan.Projection.Spans)
@@ -304,10 +328,16 @@ public sealed partial class DocumentView
         for (var i = 0; i <= text.Length; i++)
             if (i == text.Length || text[i] == '\t')
             {
-                if (i > from) parts.Add((CaseLayout(plan, from, i - from, width, false, ModelAlignment.Left, authoredLeading, legacyBand), stop));
+                if (i > from) parts.Add((CaseLayout(plan, from, i - from, width, false, ModelAlignment.Left, null, legacyBand), stop));
                 from = i + 1; stop++;
             }
         if (parts.Count == 0) return false;
+        // Preflight ALL tab pieces before changing any line positions. A too-small Exact box
+        // falls back to the old natural band for the complete paragraph, preserving visual case.
+        if (authoredLeading is not null && parts.Any(part => !part.Layout.CanPositionAuthoredLeading(authoredLeading)))
+            authoredLeading = null;
+        if (authoredLeading is not null)
+            foreach (var part in parts) part.Layout.PositionAuthoredLeading(authoredLeading);
         var firstHeight = parts.Max(p => p.Layout.NaturalHeights.FirstOrDefault());
         reservation = authoredLeading is not null || legacyBand ? parts.Max(p => p.Layout.Height)
             : Math.Max(DefaultFontSizePt * PxPerPoint * 1.3, firstHeight * 1.15)

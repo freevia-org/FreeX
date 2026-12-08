@@ -11,6 +11,10 @@ public sealed partial class DocumentView
         formatting.LineSpacingIsSet || formatting.LineRule is LineSpacingRule.Exact or LineSpacingRule.AtLeast
         || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > .0001;
 
+    private static double HeaderFooterAuthoredGlyphOffset(double naturalHeight, double advance,
+        ParagraphFormatting formatting) => formatting.LineRule is LineSpacingRule.Exact or LineSpacingRule.AtLeast
+            ? Math.Max(0, advance - naturalHeight) / 2 : 0;
+
     private bool EmitHeaderFooterAuthoredLeadingParagraph(Paragraph paragraph, double y, double width,
         HfTarget? target, HeaderFooterSlotKind slot, bool tableBold, out double reservation)
     {
@@ -20,7 +24,16 @@ public sealed partial class DocumentView
         // This is the existing source-aware layout used by H/F cells: paint, caret, hit, selection
         // and PDF all read its SAME positioned lines. It also supplies the real story flow extent
         // consumed by header-body stabilization; keep pagination invents no separate header height.
-        var layout = BuildHeaderFooterTableParagraphLayout(paragraph, width, false, tableBold);
+        var layout = BuildHeaderFooterTableParagraphLayout(paragraph, width, false, tableBold,
+            positionAuthoredLeading: true);
+        if (!layout.AuthoredLeadingFits)
+        {
+            // Exact boxes smaller than their actual natural text need bottom alignment AND
+            // per-line clipping. Until that separate capability is proved, publish no small box:
+            // retain the established natural header band before adding items or reserving flow.
+            layout.Dispose();
+            return false;
+        }
         var runFormatting = paragraph.Runs.Count > 0
             ? ResolveHeaderFooterTableRunFmt(paragraph.Runs[0], paragraph, tableBold)
             : ResolveRunFmt(paragraph.MarkFormatting ?? RunFormatting.Default, paragraph, null);

@@ -78,7 +78,7 @@ public sealed partial class DocumentView
         }
         else if (_headerFooterTableParagraphs.TryGetValue(item, out var tableLayout))
         {
-            AppendLayout(tableLayout.Layout, new Point(item.X, item.Y + RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint)), tableLayout.LineTops,
+            AppendLayout(tableLayout.Layout, new Point(item.X, item.Y + RunBaselinePositionPlanner.ResolveOffsetDip(item.Fmt, PxPerPoint)), tableLayout.TextTops,
                 tableLayout.Paragraph, tableLayout.TableBold);
         }
         else if (SharedHeaderFooterLayout(item) is { } shared)

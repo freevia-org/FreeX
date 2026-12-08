@@ -20,7 +20,8 @@ public sealed partial class DocumentView
 
     /// <summary>A shaped source paragraph with authored, independently positioned line advances.</summary>
     private sealed class HfTableParagraphLayout(TextLayout layout, TextRunCache shapeCache, Paragraph? paragraph, string sourceText,
-        IReadOnlyList<double> lineTops, IReadOnlyList<double> lineAdvances, double emptyAdvance, double emptyX, bool tableBold) : IDisposable
+        IReadOnlyList<double> lineTops, IReadOnlyList<double> lineAdvances, double emptyAdvance, double emptyX, bool tableBold,
+        IReadOnlyList<double>? textTops = null, bool authoredLeadingFits = true) : IDisposable
     {
         public TextLayout Layout { get; } = layout;
         public Paragraph? Paragraph { get; } = paragraph;
@@ -28,12 +29,14 @@ public sealed partial class DocumentView
         public string SourceText { get; } = sourceText;
         public IReadOnlyList<double> LineTops { get; } = lineTops;
         public IReadOnlyList<double> LineAdvances { get; } = lineAdvances;
+        public IReadOnlyList<double> TextTops { get; } = textTops ?? lineTops;
+        public bool AuthoredLeadingFits { get; } = authoredLeadingFits;
         public double Height => LineAdvances.Count == 0 ? emptyAdvance : LineTops[^1] + LineAdvances[^1];
 
         public void Draw(DrawingContext context, Point origin)
         {
             for (var index = 0; index < Layout.TextLines.Count; index++)
-                Layout.TextLines[index].Draw(context, new Point(origin.X, origin.Y + LineTops[index]));
+                Layout.TextLines[index].Draw(context, new Point(origin.X, origin.Y + TextTops[index]));
         }
 
         public Rect InsertionBounds(int offset)
@@ -94,7 +97,7 @@ public sealed partial class DocumentView
         }
     }
 
-    private HfTableParagraphLayout BuildHeaderFooterTableParagraphLayout(Paragraph paragraph, double width, bool wrap, bool tableBold, RunFormatting? emptyFormatting = null)
+    private HfTableParagraphLayout BuildHeaderFooterTableParagraphLayout(Paragraph paragraph, double width, bool wrap, bool tableBold, RunFormatting? emptyFormatting = null, bool positionAuthoredLeading = false)
     {
         var spans = new List<(int Start, int End, TextRunProperties Properties)>();
         var offset = 0;
@@ -124,7 +127,7 @@ public sealed partial class DocumentView
             var fallback = paragraph.Runs.Count > 0 ? ResolveHeaderFooterTableRunFmt(paragraph.Runs[0], paragraph, tableBold)
                 : ResolveRunFmt(emptyFormatting ?? RunFormatting.Default, paragraph, null);
             return PositionHeaderFooterTableLines(layout, shapeCache, paragraph, paragraph.PlainText, formatting, fallback,
-                AlignmentOffset(formatting.Alignment, width, 0, isLast: true), tableBold);
+                AlignmentOffset(formatting.Alignment, width, 0, isLast: true), tableBold, positionAuthoredLeading);
         }
         catch
         {
@@ -160,7 +163,8 @@ public sealed partial class DocumentView
     }
 
     private HfTableParagraphLayout PositionHeaderFooterTableLines(TextLayout layout, TextRunCache shapeCache, Paragraph? paragraph,
-        string source, ParagraphFormatting formatting, RunFormatting fallback, double emptyX, bool tableBold)
+        string source, ParagraphFormatting formatting, RunFormatting fallback, double emptyX, bool tableBold,
+        bool positionAuthoredLeading = false)
     {
         var tops = new List<double>();
         var advances = new List<double>();
@@ -172,8 +176,15 @@ public sealed partial class DocumentView
             advances.Add(advance);
             y += advance;
         }
+        // Old table callers keep their original positioning. Only the new authored-leading
+        // emitter opts in, after which line boxes and glyph origins remain separate facts.
+        var fits = !positionAuthoredLeading || formatting.LineRule != LineSpacingRule.Exact
+            || layout.TextLines.Select((line, index) => advances[index] >= line.Height).All(value => value);
+        var textTops = positionAuthoredLeading && fits
+            ? layout.TextLines.Select((line, index) => tops[index]
+                + HeaderFooterAuthoredGlyphOffset(line.Height, advances[index], formatting)).ToArray() : null;
         return new HfTableParagraphLayout(layout, shapeCache, paragraph, source, tops, advances,
-            ApplyLineSpacing(Build("Ag", fallback).Height, formatting), emptyX, tableBold);
+            ApplyLineSpacing(Build("Ag", fallback).Height, formatting), emptyX, tableBold, textTops, fits);
     }
 
     private RunFormatting ResolveHeaderFooterTableRunFmt(Run run, Paragraph paragraph, bool tableBold)
