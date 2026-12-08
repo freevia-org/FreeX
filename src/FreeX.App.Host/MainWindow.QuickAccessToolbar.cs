@@ -278,14 +278,15 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// IWorkbookWindow.ApplyQuickAccessToolbarChanged: rebuilds this window's Quick Access
-    /// Toolbar after another window in the process customized the shared
-    /// QuickAccessToolbarCommands / QuickAccessToolbarBelowRibbon options (see
-    /// WorkbookWindowRegistry.BroadcastQuickAccessToolbarChanged). _options is the same shared
-    /// AppOptions instance the acting window already mutated, so this only needs to rebuild the
-    /// chrome from its current values -- no re-fetch required.
+    /// IWorkbookWindow.ApplyQuickAccessToolbarChanged: refreshes this window's shared-options
+    /// chrome after another window changes an instance-wide display preference. That includes
+    /// the Quick Access Toolbar and the Quick Analysis selection affordance.
     /// </summary>
-    public void ApplyQuickAccessToolbarChanged() => RebuildQuickAccessToolbar();
+    public void ApplyQuickAccessToolbarChanged()
+    {
+        RebuildQuickAccessToolbar();
+        RefreshQuickAnalysisSelectionButton();
+    }
 
     private void RegisterQuickAccessToolbarName(string name, FrameworkElement element)
     {
