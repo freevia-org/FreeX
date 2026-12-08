@@ -47,9 +47,7 @@ public sealed class TimelineGranularityMenuTests
         }
         finally
         {
-            typeof(ShippingMainWindow).GetField(
-                "_allowCloseWithoutDirtyPrompt",
-                BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(window, true);
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
             window.Close();
         }
     }, CancellationToken.None);
