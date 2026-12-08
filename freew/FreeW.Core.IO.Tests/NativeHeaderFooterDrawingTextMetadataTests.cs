@@ -188,14 +188,20 @@ public sealed class NativeHeaderFooterDrawingTextMetadataTests
     private static void AssertRunXml(byte[] bytes)
     {
         var content = Xml(bytes, "word/header1.xml").Descendants(W + "txbxContent").Single();
-        var inserted = content.Descendants(W + "ins").Single(); ((string?)inserted.Attribute(W + "author")).Should().Be("Run reviewer");
+        // CT_RunTrackChange cannot contain a hyperlink. The public writer deliberately keeps
+        // the link outside the revision (DocxWriter.Content), while retaining both roles.
+        var hyperlink = content.Descendants(W + "hyperlink").Should().ContainSingle().Which;
+        var inserted = hyperlink.Elements(W + "ins").Should().ContainSingle().Which;
+        content.Descendants(W + "ins").Should().ContainSingle().Which.Should().BeSameAs(inserted);
+        ((string?)inserted.Attribute(W + "author")).Should().Be("Run reviewer");
         ((string?)inserted.Attribute(W + "date")).Should().Be(Date);
-        var hyperlink = inserted.Element(W + "hyperlink")!; ((string?)hyperlink.Attribute(W + "tooltip")).Should().Be("Authored tooltip");
+        ((string?)hyperlink.Attribute(W + "tooltip")).Should().Be("Authored tooltip");
         var id = (string)hyperlink.Attribute(R + "id")!;
         var relationship = Xml(bytes, "word/_rels/header1.xml.rels").Root!.Elements(Rel + "Relationship").Single(element => (string?)element.Attribute("Id") == id);
         ((string?)relationship.Attribute("Type")).Should().Be(R.NamespaceName + "/hyperlink");
         ((string?)relationship.Attribute("TargetMode")).Should().Be("External"); ((string?)relationship.Attribute("Target")).Should().Be(Url);
-        var run = hyperlink.Element(W + "r")!; ((string?)run.Element(W + "rPr")!.Element(W + "rStyle")!.Attribute(W + "val")).Should().Be("InnerCharacter");
+        var run = inserted.Elements(W + "r").Should().ContainSingle().Which;
+        ((string?)run.Element(W + "rPr")!.Element(W + "rStyle")!.Attribute(W + "val")).Should().Be("InnerCharacter");
         var previous = run.Element(W + "rPr")!.Element(W + "rPrChange")!;
         ((string?)previous.Attribute(W + "author")).Should().Be("Format reviewer"); ((string?)previous.Attribute(W + "date")).Should().Be(Date);
         previous.Element(W + "rPr")!.Element(W + "i").Should().NotBeNull();
