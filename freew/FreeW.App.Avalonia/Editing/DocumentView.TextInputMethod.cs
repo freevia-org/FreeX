@@ -77,6 +77,7 @@ public sealed partial class DocumentView
     private TextInputMethodContext? TryGetTextInputMethodContext(out Rect rect)
     {
         rect = default;
+        if (HasHeaderFooterShapeCaretDomain) return null; // No stale BODY native range while HF composition is unimplemented.
         if (!IsFocused || !FreeWNativeTextContextCapability.AllowsClient(TopLevel.GetTopLevel(this))
             || !IsEffectivelyEnabled || IsEditingLocked || _textGestureActive
             || SelectedCellRange is not null || _bodyDragPending || _bodyDragActive

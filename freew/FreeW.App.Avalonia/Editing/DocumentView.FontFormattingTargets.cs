@@ -60,6 +60,7 @@ public sealed partial class DocumentView
     /// <summary>Validates once before group side effects, then binds every formatting step to that owner.</summary>
     public bool TryExecuteFontFormatting(FontFormattingTarget captured, string label, Action applyPlan)
     {
+        if (HasHeaderFooterShapeCaretDomain) return false;
         ArgumentNullException.ThrowIfNull(captured);
         ArgumentException.ThrowIfNullOrWhiteSpace(label);
         ArgumentNullException.ThrowIfNull(applyPlan);
@@ -95,6 +96,7 @@ public sealed partial class DocumentView
 
     private FontTarget? ResolveFontTarget()
     {
+        if (HasHeaderFooterShapeCaretDomain) return null; // Typed HF formatting follow-through is not implemented in this unit.
         if (IsEditingLocked || CurrentFindNestedCueIsActive()) return null;
         if (HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
         if (_bodyNestedCaret is { } nested)

@@ -13,6 +13,7 @@ public sealed partial class DocumentView
     {
         paragraph = null!;
         plan = null!;
+        if (HasHeaderFooterShapeCaretDomain) return false;
         if (!TryResolveDisplaySelection(out var target))
             return false;
         paragraph = target.Address.Model;
@@ -23,6 +24,7 @@ public sealed partial class DocumentView
     /// <summary>Whether this selection must not reach legacy cached-text deletion or Cut paths.</summary>
     public bool IsDisplaySelectionDeletionBlocked()
     {
+        if (HasHeaderFooterShapeCaretDomain) return true;
         if (HasLiveNoteBinding) return !IsLiveNoteSelectionDeletionAvailable();
         if (!TryResolveDisplaySelection(out var target))
             return HasUnsupportedRichDisplaySelection();
@@ -34,6 +36,7 @@ public sealed partial class DocumentView
     /// <summary>Cheap guard before legacy form-control offsets or structural text replacement are used.</summary>
     public bool SelectionNeedsDisplayProjection()
     {
+        if (HasHeaderFooterShapeCaretDomain) return true;
         if (!TryResolveDisplaySelection(out var target))
             return HasUnsupportedRichDisplaySelection();
         return target.Address.Model.Runs.Any(IsDisplaySelectionAtomicRun)
@@ -43,6 +46,7 @@ public sealed partial class DocumentView
     /// <summary>Whether paragraph splitting/rebuilding must preserve metadata beyond plain character cells.</summary>
     public bool SelectionNeedsStructuralPreservation()
     {
+        if (HasHeaderFooterShapeCaretDomain) return true;
         if (!TryResolveDisplaySelection(out var target))
         {
             if (TryResolveCollapsedDisplayCaret(out var caretAddress, out _))
@@ -55,7 +59,7 @@ public sealed partial class DocumentView
     }
 
     /// <summary>Checks collapsed display offsets before legacy cached control offsets can be used.</summary>
-    public bool CaretNeedsDisplayProjection() =>
+    public bool CaretNeedsDisplayProjection() => HasHeaderFooterShapeCaretDomain ||
         TryResolveCollapsedDisplayCaret(out var address, out _)
         && (address.Model.Runs.Any(IsDisplaySelectionAtomicRun)
             || address.RowIndex >= 0 && address.Model.Runs.Any(run => run.Text.Contains("\r\n", StringComparison.Ordinal)));
@@ -446,6 +450,7 @@ public sealed partial class DocumentView
 
     public bool HasUnsupportedRichDisplaySelection()
     {
+        if (HasHeaderFooterShapeCaretDomain) return true;
         if (HasNativeNoteCaret) return true;
         // Rectangles already expose complete model paragraphs to the existing clipboard/table path.
         if (SelectedCellRange is not null)

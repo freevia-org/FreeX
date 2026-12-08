@@ -8,9 +8,12 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
-    /// <summary>A caret stop in the same transformed page coordinates used for native painting.</summary>
-    public readonly record struct HeaderFooterShapeCaretStop(int ParagraphIndex, int RunIndex, int Offset, Rect Rect);
-    public readonly record struct HeaderFooterShapeGlyph(int ParagraphIndex, int RunIndex, int Offset, char Character, Rect Rect);
+    public readonly record struct HeaderFooterShapeQuad(Point TopLeft, Point TopRight, Point BottomRight, Point BottomLeft);
+    /// <summary>Rect remains the query AABB; Quad retains the exact transformed painted cell.</summary>
+    public readonly record struct HeaderFooterShapeCaretStop(int ParagraphIndex, int RunIndex, int Offset, Rect Rect)
+    { public HeaderFooterShapeQuad Quad { get; init; } public int LineIndex { get; init; } }
+    public readonly record struct HeaderFooterShapeGlyph(int ParagraphIndex, int RunIndex, int Offset, char Character, Rect Rect)
+    { public HeaderFooterShapeQuad Quad { get; init; } public int LineIndex { get; init; } }
 
     /// <summary>
     /// One physical display occurrence, independent of the canonical source attachment and BODY indices.
@@ -213,14 +216,16 @@ public sealed partial class DocumentView
             foreach (var stop in layout.CaretStops)
             {
                 var raw = new Rect(origin.X + stop.X, origin.Y + stop.Y, 1.5, stop.Height);
-                stops.Add(new(stop.ParagraphIndex, stop.RunIndex, stop.Offset,
-                    EnclosingRect(RectCorners(raw).Select(TextPoint))));
+                var points = RectCorners(raw).Select(TextPoint).ToArray();
+                stops.Add(new(stop.ParagraphIndex, stop.RunIndex, stop.Offset, EnclosingRect(points))
+                    { Quad = new(points[0], points[1], points[2], points[3]), LineIndex = stop.LineIndex });
             }
             foreach (var glyph in layout.Glyphs)
             {
                 var raw = new Rect(origin.X + glyph.X, origin.Y + glyph.Y, glyph.Width, glyph.Height);
-                glyphs.Add(new(glyph.ParagraphIndex, glyph.RunIndex, glyph.Offset, glyph.Character,
-                    EnclosingRect(RectCorners(raw).Select(TextPoint))));
+                var points = RectCorners(raw).Select(TextPoint).ToArray();
+                glyphs.Add(new(glyph.ParagraphIndex, glyph.RunIndex, glyph.Offset, glyph.Character, EnclosingRect(points))
+                    { Quad = new(points[0], points[1], points[2], points[3]), LineIndex = glyph.LineIndex });
             }
         }
         instances.Add(new(source, anchor.PageIndex, anchor.Target.DisplaySectionIndex, slot, bounds, clip,

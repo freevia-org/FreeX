@@ -53,11 +53,12 @@ public sealed partial class DocumentView
             scope.Commit(label, command =>
             {
                 CompletePendingNamedStyleInput();
+                var stateBytes = EstimateTextCaretStateBytes(before, after);
                 IDocumentCommand history = stateRecipient is { } recipient
                     ? StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithRecipient(
-                        command, before, after, recipient, estimatedStateBytes: 304)
+                        command, before, after, recipient, estimatedStateBytes: stateBytes)
                     : StateRestoringDocumentCommand<TextCaretState>.FromApplied(
-                        command, before, after, RestoreTextCaretState, estimatedStateBytes: 304);
+                        command, before, after, RestoreTextCaretState, estimatedStateBytes: stateBytes);
                 return before.HeaderFooterCaret is { } headerFooter && headerFooter.Target.SourceAddress is not null
                     ? new OrderedHeaderFooterHistoryGuard(history) : history;
             });
@@ -105,6 +106,8 @@ public sealed partial class DocumentView
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? ShapeCaret,
         (int BlockIndex, int RunIndex, int TextParagraphIndex, int TextRunIndex, int Offset)? ShapeAnchor,
         IReadOnlyList<int>? ShapeChildPath,
+        HeaderFooterShapeCaretState? HeaderFooterShapeCaret,
+        HeaderFooterShapeCaretState? HeaderFooterShapeAnchor,
         (int BlockIndex, int RunIndex, string Kind, Rect Rect)? FloatingSelection,
         (int BlockIndex, int RunIndex, string Kind, Rect Rect)? InlineSelection,
         FloatingGroupChildSelection? GroupChildSelection,
@@ -114,7 +117,12 @@ public sealed partial class DocumentView
         _doc, _caretBindingIdentity,
         _bodyNestedCaret, _bodyNestedAnchor, _bodySelectionWitness, _caret, _selectionAnchor, CaptureBodyCaretAffinity(), _cellCaret, _cellAnchor, CaptureCellLiteralAffinity(), _hfCaret, _hfSelectionAnchor,
         _shapeCaret, _shapeSelectionAnchor, _activeShapeTextChildPath?.ToArray(),
+        _headerFooterShapeCaret, _headerFooterShapeAnchor,
         _selectedFloating, _selectedInlineObject, _selectedFloatingGroupChild, _selectedFloatingObjects.ToArray());
+
+    private static int EstimateTextCaretStateBytes(TextCaretState before, TextCaretState after) => 304
+        + new[] { before.HeaderFooterShapeCaret, before.HeaderFooterShapeAnchor, after.HeaderFooterShapeCaret, after.HeaderFooterShapeAnchor }
+            .Where(state => state is not null).Sum(state => 192 + state!.Target.ChildPath.Count * IntPtr.Size);
 
     private void RestoreTextCaretState(TextCaretState state)
     {
@@ -124,6 +132,7 @@ public sealed partial class DocumentView
             || !ReferenceEquals(state.BindingIdentity, _caretBindingIdentity)
             || HasBoundHistory && !IsBoundHistoryCurrent)
             return;
+        ClearHeaderFooterShapeCaret();
         // A user may select a table or drawing after the edit, then undo it. Those
         // transient modes must not continue to outrank the restored text story.
         _cellBlockAnchor = null;
@@ -156,6 +165,8 @@ public sealed partial class DocumentView
         _shapeCaret = state.ShapeCaret;
         _shapeSelectionAnchor = state.ShapeAnchor;
         _activeShapeTextChildPath = state.ShapeChildPath;
+        _headerFooterShapeCaret = state.HeaderFooterShapeCaret;
+        _headerFooterShapeAnchor = state.HeaderFooterShapeAnchor;
         _selectedFloating = state.FloatingSelection;
         _selectedInlineObject = state.InlineSelection;
         _selectedFloatingGroupChild = state.GroupChildSelection;

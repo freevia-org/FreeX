@@ -2060,6 +2060,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void PlaceCaretInCell(int tableBlockIndex, int row, int col, int paraIdx, int offset)
     {
+        ClearHeaderFooterShapeCaret();
         ClearBodyNestedCaret();
         ClearNativeNoteCaret();
         if (_laidOutWidth < 0)
@@ -2143,6 +2144,7 @@ public sealed partial class DocumentView : Control
     {
         if (IsReadOnlyHeaderFooterTarget(target))
             return;
+        ClearHeaderFooterShapeCaret();
         target = target.SourceAddress is null ? HfTargetAt(target, target.ParaIdx) : ResolveOrderedHfTarget(target);
         FinishShapeTextSelectionDrag(releasePointerCapture: true);
         _shapeCaret = null;
@@ -3555,6 +3557,7 @@ public sealed partial class DocumentView : Control
     /// <summary>Moves the active caret to body text and clears alternate editing regions.</summary>
     internal void MoveCaretToBlock(int blockIndex, int offset)
     {
+        ClearHeaderFooterShapeCaret();
         _bodyCaretAffinity = null;
         _pendingBodyHitAffinity = null;
         _hfCaret = null;
@@ -13420,6 +13423,7 @@ public sealed partial class DocumentView : Control
             }
 
             DrawHeaderFooterShapes(context, behindText: false);
+            DrawHeaderFooterShapeTextCaret(context);
 
             // AV-NOTERENDER: footnote-band separators + footnote/endnote text (pre-computed in
             // BuildFootnoteItems / BuildEndnoteItems). Separators draw first so the text sits below them.
@@ -13489,7 +13493,7 @@ public sealed partial class DocumentView : Control
         // -- or instead of -- the shape-text caret while a floating text box is being edited.
         if (IsFocused && _hfCaret is not null && TryGetHfCaretRect(out var hfRect))
             context.FillRectangle(Brushes.Black, hfRect);
-        else if (IsFocused && NormalizedSelection() is null && _hfCaret is null && _shapeCaret is null
+        else if (IsFocused && NormalizedSelection() is null && _hfCaret is null && _shapeCaret is null && !HasHeaderFooterShapeCaretDomain
             && TryGetCaretRect(out var caretRect))
             context.FillRectangle(Brushes.Black, caretRect);
     }
@@ -15914,6 +15918,7 @@ public sealed partial class DocumentView : Control
             || shape.TextParagraphs[0].Runs.FirstOrDefault() is { } firstRun && !IsShapeTextRunEditable(firstRun))
             return false;
 
+        ClearHeaderFooterShapeCaret();
         ClearPendingFontFormatting();
         _activeShapeTextChildPath = childPath;
         // An empty paragraph has a real virtual caret at offset 0; entering must not author a synthetic run.
@@ -17996,6 +18001,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (HasHeaderFooterShapeCaretDomain) return TryGetHeaderFooterShapeCaretRect(out rect);
         if (_hfCaret is not null) return TryGetHfCaretRect(out rect);
         if (_shapeCaret is not null) return TryBodyShapeCaretRect(out rect);
         if (_bodyNestedCaret is not null) return TryBodyNestedCaretRect(out rect);
@@ -18852,6 +18858,9 @@ public sealed partial class DocumentView : Control
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrlOrMeta = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && TryHeaderFooterShapeHit(point, shift))
+        { e.Handled = true; return; }
+        if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearHeaderFooterShapeCaret();
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryBodyNestedHit(point, shift))
         { _bodyNestedDragPointer = e.Pointer; e.Pointer.Capture(this); e.Handled = true; return; }
         if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearBodyNestedCaret();
@@ -19339,6 +19348,11 @@ public sealed partial class DocumentView : Control
     {
         DropDrawingPreviewForInput();
         base.OnTextInput(e);
+        if (HasHeaderFooterShapeCaretDomain)
+        {
+            if (!string.IsNullOrEmpty(e.Text) && e.Text != "\r" && e.Text != "\n") InsertText(e.Text);
+            e.Handled = true; return;
+        }
         // AV-CCEDIT: a locked body still lets the caret's form field take typed text.
         if (IsEditingLocked && !CanEditContentControlTextAtCaret())
         {
@@ -19528,6 +19542,8 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+
+        if (TryHandleHeaderFooterShapeKey(e)) { e.Handled = true; return; }
 
         // AV-CCEDIT: Backspace/Delete inside an editable form field survive the body lock; the
         // per-gesture paths still refuse anything that would reach outside the control. Tab survives it
@@ -19854,6 +19870,7 @@ public sealed partial class DocumentView : Control
     private void InsertTextCore(string text)
     {
         if (text.Length == 0) return;
+        if (TryEditHeaderFooterShapeText(text)) return;
         if (TryEditBodyNestedText(text)) return;
         if (TryLiveNoteLiteral(text)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
@@ -21051,6 +21068,7 @@ public sealed partial class DocumentView : Control
 
     private void BackspaceCore()
     {
+        if (TryDeleteHeaderFooterShapeText(backward: true)) return;
         if (TryLiveNoteDelete(backward: true)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
@@ -21205,6 +21223,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForwardCore()
     {
+        if (TryDeleteHeaderFooterShapeText(backward: false)) return;
         if (TryLiveNoteDelete(backward: false)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
             return;
@@ -21374,6 +21393,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreakCore()
     {
+        if (TrySplitHeaderFooterShapeText()) return;
         if (TryBodyNestedEnter()) return;
         if (TryLiveNoteEnter()) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
@@ -21940,6 +21960,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteSelectionCore()
     {
+        if (HasHeaderFooterShapeCaretDomain) return; // HF command follow-through owns this route; never use BODY.
         if (HasLiveNoteBinding) { DeleteLiveNoteSelection(); return; }
         if (IsEditingLocked)
             return;
@@ -22757,7 +22778,7 @@ public sealed partial class DocumentView : Control
             return;
         }
         var placed = target.Shape is not null
-            ? target.IsBody && TryNavigateRevisionBodyShape(target)
+            ? (target.IsBody ? TryNavigateRevisionBodyShape(target) : TryNavigateHeaderFooterShapeRevision(target))
             : target.HeaderFooter is not null
                 ? TryNavigateHeaderFooterRevision(target)
                 : target.IsBody && TryNavigateBodyRevision(target);
@@ -26082,6 +26103,8 @@ public sealed partial class DocumentView : Control
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
     {
+        if (HasHeaderFooterShapeCaretDomain)
+            return HeaderFooterShapeFormattingProbe();
         if (_nativeNoteCaret is { } note)
         {
             if (!NativeNoteTargetIsCurrent(note.Target)
@@ -26204,6 +26227,7 @@ public sealed partial class DocumentView : Control
 
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
+        if (HasHeaderFooterShapeCaretDomain) return Array.Empty<DocumentFormattingTextRange>();
         var ranges = new List<DocumentFormattingTextRange>();
         if (_bodyNestedCaret is not null)
             return TryBodySelectionFormattingRanges(out var bodyRanges) ? bodyRanges : ranges;
@@ -26391,6 +26415,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (HasHeaderFooterShapeCaretDomain) return HeaderFooterShapeSelectedText();
             if (_shapeCaret is not null)
                 return ShapeKeyboardSelectedText();
             if (_hfCaret is not null)
@@ -26452,6 +26477,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryDeleteSelectionCore()
     {
+        if (HasHeaderFooterShapeCaretDomain) return false; // Refused pending typed HF clipboard integration.
         if (TryEditNativeBodyRange(string.Empty, "Delete selection", out var bodyDeleted)) return bodyDeleted;
         if (HasLiveNoteBinding) return DeleteLiveNoteSelection();
         if (IsEditingLocked)
@@ -26471,6 +26497,7 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
+        if (HasHeaderFooterShapeCaretDomain) return; // HF command follow-through owns this route; never use BODY.
         if (SelectAllActiveShapeText())
             return;
         if (_hfCaret is not null)
@@ -26507,6 +26534,7 @@ public sealed partial class DocumentView : Control
 
     private bool PasteKeepSourceFormattingCore(TextDocument source)
     {
+        if (HasHeaderFooterShapeCaretDomain) return false; // Refused pending typed HF clipboard integration.
         if (TryPasteNoteLiteralParagraph(source, out var notePasted)) return notePasted;
         if (source is null
             || source.Blocks.Count == 0
@@ -26589,6 +26617,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void InsertDocument(TextDocument source)
     {
+        if (HasHeaderFooterShapeCaretDomain) return; // HF command follow-through owns this route; never use BODY.
         if (HasLiveNoteBinding || source is null || IsEditingLocked || source.Blocks.Count == 0)
             return;
 
@@ -26601,6 +26630,7 @@ public sealed partial class DocumentView : Control
 
     private bool PasteNormalizedTextCore(string? clipboardText, DocumentPasteTextKind kind)
     {
+        if (HasHeaderFooterShapeCaretDomain) return false; // Refused pending typed HF clipboard integration.
         if (TryLiveNotePaste(clipboardText, kind, out var notePasted)) return notePasted;
         if (IsEditingLocked)
             return false;

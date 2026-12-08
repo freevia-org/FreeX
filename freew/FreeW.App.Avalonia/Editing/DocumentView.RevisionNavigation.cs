@@ -69,6 +69,7 @@ public sealed partial class DocumentView
 
     private void ClearRevisionNavigationRegions()
     {
+        ClearHeaderFooterShapeCaret();
         ClearBodyNestedCaret();
         ClearNativeNoteCaret();
         _hfCaret = null; _hfSelectionAnchor = null; _shapeCaret = null;

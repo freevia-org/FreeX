@@ -43,6 +43,7 @@ public sealed partial class DocumentView
 
     public NamedStyleTarget? CaptureNamedStyleTarget()
     {
+        if (HasHeaderFooterShapeCaretDomain) return null; // Typed HF formatting follow-through is not implemented in this unit.
         if (IsEditingLocked || HasBoundHistory && !IsBoundHistoryCurrent || CurrentFindNestedCueIsActive()) return null;
         try
         {

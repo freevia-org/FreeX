@@ -7,6 +7,7 @@ public sealed partial class DocumentView
 {
     private IReadOnlyList<ParagraphFormattingTarget> SelectedParagraphFormattingTargets()
     {
+        if (HasHeaderFooterShapeCaretDomain) return []; // Typed HF formatting follow-through is not implemented in this unit.
         if (IsEditingLocked || _shapeCaret is not null
             || _selectedInlineObject is not null || _selectedFloating is not null
             || _selectedFloatingGroupChild is not null || _selectedFloatingObjects.Count > 0
