@@ -76,6 +76,14 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
             using var small = new Fixture(1, false, projectedCase);
             try
             {
+                var naturalFormatting = natural.EffectiveHeaderFormatting;
+                var smallFormatting = small.EffectiveHeaderFormatting;
+                (smallFormatting with
+                {
+                    LineRule = naturalFormatting.LineRule, LineHeightPt = naturalFormatting.LineHeightPt,
+                    LineSpacing = naturalFormatting.LineSpacing, LineSpacingIsSet = naturalFormatting.LineSpacingIsSet,
+                    InheritedLineSpacing = naturalFormatting.InheritedLineSpacing,
+                }).Should().Be(naturalFormatting, "every non-line axis of this compatibility pair must be identical");
                 var ordinary = Paint(natural); var refusedSmallBand = Paint(small);
                 (1 * DipPerPoint).Should().BeLessThan(refusedSmallBand.HeaderNaturalHeight);
                 refusedSmallBand.HeaderBaselines.Should().Equal(ordinary.HeaderBaselines);
@@ -94,6 +102,12 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
         WidowControl = false, WidowControlIsSet = true,
     };
 
+    private static ParagraphFormatting WithoutLeading() => Leading(20) with
+    {
+        LineRule = ParagraphFormatting.Default.LineRule, LineHeightPt = ParagraphFormatting.Default.LineHeightPt,
+        LineSpacing = ParagraphFormatting.Default.LineSpacing, LineSpacingIsSet = false,
+    };
+
     private sealed class Fixture : IDisposable
     {
         internal readonly TextDocument Document;
@@ -110,6 +124,7 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
         private readonly List<DocumentCommittedTransition> _receipts = [];
         private readonly IDisposable _observer;
         private int _changed;
+        internal ParagraphFormatting EffectiveHeaderFormatting => ParagraphStyleCascade.Resolve(Document, _headerParagraph);
         internal Fixture(double? points, bool multiline, bool projectedCase)
         {
             Document = DocumentEmbeddedFontTests.Document(); Document.Blocks.Clear(); Document.Properties.Clear();
@@ -118,13 +133,13 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
             Document.Page.MarginTopPt = Document.Page.MarginBottomPt = 30;
             Document.Page.MarginLeftPt = Document.Page.MarginRightPt = 72; Document.Page.HeaderDistancePt = 10;
             HeaderText = multiline ? "HEADER_ONE\nHEADER_TWO" : "HEADER_ONE";
-            _headerParagraph = new Paragraph { Formatting = points is { } authored ? Leading(authored) : ParagraphFormatting.Default };
+            _headerParagraph = new Paragraph { Formatting = points is { } authored ? Leading(authored) : WithoutLeading() };
             if (projectedCase)
             {
                 Document.Styles.Add("HeaderLeading", new DocumentStyle
-                    { Id = "HeaderLeading", Name = "Header leading", Paragraph = points is { } inherited ? Leading(inherited) : ParagraphFormatting.Default });
+                    { Id = "HeaderLeading", Name = "Header leading", Paragraph = points is { } inherited ? Leading(inherited) : WithoutLeading() });
                 _headerParagraph.StyleId = "HeaderLeading";
-                _headerParagraph.Formatting = ParagraphFormatting.Default;
+                _headerParagraph.Formatting = WithoutLeading();
                 _headerParagraph.Formatting.LineSpacingIsSet.Should().BeFalse();
             }
             var effective = ParagraphStyleCascade.Resolve(Document, _headerParagraph);
@@ -136,8 +151,13 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
             else effective.LineSpacingIsSet.Should().BeFalse();
             effective.KeepWithNext.Should().BeFalse();
             _headerRun = new ModelRun(projectedCase ? HeaderText.ToLowerInvariant() : HeaderText,
-                DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#603070", AllCaps = projectedCase });
+                DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#603070", AllCaps = projectedCase, LanguageTag = projectedCase ? "en-US" : null });
             _headerParagraph.Runs.Add(_headerRun);
+            _headerRun.Formatting.AllCaps.Should().Be(projectedCase);
+            var effectiveRun = RunStyleCascade.Resolve(Document, _headerParagraph, _headerRun);
+            effectiveRun.AllCaps.Should().Be(projectedCase);
+            if (projectedCase) effectiveRun.LanguageTag.Should().Be("en-US",
+                "the measured case projection supports explicit English/Turkish; null language intentionally falls back");
             _header = HeaderFooter.FromOrderedBlocks([_headerParagraph]); Document.Header = _header;
             _body = new Paragraph { Formatting = Leading(20) };
             _bodyRun = new ModelRun("BODY_TEXT", DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#286448" });
