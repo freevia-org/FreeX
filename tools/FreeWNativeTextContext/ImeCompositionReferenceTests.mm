@@ -2,6 +2,7 @@
 #import <AppKit/AppKit.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <string.h>
 #include <sys/resource.h>
 
 static NSString *const InitialText = @"0123456789ABCDEFGHIJ";
@@ -123,17 +124,58 @@ static void RunCase(NSString *name, void (^action)(Probe *, NSMutableDictionary 
     }
 }
 
-int main(void) {
+// Changed-length reference observations only: selectedRange rebasing is not a golden.
+static void RunInsertRebaseCases(void) {
+    NSArray *vectors = @[
+        @{@"case": @"insert-before-shorter", @"replacement": Range(NSMakeRange(4, 3)), @"text": @"X"},
+        @{@"case": @"insert-before-longer", @"replacement": Range(NSMakeRange(4, 3)), @"text": @"LONGER"},
+        @{@"case": @"insert-overlap-left-shorter", @"replacement": Range(NSMakeRange(10, 2)), @"text": @"X"},
+        @{@"case": @"insert-overlap-left-longer", @"replacement": Range(NSMakeRange(10, 2)), @"text": @"LONGER"},
+        @{@"case": @"insert-selection-shorter", @"replacement": Range(NSMakeRange(11, 2)), @"text": @"X"},
+        @{@"case": @"insert-selection-longer", @"replacement": Range(NSMakeRange(11, 2)), @"text": @"LONGER"},
+        @{@"case": @"insert-after-shorter", @"replacement": Range(NSMakeRange(15, 3)), @"text": @"X"},
+        @{@"case": @"insert-after-longer", @"replacement": Range(NSMakeRange(15, 3)), @"text": @"LONGER"},
+    ];
+    for (NSDictionary *vector in vectors) {
+        NSRange replacement = ReadRange(vector[@"replacement"]);
+        NSString *text = vector[@"text"];
+        RunCase(vector[@"case"], ^(Probe *p, NSMutableDictionary *d) {
+            [p.view setSelectedRange:NSMakeRange(11, 2)]; Stage(p, d, @"selected-before-insert");
+            d[@"replacement"] = vector[@"replacement"];
+            d[@"insertedText"] = text;
+            [p.view insertText:text replacementRange:replacement]; Stage(p, d, @"inserted");
+        }, ^(NSDictionary *d, NSMutableArray *c) {
+            NSDictionary *before = d[@"stages"][1];
+            Check(c, @"explicit-selection-established", [before[@"selected"] isEqual:Range(NSMakeRange(11, 2))]);
+            NSString *expected = [InitialText stringByReplacingCharactersInRange:replacement withString:text];
+            Check(c, @"explicit-insert-storage-range", [Last(d)[@"text"] isEqual:expected]);
+            Check(c, @"insert-leaves-no-mark", ![Last(d)[@"hasMarked"] boolValue]);
+            // Observe the actual selectedRange and edit notifications; do not infer rebasing.
+        });
+    }
+}
+
+int main(int argc, const char *argv[]) {
+    BOOL insertRebase = argc == 3 && strcmp(argv[1], "--case-set") == 0
+        && strcmp(argv[2], "insert-rebase-v1") == 0;
+    if (argc != 1 && !insertRebase) {
+        fputs("{\"kind\":\"fatal\",\"error\":\"unknown-case-set\"}\n", stdout);
+        return 64;
+    }
+    NSString *protocol = insertRebase ? @"ime-insert-rebase-v1" : @"ime-reference-v1";
     struct rlimit zero = {0, 0}; setrlimit(RLIMIT_CORE, &zero);
     @autoreleasepool {
         [NSApplication sharedApplication];
         [NSApp setActivationPolicy:NSApplicationActivationPolicyProhibited];
         NSOperatingSystemVersion os = NSProcessInfo.processInfo.operatingSystemVersion;
-        Emit(@{@"kind": @"metadata", @"protocol": @"ime-reference-v1", @"reference": @"NSTextView",
+        Emit(@{@"kind": @"metadata", @"protocol": protocol, @"reference": @"NSTextView",
                @"osMajor": @(os.majorVersion), @"osMinor": @(os.minorVersion), @"osPatch": @(os.patchVersion),
                @"appKitVersion": @(NSAppKitVersionNumber), @"windowCreated": @NO,
                @"screenObserved": @NO, @"physicalIme": @NO});
 
+        if (insertRebase) {
+            RunInsertRebaseCases();
+        } else {
         RunCase(@"initial-mark-unspecified", ^(Probe *p, NSMutableDictionary *d) {
             d[@"selectedInNewMark"] = Range(NSMakeRange(1, 0));
             d[@"replacement"] = Range(NSMakeRange(NSNotFound, 0));
@@ -251,7 +293,9 @@ int main(void) {
             }
         });
 
-        Emit(@{@"kind": @"summary", @"protocol": @"ime-reference-v1", @"cases": @(Cases), @"failed": @(Failed),
+        }
+
+        Emit(@{@"kind": @"summary", @"protocol": protocol, @"cases": @(Cases), @"failed": @(Failed),
                @"observedRangeRejections": @(ObservedRangeRejections)});
         return Failed ? 1 : 0;
     }

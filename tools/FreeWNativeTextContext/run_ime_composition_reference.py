@@ -18,13 +18,22 @@ CASES = (
     "context-discard-observation", "receiver-reset-then-discard", "substring-actual-range",
 )
 PROTOCOL = "ime-reference-v1"
+INSERT_REBASE_CASES = (
+    "insert-before-shorter", "insert-before-longer",
+    "insert-overlap-left-shorter", "insert-overlap-left-longer",
+    "insert-selection-shorter", "insert-selection-longer",
+    "insert-after-shorter", "insert-after-longer",
+)
+CASE_SETS = {"legacy": (PROTOCOL, CASES),
+             "insert-rebase-v1": ("ime-insert-rebase-v1", INSERT_REBASE_CASES)}
 
 
 def sha(path):
     return hashlib.sha256(path.read_bytes()).hexdigest()
 
 
-def validate_protocol(text, exit_code):
+def validate_protocol(text, exit_code, case_set="legacy"):
+    protocol, cases = CASE_SETS[case_set]
     rows = [json.loads(line) for line in text.splitlines() if line.strip()]
     if any(not isinstance(row, dict) for row in rows):
         raise ValueError("Non-object protocol row")
@@ -32,15 +41,15 @@ def validate_protocol(text, exit_code):
     summary = [r for r in rows if r.get("kind") == "summary"]
     observations = [r for r in rows if r.get("kind") == "observation"]
     results = [r for r in rows if r.get("kind") == "result"]
-    if len(metadata) != 1 or len(summary) != 1 or len(rows) != 22:
+    if len(metadata) != 1 or len(summary) != 1 or len(rows) != 2 + 2 * len(cases):
         raise ValueError("Incomplete/unexpected native protocol inventory")
-    if metadata[0].get("protocol") != PROTOCOL or metadata[0].get("reference") != "NSTextView":
+    if metadata[0].get("protocol") != protocol or metadata[0].get("reference") != "NSTextView":
         raise ValueError("Unexpected reference/protocol")
     if any(metadata[0].get(k) is not False for k in ("windowCreated", "screenObserved", "physicalIme")):
         raise ValueError("Unexpected scope claim")
-    if [r.get("case") for r in observations] != list(CASES) or [r.get("case") for r in results] != list(CASES):
+    if [r.get("case") for r in observations] != list(cases) or [r.get("case") for r in results] != list(cases):
         raise ValueError("Missing/duplicate/reordered reference cases")
-    if [r.get("kind") for r in rows] != ["metadata"] + [k for _ in CASES for k in ("observation", "result")] + ["summary"]:
+    if [r.get("kind") for r in rows] != ["metadata"] + [k for _ in cases for k in ("observation", "result")] + ["summary"]:
         raise ValueError("Observations must precede their result assertions")
     for result in results:
         checks = result.get("checks")
@@ -63,11 +72,11 @@ def validate_protocol(text, exit_code):
             raise ValueError("Range-rejection verdict disagrees with exact selector observation")
     failed = sum(not r["passed"] for r in results)
     rejected = sum(bool(r.get("observedRangeRejection")) for r in results)
-    if summary[0].get("protocol") != PROTOCOL or summary[0].get("cases") != 10 or summary[0].get("failed") != failed or summary[0].get("observedRangeRejections") != rejected:
+    if summary[0].get("protocol") != protocol or summary[0].get("cases") != len(cases) or summary[0].get("failed") != failed or summary[0].get("observedRangeRejections") != rejected:
         raise ValueError("Inconsistent summary")
     if exit_code != (1 if failed else 0):
         raise ValueError("Native exit does not agree with invariant summary")
-    return {"protocolComplete": True, "cases": 10, "invariantFailures": failed,
+    return {"protocolComplete": True, "cases": len(cases), "invariantFailures": failed,
             "observedRangeRejections": rejected, "results": results,
             "qualification": "Reference observations/invariants only, not FreeW, physical IME or screen proof."}
 
@@ -75,6 +84,7 @@ def validate_protocol(text, exit_code):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--execute", action="store_true", help="Use only after an explicit reviewed execution grant")
+    parser.add_argument("--case-set", choices=tuple(CASE_SETS), default="legacy")
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--binary-sha256", required=True)
     parser.add_argument("--source-sha256", required=True)
@@ -107,7 +117,7 @@ def main():
         raise SystemExit("Retained executable pin differs")
     receipt = {"startedUtc": datetime.now(timezone.utc).isoformat(), "sourceSHA256": sha(source),
                "binarySHA256": sha(executable), "runnerSHA256": sha(Path(__file__)),
-               "timeoutSeconds": args.timeout_seconds, "localOnly": True,
+               "timeoutSeconds": args.timeout_seconds, "localOnly": True, "caseSet": args.case_set,
                "sourceBindingQualification": "Hashes do not replace the separately retained compiler command/provenance."}
     child = None
     scratch = Path(tempfile.mkdtemp(prefix="ime-reference-", dir=scratch_root))
@@ -119,12 +129,13 @@ def main():
             resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
             resource.setrlimit(resource.RLIMIT_FSIZE, (1024 * 1024, 1024 * 1024))
         with (output / "stdout.jsonl").open("x") as stdout, (output / "stderr.log").open("x") as stderr:
-            child = subprocess.Popen([str(executable)], env=env, stdout=stdout, stderr=stderr,
+            command = [str(executable)] + ([] if args.case_set == "legacy" else ["--case-set", args.case_set])
+            child = subprocess.Popen(command, env=env, stdout=stdout, stderr=stderr,
                                      cwd=output, start_new_session=True, preexec_fn=child_setup)
             receipt["ownedPid"] = child.pid
             child.wait(timeout=args.timeout_seconds)
         receipt["exitCode"] = child.returncode
-        receipt["protocol"] = validate_protocol((output / "stdout.jsonl").read_text(), child.returncode)
+        receipt["protocol"] = validate_protocol((output / "stdout.jsonl").read_text(), child.returncode, args.case_set)
     except BaseException as error:
         receipt["failureType"] = type(error).__name__
         if type(error) is ValueError:
