@@ -186,7 +186,7 @@ public sealed class SourceBoundShapeTextCommandsTests
     public void RecordedGroupRestoresTheLegitimateSectionOrdinalBeforeTheShapeEditOnRedo()
     {
         var f = ShapeTextFixture.Create(nonfinal: true); var originalSection = ((Paragraph)f.Document.Blocks[0]).SectionBreak!;
-        var inserted = new Paragraph("earlier section") { SectionBreak = new Section() };
+        var inserted = new Paragraph("earlier section") { SectionBreak = new Section(new PageSettings()) };
         var bus = new DocumentCommandBus(new ShapeTextFixture.Context(f.Document));
         bus.BeginUndoGroup(); bus.Execute(new InsertParagraphCommand(0, inserted));
         f.Document.Sections[1].Should().BeSameAs(originalSection);
@@ -195,7 +195,7 @@ public sealed class SourceBoundShapeTextCommandsTests
         bus.Undo().Should().BeTrue(); f.Document.Blocks.Should().ContainSingle(); f.Text.PlainText.Should().Be("cat");
         bus.Redo().Should().BeTrue(); f.Document.Blocks[0].Should().BeSameAs(inserted); f.Text.PlainText.Should().Be("dog");
         bus.Undo().Should().BeTrue(); f.Text.PlainText.Should().Be("cat");
-        var foreign = new Section(); foreign.HeadersFooters.Header = f.Story;
+        var foreign = new Section(new PageSettings()); foreign.HeadersFooters.Header = f.Story;
         ((Paragraph)f.Document.Blocks[0]).SectionBreak = foreign;
         Action redo = () => bus.Redo(); redo.Should().Throw<InvalidOperationException>(); f.Text.PlainText.Should().Be("cat");
         f.Document.Blocks.Should().ContainSingle();
@@ -305,7 +305,7 @@ public sealed class SourceBoundShapeTextCommandsTests
     {
         var f = ShapeTextFixture.Create(); f.Text.Runs[0].FieldKind = RunFieldKind.PageNumber;
         Action atomic = () => new EditShapeTextParagraphCommand(f.Capture(), 1, f.Text, new([new Run("dog")], [], 1, 2, 1));
-        atomic.Should().Throw<ArgumentException>(); f.Text.Runs[0].FieldKind = null;
+        atomic.Should().Throw<ArgumentException>(); f.Text.Runs[0].FieldKind = RunFieldKind.None;
         var locked = new Run("LOCK") { Control = new(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked) };
         f.Text.Runs.Insert(0, locked);
         Action drop = () => new EditShapeTextParagraphCommand(f.Capture(), 1, f.Text, new([new Run("dog")], [], 4, 7, 3));
@@ -355,7 +355,7 @@ internal sealed record ShapeTextFixture(TextDocument Document, HeaderFooter Stor
         var anchor = new Paragraph("ANCHOR_LITERAL"); anchor.Runs.Add(run);
         var story = ordered ? HeaderFooter.FromOrderedBlocks([new Paragraph("before"), anchor, new Paragraph("after")])
             : new HeaderFooter { Paragraphs = { anchor } };
-        var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY") { SectionBreak = nonfinal ? new Section() : null });
+        var document = new TextDocument(); document.Blocks.Add(new Paragraph("BODY") { SectionBreak = nonfinal ? new Section(new PageSettings()) : null });
         var store = nonfinal ? document.Sections[0].HeadersFooters : document.FinalSectionHeadersFooters;
         switch (slot)
         {
