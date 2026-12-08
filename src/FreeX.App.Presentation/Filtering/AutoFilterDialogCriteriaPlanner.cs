@@ -336,6 +336,9 @@ public static class AutoFilterDialogCriteriaPlanner
         var tableColumn = table?.FilterColumns.FirstOrDefault(column => column.ColumnId == plan.FilterColumnOffset);
         return tableColumn is null
             ? null
+            : filterKind == AutoFilterMenuFilterKind.Date &&
+                DynamicDateFilterCriterion.NormalizeType(tableColumn.DynamicFilter?.Type) is { } tableDateType
+                ? new AutoFilterSavedCriteria(null, "And", null, $"datepreset:{tableDateType}")
             : ProjectSavedCriteria(
                 tableColumn.CustomFilters.Select(filter =>
                     new WorksheetAutoFilterCustomFilterModel(filter.Operator, filter.Value)).ToArray(),
