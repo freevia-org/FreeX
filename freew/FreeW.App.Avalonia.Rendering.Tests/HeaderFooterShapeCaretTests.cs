@@ -329,7 +329,7 @@ public sealed class HeaderFooterShapeCaretTests
         document.FinalSectionHeadersFooters.Header = story;
         if (protection == "readonly") document.Protection = new ProtectionSettings(ProtectionMode.ReadOnly);
         if (protection == "final") document.MarkedAsFinal = true;
-        if (protection == "anchor-lock") anchor.Runs[^1].Control = new ContentControl(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+        if (protection == "anchor-lock") anchor.Runs[^1].Control = new FreeW.Core.Model.ContentControl(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
         if (protection == "tracking") document.TrackRevisions = true;
         if (protection == "track-only") document.Protection = new ProtectionSettings(ProtectionMode.TrackChangesOnly);
         HeaderFooter.ValidateOrderedDocumentOwnership(document); return document;
