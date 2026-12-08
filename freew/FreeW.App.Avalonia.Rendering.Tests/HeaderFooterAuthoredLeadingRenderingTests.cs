@@ -66,6 +66,26 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
             }
         }, CancellationToken.None);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task TooSmallExactRetainsTheNaturalBandUntilClippingIsSupported(bool projectedCase) =>
+        Session.Dispatch(() =>
+        {
+            using var natural = new Fixture(null, false, projectedCase);
+            using var small = new Fixture(1, false, projectedCase);
+            try
+            {
+                var ordinary = Paint(natural); var refusedSmallBand = Paint(small);
+                (1 * DipPerPoint).Should().BeLessThan(refusedSmallBand.HeaderNaturalHeight);
+                refusedSmallBand.HeaderBaselines.Should().Equal(ordinary.HeaderBaselines);
+                refusedSmallBand.BodyBaseline.Should().BeApproximately(ordinary.BodyBaseline, .05,
+                    "this conservative compatibility fallback must not reserve a clipped1pt band while painting natural text outside it");
+                CheckPdf(natural, ordinary); CheckPdf(small, refusedSmallBand);
+            }
+            finally { natural.AssertSource(); small.AssertSource(); }
+        }, CancellationToken.None);
+
     private static ParagraphFormatting Leading(double points) => ParagraphFormatting.Default with
     {
         LineRule = LineSpacingRule.Exact, LineHeightPt = points, LineSpacingIsSet = true,
@@ -90,7 +110,7 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
         private readonly List<DocumentCommittedTransition> _receipts = [];
         private readonly IDisposable _observer;
         private int _changed;
-        internal Fixture(double points, bool multiline, bool projectedCase)
+        internal Fixture(double? points, bool multiline, bool projectedCase)
         {
             Document = DocumentEmbeddedFontTests.Document(); Document.Blocks.Clear(); Document.Properties.Clear();
             Document.DefaultRun = DocumentEmbeddedFontTests.Formatting();
@@ -98,18 +118,23 @@ public sealed class HeaderFooterAuthoredLeadingRenderingTests
             Document.Page.MarginTopPt = Document.Page.MarginBottomPt = 30;
             Document.Page.MarginLeftPt = Document.Page.MarginRightPt = 72; Document.Page.HeaderDistancePt = 10;
             HeaderText = multiline ? "HEADER_ONE\nHEADER_TWO" : "HEADER_ONE";
-            _headerParagraph = new Paragraph { Formatting = Leading(points) };
+            _headerParagraph = new Paragraph { Formatting = points is { } authored ? Leading(authored) : ParagraphFormatting.Default };
             if (projectedCase)
             {
                 Document.Styles.Add("HeaderLeading", new DocumentStyle
-                    { Id = "HeaderLeading", Name = "Header leading", Paragraph = Leading(points) });
+                    { Id = "HeaderLeading", Name = "Header leading", Paragraph = points is { } inherited ? Leading(inherited) : ParagraphFormatting.Default });
                 _headerParagraph.StyleId = "HeaderLeading";
                 _headerParagraph.Formatting = ParagraphFormatting.Default;
                 _headerParagraph.Formatting.LineSpacingIsSet.Should().BeFalse();
             }
             var effective = ParagraphStyleCascade.Resolve(Document, _headerParagraph);
-            effective.LineSpacingIsSet.Should().BeTrue(); effective.LineRule.Should().Be(LineSpacingRule.Exact);
-            effective.LineHeightPt.Should().Be(points); effective.KeepWithNext.Should().BeFalse();
+            if (points is { } expected)
+            {
+                effective.LineSpacingIsSet.Should().BeTrue(); effective.LineRule.Should().Be(LineSpacingRule.Exact);
+                effective.LineHeightPt.Should().Be(expected);
+            }
+            else effective.LineSpacingIsSet.Should().BeFalse();
+            effective.KeepWithNext.Should().BeFalse();
             _headerRun = new ModelRun(projectedCase ? HeaderText.ToLowerInvariant() : HeaderText,
                 DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#603070", AllCaps = projectedCase });
             _headerParagraph.Runs.Add(_headerRun);
