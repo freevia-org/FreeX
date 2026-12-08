@@ -225,6 +225,9 @@ public enum ChartAxisDisplayUnit
 
 public enum ChartDrawingAnchorKind { Absolute, OneCell, TwoCell }
 
+/// <summary>Move/resize behavior declared by <c>xdr:twoCellAnchor/@editAs</c>.</summary>
+public enum ChartDrawingAnchorEditAs { TwoCell, OneCell, Absolute }
+
 // R65-default-fallback-swallow-sweep-2: X/Star/Plus/Dot/Dash/Auto added so ST_MarkerStyle's
 // remaining values round-trip distinctly instead of collapsing to Circle on read and "circle" on
 // write.
