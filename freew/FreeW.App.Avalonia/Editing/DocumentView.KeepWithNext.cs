@@ -42,7 +42,7 @@ public sealed partial class DocumentView
         public void Dispose() { Tables.Clear(); _view._bodyKeepPass = _previous; }
     }
     private sealed record KeepMeasuredTable(Table Source, double[] Heights,
-        IReadOnlyList<DocumentKeepRowGroup> Groups, int[] HeaderRows);
+        IReadOnlyList<DocumentKeepRowGroup> Groups, int[] HeaderRows, double PageCapacity);
     private sealed record KeepMeasuredCell(TableCell Cell, int CellIndex, int StartCol, int Span,
         List<List<CellWrappedLine>> CellParas, List<(double Before, double After)> ParagraphSpacings,
         List<double> MarkerInsets, RunFormatting Fmt);
@@ -63,6 +63,7 @@ public sealed partial class DocumentView
         var units = new List<DocumentKeepUnit>(); var indices = new List<int>(); var terminalCertified = false;
         var page = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
         var freshCapacity = KeepPageCapacity(page + 1);
+        var currentCapacity = KeepPageCapacity(page);
         for (var index = block; index < _doc.Blocks.Count; index++)
         {
             if (pass.Hidden.Contains(index)) continue;
@@ -89,7 +90,10 @@ public sealed partial class DocumentView
             }
             else if (_doc.Blocks[index] is Table table && units.Count > 0)
             {
-                if (!TryMeasureKeepTable(index, table, width, pass.MinimumCapacityFrom(page), out var measured)) return;
+                if (!TryMeasureKeepTable(index, table, width, out var measured)) return;
+                // The profile certificate also bounds pages not yet materialized in the surface.
+                freshCapacity = Math.Min(freshCapacity, measured.PageCapacity);
+                currentCapacity = Math.Min(currentCapacity, measured.PageCapacity);
                 pass.Tables[index] = measured;
                 units.Add(new(measured.Heights.Sum(), measured.Groups[0].HeightDip, false)); indices.Add(index);
                 terminalCertified = true; break;
@@ -105,7 +109,7 @@ public sealed partial class DocumentView
         if (requirement.UnitCount < 2 && !units[0].BarrierAfter) return;
         pass.HandledThrough = indices[Math.Max(0, requirement.UnitCount - 1)];
         var position = _layoutContentY % _layoutTextAreaHeight;
-        var placement = DocumentKeepWithNextPlanner.Place(requirement.HeightDip, position, KeepPageCapacity(page), freshCapacity);
+        var placement = DocumentKeepWithNextPlanner.Place(requirement.HeightDip, position, currentCapacity, freshCapacity);
         if (placement != DocumentKeepPlacement.Stay)
             AdvanceToNextPageBoundary(forceAdvance: true);
         // The entire admitted chain is handled even when it exceeds one page: ordinary child flow,
@@ -118,7 +122,8 @@ public sealed partial class DocumentView
         var pf = ResolveBodyParagraphLayoutFormatting(block, paragraph);
         if (pf.ListKind != ListKind.None || pf.FirstLineIndentPt != 0 || paragraph.DropCap is not null
             || paragraph.Runs.Any(run => run.Image is not null || run.Shape is not null || run.DrawingGroup is not null
-                || run.Chart is not null || run.WordArt is not null || run.SmartArt is not null || run.EmbeddedObject is not null)) return false;
+                || run.Chart is not null || run.WordArt is not null || run.SmartArt is not null || run.EmbeddedObject is not null
+                || run.FieldKind != RunFieldKind.None || run.ComplexField is not null)) return false;
         if (TryFormatShapedBodyParagraph(block, paragraph, width, 0, out var shaped))
         {
             try { lines = shaped.Lines.Select(line => line.Height).ToList(); return true; }
@@ -145,9 +150,10 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool TryMeasureKeepTable(int block, Table table, double width, double capacity, out KeepMeasuredTable result)
+    private bool TryMeasureKeepTable(int block, Table table, double width, out KeepMeasuredTable result)
     {
         result = null!;
+        if (!TryGetUniformKeepTableCapacity(out var capacity)) return false;
         if (table.Rows.Count == 0 || table.FloatingPosition is not null || table.CellSpacingPt is > 0
             || ContainsBodyNestedTable(table) || table.Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Paragraphs)
                 .SelectMany(paragraph => paragraph.Runs).Any(run => run.Image is not null || run.Shape is not null
@@ -175,7 +181,35 @@ public sealed partial class DocumentView
             .Any(cell => cell.VerticalMerge != VerticalMergeState.None)) return false;
         var headerHeight = headers.Sum(row => heights[row]);
         if (groups.Any(group => group.HeightDip + (group.FirstRow >= headers.Length ? headerHeight : 0) > capacity)) return false;
-        result = new(table, heights, groups, headers); return true;
+        result = new(table, heights, groups, headers, capacity); return true;
+    }
+
+    private bool TryGetUniformKeepTableCapacity(out double capacity)
+    {
+        capacity = 0;
+        var pass = _bodyKeepPass;
+        // A known-page minimum is NOT a lower bound for an unseen first/even/section header or
+        // note allocation. Those profiles retain the ordinary renderer until a complete schedule
+        // can be certified. This slice admits only one static, non-field header profile.
+        if (pass is null || _doc.Page.DifferentFirstPage || _doc.Page.DifferentOddEvenPages
+            || _doc.Sections.Count != 1 || _doc.Footnotes.Count != 0) return false;
+        if (_doc.Header is { HasContent: true } header)
+        {
+            if (header.IsReadOnly || header.Table is not null
+                || header.HasOrderedBlocks && header.OrderedBlocks!.Any(block => block is not Paragraph)) return false;
+            var paragraphs = header.HasOrderedBlocks ? header.OrderedBlocks!.Cast<Paragraph>() : header.Paragraphs;
+            if (paragraphs.SelectMany(paragraph => paragraph.Runs).Any(run => run.FieldKind != RunFieldKind.None
+                || run.ComplexField is not null || run.Control is not null || run.Equation is not null
+                || run.Image is not null || run.Shape is not null || run.DrawingGroup is not null || run.Chart is not null
+                || run.WordArt is not null || run.SmartArt is not null || run.EmbeddedObject is not null)) return false;
+            // Require a REAL measurement of the uniform header before extending that same
+            // capacity to future pages. Initial/unmeasured passes deliberately fall back.
+            if (_surfacePlan.HeaderBodyAreas.Count == 0
+                || _surfacePlan.HeaderBodyAreas.Any(area => area.Status is not
+                    (DocumentHeaderBodyAreaStatus.Unchanged or DocumentHeaderBodyAreaStatus.Reserved))) return false;
+        }
+        capacity = pass.MinimumCapacityFrom(0);
+        return true;
     }
 
     private KeepMeasuredRow MeasureKeepTableRow(int block, Table table, int rowIndex, int cols,
@@ -230,7 +264,7 @@ public sealed partial class DocumentView
             var repeats = group.FirstRow >= measured.HeaderRows.Length && measured.HeaderRows.Length > 0;
             var changedPage = lastPage >= 0 && page != lastPage;
             var required = groupHeight + (repeats && changedPage ? headerHeight : 0);
-            if (position + required > KeepPageCapacity(page) + 1e-6)
+            if (position + required > Math.Min(KeepPageCapacity(page), measured.PageCapacity) + 1e-6)
             {
                 AdvanceToNextPageBoundary(forceAdvance: true);
                 changedPage = lastPage >= 0;
