@@ -22982,6 +22982,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void SelectAll()
     {
+        if (TrySelectAllHeaderFooterShapeText()) return;
         if (SelectAllActiveShapeText())
             return;
         if (_hfCaret is not null)
@@ -26477,7 +26478,7 @@ public sealed partial class DocumentView : Control
 
     private bool TryDeleteSelectionCore()
     {
-        if (HasHeaderFooterShapeCaretDomain) return false; // Refused pending typed HF clipboard integration.
+        if (HasHeaderFooterShapeCaretDomain) return DeleteHeaderFooterShapeClipboardSelection();
         if (TryEditNativeBodyRange(string.Empty, "Delete selection", out var bodyDeleted)) return bodyDeleted;
         if (HasLiveNoteBinding) return DeleteLiveNoteSelection();
         if (IsEditingLocked)
@@ -26497,7 +26498,7 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
-        if (HasHeaderFooterShapeCaretDomain) return; // HF command follow-through owns this route; never use BODY.
+        if (TrySelectAllHeaderFooterShapeText()) return;
         if (SelectAllActiveShapeText())
             return;
         if (_hfCaret is not null)
@@ -26630,7 +26631,7 @@ public sealed partial class DocumentView : Control
 
     private bool PasteNormalizedTextCore(string? clipboardText, DocumentPasteTextKind kind)
     {
-        if (HasHeaderFooterShapeCaretDomain) return false; // Refused pending typed HF clipboard integration.
+        if (HasHeaderFooterShapeCaretDomain) return PasteHeaderFooterShapeClipboardText(clipboardText, kind);
         if (TryLiveNotePaste(clipboardText, kind, out var notePasted)) return notePasted;
         if (IsEditingLocked)
             return false;

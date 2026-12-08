@@ -273,7 +273,6 @@ public sealed partial class DocumentView
             var paragraph = start.Target.Shape.TextParagraphs[index];
             var from = index == start.ParagraphIndex ? start.Offset : 0;
             var to = index == end.ParagraphIndex ? end.Offset : paragraph.PlainText.Length;
-            if (RunsInHeaderFooterShapeRange(paragraph, from, to).Any(StoryParagraphRunEditPlanner.IsAtomic)) return string.Empty;
             parts.Add(paragraph.PlainText[from..to]);
         }
         return string.Join("\n", parts);
@@ -334,21 +333,21 @@ public sealed partial class DocumentView
 
     private bool EditHeaderFooterShapeText(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text, bool advancePastKeptText = false)
     {
-        if (!HeaderFooterShapeCanWrite(start, end)) return true;
+        if (!HeaderFooterShapeCanWrite(start, end)) return false;
         var invocationCaret = _headerFooterShapeCaret; var invocationAnchor = _headerFooterShapeAnchor;
         bool IntentCurrent() => ReferenceEquals(invocationCaret, _headerFooterShapeCaret) && ReferenceEquals(invocationAnchor, _headerFooterShapeAnchor);
         if (start.ParagraphIndex != end.ParagraphIndex || text.IndexOfAny(['\r', '\n']) >= 0)
-        { ReplaceHeaderFooterShapeRange(start, end, text); return true; }
+            return ReplaceHeaderFooterShapeRange(start, end, text);
         var source = start.Source; var from = start.Offset; var to = end.Offset;
-        if (from == to && text.Length == 0) return true;
-        if (StoryParagraphRunEditPlanner.PlanReplace(source, from, to, [new Run(string.Empty)]) is null) return true;
+        if (from == to && text.Length == 0) return false;
+        if (StoryParagraphRunEditPlanner.PlanReplace(source, from, to, [new Run(string.Empty)]) is null) return false;
         var tracking = TrackChangesEnabled;
         var author = tracking ? RevisionAuthor : string.Empty;
         var date = tracking ? _editingSession.RevisionDateXmlForEdit() : null;
-        if (!IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)) return true;
+        if (!IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)) return false;
         var affected = RunsInHeaderFooterShapeRange(source, from, to).ToArray();
         if (affected.Any(run => run.MoveRevisionId is not null || run.NestedRevision is not null
-            || run.Revision != RevisionKind.None && (!tracking || !string.Equals(run.RevisionAuthor, author, StringComparison.Ordinal)))) return true;
+            || run.Revision != RevisionKind.None && (!tracking || !string.Equals(run.RevisionAuthor, author, StringComparison.Ordinal)))) return false;
         var inserted = text.Length == 0 ? Array.Empty<Run>() : new[] { StoryParagraphRunEditPlanner.TypingRun(source, from, text) };
         foreach (var run in inserted) if (tracking) { run.Revision = RevisionKind.Inserted; run.RevisionAuthor = author; run.RevisionDateXml = date; }
         StoryParagraphRunEditPlan? plan;
@@ -363,8 +362,10 @@ public sealed partial class DocumentView
                 from, to, inserted.Length > 0 ? from + text.Length : advancePastKeptText && deletion.KeptDeletedText
                     ? from + clone.PlainText.Length - (source.PlainText.Length - (to - from)) : deletion.CaretOffset);
         }
-        if (plan is null || !IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)) return true;
-        _bus.Execute(new EditShapeTextParagraphCommand(start.Target, start.ParagraphIndex, source, plan));
+        if (plan is null || !IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)) return false;
+        var command = new EditShapeTextParagraphCommand(start.Target, start.ParagraphIndex, source, plan);
+        _bus.Execute(command);
+        if (!command.IsApplied) return false;
         SetAcceptedHeaderFooterShapeCaret(start, start.ParagraphIndex, plan.CaretOffset);
         return true;
     }
@@ -427,13 +428,13 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private void ReplaceHeaderFooterShapeRange(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text)
+    private bool ReplaceHeaderFooterShapeRange(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text)
     {
         if (!HeaderFooterShapeCanWrite(start, end) || !TryHeaderFooterShapePoint(start.Source, start.Offset, out var from)
-            || !TryHeaderFooterShapePoint(end.Source, end.Offset, out var to)) return;
+            || !TryHeaderFooterShapePoint(end.Source, end.Offset, out var to)) return false;
         var shape = start.Target.Shape;
         for (var index = 0; index < shape.TextParagraphs.Count; index++)
-            if (!start.Target.CanEditParagraph(index, shape.TextParagraphs[index], 0, shape.TextParagraphs[index].PlainText.Length)) return;
+            if (!start.Target.CanEditParagraph(index, shape.TextParagraphs[index], 0, shape.TextParagraphs[index].PlainText.Length)) return false;
         var slice = shape.TextParagraphs.Skip(start.ParagraphIndex).Take(end.ParagraphIndex - start.ParagraphIndex + 1).ToArray();
         var tracking = TrackChangesEnabled;
         StoryParagraphRangeEditPlan plan;
@@ -450,21 +451,24 @@ public sealed partial class DocumentView
                 && witnesses.All(witness => witness.IsCurrent)
                 && paragraphs.Select((paragraph, index) => start.Target.CanEditParagraph(index, paragraph, 0, paragraph.PlainText.Length)).All(allowed => allowed);
             var author = RevisionAuthor;
-            if (!Current()) return;
+            if (!Current()) return false;
             plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text, trackRevisions: tracking, revisionAuthor: author);
-            if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !Current()) return;
+            if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !Current()) return false;
             var date = _editingSession.RevisionDateXmlForEdit();
-            if (!Current()) return;
+            if (!Current()) return false;
             plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text, trackRevisions: tracking,
                 revisionAuthor: author, revisionDateXml: date);
-            if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !Current()) return;
+            if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !Current()) return false;
         }
         else plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text);
-        if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !HeaderFooterShapeCanWrite(start, end)) return;
+        if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !HeaderFooterShapeCanWrite(start, end)) return false;
         var replacement = shape.TextParagraphs.Take(start.ParagraphIndex).Concat(plan.Paragraphs)
             .Concat(shape.TextParagraphs.Skip(end.ParagraphIndex + 1)).ToArray();
-        _bus.Execute(new ReplaceSourceBoundShapeTextParagraphsCommand(start.Target, replacement));
+        var command = new ReplaceSourceBoundShapeTextParagraphsCommand(start.Target, replacement);
+        _bus.Execute(command);
+        if (!command.IsApplied) return false;
         SetAcceptedHeaderFooterShapeCaret(start, start.ParagraphIndex + plan.CaretParagraphIndex, plan.CaretTextOffset);
+        return true;
     }
 
     private void SetAcceptedHeaderFooterShapeCaret(HeaderFooterShapeCaretState original, int paragraphIndex, int offset)

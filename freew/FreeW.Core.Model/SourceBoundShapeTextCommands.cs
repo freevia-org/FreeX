@@ -16,6 +16,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private bool _applied;
     private bool _pureAdmissionRefusal;
     internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
+    /// <summary>Whether this concrete accepted edit is currently published on its original source.</summary>
+    public bool IsApplied => _applied;
     bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureAdmissionRefusal;
     private readonly string _beforeMirror;
     private string? _afterMirror;
@@ -131,6 +133,8 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     private bool _applied;
     private bool _pureAdmissionRefusal;
     internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
+    /// <summary>Whether this concrete accepted edit is currently published on its original source.</summary>
+    public bool IsApplied => _applied;
     bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureAdmissionRefusal;
     private readonly string _beforeMirror;
     private string? _afterMirror;
