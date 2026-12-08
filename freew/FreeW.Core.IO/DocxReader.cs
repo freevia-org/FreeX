@@ -6621,7 +6621,8 @@ public static partial class DocxReader
         {
             FontFamily = rPr?.Element(W + "rFonts")?.Attribute(W + "ascii")?.Value
                 ?? rPr?.Element(W + "rFonts")?.Attribute(W + "hAnsi")?.Value,
-            Bold = ReadToggle(rPr, "b")
+            Bold = ReadToggle(rPr, "b"),
+            NonVisualNames = ReadDrawingNames(container!.Element(Wp + "docPr"), wsp!.Element(Wps + "cNvPr")),
         };
         var wordArtExtent = container.Element(Wp + "extent");
         wordArt.WidthPt = EmuToPoints(wordArtExtent?.Attribute("cx")?.Value);
@@ -10266,6 +10267,10 @@ public static partial class DocxReader
                 : groupChild.Name == Wpg + "graphicFrame"
                     ? ReadChart(fakeRun!, archive, imageRelationships) ?? (object?)ReadSmartArt(fakeRun!, archive, imageRelationships)
                     : null;
+            // A real WPS text body is payload, even when its authored label resembles an old
+            // marker. Keep marker-only compatibility below for shapes without a text body.
+            if (child is null && isShape && groupChild.Element(Wps + "txbx")?.Element(W + "txbxContent") is not null)
+                child = ReadWordArt(fakeRun!) ?? (object?)ReadShape(fakeRun!, archive, imageRelationships, hyperlinkRelationships, numbering);
             if (child is null && name.StartsWith("GroupChild:Image", StringComparison.Ordinal))
             {
                 // Backward compatibility for marker-only payloads written before native group pictures.
@@ -10309,6 +10314,7 @@ public static partial class DocxReader
             // outer container role, so only capture the original indexed object's name here.
             if (child is Shape namedShape) namedShape.NonVisualNames = ReadDrawingNames(null, childDocPr);
             else if (child is InlineImage namedImage) namedImage.NonVisualNames = ReadDrawingNames(null, childDocPr);
+            else if (child is WordArt namedWordArt) namedWordArt.NonVisualNames = ReadDrawingNames(null, childDocPr);
 
             if (child is not null && !isNestedGroup)
             {

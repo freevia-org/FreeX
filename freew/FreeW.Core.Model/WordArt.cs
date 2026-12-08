@@ -100,6 +100,9 @@ public enum WordArtTextFitMode
 /// </summary>
 public sealed class WordArt
 {
+    /// <summary>Exact authored outer-container and object names, separate from payload type.</summary>
+    public DrawingNonVisualNames? NonVisualNames { get; set; }
+
     /// <summary>The decorative text content.</summary>
     public string Text { get; set; } = string.Empty;
 
@@ -203,6 +206,7 @@ public sealed class WordArt
         FlipH = FlipH,
         FlipV = FlipV,
         AltText = AltText,
+        NonVisualNames = NonVisualNames,
         Placement = Placement?.Clone(),
         Warp = Warp,
         TextFitMode = TextFitMode,

@@ -173,6 +173,7 @@ public static partial class DocxWriter
             switch (drawing)
             {
                 case InlineImage image: Names(image.NonVisualNames); break;
+                case WordArt wordArt: Names(wordArt.NonVisualNames); break;
                 case Shape shape:
                     Names(shape.NonVisualNames);
                     if (shape.TextBodyProperties?.Anchor is { } anchor) _ = ShapeTextAnchorToken(anchor);
@@ -6077,11 +6078,13 @@ public static partial class DocxWriter
             new XElement(Wps + "txbx",
                 new XElement(W + "txbxContent", BuildWordArtParagraph(wordArt))),
             wordArtBodyPr);
+        if (wordArt.NonVisualNames?.ObjectName is { } objectName)
+            wsp.AddFirst(new XElement(Wps + "cNvPr", new XAttribute("id", ids.NextShapeDrawingId()), new XAttribute("name", objectName)));
 
         // wp:docPr carries the accessibility description (@descr) when AltText is set.
         var wordArtDocPr = new XElement(Wp + "docPr",
             new XAttribute("id", (uint)docPrId),
-            new XAttribute("name", name));
+            new XAttribute("name", wordArt.NonVisualNames?.ContainerName ?? name));
         if (wordArt.AltText is { Length: > 0 } wordArtAltText)
             wordArtDocPr.Add(new XAttribute("descr", wordArtAltText));
 
@@ -6713,7 +6716,7 @@ public static partial class DocxWriter
         IdAllocator ids)
     {
         var drawing = BuildWordArtDrawing(wordArt, ids);
-        return BuildDrawingGroupRichWspChild(drawing, xfrm, childName);
+        return BuildDrawingGroupRichWspChild(drawing, xfrm, wordArt.NonVisualNames?.ObjectName ?? childName);
     }
 
     private static XElement BuildDrawingGroupImageChild(
