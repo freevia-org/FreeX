@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Input.TextInput;
 using Avalonia.Media;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.Model;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
