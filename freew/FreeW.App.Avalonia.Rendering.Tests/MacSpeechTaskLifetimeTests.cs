@@ -107,11 +107,18 @@ public sealed class MacSpeechTaskLifetimeTests
         var failures = 0; var completions = 0; var reapedWhenCompleted = false;
         var secondFailure = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         var callbacks = new ConcurrentQueue<(int Pid, string? Event)>();
+        var observerFailures = new ConcurrentQueue<string>();
         using var engine = new MacSpeechEngine(new ReadAloudSettings(Volume: 0), fixture.Executable,
             (pid, message) =>
             {
                 callbacks.Enqueue((pid, message.GetProperty("event").GetString()));
-                fixture.Observe(pid);
+                try { fixture.Observe(pid); }
+                catch (Exception error)
+                {
+                    var nativeCode = error is System.ComponentModel.Win32Exception native ? native.NativeErrorCode.ToString(CultureInfo.InvariantCulture) : "none";
+                    observerFailures.Enqueue($"pid={pid}; type={error.GetType().FullName}; nativeCode={nativeCode}; message={error.Message}");
+                    throw; // Diagnostic only: the original observer failure remains an operation failure.
+                }
             });
         engine.BackendFailed += reason =>
         {
@@ -133,7 +140,8 @@ public sealed class MacSpeechTaskLifetimeTests
             var nextPump = engine.CurrentPump;
             string RecoveryDiagnostic() => $"pump={nextPump.Status}; secondFailure="
                 + (secondFailure.Task.IsCompletedSuccessfully ? secondFailure.Task.Result : "not received")
-                + $"; callbacks={string.Join(",", callbacks.Select(item => $"{item.Pid}:{item.Event}"))}";
+                + $"; callbacks={string.Join(",", callbacks.Select(item => $"{item.Pid}:{item.Event}"))}"
+                + $"; observerFailures={string.Join(" | ", observerFailures)}";
             try
             {
                 await Task.WhenAny(completed.Task, secondFailure.Task).WaitAsync(TimeSpan.FromSeconds(5));
