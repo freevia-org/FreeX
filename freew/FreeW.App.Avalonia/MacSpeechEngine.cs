@@ -122,11 +122,14 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
             start.ArgumentList.Add(((_settings.Rate + 10) / 20f).ToString("R", CultureInfo.InvariantCulture));
             start.ArgumentList.Add("--volume");
             start.ArgumentList.Add((_settings.Volume / 100f).ToString("R", CultureInfo.InvariantCulture));
-            process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Read Aloud.");
             Task pump;
             lock (_gate)
             {
-                if (_disposed || generation != _generation) { StopOwned(process); process.Dispose(); return; }
+                // A stale request must not launch an unregistered child. A failed bounded reap
+                // keeps this slot occupied and prevents any later start from replacing its owner.
+                if (_disposed || generation != _generation) return;
+                if (_process is not null) throw new InvalidOperationException("The previous Read Aloud helper is still owned.");
+                process = Process.Start(start) ?? throw new InvalidOperationException("Unable to start Read Aloud.");
                 _process = process;
                 var owned = process;
                 _pump = pump = Task.Run(() => RunAsync(owned, text, generation));
@@ -140,7 +143,21 @@ public sealed class MacSpeechEngine : ISpeechProgressEngine, IDisposable
         }
         catch (Exception)
         {
-            if (process is not null) { StopOwned(process); process.Dispose(); }
+            if (process is not null)
+            {
+                try
+                {
+                    StopOwned(process);
+                    lock (_gate) { if (ReferenceEquals(_process, process)) _process = null; }
+                    process.Dispose();
+                }
+                catch (Exception error)
+                {
+                    // Process.Start and registration share the gate, so failed cleanup cannot
+                    // lose this child or let another request replace it. Stop/Dispose may retry.
+                    Trace.TraceError("Read Aloud startup cleanup failed ({0}).", error.GetType().Name);
+                }
+            }
             Fail(generation, "Unable to start Read Aloud.");
         }
     }
