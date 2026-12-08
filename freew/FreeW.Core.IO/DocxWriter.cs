@@ -1245,7 +1245,10 @@ public static partial class DocxWriter
         {
             foreach (var child in group.Children)
             {
-                if (child is InlineImage image) yield return (null, image);
+                // Marker-only legacy images have no resource to register. Leave them to the
+                // existing neutral group-placeholder wire format rather than inventing empty PNGs.
+                if (child is InlineImage image && (image.Bytes.Length > 0 || !string.IsNullOrWhiteSpace(image.LinkedImageTarget)))
+                    yield return (null, image);
                 else if (child is Shape shape)
                     foreach (var source in EnumerateHeaderFooterShapeImageSources(shape, ancestry)) yield return source;
                 else if (child is DrawingGroup nested)
@@ -6587,7 +6590,8 @@ public static partial class DocxWriter
             {
                 Shape shape => BuildDrawingGroupShapeChild(shape, xfrm, childName, ids, hyperlinks, drawings.ValidCommentIds, preservedNumbering, restartOverrides, drawings.Images, drawings.GroupImages, drawings.Document),
                 WordArt wordArt => BuildDrawingGroupWordArtChild(wordArt, xfrm, childName, ids),
-                InlineImage image when drawings.GroupImages?.TryGetValue(image, out var imagePart) == true
+                InlineImage image when (image.Bytes.Length > 0 || !string.IsNullOrWhiteSpace(image.LinkedImageTarget))
+                    && drawings.GroupImages?.TryGetValue(image, out var imagePart) == true
                     => BuildDrawingGroupImageChild(imagePart, xfrm, childName),
                 Chart chart when drawings.GroupCharts?.TryGetValue(chart, out var chartPart) == true
                     => BuildDrawingGroupGraphicFrameChild(BuildChartGraphic(chartPart), xfrm, childName, ids),
