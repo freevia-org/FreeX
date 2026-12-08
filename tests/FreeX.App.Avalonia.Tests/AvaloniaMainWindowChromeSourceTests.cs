@@ -343,7 +343,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         source.Should().Contain("_horizontalWorksheetScrollBar.MaxWidth = SheetHorizontalScrollbarMaximumWidth;");
         source.Should().Contain("var contentWidth = _session.SheetTabs.Sum(tab => EstimateSheetTabWidth(tab.Name)) + _newSheetButton.Width;");
         source.Should().Contain("button.FontSize = 15;");
-        source.Should().Contain("Margin = new Thickness(0, -2, 0, 0),");
+        source.Should().Contain("Margin = new Thickness(0, optionsExpandedAtOpen ? 2 : -2, 0, 0),");
         source.Should().Contain("var horizontalRuleLeft = 0d;");
         source.Should().Contain("var horizontalRuleRight = totalWidth;");
         source.Should().Contain("var contourRight = Math.Clamp(scrollerRight, contourLeft, Math.Max(contourLeft, scrollBarLeft));");

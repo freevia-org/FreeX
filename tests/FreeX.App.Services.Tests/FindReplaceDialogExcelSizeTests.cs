@@ -5,6 +5,14 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class FindReplaceDialogExcelSizeTests
 {
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public void Options_DefaultExpandedStateMatchesExcelOpenMode(bool replaceMode, bool expectedExpanded)
+    {
+        FindReplaceDialogPlanner.OptionsExpandedAtOpen(replaceMode).Should().Be(expectedExpanded);
+    }
+
     [Fact]
     public void CollapsedDialog_MatchesExcelsVisibleSize()
     {

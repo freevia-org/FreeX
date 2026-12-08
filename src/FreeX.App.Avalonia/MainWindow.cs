@@ -14596,8 +14596,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetAutomationId(statusLabel, "FindReplaceStatusLabel");
         // WPF UpdateFormatSurfaceVisibility: the Format / Choose Format From Cell / Clear buttons only
-        // exist while the Options expander is open (collapsed Ctrl+H is just the text fields).
-        var formatSurfaceVisible = false;
+        // exist while the Options expander is open (collapsed Ctrl+F starts with just the text field).
+        var optionsExpandedAtOpen = FindReplaceDialogPlanner.OptionsExpandedAtOpen(replaceMode);
+        var formatSurfaceVisible = optionsExpandedAtOpen;
         void RefreshFormatSurfaceVisibility()
         {
             foreach (var button in new[]
@@ -15001,17 +15002,19 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             BorderThickness = new Thickness(1),
             Child = new TextBlock
             {
-                Text = "⌄",
+                Text = optionsExpandedAtOpen ? "⌃" : "⌄",
                 FontSize = 12,
                 Foreground = Brushes.Black,
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                Margin = new Thickness(0, -2, 0, 0),
+                Margin = new Thickness(0, optionsExpandedAtOpen ? 2 : -2, 0, 0),
             },
         };
         var optionsHeaderText = new TextBlock
         {
-            Text = Fr(FindReplaceDialogText.Options),
+            Text = optionsExpandedAtOpen
+                ? Fr(FindReplaceDialogText.OptionsExpanded)
+                : Fr(FindReplaceDialogText.Options),
             FontSize = 12,
             Foreground = Brushes.Black,
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
@@ -15040,7 +15043,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
             VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
         };
-        AutomationProperties.SetName(optionsHeader, Fr(FindReplaceDialogText.Options));
+        AutomationProperties.SetName(optionsHeader, optionsHeaderText.Text);
         AutomationProperties.SetAutomationId(optionsHeader, "FindReplaceOptionsExpander");
         ApplyDialogButtonChrome(optionsHeader);
         optionsHeader.Height = FindReplaceDialogPlanner.ActionButtonHeight;
@@ -15059,7 +15062,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var optionsContent = new Border
         {
             Child = optionsControls.Panel,
-            IsVisible = false,
+            IsVisible = optionsExpandedAtOpen,
             Margin = new Thickness(0, 8, 0, 0),
         };
         var optionsExpander = new Grid { RowDefinitions = new RowDefinitions("20,Auto") };
@@ -15068,6 +15071,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         optionsExpander.Children.Add(optionsHeader);
         optionsExpander.Children.Add(optionsContent);
         var collapsedFieldHeights = new Dictionary<TextBox, (double Height, double MinHeight, double MaxHeight)>();
+        foreach (var box in new[] { findBox, replaceFindBox, replaceWithBox })
+        {
+            collapsedFieldHeights[box] = (box.Height, box.MinHeight, box.MaxHeight);
+            if (optionsExpandedAtOpen)
+            {
+                box.Height = 26;
+                box.MinHeight = 26;
+                box.MaxHeight = 26;
+            }
+        }
         optionsHeader.Click += (_, _) =>
         {
             optionsContent.IsVisible = !optionsContent.IsVisible;
@@ -15113,6 +15126,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (e.Property == Visual.IsVisibleProperty)
                 UpdateFindReplaceDialogWidth();
         };
+        UpdateFindReplaceDialogWidth();
 
         // WPF compact host (3d5eb06c4a): <Grid Margin="10"> inside a size-to-content window, so the
         // right/bottom frame share no longer applies.
