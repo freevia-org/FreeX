@@ -80,6 +80,7 @@ public partial class MainWindow
 
         _validationDropdown = new System.Windows.Controls.ComboBox
         {
+            Style = (Style)FindResource("VirtualizedItemsComboBoxStyle"),
             FontSize = 12,
             Padding = new System.Windows.Thickness(0),
             Background = System.Windows.Media.Brushes.White,

@@ -23,7 +23,10 @@ public sealed record DataValidationDropdownPlan(
 
 public static class DataValidationDropdownPlanner
 {
-    public const int MaximumDropdownItems = 10_000;
+    // Excel displays up to 32,767 items for a worksheet-backed data-validation list.
+    public const int MaximumValidationDropdownItems = 32_767;
+    // Keep the text-entry "Pick From Drop-down List" guard independent from DV's Excel limit.
+    public const int MaximumTextEntryPickListItems = 10_000;
     public const double MinimumWidth = 18;
     public const double MaximumWidth = 160;
     public const double MinimumHeight = 18;
@@ -43,10 +46,10 @@ public static class DataValidationDropdownPlanner
             return false;
 
         if (TryGetValidationDropdownItems(workbook, sheet, activeCell, out var validationItems))
-            return validationItems.Count > 0 && validationItems.Count <= MaximumDropdownItems;
+            return validationItems.Count > 0 && validationItems.Count <= MaximumValidationDropdownItems;
 
         var pickListItems = GetTextEntryPickListItems(sheet, activeCell);
-        return pickListItems.Count > 0 && pickListItems.Count <= MaximumDropdownItems;
+        return pickListItems.Count > 0 && pickListItems.Count <= MaximumTextEntryPickListItems;
     }
 
     public static bool TryPlan(
@@ -66,7 +69,7 @@ public static class DataValidationDropdownPlanner
         if (!TryGetValidationDropdownItems(workbook, sheet, activeCell, out var items))
             return false;
 
-        if (items.Count == 0 || items.Count > MaximumDropdownItems)
+        if (items.Count == 0 || items.Count > MaximumValidationDropdownItems)
             return false;
 
         var currentText = FormatCellValue(sheet.GetCell(activeCell)?.Value);

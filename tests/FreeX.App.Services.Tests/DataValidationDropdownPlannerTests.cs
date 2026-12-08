@@ -104,7 +104,42 @@ public sealed class DataValidationDropdownPlannerTests
     }
 
     [Fact]
-    public void TryPlan_RejectsOversizedDropdownSourceWithoutEnumeratingIt()
+    public void TryPlan_UsesExcelMaximumForWorksheetBackedValidationLists()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var target = new CellAddress(sheet.Id, 1, 2);
+        var firstItem = new CellAddress(sheet.Id, 1, 1);
+        var lastItem = new CellAddress(sheet.Id, DataValidationDropdownPlanner.MaximumValidationDropdownItems, 1);
+        sheet.SetCell(firstItem, new TextValue("First"));
+        sheet.SetCell(lastItem, new TextValue("Last"));
+        sheet.SetCell(target, new TextValue("Last"));
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(target, target),
+            Type = DvType.List,
+            Formula1 = "=$A$1:$A$32767",
+            ShowDropdown = true
+        });
+
+        DataValidationDropdownPlanner.HasDropdownList(workbook, sheet, target).Should().BeTrue();
+
+        DataValidationDropdownPlanner.TryPlan(
+                workbook,
+                sheet,
+                target,
+                new DataValidationDropdownCellBounds(0, 0, 64, 20),
+                out var plan)
+            .Should().BeTrue();
+
+        plan.Items.Count.Should().Be(32_767);
+        plan.Items[0].Should().Be("First");
+        plan.Items[32_766].Should().Be("Last");
+        plan.SelectedItem.Should().Be("Last");
+    }
+
+    [Fact]
+    public void TryPlan_RejectsValidationListPastExcelMaximumWithoutEnumeratingIt()
     {
         var workbook = CreateWorkbook();
         var sheet = workbook.Sheets.Single();
@@ -113,18 +148,18 @@ public sealed class DataValidationDropdownPlannerTests
         {
             AppliesTo = new GridRange(target, target),
             Type = DvType.List,
-            Formula1 = "=$A$1:$A$10001",
+            Formula1 = "=$A$1:$A$32768",
             ShowDropdown = true
         });
 
+        DataValidationDropdownPlanner.HasDropdownList(workbook, sheet, target).Should().BeFalse();
         DataValidationDropdownPlanner.TryPlan(
                 workbook,
                 sheet,
                 target,
                 new DataValidationDropdownCellBounds(0, 0, 64, 20),
                 out _)
-            .Should()
-            .BeFalse();
+            .Should().BeFalse();
     }
 
     [Fact]
@@ -244,6 +279,21 @@ public sealed class DataValidationDropdownPlannerTests
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Apple"));
         // Row 2 intentionally left blank, separating "Apple" from the active cell.
         var target = new CellAddress(sheet.Id, 3, 1);
+
+        DataValidationDropdownPlanner.HasDropdownList(workbook, sheet, target).Should().BeFalse();
+    }
+
+    [Fact]
+    public void HasDropdownList_UsesSeparateTextEntryPickerLimit()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        for (var row = 1; row <= DataValidationDropdownPlanner.MaximumTextEntryPickListItems + 1; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)row, 1), new TextValue($"Entry {row}"));
+        var target = new CellAddress(
+            sheet.Id,
+            (uint)(DataValidationDropdownPlanner.MaximumTextEntryPickListItems + 2),
+            1);
 
         DataValidationDropdownPlanner.HasDropdownList(workbook, sheet, target).Should().BeFalse();
     }
