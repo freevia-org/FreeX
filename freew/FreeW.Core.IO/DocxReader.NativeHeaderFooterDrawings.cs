@@ -247,8 +247,8 @@ public static partial class DocxReader
             || top && (frame.X != 0 || frame.Y != 0 || frame.Width != width || frame.Height != height)) return false;
         // Exactly reproduce the existing decoder's affine normalization, including nonzero origins,
         // out-of-box/negative offsets and nested groups. Unrepresentable EMU rounding/skew is preserved.
-        var scaleX = EmuToPoints(width) / EmuToPoints(frame.ChildWidth);
-        var scaleY = EmuToPoints(height) / EmuToPoints(frame.ChildHeight);
+        var scaleX = NativeEmuToPoints(width) / NativeEmuToPoints(frame.ChildWidth);
+        var scaleY = NativeEmuToPoints(height) / NativeEmuToPoints(frame.ChildHeight);
         foreach (var child in children.Skip(3))
         {
             // The old nested-wgp encoding is the same fully checked group grammar.
@@ -259,9 +259,9 @@ public static partial class DocxReader
                 : child.Name == Pic + "pic" ? child.Element(Pic + "spPr")?.Element(A + "xfrm") : null;
             if (!NativeTransform(transform, nested, out var childFrame)) return false;
             if (scaleX != scaleY && childFrame.Rotation % 10800000 != 0) return false; // Nonuniform scale/rotation does not commute.
-            var x = (EmuToPoints(childFrame.X) - EmuToPoints(frame.ChildX)) * scaleX;
-            var y = (EmuToPoints(childFrame.Y) - EmuToPoints(frame.ChildY)) * scaleY;
-            var w = EmuToPoints(childFrame.Width) * scaleX; var h = EmuToPoints(childFrame.Height) * scaleY;
+            var x = (NativeEmuToPoints(childFrame.X) - NativeEmuToPoints(frame.ChildX)) * scaleX;
+            var y = (NativeEmuToPoints(childFrame.Y) - NativeEmuToPoints(frame.ChildY)) * scaleY;
+            var w = NativeEmuToPoints(childFrame.Width) * scaleX; var h = NativeEmuToPoints(childFrame.Height) * scaleY;
             if (!NativePointRoundTrip(x) || !NativePointRoundTrip(y) || !NativePointRoundTrip(w) || !NativePointRoundTrip(h)) return false;
             if (nested ? !NativeGroup(child, PointsToEmu(w), PointsToEmu(h), source, top: false)
                 : child.Name == Wps + "wsp" ? !NativeShape(child, source, grouped: true)
@@ -432,7 +432,7 @@ public static partial class DocxReader
     {
         if (!NativeNode(line, "w cmpd", A + "solidFill", A + "prstDash", A + "headEnd", A + "tailEnd")) return false;
         if (line.Attribute("w") is { } width && (!int.TryParse(width.Value, NumberStyles.None, CultureInfo.InvariantCulture, out var emu)
-            || emu <= 0 || !NativePointRoundTrip(EmuToPoints(emu)) || picture && emu < 9525)) return false;
+            || emu <= 0 || !NativePointRoundTrip(NativeEmuToPoints(emu)) || picture && emu < 9525)) return false;
         if (line.Attribute("cmpd") is { Value: not ("sng" or "dbl" or "thickThin" or "thinThick" or "tri") } || picture && line.Attribute("cmpd") is not null) return false;
         var fill = line.Element(A + "solidFill");
         if (fill is not null && !NativeColorFill(fill)) return false;
@@ -488,8 +488,9 @@ public static partial class DocxReader
     private static bool NativeEmu(XElement element, string name, out long result, bool positive = false)
         => NativeEmuValue((string?)element.Attribute(name), out result) && (!positive || result > 0);
     private static bool NativeEmuValue(string? value, out long result)
-        => NativeLong(value, out result) && NativePointRoundTrip(EmuToPoints(result)) && PointsToEmu(EmuToPoints(result)) == result;
+        => NativeLong(value, out result) && NativePointRoundTrip(NativeEmuToPoints(result)) && PointsToEmu(NativeEmuToPoints(result)) == result;
+    private static double NativeEmuToPoints(long value) => value / 12700d;
     private static bool NativePointRoundTrip(double value)
-        => double.IsFinite(value) && value * 12700 > long.MinValue && value * 12700 < long.MaxValue && EmuToPoints(PointsToEmu(value)) == value;
+        => double.IsFinite(value) && value * 12700 > long.MinValue && value * 12700 < long.MaxValue && NativeEmuToPoints(PointsToEmu(value)) == value;
 
 }
