@@ -105,6 +105,8 @@ public sealed class HeaderFooterShapeGeometryTests
         var fixture = Create("footer");
         using var owner = new OpenDocumentEditingSession(fixture.Document);
         using var view = Attach(owner);
+        var peer = new DocumentEditingSession();
+        using var peerLease = owner.AttachBodyView(peer);
         Layout(view); Capture(view);
         var previous = TargetInstance(view, fixture); var previousRect = previous.Bounds;
         var beforeMutation = owner.GetCommittedState(); var oldBodyCount = fixture.Document.Blocks.Count;
@@ -117,9 +119,9 @@ public sealed class HeaderFooterShapeGeometryTests
                 var page = fixture.Document.Page.Clone(); page.FooterDistancePt += 8;
                 view.SetPageSettings(page); break;
             case "font":
-                owner.Commands.Execute(new FormatParagraphRunsCommand(0, formatting => formatting with { FontSizePt = 16 })); break;
+                peer.Commands.Execute(new FormatParagraphRunsCommand(0, formatting => formatting with { FontSizePt = 16 })); break;
             case "source":
-                owner.Commands.Execute(new InsertParagraphCommand(1, Text("ADDED_BODY"))); break;
+                peer.Commands.Execute(new InsertParagraphCommand(1, Text("ADDED_BODY"))); break;
             case "projection":
                 view.ApplyViewDepthLayout(DocumentViewDepthLayoutPlanner.Build(FreeWViewDepthMode.SideToSidePreview)); break;
             default: throw new InvalidOperationException("Unknown fixture mutation.");
