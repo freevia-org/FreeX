@@ -2,7 +2,7 @@ namespace FreeW.Core.Model;
 
 /// <summary>One accepted HF textbox paragraph edit. No caller/renderer callback is retained or rerun.</summary>
 public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight,
-    IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
+    IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
 {
     private readonly ShapeTextSourceTarget _target;
     private readonly int _index;
@@ -14,6 +14,9 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private readonly ParagraphReplayPolicy _beforePolicy;
     private ParagraphReplayPolicy? _afterPolicy;
     private bool _applied;
+    private bool _pureAdmissionRefusal;
+    internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureAdmissionRefusal;
     private readonly string _beforeMirror;
     private string? _afterMirror;
     private readonly NoteRunState _beforeAnchor;
@@ -48,6 +51,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         + _beforeState.Sum(state => (long)state.EstimatedBytes) + _afterState.Sum(state => (long)state.EstimatedBytes));
     public bool HasEffect(IDocumentCommandContext context)
     {
+        _pureAdmissionRefusal = false;
         Validate(context, false);
         return ShapeTextCommandAdmission.AllowsWrite(context.Document)
             && (!_beforeState.SequenceEqual(_afterState) || !_before.BookmarkBoundaries.SequenceEqual(_after.BookmarkBoundaries));
@@ -65,11 +69,12 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     }
     private void Available()
     {
-        ShapeTextCommandAdmission.RequireWrite(_target.Document);
+        ShapeTextCommandAdmission.RequireWrite(_target.Document, ref _pureAdmissionRefusal);
         _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
     }
     public void Apply(IDocumentCommandContext context)
     {
+        _pureAdmissionRefusal = false;
         if (_applied) throw ShapeTextSourceTarget.Stale();
         Validate(context, false); Available(); Publish(_after, _afterRuns);
         if (_afterMirror is null)
@@ -83,6 +88,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     }
     public void Revert(IDocumentCommandContext context)
     {
+        _pureAdmissionRefusal = false;
         if (!_applied) return; Validate(context, true); Publish(_before, _beforeRuns);
         if (_target.IsDirect) _target.AnchorRun.Text = _beforeMirror;
         _applied = false;
@@ -94,17 +100,18 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         _source.Runs.Clear(); _source.Runs.AddRange(restored); _source.BookmarkBoundaries.Clear(); _source.BookmarkBoundaries.AddRange(plan.BookmarkBoundaries);
     }
     private static Run Clone(Run source) => RevisionEditPlanner.CloneRunWithText(source, source.Text);
-    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context, false);
-    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) { if (_applied) Validate(context, true); }
-    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) { Validate(context, false); Available(); }
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    { _pureAdmissionRefusal = false; Validate(context, false); }
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) { _pureAdmissionRefusal = false; if (_applied) Validate(context, true); }
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) { _pureAdmissionRefusal = false; Validate(context, false); Available(); }
     void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
     {
-        _target.CaptureReplayOwnership(capture, context); capture.Block(_source);
+        _pureAdmissionRefusal = false; _target.CaptureReplayOwnership(capture, context); capture.Block(_source);
     }
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
-        _target.ValidateReplayStage(context, view, apply);
+        _pureAdmissionRefusal = false; _target.ValidateReplayStage(context, view, apply);
         if (!view.Read<ParagraphReplayPolicyToken>(_source, "paragraph-policy")[0].Matches(apply ? _beforePolicy : _afterPolicy!)
             || !view.Read<NoteRunState>(_target.AnchorParagraph, "note-runs")[_target.AnchorRunIndex].Equals(apply ? _beforeAnchor : _afterAnchor)
             || !ReferenceEquals(view.Read<Paragraph>(_target.Shape, "text").ElementAtOrDefault(_index), _source)
@@ -117,11 +124,14 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
 
 /// <summary>Accepted paragraph-list replacement for split/merge/paste. Original paragraph owners are restored on Undo.</summary>
 public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight,
-    IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
+    IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
 {
     private readonly ShapeTextSourceTarget _target;
     private readonly ShapeTextParagraphState[] _before, _after;
     private bool _applied;
+    private bool _pureAdmissionRefusal;
+    internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureAdmissionRefusal;
     private readonly string _beforeMirror;
     private string? _afterMirror;
     private readonly NoteRunState _beforeAnchor;
@@ -139,6 +149,7 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 384L + _before.Concat(_after).Sum(state => state.EstimatedBytes));
     public bool HasEffect(IDocumentCommandContext context)
     {
+        _pureAdmissionRefusal = false;
         Validate(context, false);
         return ShapeTextCommandAdmission.AllowsWrite(context.Document)
             && (_before.Length != _after.Length || _before.Where((state, index) => !state.SameValues(_after[index])).Any());
@@ -162,6 +173,7 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     }
     public void Apply(IDocumentCommandContext context)
     {
+        _pureAdmissionRefusal = false;
         if (_applied) throw ShapeTextSourceTarget.Stale(); Validate(context, false); Available(); Publish(_after);
         if (_afterMirror is null)
         {
@@ -173,6 +185,7 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     }
     public void Revert(IDocumentCommandContext context)
     {
+        _pureAdmissionRefusal = false;
         if (!_applied) return; Validate(context, true); Publish(_before);
         if (_target.IsDirect) _target.AnchorRun.Text = _beforeMirror;
         _applied = false;
@@ -182,18 +195,19 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
         _target.Shape.TextParagraphs.EnsureCapacity(states.Length);
         _target.Shape.TextParagraphs.Clear(); _target.Shape.TextParagraphs.AddRange(states.Select(state => state.Paragraph));
     }
-    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context, false);
-    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) { if (_applied) Validate(context, true); }
+    void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context)
+    { _pureAdmissionRefusal = false; Validate(context, false); }
+    void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context) { _pureAdmissionRefusal = false; if (_applied) Validate(context, true); }
     private void Available()
     {
-        ShapeTextCommandAdmission.RequireWrite(_target.Document);
+        ShapeTextCommandAdmission.RequireWrite(_target.Document, ref _pureAdmissionRefusal);
         _target.ValidateAvailability();
     }
-    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) { Validate(context, false); Available(); }
+    void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) { _pureAdmissionRefusal = false; Validate(context, false); Available(); }
     void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
     {
-        _target.CaptureReplayOwnership(capture, context);
+        _pureAdmissionRefusal = false; _target.CaptureReplayOwnership(capture, context);
         foreach (var state in _before.Concat(_after))
         {
             capture.Block(state.Paragraph);
@@ -201,7 +215,7 @@ public sealed class ReplaceSourceBoundShapeTextParagraphsCommand : IDocumentComm
     }
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
-        _target.ValidateReplayStage(context, view, apply);
+        _pureAdmissionRefusal = false; _target.ValidateReplayStage(context, view, apply);
         var expected = apply ? _before : _after;
         if (!view.Read<NoteRunState>(_target.AnchorParagraph, "note-runs")[_target.AnchorRunIndex].Equals(apply ? _beforeAnchor : _afterAnchor)
             || !view.Read<Paragraph>(_target.Shape, "text").SequenceEqual(expected.Select(state => state.Paragraph), ReferenceEqualityComparer.Instance)
@@ -217,9 +231,19 @@ internal static class ShapeTextCommandAdmission
 {
     internal static bool AllowsWrite(TextDocument document) =>
         !document.MarkedAsFinal && document.Protection.Mode != ProtectionMode.ReadOnly;
-    internal static void RequireWrite(TextDocument document)
+    // Only these sealed implementations may certify this pure guard. Arbitrary child failure
+    // proofs and compensation are deliberately outside the bound-wrapper propagation seam.
+    internal static bool IsPureRefusal(IDocumentCommand command) => command switch
     {
-        if (!AllowsWrite(document)) throw new InvalidOperationException("The document does not allow shape text edits.");
+        EditShapeTextParagraphCommand edit => edit.PureAdmissionRefusal,
+        ReplaceSourceBoundShapeTextParagraphsCommand replace => replace.PureAdmissionRefusal,
+        _ => false
+    };
+    internal static void RequireWrite(TextDocument document, ref bool pureAdmissionRefusal)
+    {
+        if (AllowsWrite(document)) return;
+        pureAdmissionRefusal = true; // No payload publication/delegate has run in this invocation.
+        throw new InvalidOperationException("The document does not allow shape text edits.");
     }
 }
 

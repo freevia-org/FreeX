@@ -127,7 +127,17 @@ public sealed partial class DocumentCommandBus
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
             ValidateAdmission(context);
-            if (child is IDocumentCommandAvailabilityPreflight guarded) guarded.ValidateApplyAvailability(viewContext);
+            try
+            {
+                if (child is IDocumentCommandAvailabilityPreflight guarded) guarded.ValidateApplyAvailability(viewContext);
+            }
+            catch
+            {
+                // This flag is freshly set only by the two sealed shape commands' pure
+                // ReadOnly/Final pre-write guard, never by an arbitrary child exception.
+                _lastFailureLeftSourceUnchanged = ShapeTextCommandAdmission.IsPureRefusal(child);
+                throw;
+            }
         }
         public void Apply(IDocumentCommandContext context)
         {
@@ -147,6 +157,11 @@ public sealed partial class DocumentCommandBus
             }
             catch (Exception failure)
             {
+                if (ShapeTextCommandAdmission.IsPureRefusal(child))
+                {
+                    _lastFailureLeftSourceUnchanged = true; _needsRevert = false;
+                    throw; // The child's Apply recheck refused before publishing any source.
+                }
                 try { child.Revert(viewContext); _needsRevert = false; }
                 catch (Exception rollback) { throw new AggregateException(failure, rollback); }
                 throw;
