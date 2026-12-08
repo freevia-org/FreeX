@@ -26559,7 +26559,7 @@ public sealed partial class DocumentView : Control
 
     private bool PasteKeepSourceFormattingCore(TextDocument source)
     {
-        if (HasHeaderFooterShapeCaretDomain) return false; // Refused pending typed HF clipboard integration.
+        if (HasHeaderFooterShapeCaretDomain) return PasteHeaderFooterShapeClipboardRichDocument(source);
         if (TryPasteNoteLiteralParagraph(source, out var notePasted)) return notePasted;
         if (source is null
             || source.Blocks.Count == 0

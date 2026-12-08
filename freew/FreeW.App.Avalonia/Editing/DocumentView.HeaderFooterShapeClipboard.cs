@@ -76,4 +76,31 @@ public sealed partial class DocumentView
         var plan = _editingSession.Interaction.PlanPasteText(text, kind);
         return plan.HasText && EditHeaderFooterShapeText(start, end, string.Join("\n", plan.Lines));
     }
+
+    private bool PasteHeaderFooterShapeClipboardRichDocument(TextDocument source)
+    {
+        // Incoming revision/resource composition has no flattening fallback. This route consumes
+        // the typed domain even when its complete native fragment cannot yet be admitted.
+        if (source is null || TrackChangesEnabled || _doc.TrackRevisions
+            || !HeaderFooterShapeRange(out var start, out var end) || !HeaderFooterShapeCanWrite(start, end)
+            || !TryHeaderFooterShapePoint(start.Source, start.Offset, out var from)
+            || !TryHeaderFooterShapePoint(end.Source, end.Offset, out var to)
+            || !StoryParagraphRichPastePlanner.IsSupportedPayload(source, out _)) return false;
+        var witness = CaptureHeaderFooterShapeClipboardWitness();
+        if (witness is null) return false;
+        var shape = start.Target.Shape;
+        var slice = shape.TextParagraphs.Skip(start.ParagraphIndex)
+            .Take(end.ParagraphIndex - start.ParagraphIndex + 1).ToArray();
+        var plan = StoryParagraphRichPastePlanner.Plan(slice, from, to, source.Blocks.Cast<Paragraph>().ToArray());
+        if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned) return false;
+        var replacement = shape.TextParagraphs.Take(start.ParagraphIndex).Concat(plan.Paragraphs)
+            .Concat(shape.TextParagraphs.Skip(end.ParagraphIndex + 1)).ToArray();
+        if (!PasteSourceBoundShapeTextParagraphsCommand.TryCreate(start.Target, replacement, source,
+                out var command, out _) || command is null || !witness.IsCurrent
+            || !HeaderFooterShapeCanWrite(start, end)) return false;
+        _bus.Execute(command);
+        if (!command.IsApplied) return false;
+        SetAcceptedHeaderFooterShapeCaret(start, start.ParagraphIndex + plan.CaretParagraphIndex, plan.CaretTextOffset);
+        return true;
+    }
 }
