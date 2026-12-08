@@ -73,10 +73,10 @@ public static partial class DocxReader
         var ordered = ReadOrderedHeaderFooter(root, partPath, archive, document, context, hyperlinks, numbering);
         // Preserve the established default single-table projection using the SAME decoded table/leaf
         // objects. Mixed roots stay ordered; do not create a Table alias on an ordered story.
-        if (ordered.OrderedBlocks is [Table table])
+        if (ordered.OrderedBlocks is [Table soleTable])
         {
-            var legacyTableStory = new HeaderFooter { Table = table };
-            legacyTableStory.Paragraphs.AddRange(EnumerateTableParagraphs(table));
+            var legacyTableStory = new HeaderFooter { Table = soleTable };
+            legacyTableStory.Paragraphs.AddRange(EnumerateTableParagraphs(soleTable));
             return legacyTableStory;
         }
         return ordered;
