@@ -229,8 +229,15 @@ public sealed partial class MainWindow
                     ResolveWorkbookDirectoryForHeaderFooter(),
                     textMeasurer))
                 .ToArray();
-            var pageImages = SkiaPdfWriter.RenderPagesToPng(new PdfContentDocument(pages), dpi: 144);
-            var image = ComposePagesAsClipboardBitmap(pageImages);
+            const int dpi = 144;
+            if (!TryGetClipboardBitmapSize(pages, dpi, out var width, out var totalHeight))
+            {
+                ShowEditIssue("The selected range is too large to copy as one bitmap.");
+                return;
+            }
+
+            var pageImages = SkiaPdfWriter.EnumeratePagesToPng(new PdfContentDocument(pages), dpi);
+            var image = ComposePagesAsClipboardBitmap(pageImages, pages.Length, width, totalHeight);
             if (image is null)
             {
                 ShowEditIssue("The selected range is too large to copy as one bitmap.");
@@ -254,68 +261,89 @@ public sealed partial class MainWindow
         }
     }
 
-    private static PlatformClipboardImage? ComposePagesAsClipboardBitmap(IReadOnlyList<byte[]> pagePngs)
+    private static bool TryGetClipboardBitmapSize(
+        IReadOnlyList<PdfContentPage> pages,
+        int dpi,
+        out int width,
+        out int totalHeight)
     {
         const long maxPixels = 16_000_000;
-        if (pagePngs.Count == 0)
-            return null;
+        width = 0;
+        totalHeight = 0;
+        if (pages.Count == 0)
+            return false;
 
-        var pages = new List<SKBitmap>(pagePngs.Count);
         try
         {
-            var width = 0;
-            var totalHeight = 0;
+            var scale = dpi / 72f;
+            long heightSum = 0;
+            foreach (var page in pages)
+            {
+                var pageWidth = Math.Max(1, checked((int)Math.Ceiling(page.WidthPoints * scale)));
+                var pageHeight = Math.Max(1, checked((int)Math.Ceiling(page.HeightPoints * scale)));
+                width = Math.Max(width, pageWidth);
+                heightSum = checked(heightSum + pageHeight);
+                if (heightSum > int.MaxValue || (long)width * heightSum > maxPixels)
+                    return false;
+            }
+
+            totalHeight = checked((int)heightSum);
+            return width > 0 && totalHeight > 0;
+        }
+        catch (OverflowException)
+        {
+            width = 0;
+            totalHeight = 0;
+            return false;
+        }
+    }
+
+    private static PlatformClipboardImage? ComposePagesAsClipboardBitmap(
+        IEnumerable<byte[]> pagePngs,
+        int expectedPageCount,
+        int width,
+        int totalHeight)
+    {
+        if (expectedPageCount <= 0 || width <= 0 || totalHeight <= 0)
+            return null;
+
+        using var composite = new SKBitmap(width, totalHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
+        using (var canvas = new SKCanvas(composite))
+        {
+            canvas.Clear(SKColors.White);
+            var top = 0;
+            var pageCount = 0;
             foreach (var png in pagePngs)
             {
-                var page = SKBitmap.Decode(png);
-                if (page is null)
+                if (pageCount >= expectedPageCount)
                     return null;
 
-                if (page.Width <= 0 || page.Height <= 0 ||
-                    (long)Math.Max(width, page.Width) * (totalHeight + page.Height) > maxPixels)
-                {
-                    page.Dispose();
+                using var page = SKBitmap.Decode(png);
+                if (page is null || page.Width <= 0 || page.Height <= 0 ||
+                    page.Width > width || page.Height > totalHeight - top)
                     return null;
-                }
 
-                pages.Add(page);
-                width = Math.Max(width, page.Width);
-                totalHeight += page.Height;
+                canvas.DrawBitmap(
+                    page,
+                    new SKRect(
+                        (width - page.Width) / 2f,
+                        top,
+                        (width + page.Width) / 2f,
+                        top + page.Height),
+                    SKSamplingOptions.Default);
+                top += page.Height;
+                pageCount++;
             }
 
-            if (width <= 0 || totalHeight <= 0 || (long)width * totalHeight > maxPixels)
+            if (pageCount != expectedPageCount || top != totalHeight)
                 return null;
-
-            using var composite = new SKBitmap(width, totalHeight, SKColorType.Rgba8888, SKAlphaType.Premul);
-            using (var canvas = new SKCanvas(composite))
-            {
-                canvas.Clear(SKColors.White);
-                var top = 0f;
-                foreach (var page in pages)
-                {
-                    canvas.DrawBitmap(
-                        page,
-                        new SKRect(
-                            (width - page.Width) / 2f,
-                            top,
-                            (width + page.Width) / 2f,
-                            top + page.Height),
-                        SKSamplingOptions.Default);
-                    top += page.Height;
-                }
-                canvas.Flush();
-            }
-
-            using var image = SKImage.FromBitmap(composite);
-            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
-            return encoded is null
-                ? null
-                : new PlatformClipboardImage(encoded.ToArray(), width, totalHeight);
+            canvas.Flush();
         }
-        finally
-        {
-            foreach (var page in pages)
-                page.Dispose();
-        }
+
+        using var image = SKImage.FromBitmap(composite);
+        using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+        return encoded is null
+            ? null
+            : new PlatformClipboardImage(encoded.ToArray(), width, totalHeight);
     }
 }
