@@ -78,7 +78,7 @@ public sealed class StoryParagraphCompositionLedgerTests
         result.State.Mark.Should().Be(new Ledger.TextRange(1, 1));
         result.State.Selection.Should().Be(new Ledger.TextRange(1, 0));
         result.State.Pieces.Where(piece => piece.InsertedVersion == 1).Select(piece => piece.Text)
-            .Should().Equal("abcd", "the former mark is still virtual ordinary content");
+            .Should().Equal(new[] { "abcd" }, because: "the former mark is still virtual ordinary content");
         Snapshot(source).Should().Be(before);
     }
 
