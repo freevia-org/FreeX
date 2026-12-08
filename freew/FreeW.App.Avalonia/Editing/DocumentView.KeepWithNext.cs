@@ -60,10 +60,12 @@ public sealed partial class DocumentView
             || _colCount != 1 || HasLiveNoteBinding
             || listInset != 0 || _wrapExclusions.Count != 0
             || !ResolveBodyParagraphLayoutFormatting(block, paragraph).KeepWithNext) return;
+        // Paragraph-only chains require the same future-page proof as table-leading chains.
+        if (!TryGetUniformKeepCapacity(out var uniformCapacity)) return;
         var units = new List<DocumentKeepUnit>(); var indices = new List<int>(); var terminalCertified = false;
         var page = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
-        var freshCapacity = KeepPageCapacity(page + 1);
-        var currentCapacity = KeepPageCapacity(page);
+        var freshCapacity = Math.Min(KeepPageCapacity(page + 1), uniformCapacity);
+        var currentCapacity = Math.Min(KeepPageCapacity(page), uniformCapacity);
         for (var index = block; index < _doc.Blocks.Count; index++)
         {
             if (pass.Hidden.Contains(index)) continue;
@@ -153,7 +155,7 @@ public sealed partial class DocumentView
     private bool TryMeasureKeepTable(int block, Table table, double width, out KeepMeasuredTable result)
     {
         result = null!;
-        if (!TryGetUniformKeepTableCapacity(out var capacity)) return false;
+        if (!TryGetUniformKeepCapacity(out var capacity)) return false;
         if (table.Rows.Count == 0 || table.FloatingPosition is not null || table.CellSpacingPt is > 0
             || ContainsBodyNestedTable(table) || table.Rows.SelectMany(row => row.Cells).SelectMany(cell => cell.Paragraphs)
                 .SelectMany(paragraph => paragraph.Runs).Any(run => run.Image is not null || run.Shape is not null
@@ -184,7 +186,7 @@ public sealed partial class DocumentView
         result = new(table, heights, groups, headers, capacity); return true;
     }
 
-    private bool TryGetUniformKeepTableCapacity(out double capacity)
+    private bool TryGetUniformKeepCapacity(out double capacity)
     {
         capacity = 0;
         var pass = _bodyKeepPass;
