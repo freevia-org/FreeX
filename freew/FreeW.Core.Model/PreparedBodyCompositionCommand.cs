@@ -94,15 +94,15 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
     }
     private void Guard(IDocumentCommandContext context, bool undo)
     {
-        _pureRefusal = true;
+        _pureRefusal = false;
         // Context getters are caller code. Read once before the callback-free source checks;
         // never run another getter after validating the exact raw witness.
         var document = context.Document;
         if (!ReferenceEquals(document, _source.Document)
             || !undo && (!BodyCompositionSource.AllowsWrite(_source.Document) || Receipt is null && !_source.InitialPolicyIsCurrent)
             || !_source.Matches(undo ? _after : _source.Before, undo ? _afterPolicy : _source.BeforePolicy))
-            throw BodyCompositionSource.Stale();
-        _pureRefusal = false;
+        { _pureRefusal = true; throw BodyCompositionSource.Stale(); }
+        // Unexpected getter/observation exceptions never become a blanket no-work proof.
     }
     public void Apply(IDocumentCommandContext context)
     {
