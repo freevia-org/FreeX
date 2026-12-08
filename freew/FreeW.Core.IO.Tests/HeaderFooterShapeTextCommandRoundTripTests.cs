@@ -34,7 +34,7 @@ public sealed class HeaderFooterShapeTextCommandRoundTripTests
         var anchor = AssertAnchor(story, table, mixed: false);
         var sourceRuns = anchor.Runs.ToArray();
         var body = document.Blocks.Single().Should().BeOfType<Paragraph>().Subject;
-        var bodyRuns = body.Runs.ToArray(); var properties = document.Properties.ToArray();
+        var bodyRuns = body.Runs.ToArray(); var properties = document.Properties.ToCoreProperties();
         int[] path = nested ? new[] { 0, 0 } : grouped ? new[] { 0 } : [];
         var target = ShapeTextSourceTarget.ForHeaderFooter(document, 0, true,
             footer ? StoryHeaderFooterSlot.Footer : StoryHeaderFooterSlot.Header,
@@ -77,12 +77,12 @@ public sealed class HeaderFooterShapeTextCommandRoundTripTests
         AssertDrawing(anchor, grouped, nested, ["first", "cX", "at"]);
         bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse(); target.IsCurrent.Should().BeTrue();
         anchor.Runs.Should().Equal(sourceRuns); body.Runs.Should().Equal(bodyRuns);
-        body.PlainText.Should().Be("BODY_UNCHANGED"); document.Properties.ToArray().Should().Equal(properties);
+        body.PlainText.Should().Be("BODY_UNCHANGED"); document.Properties.ToCoreProperties().Should().Be(properties);
         AssertAnchor(story, table, mixed: false).Should().BeSameAs(anchor);
 
         var saved = SaveDefault(document); AssertSourcePackage(saved, footer, mixed: false, table);
         anchor.Runs.Should().Equal(sourceRuns); shape.TextParagraphs.Should().Equal(acceptedSplit);
-        body.Runs.Should().Equal(bodyRuns); document.Properties.ToArray().Should().Equal(properties);
+        body.Runs.Should().Equal(bodyRuns); document.Properties.ToCoreProperties().Should().Be(properties);
         var reopened = ReadDefault(saved);
         var reopenedAnchor = AssertAnchor(Story(reopened, footer), table, mixed: false);
         AssertDrawing(reopenedAnchor, grouped, nested, ["first", "cX", "at"]);
