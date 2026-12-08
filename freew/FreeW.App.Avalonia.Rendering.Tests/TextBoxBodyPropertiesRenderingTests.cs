@@ -283,7 +283,11 @@ public sealed class TextBoxBodyPropertiesRenderingTests
             else
             {
                 View.SelectFloating(0, Anchor.Runs.IndexOf(DrawingRun));
-                View.EnterSelectedShapeTextEditing().Should().BeTrue(); Key(View, global::Avalonia.Input.Key.Home);
+                View.EnterSelectedShapeTextEditing().Should().BeTrue();
+                // Ordinary Home is visual-line start: once the authored insets cause wrapping,
+                // entering at the run end legitimately moves to offset10. Use the existing story
+                // start gesture to establish offset0 before testing any pointer/geometry behavior.
+                Key(View, global::Avalonia.Input.Key.Home, KeyModifiers.Control);
             }
             Layout(View); AssertCaretOwner();
         }
@@ -334,7 +338,7 @@ public sealed class TextBoxBodyPropertiesRenderingTests
         var caret = Caret(fixture.View);
         fixture.View.CaretLeft.Should().BeApproximately(caret.Left, .001);
         fixture.View.CaretTop.Should().BeApproximately(caret.Top, .001);
-        actual.Frame.Contains(caret.Center).Should().BeTrue("the starting fixture caret must really be visible");
+        ContainsInclusive(actual.Frame, caret.Center).Should().BeTrue("the starting fixture caret must really be visible");
         var point = fixture.View.TranslatePoint(caret.Center, fixture.Window); point.Should().NotBeNull();
         fixture.Window.MouseDown(point!.Value, MouseButton.Left); fixture.Window.MouseUp(point.Value, MouseButton.Left);
         Layout(fixture.View); fixture.AssertCaretOwner();
@@ -378,8 +382,8 @@ public sealed class TextBoxBodyPropertiesRenderingTests
         string.Concat(shape.Select(glyph => glyph.Text)).Should().Be(fixture.Text.Replace("\r", "").Replace("\n", ""),
             "native text paint, not a model-only string or replacement character, is a fixture precondition");
         shape.Should().OnlyContain(glyph => glyph.FontHash == fixture.FontHash);
-        shape.Should().OnlyContain(glyph => frame.Contains(glyph.Baseline) && paper.Contains(glyph.Baseline)
-            && glyph.Clip != null && glyph.Clip.Value.Contains(glyph.Baseline), "all observed text must honor real shape/page/table clips");
+        shape.Should().OnlyContain(glyph => ContainsInclusive(frame, glyph.Baseline) && ContainsInclusive(paper, glyph.Baseline)
+            && glyph.Clip != null && ContainsInclusive(glyph.Clip.Value, glyph.Baseline), "all observed text must honor real shape/page/table clips");
         string.Concat(glyphs.Where(item => item.Color == BodyColor).Select(item => item.Glyph.Text)).Should().Contain(Sentinel,
             "textbox clipping must not suppress the following ordinary BODY text");
         return new(frame, paper, shape, default);
@@ -434,8 +438,13 @@ public sealed class TextBoxBodyPropertiesRenderingTests
     private static void EqualRect(Rect actual, Rect expected)
     { actual.X.Should().BeApproximately(expected.X, .001); actual.Y.Should().BeApproximately(expected.Y, .001);
         actual.Width.Should().BeApproximately(expected.Width, .001); actual.Height.Should().BeApproximately(expected.Height, .001); }
-    private static void Key(DocumentView view, Key key)
-    { var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key }; view.RaiseEvent(args); args.Handled.Should().BeTrue(); }
+    // Independent inclusive boundary tolerance: group/table transforms can differ by one ULP
+    // (observed158.5333333333333 versus158.53333333333333). This does not move source/paint geometry.
+    private static bool ContainsInclusive(Rect bounds, Point point) =>
+        point.X >= bounds.Left - 1e-6 && point.X <= bounds.Right + 1e-6
+        && point.Y >= bounds.Top - 1e-6 && point.Y <= bounds.Bottom + 1e-6;
+    private static void Key(DocumentView view, Key key, KeyModifiers modifiers = KeyModifiers.None)
+    { var args = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = key, KeyModifiers = modifiers }; view.RaiseEvent(args); args.Handled.Should().BeTrue(); }
     private static void Layout(DocumentView view) { view.Measure(new Size(900, 1100)); view.Arrange(new Rect(0, 0, 900, 1100)); }
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
 }
