@@ -313,7 +313,8 @@ public sealed partial class NativeJsonAdapter
                 Top = chartDto.Top,
                 Width = NativeJsonValueSanitizer.PositiveFiniteOrDefault(chartDto.Width, 400),
                 Height = NativeJsonValueSanitizer.PositiveFiniteOrDefault(chartDto.Height, 300),
-                DrawingAnchorKind = chartDto.DrawingAnchorKind
+                DrawingAnchorKind = chartDto.DrawingAnchorKind,
+                DrawingAnchorEditAs = chartDto.DrawingAnchorEditAs
             };
             MigrateLegacyChartWideAdornments(chart, chartDto);
             SanitizeLoadedChart(chart);

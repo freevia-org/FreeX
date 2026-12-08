@@ -59,6 +59,7 @@ internal static class XlsxDrawingAnchorApplier
         var fromRow = ClampRow(anchor.FromRowZeroBased);
 
         chart.DrawingAnchorKind = anchor.Kind;
+        chart.DrawingAnchorEditAs = anchor.Kind == ChartDrawingAnchorKind.TwoCell ? anchor.EditAs : null;
         chart.Left = anchor.AbsoluteLeft ?? (WorksheetMetricSpanCalculator.SumColumnPixels(sheet, 1, fromColumn) + anchor.FromColumnOffset);
         chart.Top = anchor.AbsoluteTop ?? (WorksheetMetricSpanCalculator.SumRowPixels(sheet, 1, fromRow) + anchor.FromRowOffset);
 
