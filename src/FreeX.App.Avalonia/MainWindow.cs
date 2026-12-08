@@ -2010,7 +2010,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             Width = HeaderColumnWidth,
             Height = 27,
-            Background = SheetTabStripSurface,
+            // Transparent: the strip's own Border already paints SheetTabStripSurface underneath.
+            // An opaque slot sat above the contour layer and hid the top rule's first 30px, so
+            // it stopped short of the window's left edge (WPF runs it across the full width).
+            Background = Brushes.Transparent,
             Child = _sheetTabLeftNavButton,
             ZIndex = 4,
         };
@@ -2243,7 +2246,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             : Math.Max(0, scrollBarLeft - HeaderColumnWidth));
         var contourRight = Math.Clamp(scrollerRight, contourLeft, Math.Max(contourLeft, scrollBarLeft));
 
-        var topY = 1d;
+        // WPF SheetTabGridRuleTop: the 1px rule occupies the strip's first pixel row, above the
+        // navigation buttons (which start 1px down), so they don't cover half of it.
+        var topY = 0.5d;
         var activeTabFullyVisible = activeLeft >= contourLeft - SheetTabContourClipTolerance
             && activeRight <= contourRight + SheetTabContourClipTolerance;
         if (!activeTabFullyVisible)
