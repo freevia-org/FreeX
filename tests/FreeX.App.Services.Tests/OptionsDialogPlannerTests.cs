@@ -379,6 +379,46 @@ public sealed class OptionsDialogPlannerTests
     }
 
     [Fact]
+    public void Project_QuickAnalysisSelectionPreferenceIsPersistedAndDiffMerged()
+    {
+        var existing = new AppOptions();
+        existing.ShowQuickAnalysisOptionsOnSelection.Should().BeTrue();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Grace",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: false,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var disabledInput, out _, showQuickAnalysisOptionsOnSelection: false).Should().BeTrue();
+
+        var edited = OptionsDialogPlanner.Project(existing, disabledInput);
+        edited.ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+
+        OptionsDialogPlanner.MergeOntoFreshLoad(
+            new AppOptions(), existing, edited)
+            .ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Grace",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: false,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var legacyInput, out _).Should().BeTrue();
+
+        OptionsDialogPlanner.Project(
+            new AppOptions { ShowQuickAnalysisOptionsOnSelection = false }, legacyInput)
+            .ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+
+        var changedElsewhere = new AppOptions { ShowQuickAnalysisOptionsOnSelection = false };
+        OptionsDialogPlanner.MergeOntoFreshLoad(changedElsewhere, existing, OptionsDialogPlanner.Project(existing, legacyInput))
+            .ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+    }
+
+    [Fact]
     public void Project_UpdatesTrustCenterConsentWithoutClearingPromptHistory()
     {
         var existing = new AppOptions

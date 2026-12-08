@@ -78,7 +78,8 @@ public partial class MainWindow
     private void AddQuickAnalysisSelectionOverlay(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
     {
         _quickAnalysisSelectionButton = null;
-        if (QuickAnalysisSelectionAffordancePlanner.Plan(_session.ActiveSheet, _session.SelectedRange) is not { } range ||
+        if (!_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection ||
+            QuickAnalysisSelectionAffordancePlanner.Plan(_session.ActiveSheet, _session.SelectedRange) is not { } range ||
             viewport.RowMetrics.Count == 0 || viewport.ColMetrics.Count == 0)
         {
             return;
@@ -140,6 +141,25 @@ public partial class MainWindow
             if (e.Property == BoundsProperty)
                 Reclamp();
         };
+    }
+
+    private void RefreshQuickAnalysisSelectionVisibilityForSharedOptions()
+    {
+        if (!_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection)
+        {
+            if (_quickAnalysisSelectionButton is { } button)
+                button.IsVisible = false;
+            return;
+        }
+
+        if (_quickAnalysisSelectionButton is { } existingButton)
+        {
+            existingButton.IsVisible = true;
+            return;
+        }
+
+        if (QuickAnalysisSelectionAffordancePlanner.Plan(_session.ActiveSheet, _session.SelectedRange) is not null)
+            RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
     }
 
     /// <summary>

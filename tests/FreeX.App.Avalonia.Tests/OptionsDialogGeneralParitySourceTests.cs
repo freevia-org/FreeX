@@ -82,6 +82,11 @@ public sealed class OptionsDialogGeneralParitySourceTests
         source.Should().Contain("OptionsDialogPlanner.EaseCheckBoxHeight");
         source.Should().Contain("free-options-ease-checkbox");
         source.Should().Contain("easePanel.Spacing = 0;");
+        source.Should().Contain("isChecked: current.ShowQuickAnalysisOptionsOnSelection");
+        source.Should().Contain("AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, \"OptionsShowQuickAnalysisOnSelectionCheckBox\")");
+        source.Should().Contain("showQuickAnalysisOptionsOnSelection: quickAnalysisSelectionOptionsBox.IsChecked == true");
+        var quickAnalysisOverlay = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.PasteOptions.cs"));
+        quickAnalysisOverlay.Should().Contain("!_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection");
         source.Should().Contain("ruleTopMargin: OptionsDialogPlanner.EaseSectionRuleTopMargin");
         planner.Should().Contain("public const double EaseCheckBoxBottomMargin = 6;");
         wpf.Should().Contain("<StackPanel x:Name=\"PanelEaseOfAccess\" Visibility=\"Collapsed\">");
