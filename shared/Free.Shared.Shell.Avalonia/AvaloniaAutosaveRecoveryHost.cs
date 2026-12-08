@@ -155,6 +155,102 @@ public static class AvaloniaAutosaveRecoveryHost
         }
     }
 
+    /// <summary>Recovery presentation for a separately owned canonical document session. The operation
+    /// owns its dirty/adoption gate and reports cancellation separately from failure. Neither one
+    /// proves snapshot corruption, so only a successful operation completes/deletes the candidate.</summary>
+    public static Task<bool> RecoverOwnedAsync(
+        Window owner,
+        AutosaveRecoveryProfile profile,
+        Func<IReadOnlyList<AutosaveRecoveryPlan>> planRecoveries,
+        Func<bool> hasExplicitDocument,
+        Func<bool> isCurrent,
+        Func<AutosaveRecoveryPlan, bool, Task<AutosaveRecoveryOperationOutcome>> recoverAsync,
+        bool manual,
+        Func<string, string?>? getText = null,
+        Func<string, bool?>? promptOverride = null) =>
+        RecoverOwnedAsync(owner, profile, planRecoveries, hasExplicitDocument, isCurrent, recoverAsync,
+            manual, getText, offer => promptOverride?.Invoke(offer.Prompt) is { } response
+                ? ValueTask.FromResult(response)
+                : new ValueTask<bool>(AvaloniaAutosaveRecoveryPromptDialog.ShowAsync(owner, offer.Prompt, profile, getText)),
+            AvaloniaAutosaveRecoveryDialogs.Instance);
+
+    internal static async Task<bool> RecoverOwnedAsync(
+        Window owner,
+        AutosaveRecoveryProfile profile,
+        Func<IReadOnlyList<AutosaveRecoveryPlan>> planRecoveries,
+        Func<bool> hasExplicitDocument,
+        Func<bool> isCurrent,
+        Func<AutosaveRecoveryPlan, bool, Task<AutosaveRecoveryOperationOutcome>> recoverAsync,
+        bool manual,
+        Func<string, string?>? getText,
+        Func<AutosaveRecoveryOffer, ValueTask<bool>> promptAsync,
+        IAvaloniaAutosaveRecoveryDialogs dialogs)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(planRecoveries);
+        ArgumentNullException.ThrowIfNull(hasExplicitDocument);
+        ArgumentNullException.ThrowIfNull(isCurrent);
+        ArgumentNullException.ThrowIfNull(recoverAsync);
+        ArgumentNullException.ThrowIfNull(promptAsync);
+        ArgumentNullException.ThrowIfNull(dialogs);
+        var text = profile.ResolveText(getText);
+        var anyRecovered = false;
+        try
+        {
+            EnsureCurrent();
+            var explicitDocument = hasExplicitDocument();
+            EnsureCurrent();
+            var plans = planRecoveries();
+            EnsureCurrent();
+            if (manual && plans.Count == 0)
+            {
+                await dialogs.ShowNoCandidatesAsync(owner, text.NoDocumentsMessage, text.Title);
+                return false;
+            }
+            var mode = manual ? AutosaveRecoveryPromptMode.Manual : AutosaveRecoveryPromptMode.StartupQuotedDisplayName;
+            var result = await AutosaveRecoveryWorkflow.RunAsync(plans, mode,
+                (plan, remaining) => profile.CreateOffer(plan, remaining, mode, getText),
+                async offer =>
+                {
+                    EnsureCurrent();
+                    var accepted = await promptAsync(offer);
+                    // A stale chooser is cancellation, never an explicit startup decline.
+                    EnsureCurrent();
+                    return accepted;
+                },
+                async (plan, useCurrent) =>
+                {
+                    EnsureCurrent();
+                    var outcome = await recoverAsync(plan, useCurrent && (manual || !explicitDocument));
+                    EnsureCurrent();
+                    if (!Enum.IsDefined(outcome)) throw new ArgumentOutOfRangeException(nameof(outcome));
+                    if (outcome != AutosaveRecoveryOperationOutcome.Succeeded) return false;
+                    anyRecovered = true;
+                    profile.Complete(plan, accepted: true, recovered: true);
+                    return true;
+                });
+            return result.AnyRecovered;
+        }
+        catch (OperationCanceledException) { return anyRecovered; }
+        catch (Exception error)
+        {
+            if (manual && Current())
+                await dialogs.ShowFailureAsync(owner,
+                    string.Format(CultureInfo.CurrentCulture, text.FailureMessageFormat, error.Message), text.Title);
+            return anyRecovered;
+        }
+        bool Current()
+        {
+            try { return isCurrent(); }
+            catch { return false; }
+        }
+        void EnsureCurrent()
+        {
+            if (!Current()) throw new OperationCanceledException("The recovery invocation is no longer current.");
+        }
+    }
+
     private static void Validate<TPlan, TOffer>(
         Window owner,
         Func<IReadOnlyList<TPlan>> planRecoveries,
