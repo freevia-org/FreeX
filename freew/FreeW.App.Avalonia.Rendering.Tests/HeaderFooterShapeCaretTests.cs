@@ -246,7 +246,7 @@ public sealed class HeaderFooterShapeCaretTests
     });
 
     [Fact]
-    public Task PublicUnimplementedClipboardAndDocumentRoutesRefuseInsteadOfUsingHiddenBodySelection() => Run(() =>
+    public Task PublicClipboardRoutesUseTheTextboxAndUnsupportedDocumentRoutesDoNotUseHiddenBodySelection() => Run(() =>
     {
         using var fixture = new Fixture("direct"); var view = fixture.View;
         view.PlaceCaretInHeaderFooterShape(fixture.Instance().SourceTarget, 0, 0, 1).Should().BeTrue(); Press(view, Key.Right, KeyModifiers.Shift);
@@ -256,13 +256,27 @@ public sealed class HeaderFooterShapeCaretTests
         selectedSource.StartOffset.Should().Be(1); selectedSource.EndOffset.Should().Be(2);
         view.TryGetDisplaySelectionProjection(out _, out _).Should().BeFalse();
         view.HasUnsupportedRichDisplaySelection().Should().BeTrue(); view.IsDisplaySelectionDeletionBlocked().Should().BeTrue();
-        var before = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState();
-        view.TryDeleteSelection().Should().BeFalse(); view.PastePlainText("PASTE").Should().BeFalse(); view.PasteMergeFormatting("PASTE").Should().BeFalse();
-        var incoming = DocumentEmbeddedFontTests.Document(); incoming.Blocks.Clear(); incoming.Blocks.Add(Text("INCOMING", "Normal"));
-        view.PasteKeepSourceFormatting(incoming).Should().BeFalse(); view.InsertDocument(incoming); view.SelectAllText();
+        var before = Snapshot(fixture.Document); var state = fixture.Owner.GetCommittedState(); var body = BodyText(fixture.Document);
+        foreach (var route in new[] { "delete", "plain", "merge" })
+        {
+            var accepted = route == "delete" ? view.TryDeleteSelection()
+                : route == "plain" ? view.PastePlainText("PASTE") : view.PasteMergeFormatting("PASTE");
+            accepted.Should().BeTrue(route);
+            ShapeText(fixture.Shape).Should().Be(route == "delete" ? "TRGET" : "TPASTERGET");
+            BodyText(fixture.Document).Should().Be(body);
+            fixture.Owner.GetCommittedState().Identity.Should().NotBe(state.Identity); view.CanUndo.Should().BeTrue();
+            view.Undo(); Layout(view); SamePayload(before, fixture.Document);
+            fixture.Owner.GetCommittedState().Identity.Should().Be(state.Identity);
+            view.SelectedText.Should().Be("A"); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeTrue();
+        }
+        view.SelectAllText(); view.SelectedText.Should().Be("TARGET"); SamePayload(before, fixture.Document);
+        view.PlaceCaretInHeaderFooterShape(fixture.Instance().SourceTarget, 0, 0, 1).Should().BeTrue(); Press(view, Key.Right, KeyModifiers.Shift);
+        var unsupportedState = fixture.Owner.GetCommittedState();
+        var incoming = DocumentEmbeddedFontTests.Document(); incoming.Blocks.Clear(); incoming.Blocks.Add(Table.Create(1, 1));
+        view.PasteKeepSourceFormatting(incoming).Should().BeFalse(); view.InsertDocument(incoming);
         view.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse(); view.CaptureNamedStyleTarget().Should().BeNull();
         view.CanFormatParagraphSelection.Should().BeFalse(); view.ToggleBold(); view.SetSelectionFontSize(18); view.SetAlignment(FreeW.Core.Model.TextAlignment.Center);
-        SamePayload(before, fixture.Document); fixture.Owner.GetCommittedState().Should().Be(state); view.SelectedText.Should().Be("A"); view.CanUndo.Should().BeFalse();
+        SamePayload(before, fixture.Document); fixture.Owner.GetCommittedState().Should().Be(unsupportedState); view.SelectedText.Should().Be("A"); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeTrue();
     });
 
     [Theory]

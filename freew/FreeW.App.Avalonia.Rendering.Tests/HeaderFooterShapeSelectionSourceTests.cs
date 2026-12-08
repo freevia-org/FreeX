@@ -16,7 +16,7 @@ public sealed class HeaderFooterShapeSelectionSourceTests
     [Theory]
     [InlineData(false, false)] [InlineData(true, false)]
     [InlineData(false, true)] [InlineData(true, true)]
-    public Task SelectionQueriesExposeTheActualTextboxSourceWithoutGrantingWrites(bool grouped, bool readOnly) => Run(() =>
+    public Task SelectionQueriesAndPlainPasteUseTheActualTextboxSourceAndRespectReadOnly(bool grouped, bool readOnly) => Run(() =>
     {
         using var fixture = new Fixture(grouped, readOnly);
         var view = fixture.View;
@@ -37,11 +37,25 @@ public sealed class HeaderFooterShapeSelectionSourceTests
         view.HasUnsupportedRichDisplaySelection().Should().BeTrue("source queries do not enable rich clipboard mutation");
         view.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse();
         view.CurrentParagraphStyleId.Should().Be("Target");
-        view.ToggleBold(); view.PastePlainText("BLOCKED").Should().BeFalse();
+        view.ToggleBold();
+        fixture.Owner.GetCommittedState().Should().Be(before); changed.Should().Be(0);
+        if (readOnly)
+            view.PastePlainText("BLOCKED").Should().BeFalse();
+        else
+        {
+            view.PastePlainText("EDITED").Should().BeTrue();
+            fixture.Target.PlainText.Should().Be("AEDITEDCD"); fixture.Body.PlainText.Should().Be("BODY");
+            fixture.Owner.GetCommittedState().Identity.Should().NotBe(before.Identity);
+            view.CanUndo.Should().BeTrue(); changed.Should().Be(1);
+            view.Undo(); Layout(view);
+            fixture.Owner.GetCommittedState().Identity.Should().Be(before.Identity);
+            view.SelectedText.Should().Be("B"); changed.Should().Be(2);
+        }
         fixture.Target.Runs.Should().Equal(sourceRuns);
         fixture.Target.PlainText.Should().Be("ABCD"); fixture.Body.PlainText.Should().Be("BODY");
-        fixture.Owner.GetCommittedState().Should().Be(before); changed.Should().Be(0);
-        view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
+        fixture.Owner.GetCommittedState().Identity.Should().Be(before.Identity);
+        if (readOnly) { fixture.Owner.GetCommittedState().Should().Be(before); changed.Should().Be(0); }
+        view.CanUndo.Should().BeFalse(); view.CanRedo.Should().Be(!readOnly);
     });
 
     [Theory]
