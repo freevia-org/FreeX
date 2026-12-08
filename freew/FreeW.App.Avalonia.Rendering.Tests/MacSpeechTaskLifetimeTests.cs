@@ -105,9 +105,19 @@ public sealed class MacSpeechTaskLifetimeTests
         var failed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var failures = 0; var completions = 0; var reapedWhenCompleted = false;
+        var secondFailure = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var callbacks = new ConcurrentQueue<(int Pid, string? Event)>();
         using var engine = new MacSpeechEngine(new ReadAloudSettings(Volume: 0), fixture.Executable,
-            (pid, message) => fixture.Observe(pid));
-        engine.BackendFailed += reason => { failures++; failed.TrySetResult(); };
+            (pid, message) =>
+            {
+                callbacks.Enqueue((pid, message.GetProperty("event").GetString()));
+                fixture.Observe(pid);
+            });
+        engine.BackendFailed += reason =>
+        {
+            if (++failures == 1) failed.TrySetResult();
+            else secondFailure.TrySetResult(reason);
+        };
         try
         {
             engine.SpeakAsync("First synthetic operation", () => completions++);
@@ -121,6 +131,18 @@ public sealed class MacSpeechTaskLifetimeTests
                 completions++; reapedWhenCompleted = fixture.IsReaped; completed.TrySetResult();
             });
             var nextPump = engine.CurrentPump;
+            string RecoveryDiagnostic() => $"pump={nextPump.Status}; secondFailure="
+                + (secondFailure.Task.IsCompletedSuccessfully ? secondFailure.Task.Result : "not received")
+                + $"; callbacks={string.Join(",", callbacks.Select(item => $"{item.Pid}:{item.Event}"))}";
+            try
+            {
+                await Task.WhenAny(completed.Task, secondFailure.Task).WaitAsync(TimeSpan.FromSeconds(5));
+            }
+            catch (TimeoutException error)
+            {
+                throw new TimeoutException("The second owned helper produced no terminal UI outcome: " + RecoveryDiagnostic(), error);
+            }
+            secondFailure.Task.IsCompleted.Should().BeFalse("the second helper must complete naturally: {0}", RecoveryDiagnostic());
             await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
             await nextPump.WaitAsync(TimeSpan.FromSeconds(5));
             await Dispatcher.UIThread.InvokeAsync(() => { });
