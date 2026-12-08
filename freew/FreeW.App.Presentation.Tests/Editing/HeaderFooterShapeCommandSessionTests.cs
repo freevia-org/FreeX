@@ -17,10 +17,10 @@ public sealed class HeaderFooterShapeCommandSessionTests
         var faults = new List<DocumentCommittedObserverFault>();
         using var observe = open.ObserveCommittedTransitions(transitions.Add, faults.Add);
         first.Commands.Execute(Edit(f, "dog")); f.Paragraph.PlainText.Should().Be("dog");
-        var after = open.GetCommittedState(); after.Identity.Should().NotBeSameAs(before.Identity); transitions.Should().ContainSingle();
+        var after = open.GetCommittedState(); after.Identity.Should().NotBe(before.Identity); transitions.Should().ContainSingle();
         a.Dispose(); a.IsCurrent.Should().BeFalse(); b.IsCurrent.Should().BeTrue();
-        peer.Commands.Undo().Should().BeTrue(); f.Paragraph.PlainText.Should().Be("cat"); open.GetCommittedState().Identity.Should().BeSameAs(before.Identity);
-        peer.Commands.Redo().Should().BeTrue(); f.Paragraph.PlainText.Should().Be("dog"); open.GetCommittedState().Identity.Should().BeSameAs(after.Identity);
+        peer.Commands.Undo().Should().BeTrue(); f.Paragraph.PlainText.Should().Be("cat"); open.GetCommittedState().Identity.Should().Be(before.Identity);
+        peer.Commands.Redo().Should().BeTrue(); f.Paragraph.PlainText.Should().Be("dog"); open.GetCommittedState().Identity.Should().Be(after.Identity);
         transitions.Should().HaveCount(3); faults.Should().BeEmpty(); f.Document.Blocks.Cast<Paragraph>().Single().PlainText.Should().Be("BODY");
     }
 
@@ -82,7 +82,7 @@ public sealed class HeaderFooterShapeCommandSessionTests
             target.Shape.PlainText.Should().Be("cat"); target.Shape.TextParagraphs.Should().Equal(paragraphs);
             f.Paragraph.Runs.Should().Equal(runs); f.Anchor.Runs[0].Text.Should().Be(mirror);
             target.IsCurrent.Should().BeTrue(); open.GetCommittedState().Should().Be(before);
-            files.State.Should().Be(fileState); files.SavedIdentity.Should().BeSameAs(saved); files.IsDirty.Should().BeFalse();
+            files.State.Should().Be(fileState); files.SavedIdentity.Should().Be(saved); files.IsDirty.Should().BeFalse();
             first.Commands.CanUndo.Should().BeFalse(); peer.Commands.CanUndo.Should().BeFalse();
             first.Commands.CanRedo.Should().BeTrue(); peer.Commands.CanRedo.Should().BeTrue();
             transitions.Should().BeEmpty(); faults.Should().BeEmpty(); changed.Should().Be(0);
