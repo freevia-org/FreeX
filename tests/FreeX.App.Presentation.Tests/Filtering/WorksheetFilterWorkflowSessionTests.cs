@@ -268,6 +268,39 @@ public sealed class WorksheetFilterWorkflowSessionTests
     }
 
     [Fact]
+    public void CreateReapplyPlan_ReconstructsStructuredTableDynamicDateFilter()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        SetText(sheet, 1, 1, "Date");
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), DateTimeValue.FromDateTime(DateTime.Today.AddDays(-1)));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), DateTimeValue.FromDateTime(DateTime.Today));
+        var range = Range(sheet, 1, 1, 3, 1);
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = range,
+            HasAutoFilter = true
+        });
+
+        var context = new TestCommandContext(workbook);
+        new FilterConditionCommand(sheet.Id, range, 0, new DynamicDateFilterCriterion("today"))
+            .Apply(context).Success.Should().BeTrue();
+        sheet.StructuredTables[0].FilterColumns.Single().DynamicFilter!.Type.Should().Be("today");
+
+        sheet.FilterHiddenRows.Clear();
+        var session = new WorksheetFilterWorkflowSession();
+        var reapply = session.CreateReapplyPlan(sheet);
+        reapply.Should().NotBeNull();
+        reapply!.DefinitionCount.Should().Be(1);
+        reapply.CreateCommand("Reapply Filters").Apply(context).Success.Should().BeTrue();
+
+        sheet.FilterHiddenRows.Should().Contain(2u).And.NotContain(3u);
+    }
+
+    [Fact]
     public void SelectionPlanner_ExpandsOnlySingleHeaderCellsInsideFilterRange()
     {
         var sheet = new Workbook("Book").AddSheet("Sheet1");
