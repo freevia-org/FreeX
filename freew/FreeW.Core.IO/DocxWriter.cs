@@ -2130,12 +2130,12 @@ public static partial class DocxWriter
     {
         // Supply the whole emitted part: a move in a later note or nested text box must
         // already be reserved when the first ordinary or outer revision ID is allocated.
-        public static RunDrawings Empty(IReadOnlySet<int> validCommentIds, IEnumerable<Paragraph> paragraphs) => new(
+        public static RunDrawings Empty(IReadOnlySet<int> validCommentIds, IEnumerable<Paragraph> paragraphs, int shapeDrawingSeed = 0) => new(
             new Dictionary<Run, ImagePart>(),
             new Dictionary<Run, ChartPart>(),
             new Dictionary<Run, EmbeddedObjectPart>(),
             new Dictionary<Run, SmartArtPart>(),
-            new IdAllocator(reservedRevisionIds: ReservedMoveRevisionIds(paragraphs)),
+            new IdAllocator(shapeDrawingSeed, reservedRevisionIds: ReservedMoveRevisionIds(paragraphs)),
             validCommentIds,
             null,
             null,
@@ -2190,7 +2190,7 @@ public static partial class DocxWriter
             : part.Content.Table is { } revisionTable
             ? TextDocumentStoryTraversal.EnumerateBlockParagraphs([revisionTable], TextDocumentStoryTraversalOptions.IncludeNestedTables)
             : part.Content.Paragraphs;
-        var drawings = RunDrawings.Empty(validCommentIds, revisionParagraphs) with
+        var drawings = RunDrawings.Empty(validCommentIds, revisionParagraphs, shapeDrawingSeed: part.Images.Count) with
         {
             Document = document,
             Images = imagesByRun,
