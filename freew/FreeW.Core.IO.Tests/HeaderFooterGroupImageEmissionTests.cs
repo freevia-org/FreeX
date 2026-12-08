@@ -110,10 +110,16 @@ public sealed class HeaderFooterGroupImageEmissionTests
             .Should().HaveCount(expected.Length + 1);
         Xml(bytes, "[Content_Types].xml").Root!.Elements(Ct + "Default").Should().ContainSingle(element =>
             (string?)element.Attribute("Extension") == "png" && (string?)element.Attribute("ContentType") == "image/png");
-        foreach (var name in new[] { "docProps/core.xml", "docProps/app.xml" })
-            Xml(bytes, name).Descendants().Where(element => element.Name.LocalName is
+        // Core properties are required; extended properties are optional preserved content.
+        // Check every emitted metadata field without inventing an authored app.xml part.
+        Xml(bytes, "docProps/core.xml").Should().NotBeNull();
+        foreach (var entry in archive.Entries.Where(entry => entry.FullName is "docProps/core.xml" or "docProps/app.xml"))
+        {
+            using var input = entry.Open();
+            XDocument.Load(input).Descendants().Where(element => element.Name.LocalName is
                 "creator" or "lastModifiedBy" or "Company" or "Manager" or "HyperlinkBase")
                 .Should().OnlyContain(element => string.IsNullOrWhiteSpace(element.Value));
+        }
     }
 
     private static Fixture Create(bool footer, Paragraph host, InlineImage[] images, bool mixed)
