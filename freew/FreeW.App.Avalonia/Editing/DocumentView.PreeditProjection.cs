@@ -20,7 +20,7 @@ public sealed partial class DocumentView
     // paragraph-layout projection, nor AppKit selectedRange/replacementRange support.
     private sealed class PreeditRenderOwner(DocumentTextInputMethodClient client, DocumentView surface,
         Paragraph paragraph, TextInputMethodContext context, Func<bool> sourceIsCurrent,
-        RunFormatting formatting) : IDisposable
+        RunFormatting formatting, LinkInfo? link) : IDisposable
     {
         private readonly FreeW.Core.Model.Run[] _originalRuns = paragraph.Runs.ToArray();
         public DocumentTextInputMethodClient Client { get; } = client;
@@ -47,7 +47,8 @@ public sealed partial class DocumentView
             }
             paragraph.Runs.Clear();
             paragraph.Runs.AddRange(before);
-            if (text.Length > 0) paragraph.Runs.Add(new(text, formatting));
+            if (text.Length > 0) paragraph.Runs.Add(new(text, formatting)
+            { HyperlinkUrl = link?.Url, HyperlinkAnchor = link?.Anchor, HyperlinkTooltip = link?.Tooltip });
             paragraph.Runs.AddRange(after);
             if (paragraph.Runs.Count == 0) paragraph.Runs.Add(new(string.Empty, formatting));
             Surface._caret = new(Block, Start + cursor);
@@ -118,9 +119,11 @@ public sealed partial class DocumentView
             surface.LoadDocument(snapshot);
             CopyDrawingPreviewPresentation(surface);
             if (!Current()) { surface.Dispose(); return null; }
-            var formatting = PendingFontFormattingForCurrentCaret(paragraph, context.Selection.End)
-                ?? ActiveFormatting(paragraph, context.Selection.End);
-            return new(client, surface, target, context, Current, formatting);
+            // Match InsertText's normalized bodyStart, including its strictly-inside-link rule.
+            var insertionOffset = Math.Min(context.Selection.Start, context.Selection.End);
+            var formatting = PendingFontFormattingForCurrentCaret(paragraph, insertionOffset)
+                ?? ActiveFormatting(paragraph, insertionOffset);
+            return new(client, surface, target, context, Current, formatting, ActiveLink(paragraph, insertionOffset));
         }
         catch (Exception error) when (error is InvalidDataException or NotSupportedException or ArgumentException or InvalidOperationException)
         {
