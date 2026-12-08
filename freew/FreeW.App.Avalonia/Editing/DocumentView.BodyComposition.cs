@@ -194,6 +194,7 @@ public sealed partial class DocumentView
                 _selectionAnchor = new(context.BlockIndex, command.CaretOffset); InvalidateLayoutAndVisual();
             }
             var after = ReferenceEquals(_caretBindingIdentity, before.BindingIdentity) ? CaptureTextCaretState() : before;
+            ordinary?.SealCaret(after); // Expected own result, captured before publication, not foreign UI recapture.
             _textGestureActive = false;
             if (ordinary is not null) _ordinaryComposition = null; // No stale interception during observers.
             scope.Commit(command.Label, accepted => recipient is not null

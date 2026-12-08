@@ -189,6 +189,29 @@ public sealed class BodyCompositionTransactionTests
         fixture.Paragraph.PlainText.Should().Be("LEFTtargetRIGHT"); fixture.View.SelectedText.Should().BeEmpty(); fixture.Transitions.Should().ContainSingle();
         fixture.View.Undo(); fixture.View.SelectedText.Should().Be("target"); fixture.View.CanUndo.Should().BeFalse();
     });
+    [Theory]
+    [InlineData(false)] [InlineData(true)]
+    public Task AutoLinkContinuationRetiresWhenFirstPublicationChangesOnlyTheCurrentSelection(bool otherParagraph) => Run(() =>
+    {
+        const string source = "https://example.invalid";
+        var document = Source(source);
+        if (otherParagraph) document.Blocks.Add(new Paragraph("OTHERtargetTAIL"));
+        using var fixture = new Fixture(source, source, document: document); Collapse(fixture);
+        var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var observerRan = false;
+        fixture.Owner.Changed += () =>
+        {
+            if (observerRan) return; observerRan = true;
+            if (otherParagraph) fixture.View.FindNext("target").Should().BeTrue();
+            else Request(fixture.View).Client!.Selection = new(0, 5);
+        };
+        var request = new TextCompositionRequest(initial.LeaseId, initial.Revision, 1, TextCompositionOperation.Insert, " ", null, null);
+        client.ApplyComposition(request).Effect.Should().Be(TextCompositionEffect.Committed); observerRan.Should().BeTrue();
+        fixture.Paragraph.PlainText.Should().Be(source + " "); fixture.Paragraph.Runs.Should().OnlyContain(run => run.HyperlinkUrl == null);
+        fixture.View.SelectedText.Should().Be(otherParagraph ? "target" : "https"); fixture.Transitions.Should().ContainSingle();
+        client.ApplyComposition(request).Effect.Should().Be(TextCompositionEffect.Committed);
+        fixture.View.SelectedText.Should().Be(otherParagraph ? "target" : "https"); fixture.Transitions.Should().ContainSingle();
+    });
     private static void Collapse(Fixture fixture)
     {
         var client = Request(fixture.View).Client; client.Should().NotBeNull();
