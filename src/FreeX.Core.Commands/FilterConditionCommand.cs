@@ -337,16 +337,18 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         var filterCol = _range.Start.Col + _filterColOffset;
         var effectiveDate = DateOnly.FromDateTime(DateTime.Today);
 
-        // Dynamic date presets use Excel's <dynamicFilter> token on worksheet AutoFilters. Tables
-        // retain custom date bounds because the current ClosedXML table loader cannot safely consume
-        // table-level <dynamicFilter> nodes.
+        // Dynamic date presets use Excel's <dynamicFilter> token for both worksheet AutoFilters and
+        // structured tables. The XLSX adapter has typed table metadata support, so persisting the
+        // preset keeps it live across save/reopen instead of freezing its current date bounds.
         var isWorksheetAutoFilter = AutoFilterRangeResolver.TryGetWorksheetAutoFilterRange(sheet, out var worksheetRange) &&
             worksheetRange == _range;
+        var isStructuredTableRange = sheet.StructuredTables.Any(table => table.Range == _range);
         var dynamicDate = _criterion as DynamicDateFilterCriterion;
-        var dynamicFilter = dynamicDate is not null && isWorksheetAutoFilter
-            ? new WorksheetAutoFilterDynamicFilterModel(Type: dynamicDate.Type)
+        var persistsDynamicDate = dynamicDate is not null && (isWorksheetAutoFilter || isStructuredTableRange);
+        var dynamicFilter = persistsDynamicDate
+            ? new WorksheetAutoFilterDynamicFilterModel(Type: dynamicDate!.Type)
             : null;
-        var criterionToPersist = dynamicDate is not null && !isWorksheetAutoFilter
+        var criterionToPersist = dynamicDate is not null && !persistsDynamicDate
             ? dynamicDate.Resolve(effectiveDate)
             : _criterion;
 
@@ -380,12 +382,10 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                     NativeFiltersAttributes: null,
                     NativeFilterXmls: []));
 
-            // R106-commands-autofilter-table-sync-1: mirror the same custom criterion into the
-            // owning structured table's FilterColumns model (a no-op when _range isn't a table's own
-            // Range) -- unlike Top10/DynamicFilter, StructuredTableFilterColumnModel already has
-            // first-class CustomFilters/CustomFiltersAnd fields (it round-trips a table's own
-            // <customFilters> today), so no raw-XML passthrough is needed here.
-            if (built is not null)
+            // Mirror custom criteria and dynamic date presets into the owning table's filter model.
+            // A dynamic preset is first-class table metadata and round-trips its <dynamicFilter>
+            // element; custom date bounds remain the fallback for ranges without a durable owner.
+            if (built is not null || (persistsDynamicDate && isStructuredTableRange))
             {
                 _tableFilterSnapshot = StructuredTableFilterColumnSync.Apply(
                     sheet,
@@ -395,10 +395,15 @@ public sealed class FilterConditionCommand : IWorkbookCommand
                         (int)_filterColOffset,
                         Values: [],
                         IncludeBlank: false,
-                        CustomFilters: [.. built.Value.Filters.Select(f => new StructuredTableCustomFilterModel(f.Operator, f.Value, f.NativeAttributes))],
-                        CustomFiltersAnd: built.Value.And,
+                        CustomFilters: built is null
+                            ? []
+                            : [.. built.Value.Filters.Select(f => new StructuredTableCustomFilterModel(f.Operator, f.Value, f.NativeAttributes))],
+                        CustomFiltersAnd: built?.And ?? false,
                         NativeCustomFiltersAttributes: null,
-                        NativeFilterXmls: []));
+                        NativeFilterXmls: [])
+                    {
+                        DynamicFilter = isStructuredTableRange ? dynamicFilter : null
+                    });
             }
         }
 

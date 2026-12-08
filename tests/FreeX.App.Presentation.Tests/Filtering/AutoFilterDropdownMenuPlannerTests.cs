@@ -2,6 +2,7 @@ using FluentAssertions;
 
 using Free.Shared.Ribbon;
 using FreeX.App.Presentation.Filtering;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.Filtering;
@@ -10,6 +11,39 @@ public sealed class AutoFilterDropdownMenuPlannerTests
 {
     private static readonly SheetId SheetId = SheetId.New();
     private static readonly TestTextProvider Text = new();
+
+    [Fact]
+    public void GetSavedCriteria_TableDynamicDateFilter_RestoresDatePresetToken()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var range = new GridRange(
+            new CellAddress(sheet.Id, 1, 1),
+            new CellAddress(sheet.Id, 3, 1));
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1,
+            Name = "Table1",
+            DisplayName = "Table1",
+            Range = range,
+            HasAutoFilter = true,
+            FilterColumns =
+            {
+                new StructuredTableFilterColumnModel(0, [], IncludeBlank: false)
+                {
+                    DynamicFilter = new WorksheetAutoFilterDynamicFilterModel(Type: "THISWEEK")
+                }
+            }
+        });
+
+        var saved = AutoFilterDialogCriteriaPlanner.GetSavedCriteria(
+            sheet,
+            new AutoFilterDropdownPlan(range, 0),
+            AutoFilterMenuFilterKind.Date);
+
+        saved.Should().NotBeNull();
+        saved!.CriteriaText.Should().Be("datepreset:thisWeek");
+    }
 
     [Fact]
     public void TryPlan_ReturnsCurrentRegionAndColumnOffsetForHeaderCell()

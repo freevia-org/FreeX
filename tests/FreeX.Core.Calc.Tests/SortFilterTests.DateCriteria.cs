@@ -41,7 +41,7 @@ public partial class SortFilterTests
     }
 
     [Fact]
-    public void DynamicDatePreset_OnStructuredTable_UsesSupportedStaticDateBounds()
+    public void DynamicDatePreset_OnStructuredTable_PersistsAsDynamicDateFilter()
     {
         var (_, sheet, context) = MakeContext();
         var today = DateOnly.FromDateTime(DateTime.Today);
@@ -65,7 +65,11 @@ public partial class SortFilterTests
         sheet.FilterHiddenRows.Should().Contain(2u).And.NotContain(3u);
         sheet.AutoFilter.Should().BeNull();
         sheet.StructuredTables[0].FilterColumns.Should().ContainSingle();
-        sheet.StructuredTables[0].FilterColumns[0].CustomFilters.Should().HaveCount(2);
+        sheet.StructuredTables[0].FilterColumns[0].DynamicFilter!.Type.Should().Be("today");
+        sheet.StructuredTables[0].FilterColumns[0].CustomFilters.Should().BeEmpty();
+
+        command.Revert(context);
+        sheet.StructuredTables[0].FilterColumns.Should().BeEmpty();
     }
 
     [Fact]
