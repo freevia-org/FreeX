@@ -186,6 +186,29 @@ public sealed class SkiaPdfFontSourceTests
     }
 
     [Fact]
+    public void StreamedPngPagesKeepTheSelectedFontAndResolveItOnlyWhenEnumerated()
+    {
+        var source = Font(PdfFontFace.BoldItalic);
+        var document = Document("Requested face", PdfFontFace.BoldItalic);
+        var requests = 0;
+        var pages = SkiaPdfWriter.EnumeratePagesToPng(document, 144, (_, face) =>
+        {
+            face.Should().Be(PdfFontFace.BoldItalic);
+            requests++;
+            return source;
+        });
+        requests.Should().Be(0);
+        using var iterator = pages.GetEnumerator();
+        requests.Should().Be(0);
+        iterator.MoveNext().Should().BeTrue();
+        var expected = SkiaPdfWriter.RenderPagesToPng(document, 144, (_, _) => Font(PdfFontFace.BoldItalic)).Single();
+        iterator.Current.Should().Equal(expected);
+        requests.Should().Be(1);
+        source.DisposeCount.Should().Be(1);
+        iterator.MoveNext().Should().BeFalse();
+    }
+
+    [Fact]
     public void InvalidPngSourceCannotFallBackToASystemFont()
     {
         var source = new TrackingStream(new MemoryStream([1, 2, 3]));
