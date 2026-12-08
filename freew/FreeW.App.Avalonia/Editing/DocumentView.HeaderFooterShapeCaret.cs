@@ -85,6 +85,12 @@ public sealed partial class DocumentView
             || instance.SourceTarget.Shape.TextParagraphs.ElementAtOrDefault(paragraphIndex) is not { } paragraph
             || !TryHeaderFooterShapePoint(paragraph, offset, out var point)
             || !instance.CaretStops.Any(stop => stop.ParagraphIndex == paragraphIndex && stop.RunIndex == point.RunIndex && stop.Offset == point.Offset)) return false;
+        var matchingStops = instance.CaretStops.Where(stop => stop.ParagraphIndex == paragraphIndex
+            && stop.RunIndex == point.RunIndex && stop.Offset == point.Offset).ToArray();
+        var visibleStops = matchingStops.Where(stop => HeaderFooterShapeCaretVisible(instance, stop)).ToArray();
+        if (visibleStops.Length == 0) return false;
+        var chosenStop = visualStop ?? visibleStops[^1];
+        if (!visibleStops.Contains(chosenStop)) return false;
         var anchor = extend && HeaderFooterShapeCaretCurrent(_headerFooterShapeAnchor)
             && SameHeaderFooterShape(_headerFooterShapeAnchor!.Target, instance.SourceTarget)
             && _headerFooterShapeAnchor.PageIndex == instance.PhysicalPageIndex ? _headerFooterShapeAnchor : null;
@@ -92,8 +98,7 @@ public sealed partial class DocumentView
         _selectionAnchor = _caret; _shapeSelectionAnchor = null; _activeShapeTextChildPath = null;
         var caret = new HeaderFooterShapeCaretState(instance.SourceTarget, instance.PhysicalPageIndex,
             instance.DisplaySectionIndex, instance.Slot, paragraphIndex, paragraph, offset, _caretBindingIdentity,
-            visualStop is null || instance.CaretStops.Where(stop => stop.ParagraphIndex == paragraphIndex && stop.RunIndex == point.RunIndex
-                && stop.Offset == point.Offset).Last().Equals(visualStop.Value));
+            matchingStops[^1].Equals(chosenStop));
         _headerFooterShapeCaret = caret; _headerFooterShapeAnchor = anchor ?? caret;
         InvalidateVisual(); CaretMoved?.Invoke();
         return ReferenceEquals(_headerFooterShapeCaret, caret) && HeaderFooterShapeCaretCurrent(caret);
@@ -136,22 +141,24 @@ public sealed partial class DocumentView
             && stop.RunIndex == point.RunIndex && stop.Offset == point.Offset).ToArray();
         if (stops.Length == 0) return false;
         var selected = _headerFooterShapeCaret.PreferFollowingLine ? stops[^1] : stops[0];
-        if (!selected.Rect.Intersects(instance.Clip)) return false;
+        if (!HeaderFooterShapeCaretVisible(instance, selected)) return false;
         rect = selected.Rect; return true;
     }
 
-    private DocumentTextNavigationPosition HeaderFooterShapeLineEdge(HeaderFooterShapeCaretState caret,
-        HeaderFooterShapeRenderInstance instance, bool start)
+    private (DocumentTextNavigationPosition Position, HeaderFooterShapeCaretStop? Stop) HeaderFooterShapeLineEdge(
+        HeaderFooterShapeCaretState caret, HeaderFooterShapeRenderInstance instance, bool start)
     {
-        if (!TryHeaderFooterShapePoint(caret.Source, caret.Offset, out var point)) return new(caret.ParagraphIndex, caret.Offset);
+        var unchanged = new DocumentTextNavigationPosition(caret.ParagraphIndex, caret.Offset);
+        if (!TryHeaderFooterShapePoint(caret.Source, caret.Offset, out var point)) return (unchanged, null);
         var matches = instance.CaretStops.Where(stop => stop.ParagraphIndex == caret.ParagraphIndex && stop.RunIndex == point.RunIndex && stop.Offset == point.Offset).ToArray();
-        if (matches.Length == 0) return new(caret.ParagraphIndex, caret.Offset);
+        if (matches.Length == 0) return (unchanged, null);
         var current = caret.PreferFollowingLine ? matches[^1] : matches[0];
         var line = instance.CaretStops.Where(stop => stop.LineIndex == current.LineIndex && stop.ParagraphIndex == caret.ParagraphIndex)
-            .Select(stop => new DocumentTextNavigationPosition(stop.ParagraphIndex,
-                caret.Target.Shape.TextParagraphs[stop.ParagraphIndex].Runs.Take(stop.RunIndex).Sum(run => run.Text.Length) + stop.Offset))
-            .OrderBy(position => position.ParagraphIndex).ThenBy(position => position.Offset).ToArray();
-        return start ? line[0] : line[^1];
+            .Select(stop => (Position: new DocumentTextNavigationPosition(stop.ParagraphIndex,
+                caret.Target.Shape.TextParagraphs[stop.ParagraphIndex].Runs.Take(stop.RunIndex).Sum(run => run.Text.Length) + stop.Offset), Stop: stop))
+            .OrderBy(item => item.Position.ParagraphIndex).ThenBy(item => item.Position.Offset).ToArray();
+        var edge = start ? line[0] : line[^1];
+        return (edge.Position, edge.Stop);
     }
 
     private bool TryHeaderFooterShapeHit(Point point, bool extend)
@@ -219,9 +226,13 @@ public sealed partial class DocumentView
                 }
                 if (TryGetHeaderFooterShapeRenderInstance(caret.Target, caret.PageIndex, out var instance))
                 {
+                    HeaderFooterShapeCaretStop? visualStop = null;
                     if (plan.Intent is DocumentTextNavigationIntent.LineStart or DocumentTextNavigationIntent.LineEnd)
-                        position = HeaderFooterShapeLineEdge(caret, instance, plan.Intent == DocumentTextNavigationIntent.LineStart);
-                    PlaceHeaderFooterShapeCaret(instance, position.ParagraphIndex, position.Offset, plan.ExtendSelection);
+                    {
+                        var edge = HeaderFooterShapeLineEdge(caret, instance, plan.Intent == DocumentTextNavigationIntent.LineStart);
+                        position = edge.Position; visualStop = edge.Stop;
+                    }
+                    PlaceHeaderFooterShapeCaret(instance, position.ParagraphIndex, position.Offset, plan.ExtendSelection, visualStop);
                 }
             }
             return true;
@@ -397,7 +408,7 @@ public sealed partial class DocumentView
         if (start.ParagraphIndex == end.ParagraphIndex && start.Offset == end.Offset)
         {
             var position = lineEdge && TryGetHeaderFooterShapeRenderInstance(start.Target, start.PageIndex, out var instance)
-                ? HeaderFooterShapeLineEdge(start, instance, backward)
+                ? HeaderFooterShapeLineEdge(start, instance, backward).Position
                 : DocumentTextNavigationPlanner.Move(start.Target.Shape.TextParagraphs.Select(paragraph => paragraph.PlainText).ToArray(),
                     new(start.ParagraphIndex, start.Offset), backward ? DocumentTextNavigationIntent.PreviousWord : DocumentTextNavigationIntent.NextWordStart);
             var paragraph = start.Target.Shape.TextParagraphs[position.ParagraphIndex];
@@ -483,6 +494,51 @@ public sealed partial class DocumentView
             if (glyph.ParagraphIndex == start.ParagraphIndex && raw < start.Offset || glyph.ParagraphIndex == end.ParagraphIndex && raw >= end.Offset) continue;
             context.DrawGeometry(new SolidColorBrush(Color.FromArgb(80, 51, 153, 255)), null, HeaderFooterShapePolygon(QuadPoints(glyph.Quad)));
         }
+    }
+
+    // Visibility is the nonempty intersection of the actual transformed caret and both real clips.
+    // An AABB overlap alone can admit an entirely clipped rotated stroke.
+    private static bool HeaderFooterShapeCaretVisible(HeaderFooterShapeRenderInstance instance, HeaderFooterShapeCaretStop stop)
+    {
+        var polygon = ClipHeaderFooterShapePolygon(QuadPoints(stop.Quad), RectCorners(instance.Clip).ToArray());
+        polygon = ClipHeaderFooterShapePolygon(polygon, instance.TextClipCorners);
+        return Math.Abs(HeaderFooterShapePolygonArea(polygon)) > 0.000001;
+    }
+
+    private static Point[] ClipHeaderFooterShapePolygon(IReadOnlyList<Point> source, IReadOnlyList<Point> clip)
+    {
+        if (source.Count < 3 || clip.Count < 3) return [];
+        var area = HeaderFooterShapePolygonArea(clip);
+        if (!double.IsFinite(area) || Math.Abs(area) < 0.000001) return [];
+        var sign = Math.Sign(area);
+        var output = source.ToArray();
+        for (var edge = 0; edge < clip.Count && output.Length > 0; edge++)
+        {
+            var first = clip[edge]; var second = clip[(edge + 1) % clip.Count];
+            double Side(Point point) => sign * ((second.X - first.X) * (point.Y - first.Y) - (second.Y - first.Y) * (point.X - first.X));
+            var input = output; var next = new List<Point>(); var previous = input[^1]; var previousSide = Side(previous);
+            foreach (var point in input)
+            {
+                var side = Side(point); var inside = side >= 0; var previousInside = previousSide >= 0;
+                if (inside != previousInside)
+                {
+                    var fraction = Math.Clamp(previousSide / (previousSide - side), 0, 1);
+                    next.Add(new Point(previous.X + fraction * (point.X - previous.X), previous.Y + fraction * (point.Y - previous.Y)));
+                }
+                if (inside) next.Add(point);
+                previous = point; previousSide = side;
+            }
+            output = next.ToArray();
+        }
+        return output;
+    }
+
+    private static double HeaderFooterShapePolygonArea(IReadOnlyList<Point> points)
+    {
+        var area = 0d;
+        for (var index = 0; index < points.Count; index++)
+        { var first = points[index]; var second = points[(index + 1) % points.Count]; area += first.X * second.Y - second.X * first.Y; }
+        return area / 2;
     }
 
     private static IReadOnlyList<Point> QuadPoints(HeaderFooterShapeQuad quad) => [quad.TopLeft, quad.TopRight, quad.BottomRight, quad.BottomLeft];
