@@ -1164,6 +1164,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ExtraCommands = new Dictionary<string, Action>(StringComparer.Ordinal)
                 {
                     ["Copy as Picture (As Printed)"] = () => RunGuarded(CopySelectedRangeAsPrintedPictureAsync),
+                    ["Copy as Picture (As Shown on Screen)"] = () => RunGuarded(CopySelectedRangeAsShownOnScreenPictureAsync),
                     // Borders dropdown items.
                     ["All Borders"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.All),
                     ["Outside Borders"] = () => ApplySelectedRangeBorderPreset(CellBorderPreset.Outside),
@@ -9166,11 +9167,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return lookup;
     }
 
-    private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null)
+    private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true)
     {
         var hasCell = cell.Row != 0 && cell.Col != 0;
         var address = new CellAddress(_session.ActiveSheet.Id, row, col);
-        var selected = IsSelectedCell(address, mergeRegion);
+        var selected = includeSelection && IsSelectedCell(address, mergeRegion);
 
         // Resolve the sparkline layer early: sparkline cells are typically empty (no cell value),
         // so the lookup must happen before the hasCell early-return guard below.

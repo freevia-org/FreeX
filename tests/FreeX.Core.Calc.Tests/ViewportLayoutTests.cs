@@ -952,6 +952,38 @@ public class ViewportLayoutTests
     }
 
     [Fact]
+    public void ComputeRangeMetrics_MatchesVisibleSizingWithoutMaterializingCells()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.DefaultRowHeight = 19;
+        sheet.RowHeights[2] = 31;
+        sheet.HiddenRows.Add(3);
+        sheet.DefaultColumnWidth = 9;
+        sheet.ColumnWidths[2] = 14;
+        sheet.HiddenCols.Add(3);
+        var service = new ViewportService();
+        var range = new GridRange(
+            new CellAddress(sheet.Id, 1, 1),
+            new CellAddress(sheet.Id, 4, 4));
+
+        var metrics = service.ComputeRangeMetrics(workbook, range);
+
+        metrics.VisibleRows.Should().Be(3);
+        metrics.VisibleColumns.Should().Be(3);
+        var viewport = service.GetViewport(
+            workbook,
+            sheet.Id,
+            new ViewportRequest(1, 1, metrics.Height - 0.01, metrics.Width - 0.01));
+        metrics.Width.Should().BeApproximately(
+            viewport.ColMetrics[^1].LeftOffset + viewport.ColMetrics[^1].Width,
+            0.001);
+        metrics.Height.Should().BeApproximately(
+            viewport.RowMetrics[^1].TopOffset + viewport.RowMetrics[^1].Height,
+            0.001);
+    }
+
+    [Fact]
     public void ComputeRowMetricsSummary_AgreesAcrossDigitBoundary_999to1000()
     {
         // The row-header width changes at rows 999→1000. Without the pre-compute fix

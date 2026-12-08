@@ -213,7 +213,7 @@ public sealed class MacOsAtomicExportTransactionTests
     private sealed class RecordingBackend : IMacOsAtomicSaveBackend
     {
         public RecordingBackend(string root) => Directory = new RecordingDirectory(
-            System.IO.Directory.CreateDirectory(Path.Combine(root, "os-replacement")).FullName);
+            new TestTemporaryDirectory("macos-atomic-export-os-replacement-", root));
         public RecordingDirectory Directory { get; }
         public Action? BeforeAccess { get; init; }
         public bool FailAfterMovingOriginal { get; init; }
@@ -235,9 +235,9 @@ public sealed class MacOsAtomicExportTransactionTests
         }
     }
 
-    private sealed class RecordingDirectory(string path) : IMacOsReplacementDirectory
+    private sealed class RecordingDirectory(TestTemporaryDirectory temporaryDirectory) : IMacOsReplacementDirectory
     {
-        public string Path { get; } = path;
+        public string Path { get; } = temporaryDirectory.Path;
         public bool Preserved { get; private set; }
         public int DisposeCount { get; private set; }
         public bool ThrowOnDispose { get; set; }
@@ -246,7 +246,7 @@ public sealed class MacOsAtomicExportTransactionTests
         {
             DisposeCount++;
             if (ThrowOnDispose) throw new IOException("synthetic native cleanup failure");
-            if (!Preserved && Directory.Exists(Path)) Directory.Delete(Path, true);
+            if (!Preserved) temporaryDirectory.Dispose();
         }
     }
 }

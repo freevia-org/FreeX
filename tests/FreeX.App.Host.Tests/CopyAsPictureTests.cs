@@ -12,16 +12,20 @@ namespace FreeX.App.Host.Tests;
 public sealed class CopyAsPictureTests
 {
     [Fact]
-    public void HomeCopyDropdown_ExposesThePrintedBitmapCommand()
+    public void HomeCopyDropdown_ExposesBothPictureCommands()
     {
         var copy = HomeRibbonDefinition.HomeTab()
             .Groups.Single(group => group.Id == "HomeClipboardGroup")
             .Controls.Single(control => control.CommandId.Value == "Copy");
 
         copy.Should().BeOfType<RibbonSplitButton>()
-            .Which.Menu.Items.Should().ContainSingle(item =>
-                item.CommandId.HasValue && item.CommandId.Value.Value == "Copy as Picture (As Printed)");
+            .Which.Menu.Items.Should().Contain(item =>
+                item.CommandId.HasValue && item.CommandId.Value.Value == "Copy as Picture (As Printed)")
+            .And.Contain(item =>
+                item.CommandId.HasValue && item.CommandId.Value.Value == "Copy as Picture (As Shown on Screen)");
         FreeXRibbonCommandCatalog.TryGet("Copy as Picture (As Printed)", out _).Should().BeTrue();
+        FreeXRibbonCommandCatalog.TryGet("Copy as Picture (As Shown on Screen)", out _).Should().BeTrue();
+        FreeXRibbonHandlerMap.Handlers.Should().ContainKey("Copy as Picture (As Shown on Screen)");
     }
 
     [Fact]

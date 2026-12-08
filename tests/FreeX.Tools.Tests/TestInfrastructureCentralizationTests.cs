@@ -76,6 +76,10 @@ public sealed class TestInfrastructureCentralizationTests
                 "file-system port adapter that forwards DeleteDirectory to the real file system",
             ["tests/FreeX.App.Avalonia.Tests/BackstageHomePaneRefreshesOnDeferredExistenceProbeTests.cs"] =
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
+            ["tests/FreeX.App.Avalonia.Tests/MacOsAtomicExportTransactionTests.cs"] =
+                "cleans only the OS-owned native replacement directories created by the macOS integration test",
+            ["tests/FreeX.App.Avalonia.Tests/MacOsWorkbookSaveTransactionTests.cs"] =
+                "cleans only the OS-owned native staging directories created by the macOS integration tests",
             ["tests/FreeX.App.Avalonia.Tests/BackstageWpfParityPaneTests.cs"] =
                 "removes the per-test product folder under the real ApplicationData root, not a temp directory",
             ["tests/FreeX.App.Avalonia.Tests/PrintWorkflowPrinterAvailabilityTests.cs"] =

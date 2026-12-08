@@ -7,6 +7,9 @@ namespace FreeX.App.UI;
 
 public partial class GridView
 {
+    private double? _renderSurfaceWidthOverride;
+    private double? _renderSurfaceHeightOverride;
+
     private RectangleGeometry? _renderClipGeometryCache;
     private Rect _renderClipGeometryCacheRect;
 
@@ -60,12 +63,18 @@ public partial class GridView
 
     private double GetLogicalViewportWidth()
     {
+        if (_renderSurfaceWidthOverride is { } width)
+            return Math.Max(0, width);
+
         var zoom = ZoomFactor > 0 ? ZoomFactor : 1.0;
         return Math.Max(0, ActualWidth / zoom);
     }
 
     private double GetLogicalViewportHeight()
     {
+        if (_renderSurfaceHeightOverride is { } height)
+            return Math.Max(0, height);
+
         var zoom = ZoomFactor > 0 ? ZoomFactor : 1.0;
         return Math.Max(0, ActualHeight / zoom);
     }
