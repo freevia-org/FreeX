@@ -135,6 +135,9 @@ public sealed class ShapeParagraphMarkReviewTests
         f.BodyBefore.PlainText.Should().Be("BODY BEFORE"); f.BodyAfter.PlainText.Should().Be("BODY AFTER");
         f.HeaderBefore.PlainText.Should().Be("HEADER BEFORE"); f.HeaderAfter.PlainText.Should().Be("HEADER AFTER"); f.Footer.PlainText.Should().Be("FOOTER UNRELATED");
         f.Anchor.Runs.Should().Equal(f.AnchorLiteral, f.DrawingRun); f.AnchorLiteral.Text.Should().Be("ANCHOR LITERAL");
+        // A direct drawing's compatibility text mirrors its actual story; a group carrier has no
+        // such textbox cache. Review must not leave the former stale or invent the latter.
+        f.DrawingRun.Text.Should().Be(f.Group is null ? f.Shape.PlainText : string.Empty);
         f.Shape.WidthPt.Should().Be(120); f.Shape.HeightPt.Should().Be(60); f.Shape.FillColorHex.Should().Be("#70AD47");
         if (f.Group is { } group)
         {
