@@ -77,5 +77,6 @@ public sealed class DocumentKeepWithNextPlannerTests
     {
         DocumentKeepWithNextPlanner.Place(80, 130, 200, 200).Should().Be(DocumentKeepPlacement.NextPage);
         DocumentKeepWithNextPlanner.Place(80, 130, 240, 240).Should().Be(DocumentKeepPlacement.Stay);
+        DocumentKeepWithNextPlanner.Place(220, 10, 240, 200).Should().Be(DocumentKeepPlacement.Stay);
     }
 }

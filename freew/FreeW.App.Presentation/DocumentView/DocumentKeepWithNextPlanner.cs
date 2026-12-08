@@ -34,10 +34,10 @@ public static class DocumentKeepWithNextPlanner
         if (!double.IsFinite(required) || required < 0 || !double.IsFinite(position) || position < 0
             || !double.IsFinite(currentCapacity) || currentCapacity < 0 || !double.IsFinite(freshCapacity) || freshCapacity < 0)
             throw new ArgumentOutOfRangeException(nameof(required), "Keep placement requires finite nonnegative measurements.");
-        if (required <= 0) return DocumentKeepPlacement.Stay;
+        if (required <= 0 || position + required <= currentCapacity + 1e-6) return DocumentKeepPlacement.Stay;
         if (required > freshCapacity)
             return position > 0 ? DocumentKeepPlacement.OversizedHeadOnFreshPage : DocumentKeepPlacement.Stay;
-        return position + required > currentCapacity + 1e-6 ? DocumentKeepPlacement.NextPage : DocumentKeepPlacement.Stay;
+        return DocumentKeepPlacement.NextPage;
     }
 
     /// <summary>Union legal whole-row intervals with explicitly authored outgoing row keeps.

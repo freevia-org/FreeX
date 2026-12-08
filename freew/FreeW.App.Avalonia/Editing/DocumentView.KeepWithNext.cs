@@ -12,9 +12,33 @@ public sealed partial class DocumentView
         private readonly BodyKeepPass? _previous;
         internal readonly HashSet<int> Hidden;
         internal readonly Dictionary<int, KeepMeasuredTable> Tables = [];
+        private readonly Dictionary<int, double> _capacities = [];
+        private readonly double _baseCapacity;
         internal int HandledThrough = -1;
         internal BodyKeepPass(DocumentView view, IEnumerable<int> hidden)
-        { _view = view; _previous = view._bodyKeepPass; Hidden = hidden.ToHashSet(); view._bodyKeepPass = this; }
+        {
+            _view = view; _previous = view._bodyKeepPass; Hidden = hidden.ToHashSet();
+            // Header stabilization and footnote allocation publish capacities BETWEEN synchronous
+            // RunBodyLayoutBlocks passes. Capture their values once, before any head is placed;
+            // section-count/header/note convergence starts a new pass and a new certificate.
+            _baseCapacity = Math.Max(0, view._surfacePlan.TextAreaHeightDip);
+            foreach (var area in view._surfacePlan.HeaderBodyAreas)
+                _capacities.TryAdd(area.LogicalPageIndex, Math.Max(0, _baseCapacity
+                    - (area.Status == DocumentHeaderBodyAreaStatus.Reserved ? area.TopInsetDip : 0)));
+            foreach (var (page, band) in view._footnoteBandHeightByPage)
+                _capacities[page] = Math.Max(0, Capacity(page) - Math.Max(0, band));
+            view._bodyKeepPass = this;
+        }
+        internal double Capacity(int page) => _capacities.TryGetValue(page, out var value) ? value : _baseCapacity;
+        internal double MinimumCapacityFrom(int page)
+        {
+            // Checking ALL known later pages is conservative and avoids a guessed row/repeat page
+            // horizon. Unmeasured pages use the same unreserved base capacity as the live surface.
+            var minimum = _baseCapacity;
+            foreach (var (index, capacity) in _capacities)
+                if (index >= page) minimum = Math.Min(minimum, capacity);
+            return minimum;
+        }
         public void Dispose() { Tables.Clear(); _view._bodyKeepPass = _previous; }
     }
     private sealed record KeepMeasuredTable(Table Source, double[] Heights,
@@ -25,8 +49,8 @@ public sealed partial class DocumentView
     private sealed record KeepMeasuredRow(double Height, List<KeepMeasuredCell> Cells);
 
     private bool BodyKeepHandled(int block) => block >= 0 && _bodyKeepPass is { } pass && block <= pass.HandledThrough;
-    private double KeepPageCapacity(int page) => AvailableBodyHeightForPage(page,
-        _footnoteBandHeightByPage.TryGetValue(page, out var band) ? band : 0);
+    private double KeepPageCapacity(int page) => _bodyKeepPass is { } pass ? pass.Capacity(page)
+        : AvailableBodyHeightForPage(page, _footnoteBandHeightByPage.TryGetValue(page, out var band) ? band : 0);
 
     private void PrepareBodyKeep(int block, Paragraph paragraph, double width, double listInset)
     {
@@ -36,7 +60,7 @@ public sealed partial class DocumentView
             || _colCount != 1 || HasLiveNoteBinding
             || listInset != 0 || _wrapExclusions.Count != 0
             || !ResolveBodyParagraphLayoutFormatting(block, paragraph).KeepWithNext) return;
-        var units = new List<DocumentKeepUnit>(); var indices = new List<int>(); var stoppedAtBarrier = false;
+        var units = new List<DocumentKeepUnit>(); var indices = new List<int>(); var terminalCertified = false;
         var page = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
         var freshCapacity = KeepPageCapacity(page + 1);
         for (var index = block; index < _doc.Blocks.Count; index++)
@@ -45,8 +69,15 @@ public sealed partial class DocumentView
             if (_doc.Blocks[index] is Paragraph next)
             {
                 var pf = ResolveBodyParagraphLayoutFormatting(index, next);
-                if (index != block && pf.PageBreakBefore) { stoppedAtBarrier = true; break; }
-                if (!TryMeasureKeepParagraph(index, next, width, out var lines)) break;
+                // A continuous section can change the layout context without a physical page
+                // barrier. It is not a certificate that the outgoing keep has been cancelled.
+                if (next.SectionBreak is { BreakKind: SectionBreakKind.Continuous }) return;
+                if (index != block && pf.PageBreakBefore)
+                {
+                    units[^1] = units[^1] with { BarrierAfter = true };
+                    terminalCertified = true; break;
+                }
+                if (!TryMeasureKeepParagraph(index, next, width, out var lines)) return;
                 var full = pf.SpaceBeforePt * PxPerPoint + lines.Sum() + pf.SpaceAfterPt * PxPerPoint;
                 var leadingCount = DocumentParagraphPaginationPlanner.ShouldKeepParagraphTogether(pf) ? lines.Count
                     : DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf)
@@ -54,21 +85,24 @@ public sealed partial class DocumentView
                 units.Add(new(full, pf.SpaceBeforePt * PxPerPoint + lines.Take(leadingCount).Sum(),
                     pf.KeepWithNext, BarrierAfter: next.SectionBreak is not null));
                 indices.Add(index);
-                if (!pf.KeepWithNext || next.SectionBreak is not null) break;
+                if (!pf.KeepWithNext || next.SectionBreak is not null) { terminalCertified = true; break; }
             }
             else if (_doc.Blocks[index] is Table table && units.Count > 0)
             {
-                if (!TryMeasureKeepTable(index, table, width, freshCapacity, out var measured)) break;
+                if (!TryMeasureKeepTable(index, table, width, pass.MinimumCapacityFrom(page), out var measured)) return;
                 pass.Tables[index] = measured;
-                units.Add(new(measured.Heights.Sum(), measured.Groups[0].HeightDip, false)); indices.Add(index); break;
+                units.Add(new(measured.Heights.Sum(), measured.Groups[0].HeightDip, false)); indices.Add(index);
+                terminalCertified = true; break;
             }
-            else break;
+            else return;
         }
-        if (units.Count == 0) return;
+        // Never suppress historical fallback for a measured prefix whose actual terminal is
+        // unknown, including a trailing keep with no following source block.
+        if (units.Count == 0 || !terminalCertified) return;
         var requirement = DocumentKeepWithNextPlanner.Measure(units);
         // An unknown terminal object/row keeps the historical single-paragraph fallback. A known
         // barrier, in contrast, cancels the outgoing keep edge rather than reserving across it.
-        if (requirement.UnitCount < 2 && !units[0].BarrierAfter && !stoppedAtBarrier) return;
+        if (requirement.UnitCount < 2 && !units[0].BarrierAfter) return;
         pass.HandledThrough = indices[Math.Max(0, requirement.UnitCount - 1)];
         var position = _layoutContentY % _layoutTextAreaHeight;
         var placement = DocumentKeepWithNextPlanner.Place(requirement.HeightDip, position, KeepPageCapacity(page), freshCapacity);
@@ -135,6 +169,10 @@ public sealed partial class DocumentView
         var groups = DocumentKeepWithNextPlanner.GroupRows(heights, ends, keeps);
         var headers = Enumerable.Range(0, table.Rows.Count).TakeWhile(row => table.Rows[row].IsRepeatingHeader
             || row == 0 && table.Formatting.RepeatHeaderRow).ToArray();
+        // Preserve the established native/WPF suppression of synthetic repeats across a
+        // vertical merge; a new keep certificate must not silently enable those segments.
+        if (headers.Length > 0 && table.Rows.SelectMany(row => row.Cells)
+            .Any(cell => cell.VerticalMerge != VerticalMergeState.None)) return false;
         var headerHeight = headers.Sum(row => heights[row]);
         if (groups.Any(group => group.HeightDip + (group.FirstRow >= headers.Length ? headerHeight : 0) > capacity)) return false;
         result = new(table, heights, groups, headers); return true;
@@ -195,7 +233,8 @@ public sealed partial class DocumentView
             if (position + required > KeepPageCapacity(page) + 1e-6)
             {
                 AdvanceToNextPageBoundary(forceAdvance: true);
-                changedPage = lastPage >= 0; page++;
+                changedPage = lastPage >= 0;
+                page = Math.Max(0, (int)(_layoutContentY / _layoutTextAreaHeight));
             }
             if (repeats && changedPage)
                 foreach (var header in measured.HeaderRows) render(header, _layoutContentY);
