@@ -435,8 +435,31 @@ public sealed partial class DocumentView
         for (var index = 0; index < shape.TextParagraphs.Count; index++)
             if (!start.Target.CanEditParagraph(index, shape.TextParagraphs[index], 0, shape.TextParagraphs[index].PlainText.Length)) return;
         var slice = shape.TextParagraphs.Skip(start.ParagraphIndex).Take(end.ParagraphIndex - start.ParagraphIndex + 1).ToArray();
-        var plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text, trackRevisions: TrackChangesEnabled);
-        // Tracked structural editing requires the Core paragraph-mark planner, an explicit follow-up.
+        var tracking = TrackChangesEnabled;
+        StoryParagraphRangeEditPlan plan;
+        if (tracking)
+        {
+            var document = _doc; var binding = _caretBindingIdentity; var bus = _bus;
+            var invocationCaretState = CaptureTextCaretState(); var generation = _clipboardModelGeneration;
+            var paragraphs = shape.TextParagraphs.ToArray();
+            var witnesses = slice.Select(source => new StructuralRevisionSourceWitness(source)).ToArray();
+            bool Current() => ReferenceEquals(document, _doc) && ReferenceEquals(binding, _caretBindingIdentity)
+                && ReferenceEquals(bus, _bus) && generation == _clipboardModelGeneration && SameClipboardCaret(invocationCaretState, CaptureTextCaretState())
+                && TrackChangesEnabled == tracking && HeaderFooterShapeCanWrite(start, end)
+                && paragraphs.SequenceEqual(shape.TextParagraphs, ReferenceEqualityComparer.Instance)
+                && witnesses.All(witness => witness.IsCurrent)
+                && paragraphs.Select((paragraph, index) => start.Target.CanEditParagraph(index, paragraph, 0, paragraph.PlainText.Length)).All(allowed => allowed);
+            var author = RevisionAuthor;
+            if (!Current()) return;
+            plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text, trackRevisions: tracking, revisionAuthor: author);
+            if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !Current()) return;
+            var date = _editingSession.RevisionDateXmlForEdit();
+            if (!Current()) return;
+            plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text, trackRevisions: tracking,
+                revisionAuthor: author, revisionDateXml: date);
+            if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !Current()) return;
+        }
+        else plan = StoryParagraphRangeEditPlanner.Plan(slice, from, to, text);
         if (plan.Outcome != StoryParagraphRangeEditOutcome.Planned || !HeaderFooterShapeCanWrite(start, end)) return;
         var replacement = shape.TextParagraphs.Take(start.ParagraphIndex).Concat(plan.Paragraphs)
             .Concat(shape.TextParagraphs.Skip(end.ParagraphIndex + 1)).ToArray();
