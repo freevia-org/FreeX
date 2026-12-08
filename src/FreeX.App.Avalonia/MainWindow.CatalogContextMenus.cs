@@ -266,12 +266,33 @@ public sealed partial class MainWindow
 
     private void AttachRibbonQuickAccessCustomization(Button button)
     {
-        var label = EnumerateControlText(button.Content as Control).FirstOrDefault(text =>
-            QuickAccessToolbarCatalog.TryGetByCommandName(text, out _));
-        if (label is null || !QuickAccessToolbarCatalog.TryGetByCommandName(label, out var command))
+        if (!TryResolveRibbonQuickAccessCommand(button, out var command))
             return;
 
         AttachAvaloniaQuickAccessCustomization(button, command.Id);
+    }
+
+    internal static bool TryResolveRibbonQuickAccessCommand(
+        Button button,
+        out QuickAccessToolbarCommandDefinition command)
+    {
+        ArgumentNullException.ThrowIfNull(button);
+
+        // The shared renderer tags every command-bearing ribbon control with its stable command ID.
+        // Use that metadata first so icon-only controls such as Bold, Italic, and Underline remain
+        // customizable even though their visual content contains no text.
+        if (button.Tag is string commandId && QuickAccessToolbarCatalog.TryGet(commandId, out command))
+            return true;
+
+        // Keep the text fallback for controls whose command identity is supplied only by their
+        // localized label or by custom ribbon content.
+        var label = EnumerateControlText(button.Content as Control).FirstOrDefault(text =>
+            QuickAccessToolbarCatalog.TryGetByCommandName(text, out _));
+        if (label is not null && QuickAccessToolbarCatalog.TryGetByCommandName(label, out command))
+            return true;
+
+        command = null!;
+        return false;
     }
 
     private static IEnumerable<string> EnumerateControlText(Control? control)
