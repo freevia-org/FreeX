@@ -5804,7 +5804,7 @@ public static partial class DocxWriter
         {
             var lnAttrs = new List<object>();
             if (shape.OutlineWidthPt > 0)
-                lnAttrs.Add(new XAttribute("w", (long)(shape.OutlineWidthPt * 12700)));
+                lnAttrs.Add(new XAttribute("w", PointsToEmu(shape.OutlineWidthPt)));
             if (shape.OutlineCompound is { Length: > 0 } compound)
                 lnAttrs.Add(new XAttribute("cmpd", compound));
             var ln = new XElement(A + "ln", lnAttrs);
