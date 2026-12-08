@@ -157,6 +157,22 @@ public sealed class SourceBoundShapeTextCommandsTests
         bus.CanUndo.Should().BeFalse(); bus.CanRedo.Should().BeFalse(); changed.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData("wrapper")] [InlineData("tabs")]
+    public void PlannedParagraphPolicyCannotFollowForeignEqualWrapperOrMutableTabs(string change)
+    {
+        var f = ShapeTextFixture.Create(); var tabs = new List<TabStop> { new(18) };
+        f.Text.Formatting = ParagraphFormatting.Default with { TabStops = tabs };
+        f.Text.BlockContentControl = new(BlockContentControlKind.RichText, Tag: "source");
+        var command = Edit(f, "dog"); var target = f.Capture();
+        if (change == "wrapper") f.Text.BlockContentControl = new(BlockContentControlKind.RichText, Tag: "source");
+        else tabs[0] = new(36);
+        target.IsCurrent.Should().BeTrue("the frame is still current, but the accepted text operation must retain its own paragraph policy");
+        var bus = new DocumentCommandBus(new ShapeTextFixture.Context(f.Document));
+        Action apply = () => bus.Execute(command); apply.Should().Throw<InvalidOperationException>();
+        f.Text.PlainText.Should().Be("cat"); bus.CanUndo.Should().BeFalse();
+    }
+
     [Fact]
     public void EqualPayloadNoopPreservesTheRedoStack()
     {

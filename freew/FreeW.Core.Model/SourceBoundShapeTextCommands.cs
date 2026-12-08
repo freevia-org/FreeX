@@ -11,6 +11,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private readonly RetainedRunSnapshot _beforeRuns, _afterRuns;
     private readonly NoteRunState[] _beforeState, _afterState;
     private readonly Run[] _initial, _acceptedRuns;
+    private readonly ParagraphReplayPolicy _beforePolicy;
+    private ParagraphReplayPolicy? _afterPolicy;
     private bool _applied;
     private readonly string _beforeMirror;
     private string? _afterMirror;
@@ -31,6 +33,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         var lockedAfter = plan.Runs.Where(run => ShapeTextSourceTarget.Locked(run.Control?.LockMode)).Select(run => new NoteRunState(run));
         if (!lockedBefore.SequenceEqual(lockedAfter))
             throw new ArgumentException("The shape text plan changes locked source content outside its admitted range.", nameof(plan));
+        _beforePolicy = new(source);
         _initial = source.Runs.ToArray();
         _before = new(_initial.Select(Clone).ToArray(), source.BookmarkBoundaries.ToArray(), 0, 0, 0);
         _after = plan with { Runs = plan.Runs.Select(Clone).ToArray(), BookmarkBoundaries = plan.BookmarkBoundaries.ToArray() };
@@ -40,7 +43,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         _beforeRuns = new(_initial); _afterRuns = new(_acceptedRuns);
     }
     public string Label { get; }
-    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 384L + _beforeRuns.EstimatedBytes + _afterRuns.EstimatedBytes
+    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 384L + _beforePolicy.EstimatedBytes + (_afterPolicy?.EstimatedBytes ?? 0)
+        + _beforeRuns.EstimatedBytes + _afterRuns.EstimatedBytes
         + _beforeState.Sum(state => (long)state.EstimatedBytes) + _afterState.Sum(state => (long)state.EstimatedBytes));
     public bool HasEffect(IDocumentCommandContext context)
     {
@@ -49,7 +53,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private void Validate(IDocumentCommandContext context, bool undo)
     {
         _target.ValidateSource(context.Document); _target.ValidateParagraph(_index, _source);
-        if (!new NoteRunState(_target.AnchorRun).Equals(undo ? _afterAnchor : _beforeAnchor)
+        if (!(undo ? _afterPolicy! : _beforePolicy).SameValues(new(_source))
+            || !new NoteRunState(_target.AnchorRun).Equals(undo ? _afterAnchor : _beforeAnchor)
             || _target.AnchorRun.Text != (undo ? _afterMirror : _beforeMirror)
             || !_source.Runs.SequenceEqual(undo ? _acceptedRuns : _initial, ReferenceEqualityComparer.Instance)
             || !_source.Runs.Select(run => new NoteRunState(run)).SequenceEqual(undo ? _afterState : _beforeState)
@@ -67,6 +72,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
             _afterAnchor = new(RevisionEditPlanner.CloneRunWithText(_target.AnchorRun, _afterMirror));
         }
         else if (_target.IsDirect) _target.AnchorRun.Text = _afterMirror;
+        _afterPolicy ??= new(_source);
         _applied = true;
     }
     public void Revert(IDocumentCommandContext context)
@@ -93,7 +99,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
         _target.ValidateReplayStage(context, view, apply);
-        if (!view.Read<NoteRunState>(_target.AnchorParagraph, "note-runs")[_target.AnchorRunIndex].Equals(apply ? _beforeAnchor : _afterAnchor)
+        if (!view.Read<ParagraphReplayPolicyToken>(_source, "paragraph-policy")[0].Matches(apply ? _beforePolicy : _afterPolicy!)
+            || !view.Read<NoteRunState>(_target.AnchorParagraph, "note-runs")[_target.AnchorRunIndex].Equals(apply ? _beforeAnchor : _afterAnchor)
             || !ReferenceEquals(view.Read<Paragraph>(_target.Shape, "text").ElementAtOrDefault(_index), _source)
             || !view.Read<Run>(_source, "runs").SequenceEqual(apply ? _initial : _acceptedRuns, ReferenceEqualityComparer.Instance)
             || !view.Read<NoteRunState>(_source, "note-runs").SequenceEqual(apply ? _beforeState : _afterState)
