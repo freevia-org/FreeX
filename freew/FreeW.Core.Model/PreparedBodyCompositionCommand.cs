@@ -6,7 +6,7 @@ public sealed class PreparedBodyComposition
 {
     private readonly BodyCompositionSource _source;
     private readonly StoryParagraphCompositionLedger _ledger;
-    private PreparedBodyComposition(BodyCompositionSource source, StoryParagraphCompositionLedger ledger)
+    internal PreparedBodyComposition(BodyCompositionSource source, StoryParagraphCompositionLedger ledger)
     { _source = source; _ledger = ledger; }
     public StoryParagraphCompositionLedger.Snapshot Current => _ledger.Current;
     public bool IsCurrent => _source.IsCurrent();
@@ -32,6 +32,15 @@ public sealed class PreparedBodyComposition
             : _ledger.InsertFinal(revision, text, style!, replacement);
     public StoryParagraphCompositionLedger.Result Accept(long revision) => _ledger.Accept(revision);
     public StoryParagraphCompositionLedger.Result Cancel(long revision) => _ledger.Cancel(revision);
+    /// <summary>A normal-input producer may supply detached typed runs, using this SAME original
+    /// authority. No callback or execution against a shadow document is retained.</summary>
+    public PreparedBodyCompositionCommand? CreateLiteralEdit(Paragraph detached, StoryParagraphCompositionLedger.TextRange selection)
+    {
+        ArgumentNullException.ThrowIfNull(detached);
+        var ledger = StoryParagraphCompositionLedger.Create(detached, selection, StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar);
+        return ledger is null || detached.Runs.Any(run => run.StyleId is not null)
+            || !_source.Policy.SameValues(new(detached)) || !IsCurrent ? null : new(_source, ledger.Current);
+    }
     public PreparedBodyCompositionCommand? CreateCommand()
     {
         if (Current.State != StoryParagraphCompositionLedger.Phase.Accepted || !IsCurrent) return null;
@@ -47,6 +56,7 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
     private const string ContextEdge = "body-composition-context";
     private const string CatalogEdge = "body-composition-catalog";
     private readonly BodyCompositionSource _source;
+    private readonly StoryParagraphCompositionLedger.Snapshot _snapshot;
     private readonly Run[] _after;
     private readonly NoteRunState[] _afterPolicy;
     private readonly RetainedRunSnapshot _afterRuns;
@@ -56,7 +66,15 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
     internal PreparedBodyCompositionCommand(BodyCompositionSource source, StoryParagraphCompositionLedger.Snapshot accepted)
     {
         _source = source; CaretOffset = accepted.Selection.Start; SelectionLength = accepted.Selection.Length;
-        _after = accepted.ToParagraph().Runs.ToArray();
+        var paragraph = accepted.ToParagraph();
+        // Canonical runs use the existing typed literal coalescer. Virtual provenance pieces are
+        // useful while marked, but are not an excuse to create different equal-format run seams.
+        var normalized = StoryParagraphRunEditPlanner.PlanReplace(new Paragraph(), 0, 0, paragraph.Runs.ToArray())
+            ?? throw new ArgumentException("The accepted composition is not a literal run plan.", nameof(accepted));
+        paragraph.Runs.Clear(); paragraph.Runs.AddRange(normalized.Runs);
+        _snapshot = StoryParagraphCompositionLedger.Create(paragraph, accepted.Selection,
+            StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar)!.Current;
+        _after = paragraph.Runs.ToArray();
         _afterPolicy = BodyCompositionSource.DetachedPolicy(_after); _afterRuns = new(_after);
     }
     public string Label => "Composition";
@@ -67,7 +85,13 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, _source.EstimatedBytes + _afterRuns.EstimatedBytes
         + _afterPolicy.Sum(state => (long)state.EstimatedBytes));
     public bool HasEffect(IDocumentCommandContext context)
-    { Guard(context, false); return !_source.BeforePolicy.SequenceEqual(_afterPolicy); }
+    {
+        Guard(context, false);
+        // Replacing a selection with identical text is still an accepted input/caret gesture,
+        // and replaces its run owners just like the normal typing producer. Passive Accept/Cancel
+        // without an edit never constructs this command.
+        return true;
+    }
     private void Guard(IDocumentCommandContext context, bool undo)
     {
         _pureRefusal = true;
@@ -86,7 +110,7 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
         if (_applied) { _pureRefusal = true; throw BodyCompositionSource.Stale(); }
         // Everything above is callback-free. Allocate receipt before publishing source, then seal
         // it from the command-owned after identities; observers cannot turn acceptance into refusal.
-        var receipt = new BodyCompositionAppliedReceipt(_source, _after, _afterPolicy, CaretOffset, SelectionLength);
+        var receipt = new BodyCompositionAppliedReceipt(_source, _after, _afterPolicy, _afterRuns, _snapshot);
         _source.Paragraph.Runs.EnsureCapacity(_after.Length);
         var runs = _afterRuns.Restore();
         _source.Paragraph.Runs.Clear(); _source.Paragraph.Runs.AddRange(runs);
@@ -133,8 +157,20 @@ public sealed class BodyCompositionAppliedReceipt
     private readonly BodyCompositionSource _source;
     private readonly Run[] _runs;
     private readonly NoteRunState[] _policy;
-    internal BodyCompositionAppliedReceipt(BodyCompositionSource source, Run[] runs, NoteRunState[] policy, int caret, int selectionLength)
-    { _source = source; _runs = runs; _policy = policy; CaretOffset = caret; SelectionLength = selectionLength; }
+    private readonly RetainedRunSnapshot _values;
+    private readonly StoryParagraphCompositionLedger.Snapshot _snapshot;
+    internal BodyCompositionAppliedReceipt(BodyCompositionSource source, Run[] runs, NoteRunState[] policy,
+        RetainedRunSnapshot values, StoryParagraphCompositionLedger.Snapshot snapshot)
+    { _source = source; _runs = runs; _policy = policy; _values = values; _snapshot = snapshot; CaretOffset = snapshot.Selection.Start; SelectionLength = snapshot.Selection.Length; }
+    /// <summary>Continues from command-owned after values/identities, never a recapture of foreign
+    /// current text after publication. Callers must also retain their own live view/binding lease.</summary>
+    public PreparedBodyComposition? PrepareContinuation()
+    {
+        if (!IsCurrent) return null;
+        var ledger = StoryParagraphCompositionLedger.Create(_snapshot.ToParagraph(), _snapshot.Selection,
+            StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar);
+        return ledger is null ? null : new(new BodyCompositionSource(_source, _runs, _policy, _values), ledger);
+    }
     public TextDocument Document => _source.Document;
     public Paragraph Paragraph => _source.Paragraph;
     public int CaretOffset { get; }
@@ -165,6 +201,13 @@ internal sealed class BodyCompositionSource
         _protection = document.Protection; _final = document.MarkedAsFinal; _tracked = document.TrackRevisions;
         var catalog = NamedStyleInputCatalogSnapshot.CaptureState(document);
         CatalogToken = new(catalog); _catalogBytes = catalog.EstimatedBytes; Context = new(document);
+    }
+    internal BodyCompositionSource(BodyCompositionSource original, Run[] owners, NoteRunState[] policy, RetainedRunSnapshot values)
+    {
+        Document = original.Document; Paragraph = original.Paragraph; Owner = original.Owner;
+        Before = owners; BeforePolicy = policy; BeforeRuns = values; Policy = original.Policy;
+        _rawFormatting = original._rawFormatting; _protection = original._protection; _final = original._final; _tracked = original._tracked;
+        CatalogToken = original.CatalogToken; _catalogBytes = original._catalogBytes; Context = original.Context;
     }
     internal long EstimatedBytes => 256L + BeforeRuns.EstimatedBytes + BeforePolicy.Sum(state => (long)state.EstimatedBytes)
         + Policy.EstimatedBytes + Context.EstimatedBytes + _catalogBytes;

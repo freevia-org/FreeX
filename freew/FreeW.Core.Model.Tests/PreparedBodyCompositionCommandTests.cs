@@ -145,6 +145,21 @@ public sealed class PreparedBodyCompositionCommandTests
         }
     }
     [Fact]
+    public void ContinuationUsesOwnedAfterValuesAndRefusesForeignDataBeforeItsSecondStep()
+    {
+        var document = Source(out var paragraph); var bus = new DocumentCommandBus(new Context(document));
+        var first = Accept(Draft(document)); bus.Execute(first); var firstOwners = paragraph.Runs.ToArray();
+        var continuation = first.Receipt!.PrepareContinuation()!; var detached = continuation.Current.ToParagraph();
+        detached.Runs.Single(run => run.Text == "WIDE").Formatting = RunFormatting.Default;
+        var second = continuation.CreateLiteralEdit(detached, new(first.CaretOffset, 0))!;
+        var target = paragraph.Runs.Single(run => run.Text == "WIDE"); target.HyperlinkTooltip = "foreign";
+        Action apply = () => bus.Execute(second); apply.Should().Throw<InvalidOperationException>();
+        paragraph.Runs.Should().Equal(firstOwners); target.HyperlinkTooltip.Should().Be("foreign");
+        target.HyperlinkTooltip = null; bus.Execute(second); target = paragraph.Runs.Single(run => run.Text == "WIDE"); target.Formatting.Italic.Should().BeFalse();
+        bus.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(firstOwners); paragraph.Runs.Single(run => run.Text == "WIDE").Formatting.Italic.Should().BeTrue();
+        bus.Undo().Should().BeTrue(); paragraph.PlainText.Should().Be("LEFTtargetRIGHT");
+    }
+    [Fact]
     public void CancelNeverCreatesACommandAndRepeatedAcceptDoesNotCreateAnotherEdit()
     {
         var document = Source(out _); var draft = Draft(document);

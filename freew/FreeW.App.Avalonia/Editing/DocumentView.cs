@@ -19330,14 +19330,17 @@ public sealed partial class DocumentView : Control
         if (string.IsNullOrEmpty(e.Text) || e.Text == "\r" || e.Text == "\n")
             return;
 
-        if (e.Text.Length == 1 && TryAutoCorrect(e.Text[0]))
-        {
-            e.Handled = true;
-            return;
-        }
-
-        InsertText(e.Text);
+        ApplyOrdinaryTextInput(e.Text);
         e.Handled = true;
+    }
+
+    // Both the routed event and an unmarked/unspecified native Insert use this policy producer.
+    // Explicit replacement and marked final operations are distinct composition intents.
+    private void ApplyOrdinaryTextInput(string text)
+    {
+        if (text.Length == 1 && TryAutoCorrect(text[0])) return;
+        if (_ordinaryComposition is { } prepared) prepared.Insert(text);
+        else InsertText(text);
     }
 
     /// <summary>
@@ -19390,20 +19393,25 @@ public sealed partial class DocumentView : Control
         ClearPendingFontFormatting();
         var replacementFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
 
+        var ordinaryComposition = _ordinaryComposition;
         if (result.Outcome is AutoFormatOutcomeKind.BulletList or AutoFormatOutcomeKind.NumberList)
         {
+            void RemoveMarker(Paragraph target)
+            {
+                var live = ParaCells(target);
+                live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
+                SetRuns(target, live);
+            }
+            var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList ? ListKind.Bullet : ListKind.Number;
+            if (ordinaryComposition is not null)
+            {
+                ordinaryComposition.Edit(RemoveMarker, deleteStart, listKind);
+                return true;
+            }
             _bus.BeginUndoGroup();
             try
             {
-                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, p =>
-                {
-                    var live = ParaCells(p);
-                    live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
-                    SetRuns(p, live);
-                }));
-                var listKind = result.Outcome == AutoFormatOutcomeKind.BulletList
-                    ? ListKind.Bullet
-                    : ListKind.Number;
+                _bus.Execute(new ReplaceParagraphRunsCommand(_caret.Block, RemoveMarker));
                 _editingSession.FormatParagraphs(
                     [_caret.Block],
                     formatting => formatting with { ListKind = listKind, ListLevel = 0 });
@@ -19453,16 +19461,23 @@ public sealed partial class DocumentView : Control
         }
 
         var block = _caret.Block;
-        _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+        void Replace(Paragraph target)
         {
-            var live = ParaCells(p);
+            var live = ParaCells(target);
             live.RemoveRange(deleteStart, Math.Min(result.DeleteBefore, live.Count - deleteStart));
             live.InsertRange(deleteStart, replacement);
-            SetRuns(p, live);
-        }));
-
-        _caret = new DocPosition(block, deleteStart + result.Insert.Length);
-        _selectionAnchor = _caret;
+            SetRuns(target, live);
+        }
+        var afterOffset = deleteStart + result.Insert.Length;
+        if (ordinaryComposition is not null)
+        {
+            if (!ordinaryComposition.Edit(Replace, afterOffset) || !ordinaryComposition.CanContinue) return true;
+        }
+        else
+        {
+            _bus.Execute(new ReplaceParagraphRunsCommand(block, Replace));
+            _caret = new DocPosition(block, afterOffset); _selectionAnchor = _caret;
+        }
 
         if (result.Outcome == AutoFormatOutcomeKind.Hyperlink
             && result.LinkTarget is { Length: > 0 } linkTarget)
@@ -19470,15 +19485,16 @@ public sealed partial class DocumentView : Control
             var link = new LinkInfo(linkTarget, null, null);
             var linkStart = deleteStart;
             var linkEnd = deleteStart + result.Insert.Length - 1; // exclude the trailing space
-            _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
+            void Link(Paragraph target)
             {
-                var live = ParaCells(p);
+                var live = ParaCells(target);
                 var lo = Math.Clamp(linkStart, 0, live.Count);
                 var hi = Math.Clamp(linkEnd, lo, live.Count);
-                for (var i = lo; i < hi; i++)
-                    live[i] = live[i] with { Link = link };
-                SetRuns(p, live);
-            }));
+                for (var i = lo; i < hi; i++) live[i] = live[i] with { Link = link };
+                SetRuns(target, live);
+            }
+            if (ordinaryComposition is not null) ordinaryComposition.Edit(Link, afterOffset);
+            else _bus.Execute(new ReplaceParagraphRunsCommand(block, Link));
         }
 
         return true;

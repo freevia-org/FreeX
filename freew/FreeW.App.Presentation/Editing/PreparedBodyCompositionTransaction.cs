@@ -22,5 +22,15 @@ public sealed class PreparedBodyCompositionTransaction
         var draft = PreparedBodyComposition.Create(session.Document, blockIndex, selection);
         return draft is null ? null : new(session, draft);
     }
+    public PreparedBodyCompositionCommand? PrepareOrdinaryInsertion(string text,
+        StoryParagraphCompositionLedger.TypingStyle style)
+    {
+        if (!IsCurrent || Draft.Current.Mark is not null || Draft.Current.Version != 0) return null;
+        var selection = Draft.Current.Selection;
+        var paragraph = DocumentEditingSession.PlanLiteralBodyReplacement(Draft.Current.ToParagraph(), selection.Start,
+            selection.Start + selection.Length, text, style.Formatting,
+            new DocumentTextHyperlink(style.HyperlinkUrl, style.HyperlinkAnchor, style.HyperlinkTooltip));
+        return Draft.CreateLiteralEdit(paragraph, new(selection.Start + text.Length, 0));
+    }
     public PreparedBodyCompositionCommand? CreateCommand() => IsCurrent ? Draft.CreateCommand() : null;
 }

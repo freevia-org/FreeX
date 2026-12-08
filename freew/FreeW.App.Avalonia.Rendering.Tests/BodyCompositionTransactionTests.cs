@@ -135,8 +135,84 @@ public sealed class BodyCompositionTransactionTests
         using (var control = new Fixture(mixed: true))
         { Type(control.View, "FINAL"); Layout(control.View); expected = Raw(control.Document); expectedPaint = Capture(control.View); }
         using var fixture = new Fixture(mixed: true); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
-        Apply(client, initial, 1, TextCompositionOperation.Insert, "FINAL").Effect.Should().Be(TextCompositionEffect.Committed); Layout(fixture.View);
+        var draft = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "DRAFT", selected: new(2, 0));
+        Apply(client, draft.Snapshot!, 2, TextCompositionOperation.Insert, "FINAL").Effect.Should().Be(TextCompositionEffect.Committed); Layout(fixture.View);
         Raw(fixture.Document).Should().Be(expected); Paint.AssertPhysicalEquivalent(Paint.PhysicalGlyphs(Capture(fixture.View)), Paint.PhysicalGlyphs(expectedPaint));
+    });
+    [Theory]
+    [InlineData("I teh", "correction", 1)]
+    [InlineData("*", "list", 1)]
+    [InlineData("https://example.invalid", "link", 2)]
+    public Task OrdinaryUnmarkedNativeInsertUsesTheSamePolicyAndHistoryAsRoutedInput(string source, string kind, int records) => Run(() =>
+    {
+        string expected; Paint.PaintSnapshot paint;
+        using (var control = new Fixture(source, source))
+        {
+            Collapse(control); Type(control.View, " "); Layout(control.View);
+            control.Transitions.Should().HaveCount(records);
+            if (kind == "correction") control.Paragraph.PlainText.Should().Be("I the ");
+            if (kind == "list") control.Paragraph.Formatting.ListKind.Should().Be(ListKind.Bullet);
+            if (kind == "link") control.Paragraph.Runs.Should().Contain(run => run.HyperlinkUrl == source);
+            expected = Raw(control.Document); paint = Capture(control.View);
+        }
+        using var fixture = new Fixture(source, source); Collapse(fixture);
+        var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!; var saved = fixture.Owner.GetCommittedState();
+        Apply(client, initial, 1, TextCompositionOperation.Insert, " ").Effect.Should().Be(TextCompositionEffect.Committed); Layout(fixture.View);
+        Raw(fixture.Document).Should().Be(expected); fixture.Transitions.Should().HaveCount(records);
+        Paint.AssertPhysicalEquivalent(Paint.PhysicalGlyphs(Capture(fixture.View)), Paint.PhysicalGlyphs(paint));
+        if (kind == "link")
+        { fixture.View.Undo(); fixture.Paragraph.PlainText.Should().Be(source + " "); fixture.Paragraph.Runs.Should().OnlyContain(run => run.HyperlinkUrl == null); }
+        fixture.View.Undo(); fixture.Paragraph.PlainText.Should().Be(source); fixture.Owner.GetCommittedState().Identity.Should().Be(saved.Identity);
+        for (var index = 0; index < records; index++) fixture.View.Redo(); Raw(fixture.Document).Should().Be(expected);
+    });
+    [Fact]
+    public Task AutoLinkObserverRebindKeepsTheFirstAcceptedRecordAndNeverFormatsTheReplacement() => Run(() =>
+    {
+        const string source = "https://example.invalid";
+        using var fixture = new Fixture(source, source); Collapse(fixture);
+        var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        using var replacement = new OpenDocumentEditingSession(Source("OTHERguardTAIL")); var before = Raw(replacement.Document);
+        fixture.Owner.Changed += () => fixture.View.AttachDocument(replacement);
+        var request = new TextCompositionRequest(initial.LeaseId, initial.Revision, 1, TextCompositionOperation.Insert, " ", null, null);
+        var result = client.ApplyComposition(request); result.Effect.Should().Be(TextCompositionEffect.Committed); result.Status.Should().Be(TextCompositionStatus.Handled);
+        fixture.Paragraph.PlainText.Should().Be(source + " "); fixture.Paragraph.Runs.Should().OnlyContain(run => run.HyperlinkUrl == null);
+        fixture.Transitions.Should().ContainSingle(); Raw(replacement.Document).Should().Be(before);
+        client.ApplyComposition(request).Effect.Should().Be(TextCompositionEffect.Committed); fixture.Transitions.Should().ContainSingle();
+    });
+    [Fact]
+    public Task ReplacingSelectedIdenticalTextStillCollapsesTheSelectionAsOneOrdinaryGesture() => Run(() =>
+    {
+        using (var control = new Fixture())
+        { Type(control.View, "target"); control.View.SelectedText.Should().BeEmpty(); control.Transitions.Should().ContainSingle(); }
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        Apply(client, initial, 1, TextCompositionOperation.Insert, "target").Effect.Should().Be(TextCompositionEffect.Committed);
+        fixture.Paragraph.PlainText.Should().Be("LEFTtargetRIGHT"); fixture.View.SelectedText.Should().BeEmpty(); fixture.Transitions.Should().ContainSingle();
+        fixture.View.Undo(); fixture.View.SelectedText.Should().Be("target"); fixture.View.CanUndo.Should().BeFalse();
+    });
+    private static void Collapse(Fixture fixture)
+    {
+        var client = Request(fixture.View).Client; client.Should().NotBeNull();
+        var offset = fixture.Paragraph.PlainText.Length; client!.Selection = new(offset, offset);
+        fixture.View.SelectedText.Should().BeEmpty(); Layout(fixture.View);
+    }
+    [Fact]
+    public Task MovedMarkKeepsCapturedTypingIntentAndUntouchedMixedRunFormatting() => Run(() =>
+    {
+        // Explicit application intent: new candidate pieces retain the original insertion seed;
+        // this is not a claim about unsupported rich attributes from a physical input method.
+        var expectedDocument = Source("LEFTtargetRIGHT", mixed: true);
+        var expectedSession = new DocumentEditingSession(); expectedSession.LoadDocument(expectedDocument);
+        var typing = expectedDocument.Paragraphs.Single().Runs[0].Formatting; // normal insertion seed at offset4 is the LEFT character
+        expectedSession.TryReplaceBodyText(new(new(0, 4), new(0, 10)), "WIDE", typing, null, out _).Should().BeTrue();
+        expectedSession.TryReplaceBodyText(new(new(0, 1), new(0, 3)), "Z", typing, null, out _).Should().BeTrue();
+        using var expected = new Fixture("LZTWIDERIGHT", "Z", document: expectedDocument); var paint = Capture(expected.View);
+        using var fixture = new Fixture(mixed: true); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var first = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "WIDE", selected: new(2, 0));
+        var moved = Apply(client, first.Snapshot!, 2, TextCompositionOperation.SetMarked, "Z", new(1, 2), new(1, 0));
+        moved.Snapshot!.Text.Should().Be("LZTWIDERIGHT");
+        Apply(client, moved.Snapshot, 3, TextCompositionOperation.Accept).Effect.Should().Be(TextCompositionEffect.Committed); Layout(fixture.View);
+        Raw(fixture.Document).Should().Be(Raw(expectedDocument));
+        Paint.AssertPhysicalEquivalent(Paint.PhysicalGlyphs(Capture(fixture.View)), Paint.PhysicalGlyphs(paint));
     });
     private static TextCompositionResult Apply(ITextCompositionClient client, TextCompositionSnapshot snapshot, long operation,
         TextCompositionOperation kind, string text = "", TextCompositionRange? replacement = null, TextCompositionRange? selected = null)
@@ -176,9 +252,9 @@ public sealed class BodyCompositionTransactionTests
         public List<DocumentCommittedTransition> Transitions { get; } = [];
         private readonly IDisposable _observe;
         private bool _closed;
-        public Fixture(string text = "LEFTtargetRIGHT", string selection = "target", bool wrapped = false, bool styled = false, bool mixed = false)
+        public Fixture(string text = "LEFTtargetRIGHT", string selection = "target", bool wrapped = false, bool styled = false, bool mixed = false, TextDocument? document = null)
         {
-            Document = Source(text, mixed); if (wrapped) Document.Page.MarginRightPt = 420;
+            Document = document ?? Source(text, mixed); if (wrapped) Document.Page.MarginRightPt = 420;
             Paragraph = (Paragraph)Document.Blocks[0]; if (styled) Paragraph.Runs[0].StyleId = "Strong";
             Owner = new(Document); View = new DocumentView(); View.AttachDocument(Owner);
             Window = new Window { Content = View, Width = 900, Height = 800 };

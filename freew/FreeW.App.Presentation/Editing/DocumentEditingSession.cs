@@ -1893,6 +1893,17 @@ public sealed class DocumentEditingSession
         return replacement;
     }
 
+    // Pure preparation for source-owned native input. Both paths use ReplaceTextRange below;
+    // this is detached planning, not a second command bus or a callback retained by history.
+    internal static Paragraph PlanLiteralBodyReplacement(Paragraph detachedSource, int startOffset, int endOffset,
+        string text, RunFormatting formatting, DocumentTextHyperlink? hyperlink)
+    {
+        var paragraph = DocumentModelCloner.CloneParagraph(detachedSource, RevisionClonePolicy.Preserve);
+        ReplaceTextRange(paragraph, startOffset, endOffset, text, formatting,
+            new(HyperlinkUrl: hyperlink?.Url, HyperlinkAnchor: hyperlink?.Anchor, HyperlinkTooltip: hyperlink?.Tooltip));
+        return paragraph;
+    }
+
     private static void ReplaceTextRange(
         Paragraph paragraph,
         int startOffset,

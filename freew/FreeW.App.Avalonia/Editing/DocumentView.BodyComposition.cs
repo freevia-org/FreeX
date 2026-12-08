@@ -83,6 +83,21 @@ public sealed partial class DocumentView
                 || request.LeaseId != state.Lease || request.OperationId <= _lastOperation
                 || request.ExpectedRevision != state.Transaction.Draft.Current.Version || !Current(state)) return Refused();
             var draft = state.Transaction.Draft;
+            if (request.Kind == TextCompositionOperation.Insert && request.ReplacementRange is null
+                && draft.Current.Mark is null && draft.Current.Version == 0)
+            {
+                if (request.Text is null || !IsTextInputMethodLiteralText(request.Text)) return Refused();
+                if (request.Text.Length == 0)
+                {
+                    _lastOperation = request.OperationId; _lastRequest = request;
+                    return _lastResult = new(TextCompositionStatus.Handled, TextCompositionEffect.NoChange, request.OperationId, Snapshot(state));
+                }
+                var ordinary = new OrdinaryCompositionInvocation(_owner, this, state.Transaction, state.Context, state.Style, state.Invocation);
+                var committed = _owner.ApplyOrdinaryCompositionInput(ordinary, request.Text);
+                _lastOperation = request.OperationId; _lastRequest = request;
+                return _lastResult = new(committed ? TextCompositionStatus.Handled : TextCompositionStatus.Refused,
+                    committed ? TextCompositionEffect.Committed : TextCompositionEffect.NoChange, request.OperationId, null);
+            }
             Ledger.Result result;
             switch (request.Kind)
             {
@@ -156,9 +171,11 @@ public sealed partial class DocumentView
     }
 
     private static void RestoreCompositionCaret(DocumentView view, TextCaretState state) => view.RestoreTextCaretState(state);
-    private bool CommitBodyComposition(PreparedBodyCompositionCommand command, TextInputMethodContext context, DocumentTextInputMethodClient origin)
+    private bool CommitBodyComposition(PreparedBodyCompositionCommand command, TextInputMethodContext context, DocumentTextInputMethodClient origin,
+        OrdinaryCompositionInvocation? ordinary = null, SourceBoundParagraphFormattingCommand? paragraphFormatting = null)
     {
         var bus = _bus; var before = CaptureTextCaretState(); var recipient = _textStateRecipient;
+        var originalProjection = origin.Preedit;
         using var scope = bus.BeginCommandScope(() =>
         {
             RefreshBoundSessionFromObservedModel(); _layoutDirty = true; _cells.Clear();
@@ -169,6 +186,8 @@ public sealed partial class DocumentView
         {
             bus.Execute(command);
             if (command.Receipt is not { } receipt) { scope.Commit(command.Label); return false; }
+            ordinary?.SealApplied(receipt);
+            if (paragraphFormatting is not null) bus.Execute(paragraphFormatting);
             if (ReferenceEquals(_doc, receipt.Document) && ReferenceEquals(_caretBindingIdentity, before.BindingIdentity))
             {
                 ClearPendingFontFormatting(); _caret = new(context.BlockIndex, command.CaretOffset + command.SelectionLength);
@@ -176,6 +195,7 @@ public sealed partial class DocumentView
             }
             var after = ReferenceEquals(_caretBindingIdentity, before.BindingIdentity) ? CaptureTextCaretState() : before;
             _textGestureActive = false;
+            if (ordinary is not null) _ordinaryComposition = null; // No stale interception during observers.
             scope.Commit(command.Label, accepted => recipient is not null
                 ? StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithRecipient(accepted, before, after, recipient, EstimateTextCaretStateBytes(before, after))
                 : StateRestoringDocumentCommand<TextCaretState>.FromAppliedWithWeakRecipient(accepted, before, after, this, RestoreCompositionCaret, EstimateTextCaretStateBytes(before, after)));
@@ -189,7 +209,8 @@ public sealed partial class DocumentView
             if (!scope.IsCompleted) scope.Rollback();
             // Clear only the originating client's detached drawing owner. A Changed observer may
             // have installed a new client/composition, which this completed gesture does not own.
-            ClearClientPreedit(origin);
+            if (originalProjection is not null && ReferenceEquals(origin.Preedit, originalProjection)) ClearClientPreedit(origin);
+            if (ordinary is not null && ordinary.CanContinue && _ordinaryComposition is null) _ordinaryComposition = ordinary;
         }
     }
 
