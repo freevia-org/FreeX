@@ -1,4 +1,6 @@
+using Free.Shared.AppServices;
 using FreeW.App.Presentation.Editing;
+using FreeW.App.Presentation.Shell;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Tests.Editing;
@@ -43,6 +45,52 @@ public sealed class HeaderFooterShapeCommandSessionTests
         var stale = Edit(f, "fox"); f.Anchor.Runs[0] = Run.FromShape(Shape.TextBoxWith("cat", 120, 80));
         Action apply = () => first.Commands.Execute(stale); apply.Should().Throw<InvalidOperationException>();
         first.Commands.CanRedo.Should().BeTrue(); peer.Commands.CanRedo.Should().BeTrue(); f.Paragraph.PlainText.Should().Be("cat");
+    }
+
+    [Theory]
+    [InlineData("run", "readonly")] [InlineData("paragraphs", "readonly")]
+    [InlineData("run", "final")] [InlineData("paragraphs", "final")]
+    public void GlobalDocumentProtectionCannotAdmitShapeWritesThroughCanonicalPeers(string commandKind, string protection)
+    {
+        using var temporary = new TestTemporaryDirectory(nameof(HeaderFooterShapeCommandSessionTests));
+        var f = Create(); using var open = new OpenDocumentEditingSession(f.Document);
+        var first = new DocumentEditingSession(); var peer = new DocumentEditingSession();
+        using var a = open.AttachBodyView(first); using var b = open.AttachBodyView(peer);
+        first.Commands.Execute(Edit(f, "dog")); peer.Commands.Undo().Should().BeTrue();
+        if (protection == "readonly") f.Document.Protection = new(ProtectionMode.ReadOnly);
+        else f.Document.MarkedAsFinal = true;
+        open.RecordExternalMutation();
+        var store = new AutosaveSnapshotStore(Path.Combine(temporary.Path, "recovery"));
+        using var files = new OpenDocumentFileSession(open, new DocumentPersistenceWorkflow(),
+            autosave: new(ports => new FreeWAutosaveSession(ports, store)));
+        var target = ShapeTextSourceTarget.ForHeaderFooter(f.Document, 0, true, StoryHeaderFooterSlot.Header, 0, f.Anchor, 0);
+        target.IsCurrent.Should().BeTrue("global protection is not a foreign source replacement");
+        a.IsCurrent.Should().BeTrue(); b.IsCurrent.Should().BeTrue();
+        var before = open.GetCommittedState(); var fileState = files.State; var saved = files.SavedIdentity;
+        files.IsDirty.Should().BeFalse(); first.Commands.CanRedo.Should().BeTrue(); peer.Commands.CanRedo.Should().BeTrue();
+        var paragraphs = target.Shape.TextParagraphs.ToArray(); var runs = f.Paragraph.Runs.ToArray(); var mirror = f.Anchor.Runs[0].Text;
+        var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
+        using var observation = open.ObserveCommittedTransitions(transitions.Add, faults.Add);
+        var changed = 0; open.Changed += OnChanged;
+        try
+        {
+            IDocumentCommand command = commandKind == "run"
+                ? new EditShapeTextParagraphCommand(target, 0, f.Paragraph,
+                    StoryParagraphRunEditPlanner.PlanReplace(f.Paragraph, 0, 3, [new Run("WRONG")])!)
+                : new ReplaceSourceBoundShapeTextParagraphsCommand(target, [new Paragraph("WRONG")]);
+            try { first.Commands.Execute(command); } catch (InvalidOperationException) { /* Known policy refusal is allowed; source oracles remain mandatory. */ }
+            target.Shape.PlainText.Should().Be("cat"); target.Shape.TextParagraphs.Should().Equal(paragraphs);
+            f.Paragraph.Runs.Should().Equal(runs); f.Anchor.Runs[0].Text.Should().Be(mirror);
+            target.IsCurrent.Should().BeTrue(); open.GetCommittedState().Should().Be(before);
+            files.State.Should().Be(fileState); files.SavedIdentity.Should().BeSameAs(saved); files.IsDirty.Should().BeFalse();
+            first.Commands.CanUndo.Should().BeFalse(); peer.Commands.CanUndo.Should().BeFalse();
+            first.Commands.CanRedo.Should().BeTrue(); peer.Commands.CanRedo.Should().BeTrue();
+            transitions.Should().BeEmpty(); faults.Should().BeEmpty(); changed.Should().Be(0);
+            f.Document.Protection = ProtectionSettings.Unprotected; f.Document.MarkedAsFinal = false; open.RecordExternalMutation();
+            peer.Commands.Redo().Should().BeTrue(); target.Shape.PlainText.Should().Be("dog", "the refused write must preserve the peer's original redo payload");
+        }
+        finally { open.Changed -= OnChanged; }
+        void OnChanged() => changed++;
     }
 
     private sealed record Fixture(TextDocument Document, Paragraph Anchor, Paragraph Paragraph);
