@@ -76,7 +76,12 @@ public sealed class ComplexScriptFontSelectionTests
         using var expectedData = SKData.CreateCopy(expectedBytes);
         using var expectedFace = SKTypeface.FromData(expectedData);
         expectedFace.FamilyName.Should().Be(usesComplex ? "Caladea" : "Carlito");
-        using var expectedFont = new SKFont(expectedFace, (float)(expectedPoints * Paint.DipPerPoint));
+        // Compare layout advances in font units, independent of the platform's pixel-grid hinting.
+        using var expectedFont = new SKFont(expectedFace, (float)(expectedPoints * Paint.DipPerPoint))
+        {
+            LinearMetrics = true,
+            Hinting = SKFontHinting.None,
+        };
         var expectedGids = expectedFont.GetGlyphs(Text);
         var expectedOutlines = expectedGids.Select(gid => Outline(expectedBytes, gid)).ToArray();
         var expectedSpanDip = expectedFont.GetGlyphWidths(Text).Take(Text.Length - 1).Sum(value => (double)value);
