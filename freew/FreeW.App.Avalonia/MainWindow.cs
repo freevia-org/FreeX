@@ -3903,8 +3903,9 @@ public sealed partial class MainWindow : Window
     {
         if (!IsCurrentClipboardTarget(target, forMutation: true)) return;
         var editor = target.Editor;
-        if (editor.IsDisplaySelectionDeletionBlocked()) return;
-        var requireNativeDocument = editor.TryGetDisplaySelectionProjection(out _, out _);
+        if (editor.IsDisplaySelectionDeletionBlocked() && !editor.HasHeaderFooterShapeClipboardDomain) return;
+        var requireNativeDocument = editor.HasHeaderFooterShapeClipboardDomain
+            || editor.TryGetDisplaySelectionProjection(out _, out _);
         var copy = await CopyAsync(editor, requireNativeDocument);
         if ((copy.IsSuccess || !requireNativeDocument && copy.CanCommitCut)
             && IsCurrentClipboardTarget(target, forMutation: true))
@@ -3960,6 +3961,14 @@ public sealed partial class MainWindow : Window
     private bool ApplyClipboardPastePlan(FreeWClipboardPastePlan plan, DocumentView editor, out bool unsupported)
     {
         unsupported = false;
+        // A typed HF textbox consumes its whole paste intent. Refusing an unsupported native
+        // fragment must not replace the selection with the clipboard's unrelated fallback text.
+        if (editor.HasHeaderFooterShapeClipboardDomain && plan.RichDocument is { } shapePayload)
+        {
+            var pasted = editor.PasteKeepSourceFormatting(shapePayload);
+            unsupported = !pasted;
+            return pasted;
+        }
         // A staged note owns no document-resource transfer. Its scoped paste validates the whole
         // rich payload before deletion and never falls back to unrelated flattened clipboard text.
         if (ReferenceEquals(editor, _notesPane.CurrentEditor) && plan.RichDocument is { } notePayload)
