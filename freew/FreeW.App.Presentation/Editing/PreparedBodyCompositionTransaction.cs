@@ -12,13 +12,14 @@ public sealed class PreparedBodyCompositionTransaction
     private PreparedBodyCompositionTransaction(DocumentEditingSession session, PreparedBodyComposition draft)
     { _session = session; _document = session.Document; _commands = session.Commands; Draft = draft; }
     public PreparedBodyComposition Draft { get; }
-    public bool IsCurrent => ReferenceEquals(_session.Document, _document)
+    public bool IsCurrent => ReferenceEquals(_session.ReviewPolicyDocument, _document) && ReferenceEquals(_session.Document, _document)
         && ReferenceEquals(_session.Commands, _commands) && Draft.IsCurrent;
     public static PreparedBodyCompositionTransaction? Prepare(DocumentEditingSession session, int blockIndex,
         StoryParagraphCompositionLedger.TextRange selection)
     {
         ArgumentNullException.ThrowIfNull(session);
-        if (session.Commands.GetCommittedState().Availability != DocumentCommittedStateAvailability.Available) return null;
+        if (!ReferenceEquals(session.Document, session.ReviewPolicyDocument)
+            || session.Commands.GetCommittedState().Availability != DocumentCommittedStateAvailability.Available) return null;
         var draft = PreparedBodyComposition.Create(session.Document, blockIndex, selection);
         return draft is null ? null : new(session, draft);
     }

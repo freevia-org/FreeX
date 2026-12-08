@@ -18,18 +18,18 @@ public sealed partial class DocumentView
         private TextCaretState? _expectedCaret;
         public bool Accepted { get; private set; }
         public bool CanContinue => _next?.IsCurrent == true && ReferenceEquals(owner._textInputMethodClient, client)
-            && client.SameBinding(context) && owner.IsFocused && owner.IsEffectivelyEnabled && !owner.IsEditingLocked
+            && client.SameBinding(context) && !owner.HasActivePreedit(client) && owner.IsFocused && owner.IsEffectivelyEnabled && !owner.IsEditingLocked
             && owner.IsExternalMutationInvocationCurrent(invocation, requireUnchangedSource: false) && OwnCaretIsCurrent;
         private bool OwnCaretIsCurrent
         {
             get
             {
-                var actual = owner.TryGetTextInputMethodContext(out _);
+                var actual = owner.TryGetTextInputMethodContext(out _, scalarBodySelection: true);
                 if (_expectedCaret is not { } expected) return actual == context;
                 return actual is { Story: TextInputStory.Body } && ReferenceEquals(actual.Document, context.Document)
                     && ReferenceEquals(actual.Paragraph, context.Paragraph) && actual.BlockIndex == context.BlockIndex
                     && actual.Text == _next!.Current.Text && owner._caret == expected.BodyCaret
-                    && owner._selectionAnchor == expected.BodyAnchor;
+                    && (owner._selectionAnchor ?? owner._caret) == (expected.BodyAnchor ?? expected.BodyCaret);
             }
         }
         public void SealCaret(TextCaretState expected) => _expectedCaret = expected;

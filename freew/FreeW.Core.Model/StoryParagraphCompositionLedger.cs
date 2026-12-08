@@ -29,6 +29,9 @@ public sealed class StoryParagraphCompositionLedger
     /// <summary>Virtual native marked selections can split a grapheme, but never a UTF16 scalar.
     /// This does not change the canonical editor's grapheme navigation policy.</summary>
     public enum RangeBoundaryPolicy { Grapheme, UnicodeScalar }
+    /// <summary>Keep the original measured unmarked subset as the default. The native consumer
+    /// explicitly opts into the separately measured active-mark/current-storage transitions.</summary>
+    public enum ExplicitInsertPolicy { MeasuredUnmarked, MeasuredWithActiveMark }
     public enum OperationStatus { Updated, Accepted, Canceled, NoChange, Refused, Stale }
     public enum RefusalReason { InvalidRange, InvalidText, InvalidTypingStyle, UnsupportedTransition, Completed, VersionExhausted }
 
@@ -79,8 +82,9 @@ public sealed class StoryParagraphCompositionLedger
     private readonly Snapshot _original;
     private Snapshot _current;
     private readonly RangeBoundaryPolicy _boundaryPolicy;
-    private StoryParagraphCompositionLedger(Snapshot original, RangeBoundaryPolicy boundaryPolicy)
-    { _original = _current = original; _boundaryPolicy = boundaryPolicy; }
+    private readonly ExplicitInsertPolicy _insertPolicy;
+    private StoryParagraphCompositionLedger(Snapshot original, RangeBoundaryPolicy boundaryPolicy, ExplicitInsertPolicy insertPolicy)
+    { _original = _current = original; _boundaryPolicy = boundaryPolicy; _insertPolicy = insertPolicy; }
     public Snapshot Current => _current;
 
     /// <summary>
@@ -89,15 +93,16 @@ public sealed class StoryParagraphCompositionLedger
     /// A null result is unsupported input or an unsafe initial UTF-16/grapheme selection.
     /// </summary>
     public static StoryParagraphCompositionLedger? Create(Paragraph source, TextRange selection,
-        RangeBoundaryPolicy boundaryPolicy = RangeBoundaryPolicy.Grapheme)
+        RangeBoundaryPolicy boundaryPolicy = RangeBoundaryPolicy.Grapheme,
+        ExplicitInsertPolicy insertPolicy = ExplicitInsertPolicy.MeasuredUnmarked)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (!Enum.IsDefined(boundaryPolicy) || !Supported(source) || !RangeFits(source.PlainText, selection, boundaryPolicy)) return null;
+        if (!Enum.IsDefined(boundaryPolicy) || !Enum.IsDefined(insertPolicy) || !Supported(source) || !RangeFits(source.PlainText, selection, boundaryPolicy)) return null;
         var pieces = source.Runs.Select((run, index) => new Piece(run.Text, run.Formatting, run.StyleId,
             run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip, run.FieldLocked, run.FieldCodeVisible,
             index, 0, null)).ToArray();
         return new(new Snapshot(0, Phase.Active, pieces, selection, null, null,
-            source.Formatting, source.StyleId, source.MarkFormatting), boundaryPolicy);
+            source.Formatting, source.StyleId, source.MarkFormatting), boundaryPolicy, insertPolicy);
     }
 
     public Result SetMarked(long expectedVersion, string text, TextRange selectedInNewMark,
@@ -119,7 +124,8 @@ public sealed class StoryParagraphCompositionLedger
     /// <summary>
     /// Seals a detached result. Explicit unmarked insert-selection transforms cover the measured
     /// disjoint-before/after, exact-selection and partial-left-overlap cases only. Touching endpoints,
-    /// zero-length explicit ranges, other overlaps, and explicit insertion with a mark are refused.
+    /// zero-length explicit ranges and other unmeasured overlaps are refused by that default policy.
+    /// The optional active-mark policy adds its separately measured current-storage vectors.
     /// </summary>
     public Result InsertFinal(long expectedVersion, string text, TypingStyle style, TextRange? replacement = null)
     {
@@ -131,8 +137,13 @@ public sealed class StoryParagraphCompositionLedger
         var pieces = Replace(range, text, style);
         if (pieces is null) return Refuse(RefusalReason.InvalidRange);
         var selection = new TextRange(range.Start + text.Length, 0);
-        if (replacement is not null && (_current.Mark is not null || !TryRebaseSelection(range, text.Length, out selection)))
-            return Refuse(RefusalReason.UnsupportedTransition);
+        if (replacement is not null)
+        {
+            var supported = _current.Mark is { } mark
+                ? _insertPolicy == ExplicitInsertPolicy.MeasuredWithActiveMark && TryRebaseMarkedSelection(mark, range, text.Length, out selection)
+                : TryRebaseSelection(range, text.Length, out selection);
+            if (!supported) return Refuse(RefusalReason.UnsupportedTransition);
+        }
         return Publish(Phase.Accepted, pieces, selection, null, range.Start + text.Length, OperationStatus.Accepted);
     }
 
@@ -203,6 +214,19 @@ public sealed class StoryParagraphCompositionLedger
             position += piece.Text.Length;
         }
         return result;
+    }
+
+    private bool TryRebaseMarkedSelection(TextRange mark, TextRange range, int insertedLength, out TextRange selection)
+    {
+        selection = _current.Selection;
+        // Native NSTextView observations, source2fbf / raw c9e5643e...: explicit replacement is
+        // CURRENT storage, not implicitly the old mark. Surviving draft becomes committed text.
+        if (range == mark) selection = new(range.Start + insertedLength, 0);
+        else if (range.Length > 0 && range.Start + range.Length <= selection.Start)
+            selection = selection with { Start = selection.Start + insertedLength - range.Length };
+        else if (range.Length > 0 && range.Start > selection.Start + selection.Length) { }
+        else return false; // Other overlaps/zero-length explicit cases were not measured by this unit.
+        return true;
     }
 
     private bool TryRebaseSelection(TextRange range, int insertedLength, out TextRange selection)

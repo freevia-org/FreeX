@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Input.TextInput;
+using Avalonia.Threading;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 using Ledger = FreeW.Core.Model.StoryParagraphCompositionLedger;
@@ -9,6 +10,9 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private static long _nextCompositionLease;
+    // Query capability for a scalar selection produced by an accepted optional BODY operation.
+    // It is binding-local view state, not a pending draft, history payload or mutation authority.
+    private object? _compositionScalarSelectionBinding;
     private PreparedBodyCompositionTransaction? PrepareBodyComposition(TextInputMethodContext context)
     {
         if (!IsBodyPreeditContext(context) || !IsFocused || !IsEffectivelyEnabled || IsEditingLocked
@@ -31,11 +35,28 @@ public sealed partial class DocumentView
     {
         private readonly DocumentView _owner;
         private CompositionState? _state;
-        private TextCompositionRequest? _lastRequest;
-        private TextCompositionResult? _lastResult;
-        private long _lastOperation;
+        // Current-lease retry state is separate from completed receipts. A reentrant observer can
+        // begin a NEW mark/lease while the old accepted call is still returning its acknowledgement.
+        private readonly Queue<(TextCompositionRequest Request, TextCompositionResult Result)> _accepted = new();
         private sealed record CompositionState(long Lease, PreparedBodyCompositionTransaction Transaction,
-            Ledger.TypingStyle Style, TextInputMethodContext Context, ExternalMutationInvocation Invocation);
+            Ledger.TypingStyle Style, TextInputMethodContext Context, ExternalMutationInvocation Invocation)
+        {
+            public long LastOperation;
+            public TextCompositionRequest? LastRequest;
+            public TextCompositionResult? LastResult;
+        }
+        private TextCompositionResult Remember(CompositionState state, TextCompositionRequest request, TextCompositionResult result)
+        {
+            state.LastOperation = request.OperationId; state.LastRequest = request; state.LastResult = result;
+            if (result.Effect == TextCompositionEffect.Committed)
+            {
+                _accepted.Enqueue((request, result with { Snapshot = null }));
+                // Older evicted requests still fail closed on their stale lease/revision; they
+                // never reapply. Retain a bounded recent ACK window, without model/UI references.
+                while (_accepted.Count > 8) _accepted.Dequeue();
+            }
+            return result;
+        }
         internal BodyCompositionTextInputMethodClient(DocumentView owner, TextInputMethodContext context)
             : base(owner, context, true) { _owner = owner; }
         public void ClearComposition() => _state = null;
@@ -43,10 +64,11 @@ public sealed partial class DocumentView
             && HasContext && SameBinding(state.Context) && _owner.IsFocused && _owner.IsEffectivelyEnabled
             && !_owner.IsEditingLocked && state.Transaction.IsCurrent
             && _owner.IsExternalMutationInvocationCurrent(state.Invocation)
-            && _owner.TryGetTextInputMethodContext(out _) == state.Context
+            && _owner.TryGetTextInputMethodContext(out _, scalarBodySelection: true) == state.Context
             && _owner.CompositionTypingStyle(state.Context) == state.Style;
         public TextCompositionSnapshot? GetCompositionSnapshot()
         {
+            if (!Dispatcher.UIThread.CheckAccess()) return null;
             if (_state is { } existing)
             {
                 if (Current(existing)) return Snapshot(existing);
@@ -62,7 +84,7 @@ public sealed partial class DocumentView
             // A surrounding-text query does not clone a drawing document. Only the first marked
             // operation needs that surface; ordinary same-client committed updates stay lightweight.
             if (!Current(state)) return null;
-            _state = state; _lastOperation = 0;
+            _state = state;
             return Snapshot(state);
         }
         private static TextCompositionSnapshot Snapshot(CompositionState state)
@@ -75,12 +97,15 @@ public sealed partial class DocumentView
         public TextCompositionResult ApplyComposition(TextCompositionRequest request)
         {
             ArgumentNullException.ThrowIfNull(request);
+            if (!Dispatcher.UIThread.CheckAccess()) return new(TextCompositionStatus.Refused, TextCompositionEffect.NoChange, request.OperationId, null);
             // Retry is idempotent even if the successful command's Changed observer detached this client.
-            if (_lastRequest == request && _lastResult is { } cached)
-                return cached with { Snapshot = _state is { } current && Current(current) ? cached.Snapshot : null };
+            foreach (var accepted in _accepted)
+                if (accepted.Request == request) return accepted.Result;
+            if (_state is { } retry && retry.LastRequest == request && retry.LastResult is { } cached)
+                return cached with { Snapshot = Current(retry) ? cached.Snapshot : null };
             TextCompositionResult Refused() => new(TextCompositionStatus.Refused, TextCompositionEffect.NoChange, request.OperationId, null);
             if (request.OperationId <= 0 || !Enum.IsDefined(request.Kind) || _state is not { } state
-                || request.LeaseId != state.Lease || request.OperationId <= _lastOperation
+                || request.LeaseId != state.Lease || request.OperationId <= state.LastOperation
                 || request.ExpectedRevision != state.Transaction.Draft.Current.Version || !Current(state)) return Refused();
             var draft = state.Transaction.Draft;
             if (request.Kind == TextCompositionOperation.Insert && request.ReplacementRange is null
@@ -89,14 +114,12 @@ public sealed partial class DocumentView
                 if (request.Text is null || !IsTextInputMethodLiteralText(request.Text)) return Refused();
                 if (request.Text.Length == 0)
                 {
-                    _lastOperation = request.OperationId; _lastRequest = request;
-                    return _lastResult = new(TextCompositionStatus.Handled, TextCompositionEffect.NoChange, request.OperationId, Snapshot(state));
+                    return Remember(state, request, new(TextCompositionStatus.Handled, TextCompositionEffect.NoChange, request.OperationId, Snapshot(state)));
                 }
                 var ordinary = new OrdinaryCompositionInvocation(_owner, this, state.Transaction, state.Context, state.Style, state.Invocation);
                 var committed = _owner.ApplyOrdinaryCompositionInput(ordinary, request.Text);
-                _lastOperation = request.OperationId; _lastRequest = request;
-                return _lastResult = new(committed ? TextCompositionStatus.Handled : TextCompositionStatus.Refused,
-                    committed ? TextCompositionEffect.Committed : TextCompositionEffect.NoChange, request.OperationId, null);
+                return Remember(state, request, new(committed ? TextCompositionStatus.Handled : TextCompositionStatus.Refused,
+                    committed ? TextCompositionEffect.Committed : TextCompositionEffect.NoChange, request.OperationId, null));
             }
             Ledger.Result result;
             switch (request.Kind)
@@ -143,13 +166,12 @@ public sealed partial class DocumentView
                     || command.Receipt?.IsCurrent != true) snapshot = null;
             }
             if (effect == TextCompositionEffect.Draft && !Current(state)) snapshot = null;
-            _lastOperation = request.OperationId; _lastRequest = request;
-            return _lastResult = new(TextCompositionStatus.Handled, effect, request.OperationId, snapshot);
+            return Remember(state, request, new(TextCompositionStatus.Handled, effect, request.OperationId, snapshot));
         }
         private DocumentView? GeometrySurface(long lease, long revision, out CompositionState? state)
         {
             state = _state;
-            if (state is null || state.Lease != lease || state.Transaction.Draft.Current.Version != revision || !Current(state)) return null;
+            if (!Dispatcher.UIThread.CheckAccess() || state is null || state.Lease != lease || state.Transaction.Draft.Current.Version != revision || !Current(state)) return null;
             if (Preedit is { HasDraft: true } projection)
             { _owner.LayoutBodyPreedit(projection, _owner.Bounds.Size); return projection.IsCurrent(_owner) ? projection.Surface : null; }
             return _owner;
@@ -159,14 +181,18 @@ public sealed partial class DocumentView
             var surface = GeometrySurface(leaseId, revision, out var state);
             if (surface is null || state is null || !range.Fits(state.Transaction.Draft.Current.Text)) return null;
             var geometry = surface.BodyCompositionGeometry(state.Context.BlockIndex, range);
-            return Current(state) ? geometry : null;
+            return Current(state) && geometry is not null && geometry.ActualRange.Fits(state.Transaction.Draft.Current.Text)
+                && double.IsFinite(geometry.Rect.X) && double.IsFinite(geometry.Rect.Y)
+                && double.IsFinite(geometry.Rect.Width) && double.IsFinite(geometry.Rect.Height)
+                && geometry.Rect.Width > 0 && geometry.Rect.Height > 0 ? geometry : null;
         }
         public int? GetCompositionIndex(long leaseId, long revision, Point point)
         {
             var surface = GeometrySurface(leaseId, revision, out var state);
             if (surface is null || state is null || !double.IsFinite(point.X) || !double.IsFinite(point.Y)) return null;
             var hit = surface.BodyCompositionIndex(state.Context.BlockIndex, point);
-            return Current(state) ? hit : null;
+            return Current(state) && hit is { } index && index >= 0 && index <= state.Transaction.Draft.Current.Text.Length
+                && new TextCompositionRange(index, 0).Fits(state.Transaction.Draft.Current.Text) ? index : null;
         }
     }
 
@@ -190,6 +216,9 @@ public sealed partial class DocumentView
             if (paragraphFormatting is not null) bus.Execute(paragraphFormatting);
             if (ReferenceEquals(_doc, receipt.Document) && ReferenceEquals(_caretBindingIdentity, before.BindingIdentity))
             {
+                if (!IsTextInputMethodBoundary(receipt.Paragraph.PlainText, command.CaretOffset)
+                    || !IsTextInputMethodBoundary(receipt.Paragraph.PlainText, command.CaretOffset + command.SelectionLength))
+                    _compositionScalarSelectionBinding = _caretBindingIdentity;
                 ClearPendingFontFormatting(); _caret = new(context.BlockIndex, command.CaretOffset + command.SelectionLength);
                 _selectionAnchor = new(context.BlockIndex, command.CaretOffset); InvalidateLayoutAndVisual();
             }
@@ -231,9 +260,15 @@ public sealed partial class DocumentView
             var last = Math.Min(range.End, end);
             var bounds = item.Line.GetTextBounds(range.Start, last - range.Start);
             if (bounds.Count == 0) return null;
-            var rect = bounds[0].Rectangle.Translate(new Vector(origin.X, origin.Y));
-            for (var index = 1; index < bounds.Count; index++) rect = rect.Union(bounds[index].Rectangle.Translate(new Vector(origin.X, origin.Y)));
-            return new(new(range.Start, last - range.Start), rect);
+            var fragment = bounds[0];
+            if (fragment.TextRunBounds.Count == 0) return null;
+            var actualStart = fragment.TextRunBounds.Min(value => value.TextSourceCharacterIndex);
+            var actualEnd = fragment.TextRunBounds.Max(value => value.TextSourceCharacterIndex + value.Length);
+            if (actualStart < 0 || actualEnd <= actualStart || _doc.Blocks.ElementAtOrDefault(block) is not Paragraph paragraph
+                || actualEnd > paragraph.PlainText.Length) return null;
+            // Return the first actual shaped fragment, including any cluster expansion reported
+            // by the formatter. Do not join disjoint bidi boxes or report the whole wrapped range.
+            return new(new(actualStart, actualEnd - actualStart), fragment.Rectangle.Translate(new Vector(origin.X, origin.Y)));
         }
         // Conventional literal lines are laid out as source-indexed glyph cells. Return the first
         // actual line fragment, never a body ordinal/cue or an invented whole-range caret rectangle.
@@ -241,7 +276,9 @@ public sealed partial class DocumentView
         var firstGlyph = glyphs.Where(value => value.Offset == range.Start).Select(value => (PlacedChar?)value).FirstOrDefault();
         if (firstGlyph is not { } glyph) return null;
         if (range.Length == 0) return new(range, new Rect(glyph.X, glyph.Y, 1.5, glyph.LineHeight));
-        var line = glyphs.Where(value => value.Offset >= range.Start && value.Offset < range.End && value.Y == glyph.Y).ToArray();
+        var page = RenderedPageIndexForPoint(glyph.X, glyph.Y); var column = ColumnIndexForRenderedX(glyph.X, page);
+        var line = glyphs.Where(value => value.Offset >= range.Start && value.Offset < range.End && value.Y == glyph.Y
+            && RenderedPageIndexForPoint(value.X, value.Y) == page && ColumnIndexForRenderedX(value.X, page) == column).ToArray();
         if (line.Length == 0) return null;
         return new(new(range.Start, line[^1].Offset + 1 - range.Start), new Rect(line.Min(value => value.X), glyph.Y,
             line.Max(value => value.X + value.W) - line.Min(value => value.X), glyph.LineHeight));
@@ -251,13 +288,17 @@ public sealed partial class DocumentView
         if (_layoutDirty) Relayout();
         foreach (var item in _bodyTextLines.Where(item => item.Block == block))
         {
-            var origin = BodyTextOrigin(item);
+            var origin = BodyTextOrigin(item); var page = RenderedPageIndexForPoint(origin.X, origin.Y);
+            if (_surfacePlan.UsesProjectedPageFlow && RenderedPageIndexForPoint(point.X, point.Y) != page) continue;
+            if (ColumnIndexForRenderedX(point.X, page) != ColumnIndexForRenderedX(origin.X, page)) continue;
             if (point.Y < origin.Y || point.Y > origin.Y + item.Line.Height) continue;
             var hit = item.Line.GetCharacterHitFromDistance(point.X - origin.X);
             return hit.FirstCharacterIndex + hit.TrailingLength;
         }
+        var pointPage = RenderedPageIndexForPoint(point.X, point.Y); var pointColumn = ColumnIndexForRenderedX(point.X, pointPage);
         var glyphs = _placed.Where(glyph => glyph.Block == block && glyph.ShapedText is null && !glyph.Sentinel
-            && point.Y >= glyph.Y && point.Y <= glyph.Y + glyph.LineHeight).ToArray();
+            && point.Y >= glyph.Y && point.Y <= glyph.Y + glyph.LineHeight
+            && RenderedPageIndexForPoint(glyph.X, glyph.Y) == pointPage && ColumnIndexForRenderedX(glyph.X, pointPage) == pointColumn).ToArray();
         if (glyphs.Length == 0) return null;
         var closest = glyphs.MinBy(glyph => Math.Abs(point.X - glyph.X - glyph.W / 2))!;
         return closest.Offset + (point.X > closest.X + closest.W / 2 ? 1 : 0);

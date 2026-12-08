@@ -17,7 +17,7 @@ public sealed class PreparedBodyComposition
         if (document.Blocks.ElementAtOrDefault(blockIndex) is not Paragraph paragraph
             || paragraph.Runs.Any(run => run.StyleId is not null)
             || !BodyCompositionSource.AllowsWrite(document)) return null;
-        var ledger = StoryParagraphCompositionLedger.Create(paragraph, selection, StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar);
+        var ledger = StoryParagraphCompositionLedger.Create(paragraph, selection, StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar, StoryParagraphCompositionLedger.ExplicitInsertPolicy.MeasuredWithActiveMark);
         return ledger is null ? null : new(new(document, blockIndex, paragraph), ledger);
     }
     public StoryParagraphCompositionLedger.Result SetMarked(long revision, string text,
@@ -37,7 +37,7 @@ public sealed class PreparedBodyComposition
     public PreparedBodyCompositionCommand? CreateLiteralEdit(Paragraph detached, StoryParagraphCompositionLedger.TextRange selection)
     {
         ArgumentNullException.ThrowIfNull(detached);
-        var ledger = StoryParagraphCompositionLedger.Create(detached, selection, StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar);
+        var ledger = StoryParagraphCompositionLedger.Create(detached, selection, StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar, StoryParagraphCompositionLedger.ExplicitInsertPolicy.MeasuredWithActiveMark);
         return ledger is null || detached.Runs.Any(run => run.StyleId is not null)
             || !_source.Policy.SameValues(new(detached)) || !IsCurrent ? null : new(_source, ledger.Current);
     }
@@ -73,7 +73,7 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
             ?? throw new ArgumentException("The accepted composition is not a literal run plan.", nameof(accepted));
         paragraph.Runs.Clear(); paragraph.Runs.AddRange(normalized.Runs);
         _snapshot = StoryParagraphCompositionLedger.Create(paragraph, accepted.Selection,
-            StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar)!.Current;
+            StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar, StoryParagraphCompositionLedger.ExplicitInsertPolicy.MeasuredWithActiveMark)!.Current;
         _after = paragraph.Runs.ToArray();
         _afterPolicy = BodyCompositionSource.DetachedPolicy(_after); _afterRuns = new(_after);
     }
@@ -168,7 +168,7 @@ public sealed class BodyCompositionAppliedReceipt
     {
         if (!IsCurrent) return null;
         var ledger = StoryParagraphCompositionLedger.Create(_snapshot.ToParagraph(), _snapshot.Selection,
-            StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar);
+            StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar, StoryParagraphCompositionLedger.ExplicitInsertPolicy.MeasuredWithActiveMark);
         return ledger is null ? null : new(new BodyCompositionSource(_source, _runs, _policy, _values), ledger);
     }
     public TextDocument Document => _source.Document;

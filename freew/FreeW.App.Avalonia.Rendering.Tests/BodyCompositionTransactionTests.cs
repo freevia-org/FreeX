@@ -12,7 +12,7 @@ using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
 // Optional-client/public renderer component controls. No physical IME or Word verdict.
-public sealed class BodyCompositionTransactionTests
+public sealed partial class BodyCompositionTransactionTests
 {
     private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
@@ -211,6 +211,43 @@ public sealed class BodyCompositionTransactionTests
         fixture.View.SelectedText.Should().Be(otherParagraph ? "target" : "https"); fixture.Transitions.Should().ContainSingle();
         client.ApplyComposition(request).Effect.Should().Be(TextCompositionEffect.Committed);
         fixture.View.SelectedText.Should().Be(otherParagraph ? "target" : "https"); fixture.Transitions.Should().ContainSingle();
+    });
+    [Fact]
+    public Task AReentrantNewMarkedDraftOutlivesTheOldAcceptedAutoLinkAcknowledgement() => Run(() =>
+    {
+        const string source = "https://example.invalid";
+        using var fixture = new Fixture(source, source); Collapse(fixture);
+        var old = Client(fixture.View); var initial = old.GetCompositionSnapshot()!;
+        ITextCompositionClient? fresh = null; TextCompositionRequest? markRequest = null; TextCompositionResult? marked = null;
+        var observed = false;
+        fixture.Owner.Changed += () =>
+        {
+            if (observed) return; observed = true;
+            fresh = Client(fixture.View); var snapshot = fresh.GetCompositionSnapshot()!;
+            markRequest = new(snapshot.LeaseId, snapshot.Revision, 100, TextCompositionOperation.SetMarked, "NEW_DRAFT", null, new(3, 0));
+            marked = fresh.ApplyComposition(markRequest); marked.Effect.Should().Be(TextCompositionEffect.Draft);
+        };
+        Apply(old, initial, 1, TextCompositionOperation.Insert, " ").Effect.Should().Be(TextCompositionEffect.Committed);
+        Layout(fixture.View); Capture(fixture.View).Text.Should().Be(source + " NEW_DRAFT");
+        fixture.Paragraph.PlainText.Should().Be(source + " "); fixture.Paragraph.Runs.Should().OnlyContain(run => run.HyperlinkUrl == null);
+        fixture.Transitions.Should().ContainSingle(); fresh!.ApplyComposition(markRequest!).Effect.Should().Be(TextCompositionEffect.Draft);
+        fresh.GetCompositionSnapshot()!.Text.Should().Be(source + " NEW_DRAFT");
+        Apply(fresh, marked!.Snapshot!, 101, TextCompositionOperation.Cancel).Effect.Should().Be(TextCompositionEffect.Canceled);
+        Layout(fixture.View); Capture(fixture.View).Text.Should().Be(source + " "); fixture.Transitions.Should().ContainSingle();
+    });
+    [Fact]
+    public Task ScalarFinalSelectionRemainsAdvertisedAfterCommitAndHistoryWithoutEgcNormalization() => Run(() =>
+    {
+        using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
+        var marked = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "Ae\u0301Z", selected: new(2, 1));
+        var final = Apply(client, marked.Snapshot!, 2, TextCompositionOperation.Insert, "Y", new(9, 2));
+        final.Effect.Should().Be(TextCompositionEffect.Committed); fixture.Paragraph.PlainText.Should().Be("LEFTAe\u0301ZRYHT");
+        var current = Client(fixture.View).GetCompositionSnapshot()!; current.Selection.Should().Be(new TextCompositionRange(6, 1));
+        fixture.View.SelectedText.Should().Be("\u0301");
+        var geometry = Client(fixture.View).GetCompositionGeometry(current.LeaseId, current.Revision, current.Selection);
+        geometry.Should().NotBeNull(); geometry!.ActualRange.Fits(current.Text).Should().BeTrue();
+        fixture.View.Undo(); fixture.View.SelectedText.Should().Be("target"); fixture.View.Redo(); fixture.View.SelectedText.Should().Be("\u0301");
+        Client(fixture.View).GetCompositionSnapshot()!.Selection.Should().Be(new TextCompositionRange(6, 1));
     });
     private static void Collapse(Fixture fixture)
     {

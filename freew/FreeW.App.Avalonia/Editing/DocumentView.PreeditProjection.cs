@@ -103,7 +103,7 @@ public sealed partial class DocumentView
         var theme = source.Theme;
         bool Current() => IsExternalMutationInvocationCurrent(invocation)
             && client.SameBinding(context) && IsFocused && IsEffectivelyEnabled && !IsEditingLocked
-            && TryGetTextInputMethodContext(out _) == context
+            && TryGetTextInputMethodContext(out _, client is BodyCompositionTextInputMethodClient) == context
             && source.Blocks.Count == blocks.Length
             && blocks.Select((block, index) => ReferenceEquals(source.Blocks[index], block)).All(value => value)
             && ReferenceEquals(source.Blocks.ElementAtOrDefault(context.BlockIndex), paragraph)
@@ -171,7 +171,7 @@ public sealed partial class DocumentView
             { projection.Dispose(); return; }
             _textInputMethodClient = candidate;
         }
-        if (TryGetTextInputMethodContext(out var rectangle) != context)
+        if (TryGetTextInputMethodContext(out var rectangle, candidate is BodyCompositionTextInputMethodClient) != context)
         { projection.Dispose(); RetireTextInputMethodClient(); return; }
         candidate.Preedit = projection;
         candidate.Update(context, rectangle);

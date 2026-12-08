@@ -18,6 +18,16 @@ public sealed class PreparedBodyCompositionTransactionTests
         document.Paragraphs.Single().PlainText.Should().Be("LEFTtargetRIGHT"); session.Commands.CanUndo.Should().BeFalse();
     }
     [Fact]
+    public void CanonicalNoteProjectionCannotClaimTheBodyPreparationRoute()
+    {
+        var document = TextDocument.CreateEmpty(); document.Footnotes[7] = new Footnote(7) { Content = { new Paragraph("NOTE") } };
+        using var owner = new OpenDocumentEditingSession(document); var note = new DocumentEditingSession();
+        var projection = new TextDocument(); using var lease = owner.AttachNoteView(note, projection, 7, true);
+        note.Document.Should().BeSameAs(projection); projection.Blocks.Should().ContainSingle();
+        PreparedBodyCompositionTransaction.Prepare(note, 0, new(0, 0)).Should().BeNull();
+        document.Footnotes[7].Content.OfType<Paragraph>().Single().PlainText.Should().Be("NOTE"); owner.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+    }
+    [Fact]
     public void AcceptedSourceHistoryDoesNotRetainStandaloneViewAndReplaysAfterCollection()
     {
         var session = Source(); var original = session.Document.Paragraphs.Single().Runs.ToArray();
