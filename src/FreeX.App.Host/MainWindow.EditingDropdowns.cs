@@ -213,19 +213,17 @@ public partial class MainWindow
         var zoom = _zoomLevel;
         var scaledBottom = (cellRect.Top + cellRect.Height) * zoom;
         var scaledLeft = cellRect.Left * zoom;
-        const double boxWidth = 160;
-        const double maxBoxHeight = 120;
+        var placement = DataValidationInputMessagePlacementPlanner.Plan(
+            scaledLeft,
+            cellRect.Top * zoom,
+            scaledBottom,
+            CommentOverlay.ActualWidth,
+            CommentOverlay.ActualHeight);
 
-        // Prefer below-left of cell; shift up if it would go off-screen bottom.
-        var left = Math.Max(0, Math.Min(scaledLeft, Math.Max(0, CommentOverlay.ActualWidth - boxWidth)));
-        var top = scaledBottom + 2;
-        if (top + maxBoxHeight > CommentOverlay.ActualHeight)
-            top = Math.Max(0, (cellRect.Top * zoom) - maxBoxHeight - 2);
-
-        _dvInputMessageBorder.Width = boxWidth;
-        _dvInputMessageBorder.MaxHeight = maxBoxHeight;
-        System.Windows.Controls.Canvas.SetLeft(_dvInputMessageBorder, left);
-        System.Windows.Controls.Canvas.SetTop(_dvInputMessageBorder, top);
+        _dvInputMessageBorder.Width = DataValidationInputMessagePlacementPlanner.BoxWidth;
+        _dvInputMessageBorder.MaxHeight = DataValidationInputMessagePlacementPlanner.MaximumBoxHeight;
+        System.Windows.Controls.Canvas.SetLeft(_dvInputMessageBorder, placement.Left);
+        System.Windows.Controls.Canvas.SetTop(_dvInputMessageBorder, placement.Top);
     }
 
     private void OpenActiveDropdown()

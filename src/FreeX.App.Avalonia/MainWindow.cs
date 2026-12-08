@@ -5836,6 +5836,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddDvInputMessageOverlay(
             overlay,
             left,
+            top,
             top + height,
             viewportBounds.Width > 0 ? viewportBounds.Width : overlay.Width,
             viewportBounds.Height > 0 ? viewportBounds.Height : overlay.Height);
@@ -5872,6 +5873,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void AddDvInputMessageOverlay(
         Canvas overlay,
         double cellLeft,
+        double cellTop,
         double cellBottom,
         double overlayWidth,
         double overlayHeight)
@@ -5881,15 +5883,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (prompt is null)
             return;
 
-        const double boxWidth = 160;
-        const double maxBoxHeight = 120;
+        var placement = DataValidationInputMessagePlacementPlanner.Plan(
+            cellLeft,
+            cellTop,
+            cellBottom,
+            overlayWidth,
+            overlayHeight);
 
-        var left = Math.Max(0, Math.Min(cellLeft, Math.Max(0, overlayWidth - boxWidth)));
-        var top = cellBottom + 2;
-        if (top + maxBoxHeight > overlayHeight && top > maxBoxHeight + 2)
-            top = Math.Max(0, cellBottom - maxBoxHeight - 2);
-
-        var panel = new StackPanel { MaxWidth = boxWidth - 16 };
+        var panel = new StackPanel { MaxWidth = DataValidationInputMessagePlacementPlanner.BoxWidth - 16 };
 
         if (prompt.Value.Title.Length > 0)
         {
@@ -5921,15 +5922,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             BorderBrush = new SolidColorBrush(Color.FromRgb(158, 151, 113)),
             BorderThickness = new Thickness(1),
             Padding = new Thickness(8, 6, 8, 6),
-            Width = boxWidth,
-            MaxHeight = maxBoxHeight,
+            Width = DataValidationInputMessagePlacementPlanner.BoxWidth,
+            MaxHeight = DataValidationInputMessagePlacementPlanner.MaximumBoxHeight,
             Child = panel,
         };
         AutomationProperties.SetAutomationId(border, "WorksheetDvInputMessagePopup");
         AutomationProperties.SetName(border, UiText.Get("DataValidation_InputMessage"));
 
-        Canvas.SetLeft(border, left);
-        Canvas.SetTop(border, top);
+        Canvas.SetLeft(border, placement.Left);
+        Canvas.SetTop(border, placement.Top);
         overlay.Children.Add(border);
     }
 

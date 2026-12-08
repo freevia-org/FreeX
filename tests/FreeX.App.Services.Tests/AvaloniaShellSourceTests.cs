@@ -2676,6 +2676,19 @@ public sealed class AvaloniaShellSourceTests
         overlayMethodBody.Should().NotContain(
             "AddDvInputMessageOverlay(overlay, left, top + height, overlay.Width, overlay.Height)",
             "the old unclamped call (using full grid canvas dimensions) must no longer be present");
+
+        // The WPF and Avalonia shells share the same viewport-edge flip and clamp policy.
+        var inputMessageMethodStart = normalizedSource.IndexOf(
+            "\n    private void AddDvInputMessageOverlay(", StringComparison.Ordinal);
+        inputMessageMethodStart.Should().BeGreaterThanOrEqualTo(0);
+        var inputMessageMethodEnd = normalizedSource.IndexOf(
+            "\n    private ", inputMessageMethodStart + 1, StringComparison.Ordinal);
+        inputMessageMethodEnd.Should().BeGreaterThan(inputMessageMethodStart);
+        var inputMessageMethod = normalizedSource[inputMessageMethodStart..inputMessageMethodEnd];
+        inputMessageMethod.Should().Contain("DataValidationInputMessagePlacementPlanner.Plan(");
+        inputMessageMethod.Should().Contain("DataValidationInputMessagePlacementPlanner.BoxWidth");
+        inputMessageMethod.Should().Contain("DataValidationInputMessagePlacementPlanner.MaximumBoxHeight");
+        inputMessageMethod.Should().NotContain("top > maxBoxHeight + 2");
     }
 
     [Fact]
