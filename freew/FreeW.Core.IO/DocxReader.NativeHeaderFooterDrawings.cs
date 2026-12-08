@@ -38,7 +38,7 @@ public static partial class DocxReader
         if (drawings.Length == 0) return null; // Preserve the established no-drawing behavior.
         var context = new NativeDrawingRelationships(relationships);
         var rawRelationships = LoadPart(archive, OpcPathHelper.GetRelationshipPartName("/" + partPath.TrimStart('/')).TrimStart('/'));
-        var source = new NativeDrawingSource(archive, partPath, rawRelationships, relationships);
+        var source = new NativeDrawingSource(archive, partPath, rawRelationships, relationships, hyperlinks);
         bool AccountDrawing(XElement drawing)
         {
             if (CanModelNativeDrawing(drawing, source)) { context.ModeledRuns.Add(drawing.Parent!); return true; }
@@ -186,11 +186,12 @@ public static partial class DocxReader
     }
 
     private sealed class NativeDrawingSource(ZipArchive archive, string partPath, XDocument? raw,
-        IReadOnlyDictionary<string, string> decodedTargets)
+        IReadOnlyDictionary<string, string> decodedTargets, IReadOnlyDictionary<string, string> decodedHyperlinks)
     {
         internal ZipArchive Archive { get; } = archive;
         internal string PartPath { get; } = partPath;
         internal IReadOnlyDictionary<string, string> DecodedTargets { get; } = decodedTargets;
+        internal IReadOnlyDictionary<string, string> DecodedHyperlinks { get; } = decodedHyperlinks;
         internal XDocument? ContentTypes { get; } = LoadPart(archive, "[Content_Types].xml");
         internal bool ValidRelationships { get; } = TryNativeRelationships(raw, out _);
         internal IReadOnlyDictionary<string, OpcRelationship> Relationships { get; } =
@@ -365,9 +366,164 @@ public static partial class DocxReader
         if (!NativeNode(textbox, "", W + "txbxContent") || !NativeOne(textbox, W + "txbxContent")) return false;
         var content = textbox.Element(W + "txbxContent")!;
         if (!NativeNodeCore(content, "", [W + "p"], repeated: W + "p") || !content.HasElements) return false;
-        var ordinary = new XElement(W + "hdr", content.Elements().Select(element => new XElement(element)));
-        return OrdinaryHeaderFooterSourceReason(ordinary) is null && !HasDuplicateNativeProperties(ordinary) && !HasUnrepresentedNativeValues(ordinary);
+        return NativeMappedTextStory(content, source);
     }
+
+    // Validate each role BEFORE removing it from a recognition copy. Current/previous pPr,
+    // mark properties, tracked literal runs, links and field caches have different storage
+    // contracts; a shared generic "revision/field was read" whitelist would lose metadata.
+    private static bool NativeMappedTextStory(XElement content, NativeDrawingSource source)
+    {
+        var ordinary = new XElement(W + "hdr", content.Elements().Select(element => new XElement(element)));
+        if (HasDuplicateNativeProperties(ordinary)) return false;
+        foreach (var paragraph in ordinary.Elements())
+        {
+            if (paragraph.Name != W + "p") return false;
+            if (paragraph.Element(W + "pPr") is { } properties && !NativeTextParagraphProperties(properties, allowRevision: true, allowMark: true)) return false;
+            if (!NativeTextChildren(paragraph, source, RevisionKind.None, inHyperlink: false)) return false;
+        }
+        return NativeOrdinaryTextCopy(ordinary);
+    }
+
+    private static bool NativeTextParagraphProperties(XElement properties, bool allowRevision, bool allowMark)
+    {
+        if (properties.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+            || properties.Elements().GroupBy(element => element.Name).Any(group => group.Count() > 1)) return false;
+        if (properties.Element(W + "pStyle") is { } style && string.IsNullOrEmpty((string?)style.Attribute(W + "val"))) return false;
+        if (properties.Element(W + "pPrChange") is { } change)
+        {
+            if (!allowRevision || !NativeRevisionMetadata(change, W + "pPr") || properties.Elements().Last() != change) return false;
+            var previous = new XElement(change.Element(W + "pPr")!);
+            if (!NativeTextParagraphProperties(previous, allowRevision: false, allowMark: false)) return false;
+            change.Remove();
+        }
+        if (properties.Element(W + "rPr") is { } mark)
+        {
+            if (!allowMark || !NativeTextRunProperties(mark, isMark: true, allowChange: false)) return false;
+        }
+        if (properties.Element(W + "tabs") is { } tabs)
+        {
+            if (!NativeWordNode(tabs, "", W + "tab", repeated: true)) return false;
+            foreach (var tab in tabs.Elements())
+            {
+                var value = (string?)tab.Attribute(W + "val"); var leader = (string?)tab.Attribute(W + "leader");
+                if (!NativeWordNode(tab, "val pos leader") || !int.TryParse((string?)tab.Attribute(W + "pos"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _)
+                    || value is not ("left" or "right" or "center" or "decimal" or "clear")
+                    || leader is not (null or "none" or "dot" or "hyphen" or "underscore") || value == "clear" && leader is not null) return false;
+            }
+            tabs.Remove();
+        }
+        if (properties.Element(W + "bidi") is { } direction)
+        {
+            if (!NativeWordNode(direction, "val") || !NativeWordOnOff(direction.Attribute(W + "val"))) return false;
+            direction.Remove();
+        }
+        return NativeOrdinaryTextCopy(new XElement(W + "hdr", new XElement(W + "p", new XElement(properties))));
+    }
+
+    private static bool NativeTextRunProperties(XElement properties, bool isMark, bool allowChange)
+    {
+        if (properties.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration)
+            || properties.Elements().GroupBy(element => element.Name).Any(group => group.Count() > 1)) return false;
+        var markers = properties.Elements().Where(element => element.Name == W + "ins" || element.Name == W + "del").ToArray();
+        if (markers.Length > 1 || markers.Length != 0 && !isMark) return false;
+        foreach (var marker in markers)
+        { if (!NativeRevisionMetadata(marker)) return false; marker.Remove(); }
+        if (properties.Element(W + "rPrChange") is { } change)
+        {
+            if (!allowChange || isMark || !NativeRevisionMetadata(change, W + "rPr")) return false;
+            var previous = new XElement(change.Element(W + "rPr")!);
+            // FormatRevision stores formatting, not a previous character-style link.
+            if (previous.Element(W + "rStyle") is not null || !NativeTextRunProperties(previous, isMark: false, allowChange: false)) return false;
+            change.Remove();
+        }
+        if (properties.Element(W + "rStyle") is { } style && (isMark || string.IsNullOrEmpty((string?)style.Attribute(W + "val")))) return false;
+        return NativeOrdinaryTextCopy(new XElement(W + "hdr", new XElement(W + "p", new XElement(W + "r", new XElement(properties)))));
+    }
+
+    private static bool NativeTextChildren(XElement parent, NativeDrawingSource source, RevisionKind revision, bool inHyperlink)
+    {
+        foreach (var child in parent.Elements().ToArray())
+        {
+            if (child.Name == W + "pPr" && parent.Name == W + "p") continue;
+            if (child.Name == W + "r")
+            {
+                if (child.Element(W + "rPr") is { } properties && !NativeTextRunProperties(properties, isMark: false, allowChange: true)) return false;
+                foreach (var deleted in child.Elements(W + "delText").ToArray())
+                { if (revision != RevisionKind.Deleted) return false; deleted.Name = W + "t"; }
+                continue; // Ordinary remaining run content/attributes are checked after all roles.
+            }
+            if (child.Name == W + "ins" || child.Name == W + "del")
+            {
+                // The model's two-layer move/nested-revision policy is a separate capability.
+                // Do not collapse another wrapper's author/date into the innermost run.
+                if (revision != RevisionKind.None || !NativeRevisionMetadata(child, allowTextChildren: true) || !child.HasElements
+                    || !NativeTextChildren(child, source, child.Name == W + "ins" ? RevisionKind.Inserted : RevisionKind.Deleted, inHyperlink)) return false;
+                child.ReplaceWith(child.Elements().Select(element => new XElement(element)).ToArray());
+                continue;
+            }
+            if (child.Name == W + "hyperlink")
+            {
+                if (inHyperlink || child.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && attribute.Name != R + "id"
+                    && attribute.Name != W + "anchor" && attribute.Name != W + "tooltip") || HasNonWhitespaceText(child)) return false;
+                var id = (string?)child.Attribute(R + "id"); var anchor = (string?)child.Attribute(W + "anchor");
+                if ((id is null) == (anchor is null) || id?.Length == 0 || anchor?.Length == 0
+                    || child.Attribute(W + "tooltip") is { Value.Length: 0 }) return false;
+                if (id is not null && (!source.ValidRelationships || !source.Relationships.TryGetValue(id, out var relationship)
+                    || !relationship.IsExternal || relationship.Type != R.NamespaceName + "/hyperlink"
+                    || !source.DecodedHyperlinks.TryGetValue(id, out var decoded) || decoded != relationship.Target)) return false;
+                if (!child.HasElements || !NativeTextChildren(child, source, revision, inHyperlink: true)) return false;
+                child.ReplaceWith(child.Elements().Select(element => new XElement(element)).ToArray());
+                continue;
+            }
+            if (child.Name == W + "fldSimple")
+            {
+                // Known document-field kinds discard arbitrary instruction switches/dirty metadata.
+                // PAGE's empty-cache reader fallback also changes data, so it is not certified here.
+                if (revision != RevisionKind.None || inHyperlink || !NativeWordNode(child, "instr fldLock", W + "r") || !NativeOne(child, W + "r")
+                    || !string.Equals(((string?)child.Attribute(W + "instr"))?.Trim(), "PAGE", StringComparison.OrdinalIgnoreCase)
+                    || !NativeWordOnOff(child.Attribute(W + "fldLock"))) return false;
+                var cache = new XElement(child.Element(W + "r")!);
+                if (cache.Element(W + "rPr") is { } cacheProperties && (cacheProperties.Element(W + "rStyle") is not null
+                    || !NativeTextRunProperties(cacheProperties, isMark: false, allowChange: false))) return false;
+                if (!NativeWordNode(cache, "", W + "rPr", W + "t") || !NativeOne(cache, W + "t") || cache.Element(W + "t")!.Value.Length == 0) return false;
+                child.ReplaceWith(cache);
+                continue;
+            }
+            return false;
+        }
+        return true;
+    }
+
+    private static bool NativeRevisionMetadata(XElement element, XName? child = null, bool allowTextChildren = false)
+    {
+        if (element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration
+            && attribute.Name != W + "id" && attribute.Name != W + "author" && attribute.Name != W + "date")
+            || HasNonWhitespaceText(element) || !int.TryParse((string?)element.Attribute(W + "id"), NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out _)
+            || element.Attribute(W + "author") is { Value.Length: 0 } || element.Attribute(W + "date") is { Value.Length: 0 }) return false;
+        if (element.Attribute(W + "date") is { } date)
+        {
+            try { System.Xml.XmlConvert.ToDateTime(date.Value, System.Xml.XmlDateTimeSerializationMode.RoundtripKind); }
+            catch (FormatException) { return false; }
+        }
+        return allowTextChildren || (child is null ? !element.HasElements : element.Elements().Count() == 1 && element.Elements().Single().Name == child);
+    }
+
+    private static bool NativeWordNode(XElement element, string attributes, params XName[] children)
+        => NativeWordNodeCore(element, attributes, children, repeated: false);
+    private static bool NativeWordNode(XElement element, string attributes, XName child, bool repeated)
+        => NativeWordNodeCore(element, attributes, [child], repeated);
+    private static bool NativeWordNodeCore(XElement element, string attributes, XName[] children, bool repeated)
+    {
+        var allowed = attributes.Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(name => W + name).ToHashSet();
+        return !element.Attributes().Any(attribute => !attribute.IsNamespaceDeclaration && !allowed.Contains(attribute.Name)) && !HasNonWhitespaceText(element)
+            && element.Elements().All(child => children.Contains(child.Name))
+            && (repeated || !element.Elements().GroupBy(child => child.Name).Any(group => group.Count() > 1));
+    }
+    private static bool NativeWordOnOff(XAttribute? attribute)
+        => attribute is null || attribute.Value is "0" or "1" or "false" or "true" or "off" or "on";
+    private static bool NativeOrdinaryTextCopy(XElement ordinary)
+        => OrdinaryHeaderFooterSourceReason(ordinary) is null && !HasDuplicateNativeProperties(ordinary) && !HasUnrepresentedNativeValues(ordinary);
 
     private static bool NativeShapeProperties(XElement properties, bool picture)
     {
