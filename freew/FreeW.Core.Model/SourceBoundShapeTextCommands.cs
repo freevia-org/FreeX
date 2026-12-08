@@ -241,6 +241,7 @@ internal static class ShapeTextCommandAdmission
     {
         EditShapeTextParagraphCommand edit => edit.PureAdmissionRefusal,
         ReplaceSourceBoundShapeTextParagraphsCommand replace => replace.PureAdmissionRefusal,
+        PasteSourceBoundShapeTextParagraphsCommand paste => paste.PureAdmissionRefusal,
         _ => false
     };
     internal static void RequireWrite(TextDocument document, ref bool pureAdmissionRefusal)
