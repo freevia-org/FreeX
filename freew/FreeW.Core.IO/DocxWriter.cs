@@ -188,6 +188,7 @@ public static partial class DocxWriter
                 foreach (var run in paragraph.Runs)
                 {
                     if (run.Image is { } image) Drawing(image);
+                    if (run.WordArt is { } wordArt) Drawing(wordArt);
                     if (run.Shape is { } shape) Drawing(shape);
                     if (run.DrawingGroup is { } group) Drawing(group);
                 }
