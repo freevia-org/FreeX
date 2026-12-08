@@ -31,7 +31,7 @@ public sealed class SkiaPdfTextMeasurer : ITextMeasurer, IDisposable
 
         var typeface = ResolveTypeface(fontFamily, bold, italic);
         var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n');
-        using var font = new SKFont(typeface, (float)(fontSize > 0 ? fontSize : 1));
+        using var font = Free.Shared.Pdf.Skia.SkiaPdfTextFont.Create(typeface, (float)(fontSize > 0 ? fontSize : 1));
         var maxWidth = 0.0;
         foreach (var line in lines)
             maxWidth = Math.Max(maxWidth, font.MeasureText(line));

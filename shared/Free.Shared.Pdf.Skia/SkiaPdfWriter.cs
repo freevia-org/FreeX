@@ -1515,7 +1515,7 @@ public static class SkiaPdfWriter
             {
                 var runTypeface = ResolveRun(text, index, baseTypeface, out var runEnd);
                 var run = text[index..runEnd];
-                using var font = new SKFont(runTypeface, sizePoints);
+                using var font = SkiaPdfTextFont.Create(runTypeface, sizePoints);
                 canvas.DrawText(run, cursorX, baseline, SKTextAlign.Left, font, paint);
                 cursorX += font.MeasureText(run);
                 index = runEnd;

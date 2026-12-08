@@ -305,7 +305,7 @@ public static class SkiaXpsWriter
             {
                 var runTypeface = _textRenderer.ResolveRun(text.Text, index, typeface, out var end);
                 var run = text.Text[index..end];
-                using var font = new SKFont(runTypeface, (float)text.FontSize);
+                using var font = SkiaPdfTextFont.Create(runTypeface, (float)text.FontSize);
                 if (IsValidXmlText(run))
                 {
                     var glyphIds = font.GetGlyphs(run);
