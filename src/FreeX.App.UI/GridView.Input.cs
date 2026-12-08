@@ -675,20 +675,8 @@ public partial class GridView
             return;
         }
 
-        if (TryHitTestPivotRowLabelExpandCollapseButton(pos, out var pivotRowLabelAdornment))
+        if (TryHandlePivotLabelExpandCollapseClick(pos))
         {
-            PivotRowLabelExpandCollapseRequested?.Invoke(
-                pivotRowLabelAdornment.Cell,
-                !pivotRowLabelAdornment.IsExpanded);
-            e.Handled = true;
-            return;
-        }
-
-        if (TryHitTestPivotColumnLabelExpandCollapseButton(pos, out var pivotColumnLabelAdornment))
-        {
-            PivotColumnLabelExpandCollapseRequested?.Invoke(
-                pivotColumnLabelAdornment.Cell,
-                !pivotColumnLabelAdornment.IsExpanded);
             e.Handled = true;
             return;
         }
@@ -1023,6 +1011,27 @@ public partial class GridView
         {
             base.OnMouseLeftButtonDown(e);
         }
+    }
+
+    /// <summary>
+    /// Handles clicks on the rendered pivot row/column expand-collapse controls. Kept as a
+    /// small shared input path so the WPF grid can verify the same hit test that pointer input uses.
+    /// </summary>
+    internal bool TryHandlePivotLabelExpandCollapseClick(Point pos)
+    {
+        if (TryHitTestPivotRowLabelExpandCollapseButton(pos, out var rowAdornment))
+        {
+            PivotRowLabelExpandCollapseRequested?.Invoke(rowAdornment.Cell, !rowAdornment.IsExpanded);
+            return true;
+        }
+
+        if (TryHitTestPivotColumnLabelExpandCollapseButton(pos, out var columnAdornment))
+        {
+            PivotColumnLabelExpandCollapseRequested?.Invoke(columnAdornment.Cell, !columnAdornment.IsExpanded);
+            return true;
+        }
+
+        return false;
     }
 
     protected override void OnMouseRightButtonDown(MouseButtonEventArgs e)
