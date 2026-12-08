@@ -12,6 +12,7 @@ public sealed partial class DocumentView
     private sealed class HeaderFooterShapeClipboardWitness
     {
         private readonly DocumentView _owner;
+        private readonly TextDocument _document;
         private readonly HeaderFooterShapeCaretState _caret, _anchor;
         private readonly HeaderFooterShapeRenderInstance _instance;
         private readonly Paragraph[] _paragraphs;
@@ -19,27 +20,70 @@ public sealed partial class DocumentView
         private readonly NamedStyleInputCatalogSnapshot _catalog;
         private readonly RunFormatting _defaultRun;
         private readonly ParagraphFormatting _defaultParagraph;
+        private readonly DocumentTheme _theme;
+        private readonly ThemeScriptFonts? _scripts;
+        private readonly bool _useWordDefaultRun, _useWordDefaultLineSpacing;
+        private readonly FontSnapshot[] _fonts;
 
         internal HeaderFooterShapeClipboardWitness(DocumentView owner,
             HeaderFooterShapeCaretState caret, HeaderFooterShapeCaretState anchor,
             HeaderFooterShapeRenderInstance instance)
         {
-            _owner = owner; _caret = caret; _anchor = anchor; _instance = instance;
+            _owner = owner; _document = owner._doc; _caret = caret; _anchor = anchor; _instance = instance;
             _paragraphs = caret.Target.Shape.TextParagraphs.ToArray();
             _sources = _paragraphs.Select(paragraph => new StructuralRevisionSourceWitness(paragraph)).ToArray();
-            _catalog = new(owner._doc); _defaultRun = owner._doc.DefaultRun;
-            _defaultParagraph = owner._doc.DefaultParagraph with { TabStops = owner._doc.DefaultParagraph.TabStops.ToArray() };
+            _catalog = new(_document); _defaultRun = _document.DefaultRun;
+            _defaultParagraph = _document.DefaultParagraph with { TabStops = _document.DefaultParagraph.TabStops.ToArray() };
+            _theme = _document.Theme; _scripts = _document.ThemeScriptFonts;
+            _useWordDefaultRun = _document.UseWordApplicationDefaultRunFormatting;
+            _useWordDefaultLineSpacing = _document.UseWordApplicationDefaultLineSpacing;
+            _fonts = _document.EmbeddedFonts.Select(font => new FontSnapshot(font)).ToArray();
         }
 
-        internal bool IsCurrent => ReferenceEquals(_caret, _owner._headerFooterShapeCaret)
+        internal bool IsCurrent => ReferenceEquals(_document, _owner._doc)
+            && ReferenceEquals(_caret, _owner._headerFooterShapeCaret)
             && ReferenceEquals(_anchor, _owner._headerFooterShapeAnchor)
             && _owner.HeaderFooterShapeCaretCurrent(_caret) && _owner.HeaderFooterShapeCaretCurrent(_anchor)
             && _owner.IsHeaderFooterShapeRenderInstanceCurrent(_instance)
             && _paragraphs.SequenceEqual(_caret.Target.Shape.TextParagraphs, ReferenceEqualityComparer.Instance)
             && _sources.All(source => source.IsCurrent) && _catalog.IsCurrent
-            && _owner._doc.DefaultRun == _defaultRun
-            && (_owner._doc.DefaultParagraph with { TabStops = _defaultParagraph.TabStops }) == _defaultParagraph
-            && _owner._doc.DefaultParagraph.TabStops.SequenceEqual(_defaultParagraph.TabStops);
+            && _document.DefaultRun == _defaultRun
+            && (_document.DefaultParagraph with { TabStops = _defaultParagraph.TabStops }) == _defaultParagraph
+            && _document.DefaultParagraph.TabStops.SequenceEqual(_defaultParagraph.TabStops)
+            && _document.Theme == _theme && _document.ThemeScriptFonts == _scripts
+            && _document.UseWordApplicationDefaultRunFormatting == _useWordDefaultRun
+            && _document.UseWordApplicationDefaultLineSpacing == _useWordDefaultLineSpacing
+            && FontsAreCurrent();
+
+        private bool FontsAreCurrent()
+        {
+            var current = _document.EmbeddedFonts;
+            if (current.Count != _fonts.Length) return false;
+            for (var index = 0; index < _fonts.Length; index++)
+                if (!_fonts[index].IsCurrent(current[index])) return false;
+            return true;
+        }
+
+        private sealed class FontSnapshot(EmbeddedFont source)
+        {
+            private readonly EmbeddedFont _owner = source;
+            private readonly FaceSnapshot _regular = new(source.Regular), _bold = new(source.Bold),
+                _italic = new(source.Italic), _boldItalic = new(source.BoldItalic);
+
+            internal bool IsCurrent(EmbeddedFont current) => ReferenceEquals(_owner, current)
+                && _regular.IsCurrent(current.Regular) && _bold.IsCurrent(current.Bold)
+                && _italic.IsCurrent(current.Italic) && _boldItalic.IsCurrent(current.BoldItalic);
+        }
+
+        private sealed class FaceSnapshot(byte[]? source)
+        {
+            private readonly byte[]? _owner = source;
+            // The original array reference alone cannot witness same-array raw font changes.
+            private readonly byte[]? _bytes = source?.ToArray();
+
+            internal bool IsCurrent(byte[]? current) => ReferenceEquals(_owner, current)
+                && (_bytes is null ? current is null : current is not null && _bytes.AsSpan().SequenceEqual(current));
+        }
     }
 
     private HeaderFooterShapeClipboardWitness? CaptureHeaderFooterShapeClipboardWitness()
