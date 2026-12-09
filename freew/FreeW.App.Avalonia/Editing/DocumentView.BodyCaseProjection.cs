@@ -33,13 +33,28 @@ public sealed partial class DocumentView
                 start = end;
             }
         }
-        var projection = VisualCaseProjectionPlanner.Build(text, tokens);
+        // The extra profiles are admitted only by this BODY adapter and only for explicit raw
+        // English AllCaps. Inherited/null-language Unicode and other shared consumers keep their
+        // existing ASCII capability until separately qualified.
+        var unicodeCasePieces = pieces.Where(piece => (piece.Formatting.AllCaps || piece.Formatting.SmallCaps)
+            && HasNonAscii(text, piece.Start, piece.End)).ToArray();
+        var policy = unicodeCasePieces.Length > 0 && unicodeCasePieces.All(piece => piece.Source.Formatting.AllCaps
+            && !piece.Source.Formatting.SmallCaps
+            && string.Equals(piece.Source.Formatting.LanguageTag, "en-US", StringComparison.OrdinalIgnoreCase))
+            ? VisualCaseProjectionPolicy.EnUsBoundedAllCaps : VisualCaseProjectionPolicy.Ascii;
+        var projection = VisualCaseProjectionPlanner.Build(text, tokens, policy);
         // Unknown Unicode/language/typography retains the existing complete paragraph path.
         // This consumes the shared bounded policy; it does not add a Unicode casing policy.
         if (!projection.IsFullySupported) return null;
         return new(projection, projection.Clusters.Select(cluster => cluster.VisualStart)
             .Append(projection.VisualText.Length).Distinct().Order().ToArray(),
             projection.Tokens.Any(token => token.Format.SmallCaps));
+
+        static bool HasNonAscii(string source, int start, int end)
+        {
+            for (var index = start; index < end; index++) if (source[index] > '\u007f') return true;
+            return false;
+        }
     }
 
     private List<(int Start, int End, TextRunProperties Properties)> BodyCaseTextSpans(BodyCasePlan plan) =>

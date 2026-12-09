@@ -4,7 +4,7 @@ using System.Text;
 namespace FreeW.App.Presentation.DocumentView;
 
 /// <summary>
-/// Bounded display-only ASCII policy. Semantic text, source tokens and caller-authorized source
+/// Bounded display-only case policy, ASCII by default. Semantic text, source tokens and caller-authorized source
 /// maps remain unchanged. No application renderer is enabled by this helper. Unknown contexts
 /// are explicit source-preserving fallbacks, so adapters can decline a complete paragraph.
 /// </summary>
@@ -26,9 +26,16 @@ public static class VisualCaseProjectionPlanner
 
     public static VisualCaseProjection<TSource> Build<TSource>(string semanticText,
         IReadOnlyList<VisualCaseToken<TSource>> tokens) where TSource : notnull
+        => Build(semanticText, tokens, VisualCaseProjectionPolicy.Ascii);
+
+    /// <summary>Opt-in capabilities do not change semantic text or authorize a different source map.</summary>
+    public static VisualCaseProjection<TSource> Build<TSource>(string semanticText,
+        IReadOnlyList<VisualCaseToken<TSource>> tokens, VisualCaseProjectionPolicy policy) where TSource : notnull
     {
         ArgumentNullException.ThrowIfNull(semanticText);
         ArgumentNullException.ThrowIfNull(tokens);
+        if (policy is not (VisualCaseProjectionPolicy.Ascii or VisualCaseProjectionPolicy.EnUsBoundedAllCaps))
+            throw new ArgumentOutOfRangeException(nameof(policy));
         var snapshot = tokens.ToArray();
         Validate(semanticText, snapshot);
         var visual = new StringBuilder(semanticText.Length);
@@ -63,6 +70,13 @@ public static class VisualCaseProjectionPlanner
             {
                 var format = snapshot[firstToken].Format;
                 var reason = UnsupportedReason(emitted, format);
+                string? additionalText = null;
+                var additional = reason == VisualCaseIssueReason.UnsupportedUnicodeCluster
+                    && policy == VisualCaseProjectionPolicy.EnUsBoundedAllCaps
+                    && format.AllCaps && !format.SmallCaps && !format.ParagraphRtl && !format.RunRtl
+                    && string.Equals(format.ResolvedLanguageTag, "en-US", StringComparison.OrdinalIgnoreCase)
+                    && TryProjectEnUsAllCaps(emitted, out additionalText);
+                if (additional) reason = null;
                 if (reason is not null)
                 {
                     outcome = VisualCaseOutcome.SourcePreservingFallback;
@@ -76,14 +90,22 @@ public static class VisualCaseProjectionPlanner
                 }
                 else
                 {
-                    outcome = VisualCaseOutcome.ProjectedAscii;
-                    var character = emitted[0];
-                    var lower = character is >= 'a' and <= 'z';
-                    if (lower)
-                        emitted = character == 'i' && IsLanguage(format.ResolvedLanguageTag, "tr")
-                            ? "\u0130" : ((char)(character - ('a' - 'A'))).ToString();
-                    if (format.SmallCaps && (lower || character == ' '))
-                        sizeRole = VisualCaseSizeRole.ReducedSmallCapital;
+                    if (additional)
+                    {
+                        outcome = VisualCaseOutcome.ProjectedEnUsAllCaps;
+                        emitted = additionalText!;
+                    }
+                    else
+                    {
+                        outcome = VisualCaseOutcome.ProjectedAscii;
+                        var character = emitted[0];
+                        var lower = character is >= 'a' and <= 'z';
+                        if (lower)
+                            emitted = character == 'i' && IsLanguage(format.ResolvedLanguageTag, "tr")
+                                ? "\u0130" : ((char)(character - ('a' - 'A'))).ToString();
+                        if (format.SmallCaps && (lower || character == ' '))
+                            sizeRole = VisualCaseSizeRole.ReducedSmallCapital;
+                    }
                 }
             }
             visual.Append(emitted);
@@ -119,10 +141,66 @@ public static class VisualCaseProjectionPlanner
         return new(semanticText, visual.ToString(), snapshot, clusters.ToArray(), spans.ToArray(), issues.ToArray(), stops.ToArray());
     }
 
+    // Explicit finite application profiles. The Greek entries are positive cluster observations
+    // from en-US Word U023; identity entries admit the paragraph without guessing other Greek.
+    private static bool TryProjectEnUsAllCaps(string cluster, out string? projected)
+    {
+        if (TryProjectLatin1AllCaps(cluster, out projected)) return true;
+        projected = cluster switch
+        {
+            "\u03C3" or "\u03C2" => "\u03A3",
+            "\u03A3" => "\u03A3",
+            "\u03AC" => "\u0386",
+            "\u03B1\u0301" => "\u0391\u0301",
+            "\u0390" => "\u03AA",
+            "\u1F80" => "\u1F80",
+            _ => null,
+        };
+        return projected is not null && projected.Length == cluster.Length;
+    }
+
+    // A finite canonical single-accent alphabet: Latin-1 letters plus their uppercase closure.
+    // Normalization below classifies a copy only; the original spelling/mark order is emitted.
+    // This application policy does not infer general Unicode, SmallCaps or Word language behavior.
+    private static bool TryProjectLatin1AllCaps(string cluster, out string? projected)
+    {
+        projected = null;
+        if (cluster.Length == 1)
+        {
+            if (!TryLatin1Decomposition(cluster[0], out var original)) return false;
+            var upper = Rune.ToUpperInvariant(new Rune(cluster[0]));
+            if (!upper.IsBmp || !TryLatin1Decomposition((char)upper.Value, out var destination)
+                || destination[0] != UpperAscii(original[0]) || destination[1] != original[1]) return false;
+            projected = upper.ToString();
+        }
+        else if (cluster.Length == 2 && IsAsciiLatin(cluster[0])
+            && char.GetUnicodeCategory(cluster[1]) == UnicodeCategory.NonSpacingMark)
+        {
+            var composed = cluster.Normalize(NormalizationForm.FormC);
+            if (composed.Length != 1 || !TryLatin1Decomposition(composed[0], out var decomposition)
+                || decomposition[0] != cluster[0] || decomposition[1] != cluster[1]) return false;
+            projected = string.Concat(UpperAscii(cluster[0]), cluster[1]);
+        }
+        return projected is not null && projected.Length == cluster.Length;
+
+        static bool TryLatin1Decomposition(char character, out string decomposition)
+        {
+            decomposition = string.Empty;
+            // U+0178 is the sole uppercase closure outside Latin-1 (U+00FF -> U+0178).
+            if (character is not (>= '\u00C0' and <= '\u00FF') and not '\u0178') return false;
+            decomposition = character.ToString().Normalize(NormalizationForm.FormD);
+            return decomposition.Length == 2 && IsAsciiLatin(decomposition[0])
+                && char.GetUnicodeCategory(decomposition[1]) == UnicodeCategory.NonSpacingMark;
+        }
+        static bool IsAsciiLatin(char character) => character is >= 'A' and <= 'Z' or >= 'a' and <= 'z';
+        static char UpperAscii(char character) => character is >= 'a' and <= 'z' ? (char)(character - ('a' - 'A')) : character;
+    }
+
     private static VisualCaseIssueReason? UnsupportedReason(string cluster, VisualCaseFormat format)
     {
         if (format.AllCaps && format.SmallCaps) return VisualCaseIssueReason.InvalidCombinedCaseFlags;
-        // Source ASCII only. A combining/supplementary/other non-ASCII cluster is preserved as
+        // The default profile is ASCII only. Additional profile admission is explicit above.
+        // A combining/supplementary/other non-ASCII cluster is otherwise preserved as
         // a whole, not partially converted or normalized. Structural controls remain upstream
         // semantic tokens with no active case effect; only U+0020 has observed reduced sizing.
         if (cluster.Length != 1 || cluster[0] is < ' ' or > '~')

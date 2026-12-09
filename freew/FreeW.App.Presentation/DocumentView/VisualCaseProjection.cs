@@ -2,7 +2,9 @@ namespace FreeW.App.Presentation.DocumentView;
 
 public enum MappingAffinity { Backward, Forward }
 public enum VisualCaseSizeRole { Full, ReducedSmallCapital }
-public enum VisualCaseOutcome { NoCaseEffect, ProjectedAscii, ObservedBothRtlAllCapsSuppression, SourcePreservingFallback }
+public enum VisualCaseOutcome { NoCaseEffect, ProjectedAscii, ObservedBothRtlAllCapsSuppression, SourcePreservingFallback, ProjectedEnUsAllCaps }
+/// <summary>Additional display capability; existing callers retain the measured ASCII default.</summary>
+public enum VisualCaseProjectionPolicy { Ascii, EnUsBoundedAllCaps }
 public enum VisualCaseIssueReason
 {
     UnsupportedUnicodeCluster, UnsupportedLanguage, UnsupportedRtlCombination,
