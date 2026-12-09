@@ -598,7 +598,13 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
                     }
                     $global:LASTEXITCODE = 0
                 }
-                & __SCRIPT__ -ResultsDirectory artifacts/results __ARGUMENTS__
+                try {
+                    & __SCRIPT__ -ResultsDirectory artifacts/results __ARGUMENTS__
+                }
+                catch {
+                    [Console]::Error.WriteLine($_.Exception.ToString())
+                    exit 1
+                }
                 """;
             static string Literal(string value) => "'" + value.Replace("'", "''") + "'";
             script = script.Replace("__CALLS__", Literal(CallsPath))
