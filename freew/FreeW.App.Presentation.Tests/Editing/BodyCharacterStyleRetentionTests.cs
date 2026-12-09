@@ -1,4 +1,5 @@
 using System.Text.Json;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.IO;
 
