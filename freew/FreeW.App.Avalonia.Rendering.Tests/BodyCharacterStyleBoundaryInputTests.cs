@@ -15,24 +15,24 @@ public sealed partial class BodyPreeditLifecycleBoundaryTests
     {
         using var fixture = new Fixture("LEFTRIGHT", "LEFT", document =>
         {
-            var raw = DocumentEmbeddedFontTests.Formatting() with { LanguageTag = "en-US", ColorHex = "#602B80" };
-            document.DefaultRun = raw; document.Styles.Clear();
-            document.Styles["Normal"] = new DocumentStyle { Id = "Normal", Name = "Normal", IsDefault = true, Run = raw };
+            var sourceFormatting = DocumentEmbeddedFontTests.Formatting() with { LanguageTag = "en-US", ColorHex = "#602B80" };
+            document.DefaultRun = sourceFormatting; document.Styles.Clear();
+            document.Styles["Normal"] = new DocumentStyle { Id = "Normal", Name = "Normal", IsDefault = true, Run = sourceFormatting };
             document.Styles["BoundaryLeft"] = new DocumentStyle
                 { Id = "BoundaryLeft", Name = "Boundary Left", Type = StyleType.Character, Run = new() { Underline = true } };
             document.Styles["BoundaryRight"] = new DocumentStyle
-                { Id = "BoundaryRight", Name = "Boundary Right", Type = StyleType.Character, Run = new() { Strike = true } };
-            var paragraph = document.Paragraphs.Single(); paragraph.Runs.Clear();
-            paragraph.Runs.Add(new FreeW.Core.Model.Run("LEFT", raw) { StyleId = "BoundaryLeft" });
-            paragraph.Runs.Add(new FreeW.Core.Model.Run("RIGHT", raw) { StyleId = "BoundaryRight" });
+                { Id = "BoundaryRight", Name = "Boundary Right", Type = StyleType.Character, Run = new() { Strikethrough = true } };
+            var sourceParagraph = document.Paragraphs.Single(); sourceParagraph.Runs.Clear();
+            sourceParagraph.Runs.Add(new FreeW.Core.Model.Run("LEFT", sourceFormatting) { StyleId = "BoundaryLeft" });
+            sourceParagraph.Runs.Add(new FreeW.Core.Model.Run("RIGHT", sourceFormatting) { StyleId = "BoundaryRight" });
         });
         var paragraph = fixture.Document.Paragraphs.Single(); var originalRuns = paragraph.Runs.ToArray();
         paragraph.PlainText.Should().Be("LEFTRIGHT"); paragraph.Runs.Should().HaveCount(2);
         originalRuns[0].StyleId.Should().Be("BoundaryLeft"); originalRuns[1].StyleId.Should().Be("BoundaryRight");
         var raw = originalRuns[0].Formatting; originalRuns[1].Formatting.Should().BeSameAs(raw);
-        raw.Underline.Should().BeFalse(); raw.Strike.Should().BeFalse();
+        raw.Underline.Should().BeFalse(); raw.Strikethrough.Should().BeFalse();
         DocumentRunFormattingResolver.Resolve(fixture.Document, paragraph, originalRuns[0]).Underline.Should().BeTrue();
-        DocumentRunFormattingResolver.Resolve(fixture.Document, paragraph, originalRuns[1]).Strike.Should().BeTrue();
+        DocumentRunFormattingResolver.Resolve(fixture.Document, paragraph, originalRuns[1]).Strikethrough.Should().BeTrue();
         BoundaryStyleExport(fixture.Document, "LEFTRIGHT", 4);
         var paragraphFormat = paragraph.Formatting; var paragraphStyle = paragraph.StyleId;
         var defaultRun = fixture.Document.DefaultRun; var defaultParagraph = fixture.Document.DefaultParagraph;
@@ -64,9 +64,9 @@ public sealed partial class BodyPreeditLifecycleBoundaryTests
         for (var offset = 0; offset < 10; offset++)
         {
             var run = StyledRunAt(paragraph, offset); run.StyleId.Should().Be(offset < 5 ? "BoundaryLeft" : "BoundaryRight");
-            run.Formatting.Should().BeSameAs(raw); run.Formatting.Underline.Should().BeFalse(); run.Formatting.Strike.Should().BeFalse();
+            run.Formatting.Should().BeSameAs(raw); run.Formatting.Underline.Should().BeFalse(); run.Formatting.Strikethrough.Should().BeFalse();
             var resolved = DocumentRunFormattingResolver.Resolve(fixture.Document, paragraph, run);
-            resolved.Underline.Should().Be(offset < 5); resolved.Strike.Should().Be(offset >= 5);
+            resolved.Underline.Should().Be(offset < 5); resolved.Strikethrough.Should().Be(offset >= 5);
         }
         paragraph.Formatting.Should().BeSameAs(paragraphFormat); paragraph.StyleId.Should().Be(paragraphStyle);
         fixture.Document.DefaultRun.Should().BeSameAs(defaultRun); fixture.Document.DefaultParagraph.Should().BeSameAs(defaultParagraph);
@@ -106,7 +106,7 @@ public sealed partial class BodyPreeditLifecycleBoundaryTests
         fresh.Styles["BoundaryLeft"].Type.Should().Be(StyleType.Character);
         fresh.Styles["BoundaryLeft"].Run.Underline.Should().BeTrue();
         fresh.Styles["BoundaryRight"].Type.Should().Be(StyleType.Character);
-        fresh.Styles["BoundaryRight"].Run.Strike.Should().BeTrue();
+        fresh.Styles["BoundaryRight"].Run.Strikethrough.Should().BeTrue();
         var source = document.Paragraphs.Single();
         for (var offset = 0; offset < text.Length; offset++)
         {
@@ -114,9 +114,9 @@ public sealed partial class BodyPreeditLifecycleBoundaryTests
             run.StyleId.Should().Be(offset < leftLength ? "BoundaryLeft" : "BoundaryRight");
             run.Formatting.FontFamily.Should().Be(raw.FontFamily); run.Formatting.FontSizePt.Should().Be(raw.FontSizePt);
             run.Formatting.LanguageTag.Should().Be(raw.LanguageTag); run.Formatting.ColorHex.Should().Be(raw.ColorHex);
-            run.Formatting.Underline.Should().BeFalse(); run.Formatting.Strike.Should().BeFalse();
+            run.Formatting.Underline.Should().BeFalse(); run.Formatting.Strikethrough.Should().BeFalse();
             var resolved = DocumentRunFormattingResolver.Resolve(fresh, paragraph, run);
-            resolved.Underline.Should().Be(offset < leftLength); resolved.Strike.Should().Be(offset >= leftLength);
+            resolved.Underline.Should().Be(offset < leftLength); resolved.Strikethrough.Should().Be(offset >= leftLength);
         }
         Snapshot(document).Should().Be(before);
     }
