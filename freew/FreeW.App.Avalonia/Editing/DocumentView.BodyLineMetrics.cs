@@ -85,6 +85,25 @@ public sealed partial class DocumentView
         return result;
     }
 
+    // Only an already admitted SmallCaps retained plan uses this source-sized context.
+    // Existing AllCaps/scalar contexts and their source eligibility remain unchanged.
+    private double MeasureBodyCaseAdvance(Paragraph paragraph, ParagraphFormatting formatting, double naturalHeight)
+    {
+        var explicitMultiple = formatting.LineRule == LineSpacingRule.Multiple && formatting.LineSpacing > 0
+            && (formatting.LineSpacingIsSet || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001);
+        var referenceApplication = BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault
+            && (BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile).Intent == BodyLineSpacingIntent.ApplicationDefault
+                || _doc.Preserved.DocumentDefaults is not null);
+        var naturalSourceContext = (explicitMultiple || referenceApplication) && !_bodyLineMetricsHaveExclusionSources;
+        var existing = BodyLineMetrics(paragraph, formatting);
+        var context = new BodyLineMetricContext(naturalSourceContext ? naturalHeight : Math.Max(existing.MinimumNaturalHeight, naturalHeight));
+        if (BodyLineSpacingProfile != BodyApplicationLineSpacingProfile.ExistingBehavior
+            && (_bodyLineSpacingProfile is not null || naturalSourceContext))
+            context = context with { SpacingPlan = BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile) };
+        return context.Measure(naturalHeight, formatting,
+            context.SpacingPlan is null ? BodyNaturalLineHeightScale(paragraph, formatting) : 1).AdvanceHeight;
+    }
+
     private bool TryGetNaturalBodyStrutFormatting(Paragraph paragraph, ParagraphFormatting formatting, out RunFormatting strut)
     {
         strut = RunFormatting.Default;

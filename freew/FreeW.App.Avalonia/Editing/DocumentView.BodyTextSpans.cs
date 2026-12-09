@@ -81,10 +81,10 @@ public sealed partial class DocumentView
     }
     private sealed record LiteralTextPiece(Run Source, int Start, int End, RunFormatting Formatting, LinkInfo? Link, int? CommentId);
     private readonly record struct BodySoftMetadata(string? Url, string? Anchor, string? Tooltip, int? CommentId);
-    private sealed record PreparedLiteralLine(TextLine Line, double ExtraInset, double Width, double Height);
+    private sealed record PreparedLiteralLine(TextLine Line, double ExtraInset, double Width, double Height, BodyCaseLineBox? CaseBox = null);
     private sealed record BodyParagraphPlan(string Text, int[] Stops, List<LiteralTextPiece> Pieces, List<PreparedLiteralLine> Lines, TextRunCache ShapeCache, BodyCasePlan? CasePlan);
     private sealed record BodyTextLine(int Block, string Text, int[] Boundaries, TextLine Line,
-        IReadOnlyList<LiteralTextPiece> Pieces, int AnchorIndex, double AnchorDistance, double AdvanceHeight, double ColumnInset, BodyCasePlan? CasePlan);
+        IReadOnlyList<LiteralTextPiece> Pieces, int AnchorIndex, double AnchorDistance, double AdvanceHeight, double ColumnInset, BodyCasePlan? CasePlan, BodyCaseLineBox? CaseBox = null);
 
     private void ClearBodyTextLines()
     {
@@ -104,11 +104,12 @@ public sealed partial class DocumentView
         var text = paragraph.PlainText;
         var boundaries = StringInfo.ParseCombiningCharacters(text);
         var hasMultiUnitElement = HasMultiUnitLiteralTextElement(text, boundaries);
+        var hasSmallCaps = paragraph.Runs.Any(run => ResolveRunFmt(run, paragraph).SmallCaps);
         if (text.Length == 0 || !HeaderFooterTextServicesAvailable() || paragraph.DropCap is not null || _wrapExclusions.Count > 0)
             return false;
         if (!hasMultiUnitElement && (paragraph.BlockContentControl is not null || paragraph.BlockCustomXml is not null
             || paragraph.Frame is not null || paragraph.LegacyTextBoxFrame is not null || paragraph.FrameHorizontalAlignment is not null
-            || paragraph.MarkFormatting is not null || paragraph.MarkRevision != RevisionKind.None || paragraph.ParagraphFormatRevision is not null
+            || (paragraph.MarkFormatting is not null && !(hasSmallCaps && BodyCaseMarkHasSupportedTypography(paragraph))) || paragraph.MarkRevision != RevisionKind.None || paragraph.ParagraphFormatRevision is not null
             || paragraph.PreservedNumbering is not null || paragraph.SpanningFieldStart is not null
             || paragraph.SpanningFieldOwner is not null || paragraph.EndsSpanningField))
             return false;
@@ -122,7 +123,7 @@ public sealed partial class DocumentView
         BodySoftMetadata? previousVisibleMetadata = null;
         double? uniformTracking = null;
         var needsOptionalShaping = false;
-        var ordinaryAllCaps = false;
+        var ordinaryCase = false;
         foreach (var run in paragraph.Runs)
         {
             if (!IsUnicodeLiteralRun(run) || run.Control is not null || run.TableFormula is not null
@@ -152,8 +153,8 @@ public sealed partial class DocumentView
             var tracking = RunCharacterSpacingPlanner.ResolveAdvanceDip(formatting, PxPerPoint);
             if (!hasMultiUnitElement)
             {
-                ordinaryAllCaps |= formatting.AllCaps;
-                if (run.EmbeddedObject is not null || tracking != 0 || formatting.SmallCaps
+                ordinaryCase |= formatting.AllCaps || formatting.SmallCaps;
+                if (run.EmbeddedObject is not null || tracking != 0
                     || formatting.SymbolFont is not null || formatting.CharacterScalePercent is not (0 or 100)
                     || formatting.TextEffects is { } effects && !(effects with { ContextualAlternates = null }).IsEmpty)
                     return false;
@@ -181,8 +182,8 @@ public sealed partial class DocumentView
         }
         if (!hasMultiUnitElement)
         {
-            var casePlan = ordinaryAllCaps ? BuildBodyCasePlan(paragraph, BuildBodyTextPieces(paragraph).Pieces) : null;
-            if (casePlan is null && (ordinaryAllCaps || !needsOptionalShaping)) return false;
+            var casePlan = ordinaryCase ? BuildBodyCasePlan(paragraph, BuildBodyTextPieces(paragraph).Pieces) : null;
+            if (casePlan is null && (ordinaryCase || !needsOptionalShaping)) return false;
         }
         // No individual source run is required to contain a complete scalar: equal rendering
         // styles are coalesced over the whole backing string, while pieces retain run identity.
@@ -370,13 +371,27 @@ public sealed partial class DocumentView
                 var extra = index == 0 ? Math.Max(0, pf.FirstLineIndentPt * PxPerPoint)
                     : Math.Max(0, -pf.FirstLineIndentPt * PxPerPoint);
                 return (extra, Math.Max(20, available - extra));
-            }, line => lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight);
+            }, line => lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight,
+            casePlan is { HasSmallCaps: true } ? offset =>
+            {
+                var original = BodyCaseDefaultProperties(casePlan, pieces, offset);
+                return new GenericTextParagraphProperties(formattingProperties.FlowDirection, formattingProperties.TextAlignment,
+                    formattingProperties.FirstLineInParagraph, formattingProperties.AlwaysCollapsible, original,
+                    formattingProperties.TextWrapping, formattingProperties.LineHeight, formattingProperties.Indent, formattingProperties.LetterSpacing);
+            } : null,
+            casePlan is { HasSmallCaps: true } ? line =>
+            {
+                var box = BodyCasePhysicalLineBox(paragraph, casePlan, pieces, line);
+                return (MeasureBodyCaseAdvance(paragraph, pf, box.NaturalHeight), box);
+            } : null);
         return new BodyParagraphPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache, casePlan);
     }
 
     private static (List<PreparedLiteralLine> Lines, TextRunCache ShapeCache) FormatLiteralTextLines(
         ITextSource source, TextParagraphProperties formattingProperties,
-        Func<int, (double ExtraInset, double Width)> widthForLine, Func<TextLine, double> advanceForLine)
+        Func<int, (double ExtraInset, double Width)> widthForLine, Func<TextLine, double> advanceForLine,
+        Func<int, TextParagraphProperties>? propertiesForOffset = null,
+        Func<TextLine, (double Advance, BodyCaseLineBox Box)>? measureCaseLine = null)
     {
         var prepared = new List<PreparedLiteralLine>();
         // Split lines borrow pre-wrap shaped runs: keep this cache until all lines are disposed.
@@ -388,7 +403,7 @@ public sealed partial class DocumentView
             while (true)
             {
                 var (extra, width) = widthForLine(prepared.Count);
-                var line = TextFormatter.Current.FormatLine(source, offset, width, formattingProperties, previousLine?.TextLineBreak, shapeCache);
+                var line = TextFormatter.Current.FormatLine(source, offset, width, propertiesForOffset?.Invoke(offset) ?? formattingProperties, previousLine?.TextLineBreak, shapeCache);
                 if (line is null) break;
                 if (line.Length <= 0)
                 {
@@ -396,9 +411,17 @@ public sealed partial class DocumentView
                     throw new InvalidOperationException("The text formatter did not advance its UTF-16 source.");
                 }
                 double height;
-                try { height = advanceForLine(line); }
+                BodyCaseLineBox? caseBox = null;
+                try
+                {
+                    if (measureCaseLine is not null)
+                    {
+                        var measured = measureCaseLine(line); height = measured.Advance; caseBox = measured.Box;
+                    }
+                    else height = advanceForLine(line);
+                }
                 catch { line.Dispose(); throw; }
-                prepared.Add(new(line, extra, width, height));
+                prepared.Add(new(line, extra, width, height, caseBox));
                 offset += line.Length;
                 previousLine = line;
                 if (line.TextLineBreak?.TextEndOfLine is TextEndOfParagraph) break;
@@ -604,7 +627,7 @@ public sealed partial class DocumentView
                     _placed.Add(new PlacedChar(block, start, x + startDistance, y, 0, item.Height,
                         BodyPieceAtOffset(pieces, start).Formatting, '\0', Sentinel: true, ShapedText: ""));
                 _bodyTextLines.Add(new(block, text, stops, line, pieces, anchorIndex, startDistance, item.Height,
-                    leftInset + pf.IndentLeftPt * PxPerPoint + item.ExtraInset, plan.CasePlan));
+                    leftInset + pf.IndentLeftPt * PxPerPoint + item.ExtraInset, plan.CasePlan, item.CaseBox));
                 if (ParagraphDecorationVisualPlanner.HasInk(pf))
                     _paragraphDecorations.Add(new(new Rect(x - 2, y, item.Width + 4, item.Height), pf, paragraph, block, 0));
                 if (lineIndex == 0 && marker is not null)
@@ -651,13 +674,13 @@ public sealed partial class DocumentView
         }
     }
 
-    private GenericTextRunProperties BodyTextProperties(RunFormatting formatting)
+    private GenericTextRunProperties BodyTextProperties(RunFormatting formatting, RunFormatting? logicalFormatting = null)
     {
-        var original = HeaderFooterRunProperties(formatting);
+        var original = HeaderFooterRunProperties(logicalFormatting ?? formatting);
         var decorations = new TextDecorationCollection();
         if (formatting.Underline) foreach (var decoration in TextDecorations.Underline) decorations.Add(decoration);
         if (formatting.Strikethrough) foreach (var decoration in TextDecorations.Strikethrough) decorations.Add(decoration);
-        return new GenericTextRunProperties(original.Typeface, original.FontRenderingEmSize,
+        return new GenericTextRunProperties(original.Typeface, logicalFormatting is null ? original.FontRenderingEmSize : FontSizePx(formatting),
             textDecorations: decorations.Count > 0 ? decorations : null,
             foregroundBrush: original.ForegroundBrush, cultureInfo: original.CultureInfo, fontFeatures: original.FontFeatures);
     }
@@ -717,7 +740,7 @@ public sealed partial class DocumentView
                     var tint = IsCommentResolved(commentRange.Value) ? ResolvedCommentTintBrush : CommentTintBrush;
                     context.FillRectangle(tint, new Rect(origin.X + left, origin.Y, right - left, item.AdvanceHeight));
                 }
-            item.Line.Draw(context, origin);
+            item.Line.Draw(context, BodyGlyphOrigin(item));
         }
     }
 
@@ -745,7 +768,7 @@ public sealed partial class DocumentView
         if (item is null) return false;
         var origin = BodyTextOrigin(item);
         rect = new Rect(origin.X + BodySourceDistance(item, _caret.Offset),
-            origin.Y, 1.5, item.Line.Height);
+            origin.Y, 1.5, BodyNaturalTextHeight(item));
         return true;
     }
 
@@ -821,6 +844,7 @@ public sealed partial class DocumentView
                 var width = Math.Max(0, BodyInsertionDistance(item.Line, visualStops, next) - x);
                 var source = first;
                 string? family = null;
+                double? em = null;
                 foreach (var run in item.Line.TextRuns)
                 {
                     if (run is ShapedTextRun shaped && start >= source && start < source + run.Length)
@@ -828,11 +852,12 @@ public sealed partial class DocumentView
                         family = PdfFamilyForSelectedGlyphs(
                             BodyPieceAtOffset(item.Pieces, BodyVisualToSource(item.CasePlan, start, MappingAffinity.Backward)).Formatting.FontFamily,
                             shaped.ShapedBuffer.GlyphTypeface);
+                        em = shaped.GlyphRun.FontRenderingEmSize;
                         break;
                     }
                     source += run.Length;
                 }
-                yield return new(start, text, x, width, family, item.Line.Baseline);
+                yield return new(start, text, x, width, family, BodyTextBaseline(item), EmSizeDip: em);
             }
             yield break;
         }
@@ -844,7 +869,7 @@ public sealed partial class DocumentView
             {
                 var formatting = BodyPieceAtOffset(item.Pieces, BodyVisualToSource(item.CasePlan, position, MappingAffinity.Forward)).Formatting;
                 yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width,
-                    PdfFamilyForSelectedGlyphs(formatting.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true), item.Line.Baseline);
+                    PdfFamilyForSelectedGlyphs(formatting.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true), BodyTextBaseline(item), EmSizeDip: shaped.GlyphRun.FontRenderingEmSize);
                 distance += shaped.Size.Width;
             }
             position += run.Length;
@@ -864,7 +889,7 @@ public sealed partial class DocumentView
                 var face = DocumentEmbeddedFontScope.Face(formatting.Bold, formatting.Italic);
                 if (fonts.TryCapture(shaped, face, out var key, out var shaping))
                     yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width,
-                        key, item.Line.Baseline, shaping, shaped.GlyphRun.FontRenderingEmSize);
+                        key, BodyTextBaseline(item), shaping, shaped.GlyphRun.FontRenderingEmSize);
                 else
                 {
                     legacy ??= BodyPdfSpans(item).ToArray();
@@ -896,7 +921,7 @@ public sealed partial class DocumentView
                 // Validate and copy the whole retained line before adding any of its ops.
                 // An unsupported drawing must fail before the PDF writer touches its target;
                 // retaining guessed or partial decorations would silently change the content.
-                if (!TryCopyBodyPdfDecorations(item, origin, out var owners, out var unsupported))
+                if (!TryCopyBodyPdfDecorations(item, BodyGlyphOrigin(item), out var owners, out var unsupported))
                     throw new NotSupportedException($"Shaped body PDF decorations cannot be preserved: {unsupported}");
                 if (!TryAssociateBodyPdfDecorations(spans, owners, out afterSpan))
                     throw new NotSupportedException("Shaped body PDF text and retained decoration ownership do not agree.");
@@ -923,8 +948,8 @@ public sealed partial class DocumentView
                 var widthPt = span.Width / PxPerPoint;
                 var decoration = RunDecorationVisualPlanner.Build(formatting, PxPerPoint);
                 if (decoration.BackgroundColorHex is { } background)
-                    pages[page].Add(new PdfFillRect(xPt, yPt - item.Line.Height / PxPerPoint,
-                        widthPt, item.Line.Height / PxPerPoint, ParseColor(background)));
+                    pages[page].Add(new PdfFillRect(xPt, yPt - BodyNaturalTextHeight(item) / PxPerPoint,
+                        widthPt, BodyNaturalTextHeight(item) / PxPerPoint, ParseColor(background)));
                 // BodyTextProperties uses BaselineAlignment.Baseline: TextLine.Draw aligns
                 // every accepted run at the line's measured baseline, including mixed sizes
                 // and fallback faces. Keep the existing line-top origin for bounds/decorations.
