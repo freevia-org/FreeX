@@ -231,6 +231,13 @@ public static class DocumentCompare
         // paragraph-level LCS above, but sufficient to diff the common case (a table edited in place) while
         // never guessing at a structural table insertion/move. See DiffTableIfMatched.
         var originalTables = original.Blocks.OfType<Table>().ToList();
+        var originalTableParagraphLimits = new List<int>();
+        var paragraphsBeforeBlock = 0;
+        foreach (var originalBlock in original.Blocks)
+        {
+            if (originalBlock is Paragraph) paragraphsBeforeBlock++;
+            else if (originalBlock is Table) originalTableParagraphLimits.Add(paragraphsBeforeBlock);
+        }
         var tableOrdinal = 0;
 
         // Paragraph-level LCS over plain text picks the "anchors": revised paragraphs whose text is exactly
@@ -243,6 +250,14 @@ public static class DocumentCompare
         var revisedAnchorToOriginal = new Dictionary<int, int>();
         foreach (var (originalIndex, revisedIndex) in matches)
             revisedAnchorToOriginal[revisedIndex] = originalIndex;
+
+        // A structural barrier cannot consume an original paragraph that a later revised
+        // paragraph already owns as an LCS anchor, even when table order differs.
+        var nextOriginalAnchor = new int[revisedParagraphs.Count + 1];
+        nextOriginalAnchor[^1] = originalParagraphs.Count;
+        for (var index = revisedParagraphs.Count - 1; index >= 0; index--)
+            nextOriginalAnchor[index] = revisedAnchorToOriginal.TryGetValue(index, out var followingOriginalIndex)
+                ? followingOriginalIndex : nextOriginalAnchor[index + 1];
 
         var moveIds = FindWholeParagraphMoves(
             originalParagraphs,
@@ -263,10 +278,13 @@ public static class DocumentCompare
         {
             if (block is not Paragraph revisedParagraph)
             {
-                // A non-paragraph block ends the current gap region: resolve buffered paragraphs up to the
-                // end of the original list, then clone (or, for a matched table, diff) the block through in
-                // place.
-                ResolveGap(originalParagraphs.Count);
+                // A matched table's physical source position bounds its preceding paragraph gap.
+                // An unmatched block can consume only the gap before the next existing paragraph
+                // anchor. Neither case moves future anchored text ahead of this revised block.
+                var originalLimit = nextOriginalAnchor[revisedParagraphOrdinal];
+                if (block is Table && tableOrdinal < originalTables.Count)
+                    originalLimit = Math.Min(originalLimit, originalTableParagraphLimits[tableOrdinal]);
+                ResolveGap(Math.Max(prevOriginalAnchor + 1, originalLimit));
                 if (block is Table revisedTable)
                 {
                     var matchedOriginalTable = tableOrdinal < originalTables.Count ? originalTables[tableOrdinal] : null;
