@@ -345,10 +345,10 @@ public sealed partial class DocumentView
     {
         if (TryHeaderFooterFontInsertionPoint(out var caret, out var point))
         {
-            var witness = CaptureHeaderFooterShapeClipboardWitness();
-            if (witness is null) return null;
+            var insertionWitness = CaptureHeaderFooterShapeClipboardWitness();
+            if (insertionWitness is null) return null;
             var owner = new HeaderFooterFontInsertion(caret, point, _editingSession, _bus, _caretBindingIdentity,
-                _clipboardModelGeneration, witness);
+                _clipboardModelGeneration, insertionWitness);
             if (!HeaderFooterFontInsertionIsCurrent(owner)) return null;
             return new(FontOwner.HeaderFooterShape, _doc, (caret.Target.Shape, caret.Source, point), [], true,
                 caret.Source, caret.Offset, HeaderFooterInsertion: owner);
