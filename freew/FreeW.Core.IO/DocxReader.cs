@@ -9277,6 +9277,10 @@ public static partial class DocxReader
         if (previousSets.Length != 1)
             throw new InvalidDataException("A run-property change requires exactly one complete previous rPr.");
         var previousProperties = previousSets[0];
+        var previousStyles = previousProperties.Elements(W + "rStyle").ToArray();
+        if (previousStyles.Length > 1 || previousStyles.Length == 1
+            && string.IsNullOrEmpty((string?)previousStyles[0].Attribute(W + "val")))
+            throw new InvalidDataException("A previous run style requires one nonempty raw style ID.");
         var previous = ReadRunFormatting(previousProperties);
         var author = rPrChange.Attribute(W + "author")?.Value;
         var date = rPrChange.Attribute(W + "date")?.Value;
