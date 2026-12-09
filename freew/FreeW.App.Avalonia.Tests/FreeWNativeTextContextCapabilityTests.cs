@@ -153,6 +153,24 @@ public sealed class FreeWNativeTextContextCapabilityTests
     ];
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SelfConsistentSubstituteBytesCannotActivateTheQualifiedIntegratedLeaf(bool bundle)
+    {
+        using var fixture = new PackageFixture(bundle);
+        fixture.Hash.Should().NotBe(FreeWNativeTextContextCapability.EmbeddedNativeSha256);
+        fixture.Manifest["embeddedNativeSha256"].Should().Be(FreeWNativeTextContextCapability.EmbeddedNativeSha256);
+        // The file helper proves this is a coherent byte/hash/sidecar fixture, not corruption.
+        FreeWNativeTextContextCapability.VerifyPackage(fixture.DirectoryPath, fixture.Hash, _ => true)
+            .Should().BeTrue();
+        var calls = 0;
+        // This is the same entry point used by VerifyCurrentProcessBridge, without loading code.
+        FreeWNativeTextContextCapability.VerifyActivatedPackage(fixture.DirectoryPath, fixture.Hash,
+            _ => { calls++; return true; }).Should().BeFalse();
+        calls.Should().Be(0, "an unqualified native hash must be rejected before the loaded-image probe");
+    }
+
+    [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]

@@ -47,7 +47,7 @@ internal static class FreeWNativeTextContextCapability
             return false;
         var hashes = typeof(FreeWNativeTextContextCapability).Assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
             .Where(attribute => attribute.Key == AssemblyHashKey).Select(attribute => attribute.Value).ToArray();
-        return hashes.Length == 1 && VerifyPackage(AppContext.BaseDirectory, hashes[0], VerifyAlreadyLoadedMarker);
+        return hashes.Length == 1 && VerifyActivatedPackage(AppContext.BaseDirectory, hashes[0], VerifyAlreadyLoadedMarker);
     }
 
     internal static bool MatchesManagedVersion(string? version) =>
@@ -70,6 +70,12 @@ internal static class FreeWNativeTextContextCapability
             return false;
         }
     }
+
+    // Activation must use the exact qualified embedded leaf, not merely a self-consistent
+    // replacement file and assembly metadata. Keep the loaded-image/marker proof downstream.
+    internal static bool VerifyActivatedPackage(string directory, string? assemblyHash, Func<string, bool> verifyLoadedMarker) =>
+        string.Equals(assemblyHash, EmbeddedNativeSha256, StringComparison.OrdinalIgnoreCase)
+        && VerifyPackage(directory, assemblyHash, verifyLoadedMarker);
 
     // Kept separate from the loader so malformed/missing package evidence can be tested without
     // loading a native library. The signed library hash is also pinned in the managed assembly.
