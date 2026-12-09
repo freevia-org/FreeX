@@ -26,9 +26,10 @@ public sealed partial class DocumentView
                 var end = start + 1;
                 while (end < piece.End && IsBodySoftLineBreak(text[end]) == structural) end++;
                 var format = piece.Formatting;
+                // Unlabelled BODY text follows the application English proofing default.
                 tokens.Add(new(piece, start, end - start, VisualCaseSourceMap.Identity(start, end - start),
                     new(format.FontSizePt ?? DefaultFontSizePt, !structural && format.AllCaps, false,
-                        format.LanguageTag, pf.Rtl, format.Rtl)));
+                        format.LanguageTag ?? "en", pf.Rtl, format.Rtl)));
                 start = end;
             }
         }
