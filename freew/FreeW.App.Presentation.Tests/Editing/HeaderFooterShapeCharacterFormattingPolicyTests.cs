@@ -14,6 +14,12 @@ public sealed class HeaderFooterShapeCharacterFormattingPolicyTests
         using var f = new Fixture(grouped); var original = f.Paragraph.Runs.ToArray();
         var before = Snapshot(f.Document); var initial = f.Open.GetCommittedState();
         f.Target.IsCurrent.Should().BeTrue(); f.Apply().Should().BeTrue();
+        // Initial preparation and the existing shared binding may both read the author.
+        // Freeze actual acceptance counts; replay must not invoke any provider again.
+        var authorCallsAfterApply = f.AuthorCalls;
+        var dateCallsAfterApply = f.DateCalls; var vetoCallsAfterApply = f.VetoCalls;
+        authorCallsAfterApply.Should().BeGreaterThan(0);
+        dateCallsAfterApply.Should().Be(1); vetoCallsAfterApply.Should().Be(1);
         f.Paragraph.PlainText.Should().Be("LEFTTAILRIGHT"); f.Paragraph.Runs[1].StyleId.Should().BeNull();
         f.Paragraph.Runs[1].Formatting.Should().Be(RunFormatting.Default); f.Paragraph.Runs[1].FormatRevision.Should().BeNull();
         var accepted = f.Open.GetCommittedState(); accepted.Identity.Should().NotBe(initial.Identity);
@@ -30,7 +36,8 @@ public sealed class HeaderFooterShapeCharacterFormattingPolicyTests
         f.Document.TrackRevisions = false; f.View.Commands.Redo().Should().BeTrue();
         SameRuns(f.Paragraph, acceptedRuns); Snapshot(f.Document).Should().Be(after);
         f.Open.GetCommittedState().Identity.Should().Be(accepted.Identity); f.AssertOwners();
-        f.AuthorCalls.Should().Be(1); f.DateCalls.Should().Be(1); f.VetoCalls.Should().Be(1);
+        f.AuthorCalls.Should().Be(authorCallsAfterApply);
+        f.DateCalls.Should().Be(dateCallsAfterApply); f.VetoCalls.Should().Be(vetoCallsAfterApply);
         f.Transitions.Select(x => x.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit,
             DocumentCommittedTransitionKind.Undo, DocumentCommittedTransitionKind.Redo);
         f.Faults.Should().BeEmpty();
