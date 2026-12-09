@@ -3878,7 +3878,7 @@ public sealed partial class MainWindow : Window
             return new FreeWEditorContextMenuState(
                 CanUndo: canEdit && history?.CanUndo == true,
                 CanRedo: canEdit && history?.CanRedo == true,
-                HasSelection: editor.SelectedText.Length > 0,
+                HasSelection: editor.HasSelection,
                 CanPaste: editor.CanPasteProvider?.Invoke() == true,
                 CanEdit: canEdit);
         };

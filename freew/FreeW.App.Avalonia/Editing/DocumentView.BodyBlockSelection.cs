@@ -57,6 +57,12 @@ public sealed partial class DocumentView
         return captured.Status == QuickPartRichCaptureStatus.Captured && ReferenceEquals(selection, CurrentBodyBlockSelection())
             ? captured.Content!.Materialize().Document : null;
     }
+    private bool BodyBlockSelectionContains(Avalonia.Point point)
+    {
+        if (CurrentBodyBlockSelection() is not { } selection) return false;
+        return _cellHits.Any(hit => hit.Rect.Contains(point) && hit.Block >= 0 && hit.Block < _doc.Blocks.Count
+            && selection.Blocks.Any(block => ReferenceEquals(block, _doc.Blocks[hit.Block])));
+    }
     private void DrawBodyBlockSelection(DrawingContext context)
     {
         if (CurrentBodyBlockSelection() is not { } selection) return;

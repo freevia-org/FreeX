@@ -18807,7 +18807,6 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
-        RetireBodyBlockSelection();
         RetireActivePreedit();
         DropDrawingPreviewForInput();
         base.OnPointerPressed(e);
@@ -18817,6 +18816,8 @@ public sealed partial class DocumentView : Control
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrlOrMeta = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
+        var preserveBlockSelection = updateKind == PointerUpdateKind.RightButtonPressed && BodyBlockSelectionContains(point);
+        if (!preserveBlockSelection) RetireBodyBlockSelection();
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryHeaderFooterShapeHit(point, shift))
         { e.Handled = true; return; }
         if (updateKind == PointerUpdateKind.LeftButtonPressed) ClearHeaderFooterShapeCaret();
@@ -18835,6 +18836,8 @@ public sealed partial class DocumentView : Control
 
         if (updateKind == PointerUpdateKind.RightButtonPressed)
         {
+            if (preserveBlockSelection)
+            { OpenEditorContextMenu(); e.Handled = true; return; }
             PositionCaretForContextMenu(point);
             // AV-CCEDIT: with the caret in a header/footer, PositionCaretForContextMenu deliberately
             // leaves it there -- so the body hit test below would resolve the click against whatever body
