@@ -35,6 +35,9 @@ internal static partial class Program
         Action<MainWindow, LocalAppDiagnostics?>? externalStartupCoordinator)
     {
         LocalAppDiagnostics? diagnostics = null;
+        // macOS forwards -psn_ and "-AppleLanguages (xx)" style defaults overrides as arguments;
+        // they are not documents to open.
+        startupArguments = PlatformLaunchArguments.RemoveSystemArguments(startupArguments, OperatingSystem.IsMacOS());
         return SisterAvaloniaProgramRunner.Run(
             startupArguments,
             new SisterAvaloniaProgramSpec(

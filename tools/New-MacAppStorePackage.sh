@@ -98,6 +98,18 @@ publish_args=(
 dotnet "${publish_args[@]}"
 test -x "$app/Contents/MacOS/FreeX"
 
+# Replace the .NET apphost with a launcher that links CoreFoundation. A sandboxed app whose main
+# executable does not link CoreFoundation is denied launchservicesd during AppKit startup and
+# aborts; the launcher also finds the managed app in Contents/Resources/dotnet (see launcher.c).
+case "$runtime" in
+  osx-arm64) launcher_arch="arm64" ;;
+  osx-x64) launcher_arch="x86_64" ;;
+esac
+xcrun clang -O2 -Wall -Werror -arch "$launcher_arch" -mmacosx-version-min=12.0 \
+  -DAPP_DLL='"FreeX.dll"' "$packaging_dir/AppStore/launcher.c" \
+  -framework CoreFoundation -o "$app/Contents/MacOS/FreeX"
+otool -L "$app/Contents/MacOS/FreeX" | grep -q CoreFoundation
+
 # createdump is a helper executable the sandbox would have to re-authorize; store builds do not
 # collect native dumps, so leave it out.
 rm -f "$app/Contents/MacOS/createdump"
@@ -146,6 +158,17 @@ for entry in "$app/Contents/MacOS"/* "$app/Contents/MacOS"/.[!.]*; do
   ln -s "../Resources/dotnet/$name" "$app/Contents/MacOS/$name"
 done
 
+# The .NET host resolves the app folder through the FreeX.dll symlink to Resources/dotnet, so the
+# native libraries (libhostfxr, libhostpolicy, libcoreclr, Skia, ...) that stay in MacOS must be
+# reachable from there too.
+for entry in "$app/Contents/MacOS"/*; do
+  name="$(basename "$entry")"
+  if [[ -f "$entry" && ! -L "$entry" && "$name" != "FreeX" ]] && is_macho "$entry"; then
+    ln -s "../../MacOS/$name" "$dotnet_dir/$name"
+  fi
+done
+test -L "$dotnet_dir/libhostfxr.dylib"
+
 entitlements="$stage_root/FreeX.entitlements"
 if [[ "$adhoc" == "true" ]]; then
   # Without a provisioning profile the identifier keys cannot be granted; drop them.
@@ -161,6 +184,10 @@ else
 fi
 plutil -lint "$entitlements"
 if grep -q '{{' "$entitlements"; then echo "Unreplaced token in entitlements." >&2; exit 1; fi
+
+# Build machines may tag files with extended attributes that productbuild would carry into the
+# payload as AppleDouble ._ files; clear what can be cleared before signing.
+xattr -cr "$app" 2>/dev/null || true
 
 # Sign nested code first (inside-out), then the bundle with the entitlements.
 while IFS= read -r -d '' code; do

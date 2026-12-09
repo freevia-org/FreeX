@@ -27,7 +27,11 @@ The Mac package is also sandboxed (`Packaging/macos/AppStore/FreeX.entitlements`
 file read/write through the Open/Save panels, app-scoped bookmarks, printing, outgoing network
 (opt-in crash reports, help links), and JIT for the .NET runtime. Only Mach-O code stays in
 `Contents/MacOS`; managed assemblies and data move to `Contents/Resources/dotnet` behind relative
-symlinks, which App Store validation requires.
+symlinks, which App Store validation requires, and the native libraries are linked back from there
+because the .NET host treats `Resources/dotnet` as the app folder. The main executable is a small
+launcher (`Packaging/macos/AppStore/launcher.c`) instead of the .NET apphost: a sandboxed app whose
+main executable does not link CoreFoundation is denied launchservicesd and aborts in AppKit
+startup, which is what the stock apphost does.
 
 ## Running it
 
