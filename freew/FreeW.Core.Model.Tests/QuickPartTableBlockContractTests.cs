@@ -230,14 +230,23 @@ public sealed class QuickPartTableBlockContractTests
     }
 
     [Fact]
-    public void WholeTableValueCaptureDoesNotInventUnrepresentedInsertionParagraphEndpoints()
+    public void WholeTableValueCaptureUsesPhysicalBlockSidesAndOriginalDestinationParagraphEdges()
     {
         var source = Source(); var result = QuickPartRichCapture.CaptureBlocks(source, [new(source.Blocks[1])]);
         result.Status.Should().Be(QuickPartRichCaptureStatus.Captured);
         var destination = Document("LEFTdropRIGHT"); var original = destination.Blocks[0];
         QuickPartBodyInsertTarget.TryCapture(destination, 0, 4, 0, 8, out var target, out _).Should().BeTrue();
-        QuickPartBodyInsertCommand.TryPrepare(target!, result.Content!, out var command, out _).Should().BeFalse();
-        command.Should().BeNull(); destination.Blocks[0].Should().BeSameAs(original); destination.Styles.Should().BeEmpty();
+        QuickPartBodyInsertCommand.TryPrepare(target!, result.Content!, out var command, out var refusal).Should().BeTrue(refusal);
+        // No incoming paragraph endpoints were invented: only the original destination is split.
+        destination.Blocks[0].Should().BeSameAs(original); destination.Styles.Should().BeEmpty();
+        var bus = new DocumentCommandBus(new Context(destination)); bus.Execute(command!);
+        destination.Blocks.Select(block => block.GetType()).Should().Equal(typeof(Paragraph), typeof(Table), typeof(Paragraph));
+        ((Paragraph)destination.Blocks[0]).PlainText.Should().Be("LEFT");
+        ((Paragraph)destination.Blocks[2]).PlainText.Should().Be("RIGHT");
+        ((Table)destination.Blocks[1]).Rows[0].Cells[0].PlainText.Should().Be("A1");
+        command!.CaretBlockIndex.Should().Be(2); command.CaretOffset.Should().Be(0);
+        bus.Undo().Should().BeTrue(); destination.Blocks.Should().ContainSingle().Which.Should().BeSameAs(original);
+        source.Blocks[1].Should().BeOfType<Table>().Which.Rows[0].Cells[0].PlainText.Should().Be("A1");
     }
 
     internal static TextDocument Source()
