@@ -156,9 +156,26 @@ internal sealed partial class QuickPartResourceDelta
                         copied.Formatting = formatting;
                     }
                 }
+                // Equal pPr does not establish the imported ordinary-cell application profile.
+                // Keep authored metrics admissible; an omitted profile needs an exact context.
+                if (MayUseOmittedCellLineProfile(sourceContext, source, cell, original)
+                    != MayUseOmittedCellLineProfile(PlanningContext, output, destinationCell, paragraph))
+                { refusal = "The omitted table-cell line profile requires a source-preserving application context."; return false; }
             }
         }
         table = output; return true;
+
+        static bool MayUseOmittedCellLineProfile(TextDocument context, Table table, TableCell cell, Paragraph paragraph)
+        {
+            var format = ParagraphStyleCascade.Resolve(context, paragraph);
+            return context.Preserved.DocumentDefaults is not null && context.UseWordApplicationDefaultLineSpacing
+                && table.CellSpacingPt is not > 0 && cell.TextDirection == CellTextDirection.Horizontal
+                && cell.WrapText && !cell.FitText && cell.Paragraphs.Count == 1 && paragraph.MarkFormatting is null
+                && !format.Rtl && format.ListKind == ListKind.None && format.LineRule == LineSpacingRule.Multiple
+                && !format.LineSpacingIsSet && Math.Abs(format.LineSpacing - ParagraphFormatting.Default.LineSpacing) <= 0.0001
+                && paragraph.Runs.Any(run => !string.IsNullOrWhiteSpace(run.Text))
+                && paragraph.Runs.All(run => !StoryParagraphRunEditPlanner.IsAtomic(run));
+        }
     }
 
     private bool EffectsContextIsRepresentable(TextDocument source, RunFormatting effective, out string? refusal)
