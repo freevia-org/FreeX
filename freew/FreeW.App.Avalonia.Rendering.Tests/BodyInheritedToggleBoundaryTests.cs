@@ -77,7 +77,8 @@ public sealed class BodyInheritedToggleBoundaryTests
         ranges[0].IncludesParagraphMark.Should().BeTrue(); ranges[0].StartOffset.Should().Be(0); ranges[0].EndOffset.Should().Be(4);
         ranges[1].Paragraph.Should().BeSameAs(f.Next); ranges[1].StartOffset.Should().Be(0); ranges[1].EndOffset.Should().Be(0);
         Effective(f, f.Paragraph.Runs[0]).Bold.Should().BeTrue();
-        DocumentRunFormattingResolver.Resolve(f.Document, f.Paragraph, f.Paragraph.MarkFormatting).Bold.Should().BeFalse();
+        f.Paragraph.MarkFormatting.Should().NotBeNull();
+        DocumentRunFormattingResolver.Resolve(f.Document, f.Paragraph, f.Paragraph.MarkFormatting!).Bold.Should().BeFalse();
         var before = Snapshot(f.Document); var mark = f.Paragraph.MarkFormatting;
         var initial = f.Owner.GetCommittedState(); var transitions = new List<DocumentCommittedTransition>();
         using var observer = f.Owner.ObserveCommittedTransitions(transitions.Add, _ => { });
