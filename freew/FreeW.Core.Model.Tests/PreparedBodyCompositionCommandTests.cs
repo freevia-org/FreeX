@@ -30,6 +30,26 @@ public sealed class PreparedBodyCompositionCommandTests
         bus.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(original); bus.GetCommittedState().Identity.Should().Be(saved.Identity);
         bus.Redo().Should().BeTrue(); paragraph.Runs.Should().Equal(after); bus.GetCommittedState().Identity.Should().Be(accepted.Identity);
     }
+    [Fact]
+    public void EmptyLiteralAfterStateRemainsEmptyAndReplaysOriginalRunOwners()
+    {
+        var document = Source(out var paragraph);
+        var originalRuns = paragraph.Runs.ToArray();
+        var prepared = Draft(document);
+        var empty = prepared.Current.ToParagraph(); empty.Runs.Clear();
+        var bus = new DocumentCommandBus(new Context(document)); var saved = bus.GetCommittedState();
+        var command = prepared.CreateLiteralEdit(empty, new(0, 0));
+        command.Should().NotBeNull(); paragraph.Runs.Should().Equal(originalRuns);
+        bus.Execute(command!);
+        paragraph.Runs.Should().BeEmpty(); paragraph.PlainText.Should().BeEmpty();
+        command!.Receipt.Should().NotBeNull(); command.Receipt!.IsCurrent.Should().BeTrue();
+        command.Receipt.CaretOffset.Should().Be(0); command.Receipt.SelectionLength.Should().Be(0);
+        bus.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(originalRuns);
+        bus.GetCommittedState().Identity.Should().Be(saved.Identity);
+        bus.Redo().Should().BeTrue(); paragraph.Runs.Should().BeEmpty();
+        paragraph.PlainText.Should().BeEmpty(); command.Receipt.IsCurrent.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("run")] [InlineData("value")] [InlineData("catalog")] [InlineData("policy")]
     public void ForeignChangesBeforeAcceptanceRefuseWithoutWritesOrHistory(string change)

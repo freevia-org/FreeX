@@ -71,9 +71,15 @@ public sealed class PreparedBodyCompositionCommand : IDocumentCommand, IDocument
         var paragraph = accepted.ToParagraph();
         // Canonical runs use the existing typed literal coalescer. Virtual provenance pieces are
         // useful while marked, but are not an excuse to create different equal-format run seams.
-        var normalized = StoryParagraphRunEditPlanner.PlanReplace(new Paragraph(), 0, 0, paragraph.Runs.ToArray())
-            ?? throw new ArgumentException("The accepted composition is not a literal run plan.", nameof(accepted));
-        paragraph.Runs.Clear(); paragraph.Runs.AddRange(normalized.Runs);
+        // An admitted literal planner can intentionally leave zero runs (for example, removing
+        // an AutoFormat list marker). PlanReplace rejects a zero-length insertion of no runs as
+        // a no-op; that does not make this accepted, source-bound empty after-state invalid.
+        if (paragraph.Runs.Count > 0)
+        {
+            var normalized = StoryParagraphRunEditPlanner.PlanReplace(new Paragraph(), 0, 0, paragraph.Runs.ToArray())
+                ?? throw new ArgumentException("The accepted composition is not a literal run plan.", nameof(accepted));
+            paragraph.Runs.Clear(); paragraph.Runs.AddRange(normalized.Runs);
+        }
         _snapshot = StoryParagraphCompositionLedger.Create(paragraph, accepted.Selection,
             StoryParagraphCompositionLedger.RangeBoundaryPolicy.UnicodeScalar, StoryParagraphCompositionLedger.ExplicitInsertPolicy.MeasuredWithActiveMark,
             StoryParagraphCompositionLedger.SelectionPolicy.NativeComposedCharacters)!.Current;
