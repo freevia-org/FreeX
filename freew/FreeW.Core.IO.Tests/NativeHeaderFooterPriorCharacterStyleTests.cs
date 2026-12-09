@@ -118,9 +118,34 @@ public sealed class NativeHeaderFooterPriorCharacterStyleTests
         var bus = new DocumentCommandBus(new Context(document));
         bus.Execute(new ReplaceParagraphRunsCommand(0, paragraph =>
         { paragraph.Runs.Clear(); paragraph.Runs.Add(new Run("BODY_EDITED")); }));
-        var saved = Save(document); Part(saved, "word/header1.xml").Should().Equal(originalHeader);
-        var fresh = Read(saved); fresh.Header!.IsReadOnly.Should().BeTrue();
-        fresh.Header.OriginalSource.Should().NotBeNull(); fresh.Paragraphs.Single().PlainText.Should().Be("BODY_EDITED");
+        var story = document.Header; var source = story.OriginalSource!;
+        source.Constraints.Should().HaveFlag(HeaderFooterSourceConstraints.WriterOwnedDependencies);
+        source.MatchesParts(document.Preserved.Parts, document.Preserved.ContentTypeDefaults).Should().BeTrue();
+        var parts = document.Preserved.Parts.ToArray(); var partBytes = parts.Select(part => part.Bytes.ToArray()).ToArray();
+        var originalPart = parts.Single(part => part.PartName == "/word/header1.xml");
+        originalPart.Bytes.Should().Equal(originalHeader);
+        var body = document.Paragraphs.Single(); var bodyRuns = body.Runs.ToArray();
+        var beforeBody = JsonSerializer.Serialize(body); var styles = document.Styles.ToArray();
+        var beforeCatalog = JsonSerializer.Serialize(document.Styles); var beforeProperties = JsonSerializer.Serialize(document.Properties);
+        var before = bus.GetCommittedState(); var changed = 0; bus.Changed += () => changed++;
+        bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
+        using var destination = new MemoryStream(); destination.Write(new byte[] { 1, 3, 5, 7, 9 }); destination.Position = 2;
+        var beforeDestination = destination.ToArray(); var beforePosition = destination.Position;
+        Action save = () => DocxFileAdapter.Docx().Save(document, destination);
+
+        save.Should().Throw<NotSupportedException>().WithMessage("*unsupported reference or package-policy transformation*");
+
+        destination.ToArray().Should().Equal(beforeDestination); destination.Position.Should().Be(beforePosition);
+        document.Header.Should().BeSameAs(story); story.OriginalSource.Should().BeSameAs(source); story.Paragraphs.Should().BeEmpty();
+        source.MatchesParts(document.Preserved.Parts, document.Preserved.ContentTypeDefaults).Should().BeTrue();
+        document.Preserved.Parts.Should().Equal(parts);
+        for (var index = 0; index < parts.Length; index++) parts[index].Bytes.Should().Equal(partBytes[index]);
+        body.Runs.Should().Equal(bodyRuns); body.PlainText.Should().Be("BODY_EDITED"); JsonSerializer.Serialize(body).Should().Be(beforeBody);
+        document.Styles.Should().HaveCount(styles.Length);
+        foreach (var pair in styles) document.Styles[pair.Key].Should().BeSameAs(pair.Value);
+        JsonSerializer.Serialize(document.Styles).Should().Be(beforeCatalog); JsonSerializer.Serialize(document.Properties).Should().Be(beforeProperties);
+        bus.GetCommittedState().Identity.Should().Be(before.Identity); changed.Should().Be(0);
+        bus.CanUndo.Should().BeTrue(); bus.CanRedo.Should().BeFalse();
         Part(input, "word/header1.xml").Should().Equal(originalHeader);
     }
 
