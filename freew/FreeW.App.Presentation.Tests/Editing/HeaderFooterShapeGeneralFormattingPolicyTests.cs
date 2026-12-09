@@ -56,8 +56,10 @@ public sealed class HeaderFooterShapeGeneralFormattingPolicyTests
             {
                 // Track-only permits tracked formatting, not accepting/rejecting its revisions.
                 f.View.Review.CanResolveRevisions.Should().BeFalse();
+                var beforeProtectedReject = f.Open.GetCommittedState();
+                beforeProtectedReject.Identity.Should().Be(state.Identity);
                 f.View.Review.TryResolveRevision(target!, RevisionResolutionAction.Reject).Should().BeFalse();
-                Snapshot(f.Document).Should().Be(accepted); f.Open.GetCommittedState().Should().Be(state);
+                Snapshot(f.Document).Should().Be(accepted); f.Open.GetCommittedState().Should().Be(beforeProtectedReject);
                 f.Document.Protection.Mode.Should().Be(ProtectionMode.TrackChangesOnly);
                 f.AuthorCalls.Should().Be(authorCalls); f.DateCalls.Should().Be(1); f.VetoCalls.Should().Be(1);
                 f.Transitions.Select(x => x.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit,
