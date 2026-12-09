@@ -92,6 +92,24 @@ public sealed class QuickPartRunFormattingBridgeTests
         destination.Styles.Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UnresolvedSourceThemePropertiesRefuseInsteadOfBindingToTheDestination(bool color)
+    {
+        var source = Document("Face", 12, "#000000");
+        source.DefaultRun = RunFormatting.Default;
+        var raw = color
+            ? new RunFormatting { ThemeColor = new WordThemeColor("accent1", "auto") }
+            : new RunFormatting { ThemeFonts = new RunThemeFontTokens(EastAsia: "unknown") };
+        var paragraph = new Paragraph { Runs = { new Run("source", raw) } }; source.Blocks.Add(paragraph);
+        var destination = Document("Target", 20, "#FFFFFF"); var target = new Paragraph("target");
+        QuickPartRunFormattingBridge.TryProject(source, paragraph, paragraph.Runs[0], destination, target, null,
+            out var projected, out var reason).Should().BeFalse();
+        projected.Should().BeSameAs(RunFormatting.Default); reason.Should().NotBeNullOrWhiteSpace();
+        paragraph.Runs[0].Formatting.Should().BeSameAs(raw); target.PlainText.Should().Be("target");
+    }
+
     private static TextDocument Document(string font, double size, string color)
     {
         var document = TextDocument.CreateEmpty(); document.Blocks.Clear(); document.Styles.Clear();

@@ -30,6 +30,12 @@ public static class QuickPartRunFormattingBridge
             refusal = "The captured character formatting contains an invalid numeric value.";
             return false;
         }
+        if (desired.ThemeColor is not null && desired.ColorHex is null
+            || UnresolvedFontTokens(desired) is not null)
+        {
+            refusal = "The captured theme properties have no resolved source appearance.";
+            return false;
+        }
 
         // A resolved false/default must not mean 'inherit the destination heading's value'.
         // Keep the original raw properties in the stored fragment; these are insertion properties.
@@ -42,6 +48,11 @@ public static class QuickPartRunFormattingBridge
             | (!desired.Rtl ? RunToggleOverrides.Rtl : 0);
         var candidate = desired with
         {
+            // These are absolute insertion properties. Keeping a theme token beside its cached
+            // literal lets another document's theme reinterpret that literal on a later open.
+            // The lossless fragment still keeps the original theme linkage for future editing.
+            ThemeColor = null,
+            ThemeFonts = null,
             ExplicitlyOff = off,
             CharacterSpacingExplicitZero = desired.CharacterSpacingPt == 0,
             PositionExplicitZero = desired.PositionPt == 0,
@@ -93,6 +104,7 @@ public static class QuickPartRunFormattingBridge
         NumberForm = value.NumberForm == NumberForm.DefaultExplicit ? NumberForm.Default : value.NumberForm,
         NumberSpacing = value.NumberSpacing == NumberSpacing.DefaultExplicit ? NumberSpacing.Default : value.NumberSpacing,
         ThemeFonts = UnresolvedFontTokens(value),
+        ThemeColor = value.ColorHex is not null ? null : value.ThemeColor,
         TextEffects = value.TextEffects?.IsEmpty == true ? null : value.TextEffects,
     };
 
