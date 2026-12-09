@@ -191,12 +191,13 @@ public static class SlicerTimelinePanePlanner
         List<SlicerModel>? visible = null;
         foreach (var slicer in slicers)
         {
-            // A slicer renders on the active sheet when it has a drawing anchor AND either it is connected
-            // to a pivot on this sheet (pivot slicers) OR its drawing is hosted on this sheet (table
-            // slicers, which carry no SourcePivotTableName).
+            // A drawing is displayed on the worksheet that owns its anchor. Pivot connections decide
+            // which data the slicer filters, not which sheet owns the drawing. Older/native models with
+            // no resolved drawing-host sheet retain the pivot-sheet fallback.
             if (slicer.DrawingAnchor is not null &&
-                (IsConnectedToPivotOnSheet(slicer.SourcePivotTableName, activePivotNames) ||
-                 IsAnchoredOnSheet(slicer.SourceSheetName, activeSheetName)))
+                (HasDrawingHostSheet(slicer.SourceSheetName)
+                    ? IsAnchoredOnSheet(slicer.SourceSheetName, activeSheetName)
+                    : IsConnectedToPivotOnSheet(slicer.SourcePivotTableName, activePivotNames)))
             {
                 visible ??= new List<SlicerModel>(slicers.Count);
                 visible.Add(slicer);
@@ -215,8 +216,9 @@ public static class SlicerTimelinePanePlanner
         foreach (var timeline in timelines)
         {
             if (timeline.DrawingAnchor is not null &&
-                (IsConnectedToPivotOnSheet(timeline.SourcePivotTableName, activePivotNames) ||
-                 IsAnchoredOnSheet(timeline.SourceSheetName, activeSheetName)))
+                (HasDrawingHostSheet(timeline.SourceSheetName)
+                    ? IsAnchoredOnSheet(timeline.SourceSheetName, activeSheetName)
+                    : IsConnectedToPivotOnSheet(timeline.SourcePivotTableName, activePivotNames)))
             {
                 visible ??= new List<TimelineModel>(timelines.Count);
                 visible.Add(timeline);
@@ -238,6 +240,9 @@ public static class SlicerTimelinePanePlanner
     private static bool IsAnchoredOnSheet(string? sourceSheetName, string activeSheetName) =>
         !string.IsNullOrWhiteSpace(sourceSheetName) &&
         string.Equals(sourceSheetName, activeSheetName, StringComparison.Ordinal);
+
+    private static bool HasDrawingHostSheet(string? sourceSheetName) =>
+        !string.IsNullOrWhiteSpace(sourceSheetName);
 
     private sealed class ActivePivotNameSetCache
     {
