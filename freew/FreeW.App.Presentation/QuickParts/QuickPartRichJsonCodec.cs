@@ -22,6 +22,7 @@ internal static class QuickPartRichJsonCodec
         options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
         options.Converters.Add(new LineSourceConverter());
         options.Converters.Add(new ParagraphSourceConverter());
+        options.Converters.Add(new CellBordersConverter());
         return options;
     }
 
@@ -80,6 +81,55 @@ internal static class QuickPartRichJsonCodec
     }
 
     private sealed record Envelope(string Kind, QuickPartFragmentData Data);
+    private sealed class CellBordersConverter : JsonConverter<CellBorders>
+    {
+        public override CellBorders Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options)
+        {
+            using var document = JsonDocument.ParseValue(ref reader);
+            var value = document.RootElement;
+            if (value.ValueKind != JsonValueKind.Object) throw new JsonException("Cell borders require an object.");
+            foreach (var property in value.EnumerateObject())
+                if (property.Name is not ("Top" or "Left" or "Bottom" or "Right"
+                    or "TopAbsence" or "LeftAbsence" or "BottomAbsence" or "RightAbsence"
+                    or "NoTop" or "NoLeft" or "NoBottom" or "NoRight" or "IsEmpty"))
+                    throw new JsonException("Unknown cell-border property.");
+            // Old writers emitted both typed values and boolean aliases. The typed value is
+            // authoritative regardless of property order; boolean-only entries keep their old meaning.
+            CellBorderAbsence Absence(string typed, string alias)
+            {
+                var legacy = value.TryGetProperty(alias, out var old) ? old.GetBoolean() : (bool?)null;
+                if (!value.TryGetProperty(typed, out var raw))
+                    return legacy == true ? CellBorderAbsence.Nil : CellBorderAbsence.Unspecified;
+                var result = raw.Deserialize<CellBorderAbsence>(options);
+                if (!Enum.IsDefined(result)) throw new JsonException("Unknown cell-border absence.");
+                return result;
+            }
+            CellBorderEdge? Edge(string name) => value.TryGetProperty(name, out var edge)
+                ? edge.Deserialize<CellBorderEdge>(options) : null;
+            if (value.TryGetProperty("IsEmpty", out var empty)) _ = empty.GetBoolean();
+            return new CellBorders
+            {
+                Top = Edge("Top"), Left = Edge("Left"), Bottom = Edge("Bottom"), Right = Edge("Right"),
+                TopAbsence = Absence("TopAbsence", "NoTop"), LeftAbsence = Absence("LeftAbsence", "NoLeft"),
+                BottomAbsence = Absence("BottomAbsence", "NoBottom"), RightAbsence = Absence("RightAbsence", "NoRight")
+            };
+        }
+        public override void Write(Utf8JsonWriter writer, CellBorders value, JsonSerializerOptions options)
+        {
+            writer.WriteStartObject();
+            foreach (var (name, edge, absence) in new[]
+            {
+                ("Top", value.Top, value.TopAbsence), ("Left", value.Left, value.LeftAbsence),
+                ("Bottom", value.Bottom, value.BottomAbsence), ("Right", value.Right, value.RightAbsence)
+            })
+            {
+                if (!Enum.IsDefined(absence)) throw new JsonException("Unknown cell-border absence.");
+                writer.WritePropertyName(name); JsonSerializer.Serialize(writer, edge, options);
+                writer.WritePropertyName(name + "Absence"); JsonSerializer.Serialize(writer, absence, options);
+            }
+            writer.WriteEndObject();
+        }
+    }
     private sealed class LineSourceConverter : JsonConverter<InheritedLineSpacingSource>
     {
         public override InheritedLineSpacingSource Read(ref Utf8JsonReader reader, Type type, JsonSerializerOptions options) =>
