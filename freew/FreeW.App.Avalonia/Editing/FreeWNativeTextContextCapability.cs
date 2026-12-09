@@ -15,8 +15,7 @@ internal static class FreeWNativeTextContextCapability
     internal const string NativeSourceMode = "integrated-source-embedded-v1";
     internal const string GeneratedHeaderSha256 = "9ea6769ada280beec0652067e057269b4a35bbf9f613908aee9e325dc7687fbb";
     internal const string EmbeddedNativeSha256 = "68fd1d83681ff64253665ca72e4dda51f42eee16765645383c23d6cce2648353";
-    // HELD until this producer has an actual native/managed qualification envelope.
-    internal const string IntegratedQualificationSha256 = "";
+    internal const string IntegratedQualificationSha256 = "de4dd907bc055fab1fb2a50002c1d5674b8f6f5fc7b9c999937b2ef6a4b25958";
     internal const string IdlSha256 = "06a5ebbec0207955291ec75e69dff000a436974155d959a481986b73f1a1c73c";
     internal const string DependencyCommit = "ac1c7946221f90519a9c9923469514da39b1d5cd";
     internal const string DependencyTree = "ee1d60a330ce1429fee21c9378d8952ba40de77d";
