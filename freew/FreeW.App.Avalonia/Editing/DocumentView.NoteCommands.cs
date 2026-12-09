@@ -49,21 +49,10 @@ public sealed partial class DocumentView
     {
         var paragraph = range.Address.Paragraph;
         if (HasNativeNoteCaret || range.From != range.To || point.AfterAtomic
-            || !RestrictEditingEnforcementPolicy.From(range.Owner.Document.Protection, range.Owner.Document.MarkedAsFinal)
-                .Allows(RestrictEditingOperationKind.BodyFormatting)
             || !TryLiveNoteTarget(out _, out var current, out var display, out var start, out var end, allowTrackedLiteral: true)
             || start != end || !ReferenceEquals(current.Paragraph, paragraph)
             || !TryNotePoint(display, start, out var actual) || actual != point
-            || !NoteLiteralEditPlanner.TryOffset(paragraph, point, out var offset) || offset != range.From
-            || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)) return false;
-        if (point.SourceRun is { } run && (StoryParagraphRunEditPlanner.IsAtomic(run)
-            || run.Revision is not (RevisionKind.None or RevisionKind.Inserted) || run.NestedRevision is not null || run.MoveRevisionId is not null
-            || run.Control?.Kind is not null and not (ContentControlKind.PlainText or ContentControlKind.RichText)
-            || ContentControlInteractionPlanner.IsContentControlLocked(run.Control))) return false;
-        foreach (var step in range.Address.Container.Path)
-            if (ContentControlInteractionPlanner.IsBlockContentControlLocked(step.Table.BlockContentControl)
-                || ContentControlInteractionPlanner.IsContentControlLocked(step.Row.RowContentControl?.Properties)
-                || ContentControlInteractionPlanner.IsContentControlLocked(step.Cell.CellContentControl?.Properties)) return false;
-        return true;
+            || !NoteLiteralEditPlanner.TryOffset(paragraph, point, out var offset) || offset != range.From) return false;
+        return NoteCharacterFormattingAdmission.CanSetInsertionFormatting(range.Address, point);
     }
 }
