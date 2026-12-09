@@ -53,7 +53,7 @@ public sealed class QuickPartZeroFieldBookmarkTests
         JsonSerializer.Serialize(p).Should().Be(before); var bus = new DocumentCommandBus(new Context(destination)); bus.Execute(command!);
         var actual = (Paragraph)destination.Blocks[0]; actual.PlainText.Should().Be("LR"); actual.Runs[1].FieldKind.Should().Be(RunFieldKind.Date);
         actual.BookmarkBoundaries.Select(b => b.RunIndex).Should().Equal(2, 2);
-        command!.CaretPoint!.Value.SourceRun.Should().BeSameAs(actual.Runs[1]); command.CaretPoint.Value.AfterAtomic.Should().BeTrue();
+        command!.CaretPoint!.Value.SourceRun.Should().BeSameAs(actual.Runs[1]); command.CaretPoint!.Value.AfterAtomic.Should().BeTrue();
         bus.Undo().Should().BeTrue(); destination.Blocks[0].Should().BeSameAs(p); JsonSerializer.Serialize(p).Should().Be(before);
         bus.Redo().Should().BeTrue(); destination.Blocks[0].Should().BeSameAs(actual); source.Blocks[0].Should().BeSameAs(phrase);
     }

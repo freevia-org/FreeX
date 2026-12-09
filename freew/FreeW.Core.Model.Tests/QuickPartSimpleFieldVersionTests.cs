@@ -34,7 +34,7 @@ public sealed class QuickPartSimpleFieldVersionTests
         var atomic = actual.Runs.Single(run => run.FieldKind == RunFieldKind.Date);
         atomic.FieldLocked.Should().BeTrue(); atomic.FieldCodeVisible.Should().BeTrue();
         var caret = command!.CaretPoint; caret.Should().NotBeNull(); caret!.Value.SourceRun.Should().BeSameAs(actual.Runs[after ? 2 : 1]);
-        caret.Value.SourceRun!.Text.Should().Be("X"); caret.Value.Offset.Should().Be(1); caret.Value.AfterAtomic.Should().BeFalse();
+        caret!.Value.SourceRun!.Text.Should().Be("X"); caret!.Value.Offset.Should().Be(1); caret!.Value.AfterAtomic.Should().BeFalse();
         bus.Undo().Should().BeTrue(); document.Blocks[0].Should().BeSameAs(original); original.Runs[1].Should().BeSameAs(field);
         bus.GetCommittedState().Identity.Should().Be(initial.Identity); bus.Redo().Should().BeTrue(); document.Blocks[0].Should().BeSameAs(actual);
     }
@@ -54,8 +54,8 @@ public sealed class QuickPartSimpleFieldVersionTests
         command!.IsApplied.Should().BeTrue(); bus.CanUndo.Should().BeTrue(); bus.GetCommittedState().Identity.Should().NotBe(initial.Identity);
         var actual = (Paragraph)destination.Blocks[0]; actual.PlainText.Should().Be("LR"); actual.Runs.Should().HaveCount(3);
         var inserted = actual.Runs[1]; inserted.FieldKind.Should().Be(RunFieldKind.Date); inserted.Text.Should().BeEmpty();
-        command.CaretPoint!.Value.SourceRun.Should().BeSameAs(inserted); command.CaretPoint.Value.AfterAtomic.Should().BeTrue();
-        command.CaretPoint.Value.RunIndex.Should().Be(1); command.CaretPoint.Value.Offset.Should().Be(0);
+        command.CaretPoint!.Value.SourceRun.Should().BeSameAs(inserted); command.CaretPoint!.Value.AfterAtomic.Should().BeTrue();
+        command.CaretPoint!.Value.RunIndex.Should().Be(1); command.CaretPoint!.Value.Offset.Should().Be(0);
         bus.Undo().Should().BeTrue(); destination.Blocks[0].Should().BeSameAs(original);
         bus.Redo().Should().BeTrue(); destination.Blocks[0].Should().BeSameAs(actual); source.Blocks[0].Should().BeSameAs(p);
         p.Runs.Single().Should().BeSameAs(field); field.Text.Should().BeEmpty();

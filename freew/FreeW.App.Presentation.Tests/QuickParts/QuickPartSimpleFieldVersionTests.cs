@@ -28,7 +28,7 @@ public sealed class QuickPartSimpleFieldVersionTests
         var paragraph = (Paragraph)document.Blocks[0]; var field = paragraph.Runs[0];
         var captured = QuickPartRichCapture.Capture(document, [new(paragraph, 0, cache.Length, false)]);
         captured.Status.Should().Be(QuickPartRichCaptureStatus.Captured); captured.Content!.ExportData().Version.Should().Be(2);
-        var library = QuickPartLibrary.LoadFromPath(path); library.TrySaveEntry(QuickPart.FromRichContent("Field", captured.Content)).Should().BeTrue();
+        var library = QuickPartLibrary.LoadFromPath(path); library.TrySaveEntry(QuickPart.FromRichContent("Field", captured.Content!)).Should().BeTrue();
         using (var json = JsonDocument.Parse(File.ReadAllText(path)))
         {
             json.RootElement[0].GetProperty("RichContent").GetProperty("Data").GetProperty("Version").GetInt32().Should().Be(2);

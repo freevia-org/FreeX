@@ -23,11 +23,11 @@ public static class QuickPartRichCapture
             var exact = item.SourceStart is not null && item.SourceEnd is not null;
             if ((item.SourceStart is null) != (item.SourceEnd is null)
                 || exact && (!ValidPoint(p, item.SourceStart!.Value) || !ValidPoint(p, item.SourceEnd!.Value)
-                    || StoryParagraphRangeEditPlanner.RawOffset(p, item.SourceStart.Value) != item.From
-                    || StoryParagraphRangeEditPlanner.RawOffset(p, item.SourceEnd.Value) != item.To
-                    || ComparePoints(item.SourceStart.Value, item.SourceEnd.Value) > 0
-                    || index > 0 && Boundary(item.SourceStart.Value) != (0, 0)
-                    || item.IncludesParagraphMark && Boundary(item.SourceEnd.Value) != (p.Runs.Count, 0)))
+                    || StoryParagraphRangeEditPlanner.RawOffset(p, item.SourceStart!.Value) != item.From
+                    || StoryParagraphRangeEditPlanner.RawOffset(p, item.SourceEnd!.Value) != item.To
+                    || ComparePoints(item.SourceStart!.Value, item.SourceEnd!.Value) > 0
+                    || index > 0 && Boundary(item.SourceStart!.Value) != (0, 0)
+                    || item.IncludesParagraphMark && Boundary(item.SourceEnd!.Value) != (p.Runs.Count, 0)))
                 return Invalid("SourcePoint");
             if (blockIndex < 0 || source.Blocks.Count(block => ReferenceEquals(block, p)) != 1
                 || index > 0 && blockIndex != previousIndex + 1

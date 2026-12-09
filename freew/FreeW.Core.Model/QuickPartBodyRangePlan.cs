@@ -98,7 +98,7 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
         var actual = output[caretParagraph];
         var caretIndex = caretRun is null ? 0 : actual.Runs.FindIndex(run => ReferenceEquals(run, caretRun));
         if (caretIndex < 0) { refusal = "The accepted Quick Part caret lost its exact source run."; return false; }
-        var point = caretRun is not null ? new StoryParagraphRangePoint(caretRun, caretIndex, caretRun.Text.Length,
+        StoryParagraphRangePoint point = caretRun is not null ? new StoryParagraphRangePoint(caretRun, caretIndex, caretRun.Text.Length,
                 StoryParagraphRunEditPlanner.IsAtomic(caretRun))
             : actual.Runs.Count == 0 ? default : new(actual.Runs[0], 0, 0);
         result = new(output.ToArray(), caretParagraph, caretOffset) { CaretPoint = point }; return true;
