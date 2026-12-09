@@ -1,6 +1,6 @@
 namespace FreeW.Core.Model;
 
-/// <summary>One accepted HF textbox paragraph edit. No caller/renderer callback is retained or rerun.</summary>
+/// <summary>One accepted source-bound textbox paragraph edit. No caller/renderer callback is retained or rerun.</summary>
 public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight,
     IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
 {
@@ -13,7 +13,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private readonly Run[] _initial, _acceptedRuns;
     private readonly ParagraphReplayPolicy _beforePolicy;
     private ParagraphReplayPolicy? _afterPolicy;
-    private bool _applied;
+    private bool _applied, _started;
+    private readonly NoteCharacterFormattingPolicy? _formattingPolicy;
     private bool _pureAdmissionRefusal;
     internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
     /// <summary>Whether this concrete accepted edit is currently published on its original source.</summary>
@@ -25,7 +26,18 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private NoteRunState _afterAnchor;
     public EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
         StoryParagraphRunEditPlan plan, string label = "Edit shape text")
+        : this(target, paragraphIndex, source, plan, label, null) { }
+
+    // Reuse the same source/run replay engine for accepted literal formatting. The existing
+    // raw policy snapshot carries no note address or authority and retains no callback.
+    internal EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
+        StoryParagraphRunEditPlan plan, NoteCharacterFormattingPolicy formattingPolicy)
+        : this(target, paragraphIndex, source, plan, "Character Formatting", formattingPolicy) { }
+
+    private EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
+        StoryParagraphRunEditPlan plan, string label, NoteCharacterFormattingPolicy? formattingPolicy)
     {
+        _formattingPolicy = formattingPolicy;
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(plan);
         _target = target; _index = paragraphIndex; _source = source; Label = label; _beforeMirror = target.AnchorRun.Text;
         _beforeAnchor = new(RevisionEditPlanner.CloneRunWithText(target.AnchorRun, target.AnchorRun.Text));
@@ -48,6 +60,8 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         _beforeRuns = new(_initial); _afterRuns = new(_acceptedRuns);
     }
     public string Label { get; }
+    public DocumentCommandMutationKind MutationKind => _formattingPolicy is null
+        ? DocumentCommandMutationKind.BodyText : DocumentCommandMutationKind.BodyFormatting;
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 384L + _beforePolicy.EstimatedBytes + (_afterPolicy?.EstimatedBytes ?? 0)
         + _beforeRuns.EstimatedBytes + _afterRuns.EstimatedBytes
         + _beforeState.Sum(state => (long)state.EstimatedBytes) + _afterState.Sum(state => (long)state.EstimatedBytes));
@@ -55,12 +69,16 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     {
         _pureAdmissionRefusal = false;
         Validate(context, false);
-        return ShapeTextCommandAdmission.AllowsWrite(context.Document)
+        if (_formattingPolicy is not null) Available();
+        return ShapeTextCommandAdmission.AllowsWrite(_target.Document)
             && (!_beforeState.SequenceEqual(_afterState) || !_before.BookmarkBoundaries.SequenceEqual(_after.BookmarkBoundaries));
     }
     private void Validate(IDocumentCommandContext context, bool undo)
     {
-        _target.ValidateSource(context.Document); _target.ValidateParagraph(_index, _source);
+        var document = context.Document;
+        _target.ValidateSource(document); _target.ValidateParagraph(_index, _source);
+        if (_formattingPolicy is not null && !_started && !_formattingPolicy.InitialIsCurrent(document))
+            throw ShapeTextSourceTarget.Stale();
         if (!(undo ? _afterPolicy! : _beforePolicy).SameValues(new(_source))
             || !new NoteRunState(_target.AnchorRun).Equals(undo ? _afterAnchor : _beforeAnchor)
             || _target.AnchorRun.Text != (undo ? _afterMirror : _beforeMirror)
@@ -73,6 +91,39 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     {
         ShapeTextCommandAdmission.RequireWrite(_target.Document, ref _pureAdmissionRefusal);
         _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
+        ValidateFormattingAvailability();
+    }
+    private void ValidateFormattingAvailability(bool requireAcceptedTracking = true)
+    {
+        if (_formattingPolicy is null) return;
+        _pureAdmissionRefusal = true;
+        _formattingPolicy.ValidateAvailability(_target.Document, requireAcceptedTracking);
+        _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
+        if (!IsLiteralFormattingRange(_source, _after.StartOffset, _after.EndOffset))
+            throw new InvalidOperationException("The selected shape character-formatting range is unavailable.");
+        _pureAdmissionRefusal = false;
+    }
+    internal static bool IsLiteralFormattingRange(Paragraph source, int from, int to)
+    {
+        var text = source.PlainText;
+        if (from < 0 || to <= from || to > text.Length || SplitsSurrogate(from) || SplitsSurrogate(to)) return false;
+        var offset = 0; var touched = false;
+        foreach (var run in source.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (Math.Min(to, end) > Math.Max(from, offset) || run.Text.Length == 0 && from < offset && offset < to)
+            {
+                touched = true;
+                if (StoryParagraphRunEditPlanner.IsAtomic(run) || run.Revision is not (RevisionKind.None or RevisionKind.Inserted)
+                    || run.NestedRevision is not null || run.MoveRevisionId is not null
+                    || run.Control?.Kind is not null and not (ContentControlKind.PlainText or ContentControlKind.RichText)
+                    || ShapeTextSourceTarget.Locked(run.Control?.LockMode)) return false;
+            }
+            offset = end;
+        }
+        return touched;
+        bool SplitsSurrogate(int boundary) => boundary > 0 && boundary < text.Length
+            && char.IsHighSurrogate(text[boundary - 1]) && char.IsLowSurrogate(text[boundary]);
     }
     public void Apply(IDocumentCommandContext context)
     {
@@ -86,12 +137,13 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         }
         else if (_target.IsDirect) _target.AnchorRun.Text = _afterMirror;
         _afterPolicy ??= new(_source);
-        _applied = true;
+        _applied = true; _started = true;
     }
     public void Revert(IDocumentCommandContext context)
     {
         _pureAdmissionRefusal = false;
-        if (!_applied) return; Validate(context, true); Publish(_before, _beforeRuns);
+        if (!_applied) return; Validate(context, true);
+        ValidateFormattingAvailability(requireAcceptedTracking: false); Publish(_before, _beforeRuns);
         if (_target.IsDirect) _target.AnchorRun.Text = _beforeMirror;
         _applied = false;
     }
@@ -114,6 +166,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
         _pureAdmissionRefusal = false; _target.ValidateReplayStage(context, view, apply);
+        if (_formattingPolicy is not null) ValidateFormattingAvailability(requireAcceptedTracking: apply);
         if (!view.Read<ParagraphReplayPolicyToken>(_source, "paragraph-policy")[0].Matches(apply ? _beforePolicy : _afterPolicy!)
             || !view.Read<NoteRunState>(_target.AnchorParagraph, "note-runs")[_target.AnchorRunIndex].Equals(apply ? _beforeAnchor : _afterAnchor)
             || !ReferenceEquals(view.Read<Paragraph>(_target.Shape, "text").ElementAtOrDefault(_index), _source)

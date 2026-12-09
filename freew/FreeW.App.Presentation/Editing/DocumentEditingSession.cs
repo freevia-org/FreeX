@@ -790,6 +790,64 @@ public sealed class DocumentEditingSession
             && char.IsHighSurrogate(text[boundary - 1]) && char.IsLowSurrogate(text[boundary]);
     }
 
+    /// <summary>Formats one selected literal range on an exact top-level BODY textbox source.
+    /// The invocation veto is called once after providers/transforms and is never retained in history.</summary>
+    public bool TryApplyShapeLiteralCharacterFormatting(ShapeTextSourceTarget target, int paragraphIndex,
+        Paragraph source, int from, int to, Func<RunFormatting, RunFormatting> transform,
+        CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent)
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
+        ArgumentNullException.ThrowIfNull(transform); ArgumentNullException.ThrowIfNull(invocationStillCurrent);
+        var document = Document; var bus = _commands;
+        if (!ReferenceEquals(document, _resourceDocument) || !ReferenceEquals(target.Document, document) || !target.IsBody
+            || !EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to)) return false;
+        var policy = new NoteCharacterFormattingPolicy(document);
+        try
+        {
+            policy.ValidateAvailability(document); target.ValidateSource(document);
+            target.ValidateParagraph(paragraphIndex, source); target.ValidateAvailability(source, from, to);
+        }
+        catch (InvalidOperationException) { return false; }
+        // Retain original physical/raw witnesses before either review provider or transform can reenter.
+        var runs = source.Runs.ToArray(); var values = runs.Select(run => new NoteRunState(run)).ToArray();
+        var bookmarks = source.BookmarkBoundaries.ToArray(); var paragraphPolicy = new ParagraphReplayPolicy(source);
+        var anchor = new NoteRunState(target.AnchorRun); var anchorPolicy = new ParagraphReplayPolicy(target.AnchorParagraph);
+        var paragraphs = target.Shape.TextParagraphs.ToArray();
+        var detached = new Paragraph();
+        detached.Runs.AddRange(runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+        detached.BookmarkBoundaries.AddRange(bookmarks);
+        var author = _revisionAuthor(); var date = _revisionDateXml();
+        if (!OriginalSourceIsCurrent()) return false;
+        var plan = LiteralCharacterFormattingPlanner.Prepare(detached, from, to, transform, styleUpdate,
+            policy.TrackFormatting, author, date);
+        if (!OriginalSourceIsCurrent()) return false;
+        var command = new EditShapeTextParagraphCommand(target, paragraphIndex, source, plan, policy);
+        // A true veto result is not authority: its own side effects are checked again before Execute.
+        if (!invocationStillCurrent() || !OriginalSourceIsCurrent()) return false;
+        if (!values.SequenceEqual(plan.Runs.Select(run => new NoteRunState(run)))
+            || !bookmarks.SequenceEqual(plan.BookmarkBoundaries)) bus.Execute(command);
+        return true;
+
+        bool OriginalSourceIsCurrent()
+        {
+            if (!ReferenceEquals(Document, document) || !ReferenceEquals(_resourceDocument, document)
+                || !ReferenceEquals(_commands, bus) || !policy.InitialIsCurrent(document)) return false;
+            try
+            {
+                policy.ValidateAvailability(document); target.ValidateSource(document);
+                target.ValidateParagraph(paragraphIndex, source); target.ValidateAvailability(source, from, to);
+            }
+            catch (InvalidOperationException) { return false; }
+            return paragraphs.SequenceEqual(target.Shape.TextParagraphs, ReferenceEqualityComparer.Instance)
+                && paragraphPolicy.SameValues(new(source)) && anchorPolicy.SameValues(new(target.AnchorParagraph))
+                && anchor.Equals(new NoteRunState(target.AnchorRun))
+                && runs.SequenceEqual(source.Runs, ReferenceEqualityComparer.Instance)
+                && values.SequenceEqual(source.Runs.Select(run => new NoteRunState(run)))
+                && values.All(value => value.IsCurrent) && bookmarks.SequenceEqual(source.BookmarkBoundaries)
+                && EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to);
+        }
+    }
+
     /// <summary>
     /// Sets character formatting over exact body-text ranges, using <paramref name="isSet"/> to preserve
     /// semantic no-op behavior such as case-insensitive color equality.

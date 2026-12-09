@@ -1,6 +1,6 @@
 namespace FreeW.Core.Model;
 
-/// <summary>One canonical HF drawing owner. Visual page/caret coordinates and revision rows grant no authority.</summary>
+/// <summary>One canonical drawing owner. Visual page/caret coordinates and revision rows grant no authority.</summary>
 public sealed class ShapeTextSourceTarget
 {
     private readonly RevisionList.ParagraphPropertiesOwner _anchorOwner;
@@ -8,13 +8,15 @@ public sealed class ShapeTextSourceTarget
     private readonly DrawingGroup? _rootGroup;
     private readonly (DrawingGroup Group, int Index, object Child)[] _groups;
     private readonly ContentControl? _anchorControl;
-    private readonly HeaderFooter _story;
+    private readonly HeaderFooter? _story;
+    private readonly int? _bodyBlockIndex;
     private readonly int[] _path;
 
-    private ShapeTextSourceTarget(TextDocument document, HeaderFooter story, Paragraph anchor, int runIndex,
-        RevisionList.ParagraphPropertiesOwner owner, IReadOnlyList<int>? childPath)
+    private ShapeTextSourceTarget(TextDocument document, HeaderFooter? story, Paragraph anchor, int runIndex,
+        RevisionList.ParagraphPropertiesOwner owner, IReadOnlyList<int>? childPath, int? bodyBlockIndex = null)
     {
-        Document = document; _story = story; AnchorParagraph = anchor; _runIndex = runIndex; _anchorOwner = owner;
+        Document = document; _story = story; _bodyBlockIndex = bodyBlockIndex;
+        AnchorParagraph = anchor; _runIndex = runIndex; _anchorOwner = owner;
         AnchorRun = anchor.Runs.ElementAtOrDefault(runIndex) ?? throw Stale(); _anchorControl = AnchorRun.Control;
         _path = childPath?.ToArray() ?? []; ChildPath = Array.AsReadOnly(_path);
         _rootGroup = AnchorRun.DrawingGroup;
@@ -60,6 +62,22 @@ public sealed class ShapeTextSourceTarget
         return new(document, story, anchorParagraph, anchorRunIndex, owner, childPath);
     }
 
+    /// <summary>Captures a top-level BODY drawing anchor and its exact direct or grouped shape path.
+    /// A null/empty path denotes the direct shape; no ambient renderer path is consulted.</summary>
+    public static ShapeTextSourceTarget ForBody(TextDocument document, int blockIndex, Paragraph anchorParagraph,
+        int anchorRunIndex, IReadOnlyList<int>? childPath = null)
+    {
+        ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(anchorParagraph);
+        if (!ReferenceEquals(document.Blocks.ElementAtOrDefault(blockIndex), anchorParagraph)) throw Stale();
+        var owner = RevisionList.CaptureUniqueParagraphSourceOwner(document, anchorParagraph) ?? throw Stale();
+        if (!owner.NavigationEdges().Any(edge => edge.Kind == RevisionList.PropertiesEdgeKind.BodyBlock
+                && ReferenceEquals(edge.Owner, document) && edge.Index == blockIndex
+                && ReferenceEquals(edge.Value, anchorParagraph))) throw Stale();
+        return new(document, null, anchorParagraph, anchorRunIndex, owner, childPath, blockIndex);
+    }
+
+    internal bool IsBody => _bodyBlockIndex is not null;
+
     public bool IsCurrent
     {
         get { try { ValidateSource(Document); return true; } catch (InvalidOperationException) { return false; } }
@@ -87,7 +105,7 @@ public sealed class ShapeTextSourceTarget
     }
     internal void ValidateAvailability(Paragraph? source = null, int start = 0, int end = 0)
     {
-        if (_story.IsReadOnly || Locked(_anchorControl?.LockMode)) throw LockedError();
+        if (_story?.IsReadOnly == true || Locked(_anchorControl?.LockMode)) throw LockedError();
         foreach (var edge in _anchorOwner.NavigationEdges())
         {
             if (edge.Owner is Block block) CheckBlock(block);
@@ -118,23 +136,27 @@ public sealed class ShapeTextSourceTarget
     internal void ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
         _replay.ValidateStage(context, view);
-        var sections = view.Read<Block>(Document, "blocks").OfType<Paragraph>()
-            .Select(paragraph => view.Read<Section?>(paragraph, "section")[0]).OfType<Section>().ToArray();
-        var finalStore = view.Read<SectionHeadersFooters>(Document, "revision-final-slots")[0];
-        var routes = new List<RevisionList.HeaderAttachment>();
-        for (var index = 0; index <= sections.Length; index++)
+        if (_story is not null)
         {
-            var section = index < sections.Length ? sections[index] : null;
-            var store = section is null ? finalStore : view.Read<SectionHeadersFooters>(section, "revision-slots")[0];
-            var slots = view.Read<HeaderFooter?>(store, "revision-stories");
-            for (var slot = 0; slot < slots.Length; slot++)
-                if (ReferenceEquals(slots[slot], _story)) routes.Add(new(index, section, store, OwnerSlot((StoryHeaderFooterSlot)slot)));
+            var sections = view.Read<Block>(Document, "blocks").OfType<Paragraph>()
+                .Select(paragraph => view.Read<Section?>(paragraph, "section")[0]).OfType<Section>().ToArray();
+            var finalStore = view.Read<SectionHeadersFooters>(Document, "revision-final-slots")[0];
+            var routes = new List<RevisionList.HeaderAttachment>();
+            for (var index = 0; index <= sections.Length; index++)
+            {
+                var section = index < sections.Length ? sections[index] : null;
+                var store = section is null ? finalStore : view.Read<SectionHeadersFooters>(section, "revision-slots")[0];
+                var slots = view.Read<HeaderFooter?>(store, "revision-stories");
+                for (var slot = 0; slot < slots.Length; slot++)
+                    if (ReferenceEquals(slots[slot], _story)) routes.Add(new(index, section, store, OwnerSlot((StoryHeaderFooterSlot)slot)));
+            }
+            if (!RevisionList.ParagraphPropertiesOwner.SameAttachments(_anchorOwner.NavigationAttachments(), routes.OrderBy(route => route.SectionIndex).ThenBy(route => route.Slot).ToArray())) throw Stale();
         }
-        if (!RevisionList.ParagraphPropertiesOwner.SameAttachments(_anchorOwner.NavigationAttachments(), routes.OrderBy(route => route.SectionIndex).ThenBy(route => route.Slot).ToArray())) throw Stale();
         foreach (var edge in _anchorOwner.NavigationEdges())
         {
             object? actual = edge.Kind switch
             {
+                RevisionList.PropertiesEdgeKind.BodyBlock => view.BlockAt(Document, edge.Index),
                 RevisionList.PropertiesEdgeKind.StoryAttachments => _story,
                 RevisionList.PropertiesEdgeKind.StoryMode => view.Read<bool>((HeaderFooter)edge.Owner, "revision-mode")[0],
                 RevisionList.PropertiesEdgeKind.StoryRoot => view.Read<Block>(edge.Owner, "blocks").ElementAtOrDefault(edge.Index),

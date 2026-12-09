@@ -433,6 +433,49 @@ public sealed partial class DocumentView
                     _editingSession.TryApplyOwnedLiteralCharacterFormatting(source, span.Start, span.End, transform, bodyStyleUpdate));
             return; // A recognized unsupported/stale story must never borrow the BODY selection.
         }
+        if (bodyStyleUpdate != CharacterStyleUpdate.Preserve && target.Shape is { } selectedShape)
+        {
+            // Explicit style operations use one original literal paragraph, never the raw-only
+            // paragraph-list replacement below. Unsupported shape selections consume this domain.
+            if (selectedShape.StartParagraph != selectedShape.EndParagraph
+                || selectedShape.Start >= selectedShape.End
+                || _doc.Blocks.ElementAtOrDefault(selectedShape.Block) is not Paragraph anchor) return;
+            var source = selectedShape.Shape.TextParagraphs[selectedShape.StartParagraph];
+            ShapeTextSourceTarget owner;
+            try
+            {
+                owner = ShapeTextSourceTarget.ForBody(_doc, selectedShape.Block, anchor, selectedShape.Run, selectedShape.Path);
+            }
+            catch (InvalidOperationException) { return; }
+            RunTextGesture("Character Formatting", () =>
+            {
+                var document = _doc; var bus = _bus; var binding = _caretBindingIdentity;
+                var generation = _clipboardModelGeneration; var state = CaptureTextCaretState();
+                var executing = _executingFontTarget;
+                var caret = _shapeCaret; var selectionAnchor = _shapeSelectionAnchor;
+                var caretOffset = caret is { } active ? ShapeTextOffset(selectedShape.Shape, active) : 0;
+                var anchorOffset = selectionAnchor is { } fixedEnd ? ShapeTextOffset(selectedShape.Shape, fixedEnd) : 0;
+                var accepted = _editingSession.TryApplyShapeLiteralCharacterFormatting(owner,
+                    selectedShape.StartParagraph, source, selectedShape.Start, selectedShape.End, transform,
+                    bodyStyleUpdate, () => ReferenceEquals(_doc, document) && ReferenceEquals(_bus, bus)
+                        && ReferenceEquals(_caretBindingIdentity, binding) && generation == _clipboardModelGeneration
+                        && ReferenceEquals(_executingFontTarget, executing)
+                        && SameClipboardCaret(state, CaptureTextCaretState()) && FontTargetIsValid(target));
+                if (accepted && ReferenceEquals(_doc, document) && ReferenceEquals(_bus, bus)
+                    && ReferenceEquals(_caretBindingIdentity, binding) && _shapeCaret == caret
+                    && _shapeSelectionAnchor == selectionAnchor && SamePath(_activeShapeTextChildPath, state.ShapeChildPath))
+                {
+                    if (caret is { } current)
+                        _shapeCaret = ShapeTextPositionAtOffset(selectedShape.Shape, current.BlockIndex, current.RunIndex,
+                            current.TextParagraphIndex, caretOffset);
+                    if (selectionAnchor is { } previous)
+                        _shapeSelectionAnchor = ShapeTextPositionAtOffset(selectedShape.Shape, previous.BlockIndex, previous.RunIndex,
+                            previous.TextParagraphIndex, anchorOffset);
+                }
+                return accepted;
+            });
+            return;
+        }
         if (!FontTargetFormats(target).Any(format => transform(format) != format)) return;
         if (target.Shape is { } shape)
         {
