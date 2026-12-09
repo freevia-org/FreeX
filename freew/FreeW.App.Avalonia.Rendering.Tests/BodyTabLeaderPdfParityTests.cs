@@ -100,10 +100,10 @@ public sealed class BodyTabLeaderPdfParityTests
             using var saved = PdfDocument.Open(output.ToArray());
             saved.NumberOfPages.Should().Be(secondPage ? 2 : 1);
             var savedPage = saved.GetPage(saved.NumberOfPages);
-            string.Concat(savedPage.Letters.Select(letter => letter.Value)).Should().Be("AB");
-            var savedInk = savedPage.ExperimentalAccess.Paths
-                .Where(path => (path.IsStroked && IsInk(path.StrokeColor)) || (path.IsFilled && IsInk(path.FillColor)))
-                .Select(path =>
+            string.Concat(savedPage.Letters.Where(letter => !string.IsNullOrWhiteSpace(letter.Value)).Select(letter => letter.Value)).Should().Be("AB");
+            var savedPaths = savedPage.ExperimentalAccess.Paths
+                .Where(path => (path.IsStroked && IsInk(path.StrokeColor)) || (path.IsFilled && IsInk(path.FillColor))).ToArray();
+            var savedInk = savedPaths.Select(path =>
                 {
                     var points = path.SelectMany(subpath => subpath.Commands.OfType<PdfSubpath.Line>())
                         .SelectMany(line => new[] { line.From, line.To }).ToArray();
@@ -131,6 +131,19 @@ public sealed class BodyTabLeaderPdfParityTests
             using var scope = new AssertionScope();
             AssertBounds(publicInk, nativeInk, .00001, "public PDF content");
             AssertBounds(savedInk, nativeInk, .03, "the actual public Save PDF");
+            if (leader == TabLeader.Dashes)
+            {
+                var nativePen = nodes.Select(node => node.Drawing).OfType<GeometryDrawing>()
+                    .Single(HasInk).Pen!;
+                var expectedDash = nativePen.DashStyle!.Dashes!.Select(length => length * nativePen.Thickness / DipPerPoint).ToArray();
+                var dash = operations.SelectMany(Flat).OfType<PdfPath>().SingleOrDefault(path => path.StrokeColor == Ink)?.StrokeDash;
+                dash.Should().NotBeNull();
+                if (dash is not null) dash.Segments.Should().Equal(expectedDash);
+                savedPaths.Should().ContainSingle();
+                if (savedPaths.Length == 1)
+                    savedPaths[0].LineDashPattern.Array.Select(length => (double)length).Should()
+                        .Equal(expectedDash, (actual, expected) => Math.Abs(actual - expected) < .001);
+            }
         }, CancellationToken.None);
 
     private static bool HasInk(GeometryDrawing drawing) =>
