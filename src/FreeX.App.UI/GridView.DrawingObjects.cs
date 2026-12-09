@@ -2065,7 +2065,7 @@ public partial class GridView
 
     /// <summary>
     /// Hit-tests <paramref name="pos"/> against all visible native slicer and timeline controls,
-    /// firing the matching event (clear-filter, tile-toggle, timeline-range, or granularity-cycle)
+    /// firing the matching event (clear-filter, tile-toggle, timeline-range, or granularity menu)
     /// when a hit is found. Returns <c>true</c> when an event was fired and the caller should mark
     /// the input event as handled; <c>false</c> when the point falls outside every control.
     /// </summary>
@@ -2148,11 +2148,11 @@ public partial class GridView
                     return true;
                 }
 
-                // Granularity dropdown hit?
-                if (layout.GranularityDropdownRect.Width > 0 &&
-                    ContainsLayoutPoint(layout.GranularityDropdownRect, hitPoint))
+                // Granularity dropdown hit — open an explicit Years / Quarters / Months / Days menu.
+                if (FreeX.App.Presentation.SlicerTimeline.SlicerTimelineInteractionPlanner
+                    .IsTimelineGranularityDropdownHit(layout, hitPoint))
                 {
-                    NativeTimelineGranularityToggleRequested?.Invoke(timeline.Name);
+                    NativeTimelineGranularityMenuRequested?.Invoke(timeline.Name, pos);
                     return true;
                 }
 
