@@ -103,7 +103,9 @@ public sealed partial class DocumentView
         if (!TryNotePoint(display, start, out var from) || !TryNotePoint(display, end, out var to)
             || !NoteContentInputAllowed(display.Model, from)) return true;
         if (!NoteSelectionIsLiteral(display, start, end, from, to)) return true;
-        var formatting = PendingFontFormattingForCurrentCaret(display.Model, start);
+        // The display includes the rendered reference marker; pending targets own raw source offsets.
+        if (!NoteLiteralEditPlanner.TryOffset(address.Paragraph, from, out var insertionOffset)) return true;
+        var formatting = PendingFontFormattingForCurrentCaret(display.Model, insertionOffset);
         if (start == end && NoteLiteralEditPlanner.TryOffset(address.Paragraph, from, out var raw)
             && PreparePendingNamedStyleInput(address.Paragraph, raw, text) is { } styledInput)
         {
