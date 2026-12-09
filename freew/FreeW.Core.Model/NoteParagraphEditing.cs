@@ -391,7 +391,11 @@ public static class NoteLiteralEditPlanner
         catch (InvalidOperationException) { return null; }
         var runs = source.Runs.ToArray(); var values = runs.Select(run => new NoteRunState(run)).ToArray();
         var paragraphPolicy = new ParagraphReplayPolicy(source);
-        var detached = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        // This formatting snapshot owns run values, not replacement object graphs. An
+        // unselected image/shape/field keeps its original payload owner and cannot create a no-op edit.
+        var detached = new Paragraph();
+        detached.Runs.AddRange(runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+        detached.BookmarkBoundaries.AddRange(source.BookmarkBoundaries);
         var after = LiteralCharacterFormattingPlanner.Prepare(detached, from, to, transform, styleUpdate,
             policy.TrackFormatting, revisionAuthor, revisionDateXml);
         // Transform delegates are caller code. The original owner/raw source is checked last;
