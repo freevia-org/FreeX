@@ -800,7 +800,7 @@ public sealed class DocumentEditingSession
         ArgumentNullException.ThrowIfNull(transform); ArgumentNullException.ThrowIfNull(invocationStillCurrent);
         var document = Document; var bus = _commands;
         if (!ReferenceEquals(document, _resourceDocument) || !ReferenceEquals(target.Document, document) || !target.IsBody
-            || !EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to)) return false;
+            || !AnchorIsEditable() || !EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to)) return false;
         var policy = new NoteCharacterFormattingPolicy(document);
         try
         {
@@ -828,10 +828,14 @@ public sealed class DocumentEditingSession
             || !bookmarks.SequenceEqual(plan.BookmarkBoundaries)) bus.Execute(command);
         return true;
 
+        bool AnchorIsEditable() => target.AnchorRun.Control is null
+            || ContentControlInteractionPlanner.CanEditContentControlText(target.AnchorRun,
+                RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal));
+
         bool OriginalSourceIsCurrent()
         {
             if (!ReferenceEquals(Document, document) || !ReferenceEquals(_resourceDocument, document)
-                || !ReferenceEquals(_commands, bus) || !policy.InitialIsCurrent(document)) return false;
+                || !ReferenceEquals(_commands, bus) || !policy.InitialIsCurrent(document) || !AnchorIsEditable()) return false;
             try
             {
                 policy.ValidateAvailability(document); target.ValidateSource(document);
