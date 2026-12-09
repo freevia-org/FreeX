@@ -100,9 +100,25 @@ public sealed class QuickPartBodyInsertTarget
                     ? [new SourceFormattingToken(revision.PreviousParagraphFormatting)] : []);
             }
             else if (block is Table table)
+            {
+                // The general replay capture owns topology. Quick Part whole-graph replacement also
+                // retains every admitted table value, including while its graph is detached by Undo.
+                capture.Add(table, "quick-part:table-values", () => [table.Formatting, table.TableStyleId, table.Borders,
+                    table.PreferredWidthPt, table.PreferredWidthPercent, table.Alignment, table.IndentFromLeftPt,
+                    table.FloatingPosition, table.FloatingTableAllowsOverlap, table.RightToLeft, table.DefaultCellMargins,
+                    table.CellSpacingPt, table.AutoFit]);
                 foreach (var row in table.Rows)
+                {
+                    capture.Add(row, "quick-part:row-values", () => [row.HeightPt, row.HeightRule, row.AllowBreakAcrossPages,
+                        row.IsRepeatingHeader, row.RowRevisionAuthor, row.RowRevisionDateXml]);
                     foreach (var cell in row.Cells)
-                    { foreach (var p in cell.Paragraphs) Walk(p); foreach (var nested in cell.NestedTables) Walk(nested); }
+                    {
+                        capture.Add(cell, "quick-part:cell-values", () => [cell.PreferredWidth, cell.VerticalAlignment, cell.Margins,
+                            cell.Borders, cell.ShadingColorHex, cell.TextDirection, cell.WrapText, cell.FitText]);
+                        foreach (var p in cell.Paragraphs) Walk(p); foreach (var nested in cell.NestedTables) Walk(nested);
+                    }
+                }
+            }
         }
         foreach (var block in blocks) Walk(block);
     }
@@ -170,7 +186,7 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
 {
     private readonly QuickPartBodyInsertTarget _target;
     private readonly QuickPartResourceDelta _resources;
-    private readonly Paragraph[] _replacement;
+    private readonly Block[] _replacement;
     private readonly Block[] _beforeBlocks, _afterBlocks;
     private readonly DocumentOwnershipView _detachedBefore, _detachedAfter;
     private DocumentOwnershipView? _acceptedAfter;
@@ -184,13 +200,13 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
     private QuickPartBodyInsertCommand(QuickPartBodyInsertTarget target, QuickPartResourceDelta resources,
         QuickPartBodyRangePlan plan, bool hasEffect)
     {
-        _target = target; _resources = resources; _replacement = plan.Paragraphs; HasContentEffect = hasEffect;
+        _target = target; _resources = resources; _replacement = plan.Blocks; HasContentEffect = hasEffect;
         _resourceUserBytes = target.Before.Read<QuickPartResourceUsers>(target.Document, "quick-part:users")[0].EstimatedBytes;
         _contextBytes = ContextBytes(target.Before, target.Document);
         _beforeBlocks = target.Document.Blocks.ToArray();
         _afterBlocks = _beforeBlocks.Take(target.FirstBlock).Concat<Block>(_replacement)
             .Concat(_beforeBlocks.Skip(target.LastBlock + 1)).ToArray();
-        CaretBlockIndex = target.FirstBlock + plan.CaretParagraphIndex; CaretOffset = plan.CaretOffset;
+        CaretBlockIndex = target.FirstBlock + plan.CaretBlockIndex; CaretOffset = plan.CaretOffset;
         CaretPoint = plan.CaretPoint;
         var before = new DocumentOwnershipCapture(); foreach (var block in _beforeBlocks) before.Block(block);
         QuickPartBodyInsertTarget.CaptureSourceTuples(before, _beforeBlocks);
@@ -215,6 +231,7 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
         var hasEffect = target.Paragraphs.Length != 1 || target.Start != target.End
             || fragment.Document.Blocks.OfType<Paragraph>().Any(paragraph => paragraph.PlainText.Length != 0)
             || fragment.Document.Blocks.OfType<Paragraph>().Any(paragraph => paragraph.Runs.Any(run => run.FieldKind != RunFieldKind.None))
+            || fragment.Document.Blocks.Any(block => block is Table)
             || fragment.SelectedMarks.Any(mark => mark is not null);
         command = new(target, resources!, plan!, hasEffect); return true;
     }

@@ -36,6 +36,7 @@ public static partial class QuickPartRichCapture
         }
         if (issues.Count != 0) return Unsupported(issues);
         var paragraphs = QuickPartRichContent.BlockParagraphs(blocks).ToArray();
+        tableIds.AddRange(source.Styles.Values.Where(style => style.IsDefault && style.Type == StyleType.Table).Select(style => style.Id));
         var context = CaptureContext(source, paragraphs, issues, additionalStyleIds: tableIds);
         if (context is null) return Unsupported(issues);
         if (!QuickPartRichContent.TryCreate(new(QuickPartRichContent.BlockVersion, [], context) { Blocks = blocks },

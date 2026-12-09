@@ -104,6 +104,11 @@ public sealed partial class QuickPartRichContent
             if (style.Type != StyleType.Table || xml.Name != w + "style"
                 || (string?)xml.Attribute(w + "type") != "table" || (string?)xml.Attribute(w + "styleId") != style.Id)
                 issues.Add(new(QuickPartRichIssueKind.InvalidData, "TableStyleXml"));
+            foreach (var (name, expected) in new[] { ("basedOn", style.BasedOnStyleId), ("next", style.NextStyleId), ("link", style.LinkedStyleId) })
+                if ((string?)xml.Element(w + name)?.Attribute(w + "val") != expected)
+                    issues.Add(new(QuickPartRichIssueKind.InvalidData, "TableStyleReference"));
+            if (xml.Descendants().Any(e => e.Name == w + "numPr" || e.Name == w + "sectPr"))
+                issues.Add(new(QuickPartRichIssueKind.MissingResource, "TableStyleNumberingOrSection"));
             if (xml.DescendantsAndSelf().Attributes().Any(a => a.Name.NamespaceName is
                     "http://schemas.openxmlformats.org/officeDocument/2006/relationships" or "http://purl.oclc.org/ooxml/officeDocument/relationships"))
                 issues.Add(new(QuickPartRichIssueKind.MissingResource, "TableStyleRelationship"));

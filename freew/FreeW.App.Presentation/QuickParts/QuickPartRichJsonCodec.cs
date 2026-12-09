@@ -49,6 +49,7 @@ internal static class QuickPartRichJsonCodec
                 || number == QuickPartRichContent.SimpleFieldVersion && kind.GetString() != SimpleFieldKind
                 || number == QuickPartRichContent.BlockVersion && kind.GetString() != BlockKind)
             { availability = QuickPartEntryAvailability.Unsupported; return false; }
+            if (number != QuickPartRichContent.BlockVersion && data.TryGetProperty("Blocks", out _)) return false;
             // Presence itself is not a literal-v1 contract, even when the descriptor is null.
             if (number == QuickPartRichContent.CurrentVersion
                 && data.TryGetProperty("Paragraphs", out var paragraphs) && paragraphs.ValueKind == JsonValueKind.Array

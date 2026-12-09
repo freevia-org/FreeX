@@ -166,6 +166,19 @@ public static partial class QuickPartRichCapture
             if (!source.Styles.TryGetValue(id, out var style) || style.Id != id)
             { issues.Add(new(QuickPartRichIssueKind.MissingResource, "StyleReference")); continue; }
             result.Add(style); Add(style.BasedOnStyleId); Add(style.LinkedStyleId); Add(style.NextStyleId);
+            if (style.PreservedTableStyleXml is { } raw)
+            {
+                try
+                {
+                    using var input = new StringReader(raw);
+                    using var reader = System.Xml.XmlReader.Create(input, new System.Xml.XmlReaderSettings
+                        { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+                    XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                    foreach (var reference in XElement.Load(reader).Descendants().Where(e => e.Name == w + "pStyle" || e.Name == w + "rStyle"))
+                        Add((string?)reference.Attribute(w + "val"));
+                }
+                catch (System.Xml.XmlException) { issues.Add(new(QuickPartRichIssueKind.InvalidData, "TableStyleXml")); }
+            }
         }
         return result;
     }

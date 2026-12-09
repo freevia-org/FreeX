@@ -134,6 +134,17 @@ public sealed partial class QuickPartRichContent
                 issues.Add(new(QuickPartRichIssueKind.MissingResource, "StyleReference"));
         }
         foreach (var style in styles.Values) { Style(style.BasedOnStyleId); Style(style.LinkedStyleId); Style(style.NextStyleId); }
+        if (data.Version == BlockVersion)
+        foreach (var style in styles.Values.Where(style => style.PreservedTableStyleXml is not null))
+        {
+            try
+            {
+                XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                foreach (var reference in ParseXml(style.PreservedTableStyleXml)!.Descendants().Where(e => e.Name == w + "pStyle" || e.Name == w + "rStyle"))
+                { var id = (string?)reference.Attribute(w + "val"); if (string.IsNullOrWhiteSpace(id)) Invalid("TableStyleReference"); else Style(id); }
+            }
+            catch (XmlException) { Invalid("TableStyleXml"); }
+        }
         foreach (var style in styles.Values)
         {
             var chain = new HashSet<string>(StringComparer.Ordinal); DocumentStyle? current = style;
@@ -162,7 +173,8 @@ public sealed partial class QuickPartRichContent
         }
         if (data.Version == BlockVersion)
         {
-            foreach (var block in data.Blocks!) if (block.Table?.TableStyleId is { } id) Style(id);
+            foreach (var block in data.Blocks!) if (block.Table?.TableStyleId is { } id)
+            { Style(id); if (styles.TryGetValue(id, out var tableStyle) && tableStyle.Type != StyleType.Table) Invalid("TableStyleKind"); }
         }
         if (data.Version != BlockVersion && data.Paragraphs.Take(data.Paragraphs.Count - 1).Any(p => p?.SelectedMark is null))
             Invalid("UnownedInternalParagraphBreak");

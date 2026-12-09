@@ -1,7 +1,7 @@
 namespace FreeW.Core.Model;
 
 // A concrete, detached import proposal. Only the BODY command may publish these owners.
-internal sealed class QuickPartResourceDelta
+internal sealed partial class QuickPartResourceDelta
 {
     private KeyValuePair<string, DocumentStyle>[] _styles;
     private DocumentStyle[] _styleValues;
@@ -42,15 +42,16 @@ internal sealed class QuickPartResourceDelta
         planning.CompatibilityFlags.AddRange(destination.CompatibilityFlags);
         foreach (var pair in destination.Styles) planning.Styles.Add(pair.Key, NamedStyleCatalogDeltaCommand.CopyDefinition(pair.Value));
         planning.EmbeddedFonts.AddRange(destination.EmbeddedFonts);
+        if (!TryTableStyleDefinitions(source, out var sourceStyles, out refusal)) return false;
         var styles = new List<KeyValuePair<string, DocumentStyle>>();
         var map = new Dictionary<string, string>(StringComparer.Ordinal);
         var users = new QuickPartResourceUsers(destination);
         var ids = destination.Styles.Keys.Concat(users.StyleIds).ToHashSet(StringComparer.OrdinalIgnoreCase);
         var names = destination.Styles.Values.Select(style => style.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var pair in source.Styles)
+        foreach (var pair in sourceStyles)
         {
-            if (pair.Key != pair.Value.Id || pair.Value.Type is not (StyleType.Character or StyleType.Paragraph)
-                || pair.Value.PreservedNumbering is not null || pair.Value.PreservedTableStyleXml is not null)
+            if (pair.Key != pair.Value.Id || pair.Value.Type is not (StyleType.Character or StyleType.Paragraph or StyleType.Table)
+                || pair.Value.PreservedNumbering is not null)
             { refusal = "The Quick Part needs a style resource kind outside this paragraph import."; return false; }
             if (destination.Styles.TryGetValue(pair.Key, out var existing)
                 && SameCapturedStyle(existing, pair.Value))
@@ -61,7 +62,7 @@ internal sealed class QuickPartResourceDelta
         }
         // Equal local properties do not prove equal inherited style semantics. A dependency
         // that was remapped forces every reused dependent to become an imported definition too.
-        var reused = source.Styles.Where(pair => map[pair.Key] == pair.Key
+        var reused = sourceStyles.Where(pair => map[pair.Key] == pair.Key
             && destination.Styles.TryGetValue(pair.Key, out var existing)
             && SameCapturedStyle(existing, pair.Value))
             .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
@@ -71,8 +72,8 @@ internal sealed class QuickPartResourceDelta
             changed = false;
             foreach (var id in reused.ToArray())
             {
-                var style = source.Styles[id];
-                if (!new[] { style.BasedOnStyleId, style.LinkedStyleId, style.NextStyleId }
+                var style = sourceStyles[id];
+                if (!StyleDependencies(style)
                         .Any(dependency => dependency is not null && map.TryGetValue(dependency, out var mapped) && mapped != dependency)) continue;
                 var fresh = id; var ordinal = 1;
                 while (!ids.Add(fresh)) fresh = id + "_QuickPart" + ordinal++;
@@ -80,11 +81,11 @@ internal sealed class QuickPartResourceDelta
             }
         }
         string? Remap(string? id) => id is null ? null : map.TryGetValue(id, out var mapped) ? mapped : null;
-        foreach (var pair in source.Styles)
+        foreach (var pair in sourceStyles)
         {
             if (reused.Contains(pair.Key)) continue;
             var original = pair.Value;
-            if (new[] { original.BasedOnStyleId, original.LinkedStyleId, original.NextStyleId }.Any(id => id is not null && !map.ContainsKey(id)))
+            if (StyleDependencies(original).Any(id => id is not null && !map.ContainsKey(id)))
             { refusal = "The Quick Part style closure is incomplete."; return false; }
             var name = original.Name; var ordinal = 1;
             while (!names.Add(name)) name = original.Name + " (Quick Part " + ordinal++ + ")";
@@ -94,7 +95,8 @@ internal sealed class QuickPartResourceDelta
                 Id = map[pair.Key], Name = name, IsDefault = false,
                 BasedOnStyleId = Remap(original.BasedOnStyleId), LinkedStyleId = Remap(original.LinkedStyleId),
                 NextStyleId = Remap(original.NextStyleId),
-                Paragraph = original.Paragraph with { TabStops = original.Paragraph.TabStops.ToArray() }
+                Paragraph = original.Paragraph with { TabStops = original.Paragraph.TabStops.ToArray() },
+                PreservedTableStyleXml = RemapTableStyle(original.PreservedTableStyleXml, map)
             };
             styles.Add(new(copy.Id, copy)); planning.Styles.Add(copy.Id, copy);
         }
@@ -124,6 +126,40 @@ internal sealed class QuickPartResourceDelta
         return QuickPartRunFormattingBridge.TryProject(sourceContext, sourceParagraph, sourceRun,
             PlanningContext, output, mappedStyle, out formatting, out refusal);
     }
+    internal bool TryProjectTable(TextDocument sourceContext, Table source, out Table? table, out string? refusal)
+    {
+        table = null; refusal = null;
+        var output = (Table)DocumentModelCloner.CloneBlock(source, RevisionClonePolicy.Preserve);
+        output.TableStyleId = MapStyle(source.TableStyleId ?? sourceContext.Styles.Values
+            .FirstOrDefault(style => style.IsDefault && style.Type == StyleType.Table)?.Id);
+        for (var row = 0; row < source.Rows.Count; row++)
+        for (var column = 0; column < source.Rows[row].Cells.Count; column++)
+        {
+            var cell = source.Rows[row].Cells[column]; var destinationCell = output.Rows[row].Cells[column];
+            for (var index = 0; index < cell.Paragraphs.Count; index++)
+            {
+                var original = cell.Paragraphs[index]; var paragraph = destinationCell.Paragraphs[index];
+                paragraph.StyleId = MapStyle(original.StyleId ?? DocumentStyle.FindDefaultParagraphStyleId(sourceContext));
+                if (!PrepareSelectedParagraph(sourceContext, original, paragraph, out refusal)) return false;
+                for (var runIndex = 0; runIndex < original.Runs.Count; runIndex++)
+                {
+                    var run = original.Runs[runIndex]; var copied = paragraph.Runs[runIndex]; var mapped = MapStyle(run.StyleId);
+                    copied.StyleId = mapped;
+                    var expected = ThemeFontTokenResolver.ApplyForRendering(RunStyleCascade.Resolve(sourceContext, original, run), sourceContext);
+                    var actual = ThemeFontTokenResolver.ApplyForRendering(RunStyleCascade.Resolve(PlanningContext, paragraph, copied), PlanningContext);
+                    if (!EffectsContextIsRepresentable(sourceContext, expected, out refusal)) return false;
+                    if (!QuickPartRunFormattingBridge.AreEquivalent(expected, actual)
+                        || run.Formatting.ThemeColor is not null || run.Formatting.ThemeFonts is not null)
+                    {
+                        if (!TryProjectRun(sourceContext, original, run, paragraph, mapped, out var formatting, out refusal)) return false;
+                        copied.Formatting = formatting;
+                    }
+                }
+            }
+        }
+        table = output; return true;
+    }
+
     private bool EffectsContextIsRepresentable(TextDocument source, RunFormatting effective, out string? refusal)
     {
         refusal = null; var effects = effective.TextEffects;
@@ -354,7 +390,23 @@ internal readonly struct QuickPartResourceUsers : IEquatable<QuickPartResourceUs
         values.Add(document.Comments.Count);
         foreach (var pair in document.Comments.OrderBy(pair => pair.Key)) { values.Add(pair.Key); CommentNode(pair.Value); }
         Font(document.DefaultRun);
-        foreach (var pair in document.Styles.OrderBy(pair => pair.Key, StringComparer.Ordinal)) { Style(pair.Key); Font(pair.Value.Run); }
+        foreach (var pair in document.Styles.OrderBy(pair => pair.Key, StringComparer.Ordinal))
+        {
+            Style(pair.Key); Font(pair.Value.Run);
+            if (pair.Value.PreservedTableStyleXml is not { } raw) continue;
+            try
+            {
+                using var input = new StringReader(raw);
+                using var reader = System.Xml.XmlReader.Create(input, new System.Xml.XmlReaderSettings
+                    { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+                foreach (var attribute in System.Xml.Linq.XElement.Load(reader).DescendantsAndSelf()
+                    .Where(e => e.Name.LocalName == "rFonts").Attributes()
+                    .Where(a => a.Name.LocalName is "ascii" or "hAnsi" or "eastAsia" or "cs"))
+                { values.Add(attribute.Value); fonts.Add(attribute.Value); }
+            }
+            catch (System.Xml.XmlException error)
+            { throw new InvalidOperationException("A table-style font user cannot be read safely.", error); }
+        }
         _values = values.ToArray(); StyleIds = styles.ToArray(); FontFamilies = fonts.ToArray();
     }
     internal long EstimatedBytes => 64L + _values.LongLength * 24L + StyleIds.Sum(id => 2L * id.Length) + FontFamilies.Sum(family => 2L * family.Length);

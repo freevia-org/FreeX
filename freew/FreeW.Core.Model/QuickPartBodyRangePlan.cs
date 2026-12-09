@@ -1,7 +1,7 @@
 namespace FreeW.Core.Model;
 
 // Detached paragraph composition. It creates no authority and writes no canonical model.
-internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretParagraphIndex, int CaretOffset)
+internal sealed record QuickPartBodyRangePlan(Block[] Blocks, int CaretBlockIndex, int CaretOffset)
 {
     internal StoryParagraphRangePoint? CaretPoint { get; init; }
     internal static bool TryPlan(IReadOnlyList<Paragraph> sources, StoryParagraphRangePoint start,
@@ -10,10 +10,14 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
     {
         result = null; refusal = null;
         var incoming = fragment.Document.Blocks.OfType<Paragraph>().ToArray();
-        if (incoming.Length == 0 || incoming.Length != fragment.Document.Blocks.Count || incoming.Length != fragment.SelectedMarks.Count
-            || fragment.SelectedMarks.Take(incoming.Length - 1).Any(mark => mark is null))
+        var marks = fragment.Document.Blocks.Select((block, index) => (block, index)).Where(item => item.block is Paragraph)
+            .Select(item => fragment.SelectedMarks[item.index]).ToArray();
+        if (incoming.Length == 0 || fragment.SelectedMarks.Count != fragment.Document.Blocks.Count
+            || fragment.Document.Blocks[0] is not Paragraph || fragment.Document.Blocks[^1] is not Paragraph
+            || fragment.Document.Blocks.Any(block => block is not (Paragraph or Table))
+            || marks.Take(incoming.Length - 1).Any(mark => mark is null))
         { refusal = "The Quick Part has no contiguous paragraph/selected-mark fragment."; return false; }
-        var terminalBreak = fragment.SelectedMarks[^1] is not null;
+        var terminalBreak = marks[^1] is not null;
         var rawStart = sources[0].Runs.Take(start.RunIndex).Sum(run => run.Text.Length) + start.Offset;
         var firstSelected = rawStart < sources[0].PlainText.Length ? sources[0].PlainText[rawStart] : '\0';
         var placeholder = firstSelected == '\uFFFC' ? '\uE000' : '\uFFFC';
@@ -31,7 +35,7 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
         var output = new List<Paragraph>();
         for (var index = 0; index < incoming.Length + (terminalBreak ? 1 : 0); index++)
         {
-            var mark = index < incoming.Length ? fragment.SelectedMarks[index] : null;
+            var mark = index < incoming.Length ? marks[index] : null;
             var source = mark is not null ? incoming[index] : sources[^1];
             var paragraph = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
             paragraph.Runs.Clear(); paragraph.BookmarkNames.Clear(); paragraph.BookmarkBoundaries.Clear();
@@ -101,7 +105,20 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
         StoryParagraphRangePoint point = caretRun is not null ? new StoryParagraphRangePoint(caretRun, caretIndex, caretRun.Text.Length,
                 StoryParagraphRunEditPlanner.IsAtomic(caretRun))
             : actual.Runs.Count == 0 ? default : new(actual.Runs[0], 0, 0);
-        result = new(output.ToArray(), caretParagraph, caretOffset) { CaretPoint = point }; return true;
+        var blocks = new List<Block>(); var paragraphIndex = 0;
+        foreach (var block in fragment.Document.Blocks)
+        {
+            if (block is Paragraph) blocks.Add(output[paragraphIndex++]);
+            else if (block is Table table)
+            {
+                if (!resources.TryProjectTable(fragment.Document, table, out var imported, out refusal)) return false;
+                blocks.Add(imported!);
+            }
+        }
+        if (terminalBreak) blocks.Add(output[^1]);
+        var caretBlock = blocks.FindIndex(block => ReferenceEquals(block, actual));
+        if (caretBlock < 0) { refusal = "The accepted structural fragment lost its paragraph caret."; return false; }
+        result = new(blocks.ToArray(), caretBlock, caretOffset) { CaretPoint = point }; return true;
     }
     private static (int Index, int Offset) Boundary(StoryParagraphRangePoint point) => point.SourceRun is not { } run ? (0, 0)
         : StoryParagraphRunEditPlanner.IsAtomic(run) ? (point.RunIndex + (point.AfterAtomic ? 1 : 0), 0)
