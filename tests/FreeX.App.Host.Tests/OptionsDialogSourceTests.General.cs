@@ -86,8 +86,7 @@ public sealed partial class OptionsDialogSourceTests
                 "Customize Ribbon",
                 "Quick Access Toolbar",
                 "Add-ins",
-                "Trust Center",
-                "View"
+                "Trust Center"
             ]);
 
         AssertLabelTargets(document, presentation, "Default _font:", "OptDefaultFont");

@@ -33,7 +33,7 @@ public sealed class OptionsDialogAdvancedParitySourceTests
     }
 
     [Fact]
-    public void ViewOptions_UsesWpfHeaderRhythmAndCaptureFixture()
+    public void FormulaBarOptions_AppearUnderAdvancedWorkbookDisplayOptions()
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
         var avaloniaCapture = File.ReadAllText(RepoFile(
@@ -44,8 +44,10 @@ public sealed class OptionsDialogAdvancedParitySourceTests
 
         source.Should().NotContain("OptionsDialogParityFixture.Create");
         avaloniaCapture.Should().Contain(": OptionsDialogParityFixture.Create;");
-        source.Should().Contain("OptionsSectionHeader(OptionsText(\"Options_WorkbookViewOptions\"), topMargin: 0, bottomMargin: 12)");
-        source.Should().Contain("viewPanel.Spacing = 0;");
+        source.Should().Contain("OptionsSectionHeader(OptionsText(\"Options_DisplayOptionsForThisWorkbook\"), topMargin: OptionsDialogPlanner.AdvancedDisplaySectionTopMargin)");
+        source.Should().Contain("OptionsToggleRow(showFormulaBarBox");
+        source.Should().Contain("OptionsToggleRow(formulaBarExpandedBox");
+        source.Should().NotContain("Options_CategoryView");
         source.Should().Contain("RowDefinitions = new RowDefinitions(\"*,Auto\")");
         wpf.Should().Contain("OptionsDialogParityFixture.Create()");
         fixture.Should().Contain("ShowFormulaBar = true");
@@ -273,5 +275,5 @@ public sealed class OptionsDialogAdvancedParitySourceTests
     }
 
     private static string RepoFile(params string[] parts) =>
-        Path.Combine([TestWorkspaceFileLocator.FindDirectoryContainingFileFromBaseDirectory("FreeX.slnx"), .. parts]);
+        TestWorkspaceFileLocator.Find(parts);
 }

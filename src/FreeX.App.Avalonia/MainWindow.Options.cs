@@ -31,7 +31,7 @@ namespace FreeX.App.Avalonia;
 /// <see cref="FreeXOptionsRuntimeSession"/>, so settings persist across launches and are shared with the host.
 ///
 /// <para>
-/// The dialog is a left category list (General / Formulas / Proofing / View / Save) plus a right panel,
+/// The dialog is a left category list (General / Formulas / Proofing / Save) plus a right panel,
 /// matching the host's tabbed layout in a compact form. All parsing, validation and projection onto
 /// <see cref="AppOptions"/> live in the portable <see cref="OptionsDialogPlanner"/>; this view only
 /// collects input and renders the planner's verdicts. Relevant view settings (gridlines, headings,
@@ -538,7 +538,7 @@ public sealed partial class MainWindow
         // page at zero spacing preserves the measured list/add/remove/footer rhythm exactly.
         proofingPanel.Spacing = 0;
 
-        // ── View ────────────────────────────────────────────────────────────────
+        // ── Advanced workbook display options ───────────────────────────────────
         var showFormulaBarBox = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_ShowFormulaBar")), IsChecked = current.ShowFormulaBar };
         ApplyOptionsCheckBoxChrome(showFormulaBarBox);
         AutomationProperties.SetAutomationId(showFormulaBarBox, "OptionsShowFormulaBarCheckBox");
@@ -555,12 +555,6 @@ public sealed partial class MainWindow
         var showHeadingsBox = new CheckBox { Content = UiText.Get("Options_ShowHeadings"), IsChecked = current.ShowHeadings };
         ApplyOptionsCheckBoxChrome(showHeadingsBox);
         AutomationProperties.SetAutomationId(showHeadingsBox, "OptionsShowHeadingsCheckBox");
-
-        var viewPanel = OptionsCategoryPanel(
-            OptionsSectionHeader(OptionsText("Options_WorkbookViewOptions"), topMargin: 0, bottomMargin: 12),
-            OptionsToggleRow(showFormulaBarBox, new Thickness(0, 0, 0, 6)),
-            OptionsToggleRow(formulaBarExpandedBox, new Thickness(0, 0, 0, 4)));
-        viewPanel.Spacing = 0;
 
         // ── Save ────────────────────────────────────────────────────────────────
         var defaultFormatBox = new ComboBox
@@ -752,6 +746,8 @@ public sealed partial class MainWindow
             OptionsToggleRow(advancedAutomaticFlashFillBox, new Thickness(0, 0, 0, OptionsDialogPlanner.AdvancedAutoCompleteBottomMargin)),
             OptionsToggleRow(editCustomListsButton, new Thickness(0, 0, 0, 6)),
             OptionsSectionHeader(OptionsText("Options_DisplayOptionsForThisWorkbook"), topMargin: OptionsDialogPlanner.AdvancedDisplaySectionTopMargin),
+            OptionsToggleRow(showFormulaBarBox, new Thickness(0, 0, 0, 6)),
+            OptionsToggleRow(formulaBarExpandedBox, new Thickness(18, 0, 0, 4)),
             OptionsToggleRow(showGridlinesBox, new Thickness(0, 0, 0, OptionsDialogPlanner.AdvancedGridlinesBottomMargin)),
             OptionsToggleRow(showHeadingsBox, new Thickness(0, 0, 0, OptionsDialogPlanner.AdvancedHeadingsBottomMargin)),
             advancedObjectsRow);
@@ -1172,7 +1168,6 @@ public sealed partial class MainWindow
             quickAccessPanel,
             addInsPanel,
             trustCenterPanel,
-            viewPanel,
         };
         var contentHost = new ContentControl { Content = generalPanel };
         AutomationProperties.SetAutomationId(contentHost, "OptionsContentHost");
@@ -1190,7 +1185,6 @@ public sealed partial class MainWindow
             OptionsText("Options_CategoryQuickAccessToolbar"),
             OptionsText("Options_CategoryAddIns"),
             OptionsText("Options_CategoryTrustCenter"),
-            UiText.Get("Options_CategoryView"),
         };
         var categoryRows = new Border[categoryNames.Length];
         var selectedCategoryIndex = 0;
