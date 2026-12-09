@@ -62,7 +62,8 @@ public sealed class QuickPartSimpleFieldVersionTests
     {
         using var temp = new TestTemporaryDirectory("freew-field-profile-"); var path = Path.Combine(temp.Path, "quickparts.json");
         var document = Source(RunFieldKind.Date, "CACHE"); var p = (Paragraph)document.Blocks[0];
-        var content = QuickPartRichCapture.Capture(document, [new(p, 0, 5, false)]).Content!;
+        var capture = QuickPartRichCapture.Capture(document, [new(p, 0, 5, false)]);
+        capture.Status.Should().Be(QuickPartRichCaptureStatus.Captured); var content = capture.Content!;
         var library = QuickPartLibrary.LoadFromPath(path); library.TrySaveEntry(QuickPart.FromRichContent("Future", content)).Should().BeTrue();
         var array = JsonNode.Parse(File.ReadAllText(path))!.AsArray(); array[0]!["RichContent"]!["Data"]!["Version"] = 999;
         array[0]!["FutureMetadata"] = "preserve"; var before = array[0]!.DeepClone(); File.WriteAllText(path, array.ToJsonString());

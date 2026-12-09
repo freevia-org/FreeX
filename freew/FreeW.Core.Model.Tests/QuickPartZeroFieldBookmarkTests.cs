@@ -12,7 +12,8 @@ public sealed class QuickPartZeroFieldBookmarkTests
     public void InsertionKeepsBookmarksOnTheirPhysicalSidesOfTheRetainedEmptyField(bool after)
     {
         var source = Document(); var literal = new Paragraph("X"); source.Blocks.Add(literal);
-        var content = QuickPartRichCapture.Capture(source, [new(literal, 0, 1, false)]).Content!;
+        var literalCapture = QuickPartRichCapture.Capture(source, [new(literal, 0, 1, false)]);
+        literalCapture.Status.Should().Be(QuickPartRichCaptureStatus.Captured); var content = literalCapture.Content!;
         var destination = Document(); var field = new Run("") { FieldKind = RunFieldKind.Date };
         var p = new Paragraph { Runs = { new("L"), field, new("R") } }; destination.Blocks.Add(p);
         p.BookmarkNames.AddRange(["Field", "Caret"]);
