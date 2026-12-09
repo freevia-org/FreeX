@@ -103,7 +103,7 @@ public sealed partial class MainWindow
         foreach (var chart in sheet.Charts)
         {
             if (chart.IsVisible)
-                AddScreenPicturePlaceholder(overlay, chart.Left - chartOriginLeft, chart.Top - chartOriginTop,
+                AddObjectPlaceholder(overlay, chart.Left - chartOriginLeft, chart.Top - chartOriginTop,
                     Math.Max(24, chart.Width), Math.Max(18, chart.Height),
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Chart", chart.Name, index), zoomFactor,
                     $"ScreenPicturePlaceholderChart{chart.Id:N}");
@@ -131,7 +131,7 @@ public sealed partial class MainWindow
             if (objectType.Length == 0 || objectIndex <= 0)
                 continue;
 
-            AddScreenPicturePlaceholder(overlay, drawingObject.Left, drawingObject.Top,
+            AddObjectPlaceholder(overlay, drawingObject.Left, drawingObject.Top,
                 Math.Max(24, drawingObject.Width), Math.Max(18, drawingObject.Height),
                 DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
                 zoomFactor,
@@ -145,7 +145,7 @@ public sealed partial class MainWindow
                 TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
             {
                 var name = slicer.DrawingShapeName ?? slicer.Caption ?? slicer.Name;
-                AddScreenPicturePlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
+                AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
                     Math.Max(80, bounds.Width / zoomFactor), Math.Max(44, bounds.Height / zoomFactor),
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Slicer", name, index), zoomFactor,
                     $"ScreenPicturePlaceholderSlicer{index}");
@@ -160,7 +160,7 @@ public sealed partial class MainWindow
                 TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
             {
                 var name = timeline.DrawingShapeName ?? timeline.Caption ?? timeline.Name;
-                AddScreenPicturePlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
+                AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
                     Math.Max(80, bounds.Width / zoomFactor), Math.Max(44, bounds.Height / zoomFactor),
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Timeline", name, index), zoomFactor,
                     $"ScreenPicturePlaceholderTimeline{index}");
@@ -169,7 +169,7 @@ public sealed partial class MainWindow
         }
     }
 
-    private static void AddScreenPicturePlaceholder(
+    private static void AddObjectPlaceholder(
         Canvas overlay,
         double left,
         double top,
