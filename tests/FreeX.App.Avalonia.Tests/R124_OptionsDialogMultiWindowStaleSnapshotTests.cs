@@ -25,24 +25,16 @@ namespace FreeX.App.Avalonia.Tests;
 /// <see cref="AppOptions"/> (options.json) is a single whole-document store shared by every open
 /// window/process -- FreeX has no single-instance enforcement, and Avalonia's View &gt; New Window
 /// (<c>MainWindow.WindowManagement.cs</c>'s <c>NewWindow()</c>) opens an independent <see cref="MainWindow"/>
-/// that loads its own <see cref="AppOptions"/> snapshot. Before this fix, the Options dialog's OK handler
-/// (<c>ShowOptionsDialogAsync</c>'s <c>TryCommit</c>) built the saved record purely from the dialog's own
-/// open-time snapshot (<c>current = AppOptionsStore.Load()</c>, captured when the dialog opened) via
-/// <c>OptionsDialogPlanner.Project</c>, then saved that as the whole document with no reload-from-disk
-/// immediately before <c>AppOptionsStore.Save</c>. So closing one window's Options dialog with OK would
-/// silently discard whatever option another window (or this window's own right-click "Add to Quick Access
-/// Toolbar"/"Customize Status Bar" menus, which already reload-before-mutate) had already saved while the
-/// dialog was open -- last-writer-wins / lost update. Excel shares one <c>Application.Options</c> object
-/// across every window of a process, so a preference change in one window is never silently undone by
-/// another window's unrelated Options OK click. This is the exact defect the WPF host already fixed in
-/// round 123 (<c>OptionsDialog.xaml.cs</c>, <c>tests/FreeX.App.Host.Tests/OptionsDialogSourceTests.MultiWindow.cs</c>).
+/// that loads its own <see cref="AppOptions"/> snapshot. The test preserves the stale-snapshot regression
+/// for a true app preference while also asserting that worksheet gridlines change the active sheet view
+/// and never enter the shared application options document.
 /// </para>
 ///
 /// <para>
 /// These tests drive the REAL production entry point directly: <c>ShowOptionsDialogAsync</c> (the actual
 /// File &gt; Options handler, invoked via reflection since it is private), interacting with the live
-/// dialog's real controls (<c>OptionsShowGridlinesCheckBox</c>, the calculation-mode radio buttons,
-/// <c>OptionsOkButton</c>) exactly as a user would, then reading back the saved <c>options.json</c> --
+/// dialog's real controls (<c>OptionsShowGridlinesCheckBox</c>, <c>OptionsShowScreenTipsCheckBox</c>,
+/// the calculation-mode radio buttons, and <c>OptionsOkButton</c>) exactly as a user would, then reading back the saved <c>options.json</c> --
 /// mirroring <c>R119_FindReplaceStaleScopeTests</c>' reflection-driven modal/modeless dialog pattern.
 /// </para>
 /// </summary>
@@ -59,7 +51,7 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
         var optionsPath = Path.Combine(Path.GetTempPath(), $"freex-options-multiwindow-{Guid.NewGuid():N}.json");
         try
         {
-            // Seed on-disk options at their defaults (ShowGridlines = true).
+            // Seed on-disk app options at their defaults (ShowGridlines = true).
             AppOptionsStore.SaveToPath(new AppOptions(), optionsPath).Should().BeTrue();
             Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, optionsPath);
 
@@ -87,22 +79,35 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
                     // category list's Tag, since these rows are Borders, not a TabControl).
                     SelectAdvancedCategory(dialogA);
 
-                    // Window A turns gridlines off and saves.
+                    // Window A turns gridlines off on its active worksheet and changes a true app
+                    // preference, then saves.
                     var gridlinesA = GetByAutomationId<CheckBox>(dialogA, "OptionsShowGridlinesCheckBox");
                     gridlinesA.IsChecked.Should().BeTrue();
                     gridlinesA.IsChecked = false;
+                    SelectGeneralCategory(dialogA);
+                    var screenTipsA = GetByAutomationId<CheckBox>(dialogA, "OptionsShowScreenTipsCheckBox");
+                    screenTipsA.IsChecked.Should().BeTrue();
+                    screenTipsA.IsChecked = false;
                     ClickOk(dialogA);
                     await taskA;
+                    windowA.Session.IsShowingGridlines.Should().BeFalse(
+                        "Advanced display controls change the active worksheet view");
 
                     // Window B still holds its OWN independently-loaded snapshot from before window A
                     // saved. It edits a completely unrelated option (calculation mode -> Manual, on the
                     // "Formulas" category page, index 1) and saves.
+                    // A concurrent view change made after dialog-open must also survive: because B did
+                    // not edit the gridlines checkbox, saving its unrelated app option must not replay
+                    // the stale open-time value over the newer worksheet view.
+                    windowB.Session.SetShowGridlines(false).Success.Should().BeTrue();
                     SelectFormulasCategory(dialogB);
                     var calcManualB = GetByAutomationId<RadioButton>(dialogB, "OptionsCalcManualButton");
                     calcManualB.IsChecked.Should().BeFalse();
                     calcManualB.IsChecked = true;
                     ClickOk(dialogB);
                     await taskB;
+                    windowB.Session.IsShowingGridlines.Should().BeFalse(
+                        "an unrelated Options save must not reapply an unchanged stale worksheet checkbox");
                 }
                 finally
                 {
@@ -123,9 +128,10 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
             }, CancellationToken.None);
 
             var reloaded = AppOptionsStore.LoadFromPath(optionsPath);
-            reloaded.ShowGridlines.Should().BeFalse(
-                "window A's saved ShowGridlines change must survive window B's later, unrelated save -- " +
-                "matching Excel, where every window of a process shares one Application.Options object");
+            reloaded.ShowScreenTips.Should().BeFalse(
+                "window A's app-wide preference change must survive window B's later unrelated save");
+            reloaded.ShowGridlines.Should().BeTrue(
+                "ShowGridlines is worksheet view state and must not be written to shared application options");
             reloaded.AutoCalculate.Should().BeFalse("window B's own edit must still take effect");
         }
         finally
@@ -170,6 +176,8 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
                     gridlines.IsChecked = false;
                     ClickOk(dialog);
                     await task;
+                    window.Session.IsShowingGridlines.Should().BeFalse(
+                        "the dialog applies its worksheet display change to the active sheet");
                 }
                 finally
                 {
@@ -182,7 +190,7 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
             }, CancellationToken.None);
 
             var reloaded = AppOptionsStore.LoadFromPath(optionsPath);
-            reloaded.ShowGridlines.Should().BeFalse("the dialog-edited field must persist");
+            reloaded.ShowGridlines.Should().BeTrue("worksheet display state is not an app-wide preference");
             reloaded.StatusBarShowMinimum.Should().BeTrue(
                 "StatusBarShowMinimum has no control on this dialog, so it must not be reset to its " +
                 "default (false) on save");
@@ -257,6 +265,9 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
     /// the workbook display controls are constructed and hosted in <c>MainWindow.Options.cs</c>).
     /// </summary>
     private static void SelectAdvancedCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 6);
+
+    /// <summary>Switches the Options dialog's left category list to the General page (index 0).</summary>
+    private static void SelectGeneralCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 0);
 
     /// <summary>Switches the Options dialog's left category list to the "Proofing" page (index 2).</summary>
     private static void SelectProofingCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 2);

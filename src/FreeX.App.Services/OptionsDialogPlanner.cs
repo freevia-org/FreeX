@@ -5,6 +5,13 @@ using FreeX.App.Presentation.Options;
 
 namespace FreeX.App.Services;
 
+public readonly record struct WorksheetDisplayOptions(bool ShowGridlines, bool ShowHeadings);
+
+public readonly record struct WorksheetDisplayOptionsChange(bool? ShowGridlines, bool? ShowHeadings)
+{
+    public bool HasChanges => ShowGridlines is not null || ShowHeadings is not null;
+}
+
 /// <summary>
 /// Portable parsing / validation / projection for the Options (Settings) dialog. The platform shells
 /// (the WPF host's <c>OptionsDialog</c> and the Avalonia shell's Options window) collect raw user input
@@ -41,6 +48,13 @@ namespace FreeX.App.Services;
 /// </summary>
 public static class OptionsDialogPlanner
 {
+    public static WorksheetDisplayOptionsChange CompareWorksheetDisplayOptions(
+        WorksheetDisplayOptions openTime,
+        WorksheetDisplayOptions edited) =>
+        new(
+            openTime.ShowGridlines == edited.ShowGridlines ? null : edited.ShowGridlines,
+            openTime.ShowHeadings == edited.ShowHeadings ? null : edited.ShowHeadings);
+
     public static ValidationPresentationDescriptor<OptionsValidationFocusTarget> DescribeInputError(
         OptionsInputError error) =>
         OptionsValidationPresentationPlanner.DescribeGeneralInput(
@@ -311,8 +325,11 @@ public static class OptionsDialogPlanner
             ProofingFlagRepeatedWords = input.ProofingFlagRepeatedWords ?? existing.ProofingFlagRepeatedWords,
             ShowQuickAnalysisOptionsOnSelection = input.ShowQuickAnalysisOptionsOnSelection ?? existing.ShowQuickAnalysisOptionsOnSelection,
             ShowFormulaBar = input.ShowFormulaBar,
-            ShowGridlines = input.ShowGridlines,
-            ShowHeadings = input.ShowHeadings,
+            // These controls edit the current worksheet's persisted view state, not AppOptions.
+            // Keep the legacy fields unchanged so committing an Options dialog cannot turn a
+            // worksheet's hidden gridlines/headings back on in this or another workbook window.
+            ShowGridlines = existing.ShowGridlines,
+            ShowHeadings = existing.ShowHeadings,
             DefaultFormat = input.DefaultFormat,
             MoveSelectionAfterEnter = input.MoveSelectionAfterEnter,
             AfterEnterDirection = input.AfterEnterDirection,
@@ -422,8 +439,9 @@ public static class OptionsDialogPlanner
         if (edited.EnableFillHandleAndCellDragAndDrop != openTimeSnapshot.EnableFillHandleAndCellDragAndDrop) merged.EnableFillHandleAndCellDragAndDrop = edited.EnableFillHandleAndCellDragAndDrop;
         if (edited.EnableAutoCompleteForCellValues != openTimeSnapshot.EnableAutoCompleteForCellValues) merged.EnableAutoCompleteForCellValues = edited.EnableAutoCompleteForCellValues;
         if (edited.AutomaticallyFlashFill != openTimeSnapshot.AutomaticallyFlashFill) merged.AutomaticallyFlashFill = edited.AutomaticallyFlashFill;
-        if (edited.ShowGridlines != openTimeSnapshot.ShowGridlines) merged.ShowGridlines = edited.ShowGridlines;
-        if (edited.ShowHeadings != openTimeSnapshot.ShowHeadings) merged.ShowHeadings = edited.ShowHeadings;
+        // Gridlines and headings are sheet-scoped inputs. Project() deliberately carries the
+        // existing application snapshot values through; only the shell applies changes to its
+        // active worksheet after the user edits those controls.
         if (edited.ObjectsDisplay != openTimeSnapshot.ObjectsDisplay) merged.ObjectsDisplay = edited.ObjectsDisplay;
         if (!string.Equals(edited.DefaultFormat, openTimeSnapshot.DefaultFormat, StringComparison.Ordinal)) merged.DefaultFormat = edited.DefaultFormat;
         if (edited.QuickAccessToolbarBelowRibbon != openTimeSnapshot.QuickAccessToolbarBelowRibbon) merged.QuickAccessToolbarBelowRibbon = edited.QuickAccessToolbarBelowRibbon;

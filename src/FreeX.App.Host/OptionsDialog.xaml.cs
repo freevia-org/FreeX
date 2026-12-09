@@ -31,7 +31,9 @@ public partial class OptionsDialog : Window
     private readonly QuickAccessToolbarOptionsSession _quickAccessSession;
     private readonly CustomDictionaryEditorSession _customDictionaryEditor;
     private readonly OptionsDialogInitialSection _initialSection;
+    private readonly WorksheetDisplayOptions _worksheetDisplayAtOpen;
     public AppOptions Result { get; private set; }
+    public WorksheetDisplayOptionsChange WorksheetDisplayChangesResult { get; private set; }
     public IReadOnlySet<string> DisabledFormulaErrorCodesResult { get; private set; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -53,10 +55,14 @@ public partial class OptionsDialog : Window
         IEnumerable<string>? disabledFormulaErrorCodes = null,
         OptionsDialogInitialSection initialSection = OptionsDialogInitialSection.General,
         CalculationOptionsDialogState? calcSettings = null,
-        FreeXOptionsRuntimeSession? runtimeSession = null)
+        FreeXOptionsRuntimeSession? runtimeSession = null,
+        WorksheetDisplayOptions? worksheetDisplayAtOpen = null)
     {
         _dialogSession = (runtimeSession ?? new FreeXOptionsRuntimeSession(opts)).BeginDialog(opts);
         _opts = _dialogSession.OpenSnapshot;
+        _worksheetDisplayAtOpen = worksheetDisplayAtOpen ??
+            new WorksheetDisplayOptions(_opts.ShowGridlines, _opts.ShowHeadings);
+        WorksheetDisplayChangesResult = new WorksheetDisplayOptionsChange(null, null);
         _quickAccessSession = _dialogSession.QuickAccessToolbar;
         _customDictionaryEditor = _dialogSession.CustomDictionary;
         // Falls back to the persisted app default only for callers that don't have a live workbook
@@ -168,8 +174,8 @@ public partial class OptionsDialog : Window
         OptAdvancedFillHandle.IsChecked = _opts.EnableFillHandleAndCellDragAndDrop;
         OptAdvancedAutoComplete.IsChecked = _opts.EnableAutoCompleteForCellValues;
         OptAdvancedAutomaticFlashFill.IsChecked = _opts.AutomaticallyFlashFill;
-        OptShowGridlines.IsChecked = _opts.ShowGridlines;
-        OptShowHeadings.IsChecked = _opts.ShowHeadings;
+        OptShowGridlines.IsChecked = _worksheetDisplayAtOpen.ShowGridlines;
+        OptShowHeadings.IsChecked = _worksheetDisplayAtOpen.ShowHeadings;
         OptObjectsDisplay.ItemsSource = new[]
         {
             UiText.Get("Options_ObjectsDisplayAll"),
@@ -610,6 +616,11 @@ public partial class OptionsDialog : Window
         }
 
         Result = saveResult.Options;
+        WorksheetDisplayChangesResult = OptionsDialogPlanner.CompareWorksheetDisplayOptions(
+            _worksheetDisplayAtOpen,
+            new WorksheetDisplayOptions(
+                OptShowGridlines.IsChecked == true,
+                OptShowHeadings.IsChecked == true));
         DisabledFormulaErrorCodesResult = CollectDisabledFormulaErrorCodes();
 
         CalculationSubmission = CalculationOptionsSubmissionPlanner.Plan(

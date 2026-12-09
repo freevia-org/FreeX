@@ -99,7 +99,8 @@ public sealed class FreeXOptionsRuntimeSessionTests
 
         result.Succeeded.Should().BeTrue();
         saved.Should().NotBeNull();
-        result.Options.ShowGridlines.Should().BeFalse();
+        result.Options.ShowGridlines.Should().BeTrue(
+            "the Options planner carries worksheet display state through without persisting it in AppOptions");
         result.Options.UserName.Should().Be("Concurrent edit");
         result.Options.StatusBarShowMinimum.Should().BeTrue();
         runtime.LiveOptions.Should().BeSameAs(result.Options);
@@ -121,7 +122,8 @@ public sealed class FreeXOptionsRuntimeSessionTests
 
         result.IsPersisted.Should().BeFalse();
         runtime.LiveOptions.Should().BeSameAs(live);
-        result.Options.ShowGridlines.Should().BeFalse();
+        result.Options.ShowGridlines.Should().BeTrue(
+            "the failed app-options save must retain the live app snapshot; worksheet display edits are separate");
     }
 
     [Fact]

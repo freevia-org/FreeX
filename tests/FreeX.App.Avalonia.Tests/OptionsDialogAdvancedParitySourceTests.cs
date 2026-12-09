@@ -67,6 +67,26 @@ public sealed class OptionsDialogAdvancedParitySourceTests
     }
 
     [Fact]
+    public void AdvancedWorksheetDisplayOptions_SeedFromTheActiveSheetAndStayOutOfGlobalOptions()
+    {
+        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
+        var planner = File.ReadAllText(RepoFile("src", "FreeX.App.Services", "OptionsDialogPlanner.cs"));
+
+        source.Should().Contain("IsChecked = worksheetDisplayAtOpen.ShowGridlines");
+        source.Should().Contain("IsChecked = worksheetDisplayAtOpen.ShowHeadings");
+        source.Should().Contain("OptionsDialogPlanner.CompareWorksheetDisplayOptions(");
+        source.Should().Contain("ApplyLiveOptions(worksheetDisplayChanges)");
+        source.Should().Contain("changes.ShowGridlines is bool showGridlines");
+        source.Should().Contain("changes.ShowHeadings is bool showHeadings");
+        source.Should().NotContain("_session.SetShowGridlines(input.ShowGridlines)");
+        source.Should().NotContain("_session.SetShowHeadings(input.ShowHeadings)");
+        planner.Should().Contain("ShowGridlines = existing.ShowGridlines");
+        planner.Should().Contain("ShowHeadings = existing.ShowHeadings");
+        planner.Should().NotContain("ShowGridlines = input.ShowGridlines");
+        planner.Should().NotContain("ShowHeadings = input.ShowHeadings");
+    }
+
+    [Fact]
     public void AdvancedOptions_FillHandleAndCellDragAndDropUsesSharedPersistedState()
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
