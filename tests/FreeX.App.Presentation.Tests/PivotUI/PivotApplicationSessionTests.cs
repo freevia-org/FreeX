@@ -9,6 +9,34 @@ namespace FreeX.App.Presentation.Tests.PivotUI;
 public sealed class PivotApplicationSessionTests
 {
     [Fact]
+    public void PlanCreate_AppliesConfiguredDataDefaultsToNewPivotTables()
+    {
+        var fixture = new Fixture(PivotReportLayout.Outline, autofitColumnsOnUpdate: false);
+        fixture.References["source"] = fixture.SourceRange;
+        fixture.References["target"] = fixture.Range(20, 5, 20, 5);
+        var roles = new Dictionary<int, PivotCreatePlanner.FieldRole>
+        {
+            [0] = PivotCreatePlanner.FieldRole.Row,
+            [1] = PivotCreatePlanner.FieldRole.Value,
+        };
+
+        var plan = fixture.Session.PlanCreate(
+            fixture.Sheet.Id,
+            new PivotCreateSubmission(
+                "source",
+                PivotDestinationKind.ExistingWorksheet,
+                "target",
+                OpenFieldList: false,
+                roles));
+
+        var command = plan.Command.Should().BeOfType<AddPivotTableCommand>().Subject;
+        command.Apply(new TestCommandContext(fixture.Workbook)).Success.Should().BeTrue();
+        var created = fixture.Sheet.PivotTables.Should().ContainSingle(pivot => pivot.Name != fixture.Pivot.Name).Subject;
+        created.ReportLayout.Should().Be(PivotReportLayout.Outline);
+        created.AutofitColumnsOnUpdate.Should().BeFalse();
+    }
+
+    [Fact]
     public void ResolveTarget_InterpretsStrictAndFallbackSelections()
     {
         var fixture = new Fixture();
@@ -65,6 +93,38 @@ public sealed class PivotApplicationSessionTests
         plan.Transition.RefreshFieldList.Should().BeTrue();
         plan.Transition.RefreshViewport.Should().BeTrue();
         plan.StatusArgument.Should().Be("source");
+    }
+
+    [Fact]
+    public void PlanCreate_AppliesRecommendedRolesAndConfiguredDefaultsToNewWorksheet()
+    {
+        var fixture = new Fixture(PivotReportLayout.Tabular, autofitColumnsOnUpdate: false);
+        fixture.References["source"] = fixture.SourceRange;
+        var createModel = fixture.Session.PrepareCreate(fixture.Sheet.Id, fixture.SourceRange);
+        var layout = PivotCreatePlanner.CreateRecommendedLayouts(fixture.Sheet, fixture.SourceRange).Single();
+        var roles = PivotCreatePlanner.RolesForRecommendedLayout(createModel.Fields, layout);
+
+        var plan = fixture.Session.PlanCreate(
+            fixture.Sheet.Id,
+            new PivotCreateSubmission(
+                "source",
+                PivotDestinationKind.NewWorksheet,
+                createModel.DestinationRangeText,
+                OpenFieldList: true,
+                Roles: roles));
+
+        plan.CanApply.Should().BeTrue();
+        plan.Transition.RefreshFieldList.Should().BeTrue();
+        plan.Transition.RefreshSheetTabs.Should().BeTrue();
+        plan.Command!.Apply(new TestCommandContext(fixture.Workbook)).Success.Should().BeTrue();
+
+        var created = fixture.Workbook.Sheets
+            .SelectMany(sheet => sheet.PivotTables)
+            .Single(pivot => pivot.Name != fixture.Pivot.Name);
+        created.RowFields.Select(field => field.SourceFieldIndex).Should().Equal(layout.RowFieldIndexes);
+        created.DataFields.Select(field => field.SourceFieldIndex).Should().Equal(layout.DataFieldIndexes);
+        created.ReportLayout.Should().Be(PivotReportLayout.Tabular);
+        created.AutofitColumnsOnUpdate.Should().BeFalse();
     }
 
     [Fact]
@@ -372,7 +432,9 @@ public sealed class PivotApplicationSessionTests
 
     private sealed class Fixture
     {
-        public Fixture()
+        public Fixture(
+            PivotReportLayout newPivotReportLayout = PivotReportLayout.Compact,
+            bool autofitColumnsOnUpdate = true)
         {
             Workbook = new Workbook("Book");
             Sheet = Workbook.AddSheet("Data");
@@ -393,7 +455,12 @@ public sealed class PivotApplicationSessionTests
             Sheet.PivotTables.Add(Pivot);
             Target = new PivotApplicationTarget(Sheet, Pivot);
 
-            Session = new PivotApplicationSession(Workbook, Resolve, Execute);
+            Session = new PivotApplicationSession(
+                Workbook,
+                Resolve,
+                Execute,
+                newPivotReportLayout,
+                autofitColumnsOnUpdate);
         }
 
         public Workbook Workbook { get; }

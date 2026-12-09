@@ -66,7 +66,7 @@ public sealed partial class OptionsDialogSourceTests
 
 
 
-        source.Should().Contain("PanelQuickAccessToolbar.Visibility = selectedIndex == 8 ? Visibility.Visible : Visibility.Collapsed;");
+        source.Should().Contain("PanelQuickAccessToolbar.Visibility = selectedIndex == 9 ? Visibility.Visible : Visibility.Collapsed;");
 
         source.Should().Contain("_quickAccessSession = _dialogSession.QuickAccessToolbar;");
 

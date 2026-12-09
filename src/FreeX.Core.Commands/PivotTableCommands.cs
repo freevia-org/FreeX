@@ -10,6 +10,8 @@ public sealed class AddPivotTableCommand : IWorkbookCommand
     private readonly string _name;
     private readonly IReadOnlyList<int> _rowFieldIndexes;
     private readonly IReadOnlyList<int> _dataFieldIndexes;
+    private readonly PivotReportLayout _reportLayout;
+    private readonly bool _autofitColumnsOnUpdate;
     private PivotCacheModel? _addedCache;
     private PivotTableModel? _addedPivotTable;
     private List<(CellAddress Address, Cell? Cell)>? _targetSnapshot;
@@ -31,7 +33,9 @@ public sealed class AddPivotTableCommand : IWorkbookCommand
         GridRange targetRange,
         string name,
         IReadOnlyList<int> rowFieldIndexes,
-        IReadOnlyList<int> dataFieldIndexes)
+        IReadOnlyList<int> dataFieldIndexes,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true)
     {
         _sheetId = sheetId;
         _sourceRange = sourceRange;
@@ -39,6 +43,8 @@ public sealed class AddPivotTableCommand : IWorkbookCommand
         _name = name;
         _rowFieldIndexes = rowFieldIndexes;
         _dataFieldIndexes = dataFieldIndexes;
+        _reportLayout = Enum.IsDefined(reportLayout) ? reportLayout : PivotReportLayout.Compact;
+        _autofitColumnsOnUpdate = autofitColumnsOnUpdate;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -81,7 +87,9 @@ public sealed class AddPivotTableCommand : IWorkbookCommand
             Name = _name,
             CacheId = cacheId,
             SourceRange = _sourceRange,
-            TargetRange = _targetRange
+            TargetRange = _targetRange,
+            ReportLayout = _reportLayout,
+            AutofitColumnsOnUpdate = _autofitColumnsOnUpdate,
         };
         pivotTable.RowFields.AddRange(_rowFieldIndexes.Select(index => new PivotFieldModel(index)));
         pivotTable.DataFields.AddRange(_dataFieldIndexes.Select(index =>
@@ -225,6 +233,8 @@ public sealed class AddPivotTableToNewWorksheetCommand : IWorkbookCommand
     private readonly string _name;
     private readonly IReadOnlyList<int> _rowFieldIndexes;
     private readonly IReadOnlyList<int> _dataFieldIndexes;
+    private readonly PivotReportLayout _reportLayout;
+    private readonly bool _autofitColumnsOnUpdate;
     private SheetId? _createdSheetId;
     private AddPivotTableCommand? _innerCommand;
 
@@ -235,12 +245,16 @@ public sealed class AddPivotTableToNewWorksheetCommand : IWorkbookCommand
         GridRange sourceRange,
         string name,
         IReadOnlyList<int> rowFieldIndexes,
-        IReadOnlyList<int> dataFieldIndexes)
+        IReadOnlyList<int> dataFieldIndexes,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true)
     {
         _sourceRange = sourceRange;
         _name = name;
         _rowFieldIndexes = rowFieldIndexes;
         _dataFieldIndexes = dataFieldIndexes;
+        _reportLayout = Enum.IsDefined(reportLayout) ? reportLayout : PivotReportLayout.Compact;
+        _autofitColumnsOnUpdate = autofitColumnsOnUpdate;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -273,7 +287,9 @@ public sealed class AddPivotTableToNewWorksheetCommand : IWorkbookCommand
             targetRange,
             _name,
             _rowFieldIndexes,
-            _dataFieldIndexes);
+            _dataFieldIndexes,
+            _reportLayout,
+            _autofitColumnsOnUpdate);
 
         var outcome = _innerCommand.Apply(ctx);
         if (outcome.Success)

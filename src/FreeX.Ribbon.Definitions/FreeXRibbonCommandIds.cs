@@ -7,6 +7,7 @@ namespace FreeX.Ribbon.Definitions;
 public static class FreeXRibbonCommandIds
 {
     public const string InsertFormControls = "insert.formControls";
+    public const string InsertRecommendedPivotTables = "insert.pivotTable.recommended";
     public const string InsertFormControlCheckBox = "insert.formControl.checkBox";
     public const string InsertFormControlOptionButton = "insert.formControl.optionButton";
     public const string InsertFormControlButton = "insert.formControl.button";

@@ -143,6 +143,33 @@ public static class PivotCreatePlanner
         return roles;
     }
 
+    public static IReadOnlyDictionary<int, FieldRole> RolesForRecommendedLayout(
+        IReadOnlyList<SourceField> fields,
+        RecommendedPivotTableLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(layout);
+
+        var roles = fields.ToDictionary(field => field.Index, _ => FieldRole.Unused);
+        ApplyRecommendedRole(layout.RowFieldIndexes, FieldRole.Row);
+        ApplyRecommendedRole(layout.DataFieldIndexes, FieldRole.Value);
+        if (!roles.Values.Contains(FieldRole.Value))
+            throw new ArgumentException("A recommended PivotTable layout must contain a value field.", nameof(layout));
+
+        return roles;
+
+        void ApplyRecommendedRole(IReadOnlyList<int> indexes, FieldRole role)
+        {
+            foreach (var index in indexes)
+            {
+                if (!roles.ContainsKey(index) || roles[index] != FieldRole.Unused)
+                    throw new ArgumentException("A recommended PivotTable layout contains an invalid or overlapping field index.", nameof(layout));
+
+                roles[index] = role;
+            }
+        }
+    }
+
     public static IReadOnlyList<int> RowIndexes(IReadOnlyDictionary<int, FieldRole> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);
@@ -218,8 +245,10 @@ public static class PivotCreatePlanner
         GridRange source,
         string name,
         IReadOnlyList<int> rowIndexes,
-        IReadOnlyList<int> dataIndexes) =>
-        new(source, name, rowIndexes, dataIndexes);
+        IReadOnlyList<int> dataIndexes,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true) =>
+        new(source, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
 
     public static AddPivotTableCommand BuildInPlaceCommand(
         SheetId targetSheetId,
@@ -227,8 +256,10 @@ public static class PivotCreatePlanner
         GridRange targetRange,
         string name,
         IReadOnlyList<int> rowIndexes,
-        IReadOnlyList<int> dataIndexes) =>
-        new(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes);
+        IReadOnlyList<int> dataIndexes,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true) =>
+        new(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
 
     public static IWorkbookCommand BuildCommand(
         GridRange source,
@@ -236,15 +267,17 @@ public static class PivotCreatePlanner
         IReadOnlyList<int> rowIndexes,
         IReadOnlyList<int> dataIndexes,
         SheetId targetSheetId,
-        CellAddress? target)
+        CellAddress? target,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true)
     {
         if (target is { } cell)
         {
             var targetRange = new GridRange(cell, cell);
-            return BuildInPlaceCommand(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes);
+            return BuildInPlaceCommand(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
         }
 
-        return BuildNewWorksheetCommand(source, name, rowIndexes, dataIndexes);
+        return BuildNewWorksheetCommand(source, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
     }
 
     public static IReadOnlyList<RecommendedPivotTableLayout> CreateRecommendedLayouts(Sheet sheet, GridRange sourceRange)
