@@ -28,10 +28,14 @@ public sealed partial class DocumentView
         IReadOnlyList<FontSpan> Spans, bool Collapsed, Paragraph? CaretParagraph = null, int CaretOffset = 0,
         IReadOnlyList<DocumentTextRange>? BodyRanges = null,
         (int Block, int Run, Shape Shape, int[] Path, int StartParagraph, int Start, int EndParagraph, int End)? Shape = null,
-        NativeNoteFontRange? Note = null, HeaderFooterFontRange? HeaderFooterShape = null);
+        NativeNoteFontRange? Note = null, HeaderFooterFontRange? HeaderFooterShape = null,
+        HeaderFooterFontInsertion? HeaderFooterInsertion = null);
     private sealed record HeaderFooterFontRange(HeaderFooterShapeCaretState Start, HeaderFooterShapeCaretState End,
         DocumentEditingSession Session, ShapeCharacterFormattingPreparation Preparation,
         HeaderFooterShapeClipboardWitness Witness);
+    private sealed record HeaderFooterFontInsertion(HeaderFooterShapeCaretState Caret,
+        StoryParagraphRangePoint Point, DocumentEditingSession Session, DocumentCommandBus Commands,
+        object Binding, long Generation, HeaderFooterShapeClipboardWitness Witness);
     // Transient setters are collected only while the accepted Font plan is being evaluated.
     // The shared command receives values from one folded edit; no collector/view enters history.
     private sealed class HeaderFooterFontEdits
@@ -78,7 +82,8 @@ public sealed partial class DocumentView
             // Ribbon/host availability is polled repeatedly. Keep it model-only; complete raw,
             // catalog and embedded-font witnesses belong to execution/dialog capture below.
             if (HasHeaderFooterShapeCaretDomain)
-                return CaptureHeaderFooterFontPreparation(out _, out _) is not null;
+                return TryHeaderFooterFontInsertionPoint(out _, out _)
+                    || CaptureHeaderFooterFontPreparation(out _, out _) is not null;
             return ResolveFontTarget() is { } target && FontTargetIsValid(target);
         }
         catch (HeaderFooterIntegrityException)
@@ -88,7 +93,8 @@ public sealed partial class DocumentView
         }
     }
 
-    internal bool CanClearFormattingForCurrentTextTarget() => CanOpenFontDialogForCurrentTextTarget();
+    internal bool CanClearFormattingForCurrentTextTarget() => CanOpenFontDialogForCurrentTextTarget()
+        && (!HasHeaderFooterShapeCaretDomain || !TryHeaderFooterFontInsertionPoint(out _, out _));
 
     internal FontFormattingTarget? CaptureClearFormattingTarget() =>
         CanClearFormattingForCurrentTextTarget() ? CaptureFontFormattingTarget() : null;
@@ -112,6 +118,24 @@ public sealed partial class DocumentView
             || !MatchesClipboardSelectionStamp(captured.Stamp)
             || captured.PendingBody != _pendingRunFmt || !ReferenceEquals(captured.PendingOwned, _pendingFontFormatting)
             || captured.Target is not FontTarget target || !FontTargetIsValid(target)) return false;
+        if (target.HeaderFooterInsertion is not null)
+        {
+            var previous = _pendingFontFormatting;
+            try
+            {
+                _executingFontTarget = target;
+                applyPlan();
+                if (FontTargetIsValid(target)) return true;
+                if (_pendingFontFormatting?.Target == target) _pendingFontFormatting = previous;
+                return false;
+            }
+            catch
+            {
+                if (_pendingFontFormatting?.Target == target) _pendingFontFormatting = previous;
+                throw;
+            }
+            finally { _executingFontTarget = null; }
+        }
         if (target.HeaderFooterShape is not null)
             return TryExecuteHeaderFooterFontPlan(target, label, applyPlan);
         var pendingBody = _pendingRunFmt;
@@ -291,8 +315,44 @@ public sealed partial class DocumentView
             && session.IsHeaderFooterShapeCharacterFormattingCurrent(preparation) ? preparation : null;
     }
 
+    private bool TryHeaderFooterFontInsertionPoint(out HeaderFooterShapeCaretState caret,
+        out StoryParagraphRangePoint point)
+    {
+        point = default;
+        if (!HeaderFooterShapeRange(out caret, out var end) || IsEditingLocked
+            || !RestrictEditingPolicy.Allows(RestrictEditingOperationKind.BodyFormatting)
+            || caret.ParagraphIndex != end.ParagraphIndex || caret.Offset != end.Offset
+            || !HeaderFooterShapeCanWrite(caret, end)
+            || !TryHeaderFooterShapePoint(caret.Source, caret.Offset, out point) || point.AfterAtomic)
+            return false;
+        var source = caret.Source;
+        if (caret.Target.Shape.TextParagraphs.Count(paragraph => ReferenceEquals(paragraph, source)) != 1) return false;
+        return point.SourceRun is not { } run || !StoryParagraphRunEditPlanner.IsAtomic(run)
+            && caret.Source.Runs.Count(candidate => ReferenceEquals(candidate, run)) == 1
+            && run.Revision is RevisionKind.None or RevisionKind.Inserted
+            && run.MoveRevisionId is null && run.NestedRevision is null
+            && run.Control?.Kind is null or ContentControlKind.PlainText or ContentControlKind.RichText;
+    }
+
+    private bool HeaderFooterFontInsertionIsCurrent(HeaderFooterFontInsertion insertion) =>
+        ReferenceEquals(insertion.Session, _editingSession) && ReferenceEquals(insertion.Commands, _bus)
+        && ReferenceEquals(insertion.Binding, _caretBindingIdentity) && insertion.Generation == _clipboardModelGeneration
+        && insertion.Witness.IsCurrent && TryHeaderFooterFontInsertionPoint(out var caret, out var point)
+        && ReferenceEquals(caret.Source, insertion.Caret.Source) && ReferenceEquals(caret.Target.Shape, insertion.Caret.Target.Shape)
+        && caret.ParagraphIndex == insertion.Caret.ParagraphIndex && caret.Offset == insertion.Caret.Offset && point == insertion.Point;
+
     private FontTarget? ResolveHeaderFooterFontTarget()
     {
+        if (TryHeaderFooterFontInsertionPoint(out var caret, out var point))
+        {
+            var witness = CaptureHeaderFooterShapeClipboardWitness();
+            if (witness is null) return null;
+            var owner = new HeaderFooterFontInsertion(caret, point, _editingSession, _bus, _caretBindingIdentity,
+                _clipboardModelGeneration, witness);
+            if (!HeaderFooterFontInsertionIsCurrent(owner)) return null;
+            return new(FontOwner.HeaderFooterShape, _doc, (caret.Target.Shape, caret.Source, point), [], true,
+                caret.Source, caret.Offset, HeaderFooterInsertion: owner);
+        }
         var preparation = CaptureHeaderFooterFontPreparation(out var start, out var end);
         var session = _editingSession;
         if (preparation is null || CaptureHeaderFooterShapeClipboardWitness() is not { IsCurrent: true } witness
@@ -365,6 +425,7 @@ public sealed partial class DocumentView
     private bool FontTargetIsValid(FontTarget target)
     {
         if (!ReferenceEquals(target.Document, _doc) || IsEditingLocked) return false;
+        if (target.HeaderFooterInsertion is { } insertion) return HeaderFooterFontInsertionIsCurrent(insertion);
         if (target.HeaderFooterShape is { } hf)
             return ReferenceEquals(hf.Session, _editingSession) && hf.Witness.IsCurrent
                 && HeaderFooterShapeCanWrite(hf.Start, hf.End)
@@ -476,6 +537,14 @@ public sealed partial class DocumentView
         CharacterStyleUpdate bodyStyleUpdate = default)
     {
         if (ActiveFontTarget() is not { } target) return;
+        if (target.HeaderFooterInsertion is not null)
+        {
+            if (bodyStyleUpdate != CharacterStyleUpdate.Preserve) return;
+            var raw = _pendingFontFormatting is { } pending && SameFontInsertionTarget(pending.Target, target)
+                ? pending.Formatting : ActiveFormatting(target.CaretParagraph!, target.CaretOffset);
+            _pendingFontFormatting = new(target, transform(raw), CaptureTextCaretState(), stylePolicy);
+            return;
+        }
         if (target.HeaderFooterShape is not null)
         {
             if (_headerFooterFontEdits is { } collected)
@@ -658,6 +727,32 @@ public sealed partial class DocumentView
     private void ToggleTargetRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
         if (ActiveFontTarget() is not { } target) return;
+        if (target.HeaderFooterInsertion is { } insertion)
+        {
+            var prototype = StoryParagraphRunEditPlanner.TypingRun(insertion.Caret.Source, insertion.Caret.Offset, string.Empty);
+            if (_pendingFontFormatting is { } pending && SameFontInsertionTarget(pending.Target, target)) prototype.Formatting = pending.Formatting;
+            var desired = !get(DocumentRunFormattingResolver.Resolve(_doc, insertion.Caret.Source, prototype));
+            var on = set(RunFormatting.Default, true); var off = set(RunFormatting.Default, false);
+            var mask = (on.Bold != off.Bold ? RunToggleOverrides.Bold : 0)
+                | (on.Italic != off.Italic ? RunToggleOverrides.Italic : 0)
+                | (on.Underline != off.Underline ? RunToggleOverrides.Underline : 0)
+                | (on.Strikethrough != off.Strikethrough ? RunToggleOverrides.Strikethrough : 0)
+                | (on.AllCaps != off.AllCaps ? RunToggleOverrides.AllCaps : 0)
+                | (on.SmallCaps != off.SmallCaps ? RunToggleOverrides.SmallCaps : 0)
+                | (on.Hidden != off.Hidden ? RunToggleOverrides.Hidden : 0)
+                | (on.DoubleStrikethrough != off.DoubleStrikethrough ? RunToggleOverrides.DoubleStrikethrough : 0);
+            ApplyTargetRunFormatting(raw =>
+            {
+                var edited = set(raw, desired);
+                return edited with
+                {
+                    ExplicitlyOff = desired ? edited.ExplicitlyOff & ~mask : edited.ExplicitlyOff | mask,
+                    VerticalAlignExplicitBaseline = on.VerticalAlign != off.VerticalAlign
+                        ? edited.VerticalAlign == VerticalAlign.Baseline : edited.VerticalAlignExplicitBaseline,
+                };
+            });
+            return;
+        }
         if (target.HeaderFooterShape is { } hf)
         {
             var hfFormats = RunsInHeaderFooterShapeRange(hf.Start.Source, hf.Start.Offset, hf.End.Offset).Select(run =>
@@ -753,6 +848,14 @@ public sealed partial class DocumentView
             allSet &= ParaCells(target.CaretParagraph!).All(cell => get(cell.Fmt));
         var value = !allSet;
         ApplyTargetRunFormatting(formatting => set(formatting, value));
+    }
+
+    private PendingFontFormatting? PendingHeaderFooterShapeFontInsertion()
+    {
+        if (_pendingFontFormatting is not { Target.HeaderFooterInsertion: { } insertion } pending) return null;
+        if (HeaderFooterFontInsertionIsCurrent(insertion)) return pending;
+        _pendingFontFormatting = null;
+        return null;
     }
 
     private RunFormatting? PendingFontFormattingForCurrentCaret(Paragraph paragraph, int offset)

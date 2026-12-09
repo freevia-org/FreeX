@@ -356,12 +356,21 @@ public sealed partial class DocumentView
     {
         if (!HasHeaderFooterShapeCaretDomain) return false;
         EnsureHeaderFooterShapeLayout();
-        if (HeaderFooterShapeRange(out var start, out var end)) EditHeaderFooterShapeText(start, end, text);
+        if (HeaderFooterShapeRange(out var start, out var end))
+        {
+            var pending = start.ParagraphIndex == end.ParagraphIndex && start.Offset == end.Offset
+                && text.Length > 0 && text.IndexOfAny(['\r', '\n']) < 0 ? PendingHeaderFooterShapeFontInsertion() : null;
+            var applied = EditHeaderFooterShapeText(start, end, text,
+                invocationCurrent: pending is null ? null : () => ReferenceEquals(_pendingFontFormatting, pending)
+                    && HeaderFooterFontInsertionIsCurrent(pending.Target.HeaderFooterInsertion!),
+                insertionFormatting: pending?.Formatting);
+            if (applied && pending is not null && ReferenceEquals(_pendingFontFormatting, pending)) _pendingFontFormatting = null;
+        }
         return true;
     }
 
     private bool EditHeaderFooterShapeText(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text,
-        bool advancePastKeptText = false, Func<bool>? invocationCurrent = null)
+        bool advancePastKeptText = false, Func<bool>? invocationCurrent = null, RunFormatting? insertionFormatting = null)
     {
         if (!HeaderFooterShapeCanWrite(start, end)) return false;
         var invocationCaret = _headerFooterShapeCaret; var invocationAnchor = _headerFooterShapeAnchor;
@@ -381,7 +390,11 @@ public sealed partial class DocumentView
         if (affected.Any(run => run.MoveRevisionId is not null || run.NestedRevision is not null
             || run.Revision != RevisionKind.None && (!tracking || !string.Equals(run.RevisionAuthor, author, StringComparison.Ordinal)))) return false;
         var inserted = text.Length == 0 ? Array.Empty<Run>() : new[] { StoryParagraphRunEditPlanner.TypingRun(source, from, text) };
-        foreach (var run in inserted) if (tracking) { run.Revision = RevisionKind.Inserted; run.RevisionAuthor = author; run.RevisionDateXml = date; }
+        foreach (var run in inserted)
+        {
+            if (insertionFormatting is not null) run.Formatting = insertionFormatting;
+            if (tracking) { run.Revision = RevisionKind.Inserted; run.RevisionAuthor = author; run.RevisionDateXml = date; }
+        }
         StoryParagraphRunEditPlan? plan;
         if (!tracking || from == to)
             plan = StoryParagraphRunEditPlanner.PlanReplace(source, from, to, inserted);
