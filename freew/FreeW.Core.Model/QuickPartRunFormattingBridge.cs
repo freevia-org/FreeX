@@ -55,7 +55,7 @@ public static class QuickPartRunFormattingBridge
         // Several legacy properties cannot yet express an authored reset (for example, clearing
         // inherited hidden text or a character border). Refuse that mismatch rather than publishing
         // different formatting or changing the destination paragraph to make the comparison pass.
-        if (Comparable(desired) != Comparable(actual))
+        if (!AreEquivalent(desired, actual))
         {
             refusal = "The destination requires a character-property reset that the model cannot express.";
             return false;
@@ -67,6 +67,9 @@ public static class QuickPartRunFormattingBridge
     private static RunFormatting Effective(TextDocument document, Paragraph paragraph,
         RunFormatting direct, string? styleId) => ThemeFontTokenResolver.ApplyForRendering(
             RunStyleCascade.Resolve(document, paragraph, direct, styleId), document);
+
+    internal static bool AreEquivalent(RunFormatting left, RunFormatting right) =>
+        Comparable(left) == Comparable(right);
 
     private static bool Finite(RunFormatting value) =>
         (value.FontSizePt is null || double.IsFinite(value.FontSizePt.Value) && value.FontSizePt > 0)
