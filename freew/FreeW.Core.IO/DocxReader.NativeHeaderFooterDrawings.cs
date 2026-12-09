@@ -548,8 +548,9 @@ public static partial class DocxReader
         {
             if (!allowChange || isMark || !NativeRevisionMetadata(change, W + "rPr")) return false;
             var previous = new XElement(change.Element(W + "rPr")!);
-            // FormatRevision stores formatting, not a previous character-style link.
-            if (previous.Element(W + "rStyle") is not null || !NativeTextRunProperties(previous, isMark: false, allowChange: false)) return false;
+            // FormatRevision retains the complete prior formatting and character-style link.
+            // Validate that prior set with the same closed grammar, without nested changes.
+            if (!NativeTextRunProperties(previous, isMark: false, allowChange: false)) return false;
             change.Remove();
         }
         if (properties.Element(W + "rStyle") is { } style && (isMark || string.IsNullOrEmpty((string?)style.Attribute(W + "val")))) return false;
