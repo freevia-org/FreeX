@@ -215,7 +215,7 @@ public sealed class BodyDefaultAllCapsCommandTests
         using var bodyPart = zip.GetEntry("word/document.xml")!.Open(); var body = XDocument.Load(bodyPart);
         string.Concat(body.Descendants(W + "t").Select(node => node.Value)).Should().Be(text);
         body.Descendants(W + "pPr").Elements(W + "rPr").Should().BeEmpty("this single-paragraph selection does not author a paragraph mark");
-        body.Descendants(W + "r").Should().OnlyContain(run => (run.Element(W + "rPr")?.Element(W + "caps") is not null) == caps);
+        body.Descendants(W + "r").Select(run => run.Element(W + "rPr")?.Element(W + "caps") is not null).Should().OnlyContain(hasCaps => hasCaps == caps);
         using var stylesPart = zip.GetEntry("word/styles.xml")!.Open(); var styles = XDocument.Load(stylesPart);
         var defaultsTag = styles.Descendants(W + "rPrDefault").Elements(W + "rPr").Elements(W + "lang").SingleOrDefault();
         var tag = inheritedLanguage
