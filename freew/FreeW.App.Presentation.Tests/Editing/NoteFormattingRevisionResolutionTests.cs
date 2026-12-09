@@ -98,6 +98,63 @@ public sealed class NoteFormattingRevisionResolutionTests
         f.Body.Commands.CanUndo.Should().BeFalse(); f.Body.Commands.CanRedo.Should().BeFalse(); f.AssertEnvelope();
     }
 
+    [Fact]
+    public void AcceptedResolutionCannotRedoUnderLaterRequiredTrackingAndKeepsThePendingCheckpoint()
+    {
+        using var f = Create(cell: true); var target = Target(f); var pendingRevision = f.Run.FormatRevision;
+        var pendingSource = Snapshot(f.Paragraph); var pendingRuns = f.Paragraph.Runs.ToArray();
+        f.Note.Review.TryResolveRevision(target, RevisionResolutionAction.Reject).Should().BeTrue();
+        var acceptedSource = Snapshot(f.Paragraph); f.Run.FormatRevision.Should().BeNull();
+        f.Run.StyleId.Should().Be("PriorNote");
+        f.Body.Commands.Undo().Should().BeTrue(); Snapshot(f.Paragraph).Should().Be(pendingSource);
+        f.Run.FormatRevision.Should().BeSameAs(pendingRevision);
+        f.Body.Commands.CanUndo.Should().BeFalse(); f.Body.Commands.CanRedo.Should().BeTrue();
+        f.Document.Protection = new(ProtectionMode.TrackChangesOnly); f.Document.TrackRevisions = true;
+        f.Open.RecordExternalMutation(); var before = f.Open.GetCommittedState();
+        before.Availability.Should().Be(DocumentCommittedStateAvailability.Available); before.Identity.Should().NotBeNull();
+        var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
+        using var observe = f.Open.ObserveCommittedTransitions(transitions.Add, faults.Add);
+        Action redo = () => f.Body.Commands.Redo(); redo.Should().Throw<InvalidOperationException>();
+        f.Paragraph.Runs.Should().Equal(pendingRuns); Snapshot(f.Paragraph).Should().Be(pendingSource);
+        f.Run.FormatRevision.Should().BeSameAs(pendingRevision); f.Run.StyleId.Should().Be("CurrentNote");
+        f.Open.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+        f.Open.GetCommittedState().Should().Be(before);
+        f.Body.Commands.CanUndo.Should().BeFalse(); f.Body.Commands.CanRedo.Should().BeTrue();
+        transitions.Should().BeEmpty(); faults.Should().BeEmpty(); f.AssertEnvelope();
+        f.Document.Protection = ProtectionSettings.Unprotected; f.Document.TrackRevisions = false; f.Open.RecordExternalMutation();
+        f.Body.Commands.Redo().Should().BeTrue(); Snapshot(f.Paragraph).Should().Be(acceptedSource);
+        f.Run.FormatRevision.Should().BeNull(); f.Run.StyleId.Should().Be("PriorNote"); f.AssertEnvelope();
+    }
+
+    [Fact]
+    public void AcceptedResolutionCannotUndoIntoAnEqualReplacementNoteAndParagraph()
+    {
+        using var f = Create(cell: false); var target = Target(f);
+        f.Note.Review.TryResolveRevision(target, RevisionResolutionAction.Reject).Should().BeTrue();
+        f.Run.FormatRevision.Should().BeNull(); f.Run.StyleId.Should().Be("PriorNote");
+        var oldRuns = f.Paragraph.Runs.ToArray(); var oldSource = Snapshot(f.Paragraph);
+        var replacement = DocumentModelCloner.CloneParagraph(f.Paragraph, RevisionClonePolicy.Preserve);
+        Snapshot(replacement).Should().Be(oldSource); replacement.Should().NotBeSameAs(f.Paragraph);
+        var replacementRuns = replacement.Runs.ToArray();
+        var replacementNote = Footnote.FromOrderedBlocks(7, [replacement]);
+        f.Document.Footnotes[7] = replacementNote; f.Open.RecordExternalMutation();
+        var before = f.Open.GetCommittedState();
+        before.Availability.Should().Be(DocumentCommittedStateAvailability.Available); before.Identity.Should().NotBeNull();
+        f.Body.Commands.CanUndo.Should().BeTrue(); f.Body.Commands.CanRedo.Should().BeFalse();
+        var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
+        using var observe = f.Open.ObserveCommittedTransitions(transitions.Add, faults.Add);
+        Action undo = () => f.Body.Commands.Undo(); undo.Should().Throw<InvalidOperationException>();
+        f.Document.Footnotes[7].Should().BeSameAs(replacementNote);
+        f.Paragraph.Runs.Should().Equal(oldRuns); replacement.Runs.Should().Equal(replacementRuns);
+        Snapshot(f.Paragraph).Should().Be(oldSource); Snapshot(replacement).Should().Be(oldSource);
+        f.Run.FormatRevision.Should().BeNull(); replacement.Runs[2].FormatRevision.Should().BeNull();
+        f.Run.StyleId.Should().Be("PriorNote"); replacement.Runs[2].StyleId.Should().Be("PriorNote");
+        f.Open.GetCommittedState().Availability.Should().Be(DocumentCommittedStateAvailability.Available);
+        f.Open.GetCommittedState().Should().Be(before);
+        f.Body.Commands.CanUndo.Should().BeTrue(); f.Body.Commands.CanRedo.Should().BeFalse();
+        transitions.Should().BeEmpty(); faults.Should().BeEmpty(); f.AssertDormant();
+    }
+
     private static RevisionTargetDecision Target(Fixture f)
     {
         f.Note.Commands.IsNoteBound.Should().BeTrue(); f.Note.Commands.IsNoteBindingCurrent.Should().BeTrue();
