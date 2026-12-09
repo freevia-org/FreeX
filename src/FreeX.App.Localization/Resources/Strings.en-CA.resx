@@ -16436,4 +16436,229 @@ and {0} more.</value>
   <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
     <value>The personal templates folder is unavailable. Choose the folder again.</value>
   </data>
+  <data name="PivotOptions_MergeAndCenterLabels" xml:space="preserve">
+    <value>Merge and centre cells with labels</value>
+  </data>
+  <data name="PivotValueField_SummarizeBy" xml:space="preserve">
+    <value>Summarise value field by:</value>
+  </data>
+  <data name="PivotSummarize_NoTable" xml:space="preserve">
+    <value>Select a cell inside a table to summarise it with a PivotTable.</value>
+  </data>
+  <data name="PivotFilter_SummarizeBy" xml:space="preserve">
+    <value>Summarise by:</value>
+  </data>
+  <data name="ChartSeries_FillColor" xml:space="preserve">
+    <value>Fill colour</value>
+  </data>
+  <data name="ChartSeries_LineColor" xml:space="preserve">
+    <value>Line colour</value>
+  </data>
+  <data name="ChartSeries_FillColorDialogTitle" xml:space="preserve">
+    <value>Series Fill Colour</value>
+  </data>
+  <data name="ChartSeries_LineColorDialogTitle" xml:space="preserve">
+    <value>Series Line Colour</value>
+  </data>
+  <data name="ChartFmt_StockHighLowLineColor" xml:space="preserve">
+    <value>High-low line colour</value>
+  </data>
+  <data name="ConditionalFormat_MinColorLabel" xml:space="preserve">
+    <value>Minimum colour (r,g,b)</value>
+  </data>
+  <data name="ConditionalFormat_MidColorLabel" xml:space="preserve">
+    <value>Midpoint colour (r,g,b)</value>
+  </data>
+  <data name="ConditionalFormat_MaxColorLabel" xml:space="preserve">
+    <value>Maximum colour (r,g,b)</value>
+  </data>
+  <data name="ConditionalFormat_UseThreeColorScale" xml:space="preserve">
+    <value>Use three-colour scale</value>
+  </data>
+  <data name="FormatCells_FillColor" xml:space="preserve">
+    <value>Fill colour</value>
+  </data>
+  <data name="FormatCells_LineColor" xml:space="preserve">
+    <value>Line colour</value>
+  </data>
+  <data name="FormatCells_MoreFontColors" xml:space="preserve">
+    <value>More Font Colours</value>
+  </data>
+  <data name="FormatCells_MoreFillColors" xml:space="preserve">
+    <value>More Fill Colours</value>
+  </data>
+  <data name="PageSetup_CenterOnPage" xml:space="preserve">
+    <value>Centre on page</value>
+  </data>
+  <data name="ShapeGradient_StartColorLabel" xml:space="preserve">
+    <value>Start colour:</value>
+  </data>
+  <data name="ShapeGradient_EndColorLabel" xml:space="preserve">
+    <value>End colour:</value>
+  </data>
+  <data name="ShapeGradient_ChooseStartColor" xml:space="preserve">
+    <value>Start colour...</value>
+  </data>
+  <data name="ShapeGradient_ChooseEndColor" xml:space="preserve">
+    <value>End colour...</value>
+  </data>
+  <data name="Options_PersonalizeHeader" xml:space="preserve">
+    <value>Personalise your copy of FreeX</value>
+  </data>
+  <data name="Sparkline_ColorHeader" xml:space="preserve">
+    <value>Sparkline colour</value>
+  </data>
+  <data name="Sparkline_EditColor" xml:space="preserve">
+    <value>Colour...</value>
+  </data>
+  <data name="Sparkline_DefaultColor" xml:space="preserve">
+    <value>Default colour</value>
+  </data>
+  <data name="RibbonWire_TabColorTitle" xml:space="preserve">
+    <value>Tab Colour</value>
+  </data>
+  <data name="RibbonWire_TabColorNone" xml:space="preserve">
+    <value>No Colour</value>
+  </data>
+  <data name="WTA_ThemeColors_Title" xml:space="preserve">
+    <value>Theme Colours</value>
+  </data>
+  <data name="WTA_ThemeColors_Applied" xml:space="preserve">
+    <value>Applied the {0} theme colours</value>
+  </data>
+  <data name="Print_SaveCanceled" xml:space="preserve">
+    <value>Printing to PDF cancelled.</value>
+  </data>
+  <data name="ChartLoc_NoDataSeriesToColor" xml:space="preserve">
+    <value>This chart has no data series to colour.</value>
+  </data>
+  <data name="ChartLoc_SeriesColor" xml:space="preserve">
+    <value>Series Colour</value>
+  </data>
+  <data name="ChartFormatPane_PositionCenter" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="ChartFormatPane_SeriesFillColor" xml:space="preserve">
+    <value>Fill colour (#RRGGBB)</value>
+  </data>
+  <data name="ChartFormatPane_SeriesLineColor" xml:space="preserve">
+    <value>Line colour (#RRGGBB)</value>
+  </data>
+  <data name="InsertLoc_GradientStartColor" xml:space="preserve">
+    <value>Gradient Start Colour</value>
+  </data>
+  <data name="InsertLoc_GradientEndColor" xml:space="preserve">
+    <value>Gradient End Colour</value>
+  </data>
+  <data name="MainLoc_FormatPainterCanceled" xml:space="preserve">
+    <value>Format Painter cancelled</value>
+  </data>
+  <data name="MainLoc_XpsExportCanceled" xml:space="preserve">
+    <value>XPS export cancelled.</value>
+  </data>
+  <data name="MainLoc_PdfExportCanceled" xml:space="preserve">
+    <value>PDF export cancelled.</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerResultHelpText" xml:space="preserve">
+    <value>Summarises the workbook accessibility check when no issues are found.</value>
+  </data>
+  <data name="ShellLoc_SortedByColor" xml:space="preserve">
+    <value>Sorted by Colour</value>
+  </data>
+  <data name="Sort_CustomSortHelpText" xml:space="preserve">
+    <value>Sort by values, cell colour, font colour, custom order, case, or rows.</value>
+  </data>
+  <data name="AutoFilter_SortByColor" xml:space="preserve">
+    <value>Sort by Colour</value>
+  </data>
+  <data name="AutoFilter_SortByCellColor" xml:space="preserve">
+    <value>Sort by cell colour {0}</value>
+  </data>
+  <data name="AutoFilter_SortByFontColor" xml:space="preserve">
+    <value>Sort by font colour {0}</value>
+  </data>
+  <data name="AutoFilter_ApplyThisSortByColor" xml:space="preserve">
+    <value>Sort this column so rows matching this colour move to the top.</value>
+  </data>
+  <data name="AccessibilityChecker_WhyLowContrast" xml:space="preserve">
+    <value>People with low vision or colour blindness may not be able to read text that has low contrast with its background.</value>
+  </data>
+  <data name="AccessibilityChecker_HowLowContrast" xml:space="preserve">
+    <value>Increase the contrast between the text and its background colour.</value>
+  </data>
+  <data name="ColorPicker_HexAutomationName" xml:space="preserve">
+    <value>Hex colour</value>
+  </data>
+  <data name="ColorPicker_MoreColorsEllipsis" xml:space="preserve">
+    <value>More colours...</value>
+  </data>
+  <data name="ColorPicker_RecentColors" xml:space="preserve">
+    <value>Recent Colours</value>
+  </data>
+  <data name="ColorPicker_ThemeAndStandardColors" xml:space="preserve">
+    <value>Theme &amp; Standard Colours</value>
+  </data>
+  <data name="NormalizedOverwrite_ReplaceXpsHelpText" xml:space="preserve">
+    <value>Replace the existing normalised XPS file.</value>
+  </data>
+  <data name="NormalizedOverwrite_ReplacePdfHelpText" xml:space="preserve">
+    <value>Replace the existing normalised PDF file.</value>
+  </data>
+  <data name="NormalizedOverwrite_ReplaceWorkbookHelpText" xml:space="preserve">
+    <value>Replace the existing normalised workbook file.</value>
+  </data>
+  <data name="Toolbar_MergeCenterHelpText" xml:space="preserve">
+    <value>Merge and centre the selected cells.</value>
+  </data>
+  <data name="Options_CategoryCustomizeRibbon" xml:space="preserve">
+    <value>Customise Ribbon</value>
+  </data>
+  <data name="Options_CategoryTrustCenter" xml:space="preserve">
+    <value>Trust Centre</value>
+  </data>
+  <data name="Options_QuickAccessImportFailed" xml:space="preserve">
+    <value>Could not import Quick Access Toolbar customisation.</value>
+  </data>
+  <data name="File_OpenCanceledMessage" xml:space="preserve">
+    <value>Open cancelled.</value>
+  </data>
+  <data name="File_SaveCanceledMessage" xml:space="preserve">
+    <value>Save cancelled.</value>
+  </data>
+  <data name="MainLoc_AppliedFillColorStatusFormat" xml:space="preserve">
+    <value>Applied fill colour to {0}</value>
+  </data>
+  <data name="MainLoc_AppliedFontColorStatusFormat" xml:space="preserve">
+    <value>Applied font colour to {0}</value>
+  </data>
+  <data name="MainLoc_FillColorFailed" xml:space="preserve">
+    <value>Fill Colour failed.</value>
+  </data>
+  <data name="MainLoc_FontColorFailed" xml:space="preserve">
+    <value>Font Colour failed.</value>
+  </data>
+  <data name="MainLoc_MergeCenterFailed" xml:space="preserve">
+    <value>Merge &amp; Centre failed.</value>
+  </data>
+  <data name="MainLoc_TabColorFailed" xml:space="preserve">
+    <value>Tab Colour failed.</value>
+  </data>
+  <data name="MoreColors_FillFailedFormat" xml:space="preserve">
+    <value>More Fill Colours failed: {0}</value>
+  </data>
+  <data name="MoreColors_FontFailedFormat" xml:space="preserve">
+    <value>More Font Colours failed: {0}</value>
+  </data>
+  <data name="PivotValueFieldSettings_SummarizeByAutomationName" xml:space="preserve">
+    <value>Summarise by</value>
+  </data>
+  <data name="QuickAccessToolbar_CustomizationSaveFailed" xml:space="preserve">
+    <value>Failed to save Quick Access Toolbar customisation.</value>
+  </data>
+  <data name="ReviewSummary_HelpText" xml:space="preserve">
+    <value>Summarises workbook statistics and review item counts.</value>
+  </data>
+  <data name="StatusBar_CustomizationSaveFailed" xml:space="preserve">
+    <value>Failed to save status bar customisation.</value>
+  </data>
 </root>

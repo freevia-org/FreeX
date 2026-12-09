@@ -30,7 +30,7 @@ public sealed class WorkbookSheetSelectionService
         ArgumentNullException.ThrowIfNull(workbook);
 
         if (workbook.Sheets.Count == 0)
-            workbook.AddSheet("Sheet1");
+            workbook.AddSheet(DefaultDocumentNames.Sheet(1));
 
         var index = ResolveActiveIndex(workbook);
         workbook.ActiveSheetIndex = index;
@@ -45,7 +45,7 @@ public sealed class WorkbookSheetSelectionService
         ArgumentNullException.ThrowIfNull(workbook);
 
         if (workbook.Sheets.Count == 0)
-            workbook.AddSheet("Sheet1");
+            workbook.AddSheet(DefaultDocumentNames.Sheet(1));
 
         var selectableIndexes = GetSelectableIndexes(workbook);
         var index = -1;

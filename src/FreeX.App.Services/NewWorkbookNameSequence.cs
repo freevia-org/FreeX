@@ -1,3 +1,5 @@
+using FreeX.Core.Model;
+
 namespace FreeX.App.Services;
 
 /// <summary>
@@ -19,5 +21,5 @@ public sealed class NewWorkbookNameSequence
     public int LastIssuedNumber => _lastIssuedNumber;
 
     /// <summary>Advances the sequence and returns the next default workbook name (e.g. <c>Book2</c>).</summary>
-    public string Next() => WorkbookFactory.DefaultWorkbookNamePrefix + ++_lastIssuedNumber;
+    public string Next() => DefaultDocumentNames.Workbook(++_lastIssuedNumber);
 }

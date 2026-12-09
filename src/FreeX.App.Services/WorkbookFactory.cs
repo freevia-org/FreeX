@@ -27,7 +27,7 @@ public static class WorkbookFactory
         var workbook = new Workbook(NormalizeWorkbookName(options.Name), defaultStyle);
         var sheetCount = NormalizeDefaultSheetCount(options.DefaultSheetCount);
         for (var sheetIndex = 1; sheetIndex <= sheetCount; sheetIndex++)
-            workbook.AddSheet($"Sheet{sheetIndex}");
+            workbook.AddSheet(DefaultDocumentNames.Sheet(sheetIndex));
 
         if (options.UserName is not null)
         {
@@ -45,7 +45,7 @@ public static class WorkbookFactory
         ArgumentNullException.ThrowIfNull(options);
 
         return Create(new WorkbookCreationOptions(
-            Name: string.IsNullOrWhiteSpace(name) ? DefaultWorkbookName : name,
+            Name: string.IsNullOrWhiteSpace(name) ? DefaultDocumentNames.Workbook(1) : name,
             DefaultSheetCount: options.DefaultSheetCount,
             DefaultFontName: options.DefaultFontName,
             DefaultFontSize: options.DefaultFontSize,

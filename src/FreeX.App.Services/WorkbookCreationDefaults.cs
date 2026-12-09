@@ -1,3 +1,5 @@
+using FreeX.Core.Model;
+
 namespace FreeX.App.Services;
 
 /// <summary>Owns the normalized defaults shared by persisted options and workbook creation.</summary>
@@ -35,9 +37,15 @@ public static class WorkbookCreationDefaults
         return string.IsNullOrEmpty(normalized) ? Environment.UserName : normalized;
     }
 
+    /// <summary>
+    /// Trims <paramref name="name"/>; a blank name or the English default "Book1" becomes the
+    /// UI language's default first-workbook name (e.g. "Mappe1" in German), as in Excel.
+    /// </summary>
     public static string NormalizeWorkbookName(string? name)
     {
         var normalized = name?.Trim();
-        return string.IsNullOrEmpty(normalized) ? WorkbookName : normalized;
+        return string.IsNullOrEmpty(normalized) || string.Equals(normalized, WorkbookName, StringComparison.Ordinal)
+            ? DefaultDocumentNames.Workbook(1)
+            : normalized;
     }
 }
