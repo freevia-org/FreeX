@@ -27,7 +27,10 @@ public static class WorkbookSelectionStatsCalculator
             if (!IsVisibleCell(sheet, range.Start.Row))
                 return (EmptyStats, null, null);
 
-            var singleStats = CalculateSingleCell(sheet.GetValue(range.Start.Row, range.Start.Col));
+            var singleCell = sheet.GetCell(range.Start.Row, range.Start.Col);
+            var singleStats = CalculateSingleCell(
+                sheet.GetValue(range.Start.Row, range.Start.Col),
+                singleCell?.HasFormula == true);
             return singleStats.AggregateErrorCode is null
                 ? (singleStats, null, null)
                 : (singleStats, range.Start.Row, range.Start.Col);
@@ -58,7 +61,19 @@ public static class WorkbookSelectionStatsCalculator
                 if (Contains(scanRange, row, col) &&
                     IsVisibleCell(sheet, row))
                 {
-                    Accumulate(sheet.GetValue(row, col), row, col, ref sum, ref count, ref numericalCount, ref min, ref max, ref aggregateError, ref errorRow, ref errorCol);
+                    Accumulate(
+                        sheet.GetValue(row, col),
+                        sheet.GetCell(row, col)?.HasFormula == true,
+                        row,
+                        col,
+                        ref sum,
+                        ref count,
+                        ref numericalCount,
+                        ref min,
+                        ref max,
+                        ref aggregateError,
+                        ref errorRow,
+                        ref errorCol);
                 }
             }
         }
@@ -71,10 +86,28 @@ public static class WorkbookSelectionStatsCalculator
 
                 for (var col = scanRange.Start.Col; col <= scanRange.End.Col; col++)
                 {
-                    Accumulate(sheet.GetValue(row, col), row, col, ref sum, ref count, ref numericalCount, ref min, ref max, ref aggregateError, ref errorRow, ref errorCol);
+                    Accumulate(
+                        sheet.GetValue(row, col),
+                        sheet.GetCell(row, col)?.HasFormula == true,
+                        row,
+                        col,
+                        ref sum,
+                        ref count,
+                        ref numericalCount,
+                        ref min,
+                        ref max,
+                        ref aggregateError,
+                        ref errorRow,
+                        ref errorCol);
                 }
             }
         }
+
+        // Formula cells that currently evaluate to an empty string have a BlankValue cache and
+        // are therefore absent from EnumerateValueBearingCells(). Excel still counts them as
+        // non-empty selection cells because the formula itself is present.
+        if (sheet.CellCount + sheet.SpillValueCount < totalCells)
+            CountFormulaBlankCells(sheet, scanRange, Contains, ref count);
 
         return (CreateStats(sum, count, numericalCount, min, max, aggregateError), errorRow, errorCol);
     }
@@ -129,7 +162,19 @@ public static class WorkbookSelectionStatsCalculator
                 if (ContainsAny(scanRanges, row, col) &&
                     IsVisibleCell(sheet, row))
                 {
-                    Accumulate(sheet.GetValue(row, col), row, col, ref sum, ref count, ref numericalCount, ref min, ref max, ref aggregateError, ref errorRow, ref errorCol);
+                    Accumulate(
+                        sheet.GetValue(row, col),
+                        sheet.GetCell(row, col)?.HasFormula == true,
+                        row,
+                        col,
+                        ref sum,
+                        ref count,
+                        ref numericalCount,
+                        ref min,
+                        ref max,
+                        ref aggregateError,
+                        ref errorRow,
+                        ref errorCol);
                 }
             }
         }
@@ -147,11 +192,26 @@ public static class WorkbookSelectionStatsCalculator
                     for (var col = range.Start.Col; col <= range.End.Col; col++)
                     {
                         if (visited.Add(CreateAddressKey(row, col)))
-                            Accumulate(sheet.GetValue(row, col), row, col, ref sum, ref count, ref numericalCount, ref min, ref max, ref aggregateError, ref errorRow, ref errorCol);
+                            Accumulate(
+                                sheet.GetValue(row, col),
+                                sheet.GetCell(row, col)?.HasFormula == true,
+                                row,
+                                col,
+                                ref sum,
+                                ref count,
+                                ref numericalCount,
+                                ref min,
+                                ref max,
+                                ref aggregateError,
+                                ref errorRow,
+                                ref errorCol);
                     }
                 }
             }
         }
+
+        if (sheet.CellCount + sheet.SpillValueCount < totalCells)
+            CountFormulaBlankCells(sheet, scanRanges, ContainsAny, ref count);
 
         return CreateStats(sum, count, numericalCount, min, max, aggregateError);
     }
@@ -231,9 +291,10 @@ public static class WorkbookSelectionStatsCalculator
         return (leftCol ?? uint.MaxValue) <= (rightCol ?? uint.MaxValue);
     }
 
-    private static WorkbookSelectionStats CalculateSingleCell(ScalarValue value) =>
+    private static WorkbookSelectionStats CalculateSingleCell(ScalarValue value, bool hasFormula) =>
         value switch
         {
+            BlankValue when hasFormula => new WorkbookSelectionStats(0, 1, 0, null, null, null),
             BlankValue => EmptyStats,
             NumberValue number => new WorkbookSelectionStats(
                 number.Value,
@@ -315,6 +376,7 @@ public static class WorkbookSelectionStatsCalculator
 
     private static void Accumulate(
         ScalarValue value,
+        bool hasFormula,
         uint row,
         uint col,
         ref double sum,
@@ -326,7 +388,7 @@ public static class WorkbookSelectionStatsCalculator
         ref uint? errorRow,
         ref uint? errorCol)
     {
-        if (value is not BlankValue)
+        if (value is not BlankValue || hasFormula)
             count++;
 
         // Real Excel's status-bar Sum/Average/Min/Max propagate an error cell within the
@@ -357,6 +419,40 @@ public static class WorkbookSelectionStatsCalculator
             numericalCount++;
             min = min is null ? number : Math.Min(min.Value, number);
             max = max is null ? number : Math.Max(max.Value, number);
+        }
+    }
+
+    private static void CountFormulaBlankCells(
+        Sheet sheet,
+        GridRange range,
+        Func<GridRange, uint, uint, bool> contains,
+        ref int count)
+    {
+        foreach (var address in sheet.EnumerateFormulaCells())
+        {
+            if (contains(range, address.Row, address.Col) &&
+                IsVisibleCell(sheet, address.Row) &&
+                sheet.GetValue(address.Row, address.Col) is BlankValue)
+            {
+                count++;
+            }
+        }
+    }
+
+    private static void CountFormulaBlankCells(
+        Sheet sheet,
+        IReadOnlyList<GridRange> ranges,
+        Func<IReadOnlyList<GridRange>, uint, uint, bool> contains,
+        ref int count)
+    {
+        foreach (var address in sheet.EnumerateFormulaCells())
+        {
+            if (contains(ranges, address.Row, address.Col) &&
+                IsVisibleCell(sheet, address.Row) &&
+                sheet.GetValue(address.Row, address.Col) is BlankValue)
+            {
+                count++;
+            }
         }
     }
 }

@@ -38,6 +38,39 @@ public sealed class WorkbookSelectionStatsCalculatorTests
     }
 
     [Fact]
+    public void Calculate_SparseSelectionCountsFormulaReturningEmptyString()
+    {
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { FormulaText = "\"\"", Value = BlankValue.Instance });
+        sheet.SetCell(new CellAddress(sheet.Id, 100, 100), Cell.FromValue(new NumberValue(7)));
+
+        var stats = WorkbookSelectionStatsCalculator.Calculate(
+            sheet,
+            new GridRange(
+                new CellAddress(sheet.Id, 1, 1),
+                new CellAddress(sheet.Id, 100, 100)));
+
+        stats.Count.Should().Be(2);
+        stats.NumericalCount.Should().Be(1);
+        stats.Sum.Should().Be(7);
+    }
+
+    [Fact]
+    public void Calculate_SingleFormulaReturningEmptyStringCountsAsNonblank()
+    {
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new Cell { FormulaText = "\"\"", Value = BlankValue.Instance });
+
+        var stats = WorkbookSelectionStatsCalculator.Calculate(sheet, new GridRange(address, address));
+
+        stats.Count.Should().Be(1);
+        stats.NumericalCount.Should().Be(0);
+        stats.Sum.Should().Be(0);
+        stats.Average.Should().BeNull();
+    }
+
+    [Fact]
     public void Calculate_TextOnlySelectionStillReportsCountWithoutNumericStats()
     {
         var sheet = new Sheet(SheetId.New(), "Sheet1");
@@ -159,10 +192,10 @@ public sealed class WorkbookSelectionStatsCalculatorTests
         // A4's cached formula result is a DateTimeValue (TODAY() -> serial 46179 for
         // 2026-06-06). Excel's SUM/AVERAGE/COUNT/MIN/MAX all include date-valued cells
         // in their numeric aggregation, so NumericalCount/Sum/Average/Min/Max here must
-        // account for it alongside the two plain-number cells (A1=5, A7=7). This test
-        // previously expected the date to be excluded (NumericalCount=2, Sum=12) — that
-        // encoded the pre-fix bug.
-        stats.Count.Should().Be(6);
+        // account for it alongside the two plain-number cells (A1=5, A7=7). The formula in
+        // A6 returns empty text but remains a populated formula cell, so Excel's status-bar
+        // Count includes it while NumericalCount and the numeric aggregates do not.
+        stats.Count.Should().Be(7);
         stats.NumericalCount.Should().Be(3);
         stats.Sum.Should().Be(5 + 46179 + 7);
         stats.Average.Should().Be((5 + 46179 + 7) / 3.0);
@@ -588,7 +621,9 @@ public sealed class WorkbookSelectionStatsCalculatorTests
             RepositoryFileLocator.Find("src", "FreeX.App.Services", "WorkbookSelectionStatsCache.cs"));
 
         calculatorSource.Should().Contain("range.Start == range.End");
-        calculatorSource.Should().Contain("CalculateSingleCell(sheet.GetValue(range.Start.Row, range.Start.Col))");
+        calculatorSource.Should().Contain("var singleCell = sheet.GetCell(range.Start.Row, range.Start.Col);");
+        calculatorSource.Should().Contain("singleCell?.HasFormula == true");
+        calculatorSource.Should().Contain("CalculateSingleCell(");
         calculatorSource.Should().Contain(
             "sheet.GetUsedRange()",
             "status refreshes for selections outside the used range should avoid scanning occupied cells");
