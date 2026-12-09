@@ -95,4 +95,101 @@ public sealed class QuickPartLibraryCacheTests
         fresh.Get("Alpha")!.Text.Should().Be("parallel first");
         fresh.Get("Beta")!.Text.Should().Be("parallel second");
     }
+    [Fact]
+    public void HeldSiblingLockRefusesTheWriteWithoutChangingCacheOrDiskAndCanRecover()
+    {
+        using var temporary = new TestTemporaryDirectory("freew-quickparts-cache-");
+        var path = Path.Combine(temporary.Path, "quickparts.json");
+        var library = QuickPartLibrary.LoadFromPath(path);
+        library.Save(new QuickPart("Keep", ["original"]));
+        var before = File.ReadAllBytes(path);
+        using (var held = new FileStream(path + ".lock", FileMode.OpenOrCreate,
+                   FileAccess.ReadWrite, FileShare.None))
+        {
+            library.TrySave(new QuickPart("Refused", ["not accepted"])).Should().BeFalse();
+            library.LastError.Should().NotBeNullOrWhiteSpace();
+            library.Names.Should().Equal("Keep");
+            File.ReadAllBytes(path).Should().Equal(before);
+        }
+        library.TrySave(new QuickPart("Accepted", ["after release"])).Should().BeTrue();
+        library.LastError.Should().BeNull();
+        QuickPartLibrary.LoadFromPath(path).Names.Should().Equal("Accepted", "Keep");
+    }
+
+    [Fact]
+    public void CorruptLibraryIsRescuedOnceAndStaleRecoveryPreservesNewEntries()
+    {
+        using var temporary = new TestTemporaryDirectory("freew-quickparts-cache-");
+        var path = Path.Combine(temporary.Path, "quickparts.json");
+        const string corrupt = "[{ broken original";
+        File.WriteAllText(path, corrupt);
+        var first = QuickPartLibrary.LoadFromPath(path);
+        var stale = QuickPartLibrary.LoadFromPath(path);
+        first.LastError.Should().NotBeNullOrWhiteSpace();
+        stale.LastError.Should().NotBeNullOrWhiteSpace();
+        first.TrySave(new QuickPart("Alpha", ["first"])).Should().BeTrue();
+        stale.TrySave(new QuickPart("Beta", ["second"])).Should().BeTrue();
+        File.ReadAllText(path + ".unreadable").Should().Be(corrupt);
+        QuickPartLibrary.LoadFromPath(path).Names.Should().Equal("Alpha", "Beta");
+        first.LastError.Should().BeNull(); stale.LastError.Should().BeNull();
+    }
+
+    [Fact]
+    public void FailedCorruptFileRescueRefusesOverwriteAndRemoval()
+    {
+        using var temporary = new TestTemporaryDirectory("freew-quickparts-cache-");
+        var path = Path.Combine(temporary.Path, "quickparts.json");
+        const string corrupt = "unreadable original";
+        File.WriteAllText(path, corrupt);
+        Directory.CreateDirectory(path + ".unreadable");
+        var library = QuickPartLibrary.LoadFromPath(path);
+        library.TrySave(new QuickPart("Refused", ["not accepted"])).Should().BeFalse();
+        library.LastError.Should().NotBeNullOrWhiteSpace(); library.IsEmpty.Should().BeTrue();
+        library.TryRemove("Missing").Should().BeFalse();
+        library.LastError.Should().NotBeNullOrWhiteSpace();
+        File.ReadAllText(path).Should().Be(corrupt);
+        Directory.Delete(path + ".unreadable");
+        library.TrySave(new QuickPart("Accepted", ["rescued"])).Should().BeTrue();
+        File.ReadAllText(path + ".unreadable").Should().Be(corrupt);
+        QuickPartLibrary.LoadFromPath(path).Names.Should().Equal("Accepted");
+    }
+
+    [Fact]
+    public void FailedAtomicWriteDoesNotPublishTheIntendedCacheChange()
+    {
+        using var temporary = new TestTemporaryDirectory("freew-quickparts-cache-");
+        var path = Path.Combine(temporary.Path, "quickparts.json");
+        var library = QuickPartLibrary.LoadFromPath(path);
+        library.Save(new QuickPart("Keep", ["cached original"]));
+        File.Delete(path);
+        Directory.CreateDirectory(path);
+        library.TrySave(new QuickPart("Refused", ["not accepted"])).Should().BeFalse();
+        library.LastError.Should().NotBeNullOrWhiteSpace();
+        library.Names.Should().Equal("Keep"); library.Get("Keep")!.Text.Should().Be("cached original");
+        Directory.Exists(path).Should().BeTrue();
+        Directory.Delete(path);
+        library.TrySave(new QuickPart("Accepted", ["latest disk was empty"])).Should().BeTrue();
+        library.LastError.Should().BeNull();
+        QuickPartLibrary.LoadFromPath(path).Names.Should().Equal("Accepted");
+    }
+    [Fact]
+    public void EarlierDifferentRescueDoesNotAuthorizeOverwritingNewCorruptBytes()
+    {
+        using var temporary = new TestTemporaryDirectory("freew-quickparts-cache-");
+        var path = Path.Combine(temporary.Path, "quickparts.json");
+        const string earlier = "earlier unreadable original";
+        const string current = "different current unreadable original";
+        File.WriteAllText(path + ".unreadable", earlier);
+        File.WriteAllText(path, current);
+        var library = QuickPartLibrary.LoadFromPath(path);
+        library.TrySave(new QuickPart("Refused", ["not accepted"])).Should().BeFalse();
+        library.LastError.Should().NotBeNullOrWhiteSpace(); library.IsEmpty.Should().BeTrue();
+        File.ReadAllText(path).Should().Be(current);
+        File.ReadAllText(path + ".unreadable").Should().Be(earlier);
+        // Matching the already rescued bytes permits recovery without replacing the first rescue.
+        File.WriteAllText(path, earlier);
+        library.TrySave(new QuickPart("Accepted", ["recovered"])).Should().BeTrue();
+        File.ReadAllText(path + ".unreadable").Should().Be(earlier);
+        QuickPartLibrary.LoadFromPath(path).Names.Should().Equal("Accepted");
+    }
 }
