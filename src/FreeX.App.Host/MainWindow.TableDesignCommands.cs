@@ -164,7 +164,9 @@ public partial class MainWindow
                 dialogSourceRange,
                 name,
                 layout.RowFieldIndexes,
-                layout.DataFieldIndexes);
+                layout.DataFieldIndexes,
+                _options.NewPivotTableReportLayout,
+                _options.NewPivotTableAutofitColumnsOnUpdate);
 
             if (!TryExecuteCommand(command, "Summarize with PivotTable"))
                 return;
@@ -196,7 +198,9 @@ public partial class MainWindow
                     targetRange,
                     name,
                     layout.RowFieldIndexes,
-                    layout.DataFieldIndexes),
+                    layout.DataFieldIndexes,
+                    _options.NewPivotTableReportLayout,
+                    _options.NewPivotTableAutofitColumnsOnUpdate),
                 "Summarize with PivotTable"))
             return;
 

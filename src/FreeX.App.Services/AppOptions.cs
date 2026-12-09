@@ -1,6 +1,7 @@
 using System.Text.Json.Serialization;
 using Free.Shared.AppServices;
 using FreeX.Core.IO;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
 
@@ -69,6 +70,11 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     // (File > Options > Formulas). When off, clicking a pivot cell while building a formula
     // inserts a plain A1-style reference instead of a GETPIVOTDATA(...) call.
     public bool GenerateGetPivotData { get; set; } = true;
+
+    // Data — defaults applied only when a new PivotTable is created. Existing PivotTables keep
+    // their own ReportLayout and AutofitColumnsOnUpdate settings.
+    public PivotReportLayout NewPivotTableReportLayout { get; set; } = PivotReportLayout.Compact;
+    public bool NewPivotTableAutofitColumnsOnUpdate { get; set; } = true;
 
     // Formulas — error checking. When off, the green error-checking triangles and the
     // background error scan are suppressed (parity with Excel's "Enable background error checking").
@@ -151,6 +157,8 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         EnableFormulaAutoComplete = source.EnableFormulaAutoComplete;
         ShowQuickAnalysisOptionsOnSelection = source.ShowQuickAnalysisOptionsOnSelection;
         GenerateGetPivotData = source.GenerateGetPivotData;
+        NewPivotTableReportLayout = source.NewPivotTableReportLayout;
+        NewPivotTableAutofitColumnsOnUpdate = source.NewPivotTableAutofitColumnsOnUpdate;
         ErrorCheckingEnabled = source.ErrorCheckingEnabled;
         ProofingIgnoreUppercase = source.ProofingIgnoreUppercase;
         ProofingIgnoreNumbers = source.ProofingIgnoreNumbers;
@@ -205,6 +213,8 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         SpellCheckCustomDictionaryWords = NormalizeSpellCheckCustomDictionaryWords(SpellCheckCustomDictionaryWords);
         CustomLists = NormalizeCustomLists(CustomLists);
         QuickAccessToolbarCommands = NormalizeQuickAccessToolbarCommands(QuickAccessToolbarCommands);
+        if (!Enum.IsDefined(NewPivotTableReportLayout))
+            NewPivotTableReportLayout = PivotReportLayout.Compact;
     }
 
     public static string NormalizeDefaultFontName(string? fontName) =>

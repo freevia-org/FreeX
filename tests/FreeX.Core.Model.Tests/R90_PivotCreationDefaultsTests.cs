@@ -120,4 +120,42 @@ public sealed class R90_PivotCreationDefaultsTests
         sheet.GetCell(Addr(sheet, "E5"))?.Value.Should().NotBe(new TextValue("East Total"),
             "with subtotals off, no 'East Total' row should be rendered at all");
     }
+
+    [Fact]
+    public void CreationCommands_ApplyConfiguredDataDefaultsToNewTables()
+    {
+        var workbook = new Workbook("PivotConfiguredDataDefaultsTest");
+        var sheet = workbook.AddSheet("Data");
+        SeedRegionQuarterData(sheet);
+        var ctx = new TestCommandContext(workbook);
+
+        var inPlace = new AddPivotTableCommand(
+            sheet.Id,
+            Range(sheet, "A1", "C5"),
+            Range(sheet, "E2", "H12"),
+            "InPlacePivot",
+            rowFieldIndexes: [0],
+            dataFieldIndexes: [2],
+            reportLayout: PivotReportLayout.Outline,
+            autofitColumnsOnUpdate: false);
+
+        inPlace.Apply(ctx).Success.Should().BeTrue();
+        var inPlacePivot = sheet.PivotTables.Should().ContainSingle().Subject;
+        inPlacePivot.ReportLayout.Should().Be(PivotReportLayout.Outline);
+        inPlacePivot.AutofitColumnsOnUpdate.Should().BeFalse();
+
+        var onNewSheet = new AddPivotTableToNewWorksheetCommand(
+            Range(sheet, "A1", "C5"),
+            "NewSheetPivot",
+            rowFieldIndexes: [0],
+            dataFieldIndexes: [2],
+            reportLayout: PivotReportLayout.Tabular,
+            autofitColumnsOnUpdate: false);
+
+        onNewSheet.Apply(ctx).Success.Should().BeTrue();
+        var newSheet = workbook.GetSheet(onNewSheet.CreatedSheetId!.Value)!;
+        var newSheetPivot = newSheet.PivotTables.Should().ContainSingle().Subject;
+        newSheetPivot.ReportLayout.Should().Be(PivotReportLayout.Tabular);
+        newSheetPivot.AutofitColumnsOnUpdate.Should().BeFalse();
+    }
 }

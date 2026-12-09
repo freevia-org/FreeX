@@ -23,7 +23,9 @@ public sealed partial class MainWindow
                     result.ErrorMessage,
                     result.IsNoOp,
                     result.AffectedCells);
-            });
+            },
+            _optionsRuntimeSession.LiveOptions.NewPivotTableReportLayout,
+            _optionsRuntimeSession.LiveOptions.NewPivotTableAutofitColumnsOnUpdate);
 
     private bool TryResolvePivotApplicationTarget(
         out PivotApplicationTarget target,

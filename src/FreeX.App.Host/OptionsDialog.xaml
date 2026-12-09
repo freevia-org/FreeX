@@ -66,6 +66,7 @@
                          ItemContainerStyle="{StaticResource OptionTabItem}">
                     <ListBoxItem Content="{local:Loc Key=Options_General}"/>
                     <ListBoxItem Content="{local:Loc Key=Options_Formulas}"/>
+                    <ListBoxItem Content="{local:Loc Key=Options_CategoryData}"/>
                     <ListBoxItem Content="{local:Loc Key=Options_Proofing}"/>
                     <ListBoxItem Content="{local:Loc Key=Options_Save}"/>
                     <ListBoxItem Content="{local:Loc Key=Options_Language}"/>
@@ -254,6 +255,29 @@
                         <TextBlock Text="{local:Loc Key=Options_EnableBackgroundErrorChecksFor}"
                                    FontSize="12" Foreground="#555" Margin="0,0,0,8"/>
                         <StackPanel x:Name="OptErrorCheckingRules"/>
+                    </StackPanel>
+
+                    <!-- ═══ DATA ══════════════════════════════════════════ -->
+                    <StackPanel x:Name="PanelData" Visibility="Collapsed">
+                        <TextBlock Text="{local:Loc Key=Options_DataOptionsForCreatingPivotTables}"
+                                   FontWeight="SemiBold" FontSize="13" Margin="0,0,0,5"/>
+                        <Rectangle Height="1" Fill="#D4D4D4" Margin="0,0,0,12"/>
+                        <Grid Margin="0,0,0,8">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="230"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <Label Grid.Column="0"
+                                   Content="{local:Loc Key=Options_DefaultReportLayoutForNewPivotTables}"
+                                   Target="{Binding ElementName=OptNewPivotReportLayout}"
+                                   Padding="0" VerticalAlignment="Center" FontSize="12"/>
+                            <ComboBox x:Name="OptNewPivotReportLayout" Grid.Column="1" Height="24"
+                                      AutomationProperties.AutomationId="OptionsNewPivotTableReportLayoutComboBox"/>
+                        </Grid>
+                        <CheckBox x:Name="OptNewPivotAutofitColumnsOnUpdate"
+                                  Content="{local:Loc Key=PivotTableOptions_AutofitColumnWidthsOnUpdate}"
+                                  FontSize="12" Margin="0,0,0,6"
+                                  AutomationProperties.AutomationId="OptionsNewPivotTableAutofitColumnsOnUpdateCheckBox"/>
                     </StackPanel>
 
                     <!-- PROOFING -->

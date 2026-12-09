@@ -116,7 +116,7 @@ public sealed class FormulaBarOptionsDialogTests
         var completion = owner.ShowOptionsDialogForTestAsync();
         var dialog = owner.OwnedWindows.Single(window => AutomationProperties.GetAutomationId(window) == "OptionsDialog");
         var categories = GetByAutomationId<StackPanel>(dialog, "OptionsCategoryList");
-        categories.Tag.Should().BeOfType<Action<int>>().Subject(6);
+        categories.Tag.Should().BeOfType<Action<int>>().Subject(7);
         dialog.UpdateLayout();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
         return (dialog, completion);
