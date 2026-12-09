@@ -35,9 +35,11 @@ public sealed class HeaderFooterShapeSelectionSourceTests
         range.IncludesParagraphMark.Should().BeFalse(); view.SelectedText.Should().Be("B");
         view.ShapeTextCaretInfo.Should().BeNull();
         view.HasUnsupportedRichDisplaySelection().Should().BeTrue("source queries do not enable rich clipboard mutation");
-        view.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse();
+        view.CanOpenFontDialogForCurrentTextTarget().Should().Be(!readOnly);
         view.CurrentParagraphStyleId.Should().Be("Target");
-        view.ToggleBold();
+        // The editable selected character route is covered by the general-font suite. This
+        // query/plain-paste control retains the genuine read-only execution refusal.
+        if (readOnly) view.ToggleBold();
         fixture.Owner.GetCommittedState().Should().Be(before); changed.Should().Be(0);
         if (readOnly)
             view.PastePlainText("BLOCKED").Should().BeFalse();

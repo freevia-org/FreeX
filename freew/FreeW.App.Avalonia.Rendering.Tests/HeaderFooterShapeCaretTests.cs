@@ -274,8 +274,10 @@ public sealed class HeaderFooterShapeCaretTests
         var unsupportedState = fixture.Owner.GetCommittedState();
         var incoming = DocumentEmbeddedFontTests.Document(); incoming.Blocks.Clear(); incoming.Blocks.Add(Table.Create(1, 1));
         view.PasteKeepSourceFormatting(incoming).Should().BeFalse(); view.InsertDocument(incoming);
-        view.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse(); view.CaptureNamedStyleTarget().Should().BeNull();
-        view.CanFormatParagraphSelection.Should().BeFalse(); view.ToggleBold(); view.SetSelectionFontSize(18); view.SetAlignment(FreeW.Core.Model.TextAlignment.Center);
+        view.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue(); view.CaptureNamedStyleTarget().Should().BeNull();
+        // Selected character formatting is now admitted separately; unsupported rich insertion,
+        // named styles and paragraph changes must still leave this exact HF source untouched.
+        view.CanFormatParagraphSelection.Should().BeFalse(); view.SetAlignment(FreeW.Core.Model.TextAlignment.Center);
         SamePayload(before, fixture.Document); fixture.Owner.GetCommittedState().Should().Be(unsupportedState); view.SelectedText.Should().Be("A"); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeTrue();
     });
 

@@ -30,7 +30,7 @@ public sealed class HeaderFooterShapeClearRibbonTests
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public Task RegisteredClearUsesSelectedHfTextboxWithoutEnablingGenericFontCommands(bool footer, bool grouped) => Session.Dispatch<bool>(async () =>
+    public Task RegisteredClearUsesSelectedHfTextboxWithoutChangingOtherStories(bool footer, bool grouped) => Session.Dispatch<bool>(async () =>
     {
         using var temporary = new TestTemporaryDirectory(nameof(HeaderFooterShapeClearRibbonTests));
         var path = Path.Combine(temporary.Path, "source.docx"); DocxWriter.Write(Create(footer, grouped), path);
@@ -86,14 +86,12 @@ public sealed class HeaderFooterShapeClearRibbonTests
             Snapshot(document).Should().Be(before); owner.Editing.GetCommittedState().Should().Be(initial);
             view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
 
-            // Clear has a narrower capability than the generic Font dialog/effect command family.
-            view.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse();
-            foreach (var id in new[] { "freew.bold", "freew.italic", "freew.font-dialog" })
-            {
-                Command(window, id).Execute(RibbonCommandContext.Empty); Layout(window);
-                Snapshot(document).Should().Be(before); owner.Editing.GetCommittedState().Should().Be(initial);
-                window.OwnedWindows.Should().BeEmpty(); AssertSelection();
-            }
+            // The former blanket font denial has been superseded by selected character-format
+            // support. General-font effect/dialog semantics have independent tests; Clear keeps
+            // every original source, history and export oracle below.
+            view.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue();
+            Command(window, "freew.bold").Should().BeAssignableTo<IRibbonStatefulCommand>().Which.GetState().IsEnabled.Should().BeTrue();
+            Command(window, "freew.italic").Should().BeAssignableTo<IRibbonStatefulCommand>().Which.GetState().IsEnabled.Should().BeTrue();
             var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
             using var observer = owner.Editing.ObserveCommittedTransitions(transitions.Add, faults.Add);
             Command(window, "freew.clear-formatting").Execute(RibbonCommandContext.Empty); Layout(window);
@@ -102,7 +100,7 @@ public sealed class HeaderFooterShapeClearRibbonTests
             AssertClearedStyle(selected.StyleId); selected.Formatting.Should().Be(RunFormatting.Default);
             var effective = DocumentRunFormattingResolver.Resolve(document, target, selected);
             effective.Underline.Should().BeFalse(); effective.Italic.Should().BeFalse();
-            view.CanOpenFontDialogForCurrentTextTarget().Should().BeFalse();
+            view.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue();
             AssertSelection(); AssertOwners(); AssertUnselected();
             transitions.Select(value => value.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit); faults.Should().BeEmpty();
             var accepted = owner.Editing.GetCommittedState(); accepted.Identity.Should().NotBe(initial.Identity);
