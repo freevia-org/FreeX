@@ -270,13 +270,6 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
 
     private static string DefaultSheetName(Workbook workbook)
     {
-        for (var index = 1; index <= 10_000; index++)
-        {
-            var name = $"Sheet{index}";
-            if (workbook.ValidateSheetName(name) is null)
-                return name;
-        }
-
-        return $"Sheet{Guid.NewGuid():N}"[..31];
+        return DefaultDocumentNames.FirstAvailableSheetName(name => workbook.ValidateSheetName(name) is null);
     }
 }

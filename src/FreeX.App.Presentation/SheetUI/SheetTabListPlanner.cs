@@ -120,14 +120,7 @@ public static class SheetTabListPlanner
         // Excel allocates the first unused default worksheet name, rather than deriving the
         // next number from the current sheet count. Imported workbooks commonly have only
         // custom names, so their first inserted worksheet is still Sheet1.
-        for (var index = 1; index <= 10_000; index++)
-        {
-            var name = $"Sheet{index}";
-            if (workbook.ValidateSheetName(name) is null)
-                return name;
-        }
-
-        return $"Sheet{Guid.NewGuid():N}"[..31];
+        return DefaultDocumentNames.FirstAvailableSheetName(name => workbook.ValidateSheetName(name) is null);
     }
 
     public static SheetId? AdjacentVisibleSheet(Workbook workbook, SheetId currentSheetId, int direction)
