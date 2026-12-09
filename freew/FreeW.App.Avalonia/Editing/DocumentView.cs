@@ -19844,12 +19844,14 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text) => RunTextGesture("Insert text", () => InsertTextCore(text));
 
-    private Run? OrdinaryBodyTypingStyleSeed(Paragraph paragraph, int offset, string text)
+    private Run? OrdinaryBodyCharacterStyleSeed(Paragraph paragraph, int offset, RunFormatting? pendingFormatting)
     {
-        // Explicit typing gestures keep their existing producer and precedence. This is only
-        // the current raw-format source, never a new pending named-style intent.
-        if (_pendingNamedStyle is not null || _pendingFontFormatting is not null || _pendingRunFmt is not null
-            || offset <= 0 || string.IsNullOrEmpty(text) || text.Any(char.IsControl)
+        // Named-style choices keep precedence. Only a certified direct override may compose
+        // with this current raw-format source; it never becomes a pending named-style intent.
+        if (_pendingNamedStyle is not null
+            || ((_pendingFontFormatting is not null || _pendingRunFmt is not null)
+                && !CanComposePendingBodyCharacterStyle(paragraph, offset, pendingFormatting))
+            || offset <= 0
             || ParagraphMarkFormatting.CanUseRawSeedForTyping(paragraph) || !IsTextReplaceable(paragraph)
             || !DocumentEditingSession.IsPortableBodyTextParagraph(paragraph)) return null;
         // IsTextReplaceable excludes floating runs, so ParaCells and RunAtOffset count the same
@@ -20008,7 +20010,8 @@ public sealed partial class DocumentView : Control
         // inherit from the character at the caret position.
         var pendingFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset);
         var styledInput = bodyRange.IsCollapsed ? PreparePendingNamedStyleInput(paragraph, bodyOffset, text) : null;
-        var ordinaryStyleSeed = bodyRange.IsCollapsed ? OrdinaryBodyTypingStyleSeed(paragraph, bodyOffset, text) : null;
+        var ordinaryStyleSeed = bodyRange.IsCollapsed && !text.Any(char.IsControl)
+            ? OrdinaryBodyCharacterStyleSeed(paragraph, bodyOffset, pendingFmt) : null;
         ClearPendingFontFormatting(); // consume immediately so only the next typed char gets it
         // Keep the raw direct formatting: the character-style link supplies inherited effects.
         var bodyFmt = pendingFmt ?? ordinaryStyleSeed?.Formatting ?? ActiveFormatting(paragraph, bodyOffset);
@@ -22969,7 +22972,8 @@ public sealed partial class DocumentView : Control
     /// Remove all character-level formatting from the selection (resets to <see cref="RunFormatting.Default"/>).
     /// Paragraph-level properties (alignment, list kind, style) are untouched.
     /// </summary>
-    public void ClearFormatting() => ApplyRunFormatting(_ => RunFormatting.Default);
+    public void ClearFormatting() => ApplyRunFormatting(_ => RunFormatting.Default,
+        PendingCharacterStylePolicy.SuppressInferredStyle);
 
     /// <summary>
     /// Set the text (foreground) colour of the selection or current paragraph to the given RRGGBB
@@ -26099,7 +26103,9 @@ public sealed partial class DocumentView : Control
             ? ResolveRunFmt(ParagraphMarkFormatting.GetRawSeed(target.Paragraph), target.Paragraph, null)
             : formatting.Run;
         var pending = PendingFontFormattingForCurrentCaret(target.Paragraph, target.Offset);
-        return (pending is null ? run : ResolveRunFmt(pending, target.Paragraph, null), formatting.Paragraph);
+        var pendingStyle = pending is null ? null
+            : OrdinaryBodyCharacterStyleSeed(target.Paragraph, target.Offset, pending)?.StyleId;
+        return (pending is null ? run : ResolveRunFmt(pending, target.Paragraph, pendingStyle), formatting.Paragraph);
     }
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
@@ -26863,8 +26869,9 @@ public sealed partial class DocumentView : Control
         _editingSession.FormatParagraphRuns(indices, transform);
     }
 
-    private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform) =>
-        ApplyTargetRunFormatting(transform);
+    private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform,
+        PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle) =>
+        ApplyTargetRunFormatting(transform, stylePolicy);
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set) =>
         ToggleTargetRunFlag(get, set);

@@ -29,7 +29,9 @@ public sealed partial class DocumentView
         IReadOnlyList<DocumentTextRange>? BodyRanges = null,
         (int Block, int Run, Shape Shape, int[] Path, int StartParagraph, int Start, int EndParagraph, int End)? Shape = null,
         NativeNoteFontRange? Note = null);
-    private sealed record PendingFontFormatting(FontTarget Target, RunFormatting Formatting, TextCaretState Caret);
+    private enum PendingCharacterStylePolicy { PreserveSourceStyle, SuppressInferredStyle }
+    private sealed record PendingFontFormatting(FontTarget Target, RunFormatting Formatting, TextCaretState Caret,
+        PendingCharacterStylePolicy StylePolicy);
     private FontTarget? _executingFontTarget;
     private PendingFontFormatting? _pendingFontFormatting;
 
@@ -389,13 +391,18 @@ public sealed partial class DocumentView
     private static bool SameFontInsertionTarget(FontTarget first, FontTarget second) => first.Collapsed && second.Collapsed
         && first.Owner == second.Owner && ReferenceEquals(first.Document, second.Document) && Equals(first.Key, second.Key);
 
-    private void ApplyTargetRunFormatting(Func<RunFormatting, RunFormatting> transform)
+    private void ApplyTargetRunFormatting(Func<RunFormatting, RunFormatting> transform,
+        PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle)
     {
         if (ActiveFontTarget() is not { } target) return;
         if (target.Collapsed)
         {
             var formatting = transform(FontCaretFormatting(target));
-            _pendingFontFormatting = new(target, formatting, CaptureTextCaretState());
+            // A later manual overlay does not undo an explicit reset at this same live target.
+            if (_pendingFontFormatting is { StylePolicy: PendingCharacterStylePolicy.SuppressInferredStyle } previous
+                && SameFontInsertionTarget(previous.Target, target) && FontTargetIsValid(previous.Target))
+                stylePolicy = PendingCharacterStylePolicy.SuppressInferredStyle;
+            _pendingFontFormatting = new(target, formatting, CaptureTextCaretState(), stylePolicy);
             if (target.Owner == FontOwner.Body) _pendingRunFmt = formatting;
             UpdatePendingNamedStyleFormatting(formatting);
             return;
@@ -496,6 +503,19 @@ public sealed partial class DocumentView
             return null;
         }
         return _shapeCaret is null && _hfCaret is null && _cellCaret is null ? _pendingRunFmt : null;
+    }
+
+    private bool CanComposePendingBodyCharacterStyle(Paragraph paragraph, int offset, RunFormatting? formatting)
+    {
+        if (_pendingNamedStyle is not null
+            || _pendingFontFormatting is not { StylePolicy: PendingCharacterStylePolicy.PreserveSourceStyle } pending
+            || pending.Target.Owner != FontOwner.Body || !ReferenceEquals(formatting, pending.Formatting)
+            || !ReferenceEquals(_pendingRunFmt, pending.Formatting)
+            || !ReferenceEquals(pending.Target.CaretParagraph, paragraph) || pending.Target.CaretOffset != offset)
+            return false;
+        var current = ResolveFontTarget();
+        return current is { Owner: FontOwner.Body, Collapsed: true }
+            && SameFontInsertionTarget(pending.Target, current) && FontTargetIsValid(pending.Target);
     }
 
 
