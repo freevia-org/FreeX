@@ -96,12 +96,18 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
                     // Window B still holds its OWN independently-loaded snapshot from before window A
                     // saved. It edits a completely unrelated option (calculation mode -> Manual, on the
                     // "Formulas" category page, index 1) and saves.
+                    // A concurrent view change made after dialog-open must also survive: because B did
+                    // not edit the gridlines checkbox, saving its unrelated app option must not replay
+                    // the stale open-time value over the newer worksheet view.
+                    windowB.Session.SetShowGridlines(false).Success.Should().BeTrue();
                     SelectFormulasCategory(dialogB);
                     var calcManualB = GetByAutomationId<RadioButton>(dialogB, "OptionsCalcManualButton");
                     calcManualB.IsChecked.Should().BeFalse();
                     calcManualB.IsChecked = true;
                     ClickOk(dialogB);
                     await taskB;
+                    windowB.Session.IsShowingGridlines.Should().BeFalse(
+                        "an unrelated Options save must not reapply an unchanged stale worksheet checkbox");
                 }
                 finally
                 {

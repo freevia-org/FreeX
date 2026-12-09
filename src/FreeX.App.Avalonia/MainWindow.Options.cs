@@ -58,6 +58,13 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
 
+        // Gridline/headings preferences belong to the active worksheet view. Keep the dialog's
+        // open-time values so an unrelated Options save cannot replay stale controls over a newer
+        // view change made while this dialog was open.
+        var worksheetDisplayAtOpen = new WorksheetDisplayOptions(
+            _session.IsShowingGridlines,
+            _session.IsShowingHeadings);
+
         const double optionsDialogWidth = OptionsDialogPlanner.CaptureWidth;
         const double optionsDialogHeight = OptionsDialogPlanner.CaptureHeight;
         const double optionsFormulasDialogWidth = OptionsDialogPlanner.CaptureWidth;
@@ -549,10 +556,10 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(formulaBarExpandedBox, "OptionsFormulaBarExpandedCheckBox");
         showFormulaBarBox.IsCheckedChanged += (_, _) =>
             formulaBarExpandedBox.IsEnabled = showFormulaBarBox.IsChecked == true;
-        var showGridlinesBox = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_ShowGridlines")), IsChecked = _session.IsShowingGridlines };
+        var showGridlinesBox = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_ShowGridlines")), IsChecked = worksheetDisplayAtOpen.ShowGridlines };
         ApplyOptionsCheckBoxChrome(showGridlinesBox);
         AutomationProperties.SetAutomationId(showGridlinesBox, "OptionsShowGridlinesCheckBox");
-        var showHeadingsBox = new CheckBox { Content = UiText.Get("Options_ShowHeadings"), IsChecked = _session.IsShowingHeadings };
+        var showHeadingsBox = new CheckBox { Content = UiText.Get("Options_ShowHeadings"), IsChecked = worksheetDisplayAtOpen.ShowHeadings };
         ApplyOptionsCheckBoxChrome(showHeadingsBox);
         AutomationProperties.SetAutomationId(showHeadingsBox, "OptionsShowHeadingsCheckBox");
 
@@ -1466,7 +1473,10 @@ public sealed partial class MainWindow
                 return false;
 
             ApplyFormulaBarOptions(current);
-            ApplyLiveOptions(input);
+            var worksheetDisplayChanges = OptionsDialogPlanner.CompareWorksheetDisplayOptions(
+                worksheetDisplayAtOpen,
+                new WorksheetDisplayOptions(input.ShowGridlines, input.ShowHeadings));
+            ApplyLiveOptions(worksheetDisplayChanges);
             ApplyCalculationOptionsSubmission(calculationSubmission);
             return true;
         }
@@ -1552,18 +1562,19 @@ public sealed partial class MainWindow
     /// <summary>
     /// Applies sheet gridline and heading options to the live workbook.
     /// </summary>
-    private void ApplyLiveOptions(OptionsDialogPlanner.OptionsDialogInput input)
+    private void ApplyLiveOptions(WorksheetDisplayOptionsChange changes)
     {
-        if (_session.IsShowingGridlines != input.ShowGridlines)
-            _session.SetShowGridlines(input.ShowGridlines);
+        if (changes.ShowGridlines is bool showGridlines && _session.IsShowingGridlines != showGridlines)
+            _session.SetShowGridlines(showGridlines);
 
-        if (_session.IsShowingHeadings != input.ShowHeadings)
+        if (changes.ShowHeadings is bool showHeadings && _session.IsShowingHeadings != showHeadings)
         {
-            _session.SetShowHeadings(input.ShowHeadings);
+            _session.SetShowHeadings(showHeadings);
             RefreshViewportSizeForZoom();
         }
 
-        RefreshShell(UiText.Get("Options_Saved"));
+        if (changes.HasChanges)
+            RefreshShell(UiText.Get("Options_Saved"));
     }
 
     private const int DefaultMaxCalculationIterations = CalculationCommandPolicy.DefaultMaxCalculationIterations;
