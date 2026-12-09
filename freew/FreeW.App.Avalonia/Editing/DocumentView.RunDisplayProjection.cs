@@ -368,6 +368,55 @@ public sealed partial class DocumentView
 
     private bool TrySelectAllNoteDraftDisplayText()
     {
+        if (HasLiveNoteBinding)
+        {
+            // Live roots are source-owned projections. Selection uses their resolved display
+            // boundaries even when the paragraph contains no typed note reference mark.
+            // Unsupported or retired notes consume the request instead of borrowing BODY offsets.
+            NoteStoryOwner owner;
+            Block[] roots;
+            NoteParagraphAddress[] addresses;
+            StructuralRevisionSourceWitness[] sources;
+            var projection = _doc; var binding = _caretBindingIdentity;
+            var session = _editingSession; var bus = _bus;
+            int last, length;
+            try
+            {
+                if (!IsLiveNoteBindingCurrent || CurrentNoteOwner() is not { } current) return true;
+                owner = current; roots = owner.Roots.ToArray();
+                if (roots.Length == 0) return true; // Selecting an empty note never creates content.
+                if (roots.Length != _doc.Blocks.Count
+                    || roots.Where((root, index) => !ReferenceEquals(root, _doc.Blocks[index])).Any()
+                    || roots.Any(root => root is not Paragraph)) return true;
+                addresses = roots.Cast<Paragraph>().Select(owner.ParagraphAddress).ToArray();
+                sources = roots.Cast<Paragraph>().Select(paragraph => new StructuralRevisionSourceWitness(paragraph)).ToArray();
+                if (addresses.Any(address => !address.IsCurrent)) return true;
+                last = roots.Length - 1;
+                length = KeyboardParagraphText(new((Paragraph)roots[last], last)).Length;
+            }
+            catch (InvalidOperationException) { return true; }
+            ClearNativeNoteCaret();
+            // Recheck the captured owner after releasing old pointer capture; it can publish UI callbacks.
+            try
+            {
+                var currentRoots = owner.Roots;
+                if (!IsLiveNoteBindingCurrent || !ReferenceEquals(_doc, projection)
+                    || !ReferenceEquals(_caretBindingIdentity, binding)
+                    || !ReferenceEquals(_editingSession, session) || !ReferenceEquals(_bus, bus)
+                    || addresses.Any(address => !address.IsCurrent) || sources.Any(source => !source.IsCurrent)
+                    || currentRoots.Count != roots.Length || _doc.Blocks.Count != roots.Length
+                    || roots.Where((root, index) => !ReferenceEquals(root, currentRoots[index])
+                        || !ReferenceEquals(root, _doc.Blocks[index])).Any()) return true;
+            }
+            catch (InvalidOperationException) { return true; }
+            ClearBodyNestedCaret();
+            _selectionAnchor = new(0, 0); _caret = new(last, length);
+            _cellCaret = null; _cellAnchor = null; _cellBlockAnchor = null; _cellBlockFocus = null;
+            _selectedFloating = null; _selectedInlineObject = null; _selectedFloatingGroupChild = null;
+            _selectedFloatingObjects.Clear();
+            InvalidateVisual(); CaretMoved?.Invoke();
+            return true;
+        }
         var lastBlock = _doc.Blocks.Count - 1;
         if (!HasNoteDraftDisplayContext || lastBlock < 0
             || !HasNoteDraftDisplayOffsets(0, lastBlock)
