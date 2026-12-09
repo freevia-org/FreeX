@@ -99,12 +99,14 @@ internal static class FreeWAvaloniaRibbonCommands
     public static RibbonCommandRegistry Build(DocumentView editor, FreeWRibbonHostExecutionPorts callbacks, out MailMergeEngine mailMerge,
         Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null,
         Func<bool>? allowBodyTableCommands = null, Func<DocumentView?>? paragraphEditor = null,
-        Action<DocumentView?>? paragraphExecuted = null, Func<DocumentView?>? namedStyleEditor = null)
+        Action<DocumentView?>? paragraphExecuted = null, Func<DocumentView?>? namedStyleEditor = null,
+        Func<DocumentView?>? clearFormattingEditor = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(callbacks);
 
         var resolveFontEditor = fontEditor ?? (() => editor);
+        var resolveClearFormattingEditor = clearFormattingEditor ?? resolveFontEditor;
         void ApplyFont(Action<DocumentView> apply)
         {
             var target = resolveFontEditor();
@@ -199,7 +201,21 @@ internal static class FreeWAvaloniaRibbonCommands
         r.Bind(FreeWRibbonCommandAction.FontSize, new FontSizeCommand(resolveFontEditor, fontExecuted));
         FontEffectRibbonWorkflow.Register(r, CreateFontEffectPorts(resolveFontEditor, fontExecuted));
         r.Bind(FreeWRibbonCommandAction.Highlight,        new ValueRibbonCommand(value => ApplyFont(target => target.SetHighlightColor(value))));
-        r.Bind(FreeWRibbonCommandAction.ClearFormatting, new ActionRibbonCommand(() => ApplyFont(target => target.ClearFormatting())));
+        r.Bind(FreeWRibbonCommandAction.ClearFormatting, new FreeWRibbonStatefulPortCommand(
+            _ =>
+            {
+                var target = resolveClearFormattingEditor();
+                if (target?.CaptureClearFormattingTarget() is { } captured)
+                {
+                    target.Focus();
+                    // Focus can reenter the shell. The capture retains the original raw HF source,
+                    // selection and resources; availability alone cannot adopt a new current range.
+                    if (ReferenceEquals(target, resolveClearFormattingEditor())) target.ExecuteClearFormatting(captured);
+                }
+                fontExecuted?.Invoke(target);
+            },
+            () => new RibbonCommandState(IsEnabled:
+                resolveClearFormattingEditor()?.CanClearFormattingForCurrentTextTarget() == true)));
         // Font Color — the ribbon control is a Dropdown whose button click opens the colour flyout.
         // Each palette entry is its own command so the button never executes with a null value.
         // "freew.font-color" itself is registered as a no-op so the registry completeness check

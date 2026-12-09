@@ -53,6 +53,36 @@ public sealed partial class DocumentView
         }
     }
 
+    // Clear is a command-specific capability; it must not enable HF Font dialogs or toggles.
+    internal bool CanClearFormattingForCurrentTextTarget()
+    {
+        if (!HasHeaderFooterShapeCaretDomain) return CanOpenFontDialogForCurrentTextTarget();
+        try { return TryGetHeaderFooterShapeClearRange(out _, out _); }
+        catch (HeaderFooterIntegrityException) { return false; }
+    }
+
+    internal FontFormattingTarget? CaptureClearFormattingTarget()
+    {
+        if (!CanClearFormattingForCurrentTextTarget()) return null;
+        object? target = HasHeaderFooterShapeCaretDomain
+            ? CaptureHeaderFooterShapeClipboardWitness() : ResolveFontTarget();
+        if (target is null) return null;
+        return new(this, CaptureClipboardSelectionStamp(), target, _pendingRunFmt, _pendingFontFormatting);
+    }
+
+    internal void ExecuteClearFormatting(FontFormattingTarget captured)
+    {
+        if (!ReferenceEquals(captured.Owner, this) || !MatchesClipboardSelectionStamp(captured.Stamp)
+            || captured.PendingBody != _pendingRunFmt || !ReferenceEquals(captured.PendingOwned, _pendingFontFormatting)
+            || !CanClearFormattingForCurrentTextTarget()) return;
+        if (HasHeaderFooterShapeCaretDomain)
+        {
+            if (captured.Target is not HeaderFooterShapeClipboardWitness witness || !witness.IsCurrent) return;
+        }
+        else if (captured.Target is not FontTarget target || !FontTargetIsValid(target)) return;
+        ClearFormatting();
+    }
+
     public FontFormattingTarget CaptureFontFormattingTarget()
     {
         var target = ResolveFontTarget(); // Canonicalize story owners before capturing the caret stamp.
@@ -398,6 +428,12 @@ public sealed partial class DocumentView
         PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle,
         CharacterStyleUpdate bodyStyleUpdate = default)
     {
+        if (HasHeaderFooterShapeCaretDomain)
+        {
+            // Clear has a typed HF follow-through; generic font/dialog/toggle availability stays closed.
+            if (bodyStyleUpdate == CharacterStyleUpdate.Clear) TryClearHeaderFooterShapeCharacterFormatting();
+            return; // A recognized unsupported HF domain never borrows the dormant BODY selection.
+        }
         if (ActiveFontTarget() is not { } target) return;
         if (target.Collapsed)
         {
@@ -512,6 +548,41 @@ public sealed partial class DocumentView
                     : new ParagraphOwnerGuardedFontCommand(target.Document, FontSourceOwner(span), command);
             }).ToArray();
         DocumentUndoGroupExecutor.Execute(_bus, commands.Concat(FontMarkCommands(target, transform)).ToArray(), "Character Formatting");
+    }
+
+    private bool TryGetHeaderFooterShapeClearRange(out HeaderFooterShapeCaretState start,
+        out HeaderFooterShapeCaretState end)
+    {
+        start = end = null!;
+        if (_executingFontTarget is not null || IsEditingLocked || _doc.TrackRevisions
+            || _doc.Protection.Mode != ProtectionMode.None
+            || !HeaderFooterShapeRange(out start, out end)
+            || start.ParagraphIndex != end.ParagraphIndex || start.Offset >= end.Offset
+            || !HeaderFooterShapeCanWrite(start, end)) return false;
+        // Availability describes the same literal cohort. The canonical command repeats admission.
+        return RunsInHeaderFooterShapeRange(start.Source, start.Offset, end.Offset).All(run =>
+            !StoryParagraphRunEditPlanner.IsAtomic(run) && (run.Revision is RevisionKind.None or RevisionKind.Inserted)
+            && run.NestedRevision is null && run.MoveRevisionId is null
+            && (run.Control?.Kind is null or ContentControlKind.PlainText or ContentControlKind.RichText));
+    }
+
+    private bool TryClearHeaderFooterShapeCharacterFormatting()
+    {
+        if (!TryGetHeaderFooterShapeClearRange(out var start, out var end)) return false;
+        return RunTextGesture("Character Formatting", () =>
+        {
+            var document = _doc; var bus = _bus; var binding = _caretBindingIdentity;
+            var generation = _clipboardModelGeneration; var state = CaptureTextCaretState();
+            var caret = _headerFooterShapeCaret; var anchor = _headerFooterShapeAnchor;
+            // HF endpoints are raw source offsets, independent of the run splits in a format plan.
+            // Leave them selected; the ordinary HF text-edit acceptance helper would collapse them.
+            return _editingSession.TryClearHeaderFooterShapeLiteralCharacterFormatting(start.Target,
+                start.ParagraphIndex, start.Source, start.Offset, end.Offset,
+                () => ReferenceEquals(_doc, document) && ReferenceEquals(_bus, bus)
+                    && ReferenceEquals(_caretBindingIdentity, binding) && generation == _clipboardModelGeneration
+                    && ReferenceEquals(_headerFooterShapeCaret, caret) && ReferenceEquals(_headerFooterShapeAnchor, anchor)
+                    && SameClipboardCaret(state, CaptureTextCaretState()) && HeaderFooterShapeCanWrite(start, end));
+        });
     }
 
     private IEnumerable<IDocumentCommand> FontMarkCommands(FontTarget target, Func<RunFormatting, RunFormatting> transform)

@@ -97,6 +97,11 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     {
         if (_formattingPolicy is null) return;
         _pureAdmissionRefusal = true;
+        // HF formatting is an explicit untracked Clear cohort. Existing text commands have no
+        // formatting policy, and accepted inverse Undo must not replan a tracking decision.
+        if (!_target.IsBody && requireAcceptedTracking
+            && (_target.Document.TrackRevisions || _target.Document.Protection.Mode != ProtectionMode.None))
+            throw new InvalidOperationException("HF textbox character formatting requires an untracked, unrestricted document.");
         _formattingPolicy.ValidateAvailability(_target.Document, requireAcceptedTracking);
         _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
         if (!IsLiteralFormattingRange(_source, _after.StartOffset, _after.EndOffset))

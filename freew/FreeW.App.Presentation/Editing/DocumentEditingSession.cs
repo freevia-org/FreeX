@@ -862,12 +862,26 @@ public sealed class DocumentEditingSession
     /// The invocation veto is called once after providers/transforms and is never retained in history.</summary>
     public bool TryApplyShapeLiteralCharacterFormatting(ShapeTextSourceTarget target, int paragraphIndex,
         Paragraph source, int from, int to, Func<RunFormatting, RunFormatting> transform,
-        CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent)
+        CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent) =>
+        TryApplyShapeLiteralCharacterFormattingCore(target, paragraphIndex, source, from, to,
+            transform, styleUpdate, invocationStillCurrent, headerFooterClear: false);
+
+    /// <summary>Clears one untracked selected literal range on its exact HF textbox source.
+    /// This does not grant generic HF font, paragraph, or tracked-formatting capabilities.</summary>
+    public bool TryClearHeaderFooterShapeLiteralCharacterFormatting(ShapeTextSourceTarget target,
+        int paragraphIndex, Paragraph source, int from, int to, Func<bool> invocationStillCurrent) =>
+        TryApplyShapeLiteralCharacterFormattingCore(target, paragraphIndex, source, from, to,
+            static _ => RunFormatting.Default, CharacterStyleUpdate.Clear, invocationStillCurrent, headerFooterClear: true);
+
+    private bool TryApplyShapeLiteralCharacterFormattingCore(ShapeTextSourceTarget target, int paragraphIndex,
+        Paragraph source, int from, int to, Func<RunFormatting, RunFormatting> transform,
+        CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent, bool headerFooterClear)
     {
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
         ArgumentNullException.ThrowIfNull(transform); ArgumentNullException.ThrowIfNull(invocationStillCurrent);
         var document = Document; var bus = _commands;
-        if (!ReferenceEquals(document, _resourceDocument) || !ReferenceEquals(target.Document, document) || !target.IsBody
+        if (!ReferenceEquals(document, _resourceDocument) || !ReferenceEquals(target.Document, document)
+            || (headerFooterClear ? target.IsBody : !target.IsBody) || !FormattingScopeIsAvailable()
             || !AnchorIsEditable() || !EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to)) return false;
         var policy = new NoteCharacterFormattingPolicy(document);
         try
@@ -884,7 +898,9 @@ public sealed class DocumentEditingSession
         var detached = new Paragraph();
         detached.Runs.AddRange(runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
         detached.BookmarkBoundaries.AddRange(bookmarks);
-        var author = _revisionAuthor(); var date = _revisionDateXml();
+        var author = _revisionAuthor();
+        if (headerFooterClear && !OriginalSourceIsCurrent()) return false; // Do not call another provider after HF refusal.
+        var date = _revisionDateXml();
         if (!OriginalSourceIsCurrent()) return false;
         var plan = LiteralCharacterFormattingPlanner.Prepare(detached, from, to, transform, styleUpdate,
             policy.TrackFormatting, author, date);
@@ -896,6 +912,9 @@ public sealed class DocumentEditingSession
             || !bookmarks.SequenceEqual(plan.BookmarkBoundaries)) bus.Execute(command);
         return true;
 
+        bool FormattingScopeIsAvailable() => !headerFooterClear
+            || !document.TrackRevisions && document.Protection.Mode == ProtectionMode.None;
+
         bool AnchorIsEditable() => target.AnchorRun.Control is null
             || ContentControlInteractionPlanner.CanEditContentControlText(target.AnchorRun,
                 RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal));
@@ -903,7 +922,8 @@ public sealed class DocumentEditingSession
         bool OriginalSourceIsCurrent()
         {
             if (!ReferenceEquals(Document, document) || !ReferenceEquals(_resourceDocument, document)
-                || !ReferenceEquals(_commands, bus) || !policy.InitialIsCurrent(document) || !AnchorIsEditable()) return false;
+                || !ReferenceEquals(_commands, bus) || !policy.InitialIsCurrent(document)
+                || !FormattingScopeIsAvailable() || !AnchorIsEditable()) return false;
             try
             {
                 policy.ValidateAvailability(document); target.ValidateSource(document);

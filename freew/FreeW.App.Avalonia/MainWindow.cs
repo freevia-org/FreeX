@@ -760,7 +760,10 @@ public sealed partial class MainWindow : Window
         return true;
     }
 
-    private bool TryResolveFontDialogEditor(bool allowLastFocused, out DocumentView editor)
+    private bool TryResolveFontDialogEditor(bool allowLastFocused, out DocumentView editor) =>
+        TryResolveFontCommandEditor(allowLastFocused, clearFormatting: false, out editor);
+
+    private bool TryResolveFontCommandEditor(bool allowLastFocused, bool clearFormatting, out DocumentView editor)
     {
         editor = null!;
         var focused = FocusManager?.GetFocusedElement();
@@ -773,20 +776,28 @@ public sealed partial class MainWindow : Window
             // Ribbon focus may leave text, but a known invalid owner must never retry the main body.
             candidate = _lastFontEditor ?? _lastFocusedDocumentEditor ?? _editor;
         }
-        if (!IsLiveFontEditor(candidate))
+        if (!(clearFormatting ? IsLiveClearFormattingEditor(candidate) : IsLiveFontEditor(candidate)))
             return false;
         editor = candidate;
         return true;
     }
 
-    private bool IsLiveFontEditor(DocumentView editor) =>
+    private bool IsLiveFontOwner(DocumentView editor) =>
         (ReferenceEquals(editor, _editor) || ReferenceEquals(editor, _splitEditor) && editor.IsSharedDocumentBindingCurrent
             || ReferenceEquals(editor, _notesPane.FontEditor))
-        && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this)
-        && editor.CanOpenFontDialogForCurrentTextTarget();
+        && editor.IsVisible && editor.IsEnabled && ReferenceEquals(TopLevel.GetTopLevel(editor), this);
+
+    private bool IsLiveFontEditor(DocumentView editor) =>
+        IsLiveFontOwner(editor) && editor.CanOpenFontDialogForCurrentTextTarget();
+
+    private bool IsLiveClearFormattingEditor(DocumentView editor) =>
+        IsLiveFontOwner(editor) && editor.CanClearFormattingForCurrentTextTarget();
 
     private DocumentView? ResolveRibbonFontEditor() =>
         TryResolveFontDialogEditor(allowLastFocused: true, out var editor) ? editor : null;
+
+    private DocumentView? ResolveRibbonClearFormattingEditor() =>
+        TryResolveFontCommandEditor(allowLastFocused: true, clearFormatting: true, out var editor) ? editor : null;
 
     private void RecordFontRibbonExecution(DocumentView? editor)
     {
@@ -2454,7 +2465,7 @@ public sealed partial class MainWindow : Window
         // Avalonia dialogs over the same session the ribbon commands share.
         var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge,
             ResolveRibbonFontEditor, RecordFontRibbonExecution, CanUseBodyTableCommands,
-            ResolveRibbonParagraphEditor, RecordParagraphRibbonExecution, ResolveRibbonNamedStyleEditor);
+            ResolveRibbonParagraphEditor, RecordParagraphRibbonExecution, ResolveRibbonNamedStyleEditor, ResolveRibbonClearFormattingEditor);
         // Resolve text ownership at execution time, before ribbon focus can become body focus.
         var insertHyperlink = new HyperlinkRibbonCommand(
             () => ResolveHyperlinkEditor() is not null, () => RunUiTask(OpenHyperlinkDialogAsync));
