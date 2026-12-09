@@ -52,13 +52,27 @@ public sealed class HeaderFooterShapeGeneralFormattingPolicyTests
         {
             var entry = f.View.Review.ListRevisions().Should().ContainSingle().Which;
             var target = f.View.Review.ResolveRevisionTarget(entry); target.Should().NotBeNull();
-            f.View.Review.TryResolveRevision(target!, RevisionResolutionAction.Reject).Should().BeTrue();
-            Snapshot(f.Document).Should().Be(before); f.Paragraph.Runs[1].StyleId.Should().Be("CaseUnderline");
-            f.Paragraph.Runs[1].FormatRevision.Should().BeNull();
-            var callsAfterReject = f.AuthorCalls;
-            f.View.Commands.Undo().Should().BeTrue(); Snapshot(f.Document).Should().Be(accepted);
-            f.View.Commands.Redo().Should().BeTrue(); Snapshot(f.Document).Should().Be(before);
-            f.AuthorCalls.Should().Be(callsAfterReject);
+            if (policy == "forced")
+            {
+                // Track-only permits tracked formatting, not accepting/rejecting its revisions.
+                f.View.Review.CanResolveRevisions.Should().BeFalse();
+                f.View.Review.TryResolveRevision(target!, RevisionResolutionAction.Reject).Should().BeFalse();
+                Snapshot(f.Document).Should().Be(accepted); f.Open.GetCommittedState().Should().Be(state);
+                f.Document.Protection.Mode.Should().Be(ProtectionMode.TrackChangesOnly);
+                f.AuthorCalls.Should().Be(authorCalls); f.DateCalls.Should().Be(1); f.VetoCalls.Should().Be(1);
+                f.Transitions.Select(x => x.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit,
+                    DocumentCommittedTransitionKind.Undo, DocumentCommittedTransitionKind.Redo);
+            }
+            else
+            {
+                f.View.Review.TryResolveRevision(target!, RevisionResolutionAction.Reject).Should().BeTrue();
+                Snapshot(f.Document).Should().Be(before); f.Paragraph.Runs[1].StyleId.Should().Be("CaseUnderline");
+                f.Paragraph.Runs[1].FormatRevision.Should().BeNull();
+                var callsAfterReject = f.AuthorCalls;
+                f.View.Commands.Undo().Should().BeTrue(); Snapshot(f.Document).Should().Be(accepted);
+                f.View.Commands.Redo().Should().BeTrue(); Snapshot(f.Document).Should().Be(before);
+                f.AuthorCalls.Should().Be(callsAfterReject);
+            }
         }
         f.AssertEnvelope(); f.Faults.Should().BeEmpty();
     }
