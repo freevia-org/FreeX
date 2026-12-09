@@ -138,7 +138,7 @@ public class QuickPartRichContentTests
         source.Preserved.DocumentDefaults.Original!.RemoveNodes(); source.Styles.Clear();
 
         var doc = content.Materialize().Document;
-        doc.Styles.Keys.Should().BeEquivalentTo("BodyStyle", "CaseStyle", "BaseChar", "Linked");
+        doc.Styles.Keys.Should().BeEquivalentTo(new[] { "BodyStyle", "CaseStyle", "BaseChar", "Linked" });
         doc.Styles["CaseStyle"].BasedOnStyleId.Should().Be("BaseChar"); doc.Styles["CaseStyle"].LinkedStyleId.Should().Be("Linked");
         doc.DefaultRun.FontFamily.Should().Be("SourceDefault"); doc.DefaultRun.LanguageTag.Should().Be("en-GB");
         doc.ThemeScriptFonts!.MajorEastAsia.Should().Be("SourceEA");
