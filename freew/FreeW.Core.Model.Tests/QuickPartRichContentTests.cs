@@ -4,6 +4,72 @@ namespace FreeW.Core.Model.Tests;
 
 public class QuickPartRichContentTests
 {
+    [Theory]
+    [InlineData("line")]
+    [InlineData("paragraph")]
+    public void CaptureRefusesInvalidHistoricalSpacingTuplesEvenWhenCurrentRawValuesAreValid(string role)
+    {
+        var source = Source();
+        var badOriginal = ParagraphFormatting.Default with { LineSpacing = double.NaN, SpaceAfterPt = double.NaN };
+        var p = new Paragraph("TAIL") { Formatting = ParagraphFormatting.Default with
+        {
+            InheritedLineSpacing = role == "line" ? InheritedLineSpacingSource.Capture(badOriginal) : default,
+            InheritedParagraphSpacing = role == "paragraph" ? InheritedParagraphSpacingSource.Capture(badOriginal, afterNumeric: true) : default
+        } };
+        source.Blocks.Add(p);
+        double.IsFinite(p.Formatting.LineSpacing).Should().BeTrue();
+        double.IsFinite(p.Formatting.SpaceAfterPt).Should().BeTrue();
+        if (role == "line") double.IsNaN(p.Formatting.InheritedLineSpacing.ExportState().Multiple).Should().BeTrue();
+        else double.IsNaN(p.Formatting.InheritedParagraphSpacing.ExportState().AfterPt).Should().BeTrue();
+
+        var result = QuickPartRichCapture.Capture(source, [new(p, 0, 4, false)]);
+
+        result.Status.Should().Be(QuickPartRichCaptureStatus.Unsupported);
+        result.Content.Should().BeNull();
+        result.Issues.Should().Contain(i => i.Kind == QuickPartRichIssueKind.InvalidData && i.Code == "ParagraphData");
+        p.PlainText.Should().Be("TAIL");
+    }
+
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("dtd")]
+    [InlineData("id")]
+    [InlineData("embed")]
+    [InlineData("link")]
+    [InlineData("strict")]
+    public void CaptureRefusesUnsafeEffectXmlAndUnownedEffectRelationships(string role)
+    {
+        var effect = role switch
+        {
+            "malformed" => "<glow>",
+            "dtd" => "<!DOCTYPE glow [<!ENTITY value 'text'>]><glow>&value;</glow>",
+            "strict" => "<glow xmlns:r=\"http://purl.oclc.org/ooxml/officeDocument/relationships\" r:id=\"rId1\"/>",
+            _ => "<glow xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:" + role + "=\"rId1\"/>"
+        };
+        var source = Source(); var p = new Paragraph("TAIL");
+        p.Runs[0].Formatting = new() { TextEffects = new() { Glow = effect } }; source.Blocks.Add(p);
+
+        var result = QuickPartRichCapture.Capture(source, [new(p, 0, 4, false)]);
+
+        result.Status.Should().Be(QuickPartRichCaptureStatus.Unsupported); result.Content.Should().BeNull();
+        var xmlFailure = role is "malformed" or "dtd";
+        result.Issues.Should().Contain(i => i.Kind == (xmlFailure ? QuickPartRichIssueKind.InvalidData : QuickPartRichIssueKind.MissingResource)
+            && i.Code == (xmlFailure ? "TextEffectXml" : "TextEffectRelationship"));
+        p.Runs[0].Formatting.TextEffects!.Glow.Should().Be(effect);
+    }
+
+    [Fact]
+    public void InlineGlowWithoutRelationshipsRemainsRichAndIndependent()
+    {
+        const string glow = "<w14:glow xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" w14:rad=\"63500\"><w14:srgbClr w14:val=\"123456\"/></w14:glow>";
+        var source = Source(); var p = new Paragraph("TAIL");
+        p.Runs[0].Formatting = new() { TextEffects = new() { Glow = glow } }; source.Blocks.Add(p);
+        var content = Capture(source, p, false);
+        p.Runs[0].Formatting = RunFormatting.Default;
+        ((Paragraph)content.Materialize().Document.Blocks[0]).Runs[0].Formatting.TextEffects!.Glow.Should().Be(glow);
+        content.ExportData().Paragraphs[0].Runs[0].Formatting.TextEffects!.Glow.Should().Be(glow);
+    }
+
     [Fact]
     public void SourceAnnotationStateCodecsRoundTripOriginalTuplesIncludingEmptyCaptures()
     {

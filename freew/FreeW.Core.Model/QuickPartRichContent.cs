@@ -99,6 +99,7 @@ public sealed class QuickPartRichContent
         if (c.ContentTypeDefaults.Any(p => string.IsNullOrWhiteSpace(p.Key) || string.IsNullOrWhiteSpace(p.Value))
             || c.ContentTypeDefaults.Keys.Distinct(StringComparer.OrdinalIgnoreCase).Count() != c.ContentTypeDefaults.Count)
             Invalid("ContentTypeDefaults");
+        ValidateEffects(c.DefaultRun, issues);
         var styles = new Dictionary<string, DocumentStyle>(StringComparer.Ordinal);
         foreach (var style in c.Styles)
         {
@@ -107,6 +108,7 @@ public sealed class QuickPartRichContent
             { Invalid("StyleDefinition"); continue; }
             if (style.PreservedNumbering is not null || style.PreservedTableStyleXml is not null)
                 issues.Add(new(QuickPartRichIssueKind.UnsupportedStructure, "StyleNumberingOrTableResource"));
+            ValidateEffects(style.Run, issues);
         }
         void Style(string? id)
         {
@@ -128,12 +130,14 @@ public sealed class QuickPartRichContent
             if (paragraph is null || paragraph.Runs is null || !Valid(paragraph.Formatting))
             { Invalid("ParagraphData"); continue; }
             Style(paragraph.StyleId);
-            if (paragraph.SelectedMark?.Formatting is { } mark && !Valid(mark)) Invalid("MarkFormatting");
+            if (paragraph.SelectedMark?.Formatting is { } mark)
+            { if (!Valid(mark)) Invalid("MarkFormatting"); else ValidateEffects(mark, issues); }
             foreach (var run in paragraph.Runs)
             {
                 if (run is null || run.Text is null || !Valid(run.Formatting) || !ValidText(run.Text))
                 { Invalid("RunData"); continue; }
                 Style(run.StyleId);
+                ValidateEffects(run.Formatting, issues);
             }
         }
         if (data.Paragraphs.Take(data.Paragraphs.Count - 1).Any(p => p?.SelectedMark is null))
@@ -203,6 +207,24 @@ public sealed class QuickPartRichContent
             }
         }
     }
+    private static void ValidateEffects(RunFormatting formatting, List<QuickPartRichIssue> issues)
+    {
+        if (formatting.TextEffects is not { } effects) return;
+        foreach (var source in new[] { effects.Glow, effects.Shadow, effects.Reflection, effects.Outline,
+            effects.Fill, effects.Scene3D, effects.Props3D, effects.ContextualAlternates })
+        {
+            try
+            {
+                var xml = ParseXml(source);
+                if (xml?.DescendantsAndSelf().Attributes().Any(attribute =>
+                    (attribute.Name.NamespaceName is "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+                        or "http://purl.oclc.org/ooxml/officeDocument/relationships")
+                    && (attribute.Name.LocalName is "id" or "embed" or "link")) == true)
+                    issues.Add(new(QuickPartRichIssueKind.MissingResource, "TextEffectRelationship"));
+            }
+            catch (XmlException) { issues.Add(new(QuickPartRichIssueKind.InvalidData, "TextEffectXml")); }
+        }
+    }
     private static bool Valid(RunFormatting? value) => value is not null
         && (value.FontSizePt is null || double.IsFinite(value.FontSizePt.Value) && value.FontSizePt > 0)
         && (value.ComplexScriptFontSizePt is null || double.IsFinite(value.ComplexScriptFontSizePt.Value) && value.ComplexScriptFontSizePt > 0)
@@ -210,13 +232,22 @@ public sealed class QuickPartRichContent
         && double.IsFinite(value.CharacterSpacingPt) && double.IsFinite(value.PositionPt)
         && Enum.IsDefined(value.VerticalAlign) && Enum.IsDefined(value.Ligatures)
         && Enum.IsDefined(value.NumberForm) && Enum.IsDefined(value.NumberSpacing);
-    private static bool Valid(ParagraphFormatting? value) => value is not null && value.TabStops is not null
-        && double.IsFinite(value.SpaceBeforePt) && double.IsFinite(value.SpaceAfterPt)
+    private static bool Valid(ParagraphFormatting? value)
+    {
+        if (value is null || value.TabStops is null) return false;
+        try
+        {
+            _ = InheritedLineSpacingSource.RestoreState(value.InheritedLineSpacing.ExportState());
+            _ = InheritedParagraphSpacingSource.RestoreState(value.InheritedParagraphSpacing.ExportState());
+        }
+        catch (ArgumentException) { return false; }
+        return double.IsFinite(value.SpaceBeforePt) && double.IsFinite(value.SpaceAfterPt)
         && double.IsFinite(value.LineSpacing) && double.IsFinite(value.LineHeightPt)
         && double.IsFinite(value.IndentLeftPt) && double.IsFinite(value.IndentRightPt) && double.IsFinite(value.FirstLineIndentPt)
         && Enum.IsDefined(value.Alignment) && Enum.IsDefined(value.LineRule) && Enum.IsDefined(value.ListKind)
         && value.TabStops.All(tab => tab is not null && double.IsFinite(tab.PositionPt)
             && Enum.IsDefined(tab.Alignment) && Enum.IsDefined(tab.Leader));
+    }
     private static bool ValidPartName(string? name) => name is not null && name.StartsWith('/')
         && !name.Contains('\\') && name[1..].Split('/').All(p => p.Length != 0 && p is not ("." or ".."));
     internal static bool ValidText(string value)
