@@ -10,15 +10,25 @@ namespace FreeW.App.Presentation.QuickParts;
 public sealed class QuickPartLibrary
 {
     private const string FileName = "quickparts.json";
-    private readonly QuickPartStore _store = new();
+    private const int CrossProcessLockTimeoutMs = 30000;
+    private const int CrossProcessLockRetryDelayMs = 15;
+    // A single product library is normally used; do not retain arbitrary path keys forever.
+    private static readonly object ProcessSync = new();
+    private readonly object _sync = new();
+    private QuickPartStore _store = new();
+    private string? _lastError;
     private readonly JsonSettingsStore<List<PersistedQuickPart>>? _settingsStore;
 
-    private QuickPartLibrary(JsonSettingsStore<List<PersistedQuickPart>>? settingsStore) =>
-        _settingsStore = settingsStore;
+    private QuickPartLibrary(JsonSettingsStore<List<PersistedQuickPart>>? settingsStore)
+    {
+        _settingsStore = settingsStore is null ? null :
+            JsonSettingsStore<List<PersistedQuickPart>>.ForPath(Path.GetFullPath(settingsStore.StorePath));
+    }
 
-    public IReadOnlyList<string> Names => _store.Names;
-    public IReadOnlyList<QuickPart> Snippets => _store.Snippets;
-    public bool IsEmpty => _store.Count == 0;
+    public IReadOnlyList<string> Names { get { lock (_sync) return _store.Names; } }
+    public IReadOnlyList<QuickPart> Snippets { get { lock (_sync) return _store.Snippets; } }
+    public bool IsEmpty { get { lock (_sync) return _store.Count == 0; } }
+    public string? LastError { get { lock (_sync) return _lastError; } }
 
     public static QuickPartLibrary Load(IApplicationDataPathProvider? pathProvider = null)
     {
@@ -51,52 +61,133 @@ public sealed class QuickPartLibrary
         return library;
     }
 
-    public QuickPart? Get(string name) => _store.Get(name);
+    public QuickPart? Get(string name) { lock (_sync) return _store.Get(name); }
 
-    public void Save(QuickPart part)
+    public void Save(QuickPart part) => TrySave(part);
+    public void Remove(string name) => TryRemove(name);
+
+    /// <summary>Persists one entry against the latest disk contents; failure leaves the cache unchanged.</summary>
+    public bool TrySave(QuickPart part)
     {
-        _store.Add(part);
-        TrySave();
+        ArgumentNullException.ThrowIfNull(part);
+        if (string.IsNullOrWhiteSpace(part.Name))
+            throw new ArgumentException("A Quick Part must have a non-empty name.", nameof(part));
+        return TryMutate(part, null);
     }
 
-    public void Remove(string name)
-    {
-        if (_store.Remove(name))
-            TrySave();
-    }
+    /// <summary>A missing name is a successful no-op. Persistence failures are reported through LastError.</summary>
+    public bool TryRemove(string name) => TryMutate(null, name);
 
     private void TryLoad()
     {
         if (_settingsStore is null)
             return;
+        _store = ReadStore();
+        _lastError = _settingsStore.LastError;
+    }
 
-        foreach (var entry in _settingsStore.Load())
+    private QuickPartStore ReadStore()
+    {
+        var result = new QuickPartStore();
+        foreach (var entry in _settingsStore!.Load())
         {
-            if (string.IsNullOrWhiteSpace(entry.Name))
+            if (entry is null || string.IsNullOrWhiteSpace(entry.Name))
                 continue;
+            result.Add(new QuickPart(entry.Name, entry.Lines ?? [],
+                entry.Gallery, entry.Category, entry.Description));
+        }
+        return result;
+    }
 
-            _store.Add(new QuickPart(
-                entry.Name,
-                entry.Lines ?? [],
-                entry.Gallery,
-                entry.Category,
-                entry.Description));
+    private bool TryMutate(QuickPart? part, string? removeName)
+    {
+        lock (ProcessSync)
+        lock (_sync)
+        {
+            try
+            {
+                using var fileLock = _settingsStore is null ? null : AcquireCrossProcessLock();
+                var next = _settingsStore is null ? _store : ReadStore();
+                if (part is not null)
+                    next.Add(part);
+                else if (!next.Remove(removeName!))
+                {
+                    // Do not turn an unreadable file into an empty successful removal.
+                    if (_settingsStore?.LastError is not null)
+                        throw new IOException(_settingsStore.LastError);
+                    _store = next;
+                    _lastError = null;
+                    return true;
+                }
+
+                if (_settingsStore is not null)
+                {
+                    if (_settingsStore.LastError is not null)
+                        PreserveUnreadableFile();
+                    if (!_settingsStore.Save(next.Snippets.Select(value => new PersistedQuickPart
+                    {
+                        Name = value.Name,
+                        Lines = [.. value.Lines],
+                        Gallery = value.Gallery,
+                        Category = value.Category,
+                        Description = value.Description,
+                    }).ToList()))
+                    {
+                        _lastError = _settingsStore.LastError;
+                        return false;
+                    }
+                }
+                _store = next;
+                _lastError = null;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                _lastError = ex.Message;
+                return false;
+            }
         }
     }
 
-    private void TrySave()
+    private void PreserveUnreadableFile()
     {
-        if (_settingsStore is null)
-            return;
-
-        _settingsStore.Save(_store.Snippets.Select(part => new PersistedQuickPart
+        // Keep JsonSettingsStore's first-rescue policy, but never overwrite an unreadable
+        // library if its best-effort quarantine cannot preserve those original bytes.
+        var path = _settingsStore!.StorePath;
+        if (!File.Exists(path))
+            throw new IOException(_settingsStore.LastError);
+        var backup = path + ".unreadable";
+        if (File.Exists(backup))
         {
-            Name = part.Name,
-            Lines = [.. part.Lines],
-            Gallery = part.Gallery,
-            Category = part.Category,
-            Description = part.Description,
-        }).ToList());
+            if (!File.ReadAllBytes(path).AsSpan().SequenceEqual(File.ReadAllBytes(backup)))
+                throw new IOException("The existing Quick Parts rescue contains different bytes; the current unreadable file was preserved.");
+        }
+        else
+            File.Copy(path, backup, overwrite: false);
+    }
+
+    private IDisposable AcquireCrossProcessLock()
+    {
+        var path = _settingsStore!.StorePath + ".lock";
+        var directory = Path.GetDirectoryName(path);
+        if (!string.IsNullOrEmpty(directory))
+            Directory.CreateDirectory(directory);
+        var deadline = Environment.TickCount64 + CrossProcessLockTimeoutMs;
+        while (true)
+        {
+            try
+            {
+                return new FileStream(path, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
+            }
+            catch (IOException) when (Environment.TickCount64 < deadline)
+            {
+                Thread.Sleep(CrossProcessLockRetryDelayMs);
+            }
+            catch (IOException ex)
+            {
+                throw new IOException($"Timed out acquiring the Quick Parts lock '{path}'.", ex);
+            }
+        }
     }
 
     private sealed class PersistedQuickPart

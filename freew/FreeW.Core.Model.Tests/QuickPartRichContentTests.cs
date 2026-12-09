@@ -4,6 +4,103 @@ namespace FreeW.Core.Model.Tests;
 
 public class QuickPartRichContentTests
 {
+    [Theory]
+    [InlineData("line")]
+    [InlineData("paragraph")]
+    public void CaptureRefusesInvalidHistoricalSpacingTuplesEvenWhenCurrentRawValuesAreValid(string role)
+    {
+        var source = Source();
+        var badOriginal = ParagraphFormatting.Default with { LineSpacing = double.NaN, SpaceAfterPt = double.NaN };
+        var p = new Paragraph("TAIL") { Formatting = ParagraphFormatting.Default with
+        {
+            InheritedLineSpacing = role == "line" ? InheritedLineSpacingSource.Capture(badOriginal) : default,
+            InheritedParagraphSpacing = role == "paragraph" ? InheritedParagraphSpacingSource.Capture(badOriginal, afterNumeric: true) : default
+        } };
+        source.Blocks.Add(p);
+        double.IsFinite(p.Formatting.LineSpacing).Should().BeTrue();
+        double.IsFinite(p.Formatting.SpaceAfterPt).Should().BeTrue();
+        if (role == "line") double.IsNaN(p.Formatting.InheritedLineSpacing.ExportState().Multiple).Should().BeTrue();
+        else double.IsNaN(p.Formatting.InheritedParagraphSpacing.ExportState().AfterPt).Should().BeTrue();
+
+        var result = QuickPartRichCapture.Capture(source, [new(p, 0, 4, false)]);
+
+        result.Status.Should().Be(QuickPartRichCaptureStatus.Unsupported);
+        result.Content.Should().BeNull();
+        result.Issues.Should().Contain(i => i.Kind == QuickPartRichIssueKind.InvalidData && i.Code == "ParagraphData");
+        p.PlainText.Should().Be("TAIL");
+    }
+
+    [Theory]
+    [InlineData("malformed")]
+    [InlineData("dtd")]
+    [InlineData("id")]
+    [InlineData("embed")]
+    [InlineData("link")]
+    [InlineData("strict")]
+    public void CaptureRefusesUnsafeEffectXmlAndUnownedEffectRelationships(string role)
+    {
+        var effect = role switch
+        {
+            "malformed" => "<glow>",
+            "dtd" => "<!DOCTYPE glow [<!ENTITY value 'text'>]><glow>&value;</glow>",
+            "strict" => "<glow xmlns:r=\"http://purl.oclc.org/ooxml/officeDocument/relationships\" r:id=\"rId1\"/>",
+            _ => "<glow xmlns:r=\"http://schemas.openxmlformats.org/officeDocument/2006/relationships\" r:" + role + "=\"rId1\"/>"
+        };
+        var source = Source(); var p = new Paragraph("TAIL");
+        p.Runs[0].Formatting = new() { TextEffects = new() { Glow = effect } }; source.Blocks.Add(p);
+
+        var result = QuickPartRichCapture.Capture(source, [new(p, 0, 4, false)]);
+
+        result.Status.Should().Be(QuickPartRichCaptureStatus.Unsupported); result.Content.Should().BeNull();
+        var xmlFailure = role is "malformed" or "dtd";
+        result.Issues.Should().Contain(i => i.Kind == (xmlFailure ? QuickPartRichIssueKind.InvalidData : QuickPartRichIssueKind.MissingResource)
+            && i.Code == (xmlFailure ? "TextEffectXml" : "TextEffectRelationship"));
+        p.Runs[0].Formatting.TextEffects!.Glow.Should().Be(effect);
+    }
+
+    [Fact]
+    public void InlineGlowWithoutRelationshipsRemainsRichAndIndependent()
+    {
+        const string glow = "<w14:glow xmlns:w14=\"http://schemas.microsoft.com/office/word/2010/wordml\" w14:rad=\"63500\"><w14:srgbClr w14:val=\"123456\"/></w14:glow>";
+        var source = Source(); var p = new Paragraph("TAIL");
+        p.Runs[0].Formatting = new() { TextEffects = new() { Glow = glow } }; source.Blocks.Add(p);
+        var content = Capture(source, p, false);
+        p.Runs[0].Formatting = RunFormatting.Default;
+        ((Paragraph)content.Materialize().Document.Blocks[0]).Runs[0].Formatting.TextEffects!.Glow.Should().Be(glow);
+        content.ExportData().Paragraphs[0].Runs[0].Formatting.TextEffects!.Glow.Should().Be(glow);
+    }
+
+    [Fact]
+    public void SourceAnnotationStateCodecsRoundTripOriginalTuplesIncludingEmptyCaptures()
+    {
+        var original = ParagraphFormatting.Default with { LineRule = LineSpacingRule.Exact, LineHeightPt = 23.5,
+            LineSpacing = 1.23, SpaceBeforePt = 4.5, SpaceAfterPt = 9, BeforeAutoSpacing = true };
+        var current = original with { LineHeightPt = 31, SpaceBeforePt = 2, SpaceAfterPt = 3, BeforeAutoSpacing = false };
+        var line = InheritedLineSpacingSource.Capture(original);
+        var spacing = InheritedParagraphSpacingSource.Capture(original, beforeNumeric: true, afterNumeric: true, beforeAutomatic: true);
+        var lineState = System.Text.Json.JsonSerializer.Deserialize<InheritedLineSpacingState>(System.Text.Json.JsonSerializer.Serialize(line.ExportState()));
+        var spacingState = System.Text.Json.JsonSerializer.Deserialize<InheritedParagraphSpacingState>(System.Text.Json.JsonSerializer.Serialize(spacing.ExportState()));
+        lineState.Should().Be(new InheritedLineSpacingState(LineSpacingRule.Exact, 1.23, 23.5));
+        spacingState.Should().Be(new InheritedParagraphSpacingState(4.5, 9, true, false, true, true, true, false));
+        var restoredLine = InheritedLineSpacingSource.RestoreState(lineState);
+        var restoredSpacing = InheritedParagraphSpacingSource.RestoreState(spacingState);
+        restoredLine.HasValue.Should().BeTrue(); restoredLine.Matches(original).Should().BeTrue(); restoredLine.Matches(current).Should().BeFalse();
+        restoredSpacing.HasValue.Should().BeTrue(); restoredSpacing.MatchesBefore(original).Should().BeTrue(); restoredSpacing.MatchesAfter(original).Should().BeTrue();
+        restoredSpacing.MatchesBefore(current).Should().BeFalse(); restoredSpacing.MatchesAfter(current).Should().BeFalse();
+        restoredSpacing.BeforeNumericWasAuthored.Should().BeTrue(); restoredSpacing.AfterNumericWasAuthored.Should().BeTrue();
+        restoredSpacing.BeforeAutomaticWasAuthored.Should().BeTrue(); restoredSpacing.AfterAutomaticWasAuthored.Should().BeFalse();
+        var emptyLine = default(InheritedLineSpacingSource).ExportState();
+        var emptySpacing = default(InheritedParagraphSpacingSource).ExportState();
+        InheritedLineSpacingSource.RestoreState(emptyLine).HasValue.Should().BeFalse();
+        InheritedParagraphSpacingSource.RestoreState(emptySpacing).HasValue.Should().BeFalse();
+        InheritedLineSpacingSource.RestoreState(emptyLine).ExportState().Should().Be(emptyLine);
+        InheritedParagraphSpacingSource.RestoreState(emptySpacing).ExportState().Should().Be(emptySpacing);
+        Action invalid = () => InheritedLineSpacingSource.RestoreState(new(LineSpacingRule.Exact, double.NaN, 1));
+        invalid.Should().Throw<ArgumentException>();
+        Action invalidSpacing = () => InheritedParagraphSpacingSource.RestoreState(new(1, double.PositiveInfinity, false, false, false, false, false, false));
+        invalidSpacing.Should().Throw<ArgumentException>();
+    }
+
     [Fact]
     public void CaptureRetainsVariableParagraphRunsAndFullRawFormattingWithoutChangingSource()
     {
@@ -138,7 +235,7 @@ public class QuickPartRichContentTests
         source.Preserved.DocumentDefaults.Original!.RemoveNodes(); source.Styles.Clear();
 
         var doc = content.Materialize().Document;
-        doc.Styles.Keys.Should().BeEquivalentTo("BodyStyle", "CaseStyle", "BaseChar", "Linked");
+        doc.Styles.Keys.Should().BeEquivalentTo(new[] { "BodyStyle", "CaseStyle", "BaseChar", "Linked" });
         doc.Styles["CaseStyle"].BasedOnStyleId.Should().Be("BaseChar"); doc.Styles["CaseStyle"].LinkedStyleId.Should().Be("Linked");
         doc.DefaultRun.FontFamily.Should().Be("SourceDefault"); doc.DefaultRun.LanguageTag.Should().Be("en-GB");
         doc.ThemeScriptFonts!.MajorEastAsia.Should().Be("SourceEA");
