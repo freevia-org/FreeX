@@ -99,8 +99,11 @@ public sealed partial class DocumentView
     private FontTarget? ResolveFontTarget()
     {
         if (HasHeaderFooterShapeCaretDomain) return null; // Typed HF formatting follow-through is not implemented in this unit.
-        if (IsEditingLocked || CurrentFindNestedCueIsActive()) return null;
-        if (HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
+        if (IsEditingLocked) return null;
+        // A live projected note owns its selection even without a recursive native-note caret.
+        // Its literal/address checks must decide refusal before any retained BODY cue or caret.
+        if (HasLiveNoteBinding || HasNativeNoteCaret) return ResolveNativeNoteFontTarget();
+        if (CurrentFindNestedCueIsActive()) return null;
         if (_bodyNestedCaret is { } nested)
         {
             if (_bodySelectionWitness is { } observed && !BodySelectionWitnessCurrent(observed)) return null;
@@ -349,7 +352,7 @@ public sealed partial class DocumentView
     {
         if (target.Note is { } note)
         {
-            foreach (var format in FontRangeFormats(note.Target.Address.Paragraph, note.From, note.To)) yield return format;
+            foreach (var format in FontRangeFormats(note.Address.Paragraph, note.From, note.To)) yield return format;
         }
         else if (target.Shape is { } shape)
         {
@@ -410,7 +413,7 @@ public sealed partial class DocumentView
         }
         if (target.Note is { } note)
         {
-            NoteEditorPlanner.FormatLiteral(note.Target.Address, note.From, note.To, transform, bodyStyleUpdate,
+            NoteEditorPlanner.FormatLiteral(note.Address, note.From, note.To, transform, bodyStyleUpdate,
                 RevisionAuthor, _editingSession.RevisionDateXmlForEdit())?.Execute(_bus, "Character Formatting");
             return;
         }
