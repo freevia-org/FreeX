@@ -270,8 +270,10 @@ class IntegratedModeTests(unittest.TestCase):
             with legacy_capability_repo() as legacy_repo:
                 with self.assertRaisesRegex(RuntimeError, "managed capability adoption missing"):
                     mode.publisher_pins(tool, legacy_repo)
-        with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
-            publish_app.read_current_pins(tool, repo, integrated=True)
+        missing = copy.deepcopy(mode.FAMILY5_PINS); missing["qualificationSha256"] = None
+        with mock.patch.object(mode, "FAMILY5_PINS", missing):
+            with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
+                publish_app.read_current_pins(tool, repo, integrated=True)
         with self.assertRaisesRegex(RuntimeError, "wrong source/mode pin"):
             mode.validate_pins(mode.FAMILY4_PINS)
         with self.assertRaisesRegex(RuntimeError, "Managed capability disagrees"):

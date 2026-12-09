@@ -140,13 +140,13 @@ FAMILY5_PINS = {'mode': 'integrated-source-embedded-v1',
                                                   'sha256': '31ff85a39c06864b5fe3a47f765d580bb8174e626482a837157940189611b0f9'},
               'Avalonia.X11': {'bytes': 336884,
                                'sha256': '8993f3801bb99c8bfcfc72672938a04e08addcb188333c0ed360ecf461a3be10'}},
- 'managed60ReceiptSha256': None,
- 'managed60VerificationSha256': None,
+ 'managed60ReceiptSha256': 'e0f713f4020627e9b6ca06fbd23d47b9c4a89dbaccfd5cd3efd6a9ce23de6106',
+ 'managed60VerificationSha256': 'a059bd8cf1cdc35b55e458fdd8865e4c36a64e7f9f53508616330f30a209f0ff',
  'legacy33BaselineSha256': 'bfe0cbb93b52b30d354a6768a13e3bedcc3371be89ec71f5008b019f3b42ffee',
  'componentReceiptSha256': 'f94e922b83335d0136dab854de5b72be741d57de32c481ff8958f3031b9f5968',
  'componentMirrorSha256': 'c5a296e48a6286186cd73086f23476dcf91ea477e2630c8b0a9adafb9c532226',
  'componentTestsSha256': 'b9192ab88131d29c4c0ab8c09438517395f6b1d89910884b9001decc93311212',
- 'qualificationSha256': None,
+ 'qualificationSha256': 'de4dd907bc055fab1fb2a50002c1d5674b8f6f5fc7b9c999937b2ef6a4b25958',
  'inspectionSha256': 'f980c292b31f068e8078f599a63f29018323220e403bc4e9168047047645eaa4'}
 LIBRARY = "libAvaloniaNative.dylib"
 MANIFEST = "FreeW.NativeTextContext.json"
