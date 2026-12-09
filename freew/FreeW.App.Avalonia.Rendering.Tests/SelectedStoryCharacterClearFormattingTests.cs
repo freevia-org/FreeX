@@ -110,9 +110,20 @@ public sealed class SelectedStoryCharacterClearFormattingTests
     {
         "body-cell" => ((Table)document.Blocks[1]).Rows[0].Cells[0].Paragraphs[0],
         "header" => document.Header!.Paragraphs[0],
-        "footer-cell" => ((Table)document.Footer!.OrderedBlocks!.Single()).Rows[0].Cells[0].Paragraphs[0],
+        "footer-cell" => FooterTarget(document.Footer!),
         _ => throw new ArgumentOutOfRangeException(nameof(surface)),
     };
+
+    private static Paragraph FooterTarget(HeaderFooter footer)
+    {
+        if (footer.OrderedBlocks is { } blocks)
+            return ((Table)blocks.Single()).Rows[0].Cells[0].Paragraphs[0];
+        // Public Read(Stream) uses the legacy single-table representation, with shared aliases.
+        footer.Table.Should().NotBeNull();
+        var paragraph = footer.Table!.Rows[0].Cells[0].Paragraphs[0];
+        footer.Paragraphs.Should().ContainSingle().Which.Should().BeSameAs(paragraph);
+        return paragraph;
+    }
 
     private static string Snapshot(TextDocument document) => JsonSerializer.Serialize(new
     {
