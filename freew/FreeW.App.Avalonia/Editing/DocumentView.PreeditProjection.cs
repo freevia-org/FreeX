@@ -152,6 +152,15 @@ public sealed partial class DocumentView
     {
         if (_isPreeditDrawingSurface || _textInputMethodClient is not { Context: { } context } previous
             || !IsBodyPreeditContext(context)) return;
+        // Styled literals can expose ordinary ranges without granting either legacy
+        // marked text or prepared composition. Refresh creates a base client with
+        // supportsPreedit:false if a previously promoted client must be retired.
+        if (context.Paragraph!.Runs.Any(run => run.StyleId is not null))
+        {
+            if (previous.SupportsPreedit)
+            { RetireTextInputMethodClient(); RefreshTextInputMethod(); }
+            return;
+        }
         if (previous.Preedit is { } prepared && prepared.IsCurrent(this)) return;
         ClearClientPreedit(previous);
         var eligible = PrepareBodyComposition(context) is not null;
