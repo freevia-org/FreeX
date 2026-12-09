@@ -8,6 +8,7 @@ using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
 
@@ -70,7 +71,7 @@ public sealed class EmptyBodyCompositionTests
         using var fixture = new Fixture(defaultEmptyRun); AssertEmpty(fixture);
         var before = fixture.Owner.GetCommittedState(); var runs = fixture.Paragraph.Runs.ToArray();
         var (client, snapshot) = Client(fixture.View);
-        fixture.View.TryGetCaretRect(out var caret).Should().BeTrue();
+        var caret = Cursor(fixture.View);
         var geometry = client.GetCompositionGeometry(snapshot.LeaseId, snapshot.Revision, new(0, 0));
         geometry.Should().NotBeNull(); geometry!.ActualRange.Should().Be(new TextCompositionRange(0, 0));
         geometry.Rect.X.Should().BeApproximately(caret.X, .001);
@@ -83,14 +84,29 @@ public sealed class EmptyBodyCompositionTests
         fixture.Transitions.Should().BeEmpty(); fixture.View.CanUndo.Should().BeFalse();
     });
 
-    private static (ITextCompositionClient Client, TextCompositionSnapshot Snapshot) Client(DocumentView view)
+    private static TextInputMethodClient BaseClient(DocumentView view)
     {
         var request = new TextInputMethodClientRequestedEventArgs
             { RoutedEvent = InputElement.TextInputMethodClientRequestedEvent };
-        view.RaiseEvent(request); request.Client.Should().BeAssignableTo<ITextCompositionClient>();
-        var client = (ITextCompositionClient)request.Client!;
+        view.RaiseEvent(request); request.Client.Should().NotBeNull();
+        return request.Client!;
+    }
+
+    private static (ITextCompositionClient Client, TextCompositionSnapshot Snapshot) Client(DocumentView view)
+    {
+        var basic = BaseClient(view); basic.Should().BeAssignableTo<ITextCompositionClient>();
+        var client = (ITextCompositionClient)basic;
         var snapshot = client.GetCompositionSnapshot(); snapshot.Should().NotBeNull();
         return (client, snapshot!);
+    }
+
+    private static Rect Cursor(DocumentView view)
+    {
+        var caret = BaseClient(view).CursorRectangle;
+        caret.X.Should().BeApproximately(view.CaretLeft, .001);
+        caret.Y.Should().BeApproximately(view.CaretTop, .001);
+        new[] { caret.X, caret.Y, caret.Width, caret.Height }.Should().OnlyContain(value => double.IsFinite(value));
+        return caret;
     }
 
     private static void AssertEmpty(Fixture fixture)
@@ -107,7 +123,7 @@ public sealed class EmptyBodyCompositionTests
             var drawing = new DrawingGroup(); using var context = drawing.Open(); fixture.View.Render(context);
         }
         string.Concat(text).Should().BeEmpty();
-        fixture.View.TryGetCaretRect(out var caret).Should().BeTrue();
+        var caret = Cursor(fixture.View);
         caret.Width.Should().BeGreaterThan(0); caret.Height.Should().BeGreaterThan(0);
     }
 
