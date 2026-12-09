@@ -9273,7 +9273,10 @@ public static partial class DocxReader
         var rPrChange = rPr?.Element(W + "rPrChange");
         if (rPrChange is null)
             return;
-        var previousProperties = rPrChange.Element(W + "rPr");
+        var previousSets = rPrChange.Elements(W + "rPr").ToArray();
+        if (previousSets.Length != 1)
+            throw new InvalidDataException("A run-property change requires exactly one complete previous rPr.");
+        var previousProperties = previousSets[0];
         var previous = ReadRunFormatting(previousProperties);
         var author = rPrChange.Attribute(W + "author")?.Value;
         var date = rPrChange.Attribute(W + "date")?.Value;
