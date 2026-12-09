@@ -26,7 +26,11 @@ public sealed class QuickPartPlainInsertionContextTests
             var value = actual.Document.Paragraphs.ElementAt(index);
             value.Formatting.SpaceAfterPt.Should().Be(9); value.Runs.Should().ContainSingle();
             value.Runs[0].Formatting.Should().Be(raw);
-            if (index + 1 < lines.Length) actual.SelectedMarks[index].Should().NotBeNull().Which.Formatting.Should().BeNull();
+            if (index + 1 < lines.Length)
+            {
+                actual.SelectedMarks[index].Should().NotBeNull();
+                actual.SelectedMarks[index]!.Formatting.Should().BeNull();
+            }
             else actual.SelectedMarks[index].Should().BeNull();
         }
         paragraph.PlainText.Should().Be("ORIGINAL"); document.Blocks.Should().ContainSingle().Which.Should().BeSameAs(paragraph);
