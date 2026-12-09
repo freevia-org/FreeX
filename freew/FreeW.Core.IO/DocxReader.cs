@@ -3999,9 +3999,10 @@ public static partial class DocxReader
 
         if (FieldKindFor(instruction) is { } kind)
         {
-            // PAGE keeps its historic "1" fallback when no cached value was written; the rest are happy
-            // with whatever cached text the field carried (possibly empty).
-            var fallback = kind == RunFieldKind.PageNumber && text.Length == 0 ? "1" : text;
+            // An authored empty w:t is an explicit cached value. PAGE keeps its historic "1"
+            // compatibility fallback only when no result text element was written.
+            var fallback = kind == RunFieldKind.PageNumber && text.Length == 0
+                && !fldSimple.Descendants(W + "t").Any() ? "1" : text;
             paragraph.Runs.Add(new Run(fallback, formatting)
             {
                 StyleId = ReadRunStyleId(inner?.Element(W + "rPr")),
