@@ -254,9 +254,7 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
 
     /// <summary>
     /// Switches the Options dialog's left category list to the "Advanced" page (index 6, where
-    /// <c>OptionsShowGridlinesCheckBox</c>/<c>OptionsShowHeadingsCheckBox</c> actually live -- despite
-    /// being constructed in the "View" section of <c>MainWindow.Options.cs</c>, they are placed into
-    /// <c>advancedPanel</c>, not <c>viewPanel</c>).
+    /// the workbook display controls are constructed and hosted in <c>MainWindow.Options.cs</c>).
     /// </summary>
     private static void SelectAdvancedCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 6);
 

@@ -10,12 +10,15 @@ public sealed partial class OptionsDialogSourceTests
     public void OptionsDialog_ExposesPersistedViewOptions()
     {
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("OptionsDialog.xaml");
+        var sourceXaml = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml");
         var source = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");
 
-        xaml.Should().Contain("<ListBoxItem Content=\"View\"/>");
-        xaml.Should().Contain("x:Name=\"PanelView\"");
+        xaml.Should().NotContain("<ListBoxItem Content=\"View\"/>");
+        xaml.Should().NotContain("x:Name=\"PanelView\"");
         xaml.Should().Contain("x:Name=\"OptShowFormulaBar\"");
         xaml.Should().Contain("x:Name=\"OptFormulaBarExpanded\"");
+        xaml.Should().Contain("x:Name=\"PanelAdvanced\"");
+        sourceXaml.Should().Contain("Text=\"{local:Loc Key=Options_DisplayOptionsForThisWorkbook}\"");
         source.Should().Contain("OptShowFormulaBar.IsChecked = _opts.ShowFormulaBar");
         source.Should().Contain("OptFormulaBarExpanded.IsChecked = _opts.FormulaBarExpanded");
         source.Should().Contain("OptShowFormulaBar.IsChecked == true,");
@@ -91,9 +94,13 @@ public sealed partial class OptionsDialogSourceTests
             dialog.Show();
             try
             {
+                GetControl<ListBox>(dialog, "TabList").SelectedIndex = 6;
+                dialog.UpdateLayout();
                 var showFormulaBar = GetControl<CheckBox>(dialog, "OptShowFormulaBar");
                 var expandedFormulaBar = GetControl<CheckBox>(dialog, "OptFormulaBarExpanded");
 
+                showFormulaBar.IsVisible.Should().BeTrue();
+                expandedFormulaBar.IsVisible.Should().BeTrue();
                 expandedFormulaBar.IsChecked.Should().BeTrue();
                 expandedFormulaBar.IsEnabled.Should().BeFalse();
 

@@ -178,7 +178,7 @@ public partial class OptionsDialog : Window
         };
         OptObjectsDisplay.SelectedIndex = OptionsDialogPlanner.ObjectDisplayToIndex(_opts.ObjectsDisplay);
 
-        // View
+        // Advanced workbook display options
         OptShowFormulaBar.IsChecked = _opts.ShowFormulaBar;
         OptFormulaBarExpanded.IsChecked = _opts.FormulaBarExpanded;
         UpdateFormulaBarExpandedState();
@@ -245,7 +245,6 @@ public partial class OptionsDialog : Window
         PanelQuickAccessToolbar.Visibility = selectedIndex == 8 ? Visibility.Visible : Visibility.Collapsed;
         PanelAddIns.Visibility = selectedIndex == 9 ? Visibility.Visible : Visibility.Collapsed;
         PanelTrustCenter.Visibility = selectedIndex == 10 ? Visibility.Visible : Visibility.Collapsed;
-        PanelView.Visibility = selectedIndex == 11 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void FocusInitialKeyboardTarget()
