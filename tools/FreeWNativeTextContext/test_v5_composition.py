@@ -213,6 +213,9 @@ class DependencyPinTests(unittest.TestCase):
         expected = {"Avalonia", "Avalonia.Desktop", "Avalonia.Native", "Avalonia.Headless",
             "Avalonia.Skia", "Avalonia.Fonts.Inter", "Avalonia.Themes.Fluent"}
         self.assertEqual({name: integrated.VERSION for name in expected}, selected)
+        config = ET.parse(repo / "NuGet.Config").getroot()
+        feeds = [row.get("value") for row in config.findall("packageSources/add") if row.get("key") == "freex-grid"]
+        self.assertEqual([".dependencies/avalonia-grid/" + integrated.VERSION + "-" + current["archiveSha256"][:16]], feeds)
 
     def test_previous_fontfeatures2_source_cannot_satisfy_selection_composition(self):
         manifest = {**pins.dependency_manifest_fields(), "upstreamCommit": pins.COMMIT,
