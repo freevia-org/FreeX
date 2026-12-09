@@ -205,6 +205,53 @@ public sealed class SlicerTimelinePlannerTests
     }
 
     [Fact]
+    public void NativeVisualFilters_RenderPivotControlsOnlyOnTheirDrawingHostSheet()
+    {
+        var workbook = new Workbook("CrossSheetPivotSlicerTimeline");
+        var dataSheet = workbook.AddSheet("Data");
+        var dashboardSheet = workbook.AddSheet("Dashboard");
+        dataSheet.PivotTables.Add(new PivotTableModel { Name = "SalesPivot" });
+        var anchor = new DrawingAnchorRange(
+            new DrawingAnchorPoint(6, 0, 0, 0),
+            new DrawingAnchorPoint(9, 0, 4, 0));
+
+        workbook.Slicers.Add(new SlicerModel
+        {
+            Name = "RegionSlicer",
+            SourcePivotTableName = "SalesPivot",
+            SourceSheetName = dashboardSheet.Name,
+            DrawingAnchor = anchor
+        });
+        workbook.Timelines.Add(new TimelineModel
+        {
+            Name = "OrderDateTimeline",
+            SourcePivotTableName = "SalesPivot",
+            SourceSheetName = dashboardSheet.Name,
+            DrawingAnchor = anchor
+        });
+
+        var dashboard = SlicerTimelinePlanner.GetNativeVisualFilters(workbook, dashboardSheet);
+        dashboard.Slicers.Select(slicer => slicer.Name).Should().Equal("RegionSlicer");
+        dashboard.Timelines.Select(timeline => timeline.Name).Should().Equal("OrderDateTimeline");
+
+        var data = SlicerTimelinePlanner.GetNativeVisualFilters(workbook, dataSheet);
+        data.Slicers.Should().BeEmpty();
+        data.Timelines.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void AvaloniaSlicerTimelineOverlay_UsesHostSheetScopedNativeVisualPlan()
+    {
+        var source = WorkspaceFileLocator.ReadAllText("src", "FreeX.App.Avalonia", "MainWindow.SlicerTimeline.cs");
+
+        source.Should().Contain("SlicerTimelinePanePlanner.GetNativeVisualFilters(workbook, _session.ActiveSheet)");
+        source.Should().Contain("foreach (var slicer in nativeVisualFilters.Slicers)");
+        source.Should().Contain("foreach (var timeline in nativeVisualFilters.Timelines)");
+        source.Should().NotContain("foreach (var slicer in workbook.Slicers)");
+        source.Should().NotContain("foreach (var timeline in workbook.Timelines)");
+    }
+
+    [Fact]
     public void NativeVisualTimelines_IncludeAnchoredTimelineOnActiveSheetWhenPivotConnectionIsMissing()
     {
         var workbook = new Workbook("TimelineSheetAnchorGate");
