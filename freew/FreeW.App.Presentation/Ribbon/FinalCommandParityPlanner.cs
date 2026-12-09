@@ -101,7 +101,12 @@ public sealed record QuickPartCommandText(
     string ItemLabel,
     string InsertButton,
     string OkButton,
-    string CancelButton);
+    string CancelButton)
+{
+    public string UnsupportedSelectionMessage { get; init; } = QuickPartCommandPlanner.UnsupportedSelectionMessage;
+    public string InsertionRefusalMessage { get; init; } = QuickPartCommandPlanner.InsertionRefusalMessage;
+    public string SaveFailureMessage { get; init; } = QuickPartCommandPlanner.SaveFailureMessage;
+}
 
 public static class QuickPartCommandPlanner
 {
@@ -110,6 +115,11 @@ public static class QuickPartCommandPlanner
 
     public const string EmptyLibraryMessage =
         "No Quick Parts saved yet. Select some text and choose Save Selection to Quick Parts first.";
+
+    public const string UnsupportedSelectionMessage = "This selection cannot be saved as a Quick Part yet.";
+    public const string InsertionRefusalMessage =
+        "The Quick Part could not be inserted at the original selection. Select an editable location and try again.";
+    public const string SaveFailureMessage = "The Quick Part could not be saved.";
 
     private static readonly ResourceTextDescriptor[] Texts =
     [
@@ -122,6 +132,9 @@ public static class QuickPartCommandPlanner
         new("QuickParts_Insert_Button", "Insert"),
         new("Common_Ok", "OK"),
         new("Common_Cancel", "Cancel"),
+        new("QuickParts_UnsupportedSelection_Message", UnsupportedSelectionMessage),
+        new("QuickParts_InsertionRefusal_Message", InsertionRefusalMessage),
+        new("QuickParts_SaveFailure_Message", SaveFailureMessage),
     ];
 
     public static IReadOnlyList<string> RequiredResourceKeys =>
@@ -137,7 +150,12 @@ public static class QuickPartCommandPlanner
             Texts[5].Resolve(getText),
             Texts[6].Resolve(getText),
             Texts[7].Resolve(getText),
-            Texts[8].Resolve(getText));
+            Texts[8].Resolve(getText))
+        {
+            UnsupportedSelectionMessage = Texts[9].Resolve(getText),
+            InsertionRefusalMessage = Texts[10].Resolve(getText),
+            SaveFailureMessage = Texts[11].Resolve(getText),
+        };
 
     /// <summary>The content is frozen before the name dialog; naming never recaptures a document.</summary>
     public static QuickPart? CreateRichSelection(QuickPartRichContent content, string? name,

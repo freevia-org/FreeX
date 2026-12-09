@@ -628,6 +628,9 @@
   <data name="QuickParts_Save_Title" xml:space="preserve"><value>Save to Quick Parts</value></data>
   <data name="QuickParts_Name_Label" xml:space="preserve"><value>Name:</value></data>
   <data name="QuickParts_EmptySelection_Message" xml:space="preserve"><value>Select some text first, then choose Save Selection to Quick Parts.</value></data>
+  <data name="QuickParts_UnsupportedSelection_Message" xml:space="preserve"><value>This selection cannot be saved as a Quick Part yet.</value></data>
+  <data name="QuickParts_InsertionRefusal_Message" xml:space="preserve"><value>The Quick Part could not be inserted at the original selection. Select an editable location and try again.</value></data>
+  <data name="QuickParts_SaveFailure_Message" xml:space="preserve"><value>The Quick Part could not be saved.</value></data>
   <data name="QuickParts_EmptyLibrary_Message" xml:space="preserve"><value>No Quick Parts saved yet. Select some text and choose Save Selection to Quick Parts first.</value></data>
   <data name="QuickParts_Insert_Title" xml:space="preserve"><value>Insert Quick Part</value></data>
   <data name="QuickParts_Item_Label" xml:space="preserve"><value>Quick Part:</value></data>
