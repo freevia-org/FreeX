@@ -165,6 +165,103 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task WorksheetObjectDisplayOption_AppliesAllPlaceholdersAndNothingModes()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ObjectDisplayModes");
+                window.Session.SelectSheet(sheet.Id);
+                sheet.ShowHeadings = false;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Series"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("North"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("South"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(15));
+
+                var range = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 8, 4));
+                window.Session.SelectRange(range);
+                var chart = new ChartModel
+                {
+                    Type = ChartType.Column,
+                    DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2)),
+                    Width = 100,
+                    Height = 80,
+                };
+                sheet.Charts.Add(chart);
+                var shape = new DrawingShapeModel
+                {
+                    Anchor = range.Start,
+                    Width = 40,
+                    Height = 25,
+                    Kind = DrawingShapeKind.Rectangle,
+                    HasFill = true,
+                    FillColor = new CellColor(210, 30, 40),
+                    OutlineHasNoFill = true,
+                };
+                sheet.DrawingShapes.Add(shape);
+
+                ScreenPictureViewportPlanner.TryPlan(
+                        window.Session.ComputeRangeMetrics,
+                        range,
+                        zoomFactor: 1,
+                        minimumColumnWidthDip: 0,
+                        minimumRowHeightDip: 0,
+                        out var plan)
+                    .Should().BeTrue();
+                var viewport = window.Session.BuildScreenPictureViewport(plan);
+                var options = GetLiveOptions(window);
+                var originalDisplay = options.ObjectsDisplay;
+                try
+                {
+                    options.ObjectsDisplay = AppOptionsObjectDisplay.All;
+                    var all = (Canvas)InvokePrivate(window, "BuildDrawingObjectOverlay", viewport)!;
+                    all.Children.Should().Contain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"Chart{chart.Id:N}");
+                    all.Children.Should().Contain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"DrawingObjectShape{shape.Id:N}");
+
+                    options.ObjectsDisplay = AppOptionsObjectDisplay.Placeholders;
+                    var placeholders = (Canvas)InvokePrivate(window, "BuildDrawingObjectOverlay", viewport)!;
+                    placeholders.Children.Should().Contain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderChart{chart.Id:N}");
+                    placeholders.Children.Should().Contain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderShape{shape.Id:N}");
+                    placeholders.Children.Should().NotContain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"Chart{chart.Id:N}");
+
+                    options.ObjectsDisplay = AppOptionsObjectDisplay.Nothing;
+                    var hidden = (Canvas)InvokePrivate(window, "BuildDrawingObjectOverlay", viewport)!;
+                    hidden.Children.Should().NotContain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"Chart{chart.Id:N}");
+                    hidden.Children.Should().NotContain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"DrawingObjectShape{shape.Id:N}");
+                    hidden.Children.Should().NotContain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderChart{chart.Id:N}");
+                    hidden.Children.Should().NotContain(child =>
+                        (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderShape{shape.Id:N}");
+                }
+                finally
+                {
+                    options.ObjectsDisplay = originalDisplay;
+                }
+
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     private static object? InvokePrivate(object target, string name, params object?[] args) =>
         target.GetType()
             .GetMethod(name, BindingFlags.Instance | BindingFlags.NonPublic)
