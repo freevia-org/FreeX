@@ -723,9 +723,12 @@ public sealed class AvaloniaShellSourceTests
         optionsSource.Should().NotContain("OptionsApplyButton");
 
         // Live application of the cheap view/calc settings to the running session.
-        optionsSource.Should().Contain("private void ApplyLiveOptions(OptionsDialogPlanner.OptionsDialogInput input)");
-        optionsSource.Should().Contain("_session.SetShowGridlines(input.ShowGridlines);");
-        optionsSource.Should().Contain("_session.SetShowHeadings(input.ShowHeadings);");
+        optionsSource.Should().Contain("private void ApplyLiveOptions(WorksheetDisplayOptionsChange changes)");
+        optionsSource.Should().Contain("OptionsDialogPlanner.CompareWorksheetDisplayOptions(");
+        optionsSource.Should().Contain("changes.ShowGridlines is bool showGridlines");
+        optionsSource.Should().Contain("changes.ShowHeadings is bool showHeadings");
+        optionsSource.Should().NotContain("_session.SetShowGridlines(input.ShowGridlines);");
+        optionsSource.Should().NotContain("_session.SetShowHeadings(input.ShowHeadings);");
         optionsSource.Should().Contain("FormulaErrorCheckingRuleCatalog.SupportedRules");
         optionsSource.Should().Contain("workbook.DisabledFormulaErrorCodes.Contains(rule.ErrorCode)");
         optionsSource.Should().Contain("CalculationWorkflow.ChangeFormulaErrorRules(");

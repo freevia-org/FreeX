@@ -123,11 +123,39 @@ public sealed partial class OptionsDialogSourceTests
     public void OptionsDialog_AppliesWorksheetViewOptionsThroughUndoableCommand()
     {
         var backstageSource = DialogSourceTestSupport.ReadHostSources("MainWindow.Backstage.cs");
-        var workbookUiSource = DialogSourceTestSupport.ReadHostSources("MainWindow.WorkbookUiState.cs");
+        var dialogSource = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");
 
-        backstageSource.Should().Contain("ApplyOptionsWorksheetViewSettings()");
+        backstageSource.Should().Contain("ApplyOptionsWorksheetViewSettings(dlg.WorksheetDisplayChangesResult)");
+        backstageSource.Should().Contain("GetEffectiveViewState(currentSheet)");
+        backstageSource.Should().Contain("worksheetDisplayAtOpen = new WorksheetDisplayOptions(");
         backstageSource.Should().Contain("new SetWorksheetViewOptionsCommand(");
-        workbookUiSource.Should().NotContain("currentSheet.ShowGridlines = _options.ShowGridlines");
-        workbookUiSource.Should().NotContain("currentSheet.ShowHeadings = _options.ShowHeadings");
+        backstageSource.Should().NotContain("_options.ShowGridlines");
+        backstageSource.Should().NotContain("_options.ShowHeadings");
+        dialogSource.Should().Contain("OptShowGridlines.IsChecked = _worksheetDisplayAtOpen.ShowGridlines");
+        dialogSource.Should().Contain("OptShowHeadings.IsChecked = _worksheetDisplayAtOpen.ShowHeadings");
+    }
+
+    [Fact]
+    public void OptionsDialog_SeedsWorksheetDisplayChecksFromTheActiveWorksheet()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new OptionsDialog(
+                new AppOptions { ShowGridlines = true, ShowHeadings = true },
+                worksheetDisplayAtOpen: new WorksheetDisplayOptions(ShowGridlines: false, ShowHeadings: false));
+            dialog.Show();
+            try
+            {
+                GetControl<ListBox>(dialog, "TabList").SelectedIndex = 6;
+                dialog.UpdateLayout();
+
+                GetControl<CheckBox>(dialog, "OptShowGridlines").IsChecked.Should().BeFalse();
+                GetControl<CheckBox>(dialog, "OptShowHeadings").IsChecked.Should().BeFalse();
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
     }
 }

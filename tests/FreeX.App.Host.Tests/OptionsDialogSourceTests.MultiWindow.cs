@@ -36,13 +36,13 @@ public sealed partial class OptionsDialogSourceTests
     }
 
     [Fact]
-    public void R123_SecondWindowsStaleOptionsSnapshotDoesNotRevertFirstWindowsSavedOption()
+    public void R123_SecondWindowsStaleOptionsSnapshotDoesNotPersistWorksheetDisplayAsAppOption()
     {
         using var temp = new TestTemporaryDirectory();
         var path = Path.Combine(temp.Path, "options.json");
         using var optionsPath = TestEnvironmentVariableScope.Set(AppOptionsStore.OptionsPathEnvironmentVariable, path);
 
-        // Seed on-disk options at their defaults (ShowGridlines = true, AutoCalculate = true).
+        // Seed on-disk app options at their defaults (ShowGridlines = true, AutoCalculate = true).
         AppOptionsStore.SaveToPath(new AppOptions(), path).Should().BeTrue();
 
         StaTestRunner.Run(() =>
@@ -53,15 +53,23 @@ public sealed partial class OptionsDialogSourceTests
             var windowASnapshot = AppOptionsStore.Load();
             var windowBSnapshot = AppOptionsStore.Load();
 
-            // Window A opens Options, turns gridlines off, and saves.
-            var dialogA = new OptionsDialog(windowASnapshot);
+            // Window A changes a true app preference and the worksheet's display state, then saves.
+            var dialogA = new OptionsDialog(
+                windowASnapshot,
+                worksheetDisplayAtOpen: new WorksheetDisplayOptions(ShowGridlines: true, ShowHeadings: true));
             dialogA.Show();
             try
             {
                 var gridlinesA = GetControl<CheckBox>(dialogA, "OptShowGridlines");
                 gridlinesA.IsChecked.Should().BeTrue();
                 gridlinesA.IsChecked = false;
+                var screenTipsA = GetControl<CheckBox>(dialogA, "OptShowScreenTips");
+                screenTipsA.IsChecked.Should().BeTrue();
+                screenTipsA.IsChecked = false;
                 ClickOkAllowingNonModalDialogResult(dialogA);
+                dialogA.WorksheetDisplayChangesResult.ShowGridlines.Should().BeFalse();
+                dialogA.Result.ShowGridlines.Should().BeTrue(
+                    "the worksheet view edit is returned separately and must not become an app-wide preference");
             }
             finally
             {
@@ -69,8 +77,7 @@ public sealed partial class OptionsDialogSourceTests
             }
 
             // Window B still holds its OWN independently-loaded snapshot from before window A
-            // saved (windowBSnapshot never saw ShowGridlines flip to false). It edits a completely
-            // unrelated option (AutoCalculate) and saves.
+            // saved. It edits a completely unrelated app preference (AutoCalculate) and saves.
             var dialogB = new OptionsDialog(windowBSnapshot);
             dialogB.Show();
             try
@@ -87,9 +94,10 @@ public sealed partial class OptionsDialogSourceTests
         });
 
         var reloaded = AppOptionsStore.LoadFromPath(path);
-        reloaded.ShowGridlines.Should().BeFalse(
-            "window A's saved ShowGridlines change must survive window B's later, unrelated save " +
-            "-- matching Excel, where every window of a process shares one Application.Options object");
+        reloaded.ShowScreenTips.Should().BeFalse(
+            "window A's app-wide preference change must survive window B's later unrelated save");
+        reloaded.ShowGridlines.Should().BeTrue(
+            "ShowGridlines is stored on the worksheet view, not in the shared application options file");
         reloaded.AutoCalculate.Should().BeFalse("window B's own edit must still take effect");
     }
 
@@ -112,7 +120,9 @@ public sealed partial class OptionsDialogSourceTests
 
         StaTestRunner.Run(() =>
         {
-            var dialog = new OptionsDialog(AppOptionsStore.Load());
+            var dialog = new OptionsDialog(
+                AppOptionsStore.Load(),
+                worksheetDisplayAtOpen: new WorksheetDisplayOptions(ShowGridlines: true, ShowHeadings: true));
             dialog.Show();
             try
             {
@@ -121,7 +131,9 @@ public sealed partial class OptionsDialogSourceTests
                 gridlines.IsChecked = false;
                 ClickOkAllowingNonModalDialogResult(dialog);
 
-                dialog.Result.ShowGridlines.Should().BeFalse();
+                dialog.WorksheetDisplayChangesResult.ShowGridlines.Should().BeFalse();
+                dialog.Result.ShowGridlines.Should().BeTrue(
+                    "saving worksheet display controls must leave the app-wide preference unchanged");
                 dialog.Result.StatusBarShowMinimum.Should().BeTrue(
                     "a field with no control in this dialog must round-trip, not reset to its hardcoded default");
             }
@@ -132,7 +144,7 @@ public sealed partial class OptionsDialogSourceTests
         });
 
         var reloaded = AppOptionsStore.LoadFromPath(path);
-        reloaded.ShowGridlines.Should().BeFalse("the dialog-edited field must persist");
+        reloaded.ShowGridlines.Should().BeTrue("worksheet display state is not persisted as an app option");
         reloaded.StatusBarShowMinimum.Should().BeTrue(
             "StatusBarShowMinimum has no control on this dialog, so it must not be reset to its default (false) on save");
     }
