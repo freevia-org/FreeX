@@ -3734,7 +3734,7 @@ public sealed partial class MainWindow : Window
     {
         var editor = ResolveFindDialogEditor();
         if (editor is null || forMutation && (editor.IsEditingLocked
-            || ReferenceEquals(editor, _notesPane.CurrentEditor) && _editor.IsEditingLocked))
+            || ReferenceEquals(editor, _notesPane.CurrentEditor) && _editor.IsDocumentEditingLocked))
             return null;
         return editor;
     }
@@ -3749,7 +3749,7 @@ public sealed partial class MainWindow : Window
         IsLiveFindEditor(target.Editor) && ReferenceEquals(target.Editor, ResolveClipboardEditor(forMutation))
         && ReferenceEquals(target.Editor.Document, target.Document)
         && (!forMutation || !target.Editor.IsEditingLocked
-            && (!ReferenceEquals(target.Editor, _notesPane.CurrentEditor) || !_editor.IsEditingLocked))
+            && (!ReferenceEquals(target.Editor, _notesPane.CurrentEditor) || !_editor.IsDocumentEditingLocked))
         && target.Editor.MatchesClipboardSelectionStamp(target.SelectionStamp);
 
     private DocumentView? ResolveHistoryCommandEditor()
@@ -4979,7 +4979,7 @@ public sealed partial class MainWindow : Window
             // Bound notes handle the owning bus through their own editor. Nested controls and
             // note keys must not be reinterpreted as a request to another editor.
             var liveNote = ReferenceEquals(focused, _notesPane.CurrentEditor);
-            if (liveNote && _editor.IsEditingLocked && (e.Key is Key.Z or Key.Y)
+            if (liveNote && _editor.IsDocumentEditingLocked && (e.Key is Key.Z or Key.Y)
                 && (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0)
                 e.Handled = true;
             return;

@@ -619,9 +619,12 @@ public sealed partial class DocumentView : Control
     /// <summary>True when the document is marked final, Word's advisory read-only state.</summary>
     public bool IsMarkedAsFinal => (_hasOpenDocumentBinding ? CommandSourceDocument : _doc).MarkedAsFinal;
 
-    /// <summary>True when free typing/editing should be blocked by final/protection state.</summary>
-    public bool IsEditingLocked => (HasBoundHistory && !IsBoundHistoryCurrent)
+    /// <summary>Document/binding policy shared with other views, independent of this view's selection.</summary>
+    public bool IsDocumentEditingLocked => (HasBoundHistory && !IsBoundHistoryCurrent)
         || RestrictEditingPolicy.IsBodyEditingLocked;
+
+    /// <summary>Current-view mutation availability. Whole-block selection supports Copy, not structural edits.</summary>
+    public bool IsEditingLocked => IsDocumentEditingLocked || HasBodyBlockSelection;
 
     public RestrictEditingEnforcementPolicy RestrictEditingPolicy =>
         CommandOwnerEditor?.RestrictEditingPolicy ?? (_hasOpenDocumentBinding
