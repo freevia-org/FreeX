@@ -14,7 +14,9 @@ internal static partial class Program
         // Velopack must run before any other startup work so it can service install/update/
         // uninstall hook invocations and exit fast. macOS associations are declared in
         // Info.plist, so no install hooks are wired here.
-        Velopack.VelopackApp.Build().Run();
+        // Mac App Store builds are installed and updated by the store, so Velopack stays out.
+        if (!DistributionChannel.IsStoreManaged)
+            Velopack.VelopackApp.Build().Run();
 
         return RunApplication(args, diagnosticsDirectory: null, externalStartupCoordinator: null);
     }

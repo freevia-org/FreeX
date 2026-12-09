@@ -170,11 +170,12 @@ public sealed partial class App : Application
             });
 
             // Self-update is best-effort: when the app is not Velopack-installed the service
-            // degrades to Unavailable and the indicator simply never appears.
-            var updateService = VelopackUpdateService.CreateForGitHub(
-                repoUrl: UpdateFeed.GitHubRepoUrl,
-                prerelease: UpdateFeed.AllowPrereleases(AppHelpInfo.ReleaseChannel),
-                releasesPageUrl: AppHelpInfo.LatestReleaseUrl);
+            // degrades to Unavailable and the indicator simply never appears. Mac App Store
+            // builds never self-update; the store owns updates.
+            var updateService = UpdateFeed.CreateForCurrentChannel(
+                AppHelpInfo.ReleaseChannel,
+                AppHelpInfo.LatestReleaseUrl,
+                AppHelpInfo.HelpUrl);
             mainWindow.AttachUpdateService(updateService);
 
             // Autosave / crash-recovery: mirrors the WPF host/App.xaml.cs's snapshot-store +

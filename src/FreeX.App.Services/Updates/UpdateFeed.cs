@@ -14,4 +14,28 @@ public static class UpdateFeed
     /// </summary>
     public static bool AllowPrereleases(string? channel) =>
         string.Equals(channel, "test", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// Builds the update service for the running distribution channel: Velopack against GitHub
+    /// Releases for direct downloads, and a no-op service for store builds, where the store owns
+    /// updates and policy forbids self-updating.
+    /// </summary>
+    public static IUpdateService CreateForCurrentChannel(
+        string? releaseChannel,
+        string latestReleaseUrl,
+        string helpUrl,
+        Microsoft.Extensions.Logging.ILogger? logger = null)
+    {
+        if (Free.Shared.AppServices.DistributionChannel.IsStoreManaged)
+        {
+            return new StoreManagedUpdateService(
+                Free.Shared.AppServices.DistributionChannel.GetStoreProductUrl() ?? helpUrl);
+        }
+
+        return VelopackUpdateService.CreateForGitHub(
+            repoUrl: GitHubRepoUrl,
+            prerelease: AllowPrereleases(releaseChannel),
+            releasesPageUrl: latestReleaseUrl,
+            logger: logger);
+    }
 }

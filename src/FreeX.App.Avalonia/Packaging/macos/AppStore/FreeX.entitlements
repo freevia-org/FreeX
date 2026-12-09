@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  Mac App Store entitlements for FreeX.app (the main executable and bundle).
+  tools/New-MacAppStorePackage.sh fills {{TEAM_ID}} and {{BUNDLE_ID}}; for an ad-hoc local sandbox
+  test it drops the two identifier keys, which only a provisioning profile can authorize.
+  - app-sandbox: required for every Mac App Store app.
+  - files.user-selected.read-write: open/save through the system Open and Save panels.
+  - files.bookmarks.app-scope: reopen recent files across launches via security-scoped bookmarks.
+  - print: the Print command.
+  - network.client: opt-in crash reporting and the in-app feedback/help links.
+  - cs.allow-jit: the .NET runtime JIT (MAP_JIT), needed when hardened runtime is enabled.
+-->
+<plist version="1.0">
+<dict>
+  <key>com.apple.application-identifier</key>
+  <string>{{TEAM_ID}}.{{BUNDLE_ID}}</string>
+  <key>com.apple.developer.team-identifier</key>
+  <string>{{TEAM_ID}}</string>
+  <key>com.apple.security.app-sandbox</key>
+  <true/>
+  <key>com.apple.security.files.user-selected.read-write</key>
+  <true/>
+  <key>com.apple.security.files.bookmarks.app-scope</key>
+  <true/>
+  <key>com.apple.security.print</key>
+  <true/>
+  <key>com.apple.security.network.client</key>
+  <true/>
+  <key>com.apple.security.cs.allow-jit</key>
+  <true/>
+</dict>
+</plist>
