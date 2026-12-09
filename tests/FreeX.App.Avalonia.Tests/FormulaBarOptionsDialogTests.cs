@@ -16,7 +16,7 @@ public sealed class FormulaBarOptionsDialogTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
-    public Task ViewOptions_ApplyFormulaBarDraftOnlyOnOk() =>
+    public Task AdvancedOptions_ApplyFormulaBarDraftOnlyOnOk() =>
         Session.Dispatch(async () =>
         {
             var saved = new AppOptions { FormulaBarExpanded = true };
@@ -34,7 +34,7 @@ public sealed class FormulaBarOptionsDialogTests
                 var formulaBar = GetByAutomationId<Control>(owner, "FormulaBarRow");
                 var formulaBox = GetByAutomationId<TextBox>(owner, "FormulaBox");
 
-                var (dialog, completion) = OpenViewOptions(owner);
+                var (dialog, completion) = OpenAdvancedOptions(owner);
                 var show = GetByAutomationId<CheckBox>(dialog, "OptionsShowFormulaBarCheckBox");
                 var expand = GetByAutomationId<CheckBox>(dialog, "OptionsFormulaBarExpandedCheckBox");
                 show.IsChecked.Should().BeTrue();
@@ -56,7 +56,7 @@ public sealed class FormulaBarOptionsDialogTests
                 formulaBar.IsVisible.Should().BeTrue();
                 formulaBox.AcceptsReturn.Should().BeTrue();
 
-                (dialog, completion) = OpenViewOptions(owner);
+                (dialog, completion) = OpenAdvancedOptions(owner);
                 GetByAutomationId<CheckBox>(dialog, "OptionsShowFormulaBarCheckBox").IsChecked = false;
                 GetByAutomationId<CheckBox>(dialog, "OptionsFormulaBarExpandedCheckBox").IsChecked.Should().BeTrue();
                 Click(dialog, "OptionsOkButton");
@@ -76,7 +76,7 @@ public sealed class FormulaBarOptionsDialogTests
         }, CancellationToken.None);
 
     [Fact]
-    public Task ViewOptions_OkAppliesExpansionSavedAfterTheDialogOpened() =>
+    public Task AdvancedOptions_OkAppliesExpansionSavedAfterTheDialogOpened() =>
         Session.Dispatch(async () =>
         {
             var saved = new AppOptions();
@@ -92,7 +92,7 @@ public sealed class FormulaBarOptionsDialogTests
             {
                 owner.Show();
                 var formulaBox = GetByAutomationId<TextBox>(owner, "FormulaBox");
-                var (dialog, completion) = OpenViewOptions(owner);
+                var (dialog, completion) = OpenAdvancedOptions(owner);
                 GetByAutomationId<CheckBox>(dialog, "OptionsFormulaBarExpandedCheckBox").IsChecked.Should().BeFalse();
                 formulaBox.AcceptsReturn.Should().BeFalse();
 
@@ -111,12 +111,12 @@ public sealed class FormulaBarOptionsDialogTests
             return true;
         }, CancellationToken.None);
 
-    private static (Window Dialog, Task Completion) OpenViewOptions(MainWindow owner)
+    private static (Window Dialog, Task Completion) OpenAdvancedOptions(MainWindow owner)
     {
         var completion = owner.ShowOptionsDialogForTestAsync();
         var dialog = owner.OwnedWindows.Single(window => AutomationProperties.GetAutomationId(window) == "OptionsDialog");
         var categories = GetByAutomationId<StackPanel>(dialog, "OptionsCategoryList");
-        categories.Tag.Should().BeOfType<Action<int>>().Subject(11);
+        categories.Tag.Should().BeOfType<Action<int>>().Subject(6);
         dialog.UpdateLayout();
         Dispatcher.UIThread.RunJobs(DispatcherPriority.Input);
         return (dialog, completion);
