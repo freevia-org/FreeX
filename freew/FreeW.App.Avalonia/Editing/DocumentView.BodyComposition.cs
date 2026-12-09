@@ -199,9 +199,15 @@ public sealed partial class DocumentView
     {
         var bus = _bus; var before = CaptureTextCaretState(); var recipient = _textStateRecipient;
         var originalProjection = origin.Preedit;
+        _textGestureLayoutWidth = _laidOutWidth > 0 && double.IsFinite(_laidOutWidth)
+            ? _laidOutWidth
+            : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth;
         using var scope = bus.BeginCommandScope(() =>
         {
-            RefreshBoundSessionFromObservedModel(); _layoutDirty = true; _cells.Clear();
+            // Same model-cache flush as RunTextGesture, before deferred notifications publish.
+            RebindHeaderFooterCaretOwner();
+            ClearBitmapCache();
+            InvalidateLayoutAndVisual();
             _bodyCaretAffinity = null; _pendingBodyHitAffinity = null;
         });
         _textGestureActive = true;
@@ -240,7 +246,9 @@ public sealed partial class DocumentView
 
     private TextCompositionGeometry? BodyCompositionGeometry(int block, TextCompositionRange range)
     {
-        if (_layoutDirty) Relayout();
+        if (_laidOutWidth < 0)
+            Relayout(_textGestureActive ? _textGestureLayoutWidth
+                : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth);
         foreach (var item in _bodyTextLines.Where(item => item.Block == block))
         {
             var first = item.Line.FirstTextSourceIndex; var end = first + item.Line.Length;
@@ -279,7 +287,9 @@ public sealed partial class DocumentView
     }
     private int? BodyCompositionIndex(int block, Point point)
     {
-        if (_layoutDirty) Relayout();
+        if (_laidOutWidth < 0)
+            Relayout(_textGestureActive ? _textGestureLayoutWidth
+                : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth);
         foreach (var item in _bodyTextLines.Where(item => item.Block == block))
         {
             var origin = BodyTextOrigin(item); var page = RenderedPageIndexForPoint(origin.X, origin.Y);
