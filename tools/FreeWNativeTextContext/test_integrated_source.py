@@ -188,18 +188,21 @@ class IntegratedModeTests(unittest.TestCase):
         self.assertEqual(value[-1]["qualificationMode"], "positive-only-integrated")
         self.assertEqual(set(value[-1]["variants"]), {"private"})
 
-    def test_real_configuration_refuses_missing_actual_runtime_qualification(self):
-        self.assertIsNone(mode.FAMILY4_PINS["qualificationSha256"])
-        with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
-            mode.configured_pins()
-        with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
-            publish_app.read_current_pins(Path(__file__).parent, Path(__file__).parents[2], integrated=True)
+    def test_missing_actual_runtime_qualification_refuses_even_with_real_package_pins(self):
+        missing = copy.deepcopy(mode.FAMILY4_PINS); missing["qualificationSha256"] = None
+        with mock.patch.object(mode, "FAMILY4_PINS", missing):
+            with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
+                mode.configured_pins()
+            with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
+                publish_app.read_current_pins(Path(__file__).parent, Path(__file__).parents[2], integrated=True)
 
     def test_cold_explicit_cli_has_no_output_or_fallback(self):
         output = self.root / "never-created"
-        with mock.patch("subprocess.Popen", side_effect=AssertionError("No fallback/native process")):
-            with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
-                mode.main(["qualify", "--source-git", "absent", "--output", str(output)])
+        missing = copy.deepcopy(mode.FAMILY4_PINS); missing["qualificationSha256"] = None
+        with mock.patch.object(mode, "FAMILY4_PINS", missing):
+            with mock.patch("subprocess.Popen", side_effect=AssertionError("No fallback/native process")):
+                with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
+                    mode.main(["qualify", "--source-git", "absent", "--output", str(output)])
         self.assertFalse(output.exists())
 
     def test_unknown_mode_source_tree_or_source_digest_refuses(self):

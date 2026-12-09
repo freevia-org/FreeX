@@ -99,10 +99,10 @@ current cached Git objects, schema2 archive/package identities and embedded byte
 `a32` is historical guard lineage already absorbed in vendor source, with `patchApplied=false`;
 there is no second app-local native patch or old-family overlay.
 
-The runtime-qualification SHA remains **unset** in the tracked profile. Both CLI entry
-points and `publish_app.py --integrated-source` refuse before output while it is missing.
-There is no manifest/environment/CLI override for that pin. The eventual qualification
-must contain actual positive TextContext19, modifier21 and nil5 raw observations, plus
+The tracked runtime-qualification SHA is the reviewed actual `bfc1be0a2e4609fb0922ef565fdde3048d0ad16ea86ee04ea8209edc674587e9` envelope:
+TextContext19, modifier21 and nil5 passed against the genuine embedded leaf. There is no
+manifest/environment/CLI override for that pin; missing/wrong proofs still refuse. The
+qualification must retain those actual raw observations, plus
 actual managed59 and native35 source-equivalent component evidence. Managed59 consumes
 four original TRXs and current source/PDB/loaded-byte bindings; historical33 raw case
 names/data remain exact while generated IDs are honestly retained as different. Native35

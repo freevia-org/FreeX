@@ -2,7 +2,7 @@
 
 No patching, code generation, signing, native loading or SDK invocation occurs here.
 The real family4 package pins are fixed below; the runtime qualification pin remains
-absent until the missing positive proofs exist. CLI manifests cannot replace it.
+pinned to the reviewed actual positive evidence. CLI manifests cannot replace it.
 """
 import collections
 import hashlib
@@ -82,7 +82,7 @@ FAMILY4_PINS = {'mode': 'integrated-source-embedded-v1',
  'componentReceiptSha256': '471474a703c13b5d7104d1a83ed62a124f25fa795a5bec99fc146410c8ca6c21',
  'componentMirrorSha256': '20258974fe9dd119227eca4111afa803114280acffd1a8d1c61a4242b7c25645',
  'componentTestsSha256': 'cee483ebc0e07b3bb80fa11d6be7a533237114b8f630ea319f0b7b1af5f4a703',
- 'qualificationSha256': None,
+ 'qualificationSha256': 'bfc1be0a2e4609fb0922ef565fdde3048d0ad16ea86ee04ea8209edc674587e9',
  'inspectionSha256': '8887aa1dad70af05e6e65ba5fc2a68878efc905bf5aac2d279fe6c12dc6c3e4d'}
 LIBRARY = "libAvaloniaNative.dylib"
 MANIFEST = "FreeW.NativeTextContext.json"
