@@ -15,7 +15,6 @@ public sealed class InsertCommandSourceTests
 
         insertSource.Should().Contain("private void TableBtn_Click(object sender, RoutedEventArgs e) => ApplyTableFormat(0);");
         insertSource.Should().NotContain("RecommendedPivotTablesMenuItem_Click");
-        insertSource.Should().NotContain("RecommendedPivotTablesDialog");
         homeFormattingSource.Should().Contain("TableCreationPlanner.PlanSourceRange(sheet, range)");
         insertSource.Should().Contain("private void SparklineLineBtn_Click(object sender, RoutedEventArgs e) => InsertSparkline(\"line\");");
         insertSource.Should().Contain("private void SparklineColumnBtn_Click(object sender, RoutedEventArgs e) => InsertSparkline(\"column\");");
@@ -30,6 +29,9 @@ public sealed class InsertCommandSourceTests
         pivotSource.Should().Contain("new PivotTableDialog(");
         pivotSource.Should().Contain("PivotApplication.PlanCreate(");
         pivotSource.Should().Contain("new PivotCreateSubmission(");
+        pivotSource.Should().Contain("RecommendedPivotTablesBtn_Click");
+        pivotSource.Should().Contain("RecommendedPivotTablesDialog(options)");
+        pivotSource.Should().Contain("RolesForRecommendedLayout");
         pivotSource.Should().NotContain("PivotCreatePlanner.BuildCommand(");
         pivotSource.Should().Contain("private void PivotInsertSlicerBtn_Click(object sender, RoutedEventArgs e)");
         pivotSource.Should().Contain("new InsertSlicerDialog(headers, fieldName)");

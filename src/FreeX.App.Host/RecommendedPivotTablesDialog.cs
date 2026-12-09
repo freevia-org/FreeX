@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Automation;
 using System.Windows.Controls;
@@ -9,11 +11,16 @@ namespace FreeX.App.Host;
 public sealed class RecommendedPivotTablesDialog : Window
 {
     private readonly Button _blankPivotTableButton = new();
+    private readonly IReadOnlyList<Button> _recommendationButtons;
 
     public RecommendedPivotTablesDialogResult Result { get; private set; }
+    public int? SelectedRecommendationIndex { get; private set; }
 
-    public RecommendedPivotTablesDialog()
+    public RecommendedPivotTablesDialog(IReadOnlyList<RecommendedPivotTableDialogOption>? recommendations = null)
     {
+        recommendations ??= [];
+        var recommendationButtons = new List<Button>(recommendations.Count);
+        _recommendationButtons = recommendationButtons;
         Result = RecommendedPivotTablesDialogResult.None;
         Title = UiText.Get(RecommendedPivotTablesDialogPlanner.TitleKey);
         DialogSizing.ApplyContentHeight(
@@ -39,9 +46,11 @@ public sealed class RecommendedPivotTablesDialog : Window
         };
         root.Children.Add(title);
 
-        var emptyState = CreateEmptyRecommendationsPanel();
-        Grid.SetRow(emptyState, 1);
-        root.Children.Add(emptyState);
+        var recommendationsPanel = recommendations.Count == 0
+            ? CreateEmptyRecommendationsPanel()
+            : CreateRecommendationsPanel(recommendations, recommendationButtons);
+        Grid.SetRow(recommendationsPanel, 1);
+        root.Children.Add(recommendationsPanel);
 
         var buttons = CreateButtonRow();
         Grid.SetRow(buttons, 2);
@@ -49,6 +58,61 @@ public sealed class RecommendedPivotTablesDialog : Window
 
         Content = root;
         Loaded += (_, _) => FocusInitialKeyboardTarget();
+    }
+
+    private UIElement CreateRecommendationsPanel(
+        IReadOnlyList<RecommendedPivotTableDialogOption> recommendations,
+        ICollection<Button> buttons)
+    {
+        var stack = new StackPanel { Margin = new Thickness(8, 0, 8, 0) };
+        for (var index = 0; index < recommendations.Count; index++)
+        {
+            var recommendation = recommendations[index];
+            var title = new TextBlock
+            {
+                Text = recommendation.Title,
+                FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap
+            };
+            var description = new TextBlock
+            {
+                Text = recommendation.Description,
+                Margin = new Thickness(0, 3, 0, 0),
+                TextWrapping = TextWrapping.Wrap,
+                Foreground = SystemColors.GrayTextBrush
+            };
+            var content = new StackPanel();
+            content.Children.Add(title);
+            content.Children.Add(description);
+            var button = new Button
+            {
+                Content = content,
+                HorizontalContentAlignment = HorizontalAlignment.Stretch,
+                Padding = new Thickness(10, 7, 10, 7),
+                Margin = new Thickness(0, 0, 0, 6),
+                IsDefault = index == 0
+            };
+            AutomationProperties.SetAutomationId(
+                button,
+                $"{RecommendedPivotTablesDialogPlanner.RecommendationButtonAutomationIdPrefix}{index + 1}Button");
+            AutomationProperties.SetName(button, recommendation.Title);
+            AutomationProperties.SetHelpText(button, recommendation.Description);
+            var recommendationIndex = index;
+            button.Click += (_, _) =>
+            {
+                SelectedRecommendationIndex = recommendationIndex;
+                Result = RecommendedPivotTablesDialogResult.RecommendedPivotTable;
+                DialogResult = true;
+            };
+            buttons.Add(button);
+            stack.Children.Add(button);
+        }
+
+        return new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+            Content = stack
+        };
     }
 
     private static Border CreateEmptyRecommendationsPanel()
@@ -96,7 +160,7 @@ public sealed class RecommendedPivotTablesDialog : Window
         _blankPivotTableButton.Content = UiText.Get(RecommendedPivotTablesDialogPlanner.BlankPivotTableKey);
         _blankPivotTableButton.Width = RecommendedPivotTablesDialogPlanner.BlankPivotTableButtonWidth;
         _blankPivotTableButton.Margin = new Thickness(0, 0, 8, 0);
-        _blankPivotTableButton.IsDefault = true;
+        _blankPivotTableButton.IsDefault = _recommendationButtons.Count == 0;
         AutomationProperties.SetAutomationId(
             _blankPivotTableButton,
             RecommendedPivotTablesDialogPlanner.BlankPivotTableAutomationId);
@@ -126,7 +190,8 @@ public sealed class RecommendedPivotTablesDialog : Window
 
     private void FocusInitialKeyboardTarget()
     {
-        _blankPivotTableButton.Focus();
-        Keyboard.Focus(_blankPivotTableButton);
+        var target = _recommendationButtons.FirstOrDefault() ?? _blankPivotTableButton;
+        target.Focus();
+        Keyboard.Focus(target);
     }
 }

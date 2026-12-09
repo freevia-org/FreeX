@@ -96,6 +96,38 @@ public sealed class PivotApplicationSessionTests
     }
 
     [Fact]
+    public void PlanCreate_AppliesRecommendedRolesAndConfiguredDefaultsToNewWorksheet()
+    {
+        var fixture = new Fixture(PivotReportLayout.Tabular, autofitColumnsOnUpdate: false);
+        fixture.References["source"] = fixture.SourceRange;
+        var createModel = fixture.Session.PrepareCreate(fixture.Sheet.Id, fixture.SourceRange);
+        var layout = PivotCreatePlanner.CreateRecommendedLayouts(fixture.Sheet, fixture.SourceRange).Single();
+        var roles = PivotCreatePlanner.RolesForRecommendedLayout(createModel.Fields, layout);
+
+        var plan = fixture.Session.PlanCreate(
+            fixture.Sheet.Id,
+            new PivotCreateSubmission(
+                "source",
+                PivotDestinationKind.NewWorksheet,
+                createModel.DestinationRangeText,
+                OpenFieldList: true,
+                Roles: roles));
+
+        plan.CanApply.Should().BeTrue();
+        plan.Transition.RefreshFieldList.Should().BeTrue();
+        plan.Transition.RefreshSheetTabs.Should().BeTrue();
+        plan.Command!.Apply(new TestCommandContext(fixture.Workbook)).Success.Should().BeTrue();
+
+        var created = fixture.Workbook.Sheets
+            .SelectMany(sheet => sheet.PivotTables)
+            .Single(pivot => pivot.Name != fixture.Pivot.Name);
+        created.RowFields.Select(field => field.SourceFieldIndex).Should().Equal(layout.RowFieldIndexes);
+        created.DataFields.Select(field => field.SourceFieldIndex).Should().Equal(layout.DataFieldIndexes);
+        created.ReportLayout.Should().Be(PivotReportLayout.Tabular);
+        created.AutofitColumnsOnUpdate.Should().BeFalse();
+    }
+
+    [Fact]
     public void PlanCreate_RejectsMissingValueAndCrossSheetDestination()
     {
         var fixture = new Fixture();

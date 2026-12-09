@@ -1,3 +1,5 @@
+using System.Collections.Generic;
+using System;
 using FluentAssertions;
 using FreeX.App.Presentation.PivotUI;
 using FreeX.Core.Commands;
@@ -237,6 +239,47 @@ public sealed class PivotCreatePlannerTests
             layout.Title == "Sum of Score by Name" &&
             layout.RowFieldIndexes.SequenceEqual(new[] { 0 }) &&
             layout.DataFieldIndexes.SequenceEqual(new[] { 1 }));
+    }
+
+    [Fact]
+    public void RolesForRecommendedLayout_MapsRowsAndValuesAndLeavesOtherFieldsUnused()
+    {
+        var fields = new[]
+        {
+            new PivotCreatePlanner.SourceField(0, "Name", IsNumeric: false),
+            new PivotCreatePlanner.SourceField(1, "Score", IsNumeric: true),
+            new PivotCreatePlanner.SourceField(2, "Team", IsNumeric: false)
+        };
+        var layout = new RecommendedPivotTableLayout("Sum of Score by Team", [2], [1]);
+
+        var roles = PivotCreatePlanner.RolesForRecommendedLayout(fields, layout);
+
+        roles.Should().BeEquivalentTo(new Dictionary<int, PivotCreatePlanner.FieldRole>
+        {
+            [0] = PivotCreatePlanner.FieldRole.Unused,
+            [1] = PivotCreatePlanner.FieldRole.Value,
+            [2] = PivotCreatePlanner.FieldRole.Row
+        });
+    }
+
+    [Fact]
+    public void RolesForRecommendedLayout_RejectsMissingValueOrOverlappingField()
+    {
+        var fields = new[]
+        {
+            new PivotCreatePlanner.SourceField(0, "Name", IsNumeric: false),
+            new PivotCreatePlanner.SourceField(1, "Score", IsNumeric: true)
+        };
+
+        var missingValue = () => PivotCreatePlanner.RolesForRecommendedLayout(
+            fields,
+            new RecommendedPivotTableLayout("By Name", [0], []));
+        var overlapping = () => PivotCreatePlanner.RolesForRecommendedLayout(
+            fields,
+            new RecommendedPivotTableLayout("Bad", [0], [0]));
+
+        missingValue.Should().Throw<ArgumentException>();
+        overlapping.Should().Throw<ArgumentException>();
     }
 
     private static Sheet CreateSheetWithList()

@@ -14,7 +14,8 @@ public static class FreeXRibbonDefinition
         .Tab("InsertTab", "Insert", "N", tab => tab
             .Group("InsertTablesGroup", "Tables", null, priority: 200,
                 g => g
-                .Large("PivotTable", "PivotTable", Ico.PivotTable, "PT")
+                .Large("PivotTable", "PivotTable", Ico.PivotTable, "PT", menu: m => m
+                    .Item(FreeXRibbonCommandIds.InsertRecommendedPivotTables, "Recommended PivotTables", "RP"))
                 .Large(FreeXRibbonCommandIds.PivotChartInsert, "PivotChart", Ico.ChartColumn, "PC")
                 .Large("Table", "Table", Ico.Table, "T"))
             .Group("InsertChartsGroup", "Charts", null, priority: 60,
