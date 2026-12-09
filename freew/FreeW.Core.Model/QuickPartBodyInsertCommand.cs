@@ -169,6 +169,9 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
         var detached = new DocumentOwnershipCapture(); foreach (var paragraph in _replacement) detached.Block(paragraph);
         QuickPartBodyInsertTarget.CaptureSourceTuples(detached, _replacement);
         _detachedAfter = detached.Finish();
+        // History keeps only captured graph/resource arrays. The detached destination catalog,
+        // style map and reserved-ID set were planning inputs, never a second write authority.
+        _resources.SealPlanning();
     }
     public static bool TryPrepare(QuickPartBodyInsertTarget target, QuickPartRichContent content,
         out QuickPartBodyInsertCommand? command, out string? refusal)

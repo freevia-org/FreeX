@@ -8,19 +8,22 @@ internal sealed class QuickPartResourceDelta
     private QuickPartBodyInsertTarget.SourceFormattingToken[] _styleSources;
     private readonly EmbeddedFont[] _fonts;
     private readonly byte[]?[][] _fontValues;
-    private readonly HashSet<string> _reservedIds;
+    private sealed record PlanningState(TextDocument Context,
+        IReadOnlyDictionary<string, string> StyleMap, HashSet<string> ReservedIds);
+    private PlanningState? _planning;
     private int _insertedStyles, _insertedFonts;
-    internal TextDocument PlanningContext { get; }
-    private readonly IReadOnlyDictionary<string, string> _styleMap;
+    private PlanningState Planning => _planning ?? throw new InvalidOperationException("The Quick Part import plan is sealed.");
+    internal TextDocument PlanningContext => Planning.Context;
+    internal void SealPlanning() => _planning = null;
     private QuickPartResourceDelta(TextDocument planning, Dictionary<string, string> map,
         List<KeyValuePair<string, DocumentStyle>> styles, List<EmbeddedFont> fonts, HashSet<string> reservedIds)
     {
-        PlanningContext = planning; _styleMap = map; _reservedIds = reservedIds; _styles = styles.ToArray(); _fonts = fonts.ToArray();
+        _planning = new(planning, map, reservedIds); _styles = styles.ToArray(); _fonts = fonts.ToArray();
         _styleValues = _styles.Select(pair => NamedStyleCatalogDeltaCommand.CopyDefinition(pair.Value)).ToArray();
         _styleSources = _styles.Select(pair => new QuickPartBodyInsertTarget.SourceFormattingToken(pair.Value.Paragraph)).ToArray();
         _fontValues = _fonts.Select(font => Faces(font).Select(face => face?.ToArray()).ToArray()).ToArray();
     }
-    internal string? MapStyle(string? id) => id is null ? null : _styleMap.TryGetValue(id, out var mapped)
+    internal string? MapStyle(string? id) => id is null ? null : Planning.StyleMap.TryGetValue(id, out var mapped)
         ? mapped : throw new ArgumentException("A Quick Part style reference has no captured definition.");
     internal static bool TryPlan(TextDocument destination, TextDocument source,
         out QuickPartResourceDelta? result, out string? refusal)
@@ -172,7 +175,7 @@ internal sealed class QuickPartResourceDelta
             if (!QuickPartRunFormattingBridge.TryProject(sourceContext, source, new Run(string.Empty),
                     PlanningContext, output, null, out var basis, out refusal)) return false;
             var ordinal = 1; var id = "QuickPartParagraph" + ordinal;
-            while (!_reservedIds.Add(id)) id = "QuickPartParagraph" + ++ordinal;
+            while (!Planning.ReservedIds.Add(id)) id = "QuickPartParagraph" + ++ordinal;
             var name = "Quick Part Paragraph " + ordinal;
             while (PlanningContext.Styles.Values.Any(existingStyle => string.Equals(existingStyle.Name, name, StringComparison.OrdinalIgnoreCase)))
                 name = "Quick Part Paragraph " + ++ordinal;
