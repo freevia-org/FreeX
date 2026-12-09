@@ -89,6 +89,10 @@ public sealed partial class DocumentView
         if (!IsBodyPreeditContext(context) || CaptureExternalMutationInvocation() is not { } invocation) return null;
         var source = context.Document;
         var paragraph = context.Paragraph!;
+        // DOCX omits a plain empty text run while the canonical model still owns it. Only a
+        // successfully admitted composition may restore that one run on its detached surface.
+        var emptyComposition = paragraph.Runs.Count == 1 && paragraph.Runs[0].Text.Length == 0
+            ? PrepareBodyComposition(context) : null;
         var blocks = source.Blocks.ToArray();
         var runs = paragraph.Runs.Select(run => (Run: run, run.Text, run.Formatting, run.StyleId,
             run.CommentId, run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip)).ToArray();
@@ -101,7 +105,8 @@ public sealed partial class DocumentView
         var defaultParagraph = source.DefaultParagraph;
         var defaultTabs = defaultParagraph.TabStops.ToArray();
         var theme = source.Theme;
-        bool Current() => IsExternalMutationInvocationCurrent(invocation)
+        bool Current() => (emptyComposition is null || emptyComposition.IsCurrent)
+            && IsExternalMutationInvocationCurrent(invocation)
             && client.SameBinding(context) && IsFocused && IsEffectivelyEnabled && !IsEditingLocked
             && TryGetTextInputMethodContext(out _) == context
             && source.Blocks.Count == blocks.Length
@@ -123,7 +128,8 @@ public sealed partial class DocumentView
         DocumentView? surface = null;
         try
         {
-            var snapshot = CreateDrawingPreviewSnapshot(source, out var mapping);
+            var snapshot = CreateDrawingPreviewSnapshot(source, out var mapping,
+                emptyComposition is null ? null : paragraph);
             if (mapping.ParagraphCounterpart(paragraph) is not { } target || !Current()) return null;
             surface = new DocumentView(_customDictionary)
             { _isPreeditDrawingSurface = true, Focusable = false, IsHitTestVisible = false };

@@ -11,10 +11,11 @@ public sealed partial class DocumentView
     private static TextDocument CreateDrawingPreviewSnapshot(TextDocument source) =>
         CreateDrawingPreviewSnapshot(source, out _);
 
-    private static TextDocument CreateDrawingPreviewSnapshot(TextDocument source, out DrawingPreviewPolicyMap mapping)
+    private static TextDocument CreateDrawingPreviewSnapshot(TextDocument source, out DrawingPreviewPolicyMap mapping,
+        Paragraph? emptyCompositionParagraph = null)
     {
         var snapshot = DocxSnapshotCodec.Clone(source);
-        mapping = new DrawingPreviewPolicyMap();
+        mapping = new DrawingPreviewPolicyMap(emptyCompositionParagraph);
         mapping.Blocks(source.Blocks, snapshot.Blocks);
         var sourceSections = source.Sections;
         var targetSections = snapshot.Sections;
@@ -76,6 +77,10 @@ public sealed partial class DocumentView
 
     private sealed class DrawingPreviewPolicyMap
     {
+        private readonly Paragraph? _emptyCompositionParagraph;
+        public DrawingPreviewPolicyMap() { }
+        public DrawingPreviewPolicyMap(Paragraph? emptyCompositionParagraph) =>
+            _emptyCompositionParagraph = emptyCompositionParagraph;
         private readonly Dictionary<object, object> _mapped = new(ReferenceEqualityComparer.Instance);
         private readonly Dictionary<object, object> _reverseMapped = new(ReferenceEqualityComparer.Instance);
         private int _depth;
@@ -123,6 +128,12 @@ public sealed partial class DocumentView
             if (!Enter(source, target)) return;
             try
             {
+                // The preedit caller supplies only its currently admitted literal paragraph.
+                // Repair the codec's known empty-text omission on the independently read graph;
+                // every other preview path still requires exact source/decoded run counts.
+                if (ReferenceEquals(source, _emptyCompositionParagraph) && source.Runs.Count == 1
+                    && source.Runs[0].Text.Length == 0 && target.Runs.Count == 0)
+                    target.Runs.Add(DocumentModelCloner.CloneRun(source.Runs[0], RevisionClonePolicy.Preserve));
                 Require(source.Runs.Count == target.Runs.Count);
                 target.Formatting = CopyPreviewParagraphPolicy(source.Formatting);
                 target.StyleId = source.StyleId;
