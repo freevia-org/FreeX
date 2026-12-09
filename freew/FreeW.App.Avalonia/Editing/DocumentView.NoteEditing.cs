@@ -197,8 +197,9 @@ public sealed partial class DocumentView
         if (!payload.HasText || TrackChangesEnabled && payload.Lines.Count != 1
             || !TryLiveNoteTarget(out _, out var address, out var display, out var start, out var end, allowTrackedLiteral: true)
             || !TryNotePoint(display, start, out var from) || !TryNotePoint(display, end, out var to)
-            || !NoteContentInputAllowed(display.Model, from) || !NoteSelectionIsLiteral(display, start, end, from, to)) return true;
-        var formatting = PendingFontFormattingForCurrentCaret(display.Model, start);
+            || !NoteContentInputAllowed(display.Model, from) || !NoteSelectionIsLiteral(display, start, end, from, to)
+            || !NoteLiteralEditPlanner.TryOffset(address.Paragraph, from, out var rawStart)) return true;
+        var formatting = PendingFontFormattingForCurrentCaret(display.Model, rawStart);
         var plan = TrackChangesEnabled
             ? NoteEditorPlanner.TrackedLiteral(address, from, to, payload.Lines[0], RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), formatting)
             : NoteEditorPlanner.PasteLines(address, from, to, payload.Lines, formatting);
