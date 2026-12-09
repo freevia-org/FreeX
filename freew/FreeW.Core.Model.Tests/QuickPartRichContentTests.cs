@@ -279,12 +279,13 @@ public class QuickPartRichContentTests
     [Fact]
     public void SelectedStructuralAndRevisionRolesRefuseRatherThanFlattenTheirText()
     {
-        var source = Source(); var p = new Paragraph(); var run = new Run("cached") { FieldKind = RunFieldKind.PageNumber };
+        var source = Source(); var p = new Paragraph(); var run = new Run("cached") { ComplexField = new("DATE \\@ yyyy") };
         p.Runs.Add(run); source.Blocks.Add(p);
         var structure = QuickPartRichCapture.Capture(source, [new(p, 0, 6, false)]);
         structure.Status.Should().Be(QuickPartRichCaptureStatus.Unsupported);
         structure.Content.Should().BeNull(); structure.Issues.Should().Contain(i => i.Kind == QuickPartRichIssueKind.UnsupportedStructure);
-        run.FieldKind = RunFieldKind.None; run.FormatRevision = new(RunFormatting.Default, "Writer", "2026-01-01T00:00:00Z");
+        run.FieldKind = RunFieldKind.None; run.ComplexField = null;
+        run.FormatRevision = new(RunFormatting.Default, "Writer", "2026-01-01T00:00:00Z");
         var revision = QuickPartRichCapture.Capture(source, [new(p, 0, 6, false)]);
         revision.Content.Should().BeNull(); revision.Issues.Should().Contain(i => i.Kind == QuickPartRichIssueKind.UnsupportedRevision);
     }
