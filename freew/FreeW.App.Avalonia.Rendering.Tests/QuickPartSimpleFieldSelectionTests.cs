@@ -5,6 +5,7 @@ using Avalonia.Media;
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
