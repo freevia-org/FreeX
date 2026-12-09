@@ -9,7 +9,7 @@ public sealed class QuickPartRunFormattingBridgeTests
     public void SourceParagraphAppearanceSurvivesADifferentDestinationParagraphStyle()
     {
         var source = Document("Source Face", 11, "#123456");
-        source.Styles["Source"] = new DocumentStyle { Id = "Source", Run = new RunFormatting
+        source.Styles["Source"] = new DocumentStyle { Id = "Source", Name = "Source", Run = new RunFormatting
             { FontSizePt = 18, Italic = true, ColorHex = "#226644" } };
         var paragraph = new Paragraph { StyleId = "Source", Runs = { new Run("retained", new RunFormatting { Underline = true }) } };
         source.Blocks.Add(paragraph);
@@ -54,7 +54,7 @@ public sealed class QuickPartRunFormattingBridgeTests
     {
         var source = Document("Source", 12, "#334455"); var paragraph = new Paragraph("word"); source.Blocks.Add(paragraph);
         var destination = Document("Target", 22, "#FF0000"); var target = new Paragraph("target");
-        var style = new DocumentStyle { Id = "Imported", Type = StyleType.Character, Run = new RunFormatting { Bold = true, FontSizePt = 40 } };
+        var style = new DocumentStyle { Id = "Imported", Name = "Imported", Type = StyleType.Character, Run = new RunFormatting { Bold = true, FontSizePt = 40 } };
         destination.Styles[style.Id] = style;
         QuickPartRunFormattingBridge.TryProject(source, paragraph, paragraph.Runs[0], destination, target, style.Id,
             out var direct, out _).Should().BeTrue();
@@ -101,7 +101,7 @@ public sealed class QuickPartRunFormattingBridgeTests
 
     private static Paragraph Target(TextDocument document, RunFormatting formatting)
     {
-        document.Styles["Destination"] = new DocumentStyle { Id = "Destination", Run = formatting };
+        document.Styles["Destination"] = new DocumentStyle { Id = "Destination", Name = "Destination", Run = formatting };
         var paragraph = new Paragraph("target") { StyleId = "Destination" }; document.Blocks.Add(paragraph); return paragraph;
     }
 }
