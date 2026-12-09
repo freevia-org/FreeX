@@ -119,6 +119,7 @@ public sealed class BodySmallCapsRenderingTests(ITestOutputHelper output)
             reference.AssertUntouched();
         }
         output.WriteLine("SMALLCAPS_STAGE reference-complete " + test.Id);
+        using var wrappedRole = test.Wrapped ? CreateWrappedOriginalRole(test, literalPaint) : null;
 
         Paint.PaintSnapshot? originalPaint = null;
         if (test.OriginalStrut)
@@ -170,8 +171,89 @@ public sealed class BodySmallCapsRenderingTests(ITestOutputHelper output)
             var expected = Paint.PhysicalGlyphs(literalPaint); var result = Paint.PhysicalGlyphs(actual);
             literalPaint.Runs.Select(run => run.Baseline.Y).Distinct().Count().Should().BeGreaterThan(2,
                 "the target wraps before the separate following paragraph");
-            Paint.AssertPhysicalEquivalent(result, expected);
-            AssertWrappedCaretMatchesReference(target, test);
+            AssertWrappedPhysicalRoles(result, expected, wrappedRole!, test.Visual.Length);
+            AssertWrappedCaretMatchesReference(target, test, wrappedRole!);
+        }
+    }
+
+    private sealed record WrappedOriginalRole(Fixture Source, Paint.PaintSnapshot Paint,
+        int[] LiteralMembership, double[] LineBaselines) : IDisposable
+    { public void Dispose() => Source.Dispose(); }
+
+    private WrappedOriginalRole CreateWrappedOriginalRole(Case test, Paint.PaintSnapshot literalPaint)
+    {
+        var literal = WrappedLines(Paint.PhysicalGlyphs(literalPaint), test.Visual.Length);
+        literal.Baselines.Should().HaveCountGreaterThan(1);
+        // Literal9/11pt source fixes widths/wraps, but its nonuniform source sizes select
+        // the existing legacy vertical context. Use short, independently authored11pt
+        // source lines for the original strut; full-sized original words would wrap differently.
+        var roleText = string.Join("\n", Enumerable.Repeat("Ag", literal.Baselines.Length));
+        var roleCase = new Case(test.Id + "-original-role", roleText, roleText, test.Nominal,
+            [new(roleText, test.Nominal)], Kind: "wrapped-original-role", Wrapped: true, OriginalStrut: true);
+        var source = new Fixture(roleCase, regular: true);
+        try
+        {
+            source.View.BodyUsesShapedLiteralText(source.Paragraph).Should().BeTrue();
+            source.Paragraph.Runs.Should().OnlyContain(run =>
+                !DocumentRunFormattingResolver.Resolve(source.Document, source.Paragraph, run).SmallCaps
+                && !DocumentRunFormattingResolver.Resolve(source.Document, source.Paragraph, run).AllCaps);
+            var paint = Capture(source);
+            Segment[] visible = [new(string.Concat(Enumerable.Repeat("Ag", literal.Baselines.Length)), test.Nominal),
+                new(Following, test.Nominal)];
+            AssertFontAndExplicitSizes(paint, visible, false);
+            var glyphs = Paint.PhysicalGlyphs(paint);
+            var role = WrappedLines(glyphs, literal.Baselines.Length * 2);
+            role.Baselines.Should().HaveCount(literal.Baselines.Length,
+                "the short explicit role lines must not acquire an extra automatic wrap");
+            Math.Abs((role.Baselines[1] - role.Baselines[0]) - (literal.Baselines[1] - literal.Baselines[0]))
+                .Should().BeGreaterThan(.001, "the independent uniform source and mixed-size legacy references must distinguish the vertical roles");
+            var points = visible.SelectMany(span => span.Text.Select(_ => span.Points)).ToArray();
+            AssertSavedPhysical(Export(source, test.Id + "-original-role"), paint, points);
+            source.View.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>()
+                .SelectMany(span => span.Text.Select(_ => span.FontSize)).Should().Equal(points);
+            source.AssertUntouched();
+            output.WriteLine("SMALLCAPS_STAGE wrapped-original-strut-reference-complete " + test.Id);
+            output.WriteLine("SMALLCAPS_WRAPPED_ROLE " + JsonSerializer.Serialize(new
+                { source = roleText, originalNominal = test.Nominal, literalMembership = literal.Membership,
+                  literalBaselines = literal.Baselines, originalBaselines = role.Baselines, nextBaseline = glyphs[^1].YDip }));
+            return new(source, paint, literal.Membership, role.Baselines);
+        }
+        catch { source.Dispose(); throw; }
+    }
+
+    private static (int[] Membership, double[] Baselines) WrappedLines(Paint.PhysicalGlyph[] glyphs, int count)
+    {
+        glyphs.Length.Should().BeGreaterThanOrEqualTo(count);
+        var membership = new int[count]; var baselines = new List<double>();
+        for (var index = 0; index < count; index++)
+        {
+            var y = glyphs[index].YDip; double.IsFinite(y).Should().BeTrue();
+            if (baselines.Count == 0 || baselines[^1] != y)
+            {
+                if (baselines.Count > 0) y.Should().BeGreaterThan(baselines[^1]);
+                baselines.Add(y);
+            }
+            membership[index] = baselines.Count - 1;
+        }
+        return (membership, baselines.ToArray());
+    }
+
+    private static void AssertWrappedPhysicalRoles(Paint.PhysicalGlyph[] actual, Paint.PhysicalGlyph[] literal,
+        WrappedOriginalRole role, int sourceLength)
+    {
+        // Preserve the literal font/GID/em/advance/X checks. Only the vertical oracle changes:
+        // every wrapped line keeps its independently measured ORIGINAL11pt source strut.
+        actual.Select(g => (g.FontSHA256, g.OutlineSHA256)).Should().Equal(literal.Select(g => (g.FontSHA256, g.OutlineSHA256)));
+        actual.Should().HaveCount(literal.Length);
+        WrappedLines(actual, sourceLength).Membership.Should().Equal(role.LiteralMembership);
+        var original = Paint.PhysicalGlyphs(role.Paint);
+        for (var index = 0; index < Math.Min(actual.Length, literal.Length); index++)
+        {
+            actual[index].EmSizeDip.Should().Be(literal[index].EmSizeDip);
+            actual[index].AdvanceDip.Should().BeApproximately(literal[index].AdvanceDip, .001);
+            (actual[index].XDip - actual[0].XDip).Should().BeApproximately(literal[index].XDip - literal[0].XDip, .001);
+            actual[index].YDip.Should().BeApproximately(index < sourceLength
+                ? role.LineBaselines[role.LiteralMembership[index]] : original[^1].YDip, .001);
         }
     }
 
@@ -276,25 +358,36 @@ public sealed class BodySmallCapsRenderingTests(ITestOutputHelper output)
         fixture.AssertUntouched();
     }
 
-    private static void AssertWrappedCaretMatchesReference(Fixture target, Case test)
+    private static void AssertWrappedCaretMatchesReference(Fixture target, Case test, WrappedOriginalRole role)
     {
         using var reference = new Fixture(test, literal: true);
         var start = test.Source.IndexOf("target", StringComparison.Ordinal);
         start.Should().BeGreaterThan(0);
+        reference.View.Focus().Should().BeTrue();
         Client(reference.View).Selection = new TextSelection(start + 2, start + 2); Layout(reference.View);
         var expected = Client(reference.View).CursorRectangle;
+        var line = role.LiteralMembership[start + 2];
+        var roleOffset = line * 3 + 1; // Independently authored "Ag\n" line, away from a wrap boundary.
+        role.Source.View.Focus().Should().BeTrue();
+        var roleClient = Client(role.Source.View);
+        roleClient.SurroundingText.Should().Be(role.Source.Test.Source);
+        roleClient.Selection = new TextSelection(roleOffset, roleOffset); Layout(role.Source.View);
+        var original = Client(role.Source.View).CursorRectangle;
+        target.View.Focus().Should().BeTrue();
         Client(target.View).Selection = new TextSelection(start + 2, start + 2); Layout(target.View);
         var actual = Client(target.View).CursorRectangle;
         actual.X.Should().BeApproximately(expected.X, .001);
+        actual.Y.Should().BeApproximately(original.Y, .001);
+        actual.Height.Should().BeApproximately(original.Height, .001);
         actual.Height.Should().BeGreaterThan(0);
         double.IsFinite(actual.Y).Should().BeTrue();
         var glyph = Paint.PhysicalGlyphs(Capture(target))[start + 2];
         actual.Top.Should().BeLessThan(glyph.YDip);
         actual.Bottom.Should().BeGreaterThan(glyph.YDip);
-        // The literal's authored9pt run and the target's nominal11pt source need
-        // not have identical caret heights. Word caret height was not measured.
+        // Literal9pt glyph widths fix caretX; the ordinary original11pt role fixes
+        // native caretY/height. Neither component comparison is a Word caret measurement.
         Client(target.View).SurroundingText.Should().Be(test.Source);
-        target.AssertUntouched(); reference.AssertUntouched();
+        target.AssertUntouched(); reference.AssertUntouched(); role.Source.AssertUntouched();
     }
 
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
@@ -439,7 +532,17 @@ public sealed class BodySmallCapsRenderingTests(ITestOutputHelper output)
         using var input = new MemoryStream(bytes); using var zip = new ZipArchive(input, ZipArchiveMode.Read);
         using var part = zip.GetEntry("word/document.xml")!.Open(); var xml = XDocument.Load(part);
         var paragraphs = xml.Root!.Element(W + "body")!.Elements(W + "p").ToArray(); paragraphs.Should().HaveCount(2);
-        string.Concat(paragraphs[0].Descendants(W + "t").Select(e => e.Value)).Should().Be(literal ? test.Visual : test.Source);
+        if (regular && test.Kind == "wrapped-original-role")
+        {
+            // This NEW role source explicitly authors LF; w:br is its serialized source
+            // representation. Existing eleven cases retain their exact prior text oracle.
+            var content = paragraphs[0].Elements(W + "r").SelectMany(run => run.Elements()
+                .Where(e => e.Name == W + "t" || e.Name == W + "br")).ToArray();
+            content.Where(e => e.Name == W + "br").Should().OnlyContain(e => !e.HasAttributes);
+            content.Count(e => e.Name == W + "br").Should().Be(test.Source.Count(c => c == '\n'));
+            string.Concat(content.Select(e => e.Name == W + "br" ? "\n" : e.Value)).Should().Be(test.Source);
+        }
+        else string.Concat(paragraphs[0].Descendants(W + "t").Select(e => e.Value)).Should().Be(literal ? test.Visual : test.Source);
         if (!literal && !regular)
         {
             var properties = paragraphs[0].Elements(W + "r").Should().ContainSingle().Which.Element(W + "rPr")!;
