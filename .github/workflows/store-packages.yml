@@ -55,6 +55,7 @@ jobs:
           MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
           MSSTORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
           MSSTORE_PRODUCT_URL: ${{ vars.MSSTORE_PRODUCT_URL }}
+          MSSTORE_DISPLAY_NAME: ${{ vars.MSSTORE_DISPLAY_NAME }}
         run: |
           $arguments = @{ Version = $env:FREEX_VERSION; OutputDir = "artifacts/msix" }
           if ($env:MSSTORE_IDENTITY_NAME) { $arguments.IdentityName = $env:MSSTORE_IDENTITY_NAME }
@@ -62,6 +63,7 @@ jobs:
           if ($env:MSSTORE_PUBLISHER) { $arguments.Publisher = $env:MSSTORE_PUBLISHER }
           if ($env:MSSTORE_PUBLISHER_DISPLAY_NAME) { $arguments.PublisherDisplayName = $env:MSSTORE_PUBLISHER_DISPLAY_NAME }
           if ($env:MSSTORE_PRODUCT_URL) { $arguments.StoreProductUrl = $env:MSSTORE_PRODUCT_URL }
+          if ($env:MSSTORE_DISPLAY_NAME) { $arguments.DisplayName = $env:MSSTORE_DISPLAY_NAME }
           ./tools/New-MsixPackage.ps1 @arguments
 
       - name: Upload MSIX artifacts
