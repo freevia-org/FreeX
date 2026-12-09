@@ -80,7 +80,11 @@ internal sealed class ReadAloudWindow : FreeWDialogWindow
         _volume.ValueChanged += (_, _) => ScheduleSettings();
         _session.StateChanged += RefreshControls;
         _session.SegmentStarted += OnSegmentStarted;
-        Opened += async (_, _) => await LoadVoicesAsync();
+        Opened += async (_, _) =>
+        {
+            try { await LoadVoicesAsync(); }
+            catch (Exception) { if (!_closed) ShowError(UiText.Get("ReadAloud_VoicesUnavailable")); }
+        };
         Closed += (_, _) =>
         {
             var pendingSettings = _settingsTimer.IsEnabled;
