@@ -45,7 +45,7 @@ public sealed partial class DocumentView
         {
             var piece = plan.Projection.Tokens[span.SourceTokenIndex].SourceToken;
             var formatting = BodyDisplayFormatting(piece.Formatting, piece.Link) with { FontSizePt = span.VisualFontSizePoints };
-            return (span.VisualStart, span.VisualStart + span.VisualLength, BodyTextProperties(formatting));
+            return (span.VisualStart, span.VisualStart + span.VisualLength, (TextRunProperties)BodyTextProperties(formatting));
         }).ToList();
 
     private static string BodyVisualText(BodyTextLine item) => item.CasePlan?.Projection.VisualText ?? item.Text;
