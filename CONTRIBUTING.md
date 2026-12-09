@@ -36,6 +36,7 @@ Run focused tests for what you changed, for example
 
 ## Licensing of contributions
 
-By submitting a contribution you agree that it is provided under the terms of the repository
-[LICENSE](LICENSE), and you confirm you have the right to submit it. Third-party code or assets
-must come with a compatible license and be added to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+FreeX is licensed under the [Apache License, Version 2.0](LICENSE). As section 5 of that license
+says, any contribution you submit is provided under the same license, and you confirm you have the
+right to submit it. Third-party code or assets must come with a license compatible with
+Apache-2.0 and be added to [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

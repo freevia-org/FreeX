@@ -49,7 +49,7 @@ This monorepo also hosts **FreeW**, a sibling `.docx` word processor built on th
 - [Privacy notice](docs/legal/privacy.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Third-party license texts](THIRD_PARTY_LICENSES.md)
-- [Project license](LICENSE)
+- [Project license: Apache License 2.0](LICENSE) and [NOTICE](NOTICE)
 
 ## Contributing
 

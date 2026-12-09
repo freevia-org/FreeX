@@ -115,8 +115,6 @@ Win32 desktop process."
 
 ### GitHub
 
-- Choose the project license (the current `LICENSE` reserves all rights and forbids
-  redistribution).
 - Confirm the repository settings in
   [repository-public-preview-settings.md](repository-public-preview-settings.md) (branch
   protection, private vulnerability reporting, the `public-preview` environment with a required

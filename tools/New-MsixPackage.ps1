@@ -168,7 +168,7 @@ foreach ($rid in $RuntimeIdentifier) {
     New-MsixTileAssets -Destination (Join-Path $stageDir "Assets")
     $legalDir = Join-Path $stageDir "Legal"
     New-Item -ItemType Directory -Force -Path $legalDir | Out-Null
-    foreach ($legal in @("LICENSE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.md", "docs/legal/legal-notices.md", "docs/legal/privacy.md")) {
+    foreach ($legal in @("LICENSE", "NOTICE", "THIRD_PARTY_NOTICES.md", "THIRD_PARTY_LICENSES.md", "docs/legal/legal-notices.md", "docs/legal/privacy.md")) {
         Copy-Item -LiteralPath (Join-Path $repoRoot $legal) -Destination $legalDir -Force
     }
 

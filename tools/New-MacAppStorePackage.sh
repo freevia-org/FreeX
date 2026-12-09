@@ -135,7 +135,7 @@ cp "$repo_root/shared/Free.Shared.Shell/Resources/FreeX.icns" "$app/Contents/Res
 
 legal_dir="$app/Contents/Resources/Legal"
 mkdir -p "$legal_dir"
-for legal in LICENSE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md docs/legal/legal-notices.md docs/legal/privacy.md; do
+for legal in LICENSE NOTICE THIRD_PARTY_NOTICES.md THIRD_PARTY_LICENSES.md docs/legal/legal-notices.md docs/legal/privacy.md; do
   cp "$repo_root/$legal" "$legal_dir/"
 done
 
