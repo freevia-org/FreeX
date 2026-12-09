@@ -74,10 +74,17 @@ public sealed partial class App : Application
         // r189: apply the persisted application language, as the WPF host does in App.xaml.cs. The
         // Options dialog on this platform offers the field and shows a restart notice, so without
         // this the app promised a restart would change a setting nothing read.
+        // "System default" follows the Mac's preferred-language order (System Settings > Language &
+        // Region, or the per-app language), not .NET's CurrentUICulture, which macOS .NET derives
+        // from the Region setting: English-first with a German region showed a German UI. No-op
+        // on Windows/Linux, where the preferred list is empty.
+        var systemUiCulture = AppLanguageCatalog.ResolvePreferredSystemCulture(
+            MacOsPreferredLanguages.Read(),
+            CultureInfo.CurrentUICulture);
         AvaloniaAppLocalizationBootstrap.ApplyAppLanguage(
             new FreeXOptionsRuntimeSession().LiveOptions.AppLanguage,
-            name => AppLanguageCatalog.ResolveCulture(name, CultureInfo.CurrentUICulture),
-            CultureInfo.CurrentUICulture);
+            name => AppLanguageCatalog.ResolveCulture(name, systemUiCulture),
+            systemUiCulture);
 
         // ThemeVariant.Default (not a hardcoded Light) lets Avalonia's FluentTheme resolve each
         // control's actual variant from the platform's live color-scheme preference (OS-wide

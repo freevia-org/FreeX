@@ -321,7 +321,8 @@ function Test-IsMacOsConditionalSourcePath {
     param([Parameter(Mandatory = $true)][string]$Path)
 
     $relative = Get-RepoRelativePath $Path
-    return $relative.StartsWith("src/FreeX.App.Avalonia/MacOs/", [System.StringComparison]::OrdinalIgnoreCase)
+    return $relative.StartsWith("src/FreeX.App.Avalonia/MacOs/", [System.StringComparison]::OrdinalIgnoreCase) -or
+        $relative.StartsWith("shared/Free.Shared.Shell.Avalonia/MacOs/", [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 function Test-IsLinuxConditionalSourcePath {
@@ -3456,7 +3457,7 @@ function Test-PortableSourceHygiene {
 
         foreach ($token in $nativeMacOsTokens) {
             if ($scanContent.IndexOf($token, [System.StringComparison]::Ordinal) -ge 0) {
-                throw "Portable macOS source contains native macOS token '$token' outside src/FreeX.App.Avalonia/MacOs in $(Get-RepoRelativePath $file.FullName)."
+                throw "Portable macOS source contains native macOS token '$token' outside src/FreeX.App.Avalonia/MacOs or shared/Free.Shared.Shell.Avalonia/MacOs in $(Get-RepoRelativePath $file.FullName)."
             }
         }
     }

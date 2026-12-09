@@ -21759,4 +21759,112 @@ and {0} more.</value>
   <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
     <value>The personal templates folder is unavailable. Choose the folder again.</value>
   </data>
+  <data name="MainWindow_Text_AlignmentDialog" xml:space="preserve">
+    <value>Alignment dialog</value>
+  </data>
+  <data name="MainWindow_Text_Analysis" xml:space="preserve">
+    <value>Analysis</value>
+  </data>
+  <data name="MainWindow_Text_Button" xml:space="preserve">
+    <value>Button</value>
+  </data>
+  <data name="MainWindow_Text_CheckBox" xml:space="preserve">
+    <value>Check Box</value>
+  </data>
+  <data name="MainWindow_Text_Controls" xml:space="preserve">
+    <value>Controls</value>
+  </data>
+  <data name="MainWindow_Text_ConvertToComments" xml:space="preserve">
+    <value>Convert to Comments</value>
+  </data>
+  <data name="MainWindow_Text_CopyAsPictureAsPrintedEllipsis" xml:space="preserve">
+    <value>Copy as Picture (As Printed)...</value>
+  </data>
+  <data name="MainWindow_Text_CopyAsPictureAsShownOnScreenEllipsis" xml:space="preserve">
+    <value>Copy as Picture (As Shown on Screen)...</value>
+  </data>
+  <data name="MainWindow_Text_DecreaseDecimal" xml:space="preserve">
+    <value>Decrease Decimal</value>
+  </data>
+  <data name="MainWindow_Text_DeleteTableColumns" xml:space="preserve">
+    <value>Delete Table Columns</value>
+  </data>
+  <data name="MainWindow_Text_DeleteTableRows" xml:space="preserve">
+    <value>Delete Table Rows</value>
+  </data>
+  <data name="MainWindow_Text_DropDown" xml:space="preserve">
+    <value>Drop-Down</value>
+  </data>
+  <data name="MainWindow_Text_FontDialog" xml:space="preserve">
+    <value>Font dialog</value>
+  </data>
+  <data name="MainWindow_Text_FormControls" xml:space="preserve">
+    <value>Form Controls</value>
+  </data>
+  <data name="MainWindow_Text_GetTransform" xml:space="preserve">
+    <value>Get Transform</value>
+  </data>
+  <data name="MainWindow_Text_IncreaseDecimal" xml:space="preserve">
+    <value>Increase Decimal</value>
+  </data>
+  <data name="MainWindow_Text_InsertTableColumnsToTheLeft" xml:space="preserve">
+    <value>Insert Table Columns to the Left</value>
+  </data>
+  <data name="MainWindow_Text_InsertTableRowsAbove" xml:space="preserve">
+    <value>Insert Table Rows Above</value>
+  </data>
+  <data name="MainWindow_Text_KeepSourceColumnWidths" xml:space="preserve">
+    <value>Keep Source Column Widths</value>
+  </data>
+  <data name="MainWindow_Text_Layouts" xml:space="preserve">
+    <value>Layouts</value>
+  </data>
+  <data name="MainWindow_Text_LinkedPicture" xml:space="preserve">
+    <value>Linked Picture</value>
+  </data>
+  <data name="MainWindow_Text_ListBox" xml:space="preserve">
+    <value>List Box</value>
+  </data>
+  <data name="MainWindow_Text_MorePaperSizesEllipsis" xml:space="preserve">
+    <value>More Paper Sizes...</value>
+  </data>
+  <data name="MainWindow_Text_NumberDialog" xml:space="preserve">
+    <value>Number dialog</value>
+  </data>
+  <data name="MainWindow_Text_OptionButton" xml:space="preserve">
+    <value>Option Button</value>
+  </data>
+  <data name="MainWindow_Text_RibbonPivotTable" xml:space="preserve">
+    <value>Pivot Table</value>
+  </data>
+  <data name="MainWindow_Text_RibbonQueriesConnections" xml:space="preserve">
+    <value>Queries Connections</value>
+  </data>
+  <data name="MainWindow_Text_ScaleHeight" xml:space="preserve">
+    <value>Scale Height</value>
+  </data>
+  <data name="MainWindow_Text_ScalePercent" xml:space="preserve">
+    <value>Scale Percent</value>
+  </data>
+  <data name="MainWindow_Text_RibbonScaleToFit" xml:space="preserve">
+    <value>Scale To Fit</value>
+  </data>
+  <data name="MainWindow_Text_ScaleWidth" xml:space="preserve">
+    <value>Scale Width</value>
+  </data>
+  <data name="MainWindow_Text_ScrollBar" xml:space="preserve">
+    <value>Scroll Bar</value>
+  </data>
+  <data name="MainWindow_Text_RibbonSortFilter" xml:space="preserve">
+    <value>Sort Filter</value>
+  </data>
+  <data name="MainWindow_Text_SpinButton" xml:space="preserve">
+    <value>Spin Button</value>
+  </data>
+  <data name="MainWindow_Text_StyleOptions" xml:space="preserve">
+    <value>Style Options</value>
+  </data>
+  <data name="MainWindow_Text_ValuesSourceFormatting" xml:space="preserve">
+    <value>Values &amp; Source Formatting</value>
+  </data>
 </root>

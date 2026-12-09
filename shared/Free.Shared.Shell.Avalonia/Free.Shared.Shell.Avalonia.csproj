@@ -5,6 +5,8 @@
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
     <RootNamespace>Free.Shared.Shell.Avalonia</RootNamespace>
+    <!-- LibraryImport source-generated P/Invoke (MacOs/MacOsPreferredLanguages.cs). -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
 
   <ItemGroup>
