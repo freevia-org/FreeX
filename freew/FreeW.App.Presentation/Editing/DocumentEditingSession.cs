@@ -2338,13 +2338,13 @@ public sealed class DocumentEditingSession
             if (styleId is not null)
                 covered.StyleId = styleId;
             if (document is { TrackRevisions: true, DoNotTrackFormatting: false }
-                && formatting != source.Formatting
+                && (formatting != source.Formatting || covered.StyleId != source.StyleId)
                 && covered.FormatRevision is null)
             {
                 covered.FormatRevision = new FormatRevision(
                     source.Formatting,
                     string.IsNullOrWhiteSpace(revisionAuthor) ? "FreeW User" : revisionAuthor.Trim(),
-                    revisionDateXml);
+                    revisionDateXml) { PreviousStyleId = source.StyleId };
             }
             rebuilt.Add(covered);
 

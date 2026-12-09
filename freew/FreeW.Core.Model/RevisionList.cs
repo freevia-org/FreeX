@@ -267,7 +267,10 @@ public static partial class RevisionList
             if (run.FormatRevision is not { } format)
                 return false;
             if (!accept)
+            {
                 run.Formatting = format.PreviousFormatting;
+                run.StyleId = format.PreviousStyleId;
+            }
             run.FormatRevision = null;
             return true;
         }

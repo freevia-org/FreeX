@@ -686,6 +686,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
         int? MoveRevisionId,
         FormatRevision? FormatRevision,
         RunFormatting Formatting,
+        string? StyleId,
         string? DirectShapeMirror,
         int EstimatedBytes)
     {
@@ -697,8 +698,10 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             run.MoveRevisionId,
             run.FormatRevision,
             run.Formatting,
+            run.StyleId,
             run.Shape is null ? null : run.Text,
-            128 + run.Text.Length * sizeof(char));
+            128 + (run.Text.Length + (run.StyleId?.Length ?? 0)
+                + (run.FormatRevision?.PreviousStyleId?.Length ?? 0)) * sizeof(char));
 
         public void Restore()
         {
@@ -708,6 +711,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             Run.MoveRevisionId = MoveRevisionId;
             Run.FormatRevision = FormatRevision;
             Run.Formatting = Formatting;
+            Run.StyleId = StyleId;
             if (DirectShapeMirror is not null) Run.Text = DirectShapeMirror;
         }
     }

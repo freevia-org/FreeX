@@ -11,7 +11,8 @@ public static class ShapeClipboardStylePlanner
         foreach (var paragraph in paragraphs)
         {
             Add(paragraph.StyleId); Add(paragraph.ParagraphFormatRevision?.PreviousStyle?.StyleId);
-            foreach (var run in paragraph.Runs) Add(run.StyleId);
+            foreach (var run in paragraph.Runs)
+            { Add(run.StyleId); Add(run.FormatRevision?.PreviousStyleId); }
         }
         foreach (var pair in source.Styles.Where(pair => pair.Value.IsDefault && (pair.Value.Type is StyleType.Paragraph or StyleType.Character))) Add(pair.Key);
         while (pending.TryDequeue(out var id))
@@ -70,7 +71,8 @@ public sealed class PasteSourceBoundShapeTextParagraphsCommand : IDocumentComman
         }
         var availableIds = target.Document.Styles.Keys.Concat(added.Select(pair => pair.Key)).ToHashSet(StringComparer.Ordinal);
         foreach (var paragraph in replacement)
-            if (new[] { paragraph.StyleId, paragraph.ParagraphFormatRevision?.PreviousStyle?.StyleId }.Concat(paragraph.Runs.Select(run => run.StyleId))
+            if (new[] { paragraph.StyleId, paragraph.ParagraphFormatRevision?.PreviousStyle?.StyleId }
+                .Concat(paragraph.Runs.SelectMany(run => new[] { run.StyleId, run.FormatRevision?.PreviousStyleId }))
                 .Any(id => id is not null && !availableIds.Contains(id)))
                 throw new ArgumentException("The replacement contains an unresolved style reference.", nameof(replacement));
         _added = added.ToArray(); _addedPolicy = _added.Select(pair => NamedStyleCatalogDeltaCommand.CopyDefinition(pair.Value)).ToArray();

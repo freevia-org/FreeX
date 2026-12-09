@@ -3517,6 +3517,12 @@ public static partial class DocxReader
                 if (mapped != priorId)
                     paragraph.ParagraphFormatRevision = revision with { PreviousStyle = new(mapped) };
             }
+            foreach (var run in paragraph.Runs)
+            {
+                run.StyleId = RemapStyleId(run.StyleId, styleMap);
+                if (run.FormatRevision is { PreviousStyleId: { } priorRunId } runRevision)
+                    run.FormatRevision = runRevision with { PreviousStyleId = RemapStyleId(priorRunId, styleMap) };
+            }
         }
     }
 
@@ -9258,7 +9264,8 @@ public static partial class DocxReader
     /// <summary>
     /// Reads a tracked formatting change (w:rPrChange) from a run's <paramref name="rPr"/> and stamps it
     /// onto <paramref name="run"/> as a <see cref="FormatRevision"/>. The rPrChange carries the run's
-    /// <em>previous</em> formatting in a nested w:rPr plus the w:author/w:date of the change. A run with no
+    /// <em>previous</em> raw formatting and character-style link in a nested w:rPr plus the
+    /// w:author/w:date of the change. An absent previous rStyle means an actual absent style. A run with no
     /// rPrChange is left untouched.
     /// </summary>
     private static void ApplyFormatRevision(Run run, XElement? rPr)
@@ -9266,10 +9273,12 @@ public static partial class DocxReader
         var rPrChange = rPr?.Element(W + "rPrChange");
         if (rPrChange is null)
             return;
-        var previous = ReadRunFormatting(rPrChange.Element(W + "rPr"));
+        var previousProperties = rPrChange.Element(W + "rPr");
+        var previous = ReadRunFormatting(previousProperties);
         var author = rPrChange.Attribute(W + "author")?.Value;
         var date = rPrChange.Attribute(W + "date")?.Value;
-        run.FormatRevision = new FormatRevision(previous, author, date);
+        run.FormatRevision = new FormatRevision(previous, author, date)
+        { PreviousStyleId = ReadRunStyleId(previousProperties) };
     }
 
     /// <summary>

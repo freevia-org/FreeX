@@ -1352,13 +1352,14 @@ public static class DocumentCompare
             var revisedRun = revised.Runs[index];
             if (originalRun.Text.Length == 0
                 || !string.Equals(originalRun.Text, revisedRun.Text, StringComparison.Ordinal)
-                || Equals(originalRun.Formatting, revisedRun.Formatting))
+                || (Equals(originalRun.Formatting, revisedRun.Formatting)
+                    && string.Equals(originalRun.StyleId, revisedRun.StyleId, StringComparison.Ordinal)))
                 continue;
 
             clone.Runs[index].FormatRevision = new FormatRevision(
                 originalRun.Formatting,
                 author,
-                dateXml);
+                dateXml) { PreviousStyleId = originalRun.StyleId };
         }
 
         return clone;

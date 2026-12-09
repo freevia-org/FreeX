@@ -367,7 +367,7 @@ public sealed class SetRunFormattingCommand(int paragraphIndex, int runIndex, Ru
             && formatting != _previous
             && run.FormatRevision is null)
         {
-            run.FormatRevision = TrackedFormattingRevisionFactory.ForRun(_previous, context.RevisionAuthor);
+            run.FormatRevision = TrackedFormattingRevisionFactory.ForRun(_previous, run.StyleId, context.RevisionAuthor);
         }
     }
 
@@ -2820,7 +2820,7 @@ public sealed class FormatParagraphRunsCommand(int paragraphIndex, Func<RunForma
                 && run.FormatRevision is null)
             {
                 run.FormatRevision = _createdRevisions[index] ??=
-                    TrackedFormattingRevisionFactory.ForRun(_previous[index], context.RevisionAuthor);
+                    TrackedFormattingRevisionFactory.ForRun(_previous[index], run.StyleId, context.RevisionAuthor);
             }
         }
     }
@@ -2898,7 +2898,10 @@ internal static class TrackedFormattingRevisionFactory
     }
 
     public static FormatRevision ForRun(RunFormatting previous, string? author) =>
-        new(previous, NormalizeAuthor(author), CurrentDateXml());
+        ForRun(previous, null, author);
+
+    public static FormatRevision ForRun(RunFormatting previous, string? previousStyleId, string? author) =>
+        new(previous, NormalizeAuthor(author), CurrentDateXml()) { PreviousStyleId = previousStyleId };
 
     public static ParagraphFormatRevision ForParagraph(ParagraphFormatting previous, string? author) =>
         new(previous, NormalizeAuthor(author), CurrentDateXml());

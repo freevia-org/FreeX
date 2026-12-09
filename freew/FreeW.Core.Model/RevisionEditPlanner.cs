@@ -261,7 +261,7 @@ public static class RevisionEditPlanner
                     covered.FormatRevision = new FormatRevision(
                         source.Formatting,
                         string.IsNullOrWhiteSpace(revisionAuthor) ? "FreeW User" : revisionAuthor.Trim(),
-                        revisionDateXml);
+                        revisionDateXml) { PreviousStyleId = source.StyleId };
                 }
             }
             rebuilt.Add(covered);

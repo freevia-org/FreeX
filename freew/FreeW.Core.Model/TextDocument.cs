@@ -2343,12 +2343,18 @@ public sealed record NestedRevisionInfo(RevisionKind Kind, string? Author, strin
 
 /// <summary>
 /// A tracked formatting change on a run (Word's <c>w:rPrChange</c>). <see cref="PreviousFormatting"/> is
-/// the run's formatting <em>before</em> the change (what reject restores); the run's current
-/// <see cref="Run.Formatting"/> is the new formatting. <see cref="Author"/>/<see cref="DateXml"/> record
+/// the run's formatting <em>before</em> the change (what reject restores), together with
+/// <see cref="PreviousStyleId"/>. The run's current <see cref="Run.Formatting"/> and
+/// <see cref="Run.StyleId"/> are the new properties. <see cref="Author"/>/<see cref="DateXml"/> record
 /// who made the change and when (the w:author/w:date on w:rPrChange). Immutable, mirroring how revision
 /// metadata is carried as plain optional data on the run.
 /// </summary>
-public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Author, string? DateXml);
+public sealed record FormatRevision(RunFormatting PreviousFormatting, string? Author, string? DateXml)
+{
+    /// <summary>The raw character-style link before the change. Null records actual prior rStyle
+    /// absence in the complete previous run properties; it never means retain the current style.</summary>
+    public string? PreviousStyleId { get; init; }
+}
 
 /// <summary>
 /// A tracked paragraph-formatting change on a paragraph (Word's <c>w:pPrChange</c>).

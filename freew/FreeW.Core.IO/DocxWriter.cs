@@ -3419,7 +3419,8 @@ public static partial class DocxWriter
 
     /// <summary>
     /// Builds a w:rPrChange (tracked formatting change) carrying a unique w:id plus the author/date, with a
-    /// nested w:rPr holding the run's <em>previous</em> formatting. The nested w:rPr is always present (even
+    /// nested w:rPr holding the run's <em>previous</em> raw formatting and character-style link.
+    /// The nested w:rPr is always present (even
     /// when empty) because that empty element is how Word records "the run previously had default
     /// formatting". This element is the last child of the run's w:rPr.
     /// </summary>
@@ -3431,7 +3432,7 @@ public static partial class DocxWriter
             change.Add(new XAttribute(W + "author", author));
         if (revision.DateXml is { Length: > 0 } date)
             change.Add(new XAttribute(W + "date", date));
-        change.Add(BuildRunProperties(revision.PreviousFormatting) ?? new XElement(W + "rPr"));
+        change.Add(BuildRunProperties(revision.PreviousFormatting, revision.PreviousStyleId) ?? new XElement(W + "rPr"));
         return change;
     }
 

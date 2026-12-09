@@ -569,7 +569,10 @@ public static class TrackChanges
             if (run.FormatRevision is { } formatRevision)
             {
                 if (!accept)
+                {
                     run.Formatting = formatRevision.PreviousFormatting;
+                    run.StyleId = formatRevision.PreviousStyleId;
+                }
                 run.FormatRevision = null; resolved++;
             }
 
