@@ -211,6 +211,13 @@ internal static class XlsxChartFormattingReader
         if (shapeProperties is null)
             return null;
 
+        // The chart writer emits this complete shape-properties block to preserve Excel's
+        // native 3D defaults. Its noFill/noLine children are default markers, not user
+        // formatting overrides. Treating them as an explicit NoFill surface format makes a
+        // save/load cycle invent floor and wall formats that were absent in the model.
+        if (surfaceElement is not null && IsNativeDefault3DSurfaceFormat(surfaceElement, shapeProperties))
+            return null;
+
         var result = new ChartSurfaceFormatModel();
         ApplySurfaceFill(shapeProperties, result);
         ApplySurfaceBorder(shapeProperties, result);
@@ -223,6 +230,25 @@ internal static class XlsxChartFormattingReader
             && result.BorderThickness is null
                 ? null
                 : result;
+    }
+
+    private static bool IsNativeDefault3DSurfaceFormat(XElement surfaceElement, XElement shapeProperties)
+    {
+        if (surfaceElement.Name != ChartNs + "floor"
+            && surfaceElement.Name != ChartNs + "sideWall"
+            && surfaceElement.Name != ChartNs + "backWall")
+        {
+            return false;
+        }
+
+        var children = shapeProperties.Elements().ToArray();
+        return surfaceElement.Element(ChartNs + "thickness")?.Attribute("val")?.Value == "0"
+            && children.Length == 4
+            && children[0].Name == DrawingNs + "noFill"
+            && children[1].Name == DrawingNs + "ln"
+            && children[1].Elements().Select(element => element.Name).SequenceEqual([DrawingNs + "noFill"])
+            && children[2].Name == DrawingNs + "effectLst"
+            && children[3].Name == DrawingNs + "sp3d";
     }
 
     public static List<ChartSurfaceBandFormatModel> ReadSurfaceBandFormats(XElement? surfaceChartElement)

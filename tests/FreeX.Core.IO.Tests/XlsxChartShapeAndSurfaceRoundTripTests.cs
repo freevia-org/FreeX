@@ -189,6 +189,25 @@ public sealed class XlsxChartShapeAndSurfaceRoundTripTests
     }
 
     [Fact]
+    public void ThreeDSurface_DefaultSurfaceScaffoldingDoesNotBecomeExplicitFormatButExplicitNoFillDoes()
+    {
+        var workbook = CreateWorkbook(out var sheet);
+        var chart = Chart(sheet, ChartType.ThreeDSurface, c =>
+        {
+            c.FloorFormat = new ChartSurfaceFormatModel { NoFill = true };
+        });
+        sheet.Charts.Add(chart);
+
+        var saved = SaveToBytes(workbook);
+        var reloaded = LoadSingleChart(saved);
+
+        reloaded.FloorFormat.Should().NotBeNull();
+        reloaded.FloorFormat!.NoFill.Should().BeTrue();
+        reloaded.SideWallFormat.Should().BeNull();
+        reloaded.BackWallFormat.Should().BeNull();
+    }
+
+    [Fact]
     public void ShapesAndWireframe_RoundTripThroughTheNativeJsonFile()
     {
         var workbook = CreateWorkbook(out var sheet);
