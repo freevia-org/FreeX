@@ -188,16 +188,187 @@ static void RunActiveMarkInsertCases(void) {
     }
 }
 
+
+// A separate observational set: no final text/selection/mark golden and no inactive-mark
+// normalization assertion. Caught selector exceptions are explicit observations, not support proof.
+static NSUInteger OverlapSelectorExceptions = 0;
+static NSDictionary *RawRange(NSRange value) {
+    NSMutableDictionary *result = [Range(value) mutableCopy];
+    result[@"rawLocation"] = @(value.location); result[@"rawLength"] = @(value.length);
+    return result;
+}
+static BOOL ScalarBoundary(NSString *text, NSUInteger offset) {
+    return offset == 0 || offset == text.length ||
+        !(CFStringIsSurrogateHighCharacter([text characterAtIndex:offset - 1]) &&
+          CFStringIsSurrogateLowCharacter([text characterAtIndex:offset]));
+}
+static BOOL ScalarRange(NSString *text, NSRange range) {
+    return Bounded(range, text.length) && ScalarBoundary(text, range.location) &&
+        ScalarBoundary(text, range.location + range.length);
+}
+static NSDictionary *OverlapSnapshot(Probe *probe, NSString *label) {
+    NSMutableDictionary *state = [[probe snapshot:label] mutableCopy];
+    NSString *text = probe.view.textStorage.string;
+    NSMutableArray *units = [NSMutableArray new]; BOOL wellFormed = YES;
+    for (NSUInteger index = 0; index < text.length; ++index) {
+        unichar value = [text characterAtIndex:index]; [units addObject:@(value)];
+        if (CFStringIsSurrogateHighCharacter(value)) {
+            if (index + 1 >= text.length || !CFStringIsSurrogateLowCharacter([text characterAtIndex:index + 1])) wellFormed = NO;
+        } else if (CFStringIsSurrogateLowCharacter(value) &&
+                   (index == 0 || !CFStringIsSurrogateHighCharacter([text characterAtIndex:index - 1]))) wellFormed = NO;
+    }
+    state[@"utf16Units"] = units; state[@"utf16WellFormed"] = @(wellFormed);
+    if (!wellFormed) state[@"text"] = [NSNull null]; // Preserve raw units even if JSON cannot carry a lone surrogate.
+    state[@"selected"] = RawRange(probe.view.selectedRange);
+    state[@"marked"] = RawRange(probe.view.markedRange);
+    return state;
+}
+static void ObserveOverlapSelector(Probe *probe, NSMutableDictionary *data, NSString *selector,
+                                   NSDictionary *arguments, BOOL inputValid, void (^action)(void)) {
+    NSMutableDictionary *call = [@{@"selector": selector, @"arguments": arguments,
+        @"inputScalarValid": @(inputValid), @"before": OverlapSnapshot(probe, @"before-selector"),
+        @"started": @NO, @"completed": @NO, @"exception": [NSNull null]} mutableCopy];
+    @try {
+        if (inputValid) { call[@"started"] = @YES; action(); call[@"completed"] = @YES; }
+    } @catch (NSException *exception) {
+        call[@"exception"] = exception.name ?: @"unknown"; ++OverlapSelectorExceptions;
+    } @finally {
+        call[@"after"] = OverlapSnapshot(probe, @"after-selector");
+        [data[@"selectors"] addObject:call];
+    }
+}
+static void RunActiveMarkOverlapCases(void) {
+    NSArray *vectors = @[
+        @{@"case": @"marked-selection-left-partial-shorter", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(11,2)), @"text": @"X"},
+        @{@"case": @"marked-selection-left-partial-longer", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(11,2)), @"text": @"LONGER"},
+        @{@"case": @"marked-selection-right-partial-shorter", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(14,2)), @"text": @"X"},
+        @{@"case": @"marked-selection-right-partial-longer", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(14,2)), @"text": @"LONGER"},
+        @{@"case": @"marked-selection-interior-insert-shorter", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(13,0)), @"text": @"X"},
+        @{@"case": @"marked-selection-interior-insert-longer", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(13,0)), @"text": @"LONGER"},
+        @{@"case": @"marked-selection-start-insert", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(12,0)), @"text": @"X"},
+        @{@"case": @"marked-selection-end-insert", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(1,3)), @"replacement": Range(NSMakeRange(15,0)), @"text": @"X"},
+        @{@"case": @"marked-combining-collapsed-selection-after-insert", @"mark": @"a\u0301B", @"selected": Range(NSMakeRange(1,0)), @"replacement": Range(NSMakeRange(19,1)), @"text": @"Z"},
+        @{@"case": @"marked-combining-partial-selection-after-insert", @"mark": @"a\u0301B", @"selected": Range(NSMakeRange(1,1)), @"replacement": Range(NSMakeRange(19,1)), @"text": @"Z"},
+        @{@"case": @"marked-zwj-collapsed-selection-after-insert", @"mark": @"\U0001F469\u200D\U0001F4BBX", @"selected": Range(NSMakeRange(2,0)), @"replacement": Range(NSMakeRange(19,1)), @"text": @"Z"},
+        @{@"case": @"marked-zwj-partial-selection-after-insert", @"mark": @"\U0001F469\u200D\U0001F4BBX", @"selected": Range(NSMakeRange(2,1)), @"replacement": Range(NSMakeRange(19,1)), @"text": @"Z"},
+    ];
+    for (NSDictionary *vector in vectors) { @autoreleasepool {
+        NSString *name = vector[@"case"], *mark = vector[@"mark"], *insert = vector[@"text"];
+        NSRange initial = NSMakeRange(11,2), relative = ReadRange(vector[@"selected"]), replacement = ReadRange(vector[@"replacement"]);
+        NSMutableDictionary *data = [@{@"selectors": [NSMutableArray new], @"verdictScope": @"observational-integrity-only",
+            @"inputs": @{@"initialText": InitialText, @"initialSelection": Range(initial), @"markedText": mark,
+                @"selectedInNewMark": Range(relative), @"markedReplacement": Range(NSMakeRange(NSNotFound,0)),
+                @"insertReplacement": Range(replacement), @"insertText": insert}} mutableCopy];
+        @try {
+            Probe *probe = [Probe new]; data[@"initial"] = OverlapSnapshot(probe, @"initial");
+            ObserveOverlapSelector(probe, data, @"setSelectedRange:", @{@"range": Range(initial)},
+                ScalarRange(probe.view.textStorage.string, initial), ^{ [probe.view setSelectedRange:initial]; });
+            ObserveOverlapSelector(probe, data, @"setMarkedText:selectedRange:replacementRange:",
+                @{@"text": mark, @"selectedInNewMark": Range(relative), @"replacement": Range(NSMakeRange(NSNotFound,0))},
+                ScalarRange(mark, relative), ^{ Mark(probe, mark, relative, NSMakeRange(NSNotFound,0)); });
+            ObserveOverlapSelector(probe, data, @"insertText:replacementRange:", @{@"text": insert, @"replacement": Range(replacement)},
+                ScalarRange(probe.view.textStorage.string, replacement), ^{ [probe.view insertText:insert replacementRange:replacement]; });
+            data[@"final"] = OverlapSnapshot(probe, @"final");
+        } @catch (NSException *exception) { data[@"harnessException"] = exception.name ?: @"unknown"; }
+        Emit(@{@"kind": @"observation", @"case": name, @"data": data});
+        NSMutableArray *checks = [NSMutableArray new]; NSArray *calls = data[@"selectors"];
+        Check(checks, @"no-harness-exception", data[@"harnessException"] == nil);
+        Check(checks, @"three-selector-observations", calls.count == 3);
+        BOOL complete = data[@"initial"] != nil && data[@"final"] != nil, inputs = YES, raw = YES;
+        NSUInteger exceptions = 0;
+        NSMutableArray *states = [NSMutableArray new];
+        if (data[@"initial"]) [states addObject:data[@"initial"]];
+        for (NSDictionary *call in calls) {
+            complete &= call[@"before"] != nil && call[@"after"] != nil && [call[@"started"] boolValue] &&
+                ([call[@"completed"] boolValue] || call[@"exception"] != [NSNull null]);
+            inputs &= [call[@"inputScalarValid"] boolValue];
+            if (call[@"exception"] != [NSNull null]) ++exceptions;
+            if (call[@"before"]) [states addObject:call[@"before"]];
+            if (call[@"after"]) [states addObject:call[@"after"]];
+        }
+        if (data[@"final"]) [states addObject:data[@"final"]];
+        for (NSDictionary *state in states) raw &= ![state[@"windowAttached"] boolValue] &&
+            [state[@"utf16Units"] count] == [state[@"utf16Length"] unsignedIntegerValue];
+        Check(checks, @"before-after-and-final-records", complete); Check(checks, @"requested-ranges-scalar-valid-in-current-storage", inputs);
+        Check(checks, @"raw-utf16-record-integrity-unattached", raw);
+        BOOL passed = YES; for (NSDictionary *check in checks) if (![check[@"passed"] boolValue]) passed = NO;
+        ++Cases; if (!passed) ++Failed;
+        Emit(@{@"kind": @"result", @"case": name, @"passed": @(passed), @"observedRangeRejection": @NO,
+            @"verdictScope": @"observational-integrity-only", @"selectorExceptions": @(exceptions), @"checks": checks});
+    }}
+}
+
+static void RunActiveMarkEdgeCases(void) {
+    NSArray *vectors = @[
+        @{@"case": @"marked-caret-replacement-start", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(0,0)), @"replacement": Range(NSMakeRange(11,1)), @"text": @"X"},
+        @{@"case": @"marked-caret-before-touch", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(0,0)), @"replacement": Range(NSMakeRange(10,1)), @"text": @"LONGER"},
+        @{@"case": @"marked-collapsed-caret-insert", @"mark": @"DRAFT", @"selected": Range(NSMakeRange(2,0)), @"replacement": Range(NSMakeRange(13,0)), @"text": @"X"},
+        @{@"case": @"marked-leading-combining-collapsed", @"mark": @"\u0301B", @"selected": Range(NSMakeRange(0,0)), @"replacement": Range(NSMakeRange(19,1)), @"text": @"Z"},
+        @{@"case": @"marked-leading-combining-selected", @"mark": @"\u0301B", @"selected": Range(NSMakeRange(0,1)), @"replacement": Range(NSMakeRange(19,1)), @"text": @"Z"},
+        @{@"case": @"marked-combining-final-end-inside-cluster", @"mark": @"a\u0301B", @"selected": Range(NSMakeRange(0,0)), @"replacement": Range(NSMakeRange(11,1)), @"text": @"Z"},
+        @{@"case": @"marked-combining-only-replacement", @"mark": @"a\u0301B", @"selected": Range(NSMakeRange(0,3)), @"replacement": Range(NSMakeRange(12,1)), @"text": @"Z"},
+        @{@"case": @"marked-zwj-final-end-before-joiner", @"mark": @"\U0001F469\u200D\U0001F4BBX", @"selected": Range(NSMakeRange(0,0)), @"replacement": Range(NSMakeRange(11,2)), @"text": @"Z"},
+    ];
+    for (NSDictionary *vector in vectors) { @autoreleasepool {
+        NSString *name = vector[@"case"], *mark = vector[@"mark"], *insert = vector[@"text"];
+        NSRange initial = NSMakeRange(11,2), relative = ReadRange(vector[@"selected"]), replacement = ReadRange(vector[@"replacement"]);
+        NSMutableDictionary *data = [@{@"selectors": [NSMutableArray new], @"verdictScope": @"observational-integrity-only",
+            @"inputs": @{@"initialText": InitialText, @"initialSelection": Range(initial), @"markedText": mark,
+                @"selectedInNewMark": Range(relative), @"markedReplacement": Range(NSMakeRange(NSNotFound,0)),
+                @"insertReplacement": Range(replacement), @"insertText": insert}} mutableCopy];
+        @try {
+            Probe *probe = [Probe new]; data[@"initial"] = OverlapSnapshot(probe, @"initial");
+            ObserveOverlapSelector(probe, data, @"setSelectedRange:", @{@"range": Range(initial)},
+                ScalarRange(probe.view.textStorage.string, initial), ^{ [probe.view setSelectedRange:initial]; });
+            ObserveOverlapSelector(probe, data, @"setMarkedText:selectedRange:replacementRange:",
+                @{@"text": mark, @"selectedInNewMark": Range(relative), @"replacement": Range(NSMakeRange(NSNotFound,0))},
+                ScalarRange(mark, relative), ^{ Mark(probe, mark, relative, NSMakeRange(NSNotFound,0)); });
+            ObserveOverlapSelector(probe, data, @"insertText:replacementRange:", @{@"text": insert, @"replacement": Range(replacement)},
+                ScalarRange(probe.view.textStorage.string, replacement), ^{ [probe.view insertText:insert replacementRange:replacement]; });
+            data[@"final"] = OverlapSnapshot(probe, @"final");
+        } @catch (NSException *exception) { data[@"harnessException"] = exception.name ?: @"unknown"; }
+        Emit(@{@"kind": @"observation", @"case": name, @"data": data});
+        NSMutableArray *checks = [NSMutableArray new]; NSArray *calls = data[@"selectors"];
+        Check(checks, @"no-harness-exception", data[@"harnessException"] == nil);
+        Check(checks, @"three-selector-observations", calls.count == 3);
+        BOOL complete = data[@"initial"] != nil && data[@"final"] != nil, inputs = YES, raw = YES;
+        NSUInteger exceptions = 0;
+        NSMutableArray *states = [NSMutableArray new];
+        if (data[@"initial"]) [states addObject:data[@"initial"]];
+        for (NSDictionary *call in calls) {
+            complete &= call[@"before"] != nil && call[@"after"] != nil && [call[@"started"] boolValue] &&
+                ([call[@"completed"] boolValue] || call[@"exception"] != [NSNull null]);
+            inputs &= [call[@"inputScalarValid"] boolValue];
+            if (call[@"exception"] != [NSNull null]) ++exceptions;
+            if (call[@"before"]) [states addObject:call[@"before"]];
+            if (call[@"after"]) [states addObject:call[@"after"]];
+        }
+        if (data[@"final"]) [states addObject:data[@"final"]];
+        for (NSDictionary *state in states) raw &= ![state[@"windowAttached"] boolValue] &&
+            [state[@"utf16Units"] count] == [state[@"utf16Length"] unsignedIntegerValue];
+        Check(checks, @"before-after-and-final-records", complete); Check(checks, @"requested-ranges-scalar-valid-in-current-storage", inputs);
+        Check(checks, @"raw-utf16-record-integrity-unattached", raw);
+        BOOL passed = YES; for (NSDictionary *check in checks) if (![check[@"passed"] boolValue]) passed = NO;
+        ++Cases; if (!passed) ++Failed;
+        Emit(@{@"kind": @"result", @"case": name, @"passed": @(passed), @"observedRangeRejection": @NO,
+            @"verdictScope": @"observational-integrity-only", @"selectorExceptions": @(exceptions), @"checks": checks});
+    }}
+}
+
 int main(int argc, const char *argv[]) {
     BOOL insertRebase = argc == 3 && strcmp(argv[1], "--case-set") == 0
         && strcmp(argv[2], "insert-rebase-v1") == 0;
     BOOL activeMarkInsert = argc == 3 && strcmp(argv[1], "--case-set") == 0
         && strcmp(argv[2], "active-mark-insert-v1") == 0;
-    if (argc != 1 && !insertRebase && !activeMarkInsert) {
+    BOOL activeMarkOverlap = argc == 3 && strcmp(argv[1], "--case-set") == 0
+        && strcmp(argv[2], "active-mark-overlap-v1") == 0;
+    BOOL activeMarkEdge = argc == 3 && strcmp(argv[1], "--case-set") == 0
+        && strcmp(argv[2], "active-mark-edge-v1") == 0;
+    if (argc != 1 && !insertRebase && !activeMarkInsert && !activeMarkOverlap && !activeMarkEdge) {
         fputs("{\"kind\":\"fatal\",\"error\":\"unknown-case-set\"}\n", stdout);
         return 64;
     }
-    NSString *protocol = activeMarkInsert ? @"ime-active-mark-insert-v1" : insertRebase ? @"ime-insert-rebase-v1" : @"ime-reference-v1";
+    NSString *protocol = activeMarkEdge ? @"ime-active-mark-edge-v1" : activeMarkOverlap ? @"ime-active-mark-overlap-v1" : activeMarkInsert ? @"ime-active-mark-insert-v1" : insertRebase ? @"ime-insert-rebase-v1" : @"ime-reference-v1";
     struct rlimit zero = {0, 0}; setrlimit(RLIMIT_CORE, &zero);
     @autoreleasepool {
         [NSApplication sharedApplication];
@@ -208,7 +379,11 @@ int main(int argc, const char *argv[]) {
                @"appKitVersion": @(NSAppKitVersionNumber), @"windowCreated": @NO,
                @"screenObserved": @NO, @"physicalIme": @NO});
 
-        if (activeMarkInsert) {
+        if (activeMarkEdge) {
+            RunActiveMarkEdgeCases();
+        } else if (activeMarkOverlap) {
+            RunActiveMarkOverlapCases();
+        } else if (activeMarkInsert) {
             RunActiveMarkInsertCases();
         } else if (insertRebase) {
             RunInsertRebaseCases();
@@ -332,8 +507,14 @@ int main(int argc, const char *argv[]) {
 
         }
 
+        if (activeMarkOverlap || activeMarkEdge) {
+            Emit(@{@"kind": @"summary", @"protocol": protocol, @"cases": @(Cases), @"failed": @(Failed),
+                @"observedRangeRejections": @(ObservedRangeRejections), @"selectorExceptions": @(OverlapSelectorExceptions),
+                @"verdictScope": @"observational-integrity-only"});
+        } else {
         Emit(@{@"kind": @"summary", @"protocol": protocol, @"cases": @(Cases), @"failed": @(Failed),
                @"observedRangeRejections": @(ObservedRangeRejections)});
+        }
         return Failed ? 1 : 0;
     }
 }
