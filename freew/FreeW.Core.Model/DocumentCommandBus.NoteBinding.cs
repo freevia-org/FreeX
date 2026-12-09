@@ -17,6 +17,17 @@ public sealed partial class DocumentCommandBus
         return command.WasResolved;
     }
 
+    /// <summary>Resolves one physically owned note table-row revision through canonical owner history.</summary>
+    public bool TryResolveNoteTableRowRevision(RevisionEntry entry, bool accept)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (!IsNoteBindingCurrent || _ownerBinding is not NoteBinding binding) return false;
+        var command = binding.PrepareTableRowRevision(entry, accept);
+        if (command is null) return false;
+        Execute(command);
+        return command.WasResolved;
+    }
+
     /// <summary>Routes projection commands to the original note's owner history, preserving their context.</summary>
     public static DocumentCommandBus CreateNoteBound(DocumentCommandBus owner,
         TextDocument expectedOwnerDocument, int noteId, bool footnote,
@@ -184,6 +195,22 @@ public sealed partial class DocumentCommandBus
             ValidateProjectionOwnership();
             return NoteFormattingRevisionResolutionCommand.Prepare(owner.ParagraphAddress(entry.Paragraph), entry, accept);
         }
+        public NoteTableRowRevisionResolutionCommand? PrepareTableRowRevision(RevisionEntry entry, bool accept)
+        {
+            // Validate the ORIGINAL projection witness before mapping. A refreshed ordinal must
+            // never lend authority to an equal replacement row or another note's table.
+            if (entry.Target != RevisionEntryTarget.TableRow || entry.RowWitness is not { } projected
+                || Story is not { } story || !RevisionList.IsCurrent(Projection, entry)
+                || !story.Storage.NoteStructure().Tables.ContainsKey(projected.Table)) return null;
+            ValidateProjectionOwnership();
+            var canonical = RevisionList.Enumerate(_expectedDocument).Where(candidate =>
+                candidate.Target == RevisionEntryTarget.TableRow && candidate.RowWitness is { } row
+                && ReferenceEquals(row.Table, projected.Table) && ReferenceEquals(row.Row, projected.Row)
+                && ReferenceEquals(candidate.Paragraph, entry.Paragraph) && candidate.Kind == entry.Kind
+                && candidate.Author == entry.Author && candidate.DateXml == entry.DateXml && candidate.Text == entry.Text).ToArray();
+            return canonical.Length == 1
+                ? NoteTableRowRevisionResolutionCommand.Prepare(CanonicalOwner, canonical[0], accept) : null;
+        }
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext)
         {
             ValidateSupported(child);
@@ -198,7 +225,7 @@ public sealed partial class DocumentCommandBus
         private bool _needsRevert;
         private bool _lastFailureLeftSourceUnchanged;
         bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
-        private bool PureFormattingRevisionRefusal => child is NoteFormattingRevisionResolutionCommand
+        private bool PureNoteRevisionRefusal => child is (NoteFormattingRevisionResolutionCommand or NoteTableRowRevisionResolutionCommand)
             && child is IDocumentCommandFailureProof { LastFailureLeftSourceUnchanged: true };
         private void ValidateAdmission(IDocumentCommandContext context)
         {
@@ -237,7 +264,7 @@ public sealed partial class DocumentCommandBus
                 if (child is IDocumentCommandOwnershipPreflight guarded)
                     guarded.ValidateApplyOwnership(projectionContext);
             }
-            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
+            catch { _lastFailureLeftSourceUnchanged = PureNoteRevisionRefusal; throw; }
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
@@ -247,7 +274,7 @@ public sealed partial class DocumentCommandBus
                 if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded)
                     guarded.ValidateRevertOwnership(projectionContext);
             }
-            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
+            catch { _lastFailureLeftSourceUnchanged = PureNoteRevisionRefusal; throw; }
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
@@ -257,7 +284,7 @@ public sealed partial class DocumentCommandBus
                 if (child is IDocumentCommandAvailabilityPreflight guarded)
                     guarded.ValidateApplyAvailability(projectionContext);
             }
-            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
+            catch { _lastFailureLeftSourceUnchanged = PureNoteRevisionRefusal; throw; }
         }
         public void Apply(IDocumentCommandContext context)
         {
@@ -287,7 +314,7 @@ public sealed partial class DocumentCommandBus
                 // This concrete child certifies only its own pre-source guards. It clears that
                 // proof before calling the resolver, so an arbitrary execution failure still
                 // follows the existing compensation path below.
-                if (PureFormattingRevisionRefusal)
+                if (PureNoteRevisionRefusal)
                 {
                     _needsRevert = false; _lastFailureLeftSourceUnchanged = true;
                     throw;
@@ -310,7 +337,7 @@ public sealed partial class DocumentCommandBus
             if (!_needsRevert) return;
             if (child is not INoteOwnedCommand && _projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();
             try { child.Revert(projectionContext); }
-            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
+            catch { _lastFailureLeftSourceUnchanged = PureNoteRevisionRefusal; throw; }
             if (child is INoteOwnedCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
             _needsRevert = false;
         }
