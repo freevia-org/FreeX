@@ -185,6 +185,32 @@ public sealed class QuickPartTableBlockContractTests
     }
 
     [Fact]
+    public void ConflictingLiteralAndThemeFontStayRawButRefuseUnverifiedTableStyleProjection()
+    {
+        var source = Source(); AddTableStyles(source); ((Table)source.Blocks[1]).TableStyleId = "Bands";
+        source.Theme = source.Theme with { BodyFont = "ThemeFace" };
+        var raw = StyleXml("Bands", "<w:basedOn w:val=\"Base\"/><w:rPr><w:rFonts w:ascii=\"LiteralFace\" w:asciiTheme=\"minorHAnsi\"/></w:rPr>");
+        source.Styles["Bands"] = new DocumentStyle(source.Styles["Bands"])
+        { Run = new RunFormatting { FontFamily = "LiteralFace", ThemeFonts = new(Ascii: "minorHAnsi") }, PreservedTableStyleXml = raw };
+        ThemeFontTokenResolver.Resolve("minorHAnsi", source).Should().Be("ThemeFace");
+        ThemeFontTokenResolver.ApplyForRendering(source.Styles["Bands"].Run, source).FontFamily.Should().Be("LiteralFace");
+        var content = Capture(source); var entry = QuickPart.FromRichContent("Dual font table", content);
+        var saved = entry.RichContent!.ExportData().Context.Styles.Single(style => style.Id == "Bands");
+        saved.PreservedTableStyleXml.Should().Be(raw); saved.Run.FontFamily.Should().Be("LiteralFace");
+        saved.Run.ThemeFonts!.Ascii.Should().Be("minorHAnsi");
+        var materialized = entry.RichContent.Materialize().Document.Styles["Bands"];
+        materialized.PreservedTableStyleXml.Should().Be(raw); materialized.Run.Should().Be(saved.Run);
+        var destination = Document("LEFTdropRIGHT"); var original = destination.Blocks[0];
+        var bus = new DocumentCommandBus(new Context(destination)); var state = bus.GetCommittedState();
+        QuickPartBodyInsertTarget.TryCapture(destination, 0, 4, 0, 8, out var target, out _).Should().BeTrue();
+        QuickPartBodyInsertCommand.TryPrepare(target!, entry.RichContent, out var command, out var refusal).Should().BeFalse();
+        command.Should().BeNull(); refusal.Should().NotBeNull();
+        destination.Blocks.Should().ContainSingle().Which.Should().BeSameAs(original);
+        destination.Styles.Should().BeEmpty(); destination.EmbeddedFonts.Should().BeEmpty(); bus.GetCommittedState().Should().Be(state);
+        source.Styles["Bands"].PreservedTableStyleXml.Should().Be(raw);
+    }
+
+    [Fact]
     public void WholeTableValueCaptureDoesNotInventUnrepresentedInsertionParagraphEndpoints()
     {
         var source = Source(); var result = QuickPartRichCapture.CaptureBlocks(source, [new(source.Blocks[1])]);
