@@ -57,7 +57,7 @@ class IntegratedModeTests(unittest.TestCase):
         self.root = self.nil.root
         self.proof = self.root / "proof"; self.proof.mkdir()
         self.archive = self.root / "synthetic-review.zip"
-        self.pins = copy.deepcopy(mode.FAMILY4_PINS)
+        self.pins = copy.deepcopy(mode.FAMILY5_PINS)
         native = (self.root / "private.dylib").read_bytes()  # SYNTHETIC, never dlopen.
         managed = b"SYNTHETIC managed file, not a PE or runtime proof"
         self.asset_bytes = {"Avalonia.Native.dll": managed, "Avalonia.Base.dll": b"SYNTHETIC base", "Avalonia.Controls.dll": b"SYNTHETIC controls"}
@@ -111,14 +111,14 @@ class IntegratedModeTests(unittest.TestCase):
         shutil.rmtree(self.proof / "nil-parent-safety/stock")
         positive = validate_integrated_nil_parent_evidence(self.proof / "nil-parent-safety", self.pins["nativeSha256"])
         write(self.proof / "nil-parent-safety/verification.json", positive)
-        (self.proof / "native-composition.stdout").write_text("COMPOSITION_PROTOCOL checks=35 failures=0\n")
+        (self.proof / "native-composition.stdout").write_text("COMPOSITION_PROTOCOL checks=44 failures=0\n")
         component = {"nativeExitCode": 0, "generatedHeaderSHA256": self.pins["headerSha256"],
             "sourcePinsAfter": {"native/Avalonia.Native/src/OSX/AvnTextComposition.h": self.pins["componentMirrorSha256"],
                 "native/Avalonia.Native/tests/TextCompositionProtocolTests.mm": self.pins["componentTestsSha256"]},
             "ownProcessesTerminal": True, "scratchRemoved": True, "sourceUnchanged": True}
         write(self.proof / "native-composition-receipt.json", component)
         self.pins["componentReceiptSha256"] = sha(self.proof / "native-composition-receipt.json")
-        self.make_managed59()
+        self.make_managed60()
         self.envelope = {"mode": mode.MODE, "sourceCommit": mode.SOURCE, "sourceTree": mode.TREE,
             "nativeSha256": self.pins["nativeSha256"], "managedSha256": self.pins["managedSha256"],
             "headerSha256": self.pins["headerSha256"], "idlSha256": mode.IDL, "patchApplied": False,
@@ -131,10 +131,10 @@ class IntegratedModeTests(unittest.TestCase):
                 "sourceSha256": sha(self.proof / source)}
         self.seal()
 
-    def make_managed59(self):
-        root = self.proof / "managed59"
+    def make_managed60(self):
+        root = self.proof / "managed60"
         pairs = {"Avalonia.Native.UnitTests", "Avalonia.UnitTests", "Avalonia.Native", "Avalonia.Base", "Avalonia.Controls"}
-        receipt = {"candidate": mode.SOURCE, "tree": mode.TREE, "result": "passed59",
+        receipt = {"candidate": mode.SOURCE, "tree": mode.TREE, "result": "passed60",
             "nativeAfterSHA256": self.pins["nativeSha256"], "headerAfterSHA256": self.pins["headerSha256"],
             "sourceAfter": {"head": mode.SOURCE, "status": ""}, "shutdownExitCode": 0,
             **{k: True for k in ("sourceUnchanged", "ownProcessesTerminal", "scratchRemoved", "primaryFrameworkBytesIdentical")},
@@ -157,8 +157,8 @@ class IntegratedModeTests(unittest.TestCase):
         for lane, count, klass in (("old9-GridBridgeTests", 9, "GridBridgeTests"),
                 ("old12-ValueReadOnlyBridgeTests", 12, "ValueReadOnlyBridgeTests"),
                 ("old12-SelectionActionBridgeTests", 12, "SelectionActionBridgeTests"),
-                ("composition26", 26, "TextCompositionBridgeTests")):
-            if count == 26:
+                ("composition27", 27, "TextCompositionBridgeTests")):
+            if count == 27:
                 names = ["Avalonia.Native.UnitTests." + klass + "." + method + ("(synthetic: " + str(i) + ")" if n > 1 else "")
                     for method, n in mode.NEW_METHOD_COUNTS.items() for i in range(n)]
             else:
@@ -169,8 +169,8 @@ class IntegratedModeTests(unittest.TestCase):
         trx(root / "historical33.trx", old_names, "old-different-ids")
         self.pins["legacy33BaselineSha256"] = sha(root / "historical33.trx")
         write(root / "receipt.json", receipt); write(root / "VERIFICATION.json", summary)
-        self.pins["managed59ReceiptSha256"] = sha(root / "receipt.json")
-        self.pins["managed59VerificationSha256"] = sha(root / "VERIFICATION.json")
+        self.pins["managed60ReceiptSha256"] = sha(root / "receipt.json")
+        self.pins["managed60VerificationSha256"] = sha(root / "VERIFICATION.json")
         write(root / "runtime-assembly-manifest.json", {"nativeSha256": self.pins["nativeSha256"],
             "assemblies": [{"name": stem, "sha256": value} for name, value in self.assets.items() for stem in [Path(name).stem]]})
 
@@ -190,7 +190,7 @@ class IntegratedModeTests(unittest.TestCase):
         self.assertEqual(set(value[-1]["variants"]), {"private"})
 
     def test_missing_actual_runtime_qualification_refuses_even_with_real_package_pins(self):
-        missing = copy.deepcopy(mode.FAMILY4_PINS); missing["qualificationSha256"] = None
+        missing = copy.deepcopy(mode.FAMILY5_PINS); missing["qualificationSha256"] = None
         with mock.patch.object(mode, "FAMILY4_PINS", missing):
             with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
                 mode.configured_pins()
@@ -199,7 +199,7 @@ class IntegratedModeTests(unittest.TestCase):
 
     def test_cold_explicit_cli_has_no_output_or_fallback(self):
         output = self.root / "never-created"
-        missing = copy.deepcopy(mode.FAMILY4_PINS); missing["qualificationSha256"] = None
+        missing = copy.deepcopy(mode.FAMILY5_PINS); missing["qualificationSha256"] = None
         with mock.patch.object(mode, "FAMILY4_PINS", missing):
             with mock.patch("subprocess.Popen", side_effect=AssertionError("No fallback/native process")):
                 with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
@@ -255,7 +255,7 @@ class IntegratedModeTests(unittest.TestCase):
             validate_integrated_nil_parent_evidence(self.proof / "nil-parent-safety", self.pins["nativeSha256"])
 
     def test_unsealed_proof_file_or_symlink_is_not_staged(self):
-        (self.proof / "managed59/extra").write_text("unsealed")
+        (self.proof / "managed60/extra").write_text("unsealed")
         with self.assertRaisesRegex(RuntimeError, "unsealed"): self.check()
         for path in ("../escape", "/absolute", "a/../b", "a/./b"):
             with self.subTest(path=path), self.assertRaises(RuntimeError): mode.file(self.proof, path)
@@ -264,25 +264,26 @@ class IntegratedModeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unknown native source mode"):
             publish_app.verify_native_artifact(self.root, {"NATIVE_MODE": "unknown"}, "osx-arm64", "10.0.400")
 
-    def test_explicit_mode_requires_adopted_capability_and_default_legacy_refuses_it(self):
+    def test_new_family_needs_its_own_runtime_and_capability_adoption(self):
         tool = Path(__file__).parent; repo = Path(__file__).parents[2]
-        with legacy_capability_repo() as legacy_repo:
-            with self.assertRaisesRegex(RuntimeError, "managed capability adoption missing"):
-                mode.publisher_pins(tool, legacy_repo)
-        current = publish_app.read_current_pins(tool, repo, integrated=True)
-        self.assertEqual(mode.MODE, current["NATIVE_MODE"])
-        self.assertEqual(mode.configured_pins(), current["INTEGRATED_PINS"])
-        # Explicit adoption never makes the legacy default silently accept the new ABI.
+        with mock.patch.object(mode, "FAMILY5_PINS", self.pins):
+            with legacy_capability_repo() as legacy_repo:
+                with self.assertRaisesRegex(RuntimeError, "managed capability adoption missing"):
+                    mode.publisher_pins(tool, legacy_repo)
+        with self.assertRaisesRegex(RuntimeError, "runtime proof is not adopted"):
+            publish_app.read_current_pins(tool, repo, integrated=True)
+        with self.assertRaisesRegex(RuntimeError, "wrong source/mode pin"):
+            mode.validate_pins(mode.FAMILY4_PINS)
         with self.assertRaisesRegex(RuntimeError, "Managed capability disagrees"):
             publish_app.read_current_pins(tool, repo)
 
 
     def test_source_bound_runtime_bytes_cannot_disagree_with_package_claims(self):
-        path = self.proof / "managed59/retained-binaries/Avalonia.Native/Avalonia.Native.dll"
+        path = self.proof / "managed60/retained-binaries/Avalonia.Native/Avalonia.Native.dll"
         path.write_bytes(b"SYNTHETIC wrong retained DLL")
-        rpath = self.proof / "managed59/receipt.json"; receipt = json.loads(rpath.read_text())
+        rpath = self.proof / "managed60/receipt.json"; receipt = json.loads(rpath.read_text())
         receipt["retainedHashes"]["retained-binaries/Avalonia.Native/Avalonia.Native.dll"] = sha(path)
-        write(rpath, receipt); self.pins["managed59ReceiptSha256"] = sha(rpath); self.seal()
+        write(rpath, receipt); self.pins["managed60ReceiptSha256"] = sha(rpath); self.seal()
         with self.assertRaisesRegex(RuntimeError, "source-bound DLL/package differs"): self.check()
 
     def test_file_symlink_is_refused_before_any_copy(self):
@@ -291,9 +292,9 @@ class IntegratedModeTests(unittest.TestCase):
 
     def test_new_managed_identity_needs_explicit_pins_at_both_publisher_checkpoints(self):
         import ast
-        data = b"\x01\x00" + publish_app.ser_string(mode.FAMILY4_PINS["managedVersion"]) + b"\x00\x00"
+        data = b"\x01\x00" + publish_app.ser_string(mode.FAMILY5_PINS["managedVersion"]) + b"\x00\x00"
         path = self.root / "SYNTHETIC-identity.dll"; path.write_bytes(data)
-        pins = {"MANAGED_NATIVE_SHA256": sha(path), "MANAGED_NATIVE_VERSION": mode.FAMILY4_PINS["managedVersion"]}
+        pins = {"MANAGED_NATIVE_SHA256": sha(path), "MANAGED_NATIVE_VERSION": mode.FAMILY5_PINS["managedVersion"]}
         publish_app.verify_managed_native(path, pins)
         with self.assertRaises(RuntimeError): publish_app.verify_managed_native(path)
         source = ast.parse(Path(publish_app.__file__).read_text())

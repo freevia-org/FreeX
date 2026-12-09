@@ -1,3 +1,9 @@
+## Family5 preparation (runtime HELD)
+
+Current integrated profile is genuine normal-built `12.0.5-freex.grid.8.freew.5`, source `ac1c7946221f90519a9c9923469514da39b1d5cd`. The archive, all21 package hashes and embedded native/managed bytes are pinned from the completed normal producer. `qualificationSha256` and current managed60 proof hashes remain unset: CLI/publisher activation must refuse until separately reviewed actual native45 + managed60 evidence is captured and pinned. Native component44 is separate source-level evidence. Managed60 has a NEW namespace/count: composition27 (the unchanged old26 plus one empty-wire fact), old33 unchanged. The historical family4 pin record is retained but rejected as current source; all old artifacts remain historical. Default family3 builder/verifier/oracles are unchanged. No public asset was uploaded; the bootstrap remote URL names a future asset and a validated local feed must be staged for offline use.
+
+The family4 section below records historical qualification, not permission to reuse its runtime receipts for family5.
+
 # FreeW Cocoa text-context and modifier safety bridge
 
 The app-local text-context patch composes onto the complete custom dependency family `12.0.5-freex.grid.8.freew.3`, exact source `25062f638fc9e6446311a21fbcbfd9c08e1536e8`, tree `722437248d4ede40bb8218010389340b8823c659`, official base `a8dd6417fd8918570edefdbecd92d16ac7620069`. All 21 package identities belong to that same family. The package version differs from the measured assembly informational version `12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8`.

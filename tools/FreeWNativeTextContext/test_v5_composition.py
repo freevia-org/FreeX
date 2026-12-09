@@ -198,7 +198,7 @@ class DependencyPinTests(unittest.TestCase):
     def test_central_versions_archive_and_complete_package_family_agree(self):
         repo = Path(__file__).resolve().parents[2]
         props = ET.parse(repo / "eng/dependencies/AvaloniaGrid.Packages.props").getroot()
-        current = integrated.configured_pins()
+        current = integrated.configured_pins(require_runtime=False)
         self.assertEqual(integrated.VERSION, props.findtext("PropertyGroup/AvaloniaGridVersion"))
         self.assertEqual(current["archiveSha256"], props.findtext("PropertyGroup/AvaloniaGridArchiveSha256"))
         self.assertEqual(str(current["archiveBytes"]), props.findtext("PropertyGroup/AvaloniaGridArchiveBytes"))
