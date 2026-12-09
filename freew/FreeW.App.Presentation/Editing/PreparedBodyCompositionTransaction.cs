@@ -28,7 +28,12 @@ public sealed class PreparedBodyCompositionTransaction
     {
         if (!IsCurrent || Draft.Current.Mark is not null || Draft.Current.Version != 0) return null;
         var selection = Draft.Current.Selection;
-        var paragraph = DocumentEditingSession.PlanLiteralBodyReplacement(Draft.Current.ToParagraph(), selection.Start,
+        var detached = Draft.Current.ToParagraph();
+        // This draft already admitted literal source data. Its sole empty text placeholder is
+        // not an insertion fragment: the normal prefix/suffix planner would duplicate it.
+        // Typing formatting is explicit above; original owners remain in Draft's source witness.
+        if (detached.Runs.Count == 1 && detached.Runs[0].Text.Length == 0) detached.Runs.Clear();
+        var paragraph = DocumentEditingSession.PlanLiteralBodyReplacement(detached, selection.Start,
             selection.Start + selection.Length, text, style.Formatting,
             new DocumentTextHyperlink(style.HyperlinkUrl, style.HyperlinkAnchor, style.HyperlinkTooltip));
         return Draft.CreateLiteralEdit(paragraph, new(selection.Start + text.Length, 0));
