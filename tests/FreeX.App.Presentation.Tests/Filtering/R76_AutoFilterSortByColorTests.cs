@@ -46,6 +46,32 @@ public sealed class R76_AutoFilterSortByColorTests
     }
 
     [Fact]
+    public void CreateMenuPlan_FontColorWithoutCellFills_OffersNoFillFilterChoice()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(2));
+        var fontStyle = CellStyle.Default.Clone();
+        fontStyle.FontColor = new CellColor(0xC0, 0x00, 0x00);
+        sheet.GetCell(3, 1)!.StyleId = workbook.RegisterStyle(fontStyle);
+
+        var plan = new AutoFilterDropdownPlan(
+            new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1)),
+            FilterColumnOffset: 0);
+
+        var menu = AutoFilterDropdownMenuPlanner.CreateMenuPlan(workbook, sheet, plan, Text, "(Blanks)");
+
+        menu.ColorOptions.Should().Contain(option =>
+            option.Kind == AutoFilterColorFilterKind.FontColor &&
+            option.Label == "#C00000");
+        menu.ColorOptions.Should().Contain(option => option.Kind == AutoFilterColorFilterKind.NoFill);
+        menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
+        menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.SortByColor);
+    }
+
+    [Fact]
     public void CreateSortByColorCommand_MovesMatchingColorRowsToTop()
     {
         var (workbook, sheet, plan) = CreateColoredColumn();
