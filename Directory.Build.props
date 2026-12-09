@@ -15,6 +15,19 @@
     <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
   </PropertyGroup>
 
+  <!-- Distribution channel: Direct (GitHub Releases, Velopack self-update; the default),
+       MicrosoftStore (MSIX) or MacAppStore (sandboxed .pkg). Store builds disable self-update and
+       install hooks; see shared/Free.Shared.AppServices/DistributionChannel.cs and
+       docs/release/app-store-publishing.md. FreeStoreProductUrl optionally stamps the https store
+       listing that "Check for Updates" opens in a store build. -->
+  <PropertyGroup>
+    <FreeDistributionChannel Condition="'$(FreeDistributionChannel)' == ''">Direct</FreeDistributionChannel>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(OutputType)' == 'Exe' Or '$(OutputType)' == 'WinExe'">
+    <AssemblyMetadata Include="FreeDistributionChannel" Value="$(FreeDistributionChannel)" />
+    <AssemblyMetadata Include="FreeStoreProductUrl" Value="$(FreeStoreProductUrl)" Condition="'$(FreeStoreProductUrl)' != ''" />
+  </ItemGroup>
+
   <!-- Product localization support is explicit. Shared satellites are only packaged and used
        where the product also ships its corresponding app satellite. -->
   <PropertyGroup>

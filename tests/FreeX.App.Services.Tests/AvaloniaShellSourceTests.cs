@@ -653,8 +653,11 @@ public sealed class AvaloniaShellSourceTests
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "App.cs"));
 
-        source.Should().Contain("UpdateFeed.AllowPrereleases(AppHelpInfo.ReleaseChannel)");
-        source.Should().Contain("releasesPageUrl: AppHelpInfo.LatestReleaseUrl");
+        // The channel-aware factory applies UpdateFeed.AllowPrereleases(channel) for direct builds
+        // and a no-op service for store builds.
+        source.Should().Contain("UpdateFeed.CreateForCurrentChannel(");
+        source.Should().Contain("AppHelpInfo.ReleaseChannel,");
+        source.Should().Contain("AppHelpInfo.LatestReleaseUrl,");
         source.Should().NotContain("UpdateFeed.AllowPrereleases(\"test\")");
     }
 

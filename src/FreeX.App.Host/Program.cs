@@ -23,7 +23,10 @@ public static class Program
         // Velopack first — before the WPF Application exists. Exits fast on hook invocations.
         // The .Run() call is kept here at the entry point so Velopack's entry-point detection
         // recognizes it; hook configuration lives in VelopackBootstrap.Configure().
-        VelopackBootstrap.Configure().Run();
+        // Microsoft Store (MSIX) builds are installed, updated, and uninstalled by the Store, and
+        // file associations come from the package manifest, so Velopack's hooks stay out.
+        if (!Free.Shared.AppServices.DistributionChannel.IsStoreManaged)
+            VelopackBootstrap.Configure().Run();
 
         // Install FreeX's product identity before any App code runs, so the shared storage
         // helpers resolve %LOCALAPPDATA%\FreeX (settings, recent files, autosave, diagnostics)

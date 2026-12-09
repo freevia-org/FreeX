@@ -345,11 +345,11 @@ public partial class App : Application
                 FreeX.App.Services.FileAssociations.FreeXFileAssociations.All, logger: null));
         services.AddSingleton<FreeX.App.Services.Updates.IUpdateService>(sp =>
         {
-            var channel = AppInfo.ReleaseChannel;
-            return FreeX.App.Services.Updates.VelopackUpdateService.CreateForGitHub(
-                repoUrl: FreeX.App.Services.Updates.UpdateFeed.GitHubRepoUrl,
-                prerelease: FreeX.App.Services.Updates.UpdateFeed.AllowPrereleases(channel),
-                releasesPageUrl: AppInfo.LatestReleaseUrl,
+            // Microsoft Store (MSIX) builds never self-update; the Store owns updates.
+            return FreeX.App.Services.Updates.UpdateFeed.CreateForCurrentChannel(
+                AppInfo.ReleaseChannel,
+                AppInfo.LatestReleaseUrl,
+                FreeX.App.Services.AppHelpInfo.HelpUrl,
                 logger: sp.GetService<ILoggerFactory>()?.CreateLogger<FreeX.App.Services.Updates.VelopackUpdateService>());
         });
 

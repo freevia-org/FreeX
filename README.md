@@ -34,6 +34,9 @@ Per-app release tags, all non-prerelease:
 
 Note: link to the versioned assets above rather than `releases/latest/download/...`. Releases are now published per app (`freex-`/`freew-`/`freep-` tags), so GitHub's repo-wide `releases/latest` redirect resolves to whichever app published most recently and is not FreeX-specific.
 
+Store editions (Microsoft Store and Mac App Store) are being prepared; see the
+[app store publishing guide](docs/release/app-store-publishing.md).
+
 ## Documentation
 
 Start with the [user guide](docs/user/guide.md). Architecture notes are in [docs/architecture](docs/architecture/architecture.md), release and packaging notes in [docs/release](docs/release/), and legal notices in [docs/legal](docs/legal/legal-notices.md).
@@ -46,7 +49,11 @@ This monorepo also hosts **FreeW**, a sibling `.docx` word processor built on th
 - [Privacy notice](docs/legal/privacy.md)
 - [Third-party notices](THIRD_PARTY_NOTICES.md)
 - [Third-party license texts](THIRD_PARTY_LICENSES.md)
-- [Project license](LICENSE)
+- [Project license: Apache License 2.0](LICENSE) and [NOTICE](NOTICE)
+
+## Contributing
+
+See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Feedback And Security
 
