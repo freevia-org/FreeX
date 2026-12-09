@@ -115,7 +115,13 @@ public sealed class HeaderFooterShapePendingFontQueryTests
         }
         internal void AssertUnchanged(bool canRedo = false)
         {
-            Snapshot(Document).Should().Be(_before); File.Editing.GetCommittedState().Should().Be(_initial);
+            Snapshot(Document).Should().Be(_before); var state = File.Editing.GetCommittedState();
+            if (canRedo)
+            {
+                state.Availability.Should().Be(DocumentCommittedStateAvailability.Available); state.Identity.Should().Be(_initial.Identity);
+                state.ChangeSequence.Should().BeGreaterThan(_initial.ChangeSequence);
+            }
+            else state.Should().Be(_initial);
             for (var index = 0; index < _runs.Length; index++) _paragraph.Runs[index].Should().BeSameAs(_runs[index]);
             File.IsDirty.Should().BeFalse(); File.SavedIdentity.Should().Be(_saved); View.CanUndo.Should().BeFalse(); View.CanRedo.Should().Be(canRedo);
             View.Revisions.Should().BeEmpty(); AssertCaret(6); AssertOwners();
