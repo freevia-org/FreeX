@@ -9,7 +9,6 @@ using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
-using UglyToad.PdfPig.Core;
 using UglyToad.PdfPig.Graphics.Core;
 using DrawingGroup = global::Avalonia.Media.DrawingGroup;
 
@@ -141,8 +140,12 @@ public sealed class BodyTabLeaderPdfParityTests
                 if (dash is not null) dash.Segments.Should().Equal(expectedDash);
                 savedPaths.Should().ContainSingle();
                 if (savedPaths.Length == 1)
-                    savedPaths[0].LineDashPattern.Array.Select(length => (double)length).Should()
-                        .Equal(expectedDash, (actual, expected) => Math.Abs(actual - expected) < .001);
+                {
+                    savedPaths[0].LineDashPattern.Should().NotBeNull();
+                    if (savedPaths[0].LineDashPattern is { } savedDash)
+                        savedDash.Array.Select(length => (double)length).Should()
+                            .Equal(expectedDash, (actual, expected) => Math.Abs(actual - expected) < .001);
+                }
             }
         }, CancellationToken.None);
 
