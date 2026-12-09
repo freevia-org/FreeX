@@ -1,4 +1,6 @@
+using FreeX.Core.Calc;
 using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 
@@ -16,7 +18,13 @@ public sealed class WorkbookOpenService
         Func<Stream, XlsxFeatureReport>? inspectXlsx = null,
         long maxFileBytes = WorkbookOpenSizeGuard.DefaultMaxFileBytes)
     {
-        _recalculateAllFormulas = recalculateAllFormulas ?? (_ => { });
+        // The default used to be a no-op, so every host that did not pass its own delegate (the
+        // Avalonia/macOS window, StartupWorkbookLoader, WorkbookFileWorkflow) opened formats that
+        // carry no cached results -- CSV/TSV/text, where "=B2*C2" arrives as bare formula text --
+        // with every formula cell blank until the user edited something. Excel calculates those
+        // on open, so the default now does too, on a throwaway engine: the session that adopts
+        // the workbook rebuilds its own dependency graph anyway (WorkbookSessionFactory.Create).
+        _recalculateAllFormulas = recalculateAllFormulas ?? RecalculateWithFreshEngine;
         _inspectXlsx = inspectXlsx ?? XlsxFeatureInspector.Inspect;
         _hasCustomInspectXlsx = inspectXlsx is not null;
         _maxFileBytes = maxFileBytes;
@@ -300,6 +308,9 @@ public sealed class WorkbookOpenService
 
         return warnings ?? (IReadOnlyList<string>)[];
     }
+
+    private static void RecalculateWithFreshEngine(Workbook workbook) =>
+        new RecalcEngine(new DependencyGraph(), new FormulaEvaluator()).RecalculateAllFormulas(workbook);
 
     private static bool IsOpenXmlExcelPackageExtension(string extension) =>
         extension.Equals(".xlsx", StringComparison.OrdinalIgnoreCase) ||
