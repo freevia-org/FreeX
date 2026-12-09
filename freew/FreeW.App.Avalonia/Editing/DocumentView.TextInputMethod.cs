@@ -185,10 +185,8 @@ public sealed partial class DocumentView
             || !IsTextInputMethodBoundary(context.Text, context.Selection.Start)
             || !IsTextInputMethodBoundary(context.Text, context.Selection.End))
             return null;
-        // The portable ordinary-body coalescer does not compare character-style identities.
-        // Replacing a prefix can otherwise merge its new plain run with an untouched styled suffix.
-        if (context.Story == TextInputStory.Body && context.Paragraph!.Runs.Any(run => run.StyleId is not null))
-            return null;
+        // Ordinary BODY edits retain character-style identities in the portable coalescer.
+        // Styled marked-text authority is checked separately before either preedit client is prepared.
         if (context.Paragraph is { } source && context.Story is TextInputStory.Body or TextInputStory.Cell
             && KeyboardParagraphText(new(source, context.BlockIndex, context.Row, context.Column, context.ParagraphIndex)) != context.Text)
             return null;
