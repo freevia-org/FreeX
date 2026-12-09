@@ -130,6 +130,91 @@ public sealed class NoteCharacterFormattingPolicyTests
         accepted.StyleId.Should().BeNull(); accepted.FormatRevision.Should().BeNull("history replays accepted data");
     }
 
+    [Fact]
+    public void PartialPlainClearKeepsRawSeamsRedoAndAnUnselectedShapePayload()
+    {
+        var f = Create("ordered", false); f.Paragraph.Runs[2].Formatting = RunFormatting.Default;
+        f.Document.Styles["Emphasis"] = new DocumentStyle { Id = "Emphasis", Name = "Emphasis", Type = StyleType.Character,
+            Run = new() { Italic = true } };
+        var shape = new Shape { WidthPt = 40, HeightPt = 20 };
+        var sibling = new Run("") { Shape = shape }; f.Paragraph.Runs.Add(sibling);
+        var original = f.Paragraph.Runs.ToArray(); var mark = f.Paragraph.MarkFormatting;
+        var bold = NoteLiteralEditPlanner.PrepareFormatting(f.Address, 4, 8,
+            value => value with { Bold = true }, CharacterStyleUpdate.Preserve);
+        bold.Should().NotBeNull(); f.View.Execute(bold!);
+        var acceptedBold = f.Paragraph.Runs.ToArray(); AssertShape();
+        f.Owner.Undo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(original);
+        var before = Snapshot(f.Paragraph);
+        var noOp = NoteLiteralEditPlanner.PrepareFormatting(f.Address, 5, 7,
+            _ => RunFormatting.Default, CharacterStyleUpdate.Clear);
+        noOp.Should().NotBeNull(); f.View.Execute(noOp!);
+        Snapshot(f.Paragraph).Should().Be(before); f.Paragraph.Runs.Should().Equal(original);
+        f.Paragraph.Runs[2].Should().BeSameAs(original[2]); f.Paragraph.Runs[2].Text.Should().Be("TAIL");
+        f.Paragraph.MarkFormatting.Should().BeSameAs(mark); f.Owner.CanUndo.Should().BeFalse(); f.Owner.CanRedo.Should().BeTrue();
+        AssertShape(); f.Owner.Redo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(acceptedBold);
+        f.Paragraph.Runs.Single(run => run.Text == "TAIL").Formatting.Bold.Should().BeTrue(); AssertShape();
+        f.Owner.Undo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(original);
+
+        var set = NoteLiteralEditPlanner.PrepareFormatting(f.Address, 5, 7,
+            value => value, CharacterStyleUpdate.Set("Emphasis"));
+        set.Should().NotBeNull(); f.View.Execute(set!);
+        f.Paragraph.Runs.Where(run => run.Text.Length > 0).Select(run => run.Text).Should().Equal("DROP", "T", "AI", "L");
+        var selected = f.Paragraph.Runs.Single(run => run.Text == "AI");
+        selected.StyleId.Should().Be("Emphasis"); selected.Formatting.Should().Be(RunFormatting.Default);
+        var acceptedSet = f.Paragraph.Runs.ToArray(); f.Owner.CanRedo.Should().BeFalse(); AssertShape();
+        f.Owner.Undo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(original); AssertShape();
+        f.Owner.Redo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(acceptedSet); AssertShape();
+
+        void AssertShape()
+        {
+            f.Paragraph.Runs.Single(run => run.Shape is not null).Shape.Should().BeSameAs(shape);
+            shape.WidthPt.Should().Be(40); shape.HeightPt.Should().Be(20);
+            f.Paragraph.Runs[0].NoteReferenceMark.Should().Be(NoteReferenceMarkKind.Footnote);
+            f.Paragraph.Runs[0].Text.Should().BeEmpty(); f.Paragraph.PlainText.Should().Be("DROPTAIL");
+            f.Body.PlainText.Should().Be("BODY");
+        }
+    }
+
+    [Fact]
+    public void PartialStyleClearKeepsBookmarkLiteralOffsetsAndExactBoundaryHistory()
+    {
+        var f = Create("legacy", true); var original = f.Paragraph.Runs.ToArray();
+        var start = new BookmarkBoundary("tail-pair", BookmarkBoundaryKind.Start, 2, "TailBookmark");
+        var end = new BookmarkBoundary("tail-pair", BookmarkBoundaryKind.End, 3);
+        f.Paragraph.BookmarkNames.Add("TailBookmark"); f.Paragraph.BookmarkBoundaries.AddRange([start, end]);
+        var mark = f.Paragraph.MarkFormatting; AssertBookmark();
+        var command = NoteLiteralEditPlanner.PrepareFormatting(f.Address, 5, 7,
+            _ => RunFormatting.Default, CharacterStyleUpdate.Clear);
+        command.Should().NotBeNull(); f.View.Execute(command!);
+        f.Paragraph.Runs.Select(run => run.Text).Should().Equal("", "DROP", "T", "AI", "L");
+        f.Paragraph.Runs.Select(run => run.StyleId).Should().Equal("MarkerCharacter", null, "CaseUnderline", null, "CaseUnderline");
+        f.Paragraph.BookmarkBoundaries.Select(value => value.RunIndex).Should().Equal(2, 5);
+        var acceptedRuns = f.Paragraph.Runs.ToArray(); var acceptedBoundaries = f.Paragraph.BookmarkBoundaries.ToArray();
+        AssertBookmark();
+        f.Owner.Undo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(original);
+        f.Paragraph.BookmarkBoundaries.Should().Equal(start, end);
+        f.Paragraph.BookmarkBoundaries[0].Should().BeSameAs(start); f.Paragraph.BookmarkBoundaries[1].Should().BeSameAs(end);
+        AssertBookmark(); f.Owner.CanUndo.Should().BeFalse();
+        f.Owner.Redo().Should().BeTrue(); f.Paragraph.Runs.Should().Equal(acceptedRuns);
+        f.Paragraph.BookmarkBoundaries.Should().Equal(acceptedBoundaries);
+        for (var index = 0; index < acceptedBoundaries.Length; index++)
+            f.Paragraph.BookmarkBoundaries[index].Should().BeSameAs(acceptedBoundaries[index]);
+        AssertBookmark(); f.Owner.CanRedo.Should().BeFalse();
+
+        void AssertBookmark()
+        {
+            f.Paragraph.BookmarkNames.Should().Equal("TailBookmark");
+            f.Paragraph.BookmarkBoundaries.Select(value => value.PairKey).Should().Equal("tail-pair", "tail-pair");
+            f.Paragraph.BookmarkBoundaries.Select(value => value.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
+            var offsets = f.Paragraph.BookmarkBoundaries.Select(boundary => f.Paragraph.Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length)).ToArray();
+            offsets.Should().Equal(4, 8); f.Paragraph.PlainText[offsets[0]..offsets[1]].Should().Be("TAIL");
+            f.Paragraph.Runs[0].Text.Should().BeEmpty(); f.Paragraph.Runs[0].NoteReferenceMark.Should().Be(NoteReferenceMarkKind.Footnote);
+            f.Paragraph.Runs[0].StyleId.Should().Be("MarkerCharacter");
+            f.Paragraph.Runs[0].Formatting.Should().BeSameAs(original[0].Formatting); f.Paragraph.MarkFormatting.Should().BeSameAs(mark);
+            f.Address.IsCurrent.Should().BeTrue(); f.Body.PlainText.Should().Be("BODY");
+        }
+    }
+
     private static NoteParagraphRunEditCommand? Prepare(Fixture f) => NoteLiteralEditPlanner.PrepareFormatting(
         f.Address, 4, 8, _ => RunFormatting.Default, CharacterStyleUpdate.Clear, Author, Date);
     private static string Snapshot(Paragraph paragraph) => JsonSerializer.Serialize(paragraph);
