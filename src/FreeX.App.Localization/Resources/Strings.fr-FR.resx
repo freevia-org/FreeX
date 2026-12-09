@@ -19725,4 +19725,2065 @@ and {0} more.</value>&#xD;
   <data name="Backstage_New_TemplateFolderUnavailable" xml:space="preserve">
     <value>Le dossier des modèles personnels n'est pas disponible. Choisissez à nouveau le dossier.</value>
   </data>
+  <data name="PivotSort_ValueFieldRequired" xml:space="preserve">
+    <value>Ajoutez un champ de valeur au tableau croisé dynamique avant de trier par valeurs.</value>
+  </data>
+  <data name="ClipboardFeedback_CopyMultipleSelectionUnsupported" xml:space="preserve">
+    <value>La copie ne prend pas encore en charge les sélections multiples.</value>
+  </data>
+  <data name="ClipboardFeedback_CutMultipleSelectionUnsupported" xml:space="preserve">
+    <value>Couper ne prend pas encore en charge les sélections multiples.</value>
+  </data>
+  <data name="ClipboardFeedback_ReadFailed" xml:space="preserve">
+    <value>Le Presse-papiers est occupé. Réessayez de coller.</value>
+  </data>
+  <data name="ClipboardFeedback_PasteMultipleSelectionUnsupported" xml:space="preserve">
+    <value>Coller ne prend pas encore en charge les sélections multiples.</value>
+  </data>
+  <data name="ClipboardFeedback_PasteSpecialMultipleSelectionUnsupported" xml:space="preserve">
+    <value>Le collage spécial ne prend pas encore en charge les sélections multiples.</value>
+  </data>
+  <data name="FormatCells_GeneralFormatDescription" xml:space="preserve">
+    <value>Les cellules au format Standard n’ont pas de format de nombre spécifique.</value>
+  </data>
+  <data name="FormatCells_TextOrientation" xml:space="preserve">
+    <value>Orientation du texte</value>
+  </data>
+  <data name="FormatCells_TextDirection" xml:space="preserve">
+    <value>Orientation du texte</value>
+  </data>
+  <data name="PageSetup_B4257X364Mm" xml:space="preserve">
+    <value>B4 (257 x 364 mm)</value>
+  </data>
+  <data name="PageSetup_B5176X250Mm" xml:space="preserve">
+    <value>B5 (176 x 250 mm)</value>
+  </data>
+  <data name="PageSetup_Tabloid11X17" xml:space="preserve">
+    <value>Tabloïd (11 x 17)</value>
+  </data>
+  <data name="PageSetup_Executive725X105" xml:space="preserve">
+    <value>Exécutive (7,25 x 10,5)</value>
+  </data>
+  <data name="PageSetup_A3297X420Mm" xml:space="preserve">
+    <value>A3 (297 x 420 mm)</value>
+  </data>
+  <data name="PageSetup_A5148X210Mm" xml:space="preserve">
+    <value>A5 (148 x 210 mm)</value>
+  </data>
+  <data name="PageSetup_Statement55X85" xml:space="preserve">
+    <value>Relevé (5,5 x 8,5)</value>
+  </data>
+  <data name="PageSetup_PrintButton" xml:space="preserve">
+    <value>Imprimer...</value>
+  </data>
+  <data name="PageSetup_PrintPreviewButton" xml:space="preserve">
+    <value>Aperçu avant impression</value>
+  </data>
+  <data name="PageSetup_OptionsButton" xml:space="preserve">
+    <value>Options...</value>
+  </data>
+  <data name="FillSeries_Trend" xml:space="preserve">
+    <value>Tendance</value>
+  </data>
+  <data name="DrawingInteract_Deleted" xml:space="preserve">
+    <value>Objet de dessin supprimé.</value>
+  </data>
+  <data name="SelectionPane_Delete" xml:space="preserve">
+    <value>Supprimer</value>
+  </data>
+  <data name="RibbonWire_PaperB4" xml:space="preserve">
+    <value>Taille du papier définie sur B4 (JIS).</value>
+  </data>
+  <data name="RibbonWire_PaperB5" xml:space="preserve">
+    <value>Taille du papier définie sur B5 (JIS).</value>
+  </data>
+  <data name="RibbonWire_PaperExecutive" xml:space="preserve">
+    <value>Taille du papier définie sur Exécutive.</value>
+  </data>
+  <data name="RibbonWire_PaperStatement" xml:space="preserve">
+    <value>Taille du papier définie sur Relevé.</value>
+  </data>
+  <data name="RibbonWire_PaperTabloid" xml:space="preserve">
+    <value>Taille du papier définie sur Tabloïd.</value>
+  </data>
+  <data name="RibbonWire_PaperA3" xml:space="preserve">
+    <value>Taille du papier définie sur A3.</value>
+  </data>
+  <data name="RibbonWire_PaperA5" xml:space="preserve">
+    <value>Taille du papier définie sur A5.</value>
+  </data>
+  <data name="Backstage_Info_FormulaErrorsLabel" xml:space="preserve">
+    <value>Erreurs de formule :</value>
+  </data>
+  <data name="Print_ConnectingToPrinter" xml:space="preserve">
+    <value>Lecture des paramètres de l’imprimante…</value>
+  </data>
+  <data name="Print_PrinterOptionDefault" xml:space="preserve">
+    <value>Valeur par défaut de l’imprimante</value>
+  </data>
+  <data name="Print_PrinterOptionDefaultWithValue" xml:space="preserve">
+    <value>Valeur par défaut de l’imprimante ({0})</value>
+  </data>
+  <data name="Print_PrinterOptionsEmpty" xml:space="preserve">
+    <value>Cette imprimante n’a pas de paramètres supplémentaires.</value>
+  </data>
+  <data name="Print_PrinterOptionsUnavailable" xml:space="preserve">
+    <value>Impossible de lire les paramètres de l’imprimante.</value>
+  </data>
+  <data name="Print_UsePrinterDefaults" xml:space="preserve">
+    <value>Utiliser les valeurs par défaut de l’imprimante</value>
+  </data>
+  <data name="Print_ReadyStatus" xml:space="preserve">
+    <value>Choisissez l’imprimante et les paramètres d’impression.</value>
+  </data>
+  <data name="Print_CopiesOutOfRange" xml:space="preserve">
+    <value>Le nombre de copies doit être compris entre 1 et 999.</value>
+  </data>
+  <data name="Print_FirstPageInvalid" xml:space="preserve">
+    <value>Entrez un numéro de première page positif.</value>
+  </data>
+  <data name="Print_LastPageBeforeFirstPage" xml:space="preserve">
+    <value>La dernière page doit être supérieure ou égale à la première page.</value>
+  </data>
+  <data name="GetData_ImportingStatus" xml:space="preserve">
+    <value>Importation de {0}</value>
+  </data>
+  <data name="ChartLoc_SwitchRowColumn" xml:space="preserve">
+    <value>Intervertir les lignes/colonnes</value>
+  </data>
+  <data name="ChartLoc_SeriesPanelTitle" xml:space="preserve">
+    <value>Entrées de légende (série)</value>
+  </data>
+  <data name="ChartLoc_SeriesListHelpText" xml:space="preserve">
+    <value>Le nom et les valeurs sont déduits de la plage de graphique sélectionnée.</value>
+  </data>
+  <data name="ChartLoc_AxisLabelsPanelTitle" xml:space="preserve">
+    <value>Étiquettes de l’axe horizontal (abscisse)</value>
+  </data>
+  <data name="ChartLoc_AxisLabelsListHelpText" xml:space="preserve">
+    <value>Les étiquettes d’axe sont déduites de la première colonne de catégories.</value>
+  </data>
+  <data name="ChartLoc_AddSeriesButton" xml:space="preserve">
+    <value>Ajouter une série</value>
+  </data>
+  <data name="ChartLoc_EditSeriesButton" xml:space="preserve">
+    <value>Modifier la série</value>
+  </data>
+  <data name="ChartLoc_RemoveSeriesButton" xml:space="preserve">
+    <value>Supprimer la série</value>
+  </data>
+  <data name="ChartLoc_EditAxisLabelsButton" xml:space="preserve">
+    <value>Modifier les étiquettes d’axe</value>
+  </data>
+  <data name="ChartLoc_HiddenEmptyCellsButton" xml:space="preserve">
+    <value>Cellules masquées et vides</value>
+  </data>
+  <data name="ChartLoc_HiddenEmptyCellsTitle" xml:space="preserve">
+    <value>Paramètres des cellules masquées et vides</value>
+  </data>
+  <data name="ChartLoc_HiddenEmptyCellsMessage" xml:space="preserve">
+    <value>Les lignes et colonnes masquées ne sont pas tracées. Les cellules vides sont affichées sous forme d’intervalles.</value>
+  </data>
+  <data name="ChartLoc_InvalidRangeMessage" xml:space="preserve">
+    <value>Entrez une plage de données de graphique valide.</value>
+  </data>
+  <data name="ChartElement_Selected" xml:space="preserve">
+    <value>Sélectionné : {0}</value>
+  </data>
+  <data name="ChartElement_Deleted" xml:space="preserve">
+    <value>Supprimé : {0}</value>
+  </data>
+  <data name="ChartElement_CannotDelete" xml:space="preserve">
+    <value>Impossible de supprimer {0}.</value>
+  </data>
+  <data name="ChartElement_ChartArea" xml:space="preserve">
+    <value>Zone de graphique</value>
+  </data>
+  <data name="ChartElement_PlotArea" xml:space="preserve">
+    <value>Zone de traçage</value>
+  </data>
+  <data name="ChartElement_ChartTitle" xml:space="preserve">
+    <value>Titre du graphique</value>
+  </data>
+  <data name="ChartElement_Legend" xml:space="preserve">
+    <value>Légende</value>
+  </data>
+  <data name="ChartElement_CategoryAxis" xml:space="preserve">
+    <value>Axe des abscisses</value>
+  </data>
+  <data name="ChartElement_ValueAxis" xml:space="preserve">
+    <value>Axe des ordonnées</value>
+  </data>
+  <data name="ChartElement_SecondaryValueAxis" xml:space="preserve">
+    <value>Axe des ordonnées secondaire</value>
+  </data>
+  <data name="ChartElement_CategoryAxisTitle" xml:space="preserve">
+    <value>Titre de l’axe des abscisses</value>
+  </data>
+  <data name="ChartElement_ValueAxisTitle" xml:space="preserve">
+    <value>Titre de l’axe des ordonnées</value>
+  </data>
+  <data name="ChartElement_CategoryGridlines" xml:space="preserve">
+    <value>Quadrillage principal de l’axe des abscisses</value>
+  </data>
+  <data name="ChartElement_ValueGridlines" xml:space="preserve">
+    <value>Quadrillage principal de l’axe des ordonnées</value>
+  </data>
+  <data name="ChartElement_Series" xml:space="preserve">
+    <value>Série « {0} »</value>
+  </data>
+  <data name="ChartElement_SeriesDataLabels" xml:space="preserve">
+    <value>Étiquettes de données de la série « {0} »</value>
+  </data>
+  <data name="ChartElement_Trendline" xml:space="preserve">
+    <value>Courbe de tendance</value>
+  </data>
+  <data name="ChartElement_SeriesTrendline" xml:space="preserve">
+    <value>Courbe de tendance de la série « {0} »</value>
+  </data>
+  <data name="ChartElement_ErrorBars" xml:space="preserve">
+    <value>Barres d’erreur</value>
+  </data>
+  <data name="ChartElement_SeriesErrorBars" xml:space="preserve">
+    <value>Barres d’erreur de la série « {0} »</value>
+  </data>
+  <data name="ChartElement_DataPoint" xml:space="preserve">
+    <value>Série « {0} » Point {1}</value>
+  </data>
+  <data name="ChartElement_LegendEntry" xml:space="preserve">
+    <value>Entrée de légende « {0} »</value>
+  </data>
+  <data name="ChartElement_SecondaryAxisTitle" xml:space="preserve">
+    <value>Titre de l’axe des ordonnées secondaire</value>
+  </data>
+  <data name="ChartElement_DataLabels" xml:space="preserve">
+    <value>Étiquettes de données</value>
+  </data>
+  <data name="ChartFormatPane_Title" xml:space="preserve">
+    <value>Mettre en forme {0}</value>
+  </data>
+  <data name="ChartFormatPane_MoreOptions" xml:space="preserve">
+    <value>Plus d’options...</value>
+  </data>
+  <data name="ChartFormatPane_Close" xml:space="preserve">
+    <value>Fermer</value>
+  </data>
+  <data name="ChartFormatPane_AutomationName" xml:space="preserve">
+    <value>Volet Format</value>
+  </data>
+  <data name="ChartFormatPane_ChartTitleText" xml:space="preserve">
+    <value>Titre du graphique</value>
+  </data>
+  <data name="ChartFormatPane_TitleText" xml:space="preserve">
+    <value>Texte du titre</value>
+  </data>
+  <data name="ChartFormatPane_AxisTitleText" xml:space="preserve">
+    <value>Texte du titre de l’axe</value>
+  </data>
+  <data name="ChartFormatPane_ShowLegend" xml:space="preserve">
+    <value>Afficher la légende</value>
+  </data>
+  <data name="ChartFormatPane_LegendPosition" xml:space="preserve">
+    <value>Position de la légende</value>
+  </data>
+  <data name="ChartFormatPane_LegendOverlay" xml:space="preserve">
+    <value>Afficher la légende sur le graphique</value>
+  </data>
+  <data name="ChartFormatPane_FontSize" xml:space="preserve">
+    <value>Taille de police</value>
+  </data>
+  <data name="ChartFormatPane_ResetPosition" xml:space="preserve">
+    <value>Réinitialiser la position et la taille</value>
+  </data>
+  <data name="ChartFormatPane_ShowDataLabels" xml:space="preserve">
+    <value>Afficher les étiquettes de données</value>
+  </data>
+  <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
+    <value>Épaisseur de la bordure</value>
+  </data>
+  <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
+    <value>Afficher les étiquettes d’axe</value>
+  </data>
+  <data name="ChartFormatPane_LabelFontSize" xml:space="preserve">
+    <value>Taille de police des étiquettes</value>
+  </data>
+  <data name="ChartFormatPane_MajorGridlines" xml:space="preserve">
+    <value>Quadrillage principal</value>
+  </data>
+  <data name="ChartFormatPane_AxisMinimum" xml:space="preserve">
+    <value>Minimum</value>
+  </data>
+  <data name="ChartFormatPane_AxisMaximum" xml:space="preserve">
+    <value>Maximum</value>
+  </data>
+  <data name="ChartFormatPane_AxisMajorUnit" xml:space="preserve">
+    <value>Unité principale</value>
+  </data>
+  <data name="ChartFormatPane_LogScale" xml:space="preserve">
+    <value>Échelle logarithmique</value>
+  </data>
+  <data name="ChartFormatPane_ResetBounds" xml:space="preserve">
+    <value>Rétablir les limites automatiques</value>
+  </data>
+  <data name="ChartFormatPane_LabelValue" xml:space="preserve">
+    <value>Valeur</value>
+  </data>
+  <data name="ChartFormatPane_LabelCategory" xml:space="preserve">
+    <value>Nom de catégorie</value>
+  </data>
+  <data name="ChartFormatPane_LabelSeries" xml:space="preserve">
+    <value>Nom de série</value>
+  </data>
+  <data name="ChartFormatPane_LabelPercentage" xml:space="preserve">
+    <value>Pourcentage</value>
+  </data>
+  <data name="ChartFormatPane_LabelPosition" xml:space="preserve">
+    <value>Position de l’étiquette</value>
+  </data>
+  <data name="ChartFormatPane_PositionTop" xml:space="preserve">
+    <value>Haut</value>
+  </data>
+  <data name="ChartFormatPane_PositionBottom" xml:space="preserve">
+    <value>Bas</value>
+  </data>
+  <data name="ChartFormatPane_PositionLeft" xml:space="preserve">
+    <value>Gauche</value>
+  </data>
+  <data name="ChartFormatPane_PositionRight" xml:space="preserve">
+    <value>Droite</value>
+  </data>
+  <data name="ChartFormatPane_PositionTopRight" xml:space="preserve">
+    <value>En haut à droite</value>
+  </data>
+  <data name="ChartFormatPane_PositionBestFit" xml:space="preserve">
+    <value>Ajustement optimal</value>
+  </data>
+  <data name="ChartFormatPane_PositionCenter" xml:space="preserve">
+    <value>Centre</value>
+  </data>
+  <data name="ChartFormatPane_PositionInsideEnd" xml:space="preserve">
+    <value>Bord intérieur</value>
+  </data>
+  <data name="ChartFormatPane_PositionOutsideEnd" xml:space="preserve">
+    <value>Bord extérieur</value>
+  </data>
+  <data name="ChartFormatPane_ShowTrendline" xml:space="preserve">
+    <value>Afficher la courbe de tendance</value>
+  </data>
+  <data name="ChartFormatPane_TrendlineEquation" xml:space="preserve">
+    <value>Afficher l’équation sur le graphique</value>
+  </data>
+  <data name="ChartFormatPane_TrendlineRSquared" xml:space="preserve">
+    <value>Afficher le coefficient de détermination (R²) sur le graphique</value>
+  </data>
+  <data name="ChartFormatPane_ShowErrorBars" xml:space="preserve">
+    <value>Afficher les barres d’erreur</value>
+  </data>
+  <data name="ChartFormatPane_SeriesFillColor" xml:space="preserve">
+    <value>Couleur de remplissage (#RRVVBB)</value>
+  </data>
+  <data name="ChartFormatPane_SeriesLineColor" xml:space="preserve">
+    <value>Couleur du trait (#RRVVBB)</value>
+  </data>
+  <data name="ChartFormatPane_SeriesLineWidth" xml:space="preserve">
+    <value>Largeur du trait</value>
+  </data>
+  <data name="ChartFormatPane_SeriesDashStyle" xml:space="preserve">
+    <value>Type de tiret</value>
+  </data>
+  <data name="ChartFormatPane_SeriesMarkerStyle" xml:space="preserve">
+    <value>Type de marqueur</value>
+  </data>
+  <data name="ChartFormatPane_SeriesMarkerSize" xml:space="preserve">
+    <value>Taille du marqueur</value>
+  </data>
+  <data name="ChartFormatPane_StyleAutomatic" xml:space="preserve">
+    <value>Automatique</value>
+  </data>
+  <data name="ChartFormatPane_DashSolid" xml:space="preserve">
+    <value>Continu</value>
+  </data>
+  <data name="ChartFormatPane_DashDash" xml:space="preserve">
+    <value>Tiret</value>
+  </data>
+  <data name="ChartFormatPane_DashDot" xml:space="preserve">
+    <value>Point rond</value>
+  </data>
+  <data name="ChartFormatPane_MarkerNone" xml:space="preserve">
+    <value>Aucun</value>
+  </data>
+  <data name="ChartFormatPane_MarkerCircle" xml:space="preserve">
+    <value>Cercle</value>
+  </data>
+  <data name="ChartFormatPane_MarkerSquare" xml:space="preserve">
+    <value>Carré</value>
+  </data>
+  <data name="ChartFormatPane_MarkerDiamond" xml:space="preserve">
+    <value>Losange</value>
+  </data>
+  <data name="ChartFormatPane_MarkerTriangle" xml:space="preserve">
+    <value>Triangle</value>
+  </data>
+  <data name="ChartFormatPane_MarkerX" xml:space="preserve">
+    <value>Croix (X)</value>
+  </data>
+  <data name="ChartFormatPane_MarkerStar" xml:space="preserve">
+    <value>Étoile</value>
+  </data>
+  <data name="ChartFormatPane_MarkerPlus" xml:space="preserve">
+    <value>Plus</value>
+  </data>
+  <data name="ChartFormatPane_MarkerDot" xml:space="preserve">
+    <value>Point</value>
+  </data>
+  <data name="ChartFormatPane_MarkerDash" xml:space="preserve">
+    <value>Tiret</value>
+  </data>
+  <data name="ChartFormatPane_ErrorBarCaps" xml:space="preserve">
+    <value>Embouts</value>
+  </data>
+  <data name="InsertLoc_CfManageRulesApplied" xml:space="preserve">
+    <value>Modifications des règles de mise en forme conditionnelle appliquées</value>
+  </data>
+  <data name="InsertLoc_RemovedWindowSplit" xml:space="preserve">
+    <value>Fractionnement de la fenêtre supprimé</value>
+  </data>
+  <data name="MainLoc_CellsCount" xml:space="preserve">
+    <value>{0} cellules</value>
+  </data>
+  <data name="MainLoc_XpsExportUnavailable" xml:space="preserve">
+    <value>L’exportation XPS n’est pas disponible sur cette plateforme.</value>
+  </data>
+  <data name="MainLoc_XpsExportRequiresLocalPath" xml:space="preserve">
+    <value>L’exportation XPS nécessite un chemin de fichier local.</value>
+  </data>
+  <data name="MainLoc_XpsExportCanceled" xml:space="preserve">
+    <value>Exportation XPS annulée.</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerTitle" xml:space="preserve">
+    <value>Vérificateur d’accessibilité</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerNoIssues" xml:space="preserve">
+    <value>Aucun problème d’accessibilité détecté.</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerIssuesLabel" xml:space="preserve">
+    <value>Problèmes :</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerGoToButton" xml:space="preserve">
+    <value>Atteindre</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerGoToAutomationName" xml:space="preserve">
+    <value>Atteindre le problème d’accessibilité sélectionné</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerGoToHelpText" xml:space="preserve">
+    <value>Accédez au problème d’accessibilité sélectionné.</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerCloseAutomationName" xml:space="preserve">
+    <value>Fermer le Vérificateur d’accessibilité</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerCloseHelpText" xml:space="preserve">
+    <value>Fermez le Vérificateur d’accessibilité sans accéder à un problème.</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerIssueListAutomationName" xml:space="preserve">
+    <value>Problèmes d’accessibilité</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerIssueListHelpText" xml:space="preserve">
+    <value>Sélectionnez un problème d’accessibilité et choisissez Atteindre pour accéder à son emplacement dans le classeur.</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerResultAutomationName" xml:space="preserve">
+    <value>Résultat du Vérificateur d’accessibilité</value>
+  </data>
+  <data name="ShellLoc_AccessibilityCheckerResultHelpText" xml:space="preserve">
+    <value>Résume la vérification d’accessibilité du classeur lorsqu’aucun problème n’est détecté.</value>
+  </data>
+  <data name="TableLoc_ShiftNotInTable" xml:space="preserve">
+    <value>Sélectionnez d’abord une cellule dans un tableau.</value>
+  </data>
+  <data name="TableLoc_ShiftNeedsBodyCell" xml:space="preserve">
+    <value>Cette commande n’est pas disponible pour la partie du tableau sélectionnée.</value>
+  </data>
+  <data name="TableLoc_TtcWizardTitle" xml:space="preserve">
+    <value>Assistant Conversion - Étape {0} sur {1}</value>
+  </data>
+  <data name="TableLoc_TtcStep1Description" xml:space="preserve">
+    <value>Choisissez le type de fichier qui décrit le mieux vos données.</value>
+  </data>
+  <data name="TableLoc_TtcOriginalDataType" xml:space="preserve">
+    <value>Type de données d’origine</value>
+  </data>
+  <data name="TableLoc_TtcBack" xml:space="preserve">
+    <value>&lt; Précédent</value>
+  </data>
+  <data name="TableLoc_TtcNext" xml:space="preserve">
+    <value>Suivant &gt;</value>
+  </data>
+  <data name="TableLoc_TtcFinish" xml:space="preserve">
+    <value>Terminer</value>
+  </data>
+  <data name="TableLoc_ConsolidateCreateLinks" xml:space="preserve">
+    <value>Lier aux données source</value>
+  </data>
+  <data name="ShellLoc_SortedByColor" xml:space="preserve">
+    <value>Tri par couleur effectué</value>
+  </data>
+  <data name="StatusBar_CalculateText" xml:space="preserve">
+    <value>Calculer</value>
+  </data>
+  <data name="StatusBar_CapsLock" xml:space="preserve">
+    <value>VERR. MAJ</value>
+  </data>
+  <data name="StatusBar_NumLock" xml:space="preserve">
+    <value>VERR. NUM</value>
+  </data>
+  <data name="MainWindowMessage_ExternallyModifiedFileTitle" xml:space="preserve">
+    <value>Fichier modifié</value>
+  </data>
+  <data name="MainWindowMessage_ExternallyModifiedFileBody" xml:space="preserve">
+    <value>« {0} » a été modifié par un autre programme depuis que vous l’avez ouvert. Voulez-vous remplacer ces modifications par votre version ?</value>
+  </data>
+  <data name="PrintPreview_TwoPages" xml:space="preserve">
+    <value>Deux pages</value>
+  </data>
+  <data name="SortOptions_TextAsNumber" xml:space="preserve">
+    <value>Trier tout ce qui ressemble à un nombre, comme un nombre</value>
+  </data>
+  <data name="MainWindowMessage_ReadOnlyRecommendedTitle" xml:space="preserve">
+    <value>Lecture seule recommandée</value>
+  </data>
+  <data name="MainWindowMessage_ReadOnlyRecommendedBodyFormat" xml:space="preserve">
+    <value>L’auteur de « {0} » recommande d’ouvrir ce fichier en lecture seule, sauf si vous devez le modifier. Ouvrir en lecture seule ?</value>
+  </data>
+  <data name="MainWindowMessage_ReservationPasswordTitle" xml:space="preserve">
+    <value>Mot de passe</value>
+  </data>
+  <data name="MainWindowMessage_ReservationPasswordPromptFormat" xml:space="preserve">
+    <value>« {0} » est réservé en écriture. Entrez le mot de passe pour le modifier, ou cliquez sur Annuler pour l’ouvrir en lecture seule.</value>
+  </data>
+  <data name="MainWindowMessage_ReservationPasswordIncorrectBody" xml:space="preserve">
+    <value>Le mot de passe est incorrect. Le classeur va être ouvert en lecture seule.</value>
+  </data>
+  <data name="MainWindowMessage_LossyFormatFeatureLossTitle" xml:space="preserve">
+    <value>Perte de données possible</value>
+  </data>
+  <data name="MainWindowMessage_LossyFormatFeatureLossBodyFormat" xml:space="preserve">
+    <value>Les fichiers {0} ne prennent pas en charge les fonctionnalités de classeur telles que les feuilles de calcul multiples ou les graphiques. Si vous continuez, seules les données de la feuille de calcul active seront enregistrées ; les autres feuilles de calcul, les graphiques et la mise en forme seront perdus. Conserver ce format ?</value>
+  </data>
+  <data name="MainWindowMessage_SortAdjacentDataTitle" xml:space="preserve">
+    <value>Avertissement de tri</value>
+  </data>
+  <data name="MainWindowMessage_SortAdjacentDataBody" xml:space="preserve">
+    <value>Microsoft Excel a détecté des données à côté de votre sélection. Comme vous ne les avez pas sélectionnées, elles ne seront pas triées.
+
+Voulez-vous étendre la sélection pour inclure les données adjacentes, ou continuer avec la plage actuellement sélectionnée uniquement ?</value>
+  </data>
+  <data name="SelectDataSource_HiddenEmptyCells_ShowEmptyCellsAsLabel" xml:space="preserve">
+    <value>Afficher les cellules vides comme</value>
+  </data>
+  <data name="SelectDataSource_HiddenEmptyCells_GapsOption" xml:space="preserve">
+    <value>_Intervalles</value>
+  </data>
+  <data name="SelectDataSource_HiddenEmptyCells_ZeroOption" xml:space="preserve">
+    <value>_Zéro</value>
+  </data>
+  <data name="SelectDataSource_HiddenEmptyCells_ConnectOption" xml:space="preserve">
+    <value>_Relier les points de données par une courbe</value>
+  </data>
+  <data name="SelectDataSource_HiddenEmptyCells_ShowHiddenDataOption" xml:space="preserve">
+    <value>Afficher les _données des lignes et colonnes masquées</value>
+  </data>
+  <data name="Options_FormulaAutoComplete" xml:space="preserve">
+    <value>Saisie semi-automatique de formule</value>
+  </data>
+  <data name="Options_AutomaticallyFlashFill" xml:space="preserve">
+    <value>Remplissage _instantané automatique</value>
+  </data>
+  <data name="MainWindow_AutomationName_RenameSheetTab" xml:space="preserve">
+    <value>Renommer l’onglet de feuille</value>
+  </data>
+  <data name="MainWindow_Header_Heading3" xml:space="preserve">
+    <value>Titre 3</value>
+  </data>
+  <data name="MainWindow_Header_Heading4" xml:space="preserve">
+    <value>Titre 4</value>
+  </data>
+  <data name="MainWindow_Header_Title" xml:space="preserve">
+    <value>Titre</value>
+  </data>
+  <data name="MainWindow_Header_Currency" xml:space="preserve">
+    <value>Monétaire</value>
+  </data>
+  <data name="MainWindow_Header_Currency0" xml:space="preserve">
+    <value>Monétaire [0]</value>
+  </data>
+  <data name="MainWindow_Header_Comma" xml:space="preserve">
+    <value>Virgule</value>
+  </data>
+  <data name="MainWindow_Header_Comma0" xml:space="preserve">
+    <value>Milliers [0]</value>
+  </data>
+  <data name="MainWindow_Header_Percent" xml:space="preserve">
+    <value>Pourcentage</value>
+  </data>
+  <data name="MainWindow_Header_Hyperlink" xml:space="preserve">
+    <value>Lien hypertexte</value>
+  </data>
+  <data name="MainWindow_Header_FollowedHyperlink" xml:space="preserve">
+    <value>Lien hypertexte visité</value>
+  </data>
+  <data name="Startup_RecoveryPromptMultiple" xml:space="preserve">
+    <value>FreeX a trouvé des fichiers de récupération enregistrés automatiquement lors d’une session précédente qui s’est terminée de façon inattendue. Il reste {0} classeur(s) à examiner. Voulez-vous restaurer ce classeur ? (Dernier enregistrement automatique : {1})</value>
+  </data>
+  <data name="SelectionPane_DeleteButton" xml:space="preserve">
+    <value>_Supprimer</value>
+  </data>
+  <data name="ChartType_PieOfPie" xml:space="preserve">
+    <value>Secteurs de secteur</value>
+  </data>
+  <data name="ChartType_BarOfPie" xml:space="preserve">
+    <value>Barres de secteur</value>
+  </data>
+  <data name="MainWindowMessage_PrintFailedTitle" xml:space="preserve">
+    <value>Erreur d’impression</value>
+  </data>
+  <data name="Startup_RecoveryPromptNamedMultiple" xml:space="preserve">
+    <value>FreeX a trouvé un fichier de récupération enregistré automatiquement pour « {0} » lors d’une session précédente qui s’est terminée de façon inattendue. Il reste {1} classeur(s) à examiner. Voulez-vous restaurer ce classeur ? (Dernier enregistrement automatique : {2})</value>
+  </data>
+  <data name="Sort_Icon" xml:space="preserve">
+    <value>Icône</value>
+  </data>
+  <data name="Sort_SortOnCellIcon" xml:space="preserve">
+    <value>Icône de cellule</value>
+  </data>
+  <data name="NamedRange_NameAlreadyExistsInScopeMessage" xml:space="preserve">
+    <value>Le nom « {0} » existe déjà dans cette étendue.</value>
+  </data>
+  <data name="AutoFilter_SortByColor" xml:space="preserve">
+    <value>Trier par couleur</value>
+  </data>
+  <data name="MainWindow_AutomationName_InlineCellEditorFormat" xml:space="preserve">
+    <value>Éditeur de la cellule {0}</value>
+  </data>
+  <data name="NameDefinition_NameConflictsMessage" xml:space="preserve">
+    <value>Un nom est en conflit avec un nom existant. Réessayez avec un autre nom.</value>
+  </data>
+  <data name="Options_EnableIterativeCalculation" xml:space="preserve">
+    <value>Activer le _calcul itératif</value>
+  </data>
+  <data name="Options_MaximumIterations" xml:space="preserve">
+    <value>Nombre maximal d’itérations</value>
+  </data>
+  <data name="Options_MaximumChange" xml:space="preserve">
+    <value>Écart maximal</value>
+  </data>
+  <data name="Options_InvalidMaxIterationsMessage" xml:space="preserve">
+    <value>Le nombre maximal d’itérations doit être un nombre entier supérieur à zéro.</value>
+  </data>
+  <data name="Options_InvalidMaxChangeMessage" xml:space="preserve">
+    <value>L’écart maximal doit être un nombre supérieur ou égal à zéro.</value>
+  </data>
+  <data name="ConditionalFormatDialog_ThresholdType_Automatic" xml:space="preserve">
+    <value>Automatique</value>
+  </data>
+  <data name="MainWindowMessage_UpdateDiscardsOtherWindowChanges" xml:space="preserve">
+    <value>D’autres classeurs ouverts contiennent des modifications non enregistrées. L’installation de la mise à jour redémarre FreeX et ces modifications seront perdues. Enregistrez-les d’abord, ou sélectionnez OK pour installer quand même.</value>
+  </data>
+  <data name="MainWindowMessage_UpdateApplyFailed" xml:space="preserve">
+    <value>Impossible d’installer la mise à jour. FreeX exécute toujours la version précédente.</value>
+  </data>
+  <data name="Hyperlink_Browse" xml:space="preserve">
+    <value>_Parcourir...</value>
+  </data>
+  <data name="Hyperlink_BrowseForAFile" xml:space="preserve">
+    <value>Rechercher un fichier</value>
+  </data>
+  <data name="Hyperlink_ChooseALocalFileForThisHyperlink" xml:space="preserve">
+    <value>Choisissez un fichier local pour ce lien hypertexte.</value>
+  </data>
+  <data name="Hyperlink_CurrentFolder" xml:space="preserve">
+    <value>Dossier actif</value>
+  </data>
+  <data name="Hyperlink_CurrentFolderLinkLocation" xml:space="preserve">
+    <value>Emplacement du lien vers le dossier actif</value>
+  </data>
+  <data name="Hyperlink_CurrentFolderHeading" xml:space="preserve">
+    <value>Dossier actif</value>
+  </data>
+  <data name="Hyperlink_UseBrowseToChooseAFile" xml:space="preserve">
+    <value>Utilisez Parcourir... pour choisir un fichier</value>
+  </data>
+  <data name="Hyperlink_UseBrowseToChooseAnotherFile" xml:space="preserve">
+    <value>Utilisez Parcourir... pour choisir un autre fichier</value>
+  </data>
+  <data name="Hyperlink_LookIn" xml:space="preserve">
+    <value>Rechercher _dans :</value>
+  </data>
+  <data name="AutoFilter_SortByCellColor" xml:space="preserve">
+    <value>Trier par couleur de cellule {0}</value>
+  </data>
+  <data name="AutoFilter_SortByFontColor" xml:space="preserve">
+    <value>Trier par couleur de police {0}</value>
+  </data>
+  <data name="AutoFilter_ApplyThisSortByColor" xml:space="preserve">
+    <value>Trier cette colonne pour placer en haut les lignes correspondant à cette couleur.</value>
+  </data>
+  <data name="MainWindowMessage_FinishSaveOrOpenBeforeClosing" xml:space="preserve">
+    <value>Veuillez attendre la fin de l’enregistrement ou de l’ouverture en cours avant de fermer ce classeur.</value>
+  </data>
+  <data name="Startup_RecoveryPrompt" xml:space="preserve">
+    <value>FreeX a trouvé des fichiers de récupération enregistrés automatiquement lors d’une session précédente qui s’est terminée de façon inattendue. Voulez-vous restaurer le classeur non enregistré ? (Dernier enregistrement automatique : {0})</value>
+  </data>
+  <data name="FillSeriesStep_Trend" xml:space="preserve">
+    <value>Te_ndance</value>
+  </data>
+  <data name="MainWindowMessage_DeleteSheetsPrompt" xml:space="preserve">
+    <value>Supprimer les {0} feuilles sélectionnées ?</value>
+  </data>
+  <data name="SelectionPane_DeleteHelpText" xml:space="preserve">
+    <value>Supprimer l’objet sélectionné de la feuille lorsque vous cliquez sur OK.</value>
+  </data>
+  <data name="SelectionPane_DeleteAutomationName" xml:space="preserve">
+    <value>Supprimer l’objet sélectionné</value>
+  </data>
+  <data name="Startup_RecoveryPromptNamed" xml:space="preserve">
+    <value>FreeX a trouvé un fichier de récupération enregistré automatiquement pour « {0} » lors d’une session précédente qui s’est terminée de façon inattendue. Voulez-vous restaurer le classeur non enregistré ? (Dernier enregistrement automatique : {1})</value>
+  </data>
+  <data name="PrintPreview_FindMatchWholeWord" xml:space="preserve">
+    <value>Mot _entier uniquement</value>
+  </data>
+  <data name="PrintPreview_FindMatchDiacritic" xml:space="preserve">
+    <value>Respecter les _diacritiques</value>
+  </data>
+  <data name="PrintPreview_FindMatchKashida" xml:space="preserve">
+    <value>Respecter le _kashida</value>
+  </data>
+  <data name="PrintPreview_FindMatchAlefHamza" xml:space="preserve">
+    <value>Respecter l’_alef hamza</value>
+  </data>
+  <data name="AccessibilityChecker_AdditionalInformation" xml:space="preserve">
+    <value>Informations supplémentaires</value>
+  </data>
+  <data name="AccessibilityChecker_WhyFixHeader" xml:space="preserve">
+    <value>Pourquoi corriger :</value>
+  </data>
+  <data name="AccessibilityChecker_HowToFixHeader" xml:space="preserve">
+    <value>Comment corriger :</value>
+  </data>
+  <data name="AccessibilityChecker_StatusReady" xml:space="preserve">
+    <value>Prêt</value>
+  </data>
+  <data name="AccessibilityChecker_InspectionResults" xml:space="preserve">
+    <value>Résultats de l’inspection</value>
+  </data>
+  <data name="AccessibilityChecker_SectionErrors" xml:space="preserve">
+    <value>Erreurs</value>
+  </data>
+  <data name="AccessibilityChecker_SectionWarnings" xml:space="preserve">
+    <value>Avertissements</value>
+  </data>
+  <data name="AccessibilityChecker_SectionTips" xml:space="preserve">
+    <value>Conseils</value>
+  </data>
+  <data name="AccessibilityChecker_GroupMissingAltText" xml:space="preserve">
+    <value>Texte de remplacement manquant</value>
+  </data>
+  <data name="AccessibilityChecker_WhyMissingAltText" xml:space="preserve">
+    <value>Les personnes aveugles ou malvoyantes s’appuient sur le texte de remplacement pour comprendre les images, formes et autres objets.</value>
+  </data>
+  <data name="AccessibilityChecker_HowMissingAltText" xml:space="preserve">
+    <value>Ajoutez un texte de remplacement qui décrit le contenu et l’objectif de l’objet.</value>
+  </data>
+  <data name="AccessibilityChecker_HowMissingChartTitle" xml:space="preserve">
+    <value>Ajoutez un titre descriptif au graphique.</value>
+  </data>
+  <data name="AccessibilityChecker_HowMissingAxisTitle" xml:space="preserve">
+    <value>Ajoutez un titre descriptif à chaque axe du graphique.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupMissingTableHeader" xml:space="preserve">
+    <value>En-tête de tableau manquant</value>
+  </data>
+  <data name="AccessibilityChecker_WhyTableHeader" xml:space="preserve">
+    <value>Les lecteurs d’écran utilisent les en-têtes de tableau pour aider les utilisateurs à parcourir un tableau et à comprendre ses données.</value>
+  </data>
+  <data name="AccessibilityChecker_HowTableHeaderRow" xml:space="preserve">
+    <value>Activez la ligne d’en-tête du tableau.</value>
+  </data>
+  <data name="AccessibilityChecker_HowTableHeaderText" xml:space="preserve">
+    <value>Entrez un texte descriptif dans chaque cellule d’en-tête du tableau.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupGenericAltText" xml:space="preserve">
+    <value>Texte de remplacement difficile à comprendre</value>
+  </data>
+  <data name="AccessibilityChecker_WhyGenericAltText" xml:space="preserve">
+    <value>Un texte de remplacement générique, tel qu’un nom de fichier, ne décrit pas ce que montre un objet.</value>
+  </data>
+  <data name="AccessibilityChecker_HowGenericAltText" xml:space="preserve">
+    <value>Remplacez le texte de remplacement par une description du contenu et de l’objectif de l’objet.</value>
+  </data>
+  <data name="AccessibilityChecker_HowGenericChartTitle" xml:space="preserve">
+    <value>Remplacez le titre du graphique par une description de ce que montre le graphique.</value>
+  </data>
+  <data name="AccessibilityChecker_HowGenericAxisTitle" xml:space="preserve">
+    <value>Remplacez le titre de l’axe par une description de ce que mesure l’axe.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupLowContrast" xml:space="preserve">
+    <value>Contraste du texte difficile à lire</value>
+  </data>
+  <data name="AccessibilityChecker_WhyLowContrast" xml:space="preserve">
+    <value>Les personnes malvoyantes ou daltoniennes risquent de ne pas pouvoir lire un texte faiblement contrasté par rapport à son arrière-plan.</value>
+  </data>
+  <data name="AccessibilityChecker_HowLowContrast" xml:space="preserve">
+    <value>Augmentez le contraste entre le texte et sa couleur d’arrière-plan.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupMergedCells" xml:space="preserve">
+    <value>Cellules fusionnées</value>
+  </data>
+  <data name="AccessibilityChecker_WhyMergedCells" xml:space="preserve">
+    <value>Les cellules fusionnées compliquent la navigation dans une feuille de calcul pour les utilisateurs de lecteurs d’écran.</value>
+  </data>
+  <data name="AccessibilityChecker_HowMergedCells" xml:space="preserve">
+    <value>Annulez la fusion des cellules pour que les données soient lues dans un ordre prévisible.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupHyperlinkText" xml:space="preserve">
+    <value>Texte de lien hypertexte peu clair</value>
+  </data>
+  <data name="AccessibilityChecker_WhyHyperlinkText" xml:space="preserve">
+    <value>Les lecteurs d’écran lisent à voix haute le texte affiché des liens hypertexte ; une URL brute n’indique donc pas où mène le lien.</value>
+  </data>
+  <data name="AccessibilityChecker_HowHyperlinkText" xml:space="preserve">
+    <value>Modifiez le texte affiché pour décrire la destination du lien.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupDefaultTableHeader" xml:space="preserve">
+    <value>Texte d’en-tête de tableau par défaut</value>
+  </data>
+  <data name="AccessibilityChecker_WhyDefaultTableHeader" xml:space="preserve">
+    <value>Un texte d’en-tête par défaut tel que Colonne1 ne décrit pas le contenu d’une colonne de tableau.</value>
+  </data>
+  <data name="AccessibilityChecker_HowDefaultTableHeader" xml:space="preserve">
+    <value>Remplacez le texte d’en-tête par défaut par une description de chaque colonne.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupDuplicateTableHeader" xml:space="preserve">
+    <value>Texte d’en-tête de tableau en double</value>
+  </data>
+  <data name="AccessibilityChecker_WhyDuplicateTableHeader" xml:space="preserve">
+    <value>Un texte d’en-tête en double empêche les utilisateurs de lecteurs d’écran de distinguer les colonnes du tableau.</value>
+  </data>
+  <data name="AccessibilityChecker_HowDuplicateTableHeader" xml:space="preserve">
+    <value>Attribuez un en-tête unique à chaque colonne du tableau.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupDefaultSheetNames" xml:space="preserve">
+    <value>Noms de feuilles par défaut</value>
+  </data>
+  <data name="AccessibilityChecker_WhyDefaultSheetNames" xml:space="preserve">
+    <value>Des noms de feuilles descriptifs aident chacun, y compris les utilisateurs de lecteurs d’écran, à se repérer dans un classeur.</value>
+  </data>
+  <data name="AccessibilityChecker_HowDefaultSheetNames" xml:space="preserve">
+    <value>Renommez l’onglet de la feuille pour décrire son contenu.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupHiddenContent" xml:space="preserve">
+    <value>Contenu masqué</value>
+  </data>
+  <data name="AccessibilityChecker_WhyHiddenContent" xml:space="preserve">
+    <value>Les feuilles, lignes et colonnes masquées peuvent contenir des informations qui échappent aux utilisateurs de technologies d’assistance.</value>
+  </data>
+  <data name="AccessibilityChecker_HowHiddenSheet" xml:space="preserve">
+    <value>Affichez la feuille si son contenu doit être accessible à tous.</value>
+  </data>
+  <data name="AccessibilityChecker_HowHiddenRow" xml:space="preserve">
+    <value>Affichez les lignes si leur contenu doit être accessible à tous.</value>
+  </data>
+  <data name="AccessibilityChecker_HowHiddenColumn" xml:space="preserve">
+    <value>Affichez les colonnes si leur contenu doit être accessible à tous.</value>
+  </data>
+  <data name="AccessibilityChecker_GroupOther" xml:space="preserve">
+    <value>Autres problèmes d’accessibilité</value>
+  </data>
+  <data name="AccessibilityChecker_WhyOther" xml:space="preserve">
+    <value>Examinez cet élément pour faciliter l’utilisation du classeur par les personnes en situation de handicap.</value>
+  </data>
+  <data name="AccessibilityChecker_HowOther" xml:space="preserve">
+    <value>Suivez les conseils relatifs à ce problème pour améliorer l’accessibilité.</value>
+  </data>
+  <data name="ShellLoc_PasswordGroupHeader" xml:space="preserve">
+    <value>Mot de passe</value>
+  </data>
+  <data name="ShellLoc_ProtectWorksheetContentsHeader" xml:space="preserve">
+    <value>Protéger la feuille et le contenu des cellules verrouillées</value>
+  </data>
+  <data name="ShellLoc_CautionPasswordsCannotBeRecovered" xml:space="preserve">
+    <value>Attention : les mots de passe perdus ou oubliés ne peuvent pas être récupérés.</value>
+  </data>
+  <data name="Backstage_Account_LocalInfoHeading" xml:space="preserve">
+    <value>Informations du compte local</value>
+  </data>
+  <data name="Backstage_Account_FreeXUserNameLabel" xml:space="preserve">
+    <value>Nom d’utilisateur FreeX</value>
+  </data>
+  <data name="Backstage_Account_LocalOSAccountLabel" xml:space="preserve">
+    <value>Compte local du système d’exploitation</value>
+  </data>
+  <data name="Backstage_Account_DeviceRowLabel" xml:space="preserve">
+    <value>Appareil</value>
+  </data>
+  <data name="Backstage_Account_AppVersionLabel" xml:space="preserve">
+    <value>Version de l’application</value>
+  </data>
+  <data name="Backstage_Account_OptionsFileLabel" xml:space="preserve">
+    <value>Fichier d’options</value>
+  </data>
+  <data name="Backstage_Account_OptionsFileLocalProfile" xml:space="preserve">
+    <value>Paramètres du profil local</value>
+  </data>
+  <data name="Backstage_Account_CurrentWorkbookLabel" xml:space="preserve">
+    <value>Classeur actif</value>
+  </data>
+  <data name="Backstage_Account_CurrentWorkbookNotSaved" xml:space="preserve">
+    <value>Démo de parité (pas encore enregistré)</value>
+  </data>
+  <data name="Backstage_Account_SharingLabel" xml:space="preserve">
+    <value>Partage</value>
+  </data>
+  <data name="Backstage_Account_SharingSaveAsRequired" xml:space="preserve">
+    <value>Vous devez d’abord utiliser Enregistrer sous pour que le partage local puisse envoyer le classeur.</value>
+  </data>
+  <data name="Backstage_Account_ExportLabel" xml:space="preserve">
+    <value>Exporter</value>
+  </data>
+  <data name="Backstage_Account_ExportReadyLocal" xml:space="preserve">
+    <value>Prêt pour l’exportation PDF/XPS locale vers un chemin local choisi.</value>
+  </data>
+  <data name="Backstage_Account_CurrentWorkbookUnsaved" xml:space="preserve">
+    <value>Pas encore enregistré</value>
+  </data>
+  <data name="ConditionalFormatDialog_RuleType_CellValue" xml:space="preserve">
+    <value>Valeur de la cellule</value>
+  </data>
+  <data name="ConditionalFormatDialog_RuleType_TopBottom" xml:space="preserve">
+    <value>Haut / Bas</value>
+  </data>
+  <data name="ConditionalFormatDialog_RuleType_UniqueValues" xml:space="preserve">
+    <value>Valeurs uniques</value>
+  </data>
+  <data name="NormalizedOverwrite_CancelXpsHelpText" xml:space="preserve">
+    <value>Revenir sans exporter le fichier XPS.</value>
+  </data>
+  <data name="NormalizedOverwrite_XpsDetail" xml:space="preserve">
+    <value>FreeX a modifié le nom de fichier sélectionné pour utiliser l’extension .xps. Remplacer le fichier XPS existant ?</value>
+  </data>
+  <data name="NormalizedOverwrite_ReplaceXpsHelpText" xml:space="preserve">
+    <value>Remplacer le fichier XPS normalisé existant.</value>
+  </data>
+  <data name="NormalizedOverwrite_ReplaceXpsTitle" xml:space="preserve">
+    <value>Remplacer le fichier XPS ?</value>
+  </data>
+  <data name="ScenarioManager_MergeScenariosDialogTitle" xml:space="preserve">
+    <value>Fusionner des scénarios</value>
+  </data>
+  <data name="ScenarioManager_MergeOpenFailedMessage" xml:space="preserve">
+    <value>Impossible d’ouvrir le fichier sélectionné pour fusionner des scénarios.</value>
+  </data>
+  <data name="Backstage_SaveAs_CurrentFolder" xml:space="preserve">
+    <value>Dossier actif</value>
+  </data>
+  <data name="Backstage_SaveAs_RecentFolders" xml:space="preserve">
+    <value>Dossiers</value>
+  </data>
+  <data name="Backstage_New_PersonalTemplates" xml:space="preserve">
+    <value>Personnel</value>
+  </data>
+  <data name="Backstage_New_NoPersonalTemplates" xml:space="preserve">
+    <value>Aucun modèle personnel pour l’instant. Enregistrez un classeur en tant que modèle Excel (.xltx) dans votre dossier Modèles Office personnalisés pour le voir ici.</value>
+  </data>
+  <data name="Backstage_Home_NoRecentWorkbooks" xml:space="preserve">
+    <value>(Aucun classeur récent)</value>
+  </data>
+  <data name="Backstage_Open_Workbooks" xml:space="preserve">
+    <value>Classeurs</value>
+  </data>
+  <data name="Backstage_Open_SearchFolders" xml:space="preserve">
+    <value>Rechercher dans les dossiers récents</value>
+  </data>
+  <data name="Backstage_Open_Folders" xml:space="preserve">
+    <value>Dossiers</value>
+  </data>
+  <data name="Backstage_Open_NoRecentFolders" xml:space="preserve">
+    <value>(Aucun dossier récent)</value>
+  </data>
+  <data name="Backstage_Open_NoMatchingFolders" xml:space="preserve">
+    <value>(Aucun dossier correspondant)</value>
+  </data>
+  <data name="Backstage_Home_NoMatchingWorkbooks" xml:space="preserve">
+    <value>(Aucun classeur correspondant)</value>
+  </data>
+  <data name="Backstage_Home_NoPinnedWorkbooks" xml:space="preserve">
+    <value>Épinglez les classeurs que vous souhaitez retrouver facilement plus tard. Pointez sur un classeur de la liste Récent et cliquez sur l’icône d’épingle.</value>
+  </data>
+  <data name="Backstage_Feedback_AutomationHelpText" xml:space="preserve">
+    <value>Ouvrir le formulaire de signalement FreeX avec les détails de version et de plateforme préremplis.</value>
+  </data>
+  <data name="Backstage_Feedback_TooltipDescription" xml:space="preserve">
+    <value>Dites à l’équipe FreeX ce qui fonctionne et ce qui ne fonctionne pas. Ouvre le formulaire de signalement dans votre navigateur.</value>
+  </data>
+  <data name="Backstage_LiveInfo_WorkbookLabel" xml:space="preserve">
+    <value>Classeur</value>
+  </data>
+  <data name="Backstage_LiveInfo_LocationLabel" xml:space="preserve">
+    <value>Emplacement</value>
+  </data>
+  <data name="Backstage_LiveInfo_FormatLabel" xml:space="preserve">
+    <value>Format</value>
+  </data>
+  <data name="Backstage_LiveInfo_SizeLabel" xml:space="preserve">
+    <value>Taille</value>
+  </data>
+  <data name="Backstage_LiveInfo_LastModifiedLabel" xml:space="preserve">
+    <value>Dernière modification</value>
+  </data>
+  <data name="Backstage_LiveInfo_SheetsLabel" xml:space="preserve">
+    <value>Feuilles</value>
+  </data>
+  <data name="Backstage_LiveInfo_ActiveSheetLabel" xml:space="preserve">
+    <value>Feuille active</value>
+  </data>
+  <data name="Backstage_LiveInfo_ProtectionSectionHeader" xml:space="preserve">
+    <value>Protection</value>
+  </data>
+  <data name="Backstage_LiveInfo_StatisticsSectionHeader" xml:space="preserve">
+    <value>Statistiques</value>
+  </data>
+  <data name="Backstage_Print_Description" xml:space="preserve">
+    <value>Afficher un aperçu de la feuille de calcul active ou l’envoyer à une imprimante disponible.</value>
+  </data>
+  <data name="InsertFunction_SearchHelpText" xml:space="preserve">
+    <value>Tapez pour filtrer les fonctions par nom ou description.</value>
+  </data>
+  <data name="InsertFunction_FunctionSyntaxAutomationName" xml:space="preserve">
+    <value>Syntaxe de la fonction</value>
+  </data>
+  <data name="InsertFunction_FunctionDescriptionAutomationName" xml:space="preserve">
+    <value>Description de la fonction</value>
+  </data>
+  <data name="FunctionArguments_SelectWorksheetReferenceAutomationNameFormat" xml:space="preserve">
+    <value>Sélectionner une référence de feuille de calcul pour {0}</value>
+  </data>
+  <data name="GridInlineComment_PinnedNoteAutomationName" xml:space="preserve">
+    <value>Note épinglée</value>
+  </data>
+  <data name="GridInlineComment_NoteTitleFormat" xml:space="preserve">
+    <value>Note - {0}</value>
+  </data>
+  <data name="GridInlineComment_NoteAutomationName" xml:space="preserve">
+    <value>Note</value>
+  </data>
+  <data name="GridInlineComment_SaveButton" xml:space="preserve">
+    <value>Enregistrement</value>
+  </data>
+  <data name="GridInlineComment_CommentTitleFormat" xml:space="preserve">
+    <value>Commentaire - {0}</value>
+  </data>
+  <data name="GridInlineComment_CommentLabel" xml:space="preserve">
+    <value>Commentaire</value>
+  </data>
+  <data name="GridInlineComment_EditCommentLabel" xml:space="preserve">
+    <value>Modifier le commentaire</value>
+  </data>
+  <data name="GridInlineComment_ReplyLabel" xml:space="preserve">
+    <value>Répondre</value>
+  </data>
+  <data name="GridInlineComment_MarkAsResolved" xml:space="preserve">
+    <value>Marquer comme résolu</value>
+  </data>
+  <data name="GridInlineComment_ApplyButton" xml:space="preserve">
+    <value>Appliquer</value>
+  </data>
+  <data name="GridInlineComment_CancelButton" xml:space="preserve">
+    <value>Annuler</value>
+  </data>
+  <data name="GridInlineComment_ReplyToEditLabel" xml:space="preserve">
+    <value>Réponse à modifier</value>
+  </data>
+  <data name="GridInlineComment_SelectedReplyLabel" xml:space="preserve">
+    <value>Réponse sélectionnée</value>
+  </data>
+  <data name="GridInlineComment_UpdateReplyButton" xml:space="preserve">
+    <value>Mettre à jour la réponse</value>
+  </data>
+  <data name="GridInlineComment_DeleteReplyButton" xml:space="preserve">
+    <value>Supprimer la réponse</value>
+  </data>
+  <data name="GridInlineComment_EnterNoteMessage" xml:space="preserve">
+    <value>Entrez une note.</value>
+  </data>
+  <data name="GridInlineComment_SelectReplyAndEnterReplyMessage" xml:space="preserve">
+    <value>Sélectionnez une réponse et entrez le texte de la réponse.</value>
+  </data>
+  <data name="GridInlineComment_SaveFailedMessage" xml:space="preserve">
+    <value>Impossible d’enregistrer le commentaire.</value>
+  </data>
+  <data name="Options_CategoryLanguage" xml:space="preserve">
+    <value>Langue</value>
+  </data>
+  <data name="Options_CategoryEaseOfAccess" xml:space="preserve">
+    <value>Options d’ergonomie</value>
+  </data>
+  <data name="Options_CategoryAdvanced" xml:space="preserve">
+    <value>Options avancées</value>
+  </data>
+  <data name="Options_CategoryCustomizeRibbon" xml:space="preserve">
+    <value>Personnaliser le ruban</value>
+  </data>
+  <data name="Options_CategoryQuickAccessToolbar" xml:space="preserve">
+    <value>Barre d’outils Accès rapide</value>
+  </data>
+  <data name="Options_CategoryAddIns" xml:space="preserve">
+    <value>Compléments</value>
+  </data>
+  <data name="Options_CategoryTrustCenter" xml:space="preserve">
+    <value>Centre de gestion de la confidentialité</value>
+  </data>
+  <data name="Options_QuickAccessToolbarFileType" xml:space="preserve">
+    <value>Barre d’outils Accès rapide de FreeX</value>
+  </data>
+  <data name="Options_QuickAccessImportRequiresLocalPath" xml:space="preserve">
+    <value>L’importation de la barre d’outils Accès rapide nécessite un chemin de fichier local.</value>
+  </data>
+  <data name="Options_QuickAccessImportFailed" xml:space="preserve">
+    <value>Impossible d’importer la personnalisation de la barre d’outils Accès rapide.</value>
+  </data>
+  <data name="Options_QuickAccessExportRequiresLocalPath" xml:space="preserve">
+    <value>L’exportation de la barre d’outils Accès rapide nécessite un chemin de fichier local.</value>
+  </data>
+  <data name="DrawBorder_ModeActiveStatus" xml:space="preserve">
+    <value>Mode Tracer les bordures actif : cliquez ou faites glisser sur les cellules pour tracer des bordures. Appuyez sur Échap pour annuler.</value>
+  </data>
+  <data name="DrawBorder_ModeCancelledStatus" xml:space="preserve">
+    <value>Mode Tracer les bordures annulé.</value>
+  </data>
+  <data name="DrawBorder_FailedMessage" xml:space="preserve">
+    <value>Échec du traçage des bordures.</value>
+  </data>
+  <data name="DrawBorder_AppliedStatusFormat" xml:space="preserve">
+    <value>Bordures tracées appliquées à {0}</value>
+  </data>
+  <data name="KeyboardLoc_InsertedCurrentTime" xml:space="preserve">
+    <value>Heure actuelle insérée.</value>
+  </data>
+  <data name="KeyboardLoc_InsertedCurrentDate" xml:space="preserve">
+    <value>Date du jour insérée.</value>
+  </data>
+  <data name="KeyboardLoc_InsertCurrentDateOrTimeFailed" xml:space="preserve">
+    <value>Impossible d’insérer la date ou l’heure actuelle.</value>
+  </data>
+  <data name="KeyboardLoc_ShowingOutlineSymbols" xml:space="preserve">
+    <value>Symboles du plan affichés.</value>
+  </data>
+  <data name="KeyboardLoc_HidingOutlineSymbols" xml:space="preserve">
+    <value>Symboles du plan masqués.</value>
+  </data>
+  <data name="KeyboardLoc_ChangeOutlineSymbolsFailed" xml:space="preserve">
+    <value>Impossible de modifier les symboles du plan.</value>
+  </data>
+  <data name="KeyboardLoc_CopiedValueFromAbove" xml:space="preserve">
+    <value>Valeur copiée depuis la cellule du dessus.</value>
+  </data>
+  <data name="KeyboardLoc_CopiedFormulaFromAbove" xml:space="preserve">
+    <value>Formule copiée depuis la cellule du dessus.</value>
+  </data>
+  <data name="KeyboardLoc_CopyFromAboveFailed" xml:space="preserve">
+    <value>Impossible de copier depuis la cellule du dessus.</value>
+  </data>
+  <data name="KeyboardLoc_InsertedChartSheet" xml:space="preserve">
+    <value>Feuille graphique insérée.</value>
+  </data>
+  <data name="KeyboardLoc_NoTraceableDependents" xml:space="preserve">
+    <value>Aucun dépendant repérable</value>
+  </data>
+  <data name="KeyboardLoc_NoDirectDependents" xml:space="preserve">
+    <value>Aucun dépendant direct</value>
+  </data>
+  <data name="KeyboardLoc_NoTraceablePrecedents" xml:space="preserve">
+    <value>Aucun antécédent repérable</value>
+  </data>
+  <data name="KeyboardLoc_NoDirectPrecedents" xml:space="preserve">
+    <value>Aucun antécédent direct</value>
+  </data>
+  <data name="KeyboardLoc_SelectedFormulaDependents" xml:space="preserve">
+    <value>Dépendants de la formule sélectionnés.</value>
+  </data>
+  <data name="KeyboardLoc_SelectedFormulaPrecedents" xml:space="preserve">
+    <value>Antécédents de la formule sélectionnés.</value>
+  </data>
+  <data name="MainLoc_FormatPainterFailed" xml:space="preserve">
+    <value>Échec de Reproduire la mise en forme.</value>
+  </data>
+  <data name="SelectionMoveOverwrite_No" xml:space="preserve">
+    <value>Non</value>
+  </data>
+  <data name="DataValidation_SelectAValueFromList" xml:space="preserve">
+    <value>Choisissez une valeur autorisée pour la cellule active.</value>
+  </data>
+  <data name="SheetTabs_ContextHelpText" xml:space="preserve">
+    <value>Sélectionne cette feuille. Appuyez plusieurs fois sur F6 pour atteindre les onglets de feuille, utilisez les touches de direction pour changer de feuille, ou cliquez avec le bouton droit / appuyez sur Maj+F10 pour afficher les options de l’onglet.</value>
+  </data>
+  <data name="SheetTabs_SelectedAllVisibleStatus" xml:space="preserve">
+    <value>Toutes les feuilles visibles sélectionnées</value>
+  </data>
+  <data name="AccessibilityChecker_NavigateFailed" xml:space="preserve">
+    <value>Impossible d’accéder au problème d’accessibilité.</value>
+  </data>
+  <data name="CellEdit_FormulaErrorMessage" xml:space="preserve">
+    <value>Microsoft Excel a détecté une erreur dans cette formule. Vérifiez la formule et réessayez.</value>
+  </data>
+  <data name="CellEdit_FormulaErrorTitle" xml:space="preserve">
+    <value>Microsoft Excel</value>
+  </data>
+  <data name="CellEdit_InvalidValueMessage" xml:space="preserve">
+    <value>La valeur n’est pas valide.</value>
+  </data>
+  <data name="CellEdit_ValidationErrorTitle" xml:space="preserve">
+    <value>Erreur de validation</value>
+  </data>
+  <data name="Chart_AutomationNameFormat" xml:space="preserve">
+    <value>Graphique {0}</value>
+  </data>
+  <data name="Chart_SetAsTotalFailed" xml:space="preserve">
+    <value>Échec de Définir comme total.</value>
+  </data>
+  <data name="Chart_SetAsTotalStatus" xml:space="preserve">
+    <value>Définir comme total</value>
+  </data>
+  <data name="Chart_WaterfallPointAutomationNameFormat" xml:space="preserve">
+    <value>Point de cascade {0}</value>
+  </data>
+  <data name="ChartColor_DefaultDescriptionFormat" xml:space="preserve">
+    <value>{0} : (par défaut)</value>
+  </data>
+  <data name="ChartColor_DescriptionFormat" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
+  <data name="ChartLoc_InsertedChartStatusFormat" xml:space="preserve">
+    <value>Graphique {0} inséré</value>
+  </data>
+  <data name="Clipboard_UnavailableOnPlatform" xml:space="preserve">
+    <value>Presse-papiers non disponible sur cette plateforme.</value>
+  </data>
+  <data name="Comment_ConvertedNotesToComments" xml:space="preserve">
+    <value>Notes converties en commentaires.</value>
+  </data>
+  <data name="Comment_ToggledAllNotesVisibility" xml:space="preserve">
+    <value>Visibilité de toutes les notes basculée.</value>
+  </data>
+  <data name="Comment_ToggledNoteVisibility" xml:space="preserve">
+    <value>Visibilité de la note basculée.</value>
+  </data>
+  <data name="Common_Input" xml:space="preserve">
+    <value>Entrée</value>
+  </data>
+  <data name="Common_UnknownError" xml:space="preserve">
+    <value>Erreur inconnue</value>
+  </data>
+  <data name="DataTable_ValidationAutomationName" xml:space="preserve">
+    <value>Validation de la table de données</value>
+  </data>
+  <data name="DataTable_ValidationHelpText" xml:space="preserve">
+    <value>Affiche les messages de validation et d’erreur de la table de données.</value>
+  </data>
+  <data name="DrawingObject_PreviewHelpText" xml:space="preserve">
+    <value>Sélectionne cet aperçu d’objet de dessin dans la fenêtre du classeur.</value>
+  </data>
+  <data name="File_CloseFailedFormat" xml:space="preserve">
+    <value>Échec de la fermeture : {0}</value>
+  </data>
+  <data name="File_FinishOperationBeforeClosing" xml:space="preserve">
+    <value>Terminez l’ouverture ou l’enregistrement avant de fermer FreeX.</value>
+  </data>
+  <data name="File_FinishOperationBeforeQuitting" xml:space="preserve">
+    <value>Terminez l’ouverture ou l’enregistrement avant de quitter FreeX.</value>
+  </data>
+  <data name="File_FinishSavingBeforeEditing" xml:space="preserve">
+    <value>Terminez l’enregistrement avant de modifier des cellules.</value>
+  </data>
+  <data name="File_OpenCanceledMessage" xml:space="preserve">
+    <value>Ouverture annulée.</value>
+  </data>
+  <data name="File_OpenFailedFormat" xml:space="preserve">
+    <value>Échec de l’ouverture : {0}</value>
+  </data>
+  <data name="File_OpenRequiresLocalPath" xml:space="preserve">
+    <value>L’ouverture nécessite un chemin de fichier local.</value>
+  </data>
+  <data name="File_SaveAsRequiresLocalPath" xml:space="preserve">
+    <value>Enregistrer sous nécessite un chemin de fichier local.</value>
+  </data>
+  <data name="File_SaveCanceledMessage" xml:space="preserve">
+    <value>Enregistrement annulé.</value>
+  </data>
+  <data name="File_SaveFailedFormat" xml:space="preserve">
+    <value>Échec de l’enregistrement : {0}</value>
+  </data>
+  <data name="ForecastSheet_CreatedStatusFormat" xml:space="preserve">
+    <value>Feuille de prévision créée à partir de {0}</value>
+  </data>
+  <data name="FormatCells_BorderLineStyleAutomationName" xml:space="preserve">
+    <value>Style de trait de bordure</value>
+  </data>
+  <data name="FormatCells_BorderPresetAutomationName" xml:space="preserve">
+    <value>Bordure prédéfinie</value>
+  </data>
+  <data name="FormatCells_IndentLevelAutomationName" xml:space="preserve">
+    <value>Niveau de retrait</value>
+  </data>
+  <data name="FormControls_InteractionFailed" xml:space="preserve">
+    <value>Échec de l’interaction avec le contrôle de formulaire.</value>
+  </data>
+  <data name="FormulaPointMode_ResizeGripAutomationNameFormat" xml:space="preserve">
+    <value>Poignée de redimensionnement de la référence de formule pour {0}</value>
+  </data>
+  <data name="FreezePanes_FreezeFirstColumnFailed" xml:space="preserve">
+    <value>Échec de Figer la première colonne.</value>
+  </data>
+  <data name="FreezePanes_FreezePanesFailed" xml:space="preserve">
+    <value>Échec de Figer les volets.</value>
+  </data>
+  <data name="FreezePanes_FreezeTopRowFailed" xml:space="preserve">
+    <value>Échec de Figer la ligne supérieure.</value>
+  </data>
+  <data name="FreezePanes_FrozeFirstColumnSuccessAction" xml:space="preserve">
+    <value>Première colonne figée pour</value>
+  </data>
+  <data name="FreezePanes_FrozePanesSuccessAction" xml:space="preserve">
+    <value>Volets figés en</value>
+  </data>
+  <data name="FreezePanes_FrozeTopRowSuccessAction" xml:space="preserve">
+    <value>Ligne supérieure figée pour</value>
+  </data>
+  <data name="FreezePanes_UnfreezePanesFailed" xml:space="preserve">
+    <value>Échec de Libérer les volets.</value>
+  </data>
+  <data name="FreezePanes_UnfrozePanesSuccessAction" xml:space="preserve">
+    <value>Volets libérés pour</value>
+  </data>
+  <data name="GetData_ImportFailedMessage" xml:space="preserve">
+    <value>Échec de l’importation des données.</value>
+  </data>
+  <data name="Hyperlink_BookmarkButtonHelpText" xml:space="preserve">
+    <value>Choisissez un signet ou une référence de cellule dans la destination.</value>
+  </data>
+  <data name="Hyperlink_ScreenTipButtonHelpText" xml:space="preserve">
+    <value>Définissez le texte de l’info-bulle affichée lors du pointage sur le lien hypertexte.</value>
+  </data>
+  <data name="MacShare_FileNotFound" xml:space="preserve">
+    <value>{0} n’a pas trouvé {1}.</value>
+  </data>
+  <data name="MacShare_FileUrlFailed" xml:space="preserve">
+    <value>{0} n’a pas pu créer d’URL de fichier pour {1}.</value>
+  </data>
+  <data name="MacShare_NoActiveWindow" xml:space="preserve">
+    <value>{0} n’est pas disponible, car aucune fenêtre macOS n’est active.</value>
+  </data>
+  <data name="MainLoc_ActionRangeStatusFormat" xml:space="preserve">
+    <value>{0} {1}</value>
+  </data>
+  <data name="MainLoc_AdvancedFilterFailed" xml:space="preserve">
+    <value>Échec du filtre avancé.</value>
+  </data>
+  <data name="MainLoc_AlignmentFailed" xml:space="preserve">
+    <value>Échec de l’alignement.</value>
+  </data>
+  <data name="MainLoc_AppliedFillColorStatusFormat" xml:space="preserve">
+    <value>Couleur de remplissage appliquée à {0}</value>
+  </data>
+  <data name="MainLoc_AppliedFontColorStatusFormat" xml:space="preserve">
+    <value>Couleur de police appliquée à {0}</value>
+  </data>
+  <data name="MainLoc_AppliedPresetStatusFormat" xml:space="preserve">
+    <value>{0} appliqué à {1}</value>
+  </data>
+  <data name="MainLoc_AppliedStyleStatusFormat" xml:space="preserve">
+    <value>Style {0} appliqué à {1}</value>
+  </data>
+  <data name="MainLoc_AutofilledStatusFormat" xml:space="preserve">
+    <value>Recopie automatique de {0}</value>
+  </data>
+  <data name="MainLoc_AutofillFailed" xml:space="preserve">
+    <value>Échec de la recopie automatique.</value>
+  </data>
+  <data name="MainLoc_AutoSumFailed" xml:space="preserve">
+    <value>Échec de la somme automatique.</value>
+  </data>
+  <data name="MainLoc_BoldFailed" xml:space="preserve">
+    <value>Échec de la mise en gras.</value>
+  </data>
+  <data name="MainLoc_BordersFailed" xml:space="preserve">
+    <value>Échec des bordures.</value>
+  </data>
+  <data name="MainLoc_CellStyleFailed" xml:space="preserve">
+    <value>Échec du style de cellule.</value>
+  </data>
+  <data name="MainLoc_ClearAllFailed" xml:space="preserve">
+    <value>Échec de Effacer tout.</value>
+  </data>
+  <data name="MainLoc_ClearCommentsNotesFailed" xml:space="preserve">
+    <value>Échec de l’effacement des commentaires et des notes.</value>
+  </data>
+  <data name="MainLoc_ClearContentsFailed" xml:space="preserve">
+    <value>Échec de l’effacement du contenu.</value>
+  </data>
+  <data name="MainLoc_ClearedFillStatusFormat" xml:space="preserve">
+    <value>Remplissage effacé de {0}</value>
+  </data>
+  <data name="MainLoc_ClearedRangeStatusFormat" xml:space="preserve">
+    <value>{0} effacé</value>
+  </data>
+  <data name="MainLoc_ClearFormatsFailed" xml:space="preserve">
+    <value>Échec de l’effacement des formats.</value>
+  </data>
+  <data name="MainLoc_ClearHyperlinksFailed" xml:space="preserve">
+    <value>Échec de l’effacement des liens hypertexte.</value>
+  </data>
+  <data name="MainLoc_CopyCellsFailed" xml:space="preserve">
+    <value>Échec de la copie des cellules.</value>
+  </data>
+  <data name="MainLoc_DataTableFailed" xml:space="preserve">
+    <value>Échec de la table de données.</value>
+  </data>
+  <data name="MainLoc_DecreasedDecimalsStatusFormat" xml:space="preserve">
+    <value>Décimales réduites pour {0}</value>
+  </data>
+  <data name="MainLoc_DecreaseDecimalFailed" xml:space="preserve">
+    <value>Échec de Réduire les décimales.</value>
+  </data>
+  <data name="MainLoc_DecreasedFontSizeStatusFormat" xml:space="preserve">
+    <value>Taille de police réduite pour {0}</value>
+  </data>
+  <data name="MainLoc_DecreasedIndentStatusFormat" xml:space="preserve">
+    <value>Retrait diminué pour {0}</value>
+  </data>
+  <data name="MainLoc_DecreaseFontSizeFailed" xml:space="preserve">
+    <value>Échec de la réduction de la taille de police.</value>
+  </data>
+  <data name="MainLoc_DecreaseIndentFailed" xml:space="preserve">
+    <value>Échec de la diminution du retrait.</value>
+  </data>
+  <data name="MainLoc_DoubleUnderlineFailed" xml:space="preserve">
+    <value>Échec du double soulignement.</value>
+  </data>
+  <data name="MainLoc_EditedCellStatusFormat" xml:space="preserve">
+    <value>{0} modifié</value>
+  </data>
+  <data name="MainLoc_EditFailed" xml:space="preserve">
+    <value>Échec de la modification.</value>
+  </data>
+  <data name="MainLoc_EditHistoryUnavailable" xml:space="preserve">
+    <value>L’historique des modifications n’est pas disponible.</value>
+  </data>
+  <data name="MainLoc_FillColorFailed" xml:space="preserve">
+    <value>Échec de la couleur de remplissage.</value>
+  </data>
+  <data name="MainLoc_FlashFillFailed" xml:space="preserve">
+    <value>Échec du remplissage instantané.</value>
+  </data>
+  <data name="MainLoc_FontColorFailed" xml:space="preserve">
+    <value>Échec de la couleur de police.</value>
+  </data>
+  <data name="MainLoc_ForecastSheetFailed" xml:space="preserve">
+    <value>Échec de la feuille de prévision.</value>
+  </data>
+  <data name="MainLoc_IncreasedDecimalsStatusFormat" xml:space="preserve">
+    <value>Décimales ajoutées pour {0}</value>
+  </data>
+  <data name="MainLoc_IncreaseDecimalFailed" xml:space="preserve">
+    <value>Échec de Ajouter une décimale.</value>
+  </data>
+  <data name="MainLoc_IncreasedFontSizeStatusFormat" xml:space="preserve">
+    <value>Taille de police augmentée pour {0}</value>
+  </data>
+  <data name="MainLoc_IncreasedIndentStatusFormat" xml:space="preserve">
+    <value>Retrait augmenté pour {0}</value>
+  </data>
+  <data name="MainLoc_IncreaseFontSizeFailed" xml:space="preserve">
+    <value>Échec de l’augmentation de la taille de police.</value>
+  </data>
+  <data name="MainLoc_IncreaseIndentFailed" xml:space="preserve">
+    <value>Échec de l’augmentation du retrait.</value>
+  </data>
+  <data name="MainLoc_InsertHyperlinkFailed" xml:space="preserve">
+    <value>Échec de l’insertion du lien hypertexte.</value>
+  </data>
+  <data name="MainLoc_ItalicFailed" xml:space="preserve">
+    <value>Échec de la mise en italique.</value>
+  </data>
+  <data name="MainLoc_MergeCenterFailed" xml:space="preserve">
+    <value>Échec de Fusionner et centrer.</value>
+  </data>
+  <data name="MainLoc_MoveCellsFailed" xml:space="preserve">
+    <value>Échec du déplacement des cellules.</value>
+  </data>
+  <data name="MainLoc_NoFillFailed" xml:space="preserve">
+    <value>Échec de Aucun remplissage.</value>
+  </data>
+  <data name="MainLoc_PasteFailed" xml:space="preserve">
+    <value>Échec du collage.</value>
+  </data>
+  <data name="MainLoc_PasteSpecialFailed" xml:space="preserve">
+    <value>Échec du collage spécial.</value>
+  </data>
+  <data name="MainLoc_RemoveDuplicatesFailed" xml:space="preserve">
+    <value>Échec de la suppression des doublons.</value>
+  </data>
+  <data name="MainLoc_RemoveHyperlinksFailed" xml:space="preserve">
+    <value>Échec de la suppression des liens hypertexte.</value>
+  </data>
+  <data name="MainLoc_RepeatedLastActionStatusFormat" xml:space="preserve">
+    <value>Dernière action répétée dans {0}</value>
+  </data>
+  <data name="MainLoc_RepeatFailed" xml:space="preserve">
+    <value>Échec de la répétition.</value>
+  </data>
+  <data name="MainLoc_StrikethroughFailed" xml:space="preserve">
+    <value>Échec du barré.</value>
+  </data>
+  <data name="MainLoc_TabColorFailed" xml:space="preserve">
+    <value>Échec de la couleur d’onglet.</value>
+  </data>
+  <data name="MainLoc_UnderlineFailed" xml:space="preserve">
+    <value>Échec du soulignement.</value>
+  </data>
+  <data name="MainLoc_UnmergeCellsFailed" xml:space="preserve">
+    <value>Échec de l’annulation de la fusion des cellules.</value>
+  </data>
+  <data name="MainLoc_UnmergedCellsStatusFormat" xml:space="preserve">
+    <value>Fusion des cellules annulée dans {0}</value>
+  </data>
+  <data name="MainLoc_VerticalAlignmentFailed" xml:space="preserve">
+    <value>Échec de l’alignement vertical.</value>
+  </data>
+  <data name="MainLoc_WrapTextFailed" xml:space="preserve">
+    <value>Échec du renvoi à la ligne automatique.</value>
+  </data>
+  <data name="MoreColors_FillFailedFormat" xml:space="preserve">
+    <value>Échec de Autres couleurs de remplissage : {0}</value>
+  </data>
+  <data name="MoreColors_FontFailedFormat" xml:space="preserve">
+    <value>Échec de Autres couleurs de police : {0}</value>
+  </data>
+  <data name="NumberFormat_AccountingFailed" xml:space="preserve">
+    <value>Échec du format Comptabilité.</value>
+  </data>
+  <data name="NumberFormat_AccountingSuccessAction" xml:space="preserve">
+    <value>Format Comptabilité appliqué à</value>
+  </data>
+  <data name="NumberFormat_AppliedNamedFormatSuccessAction" xml:space="preserve">
+    <value>Format {0} appliqué à</value>
+  </data>
+  <data name="NumberFormat_CommaFailed" xml:space="preserve">
+    <value>Échec du style Milliers.</value>
+  </data>
+  <data name="NumberFormat_CommaSuccessAction" xml:space="preserve">
+    <value>Style Milliers appliqué à</value>
+  </data>
+  <data name="NumberFormat_CurrencyFailed" xml:space="preserve">
+    <value>Échec du format Monétaire.</value>
+  </data>
+  <data name="NumberFormat_CurrencySuccessAction" xml:space="preserve">
+    <value>Format Monétaire appliqué à</value>
+  </data>
+  <data name="NumberFormat_DateSuccessAction" xml:space="preserve">
+    <value>Format Date appliqué à</value>
+  </data>
+  <data name="NumberFormat_GeneralSuccessAction" xml:space="preserve">
+    <value>Format Standard appliqué à</value>
+  </data>
+  <data name="NumberFormat_NumberFailed" xml:space="preserve">
+    <value>Échec du format de nombre.</value>
+  </data>
+  <data name="NumberFormat_NumberSuccessAction" xml:space="preserve">
+    <value>Format Nombre appliqué à</value>
+  </data>
+  <data name="NumberFormat_PercentFailed" xml:space="preserve">
+    <value>Échec du format Pourcentage.</value>
+  </data>
+  <data name="NumberFormat_PercentSuccessAction" xml:space="preserve">
+    <value>Format Pourcentage appliqué à</value>
+  </data>
+  <data name="NumberFormat_ScientificSuccessAction" xml:space="preserve">
+    <value>Format Scientifique appliqué à</value>
+  </data>
+  <data name="NumberFormat_TimeSuccessAction" xml:space="preserve">
+    <value>Format Heure appliqué à</value>
+  </data>
+  <data name="Outline_AutoOutlineStatus" xml:space="preserve">
+    <value>Plan automatique créé.</value>
+  </data>
+  <data name="Outline_AutoOutlineFailed" xml:space="preserve">
+    <value>Impossible de créer un plan.</value>
+  </data>
+  <data name="Outline_ClearedStatus" xml:space="preserve">
+    <value>Plan de la feuille de calcul effacé.</value>
+  </data>
+  <data name="Outline_ClearFailed" xml:space="preserve">
+    <value>Impossible d’effacer le plan.</value>
+  </data>
+  <data name="Outline_ColumnGroupCollapsedStatus" xml:space="preserve">
+    <value>Groupe de plan de colonnes réduit.</value>
+  </data>
+  <data name="Outline_ColumnGroupExpandedStatus" xml:space="preserve">
+    <value>Groupe de plan de colonnes développé.</value>
+  </data>
+  <data name="Outline_ColumnLevelShownStatus" xml:space="preserve">
+    <value>Niveau de plan de colonnes {0} affiché.</value>
+  </data>
+  <data name="Outline_RowGroupCollapsedStatus" xml:space="preserve">
+    <value>Groupe de plan de lignes réduit.</value>
+  </data>
+  <data name="Outline_RowGroupExpandedStatus" xml:space="preserve">
+    <value>Groupe de plan de lignes développé.</value>
+  </data>
+  <data name="Outline_RowLevelShownStatus" xml:space="preserve">
+    <value>Niveau de plan de lignes {0} affiché.</value>
+  </data>
+  <data name="Outline_ShowLevelButtonName" xml:space="preserve">
+    <value>Afficher le niveau de plan {0}</value>
+  </data>
+  <data name="Outline_UpdateColumnGroupFailed" xml:space="preserve">
+    <value>Impossible de mettre à jour le groupe de plan de colonnes.</value>
+  </data>
+  <data name="Outline_UpdateRowGroupFailed" xml:space="preserve">
+    <value>Impossible de mettre à jour le groupe de plan de lignes.</value>
+  </data>
+  <data name="PivotChart_FieldButtonAutomationNameFormat" xml:space="preserve">
+    <value>Graphique croisé dynamique {0}</value>
+  </data>
+  <data name="PivotFieldFilter_CountOrValueAutomationName" xml:space="preserve">
+    <value>Nombre ou valeur</value>
+  </data>
+  <data name="PivotFieldFilter_LabelFilterKindAutomationName" xml:space="preserve">
+    <value>Type de filtre s’appliquant aux étiquettes</value>
+  </data>
+  <data name="PivotFieldFilter_SecondValueAutomationName" xml:space="preserve">
+    <value>Deuxième valeur</value>
+  </data>
+  <data name="PivotFieldFilter_ValueFilterKindAutomationName" xml:space="preserve">
+    <value>Type de filtre s’appliquant aux valeurs</value>
+  </data>
+  <data name="PivotLoc_FieldDropdownAutomationName" xml:space="preserve">
+    <value>Liste déroulante du champ de tableau croisé dynamique</value>
+  </data>
+  <data name="PivotTableOptions_CompactIndentAutomationName" xml:space="preserve">
+    <value>Retrait des étiquettes de lignes en mode compact</value>
+  </data>
+  <data name="PivotTableOptions_ReportFilterAreaAutomationName" xml:space="preserve">
+    <value>Zone de filtre du rapport</value>
+  </data>
+  <data name="PivotValueFieldSettings_SummarizeByAutomationName" xml:space="preserve">
+    <value>Résumer par</value>
+  </data>
+  <data name="QuickAccessToolbar_BelowRibbonAutomationName" xml:space="preserve">
+    <value>Barre d’outils Accès rapide sous le ruban</value>
+  </data>
+  <data name="QuickAccessToolbar_CustomizationSaveFailed" xml:space="preserve">
+    <value>Impossible d’enregistrer la personnalisation de la barre d’outils Accès rapide.</value>
+  </data>
+  <data name="RecentFile_AutomationNameFormat" xml:space="preserve">
+    <value>{0} : {1}</value>
+  </data>
+  <data name="RecentFile_HelpTextFormat" xml:space="preserve">
+    <value>{0} pour {1}.</value>
+  </data>
+  <data name="ReviewSummary_AutomationName" xml:space="preserve">
+    <value>Résumé de la révision</value>
+  </data>
+  <data name="ReviewSummary_CloseHelpText" xml:space="preserve">
+    <value>Fermer le résumé de la révision.</value>
+  </data>
+  <data name="ReviewSummary_HelpText" xml:space="preserve">
+    <value>Résume les statistiques du classeur et le nombre d’éléments à réviser.</value>
+  </data>
+  <data name="ReviewSummary_SpellingIssues" xml:space="preserve">
+    <value>Problèmes d’orthographe</value>
+  </data>
+  <data name="ReviewSummary_ThreadedComments" xml:space="preserve">
+    <value>Commentaires à threads</value>
+  </data>
+  <data name="ScenarioManager_CloseHelpText" xml:space="preserve">
+    <value>Fermer le Gestionnaire de scénarios.</value>
+  </data>
+  <data name="ScenarioManager_CommentHelpText" xml:space="preserve">
+    <value>Commentaire du scénario.</value>
+  </data>
+  <data name="ScenarioManager_DeletedStatusFormat" xml:space="preserve">
+    <value>Scénario « {0} » supprimé</value>
+  </data>
+  <data name="ScenarioManager_FlagListFormat" xml:space="preserve">
+    <value>{0}.</value>
+  </data>
+  <data name="ScenarioManager_HiddenState" xml:space="preserve">
+    <value>masqué</value>
+  </data>
+  <data name="ScenarioManager_LockedState" xml:space="preserve">
+    <value>verrouillé</value>
+  </data>
+  <data name="ScenarioManager_NoComment" xml:space="preserve">
+    <value>Aucun commentaire.</value>
+  </data>
+  <data name="ScenarioManager_NoScenarioSelected" xml:space="preserve">
+    <value>Aucun scénario sélectionné.</value>
+  </data>
+  <data name="ScenarioManager_ResultCellsHelpText" xml:space="preserve">
+    <value>Cellules de la feuille de calcul dont le scénario indique les résultats.</value>
+  </data>
+  <data name="ScenarioManager_SaveAddAutomationName" xml:space="preserve">
+    <value>Enregistrer/Ajouter</value>
+  </data>
+  <data name="ScenarioManager_SaveAddHelpText" xml:space="preserve">
+    <value>Enregistrer les cellules sélectionnées en tant que scénario nouveau ou mis à jour.</value>
+  </data>
+  <data name="ScenarioManager_ScenarioFallbackName" xml:space="preserve">
+    <value>scénario</value>
+  </data>
+  <data name="ScenarioManager_ScenarioNameHelpText" xml:space="preserve">
+    <value>Nom du scénario.</value>
+  </data>
+  <data name="ScenarioManager_SelectChangingCellsRangeAutomationName" xml:space="preserve">
+    <value>Sélectionner la plage des cellules variables</value>
+  </data>
+  <data name="ScenarioManager_SelectResultCellsRangeAutomationName" xml:space="preserve">
+    <value>Sélectionner la plage des cellules résultantes</value>
+  </data>
+  <data name="ScenarioManager_SelectSavedScenarioHelpText" xml:space="preserve">
+    <value>Sélectionnez un scénario enregistré.</value>
+  </data>
+  <data name="ScenarioManager_ShowHelpText" xml:space="preserve">
+    <value>Appliquer les valeurs du scénario sélectionné au classeur.</value>
+  </data>
+  <data name="ScenarioManager_SummaryReportAutomationName" xml:space="preserve">
+    <value>Synthèse</value>
+  </data>
+  <data name="ScenarioManager_SummaryReportHelpText" xml:space="preserve">
+    <value>Créer une feuille de rapport de synthèse de scénarios.</value>
+  </data>
+  <data name="ScenarioManager_ValidationAutomationName" xml:space="preserve">
+    <value>Validation du Gestionnaire de scénarios</value>
+  </data>
+  <data name="ScenarioManager_ValidationHelpText" xml:space="preserve">
+    <value>Affiche les messages de validation et d’erreur du Gestionnaire de scénarios.</value>
+  </data>
+  <data name="ScenarioManager_VisibleEditableState" xml:space="preserve">
+    <value>Visible, modifiable.</value>
+  </data>
+  <data name="SheetTabs_DeletedStatusFormat" xml:space="preserve">
+    <value>{0} supprimé</value>
+  </data>
+  <data name="SheetTabs_DuplicatedStatusFormat" xml:space="preserve">
+    <value>{0} dupliqué</value>
+  </data>
+  <data name="SheetTabs_HidStatusFormat" xml:space="preserve">
+    <value>{0} masqué</value>
+  </data>
+  <data name="SheetTabs_InsertedStatusFormat" xml:space="preserve">
+    <value>{0} inséré</value>
+  </data>
+  <data name="SheetTabs_MovedLeftStatusFormat" xml:space="preserve">
+    <value>{0} déplacé vers la gauche</value>
+  </data>
+  <data name="SheetTabs_MovedRightStatusFormat" xml:space="preserve">
+    <value>{0} déplacé vers la droite</value>
+  </data>
+  <data name="SheetTabs_UngroupedToStatusFormat" xml:space="preserve">
+    <value>Feuilles dissociées vers {0}</value>
+  </data>
+  <data name="SheetTabs_UnhidStatusFormat" xml:space="preserve">
+    <value>{0} affiché</value>
+  </data>
+  <data name="Slicer_AutomationNameFormat" xml:space="preserve">
+    <value>Segment {0}</value>
+  </data>
+  <data name="SplitPane_MoveFailed" xml:space="preserve">
+    <value>Impossible de déplacer le volet fractionné.</value>
+  </data>
+  <data name="StatusBar_CustomizationSaveFailed" xml:space="preserve">
+    <value>Impossible d’enregistrer la personnalisation de la barre d’état.</value>
+  </data>
+  <data name="Subtotal_ValidationAutomationName" xml:space="preserve">
+    <value>Validation des sous-totaux</value>
+  </data>
+  <data name="Subtotal_ValidationHelpText" xml:space="preserve">
+    <value>Affiche les messages de validation des sous-totaux.</value>
+  </data>
+  <data name="TextBoxInlineEditor_AutomationName" xml:space="preserve">
+    <value>Éditeur intégré de zone de texte</value>
+  </data>
+  <data name="TextBoxInlineEditor_EditFailed" xml:space="preserve">
+    <value>Impossible de modifier la zone de texte.</value>
+  </data>
+  <data name="TextBoxInlineEditor_HelpText" xml:space="preserve">
+    <value>Modifie la zone de texte sélectionnée sur place.</value>
+  </data>
+  <data name="TextEntry_EnterValueHelpTextFormat" xml:space="preserve">
+    <value>Entrez {0}.</value>
+  </data>
+  <data name="TextRotation_ClockwiseSuccessAction" xml:space="preserve">
+    <value>Texte incliné dans le sens horaire pour</value>
+  </data>
+  <data name="TextRotation_CounterclockwiseSuccessAction" xml:space="preserve">
+    <value>Texte incliné dans le sens antihoraire pour</value>
+  </data>
+  <data name="TextRotation_DownSuccessAction" xml:space="preserve">
+    <value>Texte pivoté vers le bas pour</value>
+  </data>
+  <data name="TextRotation_GenericSuccessAction" xml:space="preserve">
+    <value>Texte pivoté pour</value>
+  </data>
+  <data name="TextRotation_HorizontalSuccessAction" xml:space="preserve">
+    <value>Texte horizontal défini pour</value>
+  </data>
+  <data name="TextRotation_UpSuccessAction" xml:space="preserve">
+    <value>Texte pivoté vers le haut pour</value>
+  </data>
+  <data name="TextRotation_VerticalSuccessAction" xml:space="preserve">
+    <value>Texte vertical défini pour</value>
+  </data>
+  <data name="ThreadedComment_ConvertFailed" xml:space="preserve">
+    <value>Échec de la conversion en commentaires.</value>
+  </data>
+  <data name="Timeline_AutomationNameFormat" xml:space="preserve">
+    <value>Chronologie {0}</value>
+  </data>
+  <data name="WindowsShare_PrepareFailedMessage" xml:space="preserve">
+    <value>FreeX n’a pas pu préparer ce classeur pour le partage Windows.</value>
+  </data>
+  <data name="WindowsShare_WorkbookDescription" xml:space="preserve">
+    <value>Classeur FreeX</value>
+  </data>
+  <data name="Worksheet_SelectAllCellsAutomationName" xml:space="preserve">
+    <value>Sélectionner toutes les cellules</value>
+  </data>
+  <data name="Worksheet_SelectAllToolTip" xml:space="preserve">
+    <value>Sélectionner tout</value>
+  </data>
+  <data name="WorksheetContextMenu_SearchHelpText" xml:space="preserve">
+    <value>Tapez pour filtrer les commandes de ce menu.</value>
+  </data>
+  <data name="WorksheetContextMenu_SearchLabel" xml:space="preserve">
+    <value>Rechercher dans les menus</value>
+  </data>
+  <data name="WorksheetContextMenu_SearchToolTip" xml:space="preserve">
+    <value>Rechercher des commandes dans ce menu</value>
+  </data>
+  <data name="WorksheetContextMiniToolbar_AutomationName" xml:space="preserve">
+    <value>Mini-barre d’outils</value>
+  </data>
+  <data name="WorkbookPerformance_Title" xml:space="preserve">
+    <value>Vérifier les performances</value>
+  </data>
+  <data name="WorkbookPerformance_ReportAutomationName" xml:space="preserve">
+    <value>Résultats de la vérification des performances</value>
+  </data>
+  <data name="WorkbookPerformance_ReportHelpText" xml:space="preserve">
+    <value>Signale les cellules contenant uniquement une mise en forme qui étendent les plages utilisées des feuilles de calcul. Ce rapport ne modifie pas le classeur.</value>
+  </data>
+  <data name="Options_EditCustomListsButton" xml:space="preserve">
+    <value>Modifier les listes personnalisées...</value>
+  </data>
+  <data name="Options_CustomListsTitle" xml:space="preserve">
+    <value>Listes personnalisées</value>
+  </data>
+  <data name="Options_CustomListsDescription" xml:space="preserve">
+    <value>Entrez une liste par ligne, en séparant les entrées par des virgules. La poignée de recopie prolonge ces listes.</value>
+  </data>
+  <data name="Options_CustomListsEditorAutomationName" xml:space="preserve">
+    <value>Listes personnalisées</value>
+  </data>
+  <data name="CellStyles_CustomHeader" xml:space="preserve">
+    <value>Personnalisé</value>
+  </data>
+  <data name="CellStyles_NewButton" xml:space="preserve">
+    <value>Nouveau style de cellule...</value>
+  </data>
+  <data name="CellStyles_ModifyButton" xml:space="preserve">
+    <value>Modifier...</value>
+  </data>
+  <data name="CellStyles_StyleDialogTitle" xml:space="preserve">
+    <value>Style</value>
+  </data>
+  <data name="CellStyles_NameLabel" xml:space="preserve">
+    <value>Nom du style :</value>
+  </data>
+  <data name="CellStyles_IncludeHeader" xml:space="preserve">
+    <value>Le style inclut</value>
+  </data>
+  <data name="CellStyles_PartNumber" xml:space="preserve">
+    <value>Nombre</value>
+  </data>
+  <data name="CellStyles_PartAlignment" xml:space="preserve">
+    <value>Alignement</value>
+  </data>
+  <data name="CellStyles_PartFont" xml:space="preserve">
+    <value>Police</value>
+  </data>
+  <data name="CellStyles_PartBorder" xml:space="preserve">
+    <value>Bordure</value>
+  </data>
+  <data name="CellStyles_PartFill" xml:space="preserve">
+    <value>Remplissage</value>
+  </data>
+  <data name="CellStyles_PartProtection" xml:space="preserve">
+    <value>Protection</value>
+  </data>
+  <data name="CellStyles_DefineFailed" xml:space="preserve">
+    <value>Impossible d’enregistrer le style de cellule.</value>
+  </data>
+  <data name="CellStyles_SavedStatusFormat" xml:space="preserve">
+    <value>Style de cellule « {0} » enregistré.</value>
+  </data>
+  <data name="CellStyles_AppliedStatusFormat" xml:space="preserve">
+    <value>Style « {0} » appliqué à {1}.</value>
+  </data>
+  <data name="ThreadedCommentCard_ResolveThread" xml:space="preserve">
+    <value>Résoudre le thread</value>
+  </data>
+  <data name="ThreadedCommentCard_ReopenThread" xml:space="preserve">
+    <value>Rouvrir le thread</value>
+  </data>
+  <data name="ThreadedCommentCard_DeleteThread" xml:space="preserve">
+    <value>Supprimer le thread</value>
+  </data>
+  <data name="ThreadedCommentCard_ResolvedStatus" xml:space="preserve">
+    <value>Résolu</value>
+  </data>
+  <data name="ThreadedCommentCard_ProtectedNotice" xml:space="preserve">
+    <value>Cette feuille est protégée. Ôtez la protection pour répondre aux commentaires ou les modifier.</value>
+  </data>
+  <data name="ThreadedCommentPane_FilterAll" xml:space="preserve">
+    <value>Tout</value>
+  </data>
+  <data name="ThreadedCommentPane_FilterActive" xml:space="preserve">
+    <value>Actif</value>
+  </data>
+  <data name="ThreadedCommentPane_FilterResolved" xml:space="preserve">
+    <value>Résolu</value>
+  </data>
+  <data name="ThreadedCommentPane_SummaryFormat" xml:space="preserve">
+    <value>{0} actif(s), {1} résolu(s)</value>
+  </data>
+  <data name="ColorPicker_InvalidRgbMessage" xml:space="preserve">
+    <value>Entrez des valeurs RVB comprises entre 0 et 255.</value>
+  </data>
+  <data name="MainWindow_Text_AlignmentDialog" xml:space="preserve">
+    <value>Boîte de dialogue Alignement</value>
+  </data>
+  <data name="MainWindow_Text_Analysis" xml:space="preserve">
+    <value>Analyse</value>
+  </data>
+  <data name="MainWindow_Text_Button" xml:space="preserve">
+    <value>Bouton</value>
+  </data>
+  <data name="MainWindow_Text_CheckBox" xml:space="preserve">
+    <value>Case à cocher</value>
+  </data>
+  <data name="MainWindow_Text_Controls" xml:space="preserve">
+    <value>Contrôles</value>
+  </data>
+  <data name="MainWindow_Text_ConvertToComments" xml:space="preserve">
+    <value>Convertir en commentaires</value>
+  </data>
+  <data name="MainWindow_Text_CopyAsPictureAsPrintedEllipsis" xml:space="preserve">
+    <value>Copier comme image (comme à l’impression)...</value>
+  </data>
+  <data name="MainWindow_Text_CopyAsPictureAsShownOnScreenEllipsis" xml:space="preserve">
+    <value>Copier comme image (comme à l’écran)...</value>
+  </data>
+  <data name="MainWindow_Text_DecreaseDecimal" xml:space="preserve">
+    <value>Réduire les décimales</value>
+  </data>
+  <data name="MainWindow_Text_DeleteTableColumns" xml:space="preserve">
+    <value>Supprimer des colonnes du tableau</value>
+  </data>
+  <data name="MainWindow_Text_DeleteTableRows" xml:space="preserve">
+    <value>Supprimer des lignes du tableau</value>
+  </data>
+  <data name="MainWindow_Text_DropDown" xml:space="preserve">
+    <value>Liste déroulante</value>
+  </data>
+  <data name="MainWindow_Text_FontDialog" xml:space="preserve">
+    <value>Boîte de dialogue Police</value>
+  </data>
+  <data name="MainWindow_Text_FormControls" xml:space="preserve">
+    <value>Contrôles de formulaire</value>
+  </data>
+  <data name="MainWindow_Text_GetTransform" xml:space="preserve">
+    <value>Récupérer et transformer des données</value>
+  </data>
+  <data name="MainWindow_Text_IncreaseDecimal" xml:space="preserve">
+    <value>Ajouter une décimale</value>
+  </data>
+  <data name="MainWindow_Text_InsertTableColumnsToTheLeft" xml:space="preserve">
+    <value>Insérer des colonnes de tableau à gauche</value>
+  </data>
+  <data name="MainWindow_Text_InsertTableRowsAbove" xml:space="preserve">
+    <value>Insérer des lignes de tableau au-dessus</value>
+  </data>
+  <data name="MainWindow_Text_KeepSourceColumnWidths" xml:space="preserve">
+    <value>Conserver les largeurs de colonnes sources</value>
+  </data>
+  <data name="MainWindow_Text_Layouts" xml:space="preserve">
+    <value>Dispositions</value>
+  </data>
+  <data name="MainWindow_Text_LinkedPicture" xml:space="preserve">
+    <value>Image liée</value>
+  </data>
+  <data name="MainWindow_Text_ListBox" xml:space="preserve">
+    <value>Zone de liste</value>
+  </data>
+  <data name="MainWindow_Text_MorePaperSizesEllipsis" xml:space="preserve">
+    <value>Autres tailles de papier...</value>
+  </data>
+  <data name="MainWindow_Text_NumberDialog" xml:space="preserve">
+    <value>Boîte de dialogue Nombre</value>
+  </data>
+  <data name="MainWindow_Text_OptionButton" xml:space="preserve">
+    <value>Case d’option</value>
+  </data>
+  <data name="MainWindow_Text_RibbonPivotTable" xml:space="preserve">
+    <value>Tableau croisé dynamique</value>
+  </data>
+  <data name="MainWindow_Text_RibbonQueriesConnections" xml:space="preserve">
+    <value>Requêtes et connexions</value>
+  </data>
+  <data name="MainWindow_Text_ScaleHeight" xml:space="preserve">
+    <value>Hauteur</value>
+  </data>
+  <data name="MainWindow_Text_ScalePercent" xml:space="preserve">
+    <value>Échelle</value>
+  </data>
+  <data name="MainWindow_Text_RibbonScaleToFit" xml:space="preserve">
+    <value>Mise en page adaptée</value>
+  </data>
+  <data name="MainWindow_Text_ScaleWidth" xml:space="preserve">
+    <value>Largeur</value>
+  </data>
+  <data name="MainWindow_Text_ScrollBar" xml:space="preserve">
+    <value>Barre de défilement</value>
+  </data>
+  <data name="MainWindow_Text_RibbonSortFilter" xml:space="preserve">
+    <value>Trier et filtrer</value>
+  </data>
+  <data name="MainWindow_Text_SpinButton" xml:space="preserve">
+    <value>Toupie</value>
+  </data>
+  <data name="MainWindow_Text_StyleOptions" xml:space="preserve">
+    <value>Options de style</value>
+  </data>
+  <data name="MainWindow_Text_ValuesSourceFormatting" xml:space="preserve">
+    <value>Valeurs et mise en forme source</value>
+  </data>
+  <data name="MainWindowMessage_PrintFailed" xml:space="preserve">
+    <value>Un problème s’est produit lors de l’impression de ce document :&#xD;
+{0}</value>
+  </data>
+  <data name="Startup_FileArgumentNotFoundMessage" xml:space="preserve">
+    <value>FreeX n’a pas trouvé le fichier :&#xD;
+{0}&#xD;
+&#xD;
+Un nouveau classeur vide a été ouvert à la place.</value>
+  </data>
 </root>

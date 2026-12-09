@@ -119,11 +119,11 @@ enabled; the presence of `SECURITY.md` does not enable the repository setting.
 
 ## License Scope
 
-The current project license authorizes tester binaries for personal evaluation
-and testing and restricts redistribution and commercial distribution. Do not
-describe an unsigned public preview as granting broader rights. Before a stable
-general-availability release, the copyright holder must deliberately select and
-publish the intended end-user and redistribution terms for all three apps.
+FreeX, FreeW, and FreeP are licensed under the Apache License, Version 2.0
+(`LICENSE`, with attribution in `NOTICE`), chosen by the copyright holder on
+2026-12-09 for GitHub and app-store distribution. Every package must carry
+`LICENSE` and `NOTICE`; the license does not grant use of the project names or
+icons (section 6).
 
 That decision must be reviewed together with the third-party notice bundle and
 the LGPL-covered components described in

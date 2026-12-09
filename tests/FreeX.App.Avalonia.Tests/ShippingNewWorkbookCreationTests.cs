@@ -37,7 +37,10 @@ public sealed class ShippingNewWorkbookCreationTests
             created.Should().NotBeSameAs(oldSession);
             created.Workbook.Should().NotBeSameAs(oldSession.Workbook);
             created.Workbook.SheetCount.Should().Be(3);
-            created.Workbook.Sheets.Select(sheet => sheet.Name).Should().Equal("Sheet1", "Sheet2", "Sheet3");
+            // New workbooks take the UI culture's default sheet names, as Excel does (fr-FR: Feuil1).
+            var sheetPrefix = DefaultDocumentNames.GetPrefixes(CultureInfo.GetCultureInfo(culture)).Sheet;
+            created.Workbook.Sheets.Select(sheet => sheet.Name).Should().Equal(
+                sheetPrefix + "1", sheetPrefix + "2", sheetPrefix + "3");
             var style = created.Workbook.GetStyle(StyleId.Default);
             style.FontName.Should().Be("Arial");
             style.FontSize.Should().Be(14);
