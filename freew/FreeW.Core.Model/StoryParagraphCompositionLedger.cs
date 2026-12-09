@@ -26,9 +26,13 @@ public sealed class StoryParagraphCompositionLedger
         bool FieldLocked, bool FieldCodeVisible, int? OriginalRunIndex, int OriginOffset, long? InsertedVersion);
 
     public enum Phase { Active, Accepted, Canceled }
-    /// <summary>Virtual native marked selections can split a grapheme, but never a UTF16 scalar.
-    /// This does not change the canonical editor's grapheme navigation policy.</summary>
+    /// <summary>Request ranges can be grapheme-bound or scalar-bound. Exact scalar replacement
+    /// is independent of the selected range advertised after the edit.</summary>
     public enum RangeBoundaryPolicy { Grapheme, UnicodeScalar }
+    /// <summary>The native opt-in validates scalar requests, then projects selected ranges to
+    /// composed boundaries in the WHOLE resulting storage. It never expands replacement or mark.
+    /// The default detached-ledger selection contract remains unchanged.</summary>
+    public enum SelectionPolicy { Preserve, NativeComposedCharacters }
     /// <summary>Keep the original measured unmarked subset as the default. The native consumer
     /// explicitly opts into the separately measured active-mark/current-storage transitions.</summary>
     public enum ExplicitInsertPolicy { MeasuredUnmarked, MeasuredWithActiveMark }
@@ -83,8 +87,10 @@ public sealed class StoryParagraphCompositionLedger
     private Snapshot _current;
     private readonly RangeBoundaryPolicy _boundaryPolicy;
     private readonly ExplicitInsertPolicy _insertPolicy;
-    private StoryParagraphCompositionLedger(Snapshot original, RangeBoundaryPolicy boundaryPolicy, ExplicitInsertPolicy insertPolicy)
-    { _original = _current = original; _boundaryPolicy = boundaryPolicy; _insertPolicy = insertPolicy; }
+    private readonly SelectionPolicy _selectionPolicy;
+    private StoryParagraphCompositionLedger(Snapshot original, RangeBoundaryPolicy boundaryPolicy,
+        ExplicitInsertPolicy insertPolicy, SelectionPolicy selectionPolicy)
+    { _original = _current = original; _boundaryPolicy = boundaryPolicy; _insertPolicy = insertPolicy; _selectionPolicy = selectionPolicy; }
     public Snapshot Current => _current;
 
     /// <summary>
@@ -94,15 +100,16 @@ public sealed class StoryParagraphCompositionLedger
     /// </summary>
     public static StoryParagraphCompositionLedger? Create(Paragraph source, TextRange selection,
         RangeBoundaryPolicy boundaryPolicy = RangeBoundaryPolicy.Grapheme,
-        ExplicitInsertPolicy insertPolicy = ExplicitInsertPolicy.MeasuredUnmarked)
+        ExplicitInsertPolicy insertPolicy = ExplicitInsertPolicy.MeasuredUnmarked,
+        SelectionPolicy selectionPolicy = SelectionPolicy.Preserve)
     {
         ArgumentNullException.ThrowIfNull(source);
-        if (!Enum.IsDefined(boundaryPolicy) || !Enum.IsDefined(insertPolicy) || !Supported(source) || !RangeFits(source.PlainText, selection, boundaryPolicy)) return null;
+        if (!Enum.IsDefined(boundaryPolicy) || !Enum.IsDefined(insertPolicy) || !Enum.IsDefined(selectionPolicy) || !Supported(source) || !RangeFits(source.PlainText, selection, boundaryPolicy)) return null;
         var pieces = source.Runs.Select((run, index) => new Piece(run.Text, run.Formatting, run.StyleId,
             run.HyperlinkUrl, run.HyperlinkAnchor, run.HyperlinkTooltip, run.FieldLocked, run.FieldCodeVisible,
             index, 0, null)).ToArray();
         return new(new Snapshot(0, Phase.Active, pieces, selection, null, null,
-            source.Formatting, source.StyleId, source.MarkFormatting), boundaryPolicy, insertPolicy);
+            source.Formatting, source.StyleId, source.MarkFormatting), boundaryPolicy, insertPolicy, selectionPolicy);
     }
 
     public Result SetMarked(long expectedVersion, string text, TextRange selectedInNewMark,
@@ -179,7 +186,10 @@ public sealed class StoryParagraphCompositionLedger
     private Result Publish(Phase phase, IEnumerable<Piece> pieces, TextRange selection, TextRange? mark,
         int? editEnd, OperationStatus status)
     {
-        var candidate = new Snapshot(_current.Version + 1, phase, pieces, selection, mark, editEnd,
+        var materialized = pieces as Piece[] ?? pieces.ToArray();
+        if (_selectionPolicy == SelectionPolicy.NativeComposedCharacters && phase != Phase.Canceled)
+            selection = NormalizeNativeSelection(string.Concat(materialized.Select(piece => piece.Text)), selection);
+        var candidate = new Snapshot(_current.Version + 1, phase, materialized, selection, mark, editEnd,
             _original.ParagraphFormatting, _original.ParagraphStyleId, _original.MarkFormatting);
         if (!RangeFits(candidate.Text, selection) || mark is { } marked && !RangeFits(candidate.Text, marked))
             return Refuse(RefusalReason.InvalidRange);
@@ -222,11 +232,37 @@ public sealed class StoryParagraphCompositionLedger
         // Native NSTextView observations, source2fbf / raw c9e5643e...: explicit replacement is
         // CURRENT storage, not implicitly the old mark. Surviving draft becomes committed text.
         if (range == mark) selection = new(range.Start + insertedLength, 0);
-        else if (range.Length > 0 && range.Start + range.Length <= selection.Start)
+        else if (range.Start + range.Length <= selection.Start)
             selection = selection with { Start = selection.Start + insertedLength - range.Length };
-        else if (range.Length > 0 && range.Start > selection.Start + selection.Length) { }
-        else return false; // Other overlaps/zero-length explicit cases were not measured by this unit.
+        else if (range.Start >= selection.Start + selection.Length
+            && !(selection.Length == 0 && range.Start == selection.Start)) { }
+        else selection = new(range.Start + insertedLength, 0);
+        // raw bb2878e5/b3c35623: partial overlap/interior insertion collapses to inserted end;
+        // start-touch rebases, end-touch preserves, and a collapsed caret at edit start advances.
+        // Output selection is normalized separately AFTER the exact scalar replacement.
         return true;
+    }
+
+    private static TextRange NormalizeNativeSelection(string text, TextRange selection)
+    {
+        // NSTextView reference12+edge8: normalize against complete resulting storage, so a
+        // leading combining scalar can select a prefix outside the mark. Surrogate-half requests
+        // have already been rejected; this is a projection of valid requests, not an admission gate.
+        var boundaries = StringInfo.ParseCombiningCharacters(text);
+        int Floor(int offset)
+        {
+            if (offset == text.Length) return offset;
+            var found = Array.BinarySearch(boundaries, offset);
+            return found >= 0 ? offset : ~found > 0 ? boundaries[~found - 1] : 0;
+        }
+        int Ceiling(int offset)
+        {
+            if (offset == text.Length) return offset;
+            var found = Array.BinarySearch(boundaries, offset);
+            return found >= 0 ? offset : ~found < boundaries.Length ? boundaries[~found] : text.Length;
+        }
+        var start = Floor(selection.Start);
+        return new(start, selection.Length == 0 ? 0 : Ceiling(selection.Start + selection.Length) - start);
     }
 
     private bool TryRebaseSelection(TextRange range, int insertedLength, out TextRange selection)

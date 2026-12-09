@@ -55,9 +55,7 @@ public sealed partial class DocumentView
         try
         {
             var previous = _textInputMethodClient;
-            var scalarBody = previous is BodyCompositionTextInputMethodClient
-                || ReferenceEquals(_compositionScalarSelectionBinding, _caretBindingIdentity);
-            var context = TryGetTextInputMethodContext(out var rect, scalarBody);
+            var context = TryGetTextInputMethodContext(out var rect);
             if (context is null) RetireTextInputMethodClient();
             else
             {
@@ -67,7 +65,7 @@ public sealed partial class DocumentView
                     RetireTextInputMethodClient();
                     // Retiring a client publishes callbacks. Reacquire only the current ordinary
                     // context, never install the old invocation's source after a rebind observer.
-                    context = TryGetTextInputMethodContext(out rect, scalarBody);
+                    context = TryGetTextInputMethodContext(out rect);
                     if (context is not null && _textInputMethodClient is null)
                         _textInputMethodClient = new(this, context, supportsPreedit: false);
                 }
@@ -98,7 +96,7 @@ public sealed partial class DocumentView
         int ParagraphIndex = 0,
         HfTarget? HeaderTarget = null);
 
-    private TextInputMethodContext? TryGetTextInputMethodContext(out Rect rect, bool scalarBodySelection = false)
+    private TextInputMethodContext? TryGetTextInputMethodContext(out Rect rect)
     {
         rect = default;
         if (_isPreeditDrawingSurface) return null;
@@ -183,10 +181,9 @@ public sealed partial class DocumentView
                 TextInputStory.Body, _caret.Block);
         }
 
-        var scalarSelection = scalarBodySelection && context.Story == TextInputStory.Body;
         if (!IsTextInputMethodLiteralParagraph(context.Paragraph)
-            || !(scalarSelection ? IsTextInputMethodScalarBoundary(context.Text, context.Selection.Start) : IsTextInputMethodBoundary(context.Text, context.Selection.Start))
-            || !(scalarSelection ? IsTextInputMethodScalarBoundary(context.Text, context.Selection.End) : IsTextInputMethodBoundary(context.Text, context.Selection.End)))
+            || !IsTextInputMethodBoundary(context.Text, context.Selection.Start)
+            || !IsTextInputMethodBoundary(context.Text, context.Selection.End))
             return null;
         // The portable ordinary-body coalescer does not compare character-style identities.
         // Replacing a prefix can otherwise merge its new plain run with an untouched styled suffix.
@@ -240,11 +237,6 @@ public sealed partial class DocumentView
             && run.StyleId is null && run.RevisionAuthor is null && run.RevisionDateXml is null
             && run.PreservedDrawingPreview is null && !run.FieldLocked && !run.FieldCodeVisible
             && (run.Text.Length > 0 || run.Formatting == RunFormatting.Default));
-
-    // Only the opted-in composition storage may preserve scalar selections inside a grapheme.
-    // Legacy selection setters and ordinary keyboard navigation keep their existing EGC checks.
-    private static bool IsTextInputMethodScalarBoundary(string text, int offset) => offset >= 0 && offset <= text.Length
-        && (offset == 0 || offset == text.Length || !(char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset])));
 
     private static bool IsTextInputMethodLiteralText(string text)
     {

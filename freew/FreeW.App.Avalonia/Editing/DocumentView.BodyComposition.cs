@@ -10,9 +10,6 @@ namespace FreeW.App.Avalonia.Editing;
 public sealed partial class DocumentView
 {
     private static long _nextCompositionLease;
-    // Query capability for a scalar selection produced by an accepted optional BODY operation.
-    // It is binding-local view state, not a pending draft, history payload or mutation authority.
-    private object? _compositionScalarSelectionBinding;
     private PreparedBodyCompositionTransaction? PrepareBodyComposition(TextInputMethodContext context)
     {
         if (!IsBodyPreeditContext(context) || !IsFocused || !IsEffectivelyEnabled || IsEditingLocked
@@ -64,7 +61,7 @@ public sealed partial class DocumentView
             && HasContext && SameBinding(state.Context) && _owner.IsFocused && _owner.IsEffectivelyEnabled
             && !_owner.IsEditingLocked && state.Transaction.IsCurrent
             && _owner.IsExternalMutationInvocationCurrent(state.Invocation)
-            && _owner.TryGetTextInputMethodContext(out _, scalarBodySelection: true) == state.Context
+            && _owner.TryGetTextInputMethodContext(out _) == state.Context
             && _owner.CompositionTypingStyle(state.Context) == state.Style;
         public TextCompositionSnapshot? GetCompositionSnapshot()
         {
@@ -216,9 +213,6 @@ public sealed partial class DocumentView
             if (paragraphFormatting is not null) bus.Execute(paragraphFormatting);
             if (ReferenceEquals(_doc, receipt.Document) && ReferenceEquals(_caretBindingIdentity, before.BindingIdentity))
             {
-                if (!IsTextInputMethodBoundary(receipt.Paragraph.PlainText, command.CaretOffset)
-                    || !IsTextInputMethodBoundary(receipt.Paragraph.PlainText, command.CaretOffset + command.SelectionLength))
-                    _compositionScalarSelectionBinding = _caretBindingIdentity;
                 ClearPendingFontFormatting(); _caret = new(context.BlockIndex, command.CaretOffset + command.SelectionLength);
                 _selectionAnchor = new(context.BlockIndex, command.CaretOffset); InvalidateLayoutAndVisual();
             }
