@@ -96,7 +96,8 @@ public sealed partial class DocumentCommandBus
             _lastFailureLeftSourceUnchanged = false;
         }
         private bool PureChildRefusal => ShapeTextCommandAdmission.IsPureRefusal(child)
-            || child is PreparedBodyCompositionCommand { PureAdmissionRefusal: true };
+            || child is PreparedBodyCompositionCommand { PureAdmissionRefusal: true }
+            || child is QuickPartBodyInsertCommand { PureAdmissionRefusal: true };
         public bool CanRecordReplay => child is IDocumentReplayRecordable { CanRecordReplay: true };
         public void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
         {

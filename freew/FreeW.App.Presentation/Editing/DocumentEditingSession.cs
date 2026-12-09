@@ -242,6 +242,62 @@ public sealed class DocumentEditingSession
         return insertAt;
     }
 
+    /// <summary>Captures an original BODY source before a Quick Parts dialog or any provider.
+    /// A later numeric range cannot retarget this preparation to another binding.</summary>
+    public QuickPartBodyInsertion? CaptureQuickPartBodyInsertion(DocumentTextRange range)
+    {
+        var document = Document; var commands = _commands;
+        if (!ReferenceEquals(document, _resourceDocument) || commands.IsUndoGroupOpen) return null;
+        var state = commands.GetCommittedState();
+        if (state.Availability != DocumentCommittedStateAvailability.Available) return null;
+        var normalized = range.Normalize();
+        if (!QuickPartBodyInsertTarget.TryCapture(document, normalized.Start.BlockIndex, normalized.Start.Offset,
+                normalized.End.BlockIndex, normalized.End.Offset, out var target, out _)) return null;
+        return new(this, document, commands, state, target!);
+    }
+
+    /// <summary>Materializes and imports only into detached data. No canonical resource or history write.</summary>
+    public PreparedQuickPartBodyInsertion? PrepareQuickPartBodyInsertion(QuickPartBodyInsertion insertion,
+        QuickPartRichContent content, out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(insertion); ArgumentNullException.ThrowIfNull(content);
+        refusal = null;
+        if (!QuickPartInsertionIsCurrent(insertion, allowOwnedScope: false))
+        { refusal = "The original Quick Part insertion binding is no longer current."; return null; }
+        if (!QuickPartBodyInsertCommand.TryPrepare(insertion.Target, content, out var command, out refusal)) return null;
+        if (!QuickPartInsertionIsCurrent(insertion, allowOwnedScope: false))
+        { refusal = "The Quick Part source changed during preparation."; return null; }
+        return new(insertion, command!);
+    }
+
+    /// <summary>Publishes the exact prepared command. The caller owns its existing text gesture;
+    /// neither this preparation nor accepted history stores a renderer/provider callback.</summary>
+    public bool TryCommitQuickPartBodyInsertion(PreparedQuickPartBodyInsertion prepared,
+        out DocumentParagraphEditResult result)
+    {
+        ArgumentNullException.ThrowIfNull(prepared); result = default;
+        if (!QuickPartInsertionIsCurrent(prepared.Insertion, allowOwnedScope: true)
+            || !prepared.Command.IsPreparedSourceCurrent) return false;
+        var commands = prepared.Insertion.Commands;
+        commands.Execute(prepared.Command);
+        if (!prepared.Command.IsApplied) return false;
+        result = new(new(prepared.Command.CaretBlockIndex, prepared.Command.CaretOffset),
+            prepared.Insertion.TargetBlockCount);
+        return true;
+    }
+    private bool QuickPartInsertionIsCurrent(QuickPartBodyInsertion insertion, bool allowOwnedScope)
+    {
+        if (!ReferenceEquals(insertion.Session, this) || !ReferenceEquals(insertion.Document, Document)
+            || !ReferenceEquals(Document, _resourceDocument) || !ReferenceEquals(insertion.Commands, _commands)
+            || _commands.IsUndoGroupOpen) return false;
+        var current = _commands.GetCommittedState();
+        if (current.ChangeSequence != insertion.State.ChangeSequence
+            || (current.Availability == DocumentCommittedStateAvailability.Available
+                ? current.Identity != insertion.State.Identity
+                : !allowOwnedScope || current.Availability != DocumentCommittedStateAvailability.PendingMutation)) return false;
+        return insertion.Target.IsCurrent;
+    }
+
     /// <summary>Clones and inserts another document's body as one undoable caret-relative edit.</summary>
     public int InsertDocumentAfter(int caretBlockIndex, TextDocument? source)
     {
@@ -2803,4 +2859,30 @@ public sealed class DocumentEditingSession
         public TextDocument Document => document;
         public string? RevisionAuthor => revisionAuthor();
     }
+}
+
+/// <summary>Invocation-local Quick Part authority. Not serializable content or accepted history.</summary>
+public sealed class QuickPartBodyInsertion
+{
+    internal readonly DocumentEditingSession Session;
+    internal readonly TextDocument Document;
+    internal readonly DocumentCommandBus Commands;
+    internal readonly DocumentCommittedStateSnapshot State;
+    internal readonly QuickPartBodyInsertTarget Target;
+    internal readonly int TargetBlockCount;
+    internal QuickPartBodyInsertion(DocumentEditingSession session, TextDocument document, DocumentCommandBus commands,
+        DocumentCommittedStateSnapshot state, QuickPartBodyInsertTarget target)
+    {
+        Session = session; Document = document; Commands = commands; State = state; Target = target;
+        TargetBlockCount = target.BlockCount;
+    }
+}
+
+/// <summary>Detached prepared insertion; only its own original Session can submit it.</summary>
+public sealed class PreparedQuickPartBodyInsertion
+{
+    internal readonly QuickPartBodyInsertion Insertion;
+    internal readonly QuickPartBodyInsertCommand Command;
+    internal PreparedQuickPartBodyInsertion(QuickPartBodyInsertion insertion, QuickPartBodyInsertCommand command)
+    { Insertion = insertion; Command = command; }
 }
