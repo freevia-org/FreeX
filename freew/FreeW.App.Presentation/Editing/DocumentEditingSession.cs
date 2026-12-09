@@ -248,11 +248,14 @@ public sealed class DocumentEditingSession
     {
         var document = Document; var commands = _commands;
         if (!ReferenceEquals(document, _resourceDocument) || commands.IsUndoGroupOpen) return null;
-        var state = commands.GetCommittedState();
-        if (state.Availability != DocumentCommittedStateAvailability.Available) return null;
         var normalized = range.Normalize();
         if (!QuickPartBodyInsertTarget.TryCapture(document, normalized.Start.BlockIndex, normalized.Start.Offset,
                 normalized.End.BlockIndex, normalized.End.Offset, out var target, out _)) return null;
+        // Bound-current predicates are caller code. Freeze raw source before this first read.
+        var state = commands.GetCommittedState();
+        if (state.Availability != DocumentCommittedStateAvailability.Available
+            || !ReferenceEquals(document, Document) || !ReferenceEquals(document, _resourceDocument)
+            || !ReferenceEquals(commands, _commands) || !target!.IsCurrent) return null;
         return new(this, document, commands, state, target!);
     }
 
@@ -273,12 +276,20 @@ public sealed class DocumentEditingSession
     /// <summary>Publishes the exact prepared command. The caller owns its existing text gesture;
     /// neither this preparation nor accepted history stores a renderer/provider callback.</summary>
     public bool TryCommitQuickPartBodyInsertion(PreparedQuickPartBodyInsertion prepared,
-        out DocumentParagraphEditResult result)
+        Func<bool> invocationStillCurrent, out DocumentParagraphEditResult result)
     {
-        ArgumentNullException.ThrowIfNull(prepared); result = default;
+        ArgumentNullException.ThrowIfNull(prepared); ArgumentNullException.ThrowIfNull(invocationStillCurrent); result = default;
         if (!QuickPartInsertionIsCurrent(prepared.Insertion, allowOwnedScope: true)
             || !prepared.Command.IsPreparedSourceCurrent) return false;
         var commands = prepared.Insertion.Commands;
+        var authority = commands.HistoryAuthority;
+        var beforeVeto = authority.GetCommittedState();
+        if (!invocationStillCurrent()) return false; // Exactly once; never retained in history.
+        var afterVeto = authority.GetCommittedState();
+        if (afterVeto.ChangeSequence != beforeVeto.ChangeSequence || afterVeto.Availability != beforeVeto.Availability
+            || afterVeto.Identity != beforeVeto.Identity || !ReferenceEquals(prepared.Insertion.Session, this)
+            || !ReferenceEquals(prepared.Insertion.Document, Document) || !ReferenceEquals(Document, _resourceDocument)
+            || !ReferenceEquals(commands, _commands) || !prepared.Command.IsPreparedSourceCurrent) return false;
         commands.Execute(prepared.Command);
         if (!prepared.Command.IsApplied) return false;
         result = new(new(prepared.Command.CaretBlockIndex, prepared.Command.CaretOffset),
@@ -295,7 +306,8 @@ public sealed class DocumentEditingSession
             || (current.Availability == DocumentCommittedStateAvailability.Available
                 ? current.Identity != insertion.State.Identity
                 : !allowOwnedScope || current.Availability != DocumentCommittedStateAvailability.PendingMutation)) return false;
-        return insertion.Target.IsCurrent;
+        return ReferenceEquals(insertion.Document, Document) && ReferenceEquals(Document, _resourceDocument)
+            && ReferenceEquals(insertion.Commands, _commands) && insertion.Target.IsCurrent;
     }
 
     /// <summary>Clones and inserts another document's body as one undoable caret-relative edit.</summary>

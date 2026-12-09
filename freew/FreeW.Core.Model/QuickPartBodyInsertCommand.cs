@@ -40,7 +40,8 @@ public sealed class QuickPartBodyInsertTarget
         var admitted = StoryParagraphRangeEditPlanner.Plan(paragraphs, start, end, "\uFFFC");
         if (admitted.Outcome != StoryParagraphRangeEditOutcome.Planned)
         { refusal = admitted.RefusalReason ?? "The BODY range is not editable."; return false; }
-        target = new(document, firstBlock, lastBlock, paragraphs, start, end); return true;
+        try { target = new(document, firstBlock, lastBlock, paragraphs, start, end); return true; }
+        catch (InvalidOperationException error) { refusal = error.Message; return false; }
     }
     internal static bool AllowsWrite(TextDocument document) => !document.MarkedAsFinal
         && document.Protection.Mode == ProtectionMode.None && !document.TrackRevisions;
@@ -50,9 +51,36 @@ public sealed class QuickPartBodyInsertTarget
     {
         capture.Blocks(document);
         foreach (var block in document.Blocks) capture.Block(block);
+        capture.Add(document, "quick-part:users", () => [new QuickPartResourceUsers(document)]);
+        capture.Add(document, "quick-part:compatibility", () => [new CompatibilityToken(document)]);
+        capture.Add(document, "quick-part:theme-resources", () => document.Theme.NativeResources.Cast<object?>().ToArray());
         capture.Add(document, "quick-part:catalog", () => [new NamedStyleInputCatalogSnapshot.CatalogToken(NamedStyleInputCatalogSnapshot.CaptureState(document))]);
         capture.Add(document, "quick-part:context", () => [new BodyCompositionContextToken(document)]);
         capture.Add(document, "quick-part:policy", () => [new Policy(document.MarkedAsFinal, document.Protection, document.TrackRevisions)]);
+    }
+    internal readonly struct CompatibilityToken : IEquatable<CompatibilityToken>
+    {
+        private readonly int _mode;
+        private readonly string[] _flags;
+        private readonly object? _defaults;
+        private readonly string?[] _xml;
+        private readonly bool _embedSystem, _subset;
+        internal CompatibilityToken(TextDocument document)
+        {
+            _mode = document.CompatibilityMode; _flags = document.CompatibilityFlags.ToArray();
+            _defaults = document.Preserved.DocumentDefaults;
+            var defaults = document.Preserved.DocumentDefaults;
+            _xml = [defaults?.Original?.ToString(System.Xml.Linq.SaveOptions.DisableFormatting),
+                defaults?.RunProjection?.ToString(System.Xml.Linq.SaveOptions.DisableFormatting),
+                defaults?.ParagraphProjection?.ToString(System.Xml.Linq.SaveOptions.DisableFormatting)];
+            _embedSystem = document.EmbedSystemFonts; _subset = document.SaveSubsetFonts;
+        }
+        internal long EstimatedBytes => 96L + _flags.Sum(flag => 2L * flag.Length) + _xml.Sum(xml => 2L * (xml?.Length ?? 0));
+        public bool Equals(CompatibilityToken other) => _mode == other._mode && _embedSystem == other._embedSystem
+            && _subset == other._subset && ReferenceEquals(_defaults, other._defaults)
+            && _flags.SequenceEqual(other._flags) && _xml.SequenceEqual(other._xml);
+        public override bool Equals(object? other) => other is CompatibilityToken token && Equals(token);
+        public override int GetHashCode() => 0;
     }
     private readonly record struct Policy(bool Final, ProtectionSettings Protection, bool Track);
     private static bool TryPoint(Paragraph paragraph, int offset, out StoryParagraphRangePoint point)
@@ -85,8 +113,12 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
     private readonly QuickPartResourceDelta _resources;
     private readonly Paragraph[] _replacement;
     private readonly Block[] _beforeBlocks, _afterBlocks;
-    private readonly DocumentOwnershipView _detachedAfter;
+    private readonly DocumentOwnershipView _detachedBefore, _detachedAfter;
     private DocumentOwnershipView? _acceptedAfter;
+    private readonly long _resourceUserBytes;
+    private long _afterResourceUserBytes;
+    private readonly long _contextBytes;
+    private long _afterContextBytes;
     private bool _applied, _pureRefusal;
     internal bool PureAdmissionRefusal => _pureRefusal;
     bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureRefusal;
@@ -94,10 +126,14 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
         QuickPartBodyRangePlan plan, bool hasEffect)
     {
         _target = target; _resources = resources; _replacement = plan.Paragraphs; HasContentEffect = hasEffect;
+        _resourceUserBytes = target.Before.Read<QuickPartResourceUsers>(target.Document, "quick-part:users")[0].EstimatedBytes;
+        _contextBytes = ContextBytes(target.Before, target.Document);
         _beforeBlocks = target.Document.Blocks.ToArray();
         _afterBlocks = _beforeBlocks.Take(target.FirstBlock).Concat<Block>(_replacement)
             .Concat(_beforeBlocks.Skip(target.LastBlock + 1)).ToArray();
         CaretBlockIndex = target.FirstBlock + plan.CaretParagraphIndex; CaretOffset = plan.CaretOffset;
+        var before = new DocumentOwnershipCapture(); foreach (var block in _beforeBlocks) before.Block(block);
+        _detachedBefore = before.Finish();
         var detached = new DocumentOwnershipCapture(); foreach (var paragraph in _replacement) detached.Block(paragraph);
         _detachedAfter = detached.Finish();
     }
@@ -121,13 +157,17 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
     public int CaretOffset { get; }
     public bool IsApplied => _applied;
     private bool HasContentEffect { get; }
-    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + _target.Before.EstimatedBytes + _detachedAfter.EstimatedBytes
+    public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + _target.Before.EstimatedBytes + _detachedBefore.EstimatedBytes + _detachedAfter.EstimatedBytes
+        + 2L * (_resourceUserBytes + _afterResourceUserBytes + _contextBytes + _afterContextBytes)
         + (_acceptedAfter?.EstimatedBytes ?? 0) + _resources.EstimatedBytes);
+    private static long ContextBytes(DocumentOwnershipView view, TextDocument document) =>
+        view.Read<BodyCompositionContextToken>(document, "quick-part:context")[0].EstimatedBytes
+        + view.Read<QuickPartBodyInsertTarget.CompatibilityToken>(document, "quick-part:compatibility")[0].EstimatedBytes;
     public bool IsPreparedSourceCurrent => !_applied && _target.IsCurrent && RetainedAfterIsCurrent();
     private bool RetainedAfterIsCurrent()
     {
         if (!_resources.RetainedValuesAreCurrent) return false;
-        try { _detachedAfter.ValidateCurrent(); return true; } catch (InvalidOperationException) { return false; }
+        try { _detachedBefore.ValidateCurrent(); _detachedAfter.ValidateCurrent(); return true; } catch (InvalidOperationException) { return false; }
     }
     private void Guard(IDocumentCommandContext context, bool undo)
     {
@@ -153,6 +193,8 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
             _resources.Apply(document);
             blocksStarted = true; document.Blocks.Clear(); document.Blocks.AddRange(_afterBlocks);
             _acceptedAfter ??= QuickPartBodyInsertTarget.Capture(document);
+            _afterResourceUserBytes = _acceptedAfter.Read<QuickPartResourceUsers>(document, "quick-part:users")[0].EstimatedBytes;
+            _afterContextBytes = ContextBytes(_acceptedAfter, document);
             _applied = true; // Accepted outcome is sealed before the bus publishes Changed.
         }
         catch (Exception failure)

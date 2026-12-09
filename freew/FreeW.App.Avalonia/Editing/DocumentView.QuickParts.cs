@@ -9,9 +9,12 @@ public sealed partial class DocumentView
     /// remain explicit; this route never flattens fields, tables or another story into BODY text.</summary>
     public QuickPartRichCaptureResult CaptureQuickPartSelection()
     {
-        if (!TryQuickPartBodyRange(out var range) || range.IsCollapsed)
-            return new(QuickPartRichCaptureStatus.InvalidSelection, null,
+        if (!TryQuickPartBodyRange(out var range))
+            return new(QuickPartRichCaptureStatus.Unsupported, null,
                 [new(QuickPartRichIssueKind.UnsupportedStructure, "body-selection-required")]);
+        if (range.IsCollapsed)
+            return new(QuickPartRichCaptureStatus.InvalidSelection, null,
+                [new(QuickPartRichIssueKind.InvalidData, "empty-selection")]);
         var normalized = range.Normalize();
         var ranges = GetSelectionRichSnapshot().Ranges;
         if (ranges.Count != normalized.End.BlockIndex - normalized.Start.BlockIndex + 1)
@@ -41,7 +44,8 @@ public sealed partial class DocumentView
         return RunTextGesture("Insert Quick Part", () =>
         {
             if (!ReferenceEquals(session, _editingSession) || !MatchesClipboardSelectionStamp(invocation.Stamp)
-                || !session.TryCommitQuickPartBodyInsertion(prepared, out var result)) return false;
+                || !session.TryCommitQuickPartBodyInsertion(prepared,
+                    () => ReferenceEquals(session, _editingSession) && MatchesClipboardSelectionStamp(invocation.Stamp), out var result)) return false;
             // Apply owns success. The gesture defers public observers until selection is recorded.
             _caret = new(result.Caret.BlockIndex, result.Caret.Offset); _selectionAnchor = _caret;
             ClearPendingFontFormatting(); InvalidateLayoutAndVisual();

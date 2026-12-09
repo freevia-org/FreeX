@@ -79,7 +79,11 @@ public sealed partial class DocumentCommandBus
         }
         public void RefreshProjection() { } // The two views already reference the same document.
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext context) =>
-            new BoundDocumentCommand(this, child, new CapturedContext(document, context.RevisionAuthor));
+            // This sealed prepared producer never reads context author. Its untracked payload is
+            // already complete; a future tracked variant must capture author as data BEFORE its
+            // invocation veto, not re-enter that provider during bound submission.
+            new BoundDocumentCommand(this, child, new CapturedContext(document,
+                child is QuickPartBodyInsertCommand ? null : context.RevisionAuthor));
     }
 
     private sealed class BoundDocumentCommand(SharedDocumentBinding binding, IDocumentCommand child,

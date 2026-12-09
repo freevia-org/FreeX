@@ -13,8 +13,14 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
             || fragment.SelectedMarks.Take(incoming.Length - 1).Any(mark => mark is null))
         { refusal = "The Quick Part has no contiguous paragraph/selected-mark fragment."; return false; }
         var terminalBreak = fragment.SelectedMarks[^1] is not null;
-        var text = string.Join("\n", incoming.Select(paragraph => paragraph.PlainText)) + (terminalBreak ? "\n" : "");
-        // Reuse the established exact endpoint/lock/wrapper and bookmark boundary mapping.
+        var rawStart = sources[0].Runs.Take(start.RunIndex).Sum(run => run.Text.Length) + start.Offset;
+        var firstSelected = rawStart < sources[0].PlainText.Length ? sources[0].PlainText[rawStart] : '\0';
+        var placeholder = firstSelected == '\uFFFC' ? '\uE000' : '\uFFFC';
+        // The mapper needs UTF16 lengths and selected paragraph breaks, not input text. A
+        // same-length scalar placeholder keeps authored soft breaks INSIDE a run from becoming
+        // paragraph breaks, and cannot trigger its equal-literal no-op for a nonempty selection.
+        var text = string.Join("\n", incoming.Select(paragraph => new string(placeholder, paragraph.PlainText.Length)))
+            + (terminalBreak ? "\n" : "");
         var boundaryPlan = StoryParagraphRangeEditPlanner.Plan(sources, start, end, text);
         if (boundaryPlan.Outcome == StoryParagraphRangeEditOutcome.Refused)
         { refusal = boundaryPlan.RefusalReason; return false; }
@@ -33,10 +39,7 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
             {
                 paragraph.StyleId = resources.MapStyle(source.StyleId ?? DocumentStyle.FindDefaultParagraphStyleId(fragment.Document));
                 paragraph.MarkFormatting = mark.Formatting;
-                var expected = ParagraphStyleCascade.Resolve(fragment.Document, source);
-                var observed = ParagraphStyleCascade.Resolve(resources.PlanningContext, paragraph);
-                if (!SameParagraph(expected, observed))
-                { refusal = "The selected Quick Part mark needs an unrepresentable paragraph-context import."; return false; }
+                if (!resources.PrepareSelectedParagraph(fragment.Document, source, paragraph, out refusal)) return false;
             }
             output.Add(paragraph);
         }
@@ -93,8 +96,6 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
         }
         result = new(output.ToArray(), caretParagraph, caretOffset); return true;
     }
-    private static bool SameParagraph(ParagraphFormatting a, ParagraphFormatting b) =>
-        (a with { TabStops = b.TabStops }) == b && a.TabStops.SequenceEqual(b.TabStops);
     private static int EnsureBoundary(Paragraph paragraph, int offset)
     {
         var position = 0;
