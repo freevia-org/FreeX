@@ -142,7 +142,8 @@ public sealed class QuickPartTableBlockWorkflowTests
                 var cell = table.Rows[row].Cells[column];
                 cell.PreferredWidth = new(TableCellWidthKind.Points, column == 0 ? 96 : 144);
                 cell.Borders = new CellBorders { Bottom = new CellBorderEdge(BorderLineStyle.Double, "#C0A050", .75) };
-                cell.Paragraphs.Clear(); cell.Paragraphs.Add(new Paragraph { StyleId = "CellP", Runs =
+                cell.Paragraphs.Clear(); cell.Paragraphs.Add(new Paragraph { StyleId = "CellP",
+                    Formatting = new ParagraphFormatting { SpaceAfterPt = 2, SpaceAfterIsSet = true }, Runs =
                 { new Run($"{(row == 0 ? "A" : "B")}{column + 1}", new RunFormatting
                     { Bold = row == 0, Italic = column == 1, ColorHex = "#602B80" }) { StyleId = "CellC" } } });
             }
