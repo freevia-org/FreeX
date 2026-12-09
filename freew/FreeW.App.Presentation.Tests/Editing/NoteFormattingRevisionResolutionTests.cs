@@ -84,7 +84,12 @@ public sealed class NoteFormattingRevisionResolutionTests
     {
         using var f = Create(cell: true); var target = Target(f); var revision = f.Run.FormatRevision;
         if (change == "content-lock")
-            f.Paragraph.BlockContentControl = new(BlockContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+        {
+            f.Run.Control = new(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
+            f.Owner.Roots.Should().Equal(f.Roots); f.Owner.ParagraphAddress(f.Paragraph).IsCurrent.Should().BeTrue();
+            f.Note.Commands.IsNoteBindingCurrent.Should().BeTrue();
+            f.Run.Control.LockMode.Should().Be(ContentControlLockMode.ContentLocked); f.Run.FormatRevision.Should().BeSameAs(revision);
+        }
         else f.Document.Protection = new(change == "read-only" ? ProtectionMode.ReadOnly : ProtectionMode.TrackChangesOnly);
         f.Open.RecordExternalMutation();
         var before = f.Open.GetCommittedState(); var raw = Snapshot(f.Paragraph);
