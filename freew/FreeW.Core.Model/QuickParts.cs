@@ -28,7 +28,7 @@ public sealed class QuickPart
         ArgumentNullException.ThrowIfNull(name);
         ArgumentNullException.ThrowIfNull(lines);
         Name = name.Trim();
-        Lines = lines.ToList();
+        Lines = Array.AsReadOnly(lines.ToArray());
         Gallery = string.IsNullOrWhiteSpace(gallery) ? DefaultGallery : gallery.Trim();
         Category = string.IsNullOrWhiteSpace(category) ? DefaultCategory : category.Trim();
         Description = description?.Trim() ?? string.Empty;
@@ -42,6 +42,18 @@ public sealed class QuickPart
 
     /// <summary>The snippet's entry name (trimmed). Quick Parts are looked up by this, case-insensitively.</summary>
     public string Name { get; }
+
+    public QuickPartContentKind ContentKind => RichContent is null ? QuickPartContentKind.PlainText : QuickPartContentKind.RichFragment;
+    public QuickPartRichContent? RichContent { get; private init; }
+
+    /// <summary>Additive rich authority. Lines/Text are preview only; plain factories remain explicitly plain.</summary>
+    public static QuickPart FromRichContent(string name, QuickPartRichContent content,
+        string? gallery = null, string? category = null, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        var lines = content.ExportData().Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))).ToArray();
+        return new QuickPart(name, lines, gallery, category, description) { RichContent = content };
+    }
 
     /// <summary>The snippet body, one plain-text string per paragraph. May be empty (an empty snippet).</summary>
     public IReadOnlyList<string> Lines { get; }
@@ -59,7 +71,11 @@ public sealed class QuickPart
     public string Text => string.Join("\n", Lines);
 
     /// <summary>Materialise the snippet's lines as fresh <see cref="Paragraph"/>s ready to insert.</summary>
-    public IReadOnlyList<Paragraph> ToParagraphs() => Lines.Select(line => new Paragraph(line)).ToList();
+    public IReadOnlyList<Paragraph> ToParagraphs() => ContentKind == QuickPartContentKind.PlainText
+        ? ToPlainParagraphs() : throw new InvalidOperationException("Rich Quick Parts require rich materialization.");
+
+    /// <summary>Explicit, intentionally lossy plain projection for either kind of entry.</summary>
+    public IReadOnlyList<Paragraph> ToPlainParagraphs() => Lines.Select(line => new Paragraph(line)).ToList();
 
     /// <summary>
     /// Capture a snippet from a sequence of paragraphs (e.g. the current selection), flattening each
@@ -87,6 +103,8 @@ public sealed class QuickPart
         return new QuickPart(name, lines, gallery, category, description);
     }
 }
+
+public enum QuickPartContentKind { PlainText, RichFragment }
 
 /// <summary>
 /// A pure, in-memory store of <see cref="QuickPart"/> snippets keyed by name (case-insensitive). This is
