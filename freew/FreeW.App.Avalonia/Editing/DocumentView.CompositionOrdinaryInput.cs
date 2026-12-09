@@ -24,7 +24,7 @@ public sealed partial class DocumentView
         {
             get
             {
-                var actual = owner.TryGetTextInputMethodContext(out _, scalarBodySelection: true);
+                var actual = owner.TryGetTextInputMethodContext(out _);
                 if (_expectedCaret is not { } expected) return actual == context;
                 return actual is { Story: TextInputStory.Body } && ReferenceEquals(actual.Document, context.Document)
                     && ReferenceEquals(actual.Paragraph, context.Paragraph) && actual.BlockIndex == context.BlockIndex
