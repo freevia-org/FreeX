@@ -75,6 +75,10 @@ public sealed partial class DocumentView
             return false;
         try
         {
+            // Ribbon/host availability is polled repeatedly. Keep it model-only; complete raw,
+            // catalog and embedded-font witnesses belong to execution/dialog capture below.
+            if (HasHeaderFooterShapeCaretDomain)
+                return CaptureHeaderFooterFontPreparation(out _, out _) is not null;
             return ResolveFontTarget() is { } target && FontTargetIsValid(target);
         }
         catch (HeaderFooterIntegrityException)
@@ -273,14 +277,24 @@ public sealed partial class DocumentView
         return new(FontOwner.Body, _doc, (body, _caret.Offset), [], true, body, _caret.Offset);
     }
 
-    private FontTarget? ResolveHeaderFooterFontTarget()
+    private ShapeCharacterFormattingPreparation? CaptureHeaderFooterFontPreparation(
+        out HeaderFooterShapeCaretState start, out HeaderFooterShapeCaretState end)
     {
-        if (IsEditingLocked || !HeaderFooterShapeRange(out var start, out var end)
+        start = end = null!;
+        if (IsEditingLocked || !HeaderFooterShapeRange(out start, out end)
             || start.ParagraphIndex != end.ParagraphIndex || start.Offset >= end.Offset
             || !HeaderFooterShapeCanWrite(start, end)) return null;
         var session = _editingSession;
         var preparation = session.CaptureHeaderFooterShapeCharacterFormatting(start.Target,
             start.ParagraphIndex, start.Source, start.Offset, end.Offset);
+        return preparation is not null && ReferenceEquals(session, _editingSession)
+            && session.IsHeaderFooterShapeCharacterFormattingCurrent(preparation) ? preparation : null;
+    }
+
+    private FontTarget? ResolveHeaderFooterFontTarget()
+    {
+        var preparation = CaptureHeaderFooterFontPreparation(out var start, out var end);
+        var session = _editingSession;
         if (preparation is null || CaptureHeaderFooterShapeClipboardWitness() is not { IsCurrent: true } witness
             || !ReferenceEquals(session, _editingSession)
             || !session.IsHeaderFooterShapeCharacterFormattingCurrent(preparation)) return null;
