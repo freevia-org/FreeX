@@ -303,6 +303,13 @@ public sealed partial class DocumentView
         if (_laidOutWidth < 0)
             Relayout(_textGestureActive ? _textGestureLayoutWidth
                 : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth);
+        // A blank paragraph has a real caret/sentinel but no text character to hit. Its only
+        // surrounding-text index is zero, and only the actual owned caret rectangle admits it.
+        if (_doc.Blocks.ElementAtOrDefault(block) is Paragraph { PlainText.Length: 0 })
+        {
+            var geometry = BodyCompositionGeometry(block, new(0, 0));
+            return geometry is not null && geometry.Rect.Contains(point) ? 0 : null;
+        }
         foreach (var item in _bodyTextLines.Where(item => item.Block == block))
         {
             var origin = BodyTextOrigin(item); var page = RenderedPageIndexForPoint(origin.X, origin.Y);

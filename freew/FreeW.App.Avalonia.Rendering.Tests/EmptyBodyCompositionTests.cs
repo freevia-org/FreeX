@@ -80,6 +80,15 @@ public sealed class EmptyBodyCompositionTests
         new[] { geometry.Rect.X, geometry.Rect.Y, geometry.Rect.Width, geometry.Rect.Height }
             .Should().OnlyContain(value => double.IsFinite(value));
         client.GetCompositionIndex(snapshot.LeaseId, snapshot.Revision, geometry.Rect.Center).Should().Be(0);
+        var rectangle = geometry.Rect;
+        foreach (var outside in new[]
+        {
+            new Point(rectangle.Left - 1, rectangle.Center.Y), new Point(rectangle.Right + 1, rectangle.Center.Y),
+            new Point(rectangle.Center.X, rectangle.Top - 1), new Point(rectangle.Center.X, rectangle.Bottom + 1),
+            new Point(double.NaN, rectangle.Center.Y), new Point(rectangle.Center.X, double.PositiveInfinity),
+        }) client.GetCompositionIndex(snapshot.LeaseId, snapshot.Revision, outside).Should().BeNull();
+        client.GetCompositionIndex(snapshot.LeaseId + 1, snapshot.Revision, rectangle.Center).Should().BeNull();
+        client.GetCompositionIndex(snapshot.LeaseId, snapshot.Revision + 1, rectangle.Center).Should().BeNull();
         fixture.Paragraph.Runs.Should().Equal(runs); fixture.Owner.GetCommittedState().Should().Be(before);
         fixture.Transitions.Should().BeEmpty(); fixture.View.CanUndo.Should().BeFalse();
     });
