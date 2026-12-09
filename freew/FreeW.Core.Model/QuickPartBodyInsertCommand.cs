@@ -51,12 +51,43 @@ public sealed class QuickPartBodyInsertTarget
     {
         capture.Blocks(document);
         foreach (var block in document.Blocks) capture.Block(block);
+        CaptureSourceTuples(capture, document.Blocks);
+        capture.Add(document, "quick-part:default-pPr-source", () => [new SourceFormattingToken(document.DefaultParagraph)]);
+        foreach (var pair in document.Styles)
+        {
+            var style = pair.Value;
+            capture.Add(style, "quick-part:pPr-source", () => [new SourceFormattingToken(style.Paragraph)]);
+        }
         capture.Add(document, "quick-part:users", () => [new QuickPartResourceUsers(document)]);
         capture.Add(document, "quick-part:compatibility", () => [new CompatibilityToken(document)]);
         capture.Add(document, "quick-part:theme-resources", () => document.Theme.NativeResources.Cast<object?>().ToArray());
         capture.Add(document, "quick-part:catalog", () => [new NamedStyleInputCatalogSnapshot.CatalogToken(NamedStyleInputCatalogSnapshot.CaptureState(document))]);
         capture.Add(document, "quick-part:context", () => [new BodyCompositionContextToken(document)]);
         capture.Add(document, "quick-part:policy", () => [new Policy(document.MarkedAsFinal, document.Protection, document.TrackRevisions)]);
+    }
+    internal readonly record struct SourceFormattingToken(InheritedLineSpacingState Line, InheritedParagraphSpacingState Spacing)
+    {
+        internal SourceFormattingToken(ParagraphFormatting formatting)
+            : this(formatting.InheritedLineSpacing.ExportState(), formatting.InheritedParagraphSpacing.ExportState()) { }
+    }
+    internal static void CaptureSourceTuples(DocumentOwnershipCapture capture, IEnumerable<Block> blocks)
+    {
+        var seen = new HashSet<Block>(ReferenceEqualityComparer.Instance);
+        void Walk(Block block)
+        {
+            if (!seen.Add(block)) return;
+            if (block is Paragraph paragraph)
+            {
+                capture.Add(paragraph, "quick-part:pPr-source", () => [new SourceFormattingToken(paragraph.Formatting)]);
+                capture.Add(paragraph, "quick-part:previous-pPr-source", () => paragraph.ParagraphFormatRevision is { } revision
+                    ? [new SourceFormattingToken(revision.PreviousParagraphFormatting)] : []);
+            }
+            else if (block is Table table)
+                foreach (var row in table.Rows)
+                    foreach (var cell in row.Cells)
+                    { foreach (var p in cell.Paragraphs) Walk(p); foreach (var nested in cell.NestedTables) Walk(nested); }
+        }
+        foreach (var block in blocks) Walk(block);
     }
     internal readonly struct CompatibilityToken : IEquatable<CompatibilityToken>
     {
@@ -133,8 +164,10 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
             .Concat(_beforeBlocks.Skip(target.LastBlock + 1)).ToArray();
         CaretBlockIndex = target.FirstBlock + plan.CaretParagraphIndex; CaretOffset = plan.CaretOffset;
         var before = new DocumentOwnershipCapture(); foreach (var block in _beforeBlocks) before.Block(block);
+        QuickPartBodyInsertTarget.CaptureSourceTuples(before, _beforeBlocks);
         _detachedBefore = before.Finish();
         var detached = new DocumentOwnershipCapture(); foreach (var paragraph in _replacement) detached.Block(paragraph);
+        QuickPartBodyInsertTarget.CaptureSourceTuples(detached, _replacement);
         _detachedAfter = detached.Finish();
     }
     public static bool TryPrepare(QuickPartBodyInsertTarget target, QuickPartRichContent content,
@@ -224,6 +257,8 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
         // Both retained graphs stay protected even while one is detached by a legitimate stage.
         foreach (var block in _beforeBlocks) capture.Block(block);
         foreach (var paragraph in _replacement) capture.Block(paragraph);
+        QuickPartBodyInsertTarget.CaptureSourceTuples(capture, _beforeBlocks);
+        QuickPartBodyInsertTarget.CaptureSourceTuples(capture, _replacement);
     }
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {

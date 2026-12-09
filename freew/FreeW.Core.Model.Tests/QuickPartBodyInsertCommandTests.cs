@@ -311,6 +311,28 @@ public sealed class QuickPartBodyInsertCommandTests
         destination.Footnotes[1].Should().BeSameAs(note); ((Paragraph)destination.Blocks[0]).PlainText.Should().Be("OLD");
     }
 
+    [Fact]
+    public void EqualityNeutralSourceAnnotationsCannotBeOverwrittenByAnEarlierPreparedRange()
+    {
+        var destination = Document("OLD"); var paragraph = (Paragraph)destination.Blocks[0];
+        var initial = paragraph.Formatting with
+        {
+            InheritedLineSpacing = InheritedLineSpacingSource.Capture(new ParagraphFormatting { LineRule = LineSpacingRule.Exact, LineHeightPt = 21 }),
+            InheritedParagraphSpacing = InheritedParagraphSpacingSource.Capture(new ParagraphFormatting { SpaceBeforePt = 4, SpaceAfterPt = 9 }, beforeNumeric: true)
+        };
+        paragraph.Formatting = initial; var command = Prepare(destination, 1, 1, Capture(Document("NEW"), false));
+        var current = initial with
+        {
+            InheritedLineSpacing = InheritedLineSpacingSource.Capture(new ParagraphFormatting { LineRule = LineSpacingRule.Exact, LineHeightPt = 23 }),
+            InheritedParagraphSpacing = InheritedParagraphSpacingSource.Capture(new ParagraphFormatting { SpaceBeforePt = 7, SpaceAfterPt = 11 }, beforeNumeric: true)
+        };
+        current.Should().Be(initial, "source annotations are intentionally invisible to normal formatting equality");
+        paragraph.Formatting = current; command.IsPreparedSourceCurrent.Should().BeFalse();
+        Action apply = () => command.Apply(new Context(destination)); apply.Should().Throw<InvalidOperationException>();
+        paragraph.Formatting.Should().BeSameAs(current); paragraph.PlainText.Should().Be("OLD");
+        destination.Blocks[0].Should().BeSameAs(paragraph); destination.Styles.Should().BeEmpty(); command.IsApplied.Should().BeFalse();
+    }
+
     private static QuickPartBodyInsertCommand Prepare(TextDocument document, int from, int to, QuickPartRichContent content)
     {
         QuickPartBodyInsertTarget.TryCapture(document, 0, from, 0, to, out var target, out var captureReason).Should().BeTrue(captureReason);

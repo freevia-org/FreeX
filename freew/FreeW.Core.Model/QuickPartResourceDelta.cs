@@ -5,6 +5,7 @@ internal sealed class QuickPartResourceDelta
 {
     private KeyValuePair<string, DocumentStyle>[] _styles;
     private DocumentStyle[] _styleValues;
+    private QuickPartBodyInsertTarget.SourceFormattingToken[] _styleSources;
     private readonly EmbeddedFont[] _fonts;
     private readonly byte[]?[][] _fontValues;
     private readonly HashSet<string> _reservedIds;
@@ -16,6 +17,7 @@ internal sealed class QuickPartResourceDelta
     {
         PlanningContext = planning; _styleMap = map; _reservedIds = reservedIds; _styles = styles.ToArray(); _fonts = fonts.ToArray();
         _styleValues = _styles.Select(pair => NamedStyleCatalogDeltaCommand.CopyDefinition(pair.Value)).ToArray();
+        _styleSources = _styles.Select(pair => new QuickPartBodyInsertTarget.SourceFormattingToken(pair.Value.Paragraph)).ToArray();
         _fontValues = _fonts.Select(font => Faces(font).Select(face => face?.ToArray()).ToArray()).ToArray();
     }
     internal string? MapStyle(string? id) => id is null ? null : _styleMap.TryGetValue(id, out var mapped)
@@ -48,7 +50,7 @@ internal sealed class QuickPartResourceDelta
                 || pair.Value.PreservedNumbering is not null || pair.Value.PreservedTableStyleXml is not null)
             { refusal = "The Quick Part needs a style resource kind outside this paragraph import."; return false; }
             if (destination.Styles.TryGetValue(pair.Key, out var existing)
-                && NamedStyleCatalogDeltaCommand.SameDefinition(existing, pair.Value))
+                && SameCapturedStyle(existing, pair.Value))
             { map.Add(pair.Key, pair.Key); continue; }
             var id = pair.Key; var ordinal = 1;
             while (!ids.Add(id)) id = pair.Key + "_QuickPart" + ordinal++;
@@ -58,7 +60,7 @@ internal sealed class QuickPartResourceDelta
         // that was remapped forces every reused dependent to become an imported definition too.
         var reused = source.Styles.Where(pair => map[pair.Key] == pair.Key
             && destination.Styles.TryGetValue(pair.Key, out var existing)
-            && NamedStyleCatalogDeltaCommand.SameDefinition(existing, pair.Value))
+            && SameCapturedStyle(existing, pair.Value))
             .Select(pair => pair.Key).ToHashSet(StringComparer.Ordinal);
         var changed = true;
         while (changed)
@@ -110,6 +112,37 @@ internal sealed class QuickPartResourceDelta
         }
         result = new(planning, map, styles, fonts, ids); return true;
     }
+    internal bool TryProjectRun(TextDocument sourceContext, Paragraph sourceParagraph, Run sourceRun,
+        Paragraph output, string? mappedStyle, out RunFormatting formatting, out string? refusal)
+    {
+        formatting = RunFormatting.Default;
+        if (!EffectsContextIsRepresentable(sourceContext, ThemeFontTokenResolver.ApplyForRendering(
+                RunStyleCascade.Resolve(sourceContext, sourceParagraph, sourceRun), sourceContext), out refusal)) return false;
+        return QuickPartRunFormattingBridge.TryProject(sourceContext, sourceParagraph, sourceRun,
+            PlanningContext, output, mappedStyle, out formatting, out refusal);
+    }
+    private bool EffectsContextIsRepresentable(TextDocument source, RunFormatting effective, out string? refusal)
+    {
+        refusal = null; var effects = effective.TextEffects;
+        if (effects is null) return true;
+        foreach (var xml in new[] { effects.Glow, effects.Shadow, effects.Reflection, effects.Outline,
+                     effects.Fill, effects.Scene3D, effects.Props3D, effects.ContextualAlternates }.OfType<string>())
+        {
+            using var reader = System.Xml.XmlReader.Create(new System.IO.StringReader(xml),
+                new System.Xml.XmlReaderSettings { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+            var element = System.Xml.Linq.XElement.Load(reader);
+            foreach (var color in element.DescendantsAndSelf().Where(item => item.Name.LocalName == "schemeClr"))
+            {
+                var token = color.Attributes().FirstOrDefault(attribute => attribute.Name.LocalName == "val")?.Value;
+                if (token is not ("bg1" or "lt1" or "tx1" or "dk1" or "bg2" or "lt2" or "tx2" or "dk2"
+                    or "accent1" or "accent2" or "accent3" or "accent4" or "accent5" or "accent6" or "hlink" or "folHlink")
+                    || TextEffectColor.FromScheme(token).Resolve(source.Theme.ColorScheme)
+                        != TextEffectColor.FromScheme(token).Resolve(PlanningContext.Theme.ColorScheme))
+                { refusal = "The Quick Part text effect requires a theme-dependent resource projection."; return false; }
+            }
+        }
+        return true;
+    }
     internal bool PrepareSelectedParagraph(TextDocument sourceContext, Paragraph source, Paragraph output,
         out string? refusal)
     {
@@ -132,6 +165,8 @@ internal sealed class QuickPartResourceDelta
             { refusal = "The selected mark requires a paragraph-property reset that the model cannot express."; return false; }
         }
         var sourceBase = Effective(sourceContext, source, RunFormatting.Default);
+        if (!EffectsContextIsRepresentable(sourceContext, sourceBase, out refusal)
+            || !EffectsContextIsRepresentable(sourceContext, Effective(sourceContext, source, source.MarkFormatting ?? RunFormatting.Default), out refusal)) return false;
         if (!QuickPartRunFormattingBridge.AreEquivalent(sourceBase, Effective(PlanningContext, output, RunFormatting.Default)))
         {
             if (!QuickPartRunFormattingBridge.TryProject(sourceContext, source, new Run(string.Empty),
@@ -144,7 +179,8 @@ internal sealed class QuickPartResourceDelta
             var style = new DocumentStyle { Id = id, Name = name, Type = StyleType.Paragraph,
                 BasedOnStyleId = output.StyleId, Run = basis };
             PlanningContext.Styles.Add(id, style); _styles = [.. _styles, new(id, style)];
-            _styleValues = [.. _styleValues, NamedStyleCatalogDeltaCommand.CopyDefinition(style)]; output.StyleId = id;
+            _styleValues = [.. _styleValues, NamedStyleCatalogDeltaCommand.CopyDefinition(style)];
+            _styleSources = [.. _styleSources, new(style.Paragraph)]; output.StyleId = id;
             if (!QuickPartRunFormattingBridge.AreEquivalent(sourceBase, Effective(PlanningContext, output, RunFormatting.Default)))
             { refusal = "The selected null-mark context has no exact paragraph-style bridge."; return false; }
         }
@@ -177,7 +213,8 @@ internal sealed class QuickPartResourceDelta
         return (Semantic(a) with { TabStops = b.TabStops }) == Semantic(b) && a.TabStops.SequenceEqual(b.TabStops);
     }
     internal bool RetainedValuesAreCurrent => _styles.Select((pair, index) =>
-        NamedStyleCatalogDeltaCommand.SameDefinition(pair.Value, _styleValues[index])).All(same => same)
+        NamedStyleCatalogDeltaCommand.SameDefinition(pair.Value, _styleValues[index])
+        && new QuickPartBodyInsertTarget.SourceFormattingToken(pair.Value.Paragraph) == _styleSources[index]).All(same => same)
         && _fonts.Select((font, index) => Faces(font).Select((face, axis) => SameBytes(face, _fontValues[index][axis])).All(same => same)).All(same => same);
     internal long EstimatedBytes => _styles.LongLength * 768 + 2L * _fontValues.Sum(faces => faces.Sum(face => face?.LongLength ?? 0));
     internal void EnsureCapacity(TextDocument document)
@@ -203,6 +240,10 @@ internal sealed class QuickPartResourceDelta
         for (var index = _insertedStyles - 1; index >= 0; index--) document.Styles.Remove(_styles[index].Key);
         _insertedStyles = _insertedFonts = 0;
     }
+    private static bool SameCapturedStyle(DocumentStyle a, DocumentStyle b) =>
+        NamedStyleCatalogDeltaCommand.SameDefinition(a, b)
+        && new QuickPartBodyInsertTarget.SourceFormattingToken(a.Paragraph)
+            == new QuickPartBodyInsertTarget.SourceFormattingToken(b.Paragraph);
     private static byte[]?[] Faces(EmbeddedFont font) => [font.Regular, font.Bold, font.Italic, font.BoldItalic];
     private static bool SameBytes(byte[]? a, byte[]? b) => a is null ? b is null : b is not null && a.AsSpan().SequenceEqual(b);
     private static bool SameFont(EmbeddedFont a, EmbeddedFont b) => Faces(a).Zip(Faces(b)).All(pair => SameBytes(pair.First, pair.Second));

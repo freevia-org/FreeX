@@ -54,8 +54,8 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
             foreach (var sourceRun in incoming[index].Runs)
             {
                 var mapped = resources.MapStyle(sourceRun.StyleId);
-                if (!QuickPartRunFormattingBridge.TryProject(fragment.Document, incoming[index], sourceRun,
-                        resources.PlanningContext, output[index], mapped, out var formatting, out refusal)) return false;
+                if (!resources.TryProjectRun(fragment.Document, incoming[index], sourceRun,
+                        output[index], mapped, out var formatting, out refusal)) return false;
                 var run = RevisionEditPlanner.CloneRunWithText(sourceRun, sourceRun.Text);
                 run.Formatting = formatting; run.StyleId = mapped; output[index].Runs.Add(run);
             }
