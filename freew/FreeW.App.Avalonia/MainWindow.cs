@@ -73,7 +73,7 @@ public sealed partial class MainWindow : Window
     private readonly ScreenClipWorkflowCoordinator _screenClipWorkflow = new();
     private readonly IPlatformClipboard _platformClipboard;
     private readonly DocumentView _editor = new();
-    private readonly QuickPartLibrary _quickParts = QuickPartLibrary.Load();
+    private readonly QuickPartLibrary _quickParts;
     private TextBlock _pageStatus = null!;
     private TextBlock _sectionStatus = null!;
     private TextBlock _status = null!;
@@ -221,11 +221,13 @@ public sealed partial class MainWindow : Window
         OpenDocumentFileSession? documentFileSession = null,
         Func<FreeWDocumentOpenPickerRequest, Task<string?>>? pickDocumentOpenPathAsync = null,
         Func<FreeWDocumentSavePickerRequest, Task<FreeWDocumentSavePickerResult?>>? pickDocumentSaveTargetAsync = null,
-        Func<RecentFilesStore>? loadDocumentRecentFilesStore = null)
+        Func<RecentFilesStore>? loadDocumentRecentFilesStore = null,
+        QuickPartLibrary? quickPartLibrary = null)
     {
         if (documentWindowNumber < 1)
             throw new ArgumentOutOfRangeException(nameof(documentWindowNumber));
 
+        _quickParts = quickPartLibrary ?? QuickPartLibrary.Load();
         _optionsStore = optionsStore;
         _createSpeechEngine = createReadAloudEngine ?? CreateReadAloudEngine;
         _createAutosaveSession = createAutosaveSession;
@@ -1663,7 +1665,8 @@ public sealed partial class MainWindow : Window
                 [entry.Path],
                 _options,
                 _optionsStore,
-                documentWindowPlanner: _documentWindowPlanner);
+                documentWindowPlanner: _documentWindowPlanner,
+                quickPartLibrary: _quickParts);
             window.Show();
         }
     }
@@ -1684,6 +1687,7 @@ public sealed partial class MainWindow : Window
                 documentPersistence: _documentPersistence,
                 documentWindowPlanner: _documentWindowPlanner,
                 documentWindowNumber: _documentWindowPlanner.ReserveNextViewNumber(),
+                quickPartLibrary: _quickParts,
                 suppressStartupRecoveryOffer: true,
                 createAutosaveSession: _createAutosaveSession,
                 documentFileSession: invocation.Owner,
@@ -4636,48 +4640,89 @@ public sealed partial class MainWindow : Window
     /// </summary>
     private async Task OpenQuickPartDialogAsync()
     {
-        var session = new QuickPartInsertSession(_quickParts);
+        var host = CaptureFileInvocation();
+        var target = CaptureClipboardTarget(forMutation: true);
+        var text = QuickPartCommandPlanner.ResolveText(UiText.Get);
+        if (target is null)
+        {
+            await FreeWInfoDialog.ShowAsync(this, text.InsertionRefusalMessage, text.InsertTitle);
+            return;
+        }
+        var invocation = target.Editor.CaptureQuickPartInsertion();
+        var storyInvocation = invocation is null ? target.Editor.CaptureQuickPartSingleLineInsertion() : null;
+        var session = new QuickPartInsertSession(_quickParts, supportsRichContent: invocation is not null);
         if (session.Current.IsEmpty)
         {
-            await FreeWInfoDialog.ShowAsync(
-                this,
-                QuickPartCommandPlanner.ResolveText(UiText.Get).EmptyLibraryMessage);
-            _editor.Focus();
+            await FreeWInfoDialog.ShowAsync(this, text.EmptyLibraryMessage, text.InsertTitle);
+            if (IsLiveFindEditor(target.Editor)) target.Editor.Focus();
             return;
         }
 
         var dialog = new QuickPartDialog(session);
         await dialog.ShowDialog(this);
-        if (dialog.Action is { } action)
-            _editor.InsertQuickPartText(action.Text);
-        _editor.Focus();
+        if (!IsFileInvocationCurrent(host)) return;
+        if (dialog.Action is { } action && !TryInsertChosenQuickPart(target, invocation, storyInvocation, action.RichContent, action.Text))
+            await FreeWInfoDialog.ShowAsync(this, text.InsertionRefusalMessage, text.InsertTitle);
+        if (IsLiveFindEditor(target.Editor)) target.Editor.Focus();
     }
 
     private async Task SaveQuickPartSelectionAsync()
     {
-        var selectedText = _editor.SelectedText;
-        if (string.IsNullOrEmpty(selectedText))
+        var host = CaptureFileInvocation();
+        var target = CaptureClipboardTarget(forMutation: false);
+        var text = QuickPartCommandPlanner.ResolveText(UiText.Get);
+        // Freeze authored content before the name dialog; selection changes cannot supply a
+        // different fragment when that dialog completes.
+        var captured = target?.Editor.CaptureQuickPartSelection();
+        if (captured?.Status != QuickPartRichCaptureStatus.Captured)
         {
-            await FreeWInfoDialog.ShowAsync(
-                this,
-                QuickPartCommandPlanner.ResolveText(UiText.Get).EmptySelectionMessage);
-            _editor.Focus();
+            await FreeWInfoDialog.ShowAsync(this,
+                captured?.Status == QuickPartRichCaptureStatus.InvalidSelection
+                    ? text.EmptySelectionMessage : text.UnsupportedSelectionMessage,
+                text.SaveTitle);
+            if (target is not null && IsLiveFindEditor(target.Editor)) target.Editor.Focus();
             return;
         }
 
         var name = await QuickPartNameDialog.AskAsync(this);
-        var part = QuickPartCommandPlanner.CreateSelection(selectedText, name);
-        if (part is not null)
-            _quickParts.Save(part);
-        _editor.Focus();
+        if (!IsFileInvocationCurrent(host)) return;
+        var part = QuickPartCommandPlanner.CreateRichSelection(captured.Content!, name);
+        if (part is not null && !_quickParts.TrySaveEntry(part))
+            await FreeWInfoDialog.ShowAsync(this, text.SaveFailureMessage, text.SaveTitle);
+        if (target is not null && IsLiveFindEditor(target.Editor)) target.Editor.Focus();
     }
 
     private async Task OpenBuildingBlocksOrganizerAsync()
     {
-        var action = await BuildingBlocksOrganizerDialog.ShowAsync(this, _quickParts);
-        if (action is { Kind: BuildingBlocksOrganizerActionKind.Insert })
-            _editor.InsertQuickPartText(action.Text);
-        _editor.Focus();
+        var host = CaptureFileInvocation();
+        var target = CaptureClipboardTarget(forMutation: true);
+        var invocation = target?.Editor.CaptureQuickPartInsertion();
+        var storyInvocation = invocation is null ? target?.Editor.CaptureQuickPartSingleLineInsertion() : null;
+        var action = await BuildingBlocksOrganizerDialog.ShowAsync(this, _quickParts,
+            supportsRichContent: invocation is not null);
+        if (!IsFileInvocationCurrent(host)) return;
+        if (action is { Kind: BuildingBlocksOrganizerActionKind.Insert }
+            && (target is null || !TryInsertChosenQuickPart(target, invocation, storyInvocation, action.RichContent, action.Text)))
+        {
+            var text = QuickPartCommandPlanner.ResolveText(UiText.Get);
+            await FreeWInfoDialog.ShowAsync(this, text.InsertionRefusalMessage, text.InsertTitle);
+        }
+        if (target is not null && IsLiveFindEditor(target.Editor)) target.Editor.Focus();
+    }
+
+    private bool TryInsertChosenQuickPart(ClipboardEditorTarget target,
+        DocumentView.QuickPartInsertionInvocation? invocation,
+        DocumentView.QuickPartSingleLineInvocation? storyInvocation, QuickPartRichContent? richContent, string text)
+    {
+        if (!IsCurrentClipboardTarget(target, forMutation: true)) return false;
+        if (richContent is not null)
+            return invocation is not null && target.Editor.TryInsertQuickPart(invocation, richContent);
+        if (string.IsNullOrEmpty(text)) return true;
+        if (invocation is not null) return target.Editor.TryInsertQuickPartPlain(invocation, text);
+        // Keep the existing single-line story edit available without sending a note/cell/shape
+        // selection to BODY. Multi-paragraph story insertion requires its own prepared range.
+        if (text.IndexOfAny(['\r', '\n']) >= 0) return false;
+        return storyInvocation is not null && target.Editor.TryInsertQuickPartSingleLine(storyInvocation, text);
     }
 
     private async Task OpenFieldDialogAsync()

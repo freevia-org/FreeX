@@ -301,7 +301,8 @@ public sealed partial class MainWindow
                 suppressStartupRecoveryOffer: true, createAutosaveSession: _createAutosaveSession, documentFileSession: owner,
                 promptSaveChangesAsync: _documentPromptOverride, pickDocumentOpenPathAsync: _documentOpenPickerOverride,
                 pickDocumentSaveTargetAsync: _documentSavePickerOverride,
-                loadDocumentRecentFilesStore: _documentRecentFilesFactory);
+                loadDocumentRecentFilesStore: _documentRecentFilesFactory,
+                quickPartLibrary: _quickParts);
             window.Show();
         }
         catch { owner.Dispose(); throw; }

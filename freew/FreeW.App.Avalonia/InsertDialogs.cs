@@ -312,12 +312,14 @@ public sealed class QuickPartDialog : FreeWDialogWindow
 
         _parts.ItemsSource = state.Names;
         _parts.SelectedIndex = state.SelectedIndex;
-        _parts.SelectionChanged += (_, _) => _session.SelectIndex(_parts.SelectedIndex);
 
         var label = new TextBlock
         {
             Text = text.ItemLabel,
         };
+
+        var status = new TextBlock { TextWrapping = TextWrapping.Wrap };
+        Button? insertButton = null;
 
         void Accept()
         {
@@ -325,10 +327,21 @@ public sealed class QuickPartDialog : FreeWDialogWindow
             Action = _session.AcceptSelection();
             if (Action is not null)
                 Close();
+            else
+            {
+                insertButton!.IsEnabled = false;
+                status.Text = text.InsertionRefusalMessage;
+            }
         }
 
-        var insertButton = InsertDialogLayout.MakeButton(text.InsertButton, (_, _) => Accept());
+        insertButton = InsertDialogLayout.MakeButton(text.InsertButton, (_, _) => Accept());
         insertButton.IsDefault = true;
+        insertButton.IsEnabled = state.CanInsert;
+        _parts.SelectionChanged += (_, _) =>
+        {
+            insertButton.IsEnabled = _session.SelectIndex(_parts.SelectedIndex).CanInsert;
+            status.Text = string.Empty;
+        };
         var cancelButton = InsertDialogLayout.MakeButton(text.CancelButton, (_, _) => Close());
         cancelButton.IsCancel = true;
         var buttons = AvaloniaCompactDialogChrome.CreateActionRow(
@@ -340,6 +353,7 @@ public sealed class QuickPartDialog : FreeWDialogWindow
         outer.Children.Add(label);
         outer.Children.Add(_parts);
         outer.Children.Add(buttons);
+        outer.Children.Add(status);
         Content = outer;
         Opened += (_, _) => _parts.Focus();
     }

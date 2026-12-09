@@ -70,7 +70,8 @@ public sealed partial class MainWindow
                 _options,
                 _optionsStore,
                 suppressStartupRecoveryOffer: true,
-                documentWindowPlanner: _documentWindowPlanner);
+                documentWindowPlanner: _documentWindowPlanner,
+                quickPartLibrary: _quickParts);
             window.Show();
             if (await window._fileCommands.OpenPathAsync(path))
             {

@@ -226,9 +226,9 @@ internal sealed class BuildingBlocksOrganizerDialog : FreeWDialogWindow
     private readonly Button _deleteButton;
     private bool _updatingProjection;
 
-    internal BuildingBlocksOrganizerDialog(QuickPartLibrary library)
+    internal BuildingBlocksOrganizerDialog(QuickPartLibrary library, bool supportsRichContent = false)
     {
-        _session = BuildingBlocksOrganizerPlanner.CreateSession(library);
+        _session = BuildingBlocksOrganizerPlanner.CreateSession(library, supportsRichContent);
         Title = BuildingBlocksOrganizerPlanner.Title;
         Width = BuildingBlocksOrganizerPlanner.Width;
         SizeToContent = SizeToContent.Height;
@@ -291,8 +291,9 @@ internal sealed class BuildingBlocksOrganizerDialog : FreeWDialogWindow
         QuickPartNameDialog.CloseOnEscape(this);
     }
 
-    public static Task<BuildingBlocksOrganizerAction?> ShowAsync(Window owner, QuickPartLibrary library) =>
-        new BuildingBlocksOrganizerDialog(library).ShowDialog<BuildingBlocksOrganizerAction?>(owner);
+    public static Task<BuildingBlocksOrganizerAction?> ShowAsync(Window owner, QuickPartLibrary library,
+        bool supportsRichContent = false) =>
+        new BuildingBlocksOrganizerDialog(library, supportsRichContent).ShowDialog<BuildingBlocksOrganizerAction?>(owner);
 
     private void RefreshBlocks()
     {
@@ -324,6 +325,11 @@ internal sealed class BuildingBlocksOrganizerDialog : FreeWDialogWindow
     {
         if (_session.AcceptSelection() is { } action)
             Close(action);
+        else
+        {
+            _insertButton.IsEnabled = false;
+            _status.Text = QuickPartCommandPlanner.ResolveText(UiText.Get).InsertionRefusalMessage;
+        }
     }
 
     private void Delete()
