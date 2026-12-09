@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Input.TextInput;
+using Avalonia.Media;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -14,6 +15,8 @@ namespace FreeW.App.Avalonia.Rendering.Tests;
 // Optional-client/public renderer component controls. No physical IME or Word verdict.
 public sealed partial class BodyCompositionTransactionTests
 {
+    private static readonly IReadOnlySet<Color> FixtureTextColors = new HashSet<Color>
+        { Color.Parse("#602B80"), Color.Parse("#23754A") };
     private static readonly HeadlessUnitTestSession Session = HeadlessUnitTestSession.GetOrStartForAssembly(typeof(EmbeddedFontSkiaApp).Assembly);
     private static Task Run(Action action) => Session.Dispatch(action, CancellationToken.None);
     [Fact]
@@ -101,7 +104,7 @@ public sealed partial class BodyCompositionTransactionTests
     public Task FreshUnsupportedStyledBodyRetainsOrdinaryTypingWithoutClaimingV2() => Run(() =>
     {
         using var fixture = new Fixture(styled: true);
-        var request = Request(fixture.View); request.Client.Should().NotBeAssignableTo<ITextCompositionClient>();
+        var request = Request(fixture.View); (request.Client is ITextCompositionClient).Should().BeFalse();
         Type(fixture.View, "NORMAL"); fixture.Paragraph.PlainText.Should().Be("LEFTNORMALRIGHT"); fixture.Transitions.Should().ContainSingle();
     });
     [Fact]
@@ -285,19 +288,19 @@ public sealed partial class BodyCompositionTransactionTests
     private static ITextCompositionClient Client(DocumentView view)
     { var client = Request(view).Client; client.Should().BeAssignableTo<ITextCompositionClient>(); return (ITextCompositionClient)client!; }
     private static void Layout(DocumentView view) { view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200)); }
-    private static Paint.PaintSnapshot Capture(DocumentView view) => Paint.Capture(view.Render);
+    private static Paint.PaintSnapshot Capture(DocumentView view) => Paint.Capture(view.Render, sourceColors: FixtureTextColors);
     private static string Raw(TextDocument document) => JsonSerializer.Serialize(new
     { document.Blocks, document.Styles, document.DefaultRun, document.DefaultParagraph });
     private static TextDocument Source(string text, bool mixed = false)
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Properties.Clear();
-        var formatting = DocumentEmbeddedFontTests.Formatting(); document.DefaultRun = formatting;
+        var formatting = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" }; document.DefaultRun = formatting;
         var paragraph = new Paragraph { StyleId = "Normal" };
         if (mixed && text == "LEFTtargetRIGHT")
         {
             paragraph.Runs.Add(new("LEFT", formatting with { Bold = true }));
             paragraph.Runs.Add(new("target", formatting with { Italic = true }) { HyperlinkUrl = "https://example.invalid/" });
-            paragraph.Runs.Add(new("RIGHT", formatting with { ColorHex = "#602B80" }));
+            paragraph.Runs.Add(new("RIGHT", formatting with { ColorHex = "#23754A" }));
         }
         else paragraph.Runs.Add(new(text, formatting));
         document.Blocks.Add(paragraph); return document;
@@ -320,7 +323,11 @@ public sealed partial class BodyCompositionTransactionTests
             Owner = new(Document); View = new DocumentView(); View.AttachDocument(Owner);
             Window = new Window { Content = View, Width = 900, Height = 800 };
             Window.Show(); Layout(View); View.Focus().Should().BeTrue(); View.FindNext(selection).Should().BeTrue();
-            View.SelectedText.Should().Be(selection); Initial = Owner.GetCommittedState();
+            View.SelectedText.Should().Be(selection);
+            // Establish recorder suitability before any draft: every declared source run/color
+            // must be present, including explicit-document fixtures and the mixed-color suffix.
+            Capture(View).Text.Should().Be(Paragraph.PlainText);
+            Initial = Owner.GetCommittedState();
             _observe = Owner.ObserveCommittedTransitions(Transitions.Add, _ => { });
         }
         public void CloseOrigin() { if (_closed) return; _closed = true; Window.Close(); View.Dispose(); }

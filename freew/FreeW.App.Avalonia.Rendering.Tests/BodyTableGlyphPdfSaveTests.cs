@@ -251,14 +251,17 @@ public sealed class BodyTableGlyphPdfSaveTests
     internal sealed record PhysicalGlyph(string FontSHA256, string OutlineSHA256,
         double XDip, double YDip, double AdvanceDip, double EmSizeDip);
 
-    internal static PaintSnapshot Capture(Action<DrawingContext> draw, Color? textColor = null)
+    internal static PaintSnapshot Capture(Action<DrawingContext> draw, Color? textColor = null,
+        IReadOnlySet<Color>? sourceColors = null)
     {
         var owned = new Dictionary<GlyphRunDrawing, PaintedRun>(ReferenceEqualityComparer.Instance);
         var drawing = new DrawingGroup();
         using (GlyphRunDrawing.GlyphRunProperty.Changed.AddClassHandler<GlyphRunDrawing>((node, _) =>
         {
-            if (node.GlyphRun is not { } glyph || node.Foreground is not ISolidColorBrush brush
-                || brush.Color != (textColor ?? TextColor)) return;
+            if (node.GlyphRun is not { } glyph || node.Foreground is not ISolidColorBrush brush) return;
+            // Existing callers retain the exact single-color filter. A known fixture palette can
+            // opt in without dropping differently colored source runs or admitting page chrome.
+            if (!(sourceColors?.Contains(brush.Color) ?? (brush.Color == (textColor ?? TextColor)))) return;
             glyph.GlyphTypeface.PlatformTypeface.TryGetStream(out var stream).Should().BeTrue();
             using (stream) using (var copy = new MemoryStream())
             {
