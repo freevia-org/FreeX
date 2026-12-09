@@ -19844,6 +19844,31 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text) => RunTextGesture("Insert text", () => InsertTextCore(text));
 
+    private string? InteriorBodyTypingStyleId(Paragraph paragraph, int offset, string text)
+    {
+        // Explicit typing gestures keep their existing producer and precedence. This is only
+        // inheritance from one literal's interior, never a new pending named-style intent.
+        if (_pendingNamedStyle is not null || _pendingFontFormatting is not null || _pendingRunFmt is not null
+            || string.IsNullOrEmpty(text) || text.Any(char.IsControl)) return null;
+        var start = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = start + run.Text.Length;
+            if (start < offset && offset < end)
+            {
+                if (run.StyleId is not { } styleId || string.IsNullOrWhiteSpace(styleId) || run.Control is not null
+                    || StoryParagraphRunEditPlanner.IsAtomic(run) || run.Text.Any(char.IsControl)
+                    || run.Revision != RevisionKind.None || run.FormatRevision is not null
+                    || run.NestedRevision is not null || run.MoveRevisionId is not null
+                    || !_doc.Styles.TryGetValue(styleId, out var style) || style.Type != StyleType.Character)
+                    return null;
+                return styleId;
+            }
+            start = end;
+        }
+        return null;
+    }
+
     private void InsertTextCore(string text)
     {
         if (text.Length == 0) return;
@@ -19987,7 +20012,9 @@ public sealed partial class DocumentView : Control
         // inherit from the character at the caret position.
         var pendingFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset);
         var styledInput = bodyRange.IsCollapsed ? PreparePendingNamedStyleInput(paragraph, bodyOffset, text) : null;
+        var interiorStyleId = bodyRange.IsCollapsed ? InteriorBodyTypingStyleId(paragraph, bodyOffset, text) : null;
         ClearPendingFontFormatting(); // consume immediately so only the next typed char gets it
+        // Keep the raw direct formatting: the character-style link supplies inherited effects.
         var bodyFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
         // AV-TRACKEDIT: when Track Changes is on, typed characters are recorded as a tracked insertion
         // (author + date) so they render underlined/coloured and round-trip as w:ins. OFF behaves as before.
@@ -20005,7 +20032,7 @@ public sealed partial class DocumentView : Control
                     bodyFmt,
                     InheritHyperlink: false,
                     Hyperlink: bodyLink,
-                    CharacterStyleId: styledInput?.Intent.StyleId),
+                    CharacterStyleId: styledInput?.Intent.StyleId ?? interiorStyleId),
                 out var result))
         {
             _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
@@ -20022,7 +20049,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (styledInput is not null) return; // A refused typed style intent never falls back to unlinked text.
+        if (styledInput is not null || interiorStyleId is not null) return; // A refused styled insertion never falls back to unlinked text.
 
         // Structurally special paragraphs stay on the renderer-owned path.
         // AV-UNDOGROUP: DeleteSelection() and the ReplaceParagraphRunsCommand below are two separate
