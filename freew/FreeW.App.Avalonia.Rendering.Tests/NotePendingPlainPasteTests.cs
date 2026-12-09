@@ -62,6 +62,7 @@ public sealed class NotePendingPlainPasteTests
                 draft.Document.Blocks.Single().Should().BeSameAs(paragraph);
                 var dormant = JsonSerializer.Serialize(new { body, footnote = document.Footnotes[900], endnote = document.Endnotes[901] });
                 var catalog = JsonSerializer.Serialize(document.Styles);
+                draft.ShowRuler = false;
                 var initialGlyphs = NoteReferenceMarkPaintingTests.Glyphs(draft.Render);
                 string.Concat(initialGlyphs.Select(run => run.Text)).Should().Be("12");
                 draft.CanUndo.Should().BeFalse(); AssertSource("");
