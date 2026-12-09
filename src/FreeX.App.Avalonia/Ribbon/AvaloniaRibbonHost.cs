@@ -155,6 +155,9 @@ internal sealed record AvaloniaRibbonHostCallbacks
     /// <summary>Insert ▸ PivotTable — open the Insert PivotTable dialog for the selection.</summary>
     public Action? InsertPivotTable { get; init; }
 
+    /// <summary>Insert ▸ PivotTable ▸ Recommended PivotTables — choose a suggested layout for the selection.</summary>
+    public Action? InsertRecommendedPivotTables { get; init; }
+
     /// <summary>Insert ▸ Picture — choose an image file and place it on the sheet.</summary>
     public Action? InsertPicture { get; init; }
 
@@ -447,6 +450,7 @@ internal static class AvaloniaRibbonComposition
         Bind("Format as Table", callbacks.InsertTable);
         Bind("Conditional Formatting", callbacks.ConditionalFormatting);
         Bind("PivotTable", callbacks.InsertPivotTable);
+        Bind(FreeXRibbonCommandIds.InsertRecommendedPivotTables, callbacks.InsertRecommendedPivotTables);
         Bind("Pictures", callbacks.InsertPicture);
         if (callbacks.InsertShape is { } insertShape)
         {

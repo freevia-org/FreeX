@@ -448,6 +448,7 @@ public partial class MainWindow
             [FreeXRibbonCommandIds.PivotChartInsert] = new(static (owner, sender, eventArgs) => owner.PivotChartBtn_Click(sender, eventArgs), nameof(PivotChartBtn_Click)),
             ["PivotChart Options"] = new(static (owner, sender, eventArgs) => owner.PivotChartOptionsBtn_Click(sender, eventArgs), nameof(PivotChartOptionsBtn_Click)),
             ["PivotTable"] = new(static (owner, sender, eventArgs) => owner.PivotTableBtn_Click(sender, eventArgs), nameof(PivotTableBtn_Click)),
+            [FreeXRibbonCommandIds.InsertRecommendedPivotTables] = new(static (owner, sender, eventArgs) => owner.RecommendedPivotTablesBtn_Click(sender, eventArgs), nameof(RecommendedPivotTablesBtn_Click)),
             ["PivotTable Name"] = new(static (owner, sender, eventArgs) => owner.PivotTableNameBtn_Click(sender, eventArgs), nameof(PivotTableNameBtn_Click)),
             ["PivotTable Options"] = new(static (owner, sender, eventArgs) => owner.PivotTableOptionsBtn_Click(sender, eventArgs), nameof(PivotTableOptionsBtn_Click)),
             ["PivotTable Styles"] = new(static (owner, sender, eventArgs) => owner.PivotStyleGalleryBtn_Click(sender, eventArgs), nameof(PivotStyleGalleryBtn_Click)),

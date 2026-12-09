@@ -2913,6 +2913,10 @@ public sealed class AvaloniaShellSourceTests
         recommendedPivotTablesSource.Should().Contain("AutomationProperties.SetAutomationId(dialog, RecommendedPivotTablesDialogPlanner.DialogAutomationId)");
         recommendedPivotTablesSource.Should().Contain("AutomationProperties.SetAutomationId(blankPivotTable, RecommendedPivotTablesDialogPlanner.BlankPivotTableAutomationId)");
         recommendedPivotTablesSource.Should().Contain("RecommendedPivotTablesDialogResult.BlankPivotTable");
+        recommendedPivotTablesSource.Should().Contain("PivotCreatePlanner.CreateRecommendedLayouts(sourceSheet, sourceRange)");
+        recommendedPivotTablesSource.Should().Contain("RolesForRecommendedLayout(createModel.Fields, layouts[selectedIndex])");
+        recommendedPivotTablesSource.Should().Contain("RecommendedPivotTablesDialogResult.RecommendedPivotTable");
+        hyperlinkSource.Should().Contain("InsertRecommendedPivotTables = () => RunGuarded(ShowRecommendedPivotTablesAsync)");
         parityCaptureSource.Should().Contain("private async Task ShowRenameSheetParityDialogAsync()");
         parityCaptureSource.Should().Contain("await ShowRenameSheetDialogAsync(_session.ActiveSheet.Name);");
         parityCaptureSource.Should().Contain("private async Task ShowUnhideSheetParityDialogAsync()");
