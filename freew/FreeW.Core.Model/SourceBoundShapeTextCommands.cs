@@ -1,5 +1,8 @@
 namespace FreeW.Core.Model;
 
+// Constructor data, never a renderer callback. Accepted replay keeps the original cohort.
+internal enum ShapeCharacterFormattingCapability { Body, HeaderFooterUntrackedClear, HeaderFooterFont }
+
 /// <summary>One accepted source-bound textbox paragraph edit. No caller/renderer callback is retained or rerun.</summary>
 public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentCommandOwnershipPreflight,
     IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable, IDocumentCommandFailureProof
@@ -15,6 +18,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private ParagraphReplayPolicy? _afterPolicy;
     private bool _applied, _started;
     private readonly NoteCharacterFormattingPolicy? _formattingPolicy;
+    private readonly ShapeCharacterFormattingCapability _formattingCapability;
     private bool _pureAdmissionRefusal;
     internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
     /// <summary>Whether this concrete accepted edit is currently published on its original source.</summary>
@@ -26,19 +30,23 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private NoteRunState _afterAnchor;
     public EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
         StoryParagraphRunEditPlan plan, string label = "Edit shape text")
-        : this(target, paragraphIndex, source, plan, label, null) { }
+        : this(target, paragraphIndex, source, plan, label, null, ShapeCharacterFormattingCapability.Body) { }
 
     // Reuse the same source/run replay engine for accepted literal formatting. The existing
     // raw policy snapshot carries no note address or authority and retains no callback.
     internal EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
-        StoryParagraphRunEditPlan plan, NoteCharacterFormattingPolicy formattingPolicy)
-        : this(target, paragraphIndex, source, plan, "Character Formatting", formattingPolicy) { }
+        StoryParagraphRunEditPlan plan, NoteCharacterFormattingPolicy formattingPolicy,
+        ShapeCharacterFormattingCapability capability)
+        : this(target, paragraphIndex, source, plan, "Character Formatting", formattingPolicy, capability) { }
 
     private EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
-        StoryParagraphRunEditPlan plan, string label, NoteCharacterFormattingPolicy? formattingPolicy)
+        StoryParagraphRunEditPlan plan, string label, NoteCharacterFormattingPolicy? formattingPolicy,
+        ShapeCharacterFormattingCapability capability)
     {
-        _formattingPolicy = formattingPolicy;
+        _formattingPolicy = formattingPolicy; _formattingCapability = capability;
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(plan);
+        if (formattingPolicy is not null && ((capability == ShapeCharacterFormattingCapability.Body) != target.IsBody))
+            throw new ArgumentException("The formatting capability does not belong to this shape source.", nameof(capability));
         _target = target; _index = paragraphIndex; _source = source; Label = label; _beforeMirror = target.AnchorRun.Text;
         _beforeAnchor = new(RevisionEditPlanner.CloneRunWithText(target.AnchorRun, target.AnchorRun.Text));
         target.ValidateSource(target.Document); target.ValidateParagraph(paragraphIndex, source);
@@ -97,9 +105,9 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     {
         if (_formattingPolicy is null) return;
         _pureAdmissionRefusal = true;
-        // HF formatting is an explicit untracked Clear cohort. Existing text commands have no
-        // formatting policy, and accepted inverse Undo must not replan a tracking decision.
-        if (!_target.IsBody && requireAcceptedTracking
+        // Clear retains its original untracked cohort. Generic HF Font owns a separately
+        // captured tracking policy; old text and accepted inverse Undo do not replan either.
+        if (_formattingCapability == ShapeCharacterFormattingCapability.HeaderFooterUntrackedClear && requireAcceptedTracking
             && (_target.Document.TrackRevisions || _target.Document.Protection.Mode != ProtectionMode.None))
             throw new InvalidOperationException("HF textbox character formatting requires an untracked, unrestricted document.");
         _formattingPolicy.ValidateAvailability(_target.Document, requireAcceptedTracking);

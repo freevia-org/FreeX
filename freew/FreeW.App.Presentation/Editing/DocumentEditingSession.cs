@@ -863,81 +863,90 @@ public sealed class DocumentEditingSession
     public bool TryApplyShapeLiteralCharacterFormatting(ShapeTextSourceTarget target, int paragraphIndex,
         Paragraph source, int from, int to, Func<RunFormatting, RunFormatting> transform,
         CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent) =>
-        TryApplyShapeLiteralCharacterFormattingCore(target, paragraphIndex, source, from, to,
-            transform, styleUpdate, invocationStillCurrent, headerFooterClear: false);
+        TryApplyCapturedShapeCharacterFormatting(CaptureShapeCharacterFormatting(target, paragraphIndex, source, from, to,
+            ShapeCharacterFormattingCapability.Body), transform, styleUpdate, invocationStillCurrent);
 
     /// <summary>Clears one untracked selected literal range on its exact HF textbox source.
-    /// This does not grant generic HF font, paragraph, or tracked-formatting capabilities.</summary>
+    /// This compatibility entry retains its original Apply/Redo policy.</summary>
     public bool TryClearHeaderFooterShapeLiteralCharacterFormatting(ShapeTextSourceTarget target,
         int paragraphIndex, Paragraph source, int from, int to, Func<bool> invocationStillCurrent) =>
-        TryApplyShapeLiteralCharacterFormattingCore(target, paragraphIndex, source, from, to,
-            static _ => RunFormatting.Default, CharacterStyleUpdate.Clear, invocationStillCurrent, headerFooterClear: true);
+        TryApplyCapturedShapeCharacterFormatting(CaptureShapeCharacterFormatting(target, paragraphIndex, source, from, to,
+            ShapeCharacterFormattingCapability.HeaderFooterUntrackedClear), static _ => RunFormatting.Default,
+            CharacterStyleUpdate.Clear, invocationStillCurrent);
 
-    private bool TryApplyShapeLiteralCharacterFormattingCore(ShapeTextSourceTarget target, int paragraphIndex,
-        Paragraph source, int from, int to, Func<RunFormatting, RunFormatting> transform,
-        CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent, bool headerFooterClear)
+    /// <summary>Freezes original HF source, bus and formatting policy before a dialog or apply callback.
+    /// This capture invokes no review provider, transform or UI callback.</summary>
+    public ShapeCharacterFormattingPreparation? CaptureHeaderFooterShapeCharacterFormatting(ShapeTextSourceTarget target,
+        int paragraphIndex, Paragraph source, int from, int to) =>
+        CaptureShapeCharacterFormatting(target, paragraphIndex, source, from, to,
+            ShapeCharacterFormattingCapability.HeaderFooterFont);
+
+    public bool IsHeaderFooterShapeCharacterFormattingCurrent(ShapeCharacterFormattingPreparation preparation)
+    {
+        ArgumentNullException.ThrowIfNull(preparation);
+        return preparation.Capability == ShapeCharacterFormattingCapability.HeaderFooterFont
+            && IsShapeCharacterFormattingCurrent(preparation);
+    }
+
+    /// <summary>Applies one composed raw-format patch to the captured range. The transform and final
+    /// veto are ephemeral; accepted history owns only concrete before/after model values.</summary>
+    public bool TryApplyHeaderFooterShapeCharacterFormatting(ShapeCharacterFormattingPreparation preparation,
+        Func<RunFormatting, RunFormatting> composedTransform, CharacterStyleUpdate styleUpdate,
+        Func<bool> invocationStillCurrent)
+    {
+        ArgumentNullException.ThrowIfNull(preparation);
+        if (preparation.Capability != ShapeCharacterFormattingCapability.HeaderFooterFont) return false;
+        return TryApplyCapturedShapeCharacterFormatting(preparation, composedTransform, styleUpdate, invocationStillCurrent);
+    }
+
+    private ShapeCharacterFormattingPreparation? CaptureShapeCharacterFormatting(ShapeTextSourceTarget target,
+        int paragraphIndex, Paragraph source, int from, int to, ShapeCharacterFormattingCapability capability)
     {
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
-        ArgumentNullException.ThrowIfNull(transform); ArgumentNullException.ThrowIfNull(invocationStillCurrent);
         var document = Document; var bus = _commands;
         if (!ReferenceEquals(document, _resourceDocument) || !ReferenceEquals(target.Document, document)
-            || (headerFooterClear ? target.IsBody : !target.IsBody) || !FormattingScopeIsAvailable()
-            || !AnchorIsEditable() || !EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to)) return false;
+            || ((capability == ShapeCharacterFormattingCapability.Body) != target.IsBody)
+            || !ShapeCharacterFormattingPreparation.ScopeIsAvailable(document, capability)
+            || !ShapeCharacterFormattingPreparation.AnchorIsEditable(document, target)
+            || !EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to)) return null;
         var policy = new NoteCharacterFormattingPolicy(document);
         try
         {
             policy.ValidateAvailability(document); target.ValidateSource(document);
             target.ValidateParagraph(paragraphIndex, source); target.ValidateAvailability(source, from, to);
         }
-        catch (InvalidOperationException) { return false; }
-        // Retain original physical/raw witnesses before either review provider or transform can reenter.
-        var runs = source.Runs.ToArray(); var values = runs.Select(run => new NoteRunState(run)).ToArray();
-        var bookmarks = source.BookmarkBoundaries.ToArray(); var paragraphPolicy = new ParagraphReplayPolicy(source);
-        var anchor = new NoteRunState(target.AnchorRun); var anchorPolicy = new ParagraphReplayPolicy(target.AnchorParagraph);
-        var paragraphs = target.Shape.TextParagraphs.ToArray();
+        catch (InvalidOperationException) { return null; }
+        return new(this, document, bus, target, paragraphIndex, source, from, to, policy, capability);
+    }
+
+    private bool IsShapeCharacterFormattingCurrent(ShapeCharacterFormattingPreparation preparation) =>
+        ReferenceEquals(preparation.Session, this) && ReferenceEquals(preparation.Document, Document)
+        && ReferenceEquals(preparation.Document, _resourceDocument) && ReferenceEquals(preparation.Commands, _commands)
+        && preparation.SourceIsCurrent();
+
+    private bool TryApplyCapturedShapeCharacterFormatting(ShapeCharacterFormattingPreparation? preparation,
+        Func<RunFormatting, RunFormatting> transform, CharacterStyleUpdate styleUpdate, Func<bool> invocationStillCurrent)
+    {
+        ArgumentNullException.ThrowIfNull(transform); ArgumentNullException.ThrowIfNull(invocationStillCurrent);
+        if (preparation is null || !IsShapeCharacterFormattingCurrent(preparation)) return false;
         var detached = new Paragraph();
-        detached.Runs.AddRange(runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
-        detached.BookmarkBoundaries.AddRange(bookmarks);
+        detached.Runs.AddRange(preparation.Runs.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+        detached.BookmarkBoundaries.AddRange(preparation.Bookmarks);
         var author = _revisionAuthor();
-        if (headerFooterClear && !OriginalSourceIsCurrent()) return false; // Do not call another provider after HF refusal.
+        // Preserve the established BODY provider sequence; HF refusal precedes the next provider.
+        if (preparation.Capability != ShapeCharacterFormattingCapability.Body
+            && !IsShapeCharacterFormattingCurrent(preparation)) return false;
         var date = _revisionDateXml();
-        if (!OriginalSourceIsCurrent()) return false;
-        var plan = LiteralCharacterFormattingPlanner.Prepare(detached, from, to, transform, styleUpdate,
-            policy.TrackFormatting, author, date);
-        if (!OriginalSourceIsCurrent()) return false;
-        var command = new EditShapeTextParagraphCommand(target, paragraphIndex, source, plan, policy);
-        // A true veto result is not authority: its own side effects are checked again before Execute.
-        if (!invocationStillCurrent() || !OriginalSourceIsCurrent()) return false;
-        if (!values.SequenceEqual(plan.Runs.Select(run => new NoteRunState(run)))
-            || !bookmarks.SequenceEqual(plan.BookmarkBoundaries)) bus.Execute(command);
+        if (!IsShapeCharacterFormattingCurrent(preparation)) return false;
+        var plan = LiteralCharacterFormattingPlanner.Prepare(detached, preparation.From, preparation.To, transform, styleUpdate,
+            preparation.Policy.TrackFormatting, author, date);
+        if (!IsShapeCharacterFormattingCurrent(preparation)) return false;
+        var command = new EditShapeTextParagraphCommand(preparation.Target, preparation.ParagraphIndex,
+            preparation.Source, plan, preparation.Policy, preparation.Capability);
+        if (!invocationStillCurrent() || !IsShapeCharacterFormattingCurrent(preparation)) return false;
+        if (!preparation.Values.SequenceEqual(plan.Runs.Select(run => new NoteRunState(run)))
+            || !preparation.Bookmarks.SequenceEqual(plan.BookmarkBoundaries)) preparation.Commands.Execute(command);
         return true;
-
-        bool FormattingScopeIsAvailable() => !headerFooterClear
-            || !document.TrackRevisions && document.Protection.Mode == ProtectionMode.None;
-
-        bool AnchorIsEditable() => target.AnchorRun.Control is null
-            || ContentControlInteractionPlanner.CanEditContentControlText(target.AnchorRun,
-                RestrictEditingEnforcementPolicy.From(document.Protection, document.MarkedAsFinal));
-
-        bool OriginalSourceIsCurrent()
-        {
-            if (!ReferenceEquals(Document, document) || !ReferenceEquals(_resourceDocument, document)
-                || !ReferenceEquals(_commands, bus) || !policy.InitialIsCurrent(document)
-                || !FormattingScopeIsAvailable() || !AnchorIsEditable()) return false;
-            try
-            {
-                policy.ValidateAvailability(document); target.ValidateSource(document);
-                target.ValidateParagraph(paragraphIndex, source); target.ValidateAvailability(source, from, to);
-            }
-            catch (InvalidOperationException) { return false; }
-            return paragraphs.SequenceEqual(target.Shape.TextParagraphs, ReferenceEqualityComparer.Instance)
-                && paragraphPolicy.SameValues(new(source)) && anchorPolicy.SameValues(new(target.AnchorParagraph))
-                && anchor.Equals(new NoteRunState(target.AnchorRun))
-                && runs.SequenceEqual(source.Runs, ReferenceEqualityComparer.Instance)
-                && values.SequenceEqual(source.Runs.Select(run => new NoteRunState(run)))
-                && values.All(value => value.IsCurrent) && bookmarks.SequenceEqual(source.BookmarkBoundaries)
-                && EditShapeTextParagraphCommand.IsLiteralFormattingRange(source, from, to);
-        }
     }
 
     /// <summary>
