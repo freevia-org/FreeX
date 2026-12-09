@@ -56,15 +56,20 @@ def verify_managed_metadata(assembly, signed_hash):
         raise RuntimeError("Published FreeW.dll does not contain the unique expected native SHA256 assembly metadata")
 
 
-def verify_managed_native(path):
-    if digest(path) != MANAGED_NATIVE_SHA256:
+def verify_managed_native(path, pins=None):
+    expected_hash = MANAGED_NATIVE_SHA256 if pins is None else pins["MANAGED_NATIVE_SHA256"]
+    expected_version = MANAGED_NATIVE_VERSION if pins is None else pins["MANAGED_NATIVE_VERSION"]
+    if digest(path) != expected_hash:
         raise RuntimeError("Published Avalonia.Native.dll is not the pinned net10.0 asset; refusing an older native ABI override")
-    informational = b"\x01\x00" + ser_string(MANAGED_NATIVE_VERSION) + b"\x00\x00"
+    informational = b"\x01\x00" + ser_string(expected_version) + b"\x00\x00"
     if path.read_bytes().count(informational) != 1:
         raise RuntimeError("Published Avalonia.Native informational version does not match the pinned upstream source")
 
 
-def read_current_pins(tool, repo):
+def read_current_pins(tool, repo, integrated=False):
+    if integrated:
+        from integrated_source import publisher_pins
+        return publisher_pins(tool, repo)
     names = {"COMMIT", "SOURCE_SHA256", "IDL_SHA256", "PATCH_SHA256", "MARKER", "LIBRARY", "STOCK_SHA256",
         "DEPENDENCY_COMMIT", "DEPENDENCY_TREE", "DEPENDENCY_PATCH_SHA256", "DEPENDENCY_ARCHIVE_SHA256",
         "MANAGED_NATIVE_SHA256", "MANAGED_NATIVE_VERSION"}
@@ -162,8 +167,15 @@ def verify_nil_parent_evidence(directory, verification, manifest, stock_hash):
 
 
 def verify_native_artifact(directory, pins, runtime, sdk):
+    mode = pins.get("NATIVE_MODE")
+    if mode is not None:
+        from integrated_source import MODE, require, verify_artifact
+        require(mode == MODE, "unknown native source mode")
+        return verify_artifact(directory, pins["INTEGRATED_PINS"], runtime, sdk)
     verification = json.loads((directory / "build-verification.json").read_text())
     manifest = json.loads((directory / MANIFEST_NAME).read_text())
+    if manifest.get("nativeSourceMode") is not None:
+        raise RuntimeError("An integrated artifact requires the explicit integrated-source mode")
     expected = {"schemaVersion": 1, "contractVersion": 1, "upstreamCommit": pins["COMMIT"], **dependency_manifest_fields(pins),
         "patchSha256": pins["PATCH_SHA256"], "idlSha256": pins["IDL_SHA256"], "generatorVersion": "0.11.4",
         "libraryFile": pins["LIBRARY"], "markerSymbol": pins["MARKER"], "markerAbi": "cdecl:int32(void)"}
@@ -272,6 +284,8 @@ def parse_args(argv=None):
     parser.add_argument("--http-cache", required=True, help="External NuGet HTTP cache")
     parser.add_argument("--fallback-packages", action="append", default=[], help="Existing expanded read-only package cache; repeatable")
     parser.add_argument("--defer-build-server-shutdown", action="store_true", help="Coordinator completes SDK shutdown after concurrent work")
+    parser.add_argument("--integrated-source", action="store_true",
+        help="Require pinned normal-built embedded family4 source and complete positive runtime evidence; never apply a patch")
     parser.add_argument("--disable-startup-diagnostic-transports", action="store_true",
         help="Local preview only: disable CoreCLR diagnostics IPC and debugger startup transports in its app plist")
     return parser.parse_args(argv)
@@ -334,7 +348,7 @@ def main():
     source_sdk = json.loads((repo / "global.json").read_text())["sdk"]["version"]
     if source_sdk != args.sdk_version:
         raise SystemExit("Exact SDK parameter differs from the committed global.json pin")
-    pins = read_current_pins(tool, repo)
+    pins = read_current_pins(tool, repo, integrated=args.integrated_source)
     for path, pin in [("native/Avalonia.Native/src/OSX/AvnView.mm", "SOURCE_SHA256"),
             ("src/Avalonia.Native/avn.idl", "IDL_SHA256")]:
         source_bytes = subprocess.check_output(["git", "--git-dir", str(source_git), "show",
@@ -348,11 +362,16 @@ def main():
     output.mkdir(parents=True)
     evidence = output / "native-evidence"
     evidence.mkdir()
-    for name in ["build-verification.json", "stock-regression.json", "patched-regression.json",
-            "stock-modifier-regression.json", "patched-modifier-regression.json", "ModifierKeyNativeTests.mm",
-            "avalonia-12.0.4-text-context.patch", "Avalonia-LICENSE.txt", "v5-composition-verification.json", MANIFEST_NAME]:
-        shutil.copy2(native / name, evidence / name)
-    shutil.copytree(native / "nil-parent-safety", evidence / "nil-parent-safety")
+    if args.integrated_source:
+        for name in ["build-verification.json", "Avalonia-LICENSE.txt", "v5-composition-verification.json", MANIFEST_NAME, "review.zip"]:
+            shutil.copy2(native / name, evidence / name)
+        shutil.copytree(native / "integrated-evidence", evidence / "integrated-evidence")
+    else:
+        for name in ["build-verification.json", "stock-regression.json", "patched-regression.json",
+                "stock-modifier-regression.json", "patched-modifier-regression.json", "ModifierKeyNativeTests.mm",
+                "avalonia-12.0.4-text-context.patch", "Avalonia-LICENSE.txt", "v5-composition-verification.json", MANIFEST_NAME]:
+            shutil.copy2(native / name, evidence / name)
+        shutil.copytree(native / "nil-parent-safety", evidence / "nil-parent-safety")
     commands = []
     env = dict(os.environ, TMPDIR=str(scratch_root), DOTNET_ROOT=str(dotnet.parent),
         PATH=str(dotnet.parent) + os.pathsep + os.environ.get("PATH", ""), NUGET_PACKAGES=str(packages),
@@ -404,7 +423,7 @@ def main():
         if any((contents / name).exists() or (contents / name).is_symlink()
                 for name in [MANIFEST_NAME, LICENSE_NAME]):
             raise RuntimeError("Native capability data belongs in Contents/Resources, not Contents/MacOS")
-        verify_managed_native(contents / "Avalonia.Native.dll")
+        verify_managed_native(contents / "Avalonia.Native.dll", pins)
         verify_managed_metadata(contents / "FreeW.dll", signed_hash)
         if digest(contents / pins["LIBRARY"]) != signed_hash:
             raise RuntimeError("Packaged native library bytes changed after the verified leaf signature")
@@ -425,10 +444,10 @@ def main():
         "nativeNilParentSafety": native_verification["nilParentSafety"],
         "nativeNilParentSafetyEvidenceSha256": native_verification["nilParentSafetyEvidenceSha256"],
         "preSigningNativeSha256": native_verification.get("preSigningLibrarySha256"),
-        "signedNativeSha256": signed_hash, "managedNativeSha256": MANAGED_NATIVE_SHA256,
+        "signedNativeSha256": signed_hash, "managedNativeSha256": pins["MANAGED_NATIVE_SHA256"],
         "upstreamSourceSha256": pins["SOURCE_SHA256"], "idlSha256": pins["IDL_SHA256"],
         "patchSha256": pins["PATCH_SHA256"],
-        "managedNativeInformationalVersion": MANAGED_NATIVE_VERSION,
+        "managedNativeInformationalVersion": pins["MANAGED_NATIVE_VERSION"],
         "publisherSourceSha256": digest(Path(__file__).resolve()),
         "startupDiagnosticTransports": {"optIn": args.disable_startup_diagnostic_transports,
             "profile": "disable-startup-diagnostic-transports" if args.disable_startup_diagnostic_transports else "stock",
@@ -457,7 +476,7 @@ def main():
             run("dotnet-publish", [dotnet, "publish", project, "--configuration", "Release", "--runtime", args.runtime,
                 "--self-contained", "true", "--output", publish, metadata_property, "--disable-build-servers",
                 "-p:UseSharedCompilation=false", "-p:NodeReuse=false", "/nr:false", "-m:1"], kind="Build")
-            verify_managed_native(publish / "Avalonia.Native.dll")
+            verify_managed_native(publish / "Avalonia.Native.dll", pins)
             verify_managed_metadata(publish / "FreeW.dll", signed_hash)
             result["assemblyMetadataVerification"] = "unique ECMA-335 AssemblyMetadata fixed-string pair"
             speech = publish / "FreeWMacSpeech"

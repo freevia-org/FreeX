@@ -83,3 +83,53 @@ Apple's [Code Signing In Depth](https://developer.apple.com/library/archive/tech
 The existing opt-in `--disable-startup-diagnostic-transports` changes only the copied app's `LSEnvironment` IPC/debugger transport entries before outer signing, records the profile and checks it after ZIP extraction. It is not the normal preview invocation. Stock defaults preserve exact plist bytes; conflicting opt-in values are rejected. No shell/global environment or release policy changes.
 
 Run pure-Python checks with `python3 -m unittest discover -s tools/FreeWNativeTextContext -p 'test_*.py'` using owned external TMPDIR. No app/native code is loaded by those tests. Capability tests in the standard Avalonia.Tests configuration exercise fail-closed package logic with built-in support references; they are not native shipping runtime proof.
+
+
+## Integrated-source embedded family4 (explicit, currently not publishable)
+
+`integrated_source.py qualify` is the separate offline builder mode for the normal-built
+`12.0.5-freex.grid.8.freew.4` embedded native leaf. `integrated_source.py verify` reparses
+that staged qualification. Neither entry point patches, compiles, signs or loads a
+native library. The old `build_native.py` and `verify_v5_composition.py` remain byte-identical;
+their historical family3 source-hash receipts and negative/positive oracles are not reinterpreted.
+
+The new mode pins exact genuine6259 source/tree, all21 raw package hashes, archive9c11,
+normal native332d, managed Native12a1, IDL06a5 and normal-generated header9ea6. It verifies
+current cached Git objects, schema2 archive/package identities and embedded byte equality.
+`a32` is historical guard lineage already absorbed in vendor source, with `patchApplied=false`;
+there is no second app-local native patch or old-family overlay.
+
+The runtime-qualification SHA remains **unset** in the tracked profile. Both CLI entry
+points and `publish_app.py --integrated-source` refuse before output while it is missing.
+There is no manifest/environment/CLI override for that pin. The eventual qualification
+must contain actual positive TextContext19, modifier21 and nil5 raw observations, plus
+actual managed59 and native35 source-equivalent component evidence. Managed59 consumes
+four original TRXs and current source/PDB/loaded-byte bindings; historical33 raw case
+names/data remain exact while generated IDs are honestly retained as different. Native35
+is a production-mirror/header component result, not a claim that the production dylib
+executed that optional protocol in an app. Neither proof implies physical IME or Word parity.
+
+The nil5 positive-only parser is separate and reuses the unchanged raw classifier and
+positive invariants. It requires no invented current-stock failure. Raw nil harness
+`sourceVendor` metadata describes its historical harness lineage; current source/native
+provenance is the exact6259 package/leaf proof, not that old metadata field.
+
+After Root separately approves all actual proofs and pins their complete qualification:
+
+```sh
+python3 tools/FreeWNativeTextContext/integrated_source.py qualify --source-git <cached-vendor-git> --review-archive <genuine-family4-review.zip> --integrated-evidence <complete-raw-proof-folder> --output <new-ignored-external-artifacts>
+python3 tools/FreeWNativeTextContext/integrated_source.py verify --source-git <cached-vendor-git> --native-artifacts <qualified-output>
+# Existing normal publisher arguments, plus this explicit flag:
+python3 tools/FreeWNativeTextContext/publish_app.py --integrated-source <normal-publisher-arguments>
+```
+
+The publisher additionally requires matching managed app capability adoption and its
+normal clean-source/SDK/bundle/signature/archive checks. This tool change does not adopt
+central dependency pins, create `.ready`, stage an app, upload or authorize publication.
+The manifest adds `nativeSourceMode=integrated-source-embedded-v1`, `patchApplied=false`,
+`generatedHeaderSha256`, and `embeddedNativeSha256`; `librarySha256` remains the verified
+pre-signed leaf bound into assembly metadata. Currently both native hashes equal332d,
+because this mode preserves the normal embedded leaf without re-signing it.
+
+Python controls use explicitly synthetic ZIP/TRX/raw records and never execute their
+fake binaries. Passing those controls is schema/guard evidence only, not native proof.
