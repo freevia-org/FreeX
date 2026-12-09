@@ -4002,6 +4002,7 @@ public static partial class DocxReader
             var fallback = kind == RunFieldKind.PageNumber && text.Length == 0 ? "1" : text;
             paragraph.Runs.Add(new Run(fallback, formatting)
             {
+                StyleId = ReadRunStyleId(inner?.Element(W + "rPr")),
                 FieldKind = kind,
                 FieldLocked = ReadOnOffValue(fldSimple.Attribute(W + "fldLock")?.Value)
             });
