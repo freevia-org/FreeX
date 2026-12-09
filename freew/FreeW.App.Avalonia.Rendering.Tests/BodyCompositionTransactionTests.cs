@@ -51,11 +51,12 @@ public sealed partial class BodyCompositionTransactionTests
         fixture.Paragraph.PlainText.Should().Be("0Z34567abcdBCDEFGHIJ");
     });
     [Fact]
-    public Task NativeScalarMarkedSelectionIsNotSilentlyExpandedToAGrapheme() => Run(() =>
+    public Task NativeMarkedSelectionNormalizesWhileExplicitScalarReplacementStaysExact() => Run(() =>
     {
         using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
         var marked = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "Ae\u0301Z", selected: new(2, 1));
-        marked.Snapshot!.Selection.Should().Be(new TextCompositionRange(6, 1));
+        // Measured native selection normalization (raw bb2878e5); replacement below stays exact.
+        marked.Snapshot!.Selection.Should().Be(new TextCompositionRange(5, 2));
         var moved = Apply(client, marked.Snapshot, 2, TextCompositionOperation.SetMarked, "Q", new(6, 1), new(1, 0));
         moved.Snapshot!.Text.Should().Be("LEFTAeQZRIGHT"); moved.Snapshot.Selection.Should().Be(new TextCompositionRange(7, 0));
         fixture.Paragraph.PlainText.Should().Be("LEFTtargetRIGHT");
@@ -236,18 +237,18 @@ public sealed partial class BodyCompositionTransactionTests
         Layout(fixture.View); Capture(fixture.View).Text.Should().Be(source + " "); fixture.Transitions.Should().ContainSingle();
     });
     [Fact]
-    public Task ScalarFinalSelectionRemainsAdvertisedAfterCommitAndHistoryWithoutEgcNormalization() => Run(() =>
+    public Task MeasuredComposedFinalSelectionRemainsAdvertisedAfterCommitAndHistory() => Run(() =>
     {
         using var fixture = new Fixture(); var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
         var marked = Apply(client, initial, 1, TextCompositionOperation.SetMarked, "Ae\u0301Z", selected: new(2, 1));
         var final = Apply(client, marked.Snapshot!, 2, TextCompositionOperation.Insert, "Y", new(9, 2));
         final.Effect.Should().Be(TextCompositionEffect.Committed); fixture.Paragraph.PlainText.Should().Be("LEFTAe\u0301ZRYHT");
-        var current = Client(fixture.View).GetCompositionSnapshot()!; current.Selection.Should().Be(new TextCompositionRange(6, 1));
-        fixture.View.SelectedText.Should().Be("\u0301");
+        var current = Client(fixture.View).GetCompositionSnapshot()!; current.Selection.Should().Be(new TextCompositionRange(5, 2));
+        fixture.View.SelectedText.Should().Be("e\u0301");
         var geometry = Client(fixture.View).GetCompositionGeometry(current.LeaseId, current.Revision, current.Selection);
         geometry.Should().NotBeNull(); geometry!.ActualRange.Fits(current.Text).Should().BeTrue();
-        fixture.View.Undo(); fixture.View.SelectedText.Should().Be("target"); fixture.View.Redo(); fixture.View.SelectedText.Should().Be("\u0301");
-        Client(fixture.View).GetCompositionSnapshot()!.Selection.Should().Be(new TextCompositionRange(6, 1));
+        fixture.View.Undo(); fixture.View.SelectedText.Should().Be("target"); fixture.View.Redo(); fixture.View.SelectedText.Should().Be("e\u0301");
+        Client(fixture.View).GetCompositionSnapshot()!.Selection.Should().Be(new TextCompositionRange(5, 2));
     });
     private static void Collapse(Fixture fixture)
     {

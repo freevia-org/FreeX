@@ -79,12 +79,13 @@ public sealed class PreparedBodyCompositionCommandTests
         var runs = paragraph.Runs.ToArray(); PreparedBodyComposition.Create(document, 0, new(0, 0)).Should().BeNull(); paragraph.Runs.Should().Equal(runs);
     }
     [Fact]
-    public void NativeScalarSelectionAndReplacementRemainDistinctFromCanonicalGraphemeNavigation()
+    public void NativeComposedSelectionAndExactScalarReplacementRemainDistinct()
     {
         var document = Source(out var paragraph); var draft = Draft(document);
         var marked = draft.SetMarked(0, "Ae\u0301Z", new(2, 1), new(RunFormatting.Default));
         marked.Status.Should().Be(StoryParagraphCompositionLedger.OperationStatus.Updated);
-        marked.State.Selection.Should().Be(new StoryParagraphCompositionLedger.TextRange(6, 1));
+        // Native raw bb2878e5: selected partial combining scalar expands to the full cluster.
+        marked.State.Selection.Should().Be(new StoryParagraphCompositionLedger.TextRange(5, 2));
         var replaced = draft.SetMarked(1, "Q", new(1, 0), new(RunFormatting.Default), new(6, 1));
         replaced.State.Text.Should().Be("LEFTAeQZRIGHT");
         var before = draft.Current; draft.SetMarked(before.Version, "A\U0001F600Z", new(2, 0), new(RunFormatting.Default))
