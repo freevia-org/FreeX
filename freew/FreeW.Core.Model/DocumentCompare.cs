@@ -1386,6 +1386,9 @@ public static class DocumentCompare
     // Deleted-side raw properties must keep resolving in the result. Compare has no general resource
     // importer: differing defaults, style definitions, theme graphs or embedded faces are a separate gap.
     private static bool SameTrailingRowContext(TextDocument source, TextDocument result) => source.DefaultRun == result.DefaultRun
+        && source.UseWordApplicationDefaultRunFormatting == result.UseWordApplicationDefaultRunFormatting
+        && source.UseWordApplicationDefaultLineSpacing == result.UseWordApplicationDefaultLineSpacing
+        && (source.Preserved.DocumentDefaults is not null) == (result.Preserved.DocumentDefaults is not null)
         && TrailingRowEffectsAreSelfContained(source.DefaultRun.TextEffects)
         && SameTrailingParagraphFormat(source.DefaultParagraph, result.DefaultParagraph)
         && source.Theme == result.Theme && source.ThemeScriptFonts == result.ThemeScriptFonts
