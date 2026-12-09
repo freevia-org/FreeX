@@ -26,10 +26,10 @@ public sealed partial class BodyPreeditLifecycleBoundaryTests
             };
             document.Styles["CaseUnderline"] = new DocumentStyle
                 { Id = "CaseUnderline", Name = "Case Underline", Type = StyleType.Character, Run = new() { Underline = true } };
-            var paragraph = document.Paragraphs.Single(); paragraph.StyleId = "Normal";
-            paragraph.Formatting = ParagraphFormatting.Default; paragraph.Runs.Clear();
-            paragraph.Runs.Add(new FreeW.Core.Model.Run("DROP", raw));
-            paragraph.Runs.Add(new FreeW.Core.Model.Run("TAIL", RunFormatting.Default) { StyleId = "CaseUnderline" });
+            var sourceParagraph = document.Paragraphs.Single(); sourceParagraph.StyleId = "Normal";
+            sourceParagraph.Formatting = ParagraphFormatting.Default; sourceParagraph.Runs.Clear();
+            sourceParagraph.Runs.Add(new FreeW.Core.Model.Run("DROP", raw));
+            sourceParagraph.Runs.Add(new FreeW.Core.Model.Run("TAIL", RunFormatting.Default) { StyleId = "CaseUnderline" });
         });
         var paragraph = fixture.Document.Paragraphs.Single(); var originalRuns = paragraph.Runs.ToArray();
         var prefixFormat = originalRuns[0].Formatting;
