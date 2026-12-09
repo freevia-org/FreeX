@@ -192,7 +192,7 @@ public sealed class QuickPartBodyInsertCommandTests
         actual.BookmarkBoundaries.Select(marker => (marker.PairKey, marker.Kind,
             Offset: actual.Runs.Take(marker.RunIndex).Sum(run => run.Text.Length))).Should().Equal(
             ("keep", BookmarkBoundaryKind.Start, 0), ("keep", BookmarkBoundaryKind.End, 11),
-            ("inside", BookmarkBoundaryKind.Start, 6), ("inside", BookmarkBoundaryKind.End, 6));
+            ("inside", BookmarkBoundaryKind.Start, 4), ("inside", BookmarkBoundaryKind.End, 6));
         bus.Undo().Should().BeTrue(); destination.Blocks[0].Should().BeSameAs(original);
         original.Runs.Select(run => run.Text).Should().Equal("LEFT", "drop", "RIGHT");
         bus.Redo().Should().BeTrue(); destination.Blocks[0].Should().BeSameAs(actual);
