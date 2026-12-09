@@ -149,7 +149,24 @@ public sealed class QuickPartSimpleFieldSelectionTests
         var view = Editor(source); var window = Show(view);
         try
         {
-            Paint.Capture(view.Render, FieldColor).Text.Should().BeEmpty();
+            window.IsVisible.Should().BeTrue(); TopLevel.GetTopLevel(view).Should().BeSameAs(window);
+            view.Bounds.Width.Should().BeGreaterThan(0); view.Bounds.Height.Should().BeGreaterThan(0);
+            var drawing = new DrawingGroup();
+            using (var context = drawing.Open()) view.Render(context);
+            static IEnumerable<Drawing> Nodes(Drawing node)
+            {
+                yield return node;
+                if (node is DrawingGroup group)
+                    foreach (var child in group.Children)
+                        foreach (var nested in Nodes(child)) yield return nested;
+            }
+            var nodes = Nodes(drawing).ToArray();
+            nodes.OfType<GeometryDrawing>().Should().Contain(node => node.Brush is ISolidColorBrush
+                && ((ISolidColorBrush)node.Brush).Color == Colors.White && node.Geometry != null
+                && node.Geometry.Bounds.Width > 0 && node.Geometry.Bounds.Height > 0,
+                "the attached arranged editor must actually render its page even when the field has no glyphs");
+            nodes.OfType<GlyphRunDrawing>().Where(node => node.Foreground is ISolidColorBrush brush && brush.Color == FieldColor)
+                .Sum(node => node.GlyphRun?.GlyphInfos.ToArray().Length ?? 0).Should().Be(0);
             view.SelectAll(); view.SelectedText.Should().BeEmpty();
             view.CaptureQuickPartSelection().Status.Should().NotBe(QuickPartRichCaptureStatus.Captured);
             view.CaptureQuickPartInsertion().Should().BeNull();
