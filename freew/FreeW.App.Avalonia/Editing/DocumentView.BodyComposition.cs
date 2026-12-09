@@ -18,6 +18,16 @@ public sealed partial class DocumentView
         return PreparedBodyCompositionTransaction.Prepare(_editingSession, context.BlockIndex,
             new(Math.Min(context.Selection.Start, context.Selection.End), Math.Abs(context.Selection.End - context.Selection.Start)));
     }
+    private void RetirePreeditForModelChange()
+    {
+        // The authority may notify its Changed observers before the bound renderer. A new draft
+        // begun by such an observer already owns the accepted checkpoint; this later notification
+        // must not erase it. No legacy or stale draft gets this exception.
+        if (_textInputMethodClient is BodyCompositionTextInputMethodClient client
+            && client.HasCurrentDraftForModelNotification) return;
+        RetireActivePreedit();
+    }
+
     private Ledger.TypingStyle CompositionTypingStyle(TextInputMethodContext context)
     {
         var start = Math.Min(context.Selection.Start, context.Selection.End); var paragraph = context.Paragraph!;
@@ -57,6 +67,9 @@ public sealed partial class DocumentView
         internal BodyCompositionTextInputMethodClient(DocumentView owner, TextInputMethodContext context)
             : base(owner, context, true) { _owner = owner; }
         public void ClearComposition() => _state = null;
+        public bool HasCurrentDraftForModelNotification => _state is { } state
+            && Preedit is { HasDraft: true } projection && ReferenceEquals(projection, _owner._bodyPreedit)
+            && Current(state) && projection.IsCurrent(_owner);
         private bool Current(CompositionState state) => ReferenceEquals(_owner._textInputMethodClient, this)
             && HasContext && SameBinding(state.Context) && _owner.IsFocused && _owner.IsEffectivelyEnabled
             && !_owner.IsEditingLocked && state.Transaction.IsCurrent

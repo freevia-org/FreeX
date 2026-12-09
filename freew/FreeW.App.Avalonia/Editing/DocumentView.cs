@@ -27460,7 +27460,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
-        RetireActivePreedit();
+        RetirePreeditForModelChange();
         DropDrawingPreview(invalidated: true);
         RetireStalePendingNamedStyle();
         RefreshEmbeddedFonts();

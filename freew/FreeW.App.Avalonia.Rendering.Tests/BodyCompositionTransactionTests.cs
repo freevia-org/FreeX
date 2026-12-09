@@ -199,7 +199,8 @@ public sealed partial class BodyCompositionTransactionTests
     {
         const string source = "https://example.invalid";
         var document = Source(source);
-        if (otherParagraph) document.Blocks.Add(new Paragraph("OTHERtargetTAIL"));
+        if (otherParagraph) document.Blocks.Add(new Paragraph
+        { Runs = { new("OTHERtargetTAIL", DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" }) } });
         using var fixture = new Fixture(source, source, document: document); Collapse(fixture);
         var client = Client(fixture.View); var initial = client.GetCompositionSnapshot()!;
         var observerRan = false;
@@ -324,9 +325,10 @@ public sealed partial class BodyCompositionTransactionTests
             Window = new Window { Content = View, Width = 900, Height = 800 };
             Window.Show(); Layout(View); View.Focus().Should().BeTrue(); View.FindNext(selection).Should().BeTrue();
             View.SelectedText.Should().Be(selection);
-            // Establish recorder suitability before any draft: every declared source run/color
-            // must be present, including explicit-document fixtures and the mixed-color suffix.
-            Capture(View).Text.Should().Be(Paragraph.PlainText);
+            // Establish recorder suitability before any draft: every declared paragraph/run/color
+            // must be present, including the second navigation paragraph and mixed-color suffix.
+            Document.Blocks.Should().OnlyContain(block => block is Paragraph);
+            Capture(View).Text.Should().Be(string.Concat(Document.Blocks.Cast<Paragraph>().Select(paragraph => paragraph.PlainText)));
             Initial = Owner.GetCommittedState();
             _observe = Owner.ObserveCommittedTransitions(Transitions.Add, _ => { });
         }
