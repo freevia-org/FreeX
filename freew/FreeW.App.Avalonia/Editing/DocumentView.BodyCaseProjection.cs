@@ -92,7 +92,11 @@ public sealed partial class DocumentView
             }
         foreach (var run in line.TextRuns)
             if (run is ShapedTextRun shaped) Include(shaped.TextMetrics);
-        if (visualEnd == plan.Projection.VisualText.Length && paragraph.MarkFormatting is { } mark)
+        // A trailing soft break ends the source storage before the separate terminal line.
+        // Ordinary EOF has no marker; only that role or EOP owns the paragraph mark.
+        if (visualEnd == plan.Projection.VisualText.Length
+            && line.TextLineBreak?.TextEndOfLine is null or TextEndOfParagraph
+            && paragraph.MarkFormatting is { } mark)
         {
             var original = BodyTextProperties(ResolveRunFmt(mark, paragraph, null));
             Include(new TextMetrics(original.Typeface.GlyphTypeface, original.FontRenderingEmSize));
