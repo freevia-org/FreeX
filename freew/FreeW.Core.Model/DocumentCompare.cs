@@ -1350,7 +1350,10 @@ public static class DocumentCompare
         {
             var originalRun = original.Runs[index];
             var revisedRun = revised.Runs[index];
-            if (originalRun.Text.Length == 0
+            // The revised document may already carry an unaccepted formatting change.
+            // Its earliest prior properties belong to that revision, not this later compare.
+            if (clone.Runs[index].FormatRevision is not null
+                || originalRun.Text.Length == 0
                 || !string.Equals(originalRun.Text, revisedRun.Text, StringComparison.Ordinal)
                 || (Equals(originalRun.Formatting, revisedRun.Formatting)
                     && string.Equals(originalRun.StyleId, revisedRun.StyleId, StringComparison.Ordinal)))
