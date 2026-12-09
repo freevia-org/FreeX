@@ -697,7 +697,52 @@ public sealed partial class DocumentView
         }
         if (target.Owner == FontOwner.Body && !target.Collapsed)
         {
-            _editingSession.TryToggleRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), get, set);
+            // Native closed toggles use the effective selection, while the shared raw-toggle API
+            // remains available to its existing callers. Only these representable fields opt in.
+            var on = set(RunFormatting.Default, true); var off = set(RunFormatting.Default, false);
+            var mask = (on.Bold != off.Bold ? RunToggleOverrides.Bold : 0)
+                | (on.Italic != off.Italic ? RunToggleOverrides.Italic : 0)
+                | (on.Underline != off.Underline ? RunToggleOverrides.Underline : 0)
+                | (on.Strikethrough != off.Strikethrough ? RunToggleOverrides.Strikethrough : 0)
+                | (on.AllCaps != off.AllCaps ? RunToggleOverrides.AllCaps : 0)
+                | (on.SmallCaps != off.SmallCaps ? RunToggleOverrides.SmallCaps : 0)
+                | (on.Hidden != off.Hidden ? RunToggleOverrides.Hidden : 0)
+                | (on.DoubleStrikethrough != off.DoubleStrikethrough ? RunToggleOverrides.DoubleStrikethrough : 0);
+            var vertical = on.VerticalAlign != off.VerticalAlign
+                && on.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript
+                && off.VerticalAlign == VerticalAlign.Baseline;
+            if (mask == RunToggleOverrides.None && !vertical)
+            {
+                _editingSession.TryToggleRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), get, set);
+                return;
+            }
+            var effective = new List<RunFormatting>();
+            foreach (var span in target.Spans)
+            {
+                var offset = 0;
+                foreach (var run in span.Paragraph.Runs)
+                {
+                    var end = offset + run.Text.Length;
+                    if (Math.Min(span.End, end) > Math.Max(span.Start, offset))
+                        effective.Add(DocumentRunFormattingResolver.Resolve(_doc, span.Paragraph, run));
+                    offset = end;
+                }
+                if (span.IncludesMark)
+                    effective.Add(DocumentRunFormattingResolver.Resolve(_doc, span.Paragraph,
+                        ParagraphMarkFormatting.GetRawSeed(span.Paragraph)));
+            }
+            if (effective.Count == 0) return;
+            var desired = !effective.All(get);
+            ApplyTargetRunFormatting(raw =>
+            {
+                var edited = set(raw, desired);
+                return edited with
+                {
+                    ExplicitlyOff = desired ? edited.ExplicitlyOff & ~mask : edited.ExplicitlyOff | mask,
+                    VerticalAlignExplicitBaseline = vertical
+                        ? edited.VerticalAlign == VerticalAlign.Baseline : edited.VerticalAlignExplicitBaseline,
+                };
+            });
             return;
         }
         var formats = target.Collapsed ? new[] { FontCaretFormatting(target) } : FontTargetFormats(target).ToArray();
