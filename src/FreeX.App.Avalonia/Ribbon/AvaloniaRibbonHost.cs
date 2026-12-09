@@ -345,7 +345,7 @@ internal static class AvaloniaRibbonComposition
     /// <summary>The canonical, single-source ribbon definition shared with the WPF app.</summary>
     public static RibbonDefinition BuildDefinition()
     {
-        var definition = FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get);
+        var definition = FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get, EnglishUiTextLocalizer.Localize);
         var tabs = definition.Tabs.Select(tab => tab with
         {
             Groups = tab.Groups.Select(group => group with

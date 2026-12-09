@@ -33,7 +33,7 @@ public partial class MainWindow
 
         try
         {
-            var definition = FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get);
+            var definition = FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get, FreeX.App.Localization.EnglishUiTextLocalizer.Localize);
             BuildRibbonTabShells(definition);
 
             // Hidden backplane controls (MainWindow.RibbonBackplane.g.cs) hold state and serve as the
