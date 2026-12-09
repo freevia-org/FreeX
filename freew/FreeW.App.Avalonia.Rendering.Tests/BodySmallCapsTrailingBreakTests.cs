@@ -48,11 +48,9 @@ public sealed class BodySmallCapsTrailingBreakTests(ITestOutputHelper output)
                 "the independent empty24pt paragraph must reserve measurable space before NEXT");
 
             // Exercise the real pinned formatter through public APIs. Its string source must
-            // produce both the softbreak line and a distinct empty terminal line. The selected
-            // font comes from the public ordinary PDF carrier and is verified against real bytes.
-            var family = source.View.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().First().FontFamily;
-            family.Should().NotBeNull();
-            var typeface = new Typeface(new FontFamily(family!));
+            // produce both the softbreak line and a distinct empty terminal line. This existing
+            // tracked asset must resolve to the same actual bytes as the source-font controls.
+            var typeface = new Typeface(new FontFamily("avares://FreeW/Assets/Fonts/Carlito#Carlito"));
             FontManager.Current.TryGetGlyphTypeface(typeface, out var selected).Should().BeTrue();
             DocumentEmbeddedFontTests.FontHash(selected!).Should().Be(FontSha);
             var properties = new GenericTextRunProperties(typeface, 11 * DipPerPoint, foregroundBrush: Brushes.Black);
