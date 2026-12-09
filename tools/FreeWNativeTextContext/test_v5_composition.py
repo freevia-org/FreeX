@@ -1,6 +1,7 @@
 """Fail-closed composition identity checks, without loading native code or launching an app."""
 from pathlib import Path
 import copy
+from contextlib import contextmanager
 import hashlib
 import tempfile
 import xml.etree.ElementTree as ET
@@ -10,6 +11,39 @@ import unittest
 import build_native as pins
 import publish_app as publisher
 import verify_v5_composition as verifier
+import integrated_source as integrated
+
+
+# Explicit family3 identity fixture from the pre-adoption capability at e7821fe1.
+# This is source-context test data, never native/runtime qualification evidence.
+LEGACY_CAPABILITY = """
+internal const string UpstreamCommit = "a8dd6417fd8918570edefdbecd92d16ac7620069";
+internal const string PatchSha256 = "a32ea93966412e1d7924ad404dee53b3f59a1f681278124eea6c830f766bb1b0";
+internal const string IdlSha256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
+internal const string DependencyCommit = "25062f638fc9e6446311a21fbcbfd9c08e1536e8";
+internal const string DependencyTree = "722437248d4ede40bb8218010389340b8823c659";
+internal const string DependencyPatchSha256 = "c2da5c566abc3bc29ba151fb9032ce2f6f2a5bcef2982b246ef222bbca604961";
+internal const string DependencyArchiveSha256 = "4e91d0081bd4bf4558daad0c26c70546d4fb2f38bf51590a5124fdb52c8b5e7c";
+internal const string ManagedNativeSha256 = "4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb";
+internal const string LibraryFileName = "libAvaloniaNative.dylib";
+internal const string MarkerSymbol = "FreeW_AvaloniaNative_TextContext_V1";
+internal const string ManagedInformationalVersion = "12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8";
+"""
+
+
+@contextmanager
+def legacy_capability_repo():
+    with tempfile.TemporaryDirectory(prefix="freew-legacy-capability-") as directory:
+        repo = Path(directory)
+        capability = repo / "freew/FreeW.App.Avalonia/Editing/FreeWNativeTextContextCapability.cs"
+        capability.parent.mkdir(parents=True)
+        capability.write_text(LEGACY_CAPABILITY)
+        yield repo
+
+
+def historical_publisher_pins():
+    with legacy_capability_repo() as repo:
+        return publisher.read_current_pins(Path(__file__).resolve().parent, repo)
 
 
 class CompositionIdentityTests(unittest.TestCase):
@@ -75,20 +109,19 @@ class CompositionIdentityTests(unittest.TestCase):
                 pins.validate_review_archive(path)
 
     def test_publisher_pins_agree_with_builder_and_runtime(self):
-        tool = Path(__file__).resolve().parent
-        actual = publisher.read_current_pins(tool, tool.parents[1])
+        actual = historical_publisher_pins()
         self.assertEqual(pins.DEPENDENCY_COMMIT, actual["DEPENDENCY_COMMIT"])
         self.assertEqual(pins.MANAGED_NATIVE_SHA256, publisher.MANAGED_NATIVE_SHA256)
 
     def test_text_only_success_is_not_grid_readonly_composition_evidence(self):
         with self.assertRaisesRegex(RuntimeError, "composition evidence"):
             publisher.verify_composition_receipt({"passed": True, "nativeSha256": self.library_hash},
-                publisher.read_current_pins(Path(__file__).resolve().parent, Path(__file__).resolve().parents[2]),
+                historical_publisher_pins(),
                 self.library_hash)
 
     def test_verified_composition_receipt_is_bound_to_the_exact_signed_product_and_oracle(self):
         tool = Path(__file__).resolve().parent
-        actual_pins = publisher.read_current_pins(tool, tool.parents[1])
+        actual_pins = historical_publisher_pins()
         receipt = {**pins.dependency_manifest_fields(), "passed": True, "nativeSha256": self.library_hash,
             "managedCases": 33, "selectionActionCases": 12, "exactPackaged33CaseIdentities": True,
             "normalFixtureLoaded": True, "selectionAbiExtensionPassed": True,
@@ -165,16 +198,21 @@ class DependencyPinTests(unittest.TestCase):
     def test_central_versions_archive_and_complete_package_family_agree(self):
         repo = Path(__file__).resolve().parents[2]
         props = ET.parse(repo / "eng/dependencies/AvaloniaGrid.Packages.props").getroot()
-        self.assertEqual(pins.DEPENDENCY_PACKAGE_VERSION, props.findtext("PropertyGroup/AvaloniaGridVersion"))
-        self.assertEqual(pins.DEPENDENCY_ARCHIVE_SHA256, props.findtext("PropertyGroup/AvaloniaGridArchiveSha256"))
-        self.assertEqual(str(pins.DEPENDENCY_ARCHIVE_BYTES), props.findtext("PropertyGroup/AvaloniaGridArchiveBytes"))
+        current = integrated.configured_pins()
+        self.assertEqual(integrated.VERSION, props.findtext("PropertyGroup/AvaloniaGridVersion"))
+        self.assertEqual(current["archiveSha256"], props.findtext("PropertyGroup/AvaloniaGridArchiveSha256"))
+        self.assertEqual(str(current["archiveBytes"]), props.findtext("PropertyGroup/AvaloniaGridArchiveBytes"))
         rows = props.findall("ItemGroup/_AvaloniaGridPinnedPackage")
-        self.assertEqual({name + "." + pins.DEPENDENCY_PACKAGE_VERSION + ".nupkg" for name in pins.PACKAGE_IDS},
-                         {row.get("Include") for row in rows})
-        self.assertTrue(all(len(row.findtext("Sha256")) == 64 for row in rows))
+        self.assertEqual(21, len(rows))
+        self.assertEqual({name + "." + integrated.VERSION + ".nupkg": package["sha256"]
+            for name, package in current["packages"].items()},
+            {row.get("Include"): row.findtext("Sha256") for row in rows})
         central = ET.parse(repo / "Directory.Packages.props").getroot()
-        self.assertTrue(all(row.get("Version") == pins.DEPENDENCY_PACKAGE_VERSION
-            for row in central.findall("ItemGroup/PackageVersion") if row.get("Include") in pins.PACKAGE_IDS))
+        selected = {row.get("Include"): row.get("Version")
+            for row in central.findall("ItemGroup/PackageVersion") if row.get("Include") in pins.PACKAGE_IDS}
+        expected = {"Avalonia", "Avalonia.Desktop", "Avalonia.Native", "Avalonia.Headless",
+            "Avalonia.Skia", "Avalonia.Fonts.Inter", "Avalonia.Themes.Fluent"}
+        self.assertEqual({name: integrated.VERSION for name in expected}, selected)
 
     def test_previous_fontfeatures2_source_cannot_satisfy_selection_composition(self):
         manifest = {**pins.dependency_manifest_fields(), "upstreamCommit": pins.COMMIT,

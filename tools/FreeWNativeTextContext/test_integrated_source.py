@@ -17,6 +17,7 @@ import integrated_source as mode
 import publish_app
 import test_nil_parent_evidence as nil_fixtures
 import test_publish_app as modifier_fixtures
+from test_v5_composition import legacy_capability_repo
 from validate_integrated_nil_parent import validate_integrated_nil_parent_evidence
 
 sha = lambda p: hashlib.sha256(Path(p).read_bytes()).hexdigest()
@@ -263,10 +264,17 @@ class IntegratedModeTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unknown native source mode"):
             publish_app.verify_native_artifact(self.root, {"NATIVE_MODE": "unknown"}, "osx-arm64", "10.0.400")
 
-    def test_explicit_mode_does_not_adopt_current_legacy_managed_capability(self):
-        with mock.patch.object(mode, "FAMILY4_PINS", self.pins):
+    def test_explicit_mode_requires_adopted_capability_and_default_legacy_refuses_it(self):
+        tool = Path(__file__).parent; repo = Path(__file__).parents[2]
+        with legacy_capability_repo() as legacy_repo:
             with self.assertRaisesRegex(RuntimeError, "managed capability adoption missing"):
-                mode.publisher_pins(Path(__file__).parent, Path(__file__).parents[2])
+                mode.publisher_pins(tool, legacy_repo)
+        current = publish_app.read_current_pins(tool, repo, integrated=True)
+        self.assertEqual(mode.MODE, current["NATIVE_MODE"])
+        self.assertEqual(mode.configured_pins(), current["INTEGRATED_PINS"])
+        # Explicit adoption never makes the legacy default silently accept the new ABI.
+        with self.assertRaisesRegex(RuntimeError, "Managed capability disagrees"):
+            publish_app.read_current_pins(tool, repo)
 
 
     def test_source_bound_runtime_bytes_cannot_disagree_with_package_claims(self):
