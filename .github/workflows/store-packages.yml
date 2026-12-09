@@ -1,0 +1,204 @@
+name: App Store Packages
+
+# Builds the store submissions for FreeX: the Microsoft Store .msixupload (WPF host) and the
+# sandboxed Mac App Store .pkg (Avalonia host). Manual-only, like every workflow here. Building
+# never publishes anything; uploading the Mac package to App Store Connect is a separate opt-in job
+# behind the protected public-preview environment, and it only adds a build (it does not submit
+# for review). See docs/release/app-store-publishing.md for the account setup these jobs read.
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: App version (major.minor.patch), for example 0.9.0.
+        required: true
+        type: string
+      build_number:
+        description: Mac CFBundleVersion; must grow with every App Store Connect upload. Empty uses the run number.
+        required: false
+        type: string
+        default: ""
+      upload_to_app_store_connect:
+        description: After building, upload the signed Mac package to App Store Connect (needs public-preview approval).
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  msix:
+    name: Microsoft Store MSIX
+    runs-on: windows-latest
+    timeout-minutes: 60
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.400
+
+      - name: Build MSIX packages
+        shell: pwsh
+        env:
+          FREEX_VERSION: ${{ inputs.version }}
+          MSSTORE_IDENTITY_NAME: ${{ vars.MSSTORE_IDENTITY_NAME }}
+          MSSTORE_PUBLISHER: ${{ vars.MSSTORE_PUBLISHER }}
+          MSSTORE_PUBLISHER_DISPLAY_NAME: ${{ vars.MSSTORE_PUBLISHER_DISPLAY_NAME }}
+          MSSTORE_PRODUCT_URL: ${{ vars.MSSTORE_PRODUCT_URL }}
+        run: |
+          $arguments = @{ Version = $env:FREEX_VERSION; OutputDir = "artifacts/msix" }
+          if ($env:MSSTORE_IDENTITY_NAME) { $arguments.IdentityName = $env:MSSTORE_IDENTITY_NAME }
+          else { Write-Warning "MSSTORE_IDENTITY_NAME is not set; the package uses a local-test identity Partner Center will reject." }
+          if ($env:MSSTORE_PUBLISHER) { $arguments.Publisher = $env:MSSTORE_PUBLISHER }
+          if ($env:MSSTORE_PUBLISHER_DISPLAY_NAME) { $arguments.PublisherDisplayName = $env:MSSTORE_PUBLISHER_DISPLAY_NAME }
+          if ($env:MSSTORE_PRODUCT_URL) { $arguments.StoreProductUrl = $env:MSSTORE_PRODUCT_URL }
+          ./tools/New-MsixPackage.ps1 @arguments
+
+      - name: Upload MSIX artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: freex-${{ inputs.version }}-microsoft-store
+          path: |
+            artifacts/msix/*.msix
+            artifacts/msix/*.msixbundle
+            artifacts/msix/*.msixupload
+            artifacts/msix/*.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  mac-app-store:
+    name: Mac App Store package
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      DOTNET_CLI_TELEMETRY_OPTOUT: "1"
+      DOTNET_NOLOGO: "1"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        with:
+          dotnet-version: 10.0.400
+
+      - name: Build Mac App Store package
+        shell: bash
+        env:
+          FREEX_VERSION: ${{ inputs.version }}
+          FREEX_BUILD_NUMBER: ${{ inputs.build_number || github.run_number }}
+          MAS_BUNDLE_ID: ${{ vars.MAS_BUNDLE_ID }}
+          MAS_TEAM_ID: ${{ vars.MAS_TEAM_ID }}
+          MAS_PRODUCT_URL: ${{ vars.MAS_PRODUCT_URL }}
+          MAS_APP_IDENTITY: ${{ secrets.MAS_APP_IDENTITY }}
+          MAS_INSTALLER_IDENTITY: ${{ secrets.MAS_INSTALLER_IDENTITY }}
+          MAS_CERTIFICATES_P12: ${{ secrets.MAS_CERTIFICATES_P12 }}
+          MAS_CERTIFICATES_PASSWORD: ${{ secrets.MAS_CERTIFICATES_PASSWORD }}
+          MAS_PROVISIONING_PROFILE: ${{ secrets.MAS_PROVISIONING_PROFILE }}
+        run: |
+          set -euo pipefail
+          args=(--version "$FREEX_VERSION" --build-number "$FREEX_BUILD_NUMBER" --output artifacts/mac-app-store)
+          [[ -z "$MAS_BUNDLE_ID" ]] || args+=(--bundle-id "$MAS_BUNDLE_ID")
+          [[ -z "$MAS_PRODUCT_URL" ]] || args+=(--store-product-url "$MAS_PRODUCT_URL")
+
+          if [[ -n "$MAS_CERTIFICATES_P12" && -n "$MAS_PROVISIONING_PROFILE" && -n "$MAS_TEAM_ID" ]]; then
+            keychain="$RUNNER_TEMP/freex-mas.keychain-db"
+            keychain_password="$(uuidgen)"
+            printf '%s' "$MAS_CERTIFICATES_P12" | base64 -D > "$RUNNER_TEMP/mas-certificates.p12"
+            printf '%s' "$MAS_PROVISIONING_PROFILE" | base64 -D > "$RUNNER_TEMP/FreeX.provisionprofile"
+            security create-keychain -p "$keychain_password" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$keychain_password" "$keychain"
+            security import "$RUNNER_TEMP/mas-certificates.p12" -P "$MAS_CERTIFICATES_PASSWORD" -A -f pkcs12 -k "$keychain"
+            security set-key-partition-list -S apple-tool:,apple:,codesign:,productbuild: -s -k "$keychain_password" "$keychain"
+            security list-keychains -d user -s "$keychain" $(security list-keychains -d user | tr -d '"')
+            rm -f "$RUNNER_TEMP/mas-certificates.p12"
+            args+=(--team-id "$MAS_TEAM_ID" --app-identity "$MAS_APP_IDENTITY"
+                   --installer-identity "$MAS_INSTALLER_IDENTITY"
+                   --provisioning-profile "$RUNNER_TEMP/FreeX.provisionprofile")
+            echo "signing=app-store" >> "$GITHUB_STEP_SUMMARY"
+          else
+            echo "::warning::Mac App Store signing secrets are not configured; building an ad-hoc signed package for sandbox testing only."
+            args+=(--adhoc)
+            echo "signing=adhoc-not-for-submission" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+          ./tools/New-MacAppStorePackage.sh "${args[@]}"
+
+      - name: Smoke-launch the sandboxed app
+        shell: bash
+        run: |
+          set -euo pipefail
+          app="artifacts/mac-app-store/stage-osx-arm64/FreeX.app"
+          codesign -d --entitlements - "$app" | grep -q 'com.apple.security.app-sandbox'
+          "$app/Contents/MacOS/FreeX" > artifacts/mac-app-store/launch-smoke.txt 2>&1 &
+          pid=$!
+          sleep 20
+          if kill -0 "$pid" 2>/dev/null; then
+            echo "FreeX stayed up for 20 s inside the sandbox." | tee -a artifacts/mac-app-store/launch-smoke.txt
+            kill "$pid"
+          else
+            wait "$pid" || { cat artifacts/mac-app-store/launch-smoke.txt; exit 1; }
+          fi
+
+      - name: Upload Mac App Store artifacts
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: freex-${{ inputs.version }}-mac-app-store
+          path: |
+            artifacts/mac-app-store/*.pkg
+            artifacts/mac-app-store/*.sha256
+            artifacts/mac-app-store/launch-smoke.txt
+            artifacts/mac-app-store/stage-osx-arm64/applied-entitlements.txt
+          if-no-files-found: error
+          retention-days: 30
+
+  app-store-connect-upload:
+    name: Upload to App Store Connect
+    needs: mac-app-store
+    if: ${{ inputs.upload_to_app_store_connect }}
+    runs-on: macos-15
+    timeout-minutes: 30
+    environment: public-preview
+    steps:
+      - name: Download Mac App Store package
+        uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c
+        with:
+          name: freex-${{ inputs.version }}-mac-app-store
+          path: mas
+
+      - name: Validate and upload
+        shell: bash
+        env:
+          APP_STORE_CONNECT_API_KEY_ID: ${{ secrets.APP_STORE_CONNECT_API_KEY_ID }}
+          APP_STORE_CONNECT_API_ISSUER_ID: ${{ secrets.APP_STORE_CONNECT_API_ISSUER_ID }}
+          APP_STORE_CONNECT_API_KEY_P8: ${{ secrets.APP_STORE_CONNECT_API_KEY_P8 }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$APP_STORE_CONNECT_API_KEY_ID" || -z "$APP_STORE_CONNECT_API_ISSUER_ID" || -z "$APP_STORE_CONNECT_API_KEY_P8" ]]; then
+            echo "App Store Connect API key secrets are not configured." >&2
+            exit 1
+          fi
+          pkg="$(ls mas/*.pkg)"
+          pkgutil --check-signature "$pkg" | grep -q '3rd Party Mac Developer Installer\|Mac Installer Distribution' || {
+            echo "The package is not signed for the Mac App Store (ad-hoc build?)." >&2
+            exit 1
+          }
+          mkdir -p ~/.appstoreconnect/private_keys
+          printf '%s' "$APP_STORE_CONNECT_API_KEY_P8" > ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8
+          xcrun altool --validate-app -f "$pkg" -t macos --apiKey "$APP_STORE_CONNECT_API_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_API_ISSUER_ID"
+          xcrun altool --upload-app -f "$pkg" -t macos --apiKey "$APP_STORE_CONNECT_API_KEY_ID" --apiIssuer "$APP_STORE_CONNECT_API_ISSUER_ID"
+          rm -f ~/.appstoreconnect/private_keys/AuthKey_${APP_STORE_CONNECT_API_KEY_ID}.p8
