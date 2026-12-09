@@ -80,7 +80,7 @@ public sealed class QuickPartRichPersistenceTests
         library.Get("Disabled").Should().BeNull();
         var unavailable = library.Entries.Single(e => e.Identity?.Name == "Disabled");
         unavailable.CanInsert.Should().BeFalse(); unavailable.Part.Should().BeNull();
-        var picker = new QuickPartInsertSession(library);
+        var picker = new QuickPartInsertSession(library, supportsRichContent: true);
         picker.SelectIndex(picker.Current.Names.ToList().IndexOf("Disabled")).CanInsert.Should().BeFalse();
         picker.AcceptSelection().Should().BeNull();
         library.TrySaveEntry(new QuickPart("Later", ["new"])).Should().BeTrue();
@@ -134,7 +134,8 @@ public sealed class QuickPartRichPersistenceTests
         var path = Path.Combine(temporary.Path, "quickparts.json");
         var library = QuickPartLibrary.LoadFromPath(path);
         library.TrySaveEntry(QuickPart.FromRichContent("Block", Source().Content)).Should().BeTrue();
-        var picker = new QuickPartInsertSession(library); var organizer = new BuildingBlocksOrganizerSession(library);
+        var picker = new QuickPartInsertSession(library, supportsRichContent: true);
+        var organizer = new BuildingBlocksOrganizerSession(library, supportsRichContent: true);
         var accepted = picker.AcceptSelection(); var acceptedOrganizer = organizer.AcceptSelection();
         accepted!.RichContent.Should().NotBeNull(); acceptedOrganizer!.RichContent.Should().NotBeNull();
         var writer = QuickPartLibrary.LoadFromPath(path); writer.TrySaveEntry(new QuickPart("Block", ["replacement"])).Should().BeTrue();
@@ -193,6 +194,42 @@ public sealed class QuickPartRichPersistenceTests
         part!.Text.Should().Be("abCD\nef\ng"); part.RichContent.Should().BeSameAs(captured);
         QuickPartCommandPlanner.CreateRichSelection(captured, " ").Should().BeNull();
         QuickPartCommandPlanner.CreateSelection("abCD", "plain")!.ContentKind.Should().Be(QuickPartContentKind.PlainText);
+    }
+
+    [Fact]
+    public void ExistingConsumersAcceptPlainButMustOptInBeforeReceivingRichActions()
+    {
+        var library = QuickPartLibrary.LoadFromPath(null);
+        library.TrySaveEntry(new QuickPart("Alpha", ["plain"])).Should().BeTrue();
+        library.TrySaveEntry(QuickPart.FromRichContent("Zulu", Source().Content)).Should().BeTrue();
+        var oldPicker = new QuickPartInsertSession(library);
+        oldPicker.AcceptSelection().Should().Be(new QuickPartInsertAction("Alpha", "plain"));
+        oldPicker.SelectIndex(1).CanInsert.Should().BeFalse(); oldPicker.AcceptSelection().Should().BeNull();
+        var oldOrganizer = BuildingBlocksOrganizerPlanner.CreateSession(library);
+        oldOrganizer.AcceptSelection().Should().Be(new BuildingBlocksOrganizerAction(BuildingBlocksOrganizerActionKind.Insert, "Alpha", "plain"));
+        oldOrganizer.SelectIndex(1).CanInsert.Should().BeFalse(); oldOrganizer.AcceptSelection().Should().BeNull();
+        var capablePicker = new QuickPartInsertSession(library, supportsRichContent: true);
+        capablePicker.SelectIndex(1).CanInsert.Should().BeTrue(); capablePicker.AcceptSelection()!.RichContent.Should().NotBeNull();
+        var capableOrganizer = BuildingBlocksOrganizerPlanner.CreateSession(library, supportsRichContent: true);
+        capableOrganizer.SelectIndex(1).CanInsert.Should().BeTrue(); capableOrganizer.AcceptSelection()!.RichContent.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void SelectingTheDisplayedSnapshotCannotBorrowAChangedOrNewLibraryEntry()
+    {
+        var library = QuickPartLibrary.LoadFromPath(null);
+        library.Save(new QuickPart("Bravo", ["original first"])); library.Save(new QuickPart("Delta", ["original second"]));
+        var picker = new QuickPartInsertSession(library);
+        var displayed = picker.Current.Names;
+        displayed.Should().Equal("Bravo", "Delta");
+        library.Save(new QuickPart("Alpha", ["new sorted prefix"]));
+        library.Save(new QuickPart("Bravo", ["redefined first"]));
+        picker.SelectIndex(0).Names.Should().BeSameAs(displayed);
+        picker.Current.Names.Should().Equal("Bravo", "Delta"); picker.AcceptSelection().Should().BeNull();
+        picker.SelectIndex(1);
+        picker.AcceptSelection().Should().Be(new QuickPartInsertAction("Delta", "original second"));
+        library.Remove("Delta"); picker.SelectIndex(1).Names.Should().Equal("Bravo", "Delta");
+        picker.AcceptSelection().Should().BeNull();
     }
 
     private static (TextDocument Document, QuickPartRichContent Content, ParagraphFormatting Original) Source()

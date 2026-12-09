@@ -36,8 +36,8 @@ public static class BuildingBlocksOrganizerPlanner
     public static string FormatRemovedStatus(string name) =>
         $"Removed \"{name}\".";
 
-    public static BuildingBlocksOrganizerSession CreateSession(QuickPartLibrary library) =>
-        new(library);
+    public static BuildingBlocksOrganizerSession CreateSession(QuickPartLibrary library, bool supportsRichContent = false) =>
+        new(library, supportsRichContent);
 }
 
 /// <summary>A host-neutral list item retaining the full Quick Part metadata for selection.</summary>
@@ -83,11 +83,13 @@ public sealed class BuildingBlocksOrganizerSession
 {
     private readonly QuickPartLibrary _library;
     private string _filter = string.Empty;
+    private readonly bool _supportsRichContent;
 
-    public BuildingBlocksOrganizerSession(QuickPartLibrary library)
+    public BuildingBlocksOrganizerSession(QuickPartLibrary library, bool supportsRichContent = false)
     {
         ArgumentNullException.ThrowIfNull(library);
         _library = library;
+        _supportsRichContent = supportsRichContent;
         Current = BuildState(selectedIdentity: null, statusText: null);
     }
 
@@ -111,7 +113,7 @@ public sealed class BuildingBlocksOrganizerSession
         {
             SelectedIndex = normalizedIndex,
             PreviewText = BuildingBlocksOrganizerPlanner.FormatPreview(selected?.Part),
-            CanInsert = selected?.Entry?.CanInsert == true,
+            CanInsert = CanInsertEntry(selected?.Entry),
             CanDelete = selected?.Entry?.Identity is not null,
         };
         return Current;
@@ -120,7 +122,8 @@ public sealed class BuildingBlocksOrganizerSession
     public BuildingBlocksOrganizerAction? AcceptSelection()
     {
         var expected = Current.SelectedItem?.Entry;
-        if (expected is null || !_library.TryResolveEntry(expected, out var current) || current?.Part is not { } part)
+        if (!Current.CanInsert || expected is null || !_library.TryResolveEntry(expected, out var current)
+            || current?.Part is not { } part || !CanInsertEntry(current))
             return null;
         return new BuildingBlocksOrganizerAction(BuildingBlocksOrganizerActionKind.Insert, part.Name, part.Text)
         { RichContent = part.RichContent, Identity = part.RichContent is null ? null : current.Identity };
@@ -156,9 +159,12 @@ public sealed class BuildingBlocksOrganizerSession
             selectedIndex,
             BuildingBlocksOrganizerPlanner.FormatPreview(selected?.Part),
             statusText ?? emptyStatus,
-            CanInsert: selected?.Entry?.CanInsert == true,
+            CanInsert: CanInsertEntry(selected?.Entry),
             CanDelete: selected?.Entry?.Identity is not null);
     }
+
+    private bool CanInsertEntry(QuickPartLibraryEntry? entry) => entry?.CanInsert == true
+        && (_supportsRichContent || entry.Part!.RichContent is null);
 
     private bool MatchesFilter(QuickPart part)
     {

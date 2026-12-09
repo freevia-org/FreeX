@@ -24,13 +24,20 @@ public sealed record QuickPartInsertAction(string Name, string Text)
 public sealed class QuickPartInsertSession
 {
     private readonly QuickPartLibrary _library;
-    private IReadOnlyList<QuickPartLibraryEntry> _entries = [];
+    private readonly IReadOnlyList<QuickPartLibraryEntry> _entries;
+    private readonly IReadOnlyList<string> _names;
+    private readonly bool _supportsRichContent;
 
-    public QuickPartInsertSession(QuickPartLibrary library)
+    public QuickPartInsertSession(QuickPartLibrary library, bool supportsRichContent = false)
     {
         ArgumentNullException.ThrowIfNull(library);
         _library = library;
-        Current = BuildState(library.IsEmpty ? -1 : 0);
+        _supportsRichContent = supportsRichContent;
+        _entries = library.Entries;
+        _names = Array.AsReadOnly(_entries.Select(e => e.Identity is not { } id ? "Unavailable building block"
+            : _entries.Count(other => string.Equals(other.Identity?.Name, id.Name, StringComparison.OrdinalIgnoreCase)) > 1
+                ? $"{id.Name} ({id.Gallery} / {id.Category})" : id.Name).ToArray());
+        Current = BuildState(_entries.Count == 0 ? -1 : 0);
     }
 
     public QuickPartInsertState Current { get; private set; }
@@ -47,7 +54,8 @@ public sealed class QuickPartInsertSession
             return null;
 
         var captured = _entries[Current.SelectedIndex];
-        if (!_library.TryResolveEntry(captured, out var current) || current?.Part is not { } part)
+        if (!_library.TryResolveEntry(captured, out var current) || current?.Part is not { } part
+            || part.RichContent is not null && !_supportsRichContent)
             return null;
         return new QuickPartInsertAction(part.Name, part.Text)
         { RichContent = part.RichContent, Identity = part.RichContent is null ? null : current.Identity };
@@ -55,14 +63,10 @@ public sealed class QuickPartInsertSession
 
     private QuickPartInsertState BuildState(int selectedIndex)
     {
-        _entries = _library.Entries;
-        var names = _entries.Select(e => e.Identity is not { } id ? "Unavailable building block"
-            : _entries.Count(other => string.Equals(other.Identity?.Name, id.Name, StringComparison.OrdinalIgnoreCase)) > 1
-                ? $"{id.Name} ({id.Gallery} / {id.Category})" : id.Name).ToArray();
-        var normalizedIndex = names.Length == 0
-            ? -1
-            : Math.Clamp(selectedIndex, 0, names.Length - 1);
-        return new QuickPartInsertState(names, normalizedIndex)
-        { SelectedEntryAvailable = normalizedIndex >= 0 && _entries[normalizedIndex].CanInsert };
+        // Selection indexes belong to the displayed constructor snapshot, never a later library list.
+        var normalizedIndex = _names.Count == 0 ? -1 : Math.Clamp(selectedIndex, 0, _names.Count - 1);
+        var available = normalizedIndex >= 0 && _entries[normalizedIndex].CanInsert
+            && (_supportsRichContent || _entries[normalizedIndex].Part!.RichContent is null);
+        return new QuickPartInsertState(_names, normalizedIndex) { SelectedEntryAvailable = available };
     }
 }
