@@ -1,3 +1,5 @@
+using FreeW.Core.Model;
+
 namespace FreeW.App.Presentation.QuickParts;
 
 public sealed record QuickPartInsertState(
@@ -5,10 +7,15 @@ public sealed record QuickPartInsertState(
     int SelectedIndex)
 {
     public bool IsEmpty => Names.Count == 0;
-    public bool CanInsert => SelectedIndex >= 0 && SelectedIndex < Names.Count;
+    public bool SelectedEntryAvailable { get; init; } = true;
+    public bool CanInsert => SelectedEntryAvailable && SelectedIndex >= 0 && SelectedIndex < Names.Count;
 }
 
-public sealed record QuickPartInsertAction(string Name, string Text);
+public sealed record QuickPartInsertAction(string Name, string Text)
+{
+    public QuickPartRichContent? RichContent { get; init; }
+    public QuickPartIdentity? Identity { get; init; }
+}
 
 /// <summary>
 /// Owns saved Quick Part selection and acceptance for both renderers. Native dialogs only project
@@ -17,6 +24,7 @@ public sealed record QuickPartInsertAction(string Name, string Text);
 public sealed class QuickPartInsertSession
 {
     private readonly QuickPartLibrary _library;
+    private IReadOnlyList<QuickPartLibraryEntry> _entries = [];
 
     public QuickPartInsertSession(QuickPartLibrary library)
     {
@@ -38,17 +46,23 @@ public sealed class QuickPartInsertSession
         if (!Current.CanInsert)
             return null;
 
-        var name = Current.Names[Current.SelectedIndex];
-        var part = _library.Get(name);
-        return part is null ? null : new QuickPartInsertAction(part.Name, part.Text);
+        var captured = _entries[Current.SelectedIndex];
+        if (!_library.TryResolveEntry(captured, out var current) || current?.Part is not { } part)
+            return null;
+        return new QuickPartInsertAction(part.Name, part.Text)
+        { RichContent = part.RichContent, Identity = part.RichContent is null ? null : current.Identity };
     }
 
     private QuickPartInsertState BuildState(int selectedIndex)
     {
-        var names = _library.Names.ToArray();
+        _entries = _library.Entries;
+        var names = _entries.Select(e => e.Identity is not { } id ? "Unavailable building block"
+            : _entries.Count(other => string.Equals(other.Identity?.Name, id.Name, StringComparison.OrdinalIgnoreCase)) > 1
+                ? $"{id.Name} ({id.Gallery} / {id.Category})" : id.Name).ToArray();
         var normalizedIndex = names.Length == 0
             ? -1
             : Math.Clamp(selectedIndex, 0, names.Length - 1);
-        return new QuickPartInsertState(names, normalizedIndex);
+        return new QuickPartInsertState(names, normalizedIndex)
+        { SelectedEntryAvailable = normalizedIndex >= 0 && _entries[normalizedIndex].CanInsert };
     }
 }

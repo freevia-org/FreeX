@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text.Json;
 using Free.Shared.AppServices;
 using FreeW.Core.Model;
 
@@ -15,26 +17,35 @@ public sealed class QuickPartLibrary
     // A single product library is normally used; do not retain arbitrary path keys forever.
     private static readonly object ProcessSync = new();
     private readonly object _sync = new();
-    private QuickPartStore _store = new();
+    private List<StoredEntry> _entries = [];
     private string? _lastError;
-    private readonly JsonSettingsStore<List<PersistedQuickPart>>? _settingsStore;
+    private readonly JsonSettingsStore<List<JsonElement>>? _settingsStore;
 
-    private QuickPartLibrary(JsonSettingsStore<List<PersistedQuickPart>>? settingsStore)
+    private QuickPartLibrary(JsonSettingsStore<List<JsonElement>>? settingsStore)
     {
         _settingsStore = settingsStore is null ? null :
-            JsonSettingsStore<List<PersistedQuickPart>>.ForPath(Path.GetFullPath(settingsStore.StorePath));
+            JsonSettingsStore<List<JsonElement>>.ForPath(Path.GetFullPath(settingsStore.StorePath));
     }
 
-    public IReadOnlyList<string> Names { get { lock (_sync) return _store.Names; } }
-    public IReadOnlyList<QuickPart> Snippets { get { lock (_sync) return _store.Snippets; } }
-    public bool IsEmpty { get { lock (_sync) return _store.Count == 0; } }
+    public IReadOnlyList<QuickPartLibraryEntry> Entries
+    { get { lock (_sync) return Array.AsReadOnly(_entries.Select(e => e.Value)
+        .OrderBy(e => e.Identity?.Name, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(e => e.Identity?.Gallery, StringComparer.OrdinalIgnoreCase)
+        .ThenBy(e => e.Identity?.Category, StringComparer.OrdinalIgnoreCase).ToArray()); } }
+    public IReadOnlyList<string> Names
+    { get { lock (_sync) return _entries.Where(e => e.Value.CanInsert).Select(e => e.Value.Identity!.Name)
+        .Distinct(StringComparer.OrdinalIgnoreCase).OrderBy(n => n, StringComparer.OrdinalIgnoreCase).ToArray(); } }
+    public IReadOnlyList<QuickPart> Snippets
+    { get { lock (_sync) return _entries.Select(e => e.Value.Part).OfType<QuickPart>()
+        .OrderBy(p => p.Name, StringComparer.OrdinalIgnoreCase).ToArray(); } }
+    public bool IsEmpty { get { lock (_sync) return _entries.Count == 0; } }
     public string? LastError { get { lock (_sync) return _lastError; } }
 
     public static QuickPartLibrary Load(IApplicationDataPathProvider? pathProvider = null)
     {
         try
         {
-            return LoadFromStore(JsonSettingsStore<List<PersistedQuickPart>>.ForProductFile(
+            return LoadFromStore(JsonSettingsStore<List<JsonElement>>.ForProductFile(
                 FileName,
                 pathProvider ?? PlatformApplicationDataPathProvider.LocalInstance));
         }
@@ -49,57 +60,103 @@ public sealed class QuickPartLibrary
     {
         var settingsStore = string.IsNullOrEmpty(path)
             ? null
-            : JsonSettingsStore<List<PersistedQuickPart>>.ForPath(path);
+            : JsonSettingsStore<List<JsonElement>>.ForPath(path);
         return LoadFromStore(settingsStore);
     }
 
     private static QuickPartLibrary LoadFromStore(
-        JsonSettingsStore<List<PersistedQuickPart>>? settingsStore)
+        JsonSettingsStore<List<JsonElement>>? settingsStore)
     {
         var library = new QuickPartLibrary(settingsStore);
         library.TryLoad();
         return library;
     }
 
-    public QuickPart? Get(string name) { lock (_sync) return _store.Get(name); }
+    public QuickPart? Get(string name)
+    {
+        lock (_sync)
+        {
+            var matches = ByName(_entries, name).ToArray();
+            return LegacyAmbiguous(matches) ? null : matches.LastOrDefault()?.Value.Part;
+        }
+    }
+
+    public QuickPartLibraryEntry? GetEntry(QuickPartIdentity identity)
+    {
+        ArgumentNullException.ThrowIfNull(identity);
+        lock (_sync)
+        {
+            var matches = _entries.Where(e => identity.Matches(e.Value.Identity)).ToArray();
+            return matches.FirstOrDefault(e => !e.Value.CanInsert)?.Value ?? matches.LastOrDefault()?.Value;
+        }
+    }
 
     public void Save(QuickPart part) => TrySave(part);
     public void Remove(string name) => TryRemove(name);
+    public bool TrySave(QuickPart part) { ValidatePart(part); return TryMutate(part, null, null); }
+    public bool TryRemove(string name) => TryMutate(null, name, null);
+    public bool TrySaveEntry(QuickPart part)
+    { ValidatePart(part); return TryMutate(part, null, QuickPartIdentity.Of(part)); }
+    public bool TryRemoveEntry(QuickPartIdentity identity)
+    { ArgumentNullException.ThrowIfNull(identity); return TryMutate(null, null, identity); }
 
-    /// <summary>Persists one entry against the latest disk contents; failure leaves the cache unchanged.</summary>
-    public bool TrySave(QuickPart part)
+    internal bool TryRemoveCapturedEntry(QuickPartLibraryEntry expected)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        if (expected.Identity is null) return false;
+        return TryMutate(null, null, expected.Identity, expected);
+    }
+
+    private static void ValidatePart(QuickPart part)
     {
         ArgumentNullException.ThrowIfNull(part);
         if (string.IsNullOrWhiteSpace(part.Name))
             throw new ArgumentException("A Quick Part must have a non-empty name.", nameof(part));
-        return TryMutate(part, null);
     }
 
-    /// <summary>A missing name is a successful no-op. Persistence failures are reported through LastError.</summary>
-    public bool TryRemove(string name) => TryMutate(null, name);
+    /// <summary>Revalidates a captured library entry before picker acceptance, without writing the store.</summary>
+    public bool TryResolveEntry(QuickPartLibraryEntry expected, out QuickPartLibraryEntry? current)
+    {
+        ArgumentNullException.ThrowIfNull(expected);
+        current = null;
+        lock (ProcessSync)
+        lock (_sync)
+        {
+            try
+            {
+                using var fileLock = _settingsStore is null ? null : AcquireCrossProcessLock();
+                var next = _settingsStore is null ? _entries : ReadEntries();
+                if (_settingsStore?.LastError is not null)
+                { _lastError = _settingsStore.LastError; return false; }
+                _entries = next;
+                var matches = next.Where(e => expected.Identity?.Matches(e.Value.Identity) == true).ToArray();
+                var found = matches.Any(e => !e.Value.CanInsert) ? null : matches.LastOrDefault()?.Value;
+                _lastError = null;
+                if (found is null || !found.CanInsert || found.Token != expected.Token) return false;
+                current = found;
+                return true;
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            { _lastError = ex.Message; return false; }
+        }
+    }
 
     private void TryLoad()
     {
-        if (_settingsStore is null)
-            return;
-        _store = ReadStore();
+        if (_settingsStore is null) return;
+        _entries = ReadEntries();
         _lastError = _settingsStore.LastError;
     }
 
-    private QuickPartStore ReadStore()
-    {
-        var result = new QuickPartStore();
-        foreach (var entry in _settingsStore!.Load())
-        {
-            if (entry is null || string.IsNullOrWhiteSpace(entry.Name))
-                continue;
-            result.Add(new QuickPart(entry.Name, entry.Lines ?? [],
-                entry.Gallery, entry.Category, entry.Description));
-        }
-        return result;
-    }
+    private List<StoredEntry> ReadEntries() => _settingsStore!.Load().Select(DecodeEntry).ToList();
+    private static IEnumerable<StoredEntry> ByName(IEnumerable<StoredEntry> entries, string? name) =>
+        entries.Where(e => string.Equals(e.Value.Identity?.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
+    private static bool LegacyAmbiguous(IReadOnlyList<StoredEntry> matches) =>
+        matches.Any(e => !e.Value.CanInsert) || matches.Count > 0
+        && matches.Any(e => !matches[0].Value.Identity!.Matches(e.Value.Identity));
 
-    private bool TryMutate(QuickPart? part, string? removeName)
+    private bool TryMutate(QuickPart? part, string? removeName, QuickPartIdentity? exact,
+        QuickPartLibraryEntry? expected = null)
     {
         lock (ProcessSync)
         lock (_sync)
@@ -107,46 +164,90 @@ public sealed class QuickPartLibrary
             try
             {
                 using var fileLock = _settingsStore is null ? null : AcquireCrossProcessLock();
-                var next = _settingsStore is null ? _store : ReadStore();
-                if (part is not null)
-                    next.Add(part);
-                else if (!next.Remove(removeName!))
+                var next = _settingsStore is null ? new List<StoredEntry>(_entries) : ReadEntries();
+                var matches = (exact is null ? ByName(next, part?.Name ?? removeName)
+                    : next.Where(e => exact.Matches(e.Value.Identity))).ToArray();
+                if (expected is not null && matches.LastOrDefault()?.Value.Token != expected.Token)
+                { _lastError = "The selected building block changed or was removed."; return false; }
+                if (exact is null && LegacyAmbiguous(matches) || part is not null && matches.Any(e => !e.Value.CanInsert))
+                { _lastError = "The Quick Part name is ambiguous or contains unavailable content."; return false; }
+                if (part is null && matches.Length == 0)
                 {
-                    // Do not turn an unreadable file into an empty successful removal.
-                    if (_settingsStore?.LastError is not null)
-                        throw new IOException(_settingsStore.LastError);
-                    _store = next;
-                    _lastError = null;
-                    return true;
+                    if (_settingsStore?.LastError is not null) throw new IOException(_settingsStore.LastError);
+                    _entries = next; _lastError = null; return true;
                 }
-
+                next.RemoveAll(e => matches.Contains(e));
+                if (part is not null)
+                {
+                    var encoded = EncodeEntry(part);
+                    if (!encoded.Value.CanInsert)
+                    { _lastError = "The Quick Part could not be encoded without losing content."; return false; }
+                    next.Add(encoded);
+                }
                 if (_settingsStore is not null)
                 {
-                    if (_settingsStore.LastError is not null)
-                        PreserveUnreadableFile();
-                    if (!_settingsStore.Save(next.Snippets.Select(value => new PersistedQuickPart
-                    {
-                        Name = value.Name,
-                        Lines = [.. value.Lines],
-                        Gallery = value.Gallery,
-                        Category = value.Category,
-                        Description = value.Description,
-                    }).ToList()))
-                    {
-                        _lastError = _settingsStore.LastError;
-                        return false;
-                    }
+                    if (_settingsStore.LastError is not null) PreserveUnreadableFile();
+                    if (!_settingsStore.Save(next.Select(e => e.Raw).ToList()))
+                    { _lastError = _settingsStore.LastError; return false; }
                 }
-                _store = next;
-                _lastError = null;
-                return true;
+                _entries = next; _lastError = null; return true;
             }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                _lastError = ex.Message;
-                return false;
-            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or NotSupportedException)
+            { _lastError = ex.Message; return false; }
         }
+    }
+
+    private static StoredEntry EncodeEntry(QuickPart part)
+    {
+        var fields = new Dictionary<string, object?>
+        {
+            ["Name"] = part.Name, ["Lines"] = part.Lines, ["Gallery"] = part.Gallery,
+            ["Category"] = part.Category, ["Description"] = part.Description,
+        };
+        if (part.RichContent is { } content) fields["RichContent"] = QuickPartRichJsonCodec.Encode(content);
+        return DecodeEntry(JsonSerializer.SerializeToElement(fields));
+    }
+
+    private static StoredEntry DecodeEntry(JsonElement raw)
+    {
+        var owned = raw.Clone();
+        var token = Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(owned)));
+        QuickPartIdentity? identity = null;
+        StoredEntry Unavailable(QuickPartEntryAvailability availability) => new(owned,
+            new(identity, null, availability, "This building block is unavailable.", token));
+        if (owned.ValueKind != JsonValueKind.Object)
+            return Unavailable(QuickPartEntryAvailability.Invalid);
+        try
+        {
+            string? Text(string name) => owned.TryGetProperty(name, out var value)
+                ? value.ValueKind == JsonValueKind.Null ? null : value.GetString() : null;
+            var name = Text("Name");
+            if (string.IsNullOrWhiteSpace(name)) return Unavailable(QuickPartEntryAvailability.Invalid);
+            identity = new(name, Text("Gallery"), Text("Category"));
+            if (!QuickPartRichJsonCodec.UniqueProperties(owned)) return Unavailable(QuickPartEntryAvailability.Invalid);
+            var description = Text("Description");
+            QuickPart part;
+            var richFields = owned.EnumerateObject().Where(p =>
+                string.Equals(p.Name, "RichContent", StringComparison.OrdinalIgnoreCase)).ToArray();
+            if (richFields.Length != 0)
+            {
+                if (richFields.Length != 1 || richFields[0].Name != "RichContent")
+                    return Unavailable(QuickPartEntryAvailability.Invalid);
+                if (!QuickPartRichJsonCodec.TryDecode(richFields[0].Value, out var content, out var availability))
+                    return Unavailable(availability);
+                part = QuickPart.FromRichContent(identity.Name, content!, identity.Gallery, identity.Category, description);
+            }
+            else
+            {
+                var lines = owned.TryGetProperty("Lines", out var values) && values.ValueKind != JsonValueKind.Null
+                    ? values.EnumerateArray().Select(v => v.GetString() ?? string.Empty).ToArray() : [];
+                part = new(identity.Name, lines, identity.Gallery, identity.Category, description);
+            }
+            return new(owned, new(identity, part, part.RichContent is null ? QuickPartEntryAvailability.PlainText
+                : QuickPartEntryAvailability.RichFragment, null, token));
+        }
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or ArgumentException)
+        { return Unavailable(QuickPartEntryAvailability.Invalid); }
     }
 
     private void PreserveUnreadableFile()
@@ -190,16 +291,5 @@ public sealed class QuickPartLibrary
         }
     }
 
-    private sealed class PersistedQuickPart
-    {
-        public PersistedQuickPart()
-        {
-        }
-
-        public string Name { get; set; } = string.Empty;
-        public List<string>? Lines { get; set; }
-        public string? Gallery { get; set; }
-        public string? Category { get; set; }
-        public string? Description { get; set; }
-    }
+    private sealed record StoredEntry(JsonElement Raw, QuickPartLibraryEntry Value);
 }

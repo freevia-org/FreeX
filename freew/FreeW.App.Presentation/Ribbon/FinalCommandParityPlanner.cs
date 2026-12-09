@@ -139,6 +139,15 @@ public static class QuickPartCommandPlanner
             Texts[7].Resolve(getText),
             Texts[8].Resolve(getText));
 
+    /// <summary>The content is frozen before the name dialog; naming never recaptures a document.</summary>
+    public static QuickPart? CreateRichSelection(QuickPartRichContent content, string? name,
+        string? gallery = null, string? category = null, string? description = null)
+    {
+        ArgumentNullException.ThrowIfNull(content);
+        return string.IsNullOrWhiteSpace(name) ? null
+            : QuickPart.FromRichContent(name, content, gallery, category, description);
+    }
+
     public static QuickPart? CreateSelection(string? selectedText, string? name)
     {
         if (string.IsNullOrEmpty(selectedText) || string.IsNullOrWhiteSpace(name))

@@ -43,6 +43,7 @@ public static class BuildingBlocksOrganizerPlanner
 /// <summary>A host-neutral list item retaining the full Quick Part metadata for selection.</summary>
 public sealed record BuildingBlockListItem(QuickPart Part)
 {
+    public QuickPartLibraryEntry? Entry { get; init; }
     public override string ToString() => BuildingBlocksOrganizerPlanner.FormatListItem(Part);
 }
 
@@ -54,7 +55,11 @@ public enum BuildingBlocksOrganizerActionKind
 public sealed record BuildingBlocksOrganizerAction(
     BuildingBlocksOrganizerActionKind Kind,
     string Name,
-    string Text);
+    string Text)
+{
+    public QuickPartRichContent? RichContent { get; init; }
+    public QuickPartIdentity? Identity { get; init; }
+}
 
 public sealed record BuildingBlocksOrganizerState(
     IReadOnlyList<BuildingBlockListItem> Items,
@@ -83,16 +88,16 @@ public sealed class BuildingBlocksOrganizerSession
     {
         ArgumentNullException.ThrowIfNull(library);
         _library = library;
-        Current = BuildState(selectedName: null, statusText: null);
+        Current = BuildState(selectedIdentity: null, statusText: null);
     }
 
     public BuildingBlocksOrganizerState Current { get; private set; }
 
     public BuildingBlocksOrganizerState SetFilter(string? filter)
     {
-        var selectedName = Current.SelectedItem?.Part.Name;
+        var selectedIdentity = Current.SelectedItem?.Entry?.Identity;
         _filter = filter?.Trim() ?? string.Empty;
-        Current = BuildState(selectedName, statusText: null);
+        Current = BuildState(selectedIdentity, statusText: null);
         return Current;
     }
 
@@ -106,43 +111,39 @@ public sealed class BuildingBlocksOrganizerSession
         {
             SelectedIndex = normalizedIndex,
             PreviewText = BuildingBlocksOrganizerPlanner.FormatPreview(selected?.Part),
-            CanInsert = selected is not null,
-            CanDelete = selected is not null,
+            CanInsert = selected?.Entry?.CanInsert == true,
+            CanDelete = selected?.Entry?.Identity is not null,
         };
         return Current;
     }
 
     public BuildingBlocksOrganizerAction? AcceptSelection()
     {
-        var selected = Current.SelectedItem?.Part;
-        return selected is null
-            ? null
-            : new BuildingBlocksOrganizerAction(
-                BuildingBlocksOrganizerActionKind.Insert,
-                selected.Name,
-                selected.Text);
+        var expected = Current.SelectedItem?.Entry;
+        if (expected is null || !_library.TryResolveEntry(expected, out var current) || current?.Part is not { } part)
+            return null;
+        return new BuildingBlocksOrganizerAction(BuildingBlocksOrganizerActionKind.Insert, part.Name, part.Text)
+        { RichContent = part.RichContent, Identity = part.RichContent is null ? null : current.Identity };
     }
 
     public BuildingBlocksOrganizerState DeleteSelection()
     {
-        var selected = Current.SelectedItem?.Part;
-        if (selected is null)
-            return Current;
-
-        _library.Remove(selected.Name);
-        Current = BuildState(
-            selected.Name,
-            BuildingBlocksOrganizerPlanner.FormatRemovedStatus(selected.Name));
+        var expected = Current.SelectedItem?.Entry;
+        var identity = expected?.Identity;
+        if (identity is null) return Current;
+        var removed = _library.TryRemoveCapturedEntry(expected!);
+        Current = BuildState(identity, removed
+            ? BuildingBlocksOrganizerPlanner.FormatRemovedStatus(identity.Name) : _library.LastError);
         return Current;
     }
 
-    private BuildingBlocksOrganizerState BuildState(string? selectedName, string? statusText)
+    private BuildingBlocksOrganizerState BuildState(QuickPartIdentity? selectedIdentity, string? statusText)
     {
-        var items = _library.Snippets
-            .Where(MatchesFilter)
-            .Select(static part => new BuildingBlockListItem(part))
-            .ToArray();
-        var selectedIndex = FindSelectedIndex(items, selectedName);
+        var items = _library.Entries.Select(entry => new BuildingBlockListItem(entry.Part ??
+                new QuickPart(entry.Identity?.Name ?? "Unavailable building block", [],
+                    entry.Identity?.Gallery, entry.Identity?.Category, entry.Error)) { Entry = entry })
+            .Where(item => MatchesFilter(item.Part)).ToArray();
+        var selectedIndex = FindSelectedIndex(items, selectedIdentity);
         var selected = selectedIndex >= 0 ? items[selectedIndex] : null;
         var emptyStatus = _library.IsEmpty
             ? BuildingBlocksOrganizerPlanner.EmptyStatus
@@ -155,8 +156,8 @@ public sealed class BuildingBlocksOrganizerSession
             selectedIndex,
             BuildingBlocksOrganizerPlanner.FormatPreview(selected?.Part),
             statusText ?? emptyStatus,
-            CanInsert: selected is not null,
-            CanDelete: selected is not null);
+            CanInsert: selected?.Entry?.CanInsert == true,
+            CanDelete: selected?.Entry?.Identity is not null);
     }
 
     private bool MatchesFilter(QuickPart part)
@@ -176,16 +177,13 @@ public sealed class BuildingBlocksOrganizerSession
 
     private static int FindSelectedIndex(
         IReadOnlyList<BuildingBlockListItem> items,
-        string? selectedName)
+        QuickPartIdentity? selectedIdentity)
     {
-        if (selectedName is not null)
+        if (selectedIdentity is not null)
         {
             for (var index = 0; index < items.Count; index++)
             {
-                if (string.Equals(
-                        items[index].Part.Name,
-                        selectedName,
-                        StringComparison.OrdinalIgnoreCase))
+                if (selectedIdentity.Matches(items[index].Entry?.Identity))
                 {
                     return index;
                 }
