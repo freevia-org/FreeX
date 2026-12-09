@@ -6,7 +6,13 @@ public sealed record QuickPartFragmentData(int Version,
 
 public sealed record QuickPartParagraphData(IReadOnlyList<QuickPartRunData> Runs,
     ParagraphFormatting Formatting, string? StyleId, QuickPartSelectedMarkData? SelectedMark);
-public sealed record QuickPartRunData(string Text, RunFormatting Formatting, string? StyleId);
+public sealed record QuickPartRunData(string Text, RunFormatting Formatting, string? StyleId)
+{
+    /// <summary>Version2 only. Cached Text is source data, never an instruction to evaluate a field.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public QuickPartSimpleFieldData? SimpleField { get; init; }
+}
+public sealed record QuickPartSimpleFieldData(RunFieldKind Kind, bool Locked, bool CodeVisible);
 
 /// <summary>Null wrapper means unselected. A present wrapper with null Formatting owns an unformatted mark.</summary>
 public sealed record QuickPartSelectedMarkData(RunFormatting? Formatting);
@@ -32,7 +38,13 @@ public sealed record QuickPartRichCaptureResult(QuickPartRichCaptureStatus Statu
     QuickPartRichContent? Content, IReadOnlyList<QuickPartRichIssue> Issues);
 
 /// <summary>Source owners are invocation-local capture inputs, never retained in saved content.</summary>
-public sealed record QuickPartParagraphSelection(Paragraph Paragraph, int From, int To, bool IncludesParagraphMark);
+public sealed record QuickPartParagraphSelection(Paragraph Paragraph, int From, int To, bool IncludesParagraphMark)
+{
+    /// <summary>Optional exact endpoints. Both must be supplied and match From/To; required to
+    /// distinguish before/after a zero-width atomic node without inventing numeric affinity.</summary>
+    public StoryParagraphRangePoint? SourceStart { get; init; }
+    public StoryParagraphRangePoint? SourceEnd { get; init; }
+}
 
 /// <summary>Each materialization owns its complete graph. Marks remain explicit; pPr alone is not mark authority.</summary>
 public sealed record QuickPartMaterializedFragment(TextDocument Document,

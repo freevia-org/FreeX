@@ -3,6 +3,7 @@ namespace FreeW.Core.Model;
 // Detached paragraph composition. It creates no authority and writes no canonical model.
 internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretParagraphIndex, int CaretOffset)
 {
+    internal StoryParagraphRangePoint? CaretPoint { get; init; }
     internal static bool TryPlan(IReadOnlyList<Paragraph> sources, StoryParagraphRangePoint start,
         StoryParagraphRangePoint end, QuickPartMaterializedFragment fragment, QuickPartResourceDelta resources,
         out QuickPartBodyRangePlan? result, out string? refusal)
@@ -60,6 +61,7 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
                 run.Formatting = formatting; run.StyleId = mapped; output[index].Runs.Add(run);
             }
         var caretParagraph = output.Count - 1; var caretOffset = output[^1].PlainText.Length;
+        Run? caretRun = output[^1].Runs.LastOrDefault();
         output[^1].Runs.AddRange(suffix[1].Runs);
         // The literal boundary planner's actual mapping is translated by semantic offsets, then
         // materialized at exact rich-run boundaries; no unselected bookmark is dropped or clamped.
@@ -73,10 +75,10 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
                 var boundaries = mapped.BookmarkBoundaries.Select(boundary => (Boundary: boundary,
                     Offset: mapped.Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length))).ToArray();
                 foreach (var offset in boundaries.Select(item => item.Offset).Distinct().Order())
-                    if (EnsureBoundary(output[index], offset) < 0)
+                    if (EnsureBoundary(output[index], offset, ref caretRun) < 0)
                     { refusal = "A mapped bookmark has no scalar rich boundary."; return false; }
                 foreach (var item in boundaries)
-                    output[index].BookmarkBoundaries.Add(item.Boundary with { RunIndex = EnsureBoundary(output[index], item.Offset) });
+                    output[index].BookmarkBoundaries.Add(item.Boundary with { RunIndex = EnsureBoundary(output[index], item.Offset, ref caretRun) });
                 output[index].BookmarkNames.AddRange(mapped.BookmarkNames);
             }
         }
@@ -88,15 +90,21 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
             var boundaries = sources[0].BookmarkBoundaries.Select(boundary => (Boundary: boundary,
                 Offset: sources[0].Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length))).ToArray();
             foreach (var offset in boundaries.Select(item => item.Offset).Distinct().Order())
-                if (EnsureBoundary(output[0], offset) < 0)
+                if (EnsureBoundary(output[0], offset, ref caretRun) < 0)
                 { refusal = "A bookmark has no scalar rich boundary."; return false; }
             foreach (var item in boundaries)
-                output[0].BookmarkBoundaries.Add(item.Boundary with { RunIndex = EnsureBoundary(output[0], item.Offset) });
+                output[0].BookmarkBoundaries.Add(item.Boundary with { RunIndex = EnsureBoundary(output[0], item.Offset, ref caretRun) });
             output[0].BookmarkNames.AddRange(sources[0].BookmarkNames);
         }
-        result = new(output.ToArray(), caretParagraph, caretOffset); return true;
+        var actual = output[caretParagraph];
+        var caretIndex = caretRun is null ? 0 : actual.Runs.FindIndex(run => ReferenceEquals(run, caretRun));
+        if (caretIndex < 0) { refusal = "The accepted Quick Part caret lost its exact source run."; return false; }
+        var point = caretRun is not null ? new StoryParagraphRangePoint(caretRun, caretIndex, caretRun.Text.Length,
+                StoryParagraphRunEditPlanner.IsAtomic(caretRun))
+            : actual.Runs.Count == 0 ? default : new(actual.Runs[0], 0, 0);
+        result = new(output.ToArray(), caretParagraph, caretOffset) { CaretPoint = point }; return true;
     }
-    private static int EnsureBoundary(Paragraph paragraph, int offset)
+    private static int EnsureBoundary(Paragraph paragraph, int offset, ref Run? caretRun)
     {
         var position = 0;
         for (var index = 0; index < paragraph.Runs.Count; index++)
@@ -106,10 +114,13 @@ internal sealed record QuickPartBodyRangePlan(Paragraph[] Paragraphs, int CaretP
             var next = position + run.Text.Length;
             if (offset > position && offset < next)
             {
+                if (StoryParagraphRunEditPlanner.IsAtomic(run)) return -1;
                 var at = offset - position;
                 if (char.IsHighSurrogate(run.Text[at - 1]) && char.IsLowSurrogate(run.Text[at])) return -1;
                 paragraph.Runs[index] = RevisionEditPlanner.CloneRunWithText(run, run.Text[..at]);
-                paragraph.Runs.Insert(index + 1, RevisionEditPlanner.CloneRunWithText(run, run.Text[at..]));
+                var right = RevisionEditPlanner.CloneRunWithText(run, run.Text[at..]);
+                paragraph.Runs.Insert(index + 1, right);
+                if (ReferenceEquals(caretRun, run)) caretRun = right;
                 return index + 1;
             }
             position = next;

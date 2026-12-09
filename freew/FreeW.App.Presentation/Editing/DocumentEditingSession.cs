@@ -36,7 +36,11 @@ public readonly record struct DocumentTextEditResult(
 
 public readonly record struct DocumentParagraphEditResult(
     DocumentTextPosition Caret,
-    int ReplacedBlockCount);
+    int ReplacedBlockCount)
+{
+    /// <summary>When provided, owns the exact accepted source node/atomic affinity rather than a display offset.</summary>
+    public StoryParagraphRangePoint? CaretPoint { get; init; }
+}
 
 /// <summary>
 /// Renderer projection of the native selection needed to apply a named style. Text ranges contain only
@@ -251,12 +255,28 @@ public sealed class DocumentEditingSession
         var normalized = range.Normalize();
         if (!QuickPartBodyInsertTarget.TryCapture(document, normalized.Start.BlockIndex, normalized.Start.Offset,
                 normalized.End.BlockIndex, normalized.End.Offset, out var target, out _)) return null;
+        return CaptureQuickPartBodyInsertion(document, commands, target!);
+    }
+
+    /// <summary>Retains the caller's exact source-run/atomic affinity across an awaiting insertion workflow.</summary>
+    public QuickPartBodyInsertion? CaptureQuickPartBodyInsertion(int firstBlock, StoryParagraphRangePoint start,
+        int lastBlock, StoryParagraphRangePoint end)
+    {
+        var document = Document; var commands = _commands;
+        if (!ReferenceEquals(document, _resourceDocument) || commands.IsUndoGroupOpen
+            || !QuickPartBodyInsertTarget.TryCapture(document, firstBlock, start, lastBlock, end, out var target, out _)) return null;
+        return CaptureQuickPartBodyInsertion(document, commands, target!);
+    }
+
+    private QuickPartBodyInsertion? CaptureQuickPartBodyInsertion(TextDocument document, DocumentCommandBus commands,
+        QuickPartBodyInsertTarget target)
+    {
         // Bound-current predicates are caller code. Freeze raw source before this first read.
         var state = commands.GetCommittedState();
         if (state.Availability != DocumentCommittedStateAvailability.Available
             || !ReferenceEquals(document, Document) || !ReferenceEquals(document, _resourceDocument)
-            || !ReferenceEquals(commands, _commands) || !target!.IsCurrent) return null;
-        return new(this, document, commands, state, target!);
+            || !ReferenceEquals(commands, _commands) || !target.IsCurrent) return null;
+        return new(this, document, commands, state, target);
     }
 
     /// <summary>Materializes and imports only into detached data. No canonical resource or history write.</summary>
@@ -293,7 +313,7 @@ public sealed class DocumentEditingSession
         commands.Execute(prepared.Command);
         if (!prepared.Command.IsApplied) return false;
         result = new(new(prepared.Command.CaretBlockIndex, prepared.Command.CaretOffset),
-            prepared.Insertion.TargetBlockCount);
+            prepared.Insertion.TargetBlockCount) { CaretPoint = prepared.Command.CaretPoint };
         return true;
     }
     private bool QuickPartInsertionIsCurrent(QuickPartBodyInsertion insertion, bool allowOwnedScope)

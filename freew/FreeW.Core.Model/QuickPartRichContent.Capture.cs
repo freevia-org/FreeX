@@ -2,7 +2,7 @@ using System.Xml.Linq;
 
 namespace FreeW.Core.Model;
 
-/// <summary>Invocation-local BODY literal capture. Unsupported selected nodes never become cached plain text.</summary>
+/// <summary>Invocation-local BODY paragraph capture. Unsupported selected nodes never become cached plain text.</summary>
 public static class QuickPartRichCapture
 {
     public static QuickPartRichCaptureResult Capture(TextDocument source,
@@ -20,6 +20,15 @@ public static class QuickPartRichCapture
             if (item is null || item.Paragraph is null) return Invalid("ParagraphOwner");
             var p = item.Paragraph; var blockIndex = source.Blocks.FindIndex(block => ReferenceEquals(block, p));
             var text = p.PlainText;
+            var exact = item.SourceStart is not null && item.SourceEnd is not null;
+            if ((item.SourceStart is null) != (item.SourceEnd is null)
+                || exact && (!ValidPoint(p, item.SourceStart!.Value) || !ValidPoint(p, item.SourceEnd!.Value)
+                    || StoryParagraphRangeEditPlanner.RawOffset(p, item.SourceStart.Value) != item.From
+                    || StoryParagraphRangeEditPlanner.RawOffset(p, item.SourceEnd.Value) != item.To
+                    || ComparePoints(item.SourceStart.Value, item.SourceEnd.Value) > 0
+                    || index > 0 && Boundary(item.SourceStart.Value) != (0, 0)
+                    || item.IncludesParagraphMark && Boundary(item.SourceEnd.Value) != (p.Runs.Count, 0)))
+                return Invalid("SourcePoint");
             if (blockIndex < 0 || source.Blocks.Count(block => ReferenceEquals(block, p)) != 1
                 || index > 0 && blockIndex != previousIndex + 1
                 || item.From < 0 || item.To < item.From || item.To > text.Length
@@ -27,7 +36,8 @@ public static class QuickPartRichCapture
                 || item.IncludesParagraphMark && item.To != text.Length
                 || index > 0 && item.From != 0
                 || index + 1 < selection.Count && (!item.IncludesParagraphMark || item.To != text.Length)
-                || item.From == item.To && !item.IncludesParagraphMark)
+                || item.From == item.To && !item.IncludesParagraphMark
+                    && (!exact || ComparePoints(item.SourceStart!.Value, item.SourceEnd!.Value) == 0))
                 return Invalid("SelectionRangeOrMark");
             previousIndex = blockIndex;
             if (p.BlockContentControl is not null || p.BlockCustomXml is not null || p.SectionBreak is not null
@@ -42,16 +52,25 @@ public static class QuickPartRichCapture
                 issues.Add(new(QuickPartRichIssueKind.UnsupportedStructure, "SelectedBookmarkBoundary"));
             if (p.BookmarkNames.Count != 0 && p.BookmarkBoundaries.Count == 0)
                 issues.Add(new(QuickPartRichIssueKind.UnsupportedStructure, "LegacyParagraphBookmark"));
+            var selectedRuns = exact ? StoryParagraphRangeEditPlanner.SelectedRuns([p], item.SourceStart!.Value,
+                item.SourceEnd!.Value).ToHashSet(ReferenceEqualityComparer.Instance) : null;
             var runs = new List<QuickPartRunData>(); var offset = 0;
             foreach (var run in p.Runs)
             {
                 var end = offset + run.Text.Length;
-                var selected = run.Text.Length == 0
+                if (!exact && StoryParagraphRunEditPlanner.IsAtomic(run) && run.Text.Length == 0
+                    && (offset == item.From || offset == item.To)
+                    && !(item.From == 0 && item.To == text.Length && item.IncludesParagraphMark))
+                    return Invalid("AtomicEndpointRequiresSourcePoint");
+                var selected = selectedRuns is not null ? selectedRuns.Contains(run) : run.Text.Length == 0
                     ? offset >= item.From && offset < item.To || item.From == item.To && item.IncludesParagraphMark
                     : offset < item.To && end > item.From;
                 if (selected)
                 {
-                    if (StoryParagraphRunEditPlanner.IsAtomic(run) || run.Control is not null
+                    var simple = IsSupportedSimpleField(run);
+                    if (StoryParagraphRunEditPlanner.IsAtomic(run) && !simple
+                        || simple && (item.From > offset || item.To < end) || run.Control is not null
+                        || run.FieldKind == RunFieldKind.None && (run.FieldLocked || run.FieldCodeVisible)
                         || run.CommentId is not null || run.HyperlinkUrl is not null || run.HyperlinkAnchor is not null
                         || run.HyperlinkTooltip is not null)
                         issues.Add(new(QuickPartRichIssueKind.UnsupportedStructure, "SelectedRunStructure"));
@@ -59,7 +78,8 @@ public static class QuickPartRichCapture
                         || run.NestedRevision is not null || run.MoveRevisionId is not null)
                         issues.Add(new(QuickPartRichIssueKind.UnsupportedRevision, "SelectedRunRevision"));
                     var from = Math.Max(item.From - offset, 0); var to = Math.Min(item.To - offset, run.Text.Length);
-                    runs.Add(new(run.Text[from..to], run.Formatting, run.StyleId));
+                    runs.Add(new(run.Text[from..to], run.Formatting, run.StyleId)
+                    { SimpleField = simple ? new(run.FieldKind, run.FieldLocked, run.FieldCodeVisible) : null });
                 }
                 offset = end;
             }
@@ -69,9 +89,39 @@ public static class QuickPartRichCapture
         if (issues.Count != 0) return Unsupported(issues);
         var context = CaptureContext(source, paragraphs, issues);
         if (context is null) return Unsupported(issues);
-        if (!QuickPartRichContent.TryCreate(new(QuickPartRichContent.CurrentVersion, paragraphs, context), out var content, out var invalid))
+        var version = paragraphs.Any(p => p.Runs.Any(r => r.SimpleField is not null))
+            ? QuickPartRichContent.SimpleFieldVersion : QuickPartRichContent.CurrentVersion;
+        if (!QuickPartRichContent.TryCreate(new(version, paragraphs, context), out var content, out var invalid))
             return new(QuickPartRichCaptureStatus.Unsupported, null, invalid);
         return new(QuickPartRichCaptureStatus.Captured, content, Array.Empty<QuickPartRichIssue>());
+    }
+
+    // Reuse the canonical atomic grammar after removing ONLY the supported scalar field role.
+    // This rejects mixed/complex/nested structural nodes rather than laundering their cached text.
+    internal static bool IsSupportedSimpleField(Run run)
+    {
+        if (run.FieldKind == RunFieldKind.None || !Enum.IsDefined(run.FieldKind)) return false;
+        var scalar = RevisionEditPlanner.RestoreRunWithText(run, new Run(run.Text), run.Text);
+        scalar.FieldKind = RunFieldKind.None;
+        return !StoryParagraphRunEditPlanner.IsAtomic(scalar);
+    }
+    internal static bool ValidPoint(Paragraph p, StoryParagraphRangePoint point)
+    {
+        if (p.Runs.Count == 0) return point.SourceRun is null && point.RunIndex == 0 && point.Offset == 0 && !point.AfterAtomic;
+        if (point.RunIndex < 0 || point.RunIndex >= p.Runs.Count || !ReferenceEquals(p.Runs[point.RunIndex], point.SourceRun)
+            || p.Runs.Count(run => ReferenceEquals(run, point.SourceRun)) != 1) return false;
+        var run = point.SourceRun!;
+        if (point.Offset < 0 || point.Offset > run.Text.Length) return false;
+        return StoryParagraphRunEditPlanner.IsAtomic(run) ? point.Offset == (point.AfterAtomic ? run.Text.Length : 0)
+            : !point.AfterAtomic && ScalarBoundary(run.Text, point.Offset);
+    }
+    private static (int Index, int Offset) Boundary(StoryParagraphRangePoint point) => point.SourceRun is not { } run ? (0, 0)
+        : StoryParagraphRunEditPlanner.IsAtomic(run) ? (point.RunIndex + (point.AfterAtomic ? 1 : 0), 0)
+        : point.Offset == run.Text.Length && run.Text.Length > 0 ? (point.RunIndex + 1, 0) : (point.RunIndex, point.Offset);
+    private static int ComparePoints(StoryParagraphRangePoint first, StoryParagraphRangePoint last)
+    {
+        var a = Boundary(first); var b = Boundary(last); var order = a.Index.CompareTo(b.Index);
+        return order != 0 ? order : a.Offset.CompareTo(b.Offset);
     }
 
     // Shared value capture only: neither this context nor its users grant insertion authority.

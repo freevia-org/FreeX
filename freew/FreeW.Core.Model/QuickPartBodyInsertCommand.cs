@@ -31,12 +31,29 @@ public sealed class QuickPartBodyInsertTarget
         if (blocks.Any(block => block is not Paragraph))
         { refusal = "This Quick Part insertion requires a contiguous paragraph range."; return false; }
         var paragraphs = blocks.Cast<Paragraph>().ToArray();
-        if (paragraphs.Distinct(ReferenceEqualityComparer.Instance).Count() != paragraphs.Length
-            || paragraphs.Any(paragraph => paragraph.BlockContentControl is not null || paragraph.BlockCustomXml is not null
-                || paragraph.Runs.Any(run => StoryParagraphRunEditPlanner.IsAtomic(run) || run.Control is not null)))
-        { refusal = "The BODY source requires a structured or atomic range edit."; return false; }
         if (!TryPoint(paragraphs[0], firstOffset, out var start) || !TryPoint(paragraphs[^1], lastOffset, out var end))
         { refusal = "A Quick Part endpoint is outside its original scalar source."; return false; }
+        return TryCapture(document, firstBlock, start, lastBlock, end, out target, out refusal);
+    }
+    /// <summary>Captures exact before/after atomic endpoints. Unlike a numeric collapsed offset,
+    /// these references can distinguish both sides of an empty cached field.</summary>
+    public static bool TryCapture(TextDocument document, int firstBlock, StoryParagraphRangePoint start,
+        int lastBlock, StoryParagraphRangePoint end, out QuickPartBodyInsertTarget? target, out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(document); target = null; refusal = null;
+        if (!AllowsWrite(document) || firstBlock < 0 || lastBlock < firstBlock || lastBlock >= document.Blocks.Count)
+        { refusal = "The original BODY source or insertion policy is unavailable."; return false; }
+        var blocks = document.Blocks.Skip(firstBlock).Take(lastBlock - firstBlock + 1).ToArray();
+        if (blocks.Any(block => block is not Paragraph))
+        { refusal = "This Quick Part insertion requires a contiguous paragraph range."; return false; }
+        var paragraphs = blocks.Cast<Paragraph>().ToArray();
+        if (paragraphs.Distinct(ReferenceEqualityComparer.Instance).Count() != paragraphs.Length
+            || paragraphs.Any(p => p.BlockContentControl is not null || p.BlockCustomXml is not null
+                || p.Runs.Any(run => run.Control is not null || StoryParagraphRunEditPlanner.IsAtomic(run)
+                    && !QuickPartRichCapture.IsSupportedSimpleField(run)))
+            || !QuickPartRichCapture.ValidPoint(paragraphs[0], start)
+            || !QuickPartRichCapture.ValidPoint(paragraphs[^1], end))
+        { refusal = "The BODY source requires an unsupported structured edit or has stale endpoints."; return false; }
         var admitted = StoryParagraphRangeEditPlanner.Plan(paragraphs, start, end, "\uFFFC");
         if (admitted.Outcome != StoryParagraphRangeEditOutcome.Planned)
         { refusal = admitted.RefusalReason ?? "The BODY range is not editable."; return false; }
@@ -119,6 +136,12 @@ public sealed class QuickPartBodyInsertTarget
         point = default;
         if (offset < 0 || offset > paragraph.PlainText.Length) return false;
         if (paragraph.Runs.Count == 0) return offset == 0;
+        var raw = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            if (raw == offset && run.Text.Length == 0 && StoryParagraphRunEditPlanner.IsAtomic(run)) return false;
+            raw += run.Text.Length;
+        }
         var position = 0;
         for (var index = 0; index < paragraph.Runs.Count; index++)
         {
@@ -127,6 +150,11 @@ public sealed class QuickPartBodyInsertTarget
             {
                 var local = offset - position;
                 if (local > 0 && local < run.Text.Length && char.IsHighSurrogate(run.Text[local - 1]) && char.IsLowSurrogate(run.Text[local])) return false;
+                if (StoryParagraphRunEditPlanner.IsAtomic(run))
+                {
+                    if (local != 0 && local != run.Text.Length) return false;
+                    point = new(run, index, local, local == run.Text.Length); return true;
+                }
                 point = new(run, index, local); return true;
             }
             position = end;
@@ -163,6 +191,7 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
         _afterBlocks = _beforeBlocks.Take(target.FirstBlock).Concat<Block>(_replacement)
             .Concat(_beforeBlocks.Skip(target.LastBlock + 1)).ToArray();
         CaretBlockIndex = target.FirstBlock + plan.CaretParagraphIndex; CaretOffset = plan.CaretOffset;
+        CaretPoint = plan.CaretPoint;
         var before = new DocumentOwnershipCapture(); foreach (var block in _beforeBlocks) before.Block(block);
         QuickPartBodyInsertTarget.CaptureSourceTuples(before, _beforeBlocks);
         _detachedBefore = before.Finish();
@@ -185,12 +214,14 @@ public sealed class QuickPartBodyInsertCommand : IDocumentCommand, IDocumentComm
         if (!target.IsCurrent) { refusal = "The original BODY source changed during Quick Part preparation."; return false; }
         var hasEffect = target.Paragraphs.Length != 1 || target.Start != target.End
             || fragment.Document.Blocks.OfType<Paragraph>().Any(paragraph => paragraph.PlainText.Length != 0)
+            || fragment.Document.Blocks.OfType<Paragraph>().Any(paragraph => paragraph.Runs.Any(run => run.FieldKind != RunFieldKind.None))
             || fragment.SelectedMarks.Any(mark => mark is not null);
         command = new(target, resources!, plan!, hasEffect); return true;
     }
     public string Label => "Insert Quick Part";
     public int CaretBlockIndex { get; }
     public int CaretOffset { get; }
+    public StoryParagraphRangePoint? CaretPoint { get; }
     public bool IsApplied => _applied;
     private bool HasContentEffect { get; }
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + _target.Before.EstimatedBytes + _detachedBefore.EstimatedBytes + _detachedAfter.EstimatedBytes

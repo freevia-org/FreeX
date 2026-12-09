@@ -4,10 +4,12 @@ using Free.Shared.Opc;
 
 namespace FreeW.Core.Model;
 
-/// <summary>Immutable literal-paragraph rich content. No source owner, IO codec or destination is retained.</summary>
+/// <summary>Immutable paragraph rich content. No source owner, IO codec or destination is retained.</summary>
 public sealed class QuickPartRichContent
 {
+    // Keep the existing literal profile/constructors stable; atomic capture explicitly opts into v2.
     public const int CurrentVersion = 1;
+    public const int SimpleFieldVersion = 2;
     private readonly QuickPartFragmentData _data;
     private QuickPartRichContent(QuickPartFragmentData data) => _data = Copy(data);
 
@@ -51,7 +53,9 @@ public sealed class QuickPartRichContent
         {
             var paragraph = new Paragraph { Formatting = value.Formatting, StyleId = value.StyleId,
                 MarkFormatting = value.SelectedMark?.Formatting };
-            foreach (var run in value.Runs) paragraph.Runs.Add(new(run.Text, run.Formatting) { StyleId = run.StyleId });
+            foreach (var run in value.Runs) paragraph.Runs.Add(new(run.Text, run.Formatting)
+            { StyleId = run.StyleId, FieldKind = run.SimpleField?.Kind ?? RunFieldKind.None,
+                FieldLocked = run.SimpleField?.Locked ?? false, FieldCodeVisible = run.SimpleField?.CodeVisible ?? false });
             document.Blocks.Add(paragraph);
         }
         return new(document, Array.AsReadOnly(data.Paragraphs.Select(p => p.SelectedMark).ToArray()));
@@ -86,7 +90,7 @@ public sealed class QuickPartRichContent
     {
         var issues = new List<QuickPartRichIssue>();
         void Invalid(string code) => issues.Add(new(QuickPartRichIssueKind.InvalidData, code));
-        if (data is null || data.Version != CurrentVersion || data.Paragraphs is null || data.Context is null)
+        if (data is null || data.Version is not (CurrentVersion or SimpleFieldVersion) || data.Paragraphs is null || data.Context is null)
         { Invalid("FragmentVersionOrShape"); return issues; }
         var c = data.Context;
         if (data.Paragraphs.Count == 0 || !Valid(c.DefaultRun) || !Valid(c.DefaultParagraph)
@@ -138,12 +142,14 @@ public sealed class QuickPartRichContent
                 { Invalid("RunData"); continue; }
                 Style(run.StyleId);
                 ValidateEffects(run.Formatting, issues);
+                if (run.SimpleField is { } field && (data.Version != SimpleFieldVersion
+                    || field.Kind == RunFieldKind.None || !Enum.IsDefined(field.Kind))) Invalid("SimpleFieldData");
             }
         }
         if (data.Paragraphs.Take(data.Paragraphs.Count - 1).Any(p => p?.SelectedMark is null))
             Invalid("UnownedInternalParagraphBreak");
         if (data.Paragraphs.All(p => p is not null && p.SelectedMark is null
-            && p.Runs is not null && p.Runs.All(r => r?.Text is { Length: 0 })))
+            && p.Runs is not null && p.Runs.All(r => r?.Text is { Length: 0 } && r.SimpleField is null)))
             Invalid("EmptyFragment");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var font in c.EmbeddedFonts)

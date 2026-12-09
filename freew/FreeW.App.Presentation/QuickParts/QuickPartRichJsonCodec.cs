@@ -8,6 +8,7 @@ namespace FreeW.App.Presentation.QuickParts;
 internal static class QuickPartRichJsonCodec
 {
     internal const string Kind = "LiteralParagraphFragment";
+    private const string SimpleFieldKind = "ParagraphFragment";
     private static readonly JsonSerializerOptions Options = CreateOptions();
 
     private static JsonSerializerOptions CreateOptions()
@@ -23,8 +24,12 @@ internal static class QuickPartRichJsonCodec
         return options;
     }
 
-    internal static JsonElement Encode(QuickPartRichContent content) =>
-        JsonSerializer.SerializeToElement(new Envelope(Kind, content.ExportData()), Options);
+    internal static JsonElement Encode(QuickPartRichContent content)
+    {
+        var data = content.ExportData();
+        return JsonSerializer.SerializeToElement(new Envelope(data.Version == QuickPartRichContent.SimpleFieldVersion
+            ? SimpleFieldKind : Kind, data), Options);
+    }
 
     internal static bool TryDecode(JsonElement element, out QuickPartRichContent? content,
         out QuickPartEntryAvailability availability)
@@ -34,12 +39,21 @@ internal static class QuickPartRichJsonCodec
         {
             if (element.ValueKind != JsonValueKind.Object || !UniqueProperties(element)) return false;
             if (!element.TryGetProperty("Kind", out var kind) || kind.ValueKind != JsonValueKind.String) return false;
-            if (kind.GetString() != Kind)
+            if (kind.GetString() is not (Kind or SimpleFieldKind))
             { availability = QuickPartEntryAvailability.Unsupported; return false; }
             if (!element.TryGetProperty("Data", out var data) || data.ValueKind != JsonValueKind.Object) return false;
             if (!data.TryGetProperty("Version", out var version) || !version.TryGetInt32(out var number)) return false;
-            if (number != QuickPartRichContent.CurrentVersion)
+            if (number is not (QuickPartRichContent.CurrentVersion or QuickPartRichContent.SimpleFieldVersion)
+                || number == QuickPartRichContent.CurrentVersion && kind.GetString() != Kind
+                || number == QuickPartRichContent.SimpleFieldVersion && kind.GetString() != SimpleFieldKind)
             { availability = QuickPartEntryAvailability.Unsupported; return false; }
+            // Presence itself is not a literal-v1 contract, even when the descriptor is null.
+            if (number == QuickPartRichContent.CurrentVersion
+                && data.TryGetProperty("Paragraphs", out var paragraphs) && paragraphs.ValueKind == JsonValueKind.Array
+                && paragraphs.EnumerateArray().Any(p => p.ValueKind == JsonValueKind.Object
+                    && p.TryGetProperty("Runs", out var runs) && runs.ValueKind == JsonValueKind.Array
+                    && runs.EnumerateArray().Any(run => run.ValueKind == JsonValueKind.Object && run.TryGetProperty("SimpleField", out _))))
+                return false;
             var envelope = element.Deserialize<Envelope>(Options);
             if (envelope is null || !QuickPartRichContent.TryCreate(envelope.Data, out content, out _)) return false;
             availability = QuickPartEntryAvailability.RichFragment;
