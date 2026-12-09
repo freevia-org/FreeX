@@ -120,8 +120,9 @@ public sealed class BodyBlockSelectionLifecycleTests
         var window = Show(view);
         try
         {
-            view.Focus().Should().BeTrue(); view.SelectAll(); var initial = owner.GetCommittedState();
-            var text = view.SelectedText;
+            view.Focus().Should().BeTrue(); view.SelectAll();
+            view.HasBodyBlockSelection.Should().BeTrue("the refusal probe requires an established structural selection");
+            var initial = owner.GetCommittedState(); var text = view.SelectedText;
             switch (role)
             {
                 case "cut-delete": view.TryDeleteSelection().Should().BeFalse(); break;
