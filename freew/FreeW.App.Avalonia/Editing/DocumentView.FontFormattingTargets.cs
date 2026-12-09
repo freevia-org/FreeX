@@ -410,7 +410,8 @@ public sealed partial class DocumentView
         }
         if (target.Note is { } note)
         {
-            NoteEditorPlanner.FormatLiteral(note.Target.Address, note.From, note.To, transform)?.Execute(_bus, "Character Formatting");
+            NoteEditorPlanner.FormatLiteral(note.Target.Address, note.From, note.To, transform, bodyStyleUpdate,
+                RevisionAuthor, _editingSession.RevisionDateXmlForEdit())?.Execute(_bus, "Character Formatting");
             return;
         }
         if (target.Owner == FontOwner.Body)

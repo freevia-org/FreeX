@@ -24,9 +24,29 @@ internal readonly struct NoteRunState : IEquatable<NoteRunState>
         || pair.First is not null && pair.Second is not null && pair.First.GetType().IsValueType && pair.First.GetType() == pair.Second.GetType() && pair.First.Equals(pair.Second));
 }
 
+// Only the new typed formatting path uses this policy. Text/FormField commands keep their
+// existing admission and history behavior; accepted formatting payloads never recompute tracking.
+internal sealed class NoteCharacterFormattingPolicy(TextDocument document)
+{
+    private readonly ProtectionSettings _protection = document.Protection;
+    private readonly bool _final = document.MarkedAsFinal, _tracked = document.TrackRevisions,
+        _suppressed = document.DoNotTrackFormatting;
+    internal bool TrackFormatting { get; } = document.Protection.Mode == ProtectionMode.TrackChangesOnly
+        || document.TrackRevisions && !document.DoNotTrackFormatting;
+    internal bool InitialIsCurrent(TextDocument current) => current.Protection == _protection
+        && current.MarkedAsFinal == _final && current.TrackRevisions == _tracked && current.DoNotTrackFormatting == _suppressed;
+    internal void ValidateAvailability(TextDocument current, bool requireAcceptedTracking = true)
+    {
+        if (current.MarkedAsFinal || current.Protection.Mode is not (ProtectionMode.None or ProtectionMode.TrackChangesOnly)
+            || requireAcceptedTracking && current.Protection.Mode == ProtectionMode.TrackChangesOnly && !TrackFormatting)
+            throw new InvalidOperationException("The note character-formatting payload is unavailable under the current protection policy.");
+    }
+}
+
 /// <summary>One prepared same-paragraph edit. The paragraph and its block envelope never change identity.</summary>
 public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCommand,
-    IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable
+    IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable,
+    IDocumentCommandFailureProof
 {
     private readonly NoteParagraphAddress _address;
     private readonly StoryParagraphRunEditPlan _before;
@@ -37,16 +57,24 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     private readonly RetainedRunSnapshot _beforeRuns;
     private readonly RetainedRunSnapshot _afterRuns;
     private readonly ContentControl?[] _affectedControls;
+    private readonly Run[] _afterOwners;
+    private readonly NoteCharacterFormattingPolicy? _formattingPolicy;
+    private readonly ParagraphReplayPolicy? _formattingSourcePolicy;
+    private bool _pureRefusal;
     private bool _applied;
     private bool _started;
-    internal NoteParagraphRunEditCommand(NoteParagraphAddress address, StoryParagraphRunEditPlan after, IEnumerable<Run> targets)
+    internal NoteParagraphRunEditCommand(NoteParagraphAddress address, StoryParagraphRunEditPlan after, IEnumerable<Run> targets,
+        NoteCharacterFormattingPolicy? formattingPolicy = null)
     {
+        _formattingPolicy = formattingPolicy;
+        _formattingSourcePolicy = formattingPolicy is null ? null : new(address.Paragraph);
         _address = address; address.Validate();
         _initialRuns = address.Paragraph.Runs.ToArray();
         _before = new(_initialRuns.Select(Clone).ToArray(), address.Paragraph.BookmarkBoundaries.ToArray(), 0, 0, 0);
         _after = after with { Runs = after.Runs.Select(Clone).ToArray(), BookmarkBoundaries = after.BookmarkBoundaries.ToArray() };
         _beforeRuns = new(_initialRuns);
-        _afterRuns = new(_after.Runs.Select(Clone).ToArray());
+        _afterOwners = _after.Runs.Select(Clone).ToArray();
+        _afterRuns = new(_afterOwners);
         _beforeState = _before.Runs.Select(run => new NoteRunState(run)).ToArray();
         _afterState = _after.Runs.Select(run => new NoteRunState(run)).ToArray();
         _affectedControls = targets.Select(run => run.Control).ToArray();
@@ -54,18 +82,32 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     internal StoryParagraphRunEditPlan AfterPlan => _after;
     internal IReadOnlyList<Run> AdmittedSourceRuns => Array.AsReadOnly(_initialRuns);
     public NoteStoryOwner Owner => _address.Owner;
-    public string Label => "Edit Note Text";
-    public DocumentCommandMutationKind MutationKind => _affectedControls.Any(control => control is not null)
+    public string Label => _formattingPolicy is null ? "Edit Note Text" : "Character Formatting";
+    public DocumentCommandMutationKind MutationKind => _formattingPolicy is not null
+        ? DocumentCommandMutationKind.BodyFormatting : _affectedControls.Any(control => control is not null)
         || _address.Paragraph.BlockContentControl is not null
         || _address.Container.Path.Any(step => step.Row.RowContentControl is not null || step.Cell.CellContentControl is not null)
             ? DocumentCommandMutationKind.FormField : DocumentCommandMutationKind.BodyText;
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 256L + (_before.Runs.Count + (long)_after.Runs.Count) * 256
-        + _beforeRuns.EstimatedBytes + _afterRuns.EstimatedBytes);
-    public bool HasEffect(IDocumentCommandContext context) { Validate(context, false); return true; }
+        + _beforeRuns.EstimatedBytes + _afterRuns.EstimatedBytes + (_formattingSourcePolicy?.EstimatedBytes ?? 0));
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        Validate(context, false);
+        return _formattingPolicy is null || !_beforeState.SequenceEqual(_afterState)
+            || !_before.BookmarkBoundaries.SequenceEqual(_after.BookmarkBoundaries);
+    }
+    bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _formattingPolicy is not null && _pureRefusal;
     private void Validate(IDocumentCommandContext context, bool undo)
     {
-        if (!ReferenceEquals(context.Document, Owner.Document)) throw Owner.Error("The note edit has a foreign document.");
+        _pureRefusal = false;
+        var document = context.Document;
+        _pureRefusal = _formattingPolicy is not null;
+        if (!ReferenceEquals(document, Owner.Document)) throw Owner.Error("The note edit has a foreign document.");
         _address.Validate();
+        if (_formattingPolicy is not null && (!_started && (!_formattingPolicy.InitialIsCurrent(document)
+                || !_formattingSourcePolicy!.SameValues(new(_address.Paragraph)))
+            || !HeaderFooterStoryStructure.SameReferences(_address.Paragraph.Runs, undo ? _afterOwners : _initialRuns)))
+            throw Owner.Error("The note character-formatting source or policy changed.");
         var expected = undo ? _after : _before;
         if (!_started && !HeaderFooterStoryStructure.SameReferences(_address.Paragraph.Runs, _initialRuns)
             || !_address.Paragraph.Runs.Select(run => new NoteRunState(run)).SequenceEqual(undo ? _afterState : _beforeState)
@@ -77,8 +119,9 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
         // Recording remains paragraph/path-scoped; this wider read is the integrity preflight.
         NoteGraphOwnership.ValidateCurrent(Owner);
     }
-    internal void ValidateAvailability()
+    internal void ValidateAvailability(bool requireAcceptedTracking = true)
     {
+        _formattingPolicy?.ValidateAvailability(Owner.Document, requireAcceptedTracking);
         _address.ValidateContentLocks();
         if (_affectedControls.Any(control => Locked(control?.LockMode))) throw Owner.Error("The affected note text is content locked.");
     }
@@ -91,13 +134,14 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     public void Revert(IDocumentCommandContext context)
     {
         if (!_applied) return;
-        Validate(context, true); ValidateAvailability(); Publish(_before); _applied = false;
+        Validate(context, true); ValidateAvailability(requireAcceptedTracking: false); Publish(_before); _applied = false;
     }
     private void Publish(StoryParagraphRunEditPlan plan)
     {
         var p = _address.Paragraph;
         var runs = (ReferenceEquals(plan, _after) ? _afterRuns : _beforeRuns).Restore();
         p.Runs.EnsureCapacity(runs.Length); p.BookmarkBoundaries.EnsureCapacity(plan.BookmarkBoundaries.Count);
+        _pureRefusal = false;
         p.Runs.Clear(); p.Runs.AddRange(runs); p.BookmarkBoundaries.Clear(); p.BookmarkBoundaries.AddRange(plan.BookmarkBoundaries);
     }
     // Templates remain detached from the admitted runs restored to the canonical paragraph.
@@ -114,6 +158,16 @@ public sealed class NoteParagraphRunEditCommand : IDocumentCommand, INoteOwnedCo
     }
     void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
     {
+        if (_formattingPolicy is not null)
+        {
+            var document = context.Document;
+            if (!ReferenceEquals(document, Owner.Document)) throw Owner.Error("The note formatting replay has a foreign document.");
+            if (apply) _formattingPolicy.ValidateAvailability(document);
+            if (!view.Read<Run>(_address.Paragraph, "runs").SequenceEqual(apply ? _initialRuns : _afterOwners, ReferenceEqualityComparer.Instance)
+                || !view.Read<NoteRunState>(_address.Paragraph, "note-runs").SequenceEqual(apply ? _beforeState : _afterState)
+                || !view.Read<BookmarkBoundary>(_address.Paragraph, "note-bookmarks").SequenceEqual(apply ? _before.BookmarkBoundaries : _after.BookmarkBoundaries))
+                throw Owner.Error("The recorded note character-formatting source changed.");
+        }
         _address.ValidateStage(view);
         if (_beforeState.Any(state => !state.IsCurrent) || _afterState.Any(state => !state.IsCurrent))
             throw Owner.Error("A retained note run changed outside its history.");
@@ -305,6 +359,50 @@ public static class NoteLiteralEditPlanner
     /// <summary>Formats a nonempty raw literal range on one captured paragraph. Atomic runs are preserved, never inferred from cached text.</summary>
     public static NoteParagraphRunEditCommand? PrepareFormatting(NoteParagraphAddress address, int from, int to,
         Func<RunFormatting, RunFormatting> transform) => PrepareFormattingCore(address, from, to, transform, null);
+
+    /// <summary>Prepares formatting-owned literal character changes with an explicit style-link
+    /// operation. Selected atomic content, paragraph marks and text revisions retain their fences.</summary>
+    public static NoteParagraphRunEditCommand? PrepareFormatting(NoteParagraphAddress address, int from, int to,
+        Func<RunFormatting, RunFormatting> transform, CharacterStyleUpdate styleUpdate,
+        string? revisionAuthor = null, string? revisionDateXml = null)
+    {
+        ArgumentNullException.ThrowIfNull(address); ArgumentNullException.ThrowIfNull(transform); address.Validate();
+        var source = address.Paragraph; var document = address.Owner.Document; var text = source.PlainText;
+        static bool SplitsSurrogate(string value, int boundary) => boundary > 0 && boundary < value.Length
+            && char.IsHighSurrogate(value[boundary - 1]) && char.IsLowSurrogate(value[boundary]);
+        if (from < 0 || to <= from || to > text.Length || SplitsSurrogate(text, from) || SplitsSurrogate(text, to)) return null;
+        var targets = new List<Run>(); var offset = 0;
+        foreach (var run in source.Runs)
+        {
+            var end = offset + run.Text.Length;
+            if (Math.Min(to, end) > Math.Max(from, offset) || run.Text.Length == 0 && from < offset && offset < to)
+            {
+                if (StoryParagraphRunEditPlanner.IsAtomic(run) || run.Revision is not (RevisionKind.None or RevisionKind.Inserted)
+                    || run.NestedRevision is not null || run.MoveRevisionId is not null
+                    || run.Control?.Kind is not null and not (ContentControlKind.PlainText or ContentControlKind.RichText)) return null;
+                targets.Add(run);
+            }
+            offset = end;
+        }
+        if (targets.Count == 0 || targets.Any(run => run.Control?.LockMode is
+            ContentControlLockMode.ContentLocked or ContentControlLockMode.ControlAndContentLocked)) return null;
+        var policy = new NoteCharacterFormattingPolicy(document);
+        try { policy.ValidateAvailability(document); address.ValidateContentLocks(); }
+        catch (InvalidOperationException) { return null; }
+        var runs = source.Runs.ToArray(); var values = runs.Select(run => new NoteRunState(run)).ToArray();
+        var paragraphPolicy = new ParagraphReplayPolicy(source);
+        var detached = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        var after = LiteralCharacterFormattingPlanner.Prepare(detached, from, to, transform, styleUpdate,
+            policy.TrackFormatting, revisionAuthor, revisionDateXml);
+        // Transform delegates are caller code. The original owner/raw source is checked last;
+        // an equal-data replacement or callback mutation never acquires the captured authority.
+        if (!address.IsCurrent || !policy.InitialIsCurrent(document)
+            || !paragraphPolicy.SameValues(new(source)) || !HeaderFooterStoryStructure.SameReferences(source.Runs, runs)
+            || !source.Runs.Select(run => new NoteRunState(run)).SequenceEqual(values)) return null;
+        var command = new NoteParagraphRunEditCommand(address, after, targets, policy);
+        try { command.ValidateAvailability(); } catch (InvalidOperationException) { return null; }
+        return command;
+    }
 
     /// <summary>Links a selected literal range to its named character style without interpreting atomic
     /// display caches or loosening the ordinary note formatting/revision/control fences.</summary>

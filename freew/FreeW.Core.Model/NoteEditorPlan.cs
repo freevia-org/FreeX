@@ -128,6 +128,14 @@ public static class NoteEditorPlanner
         var command = NoteLiteralEditPlanner.PrepareFormatting(address, from, to, transform);
         return command is null ? null : new(address.Owner, [command], address.Paragraph, to);
     }
+    public static NoteEditorPlan? FormatLiteral(NoteParagraphAddress address, int from, int to,
+        Func<RunFormatting, RunFormatting> transform, CharacterStyleUpdate styleUpdate,
+        string? revisionAuthor = null, string? revisionDateXml = null)
+    {
+        var command = NoteLiteralEditPlanner.PrepareFormatting(address, from, to, transform, styleUpdate,
+            revisionAuthor, revisionDateXml);
+        return command is null ? null : new(address.Owner, [command], address.Paragraph, to);
+    }
     public static NoteEditorPlan? Split(NoteParagraphAddress address, NoteTextPoint point, string? nextStyle = null)
     {
         address.Validate(); var source = address.Paragraph;
