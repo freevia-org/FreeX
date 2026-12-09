@@ -82,6 +82,49 @@ public sealed class SelectedStoryCharacterClearFormattingTests
             }
         }, CancellationToken.None);
 
+    [Fact]
+    public Task SelectedEditableCellTextClearsBesideAnUnselectedLockedRun() => Session.Dispatch(() =>
+    {
+        using var fixture = new Fixture("body-cell", lockRight: true);
+        var paragraph = fixture.Target; var view = fixture.View; var beforeRuns = paragraph.Runs.ToArray();
+        var locked = beforeRuns[2].Control; locked.Should().NotBeNull();
+        locked!.LockMode.Should().Be(ContentControlLockMode.ContentLocked);
+        beforeRuns[1].Control.Should().BeNull(); beforeRuns[1].StyleId.Should().Be("CaseUnderline");
+        view.IsEditingLocked.Should().BeFalse(); fixture.AssertSourceAndSelection();
+        var before = Snapshot(fixture.Document); var initial = fixture.Owner.GetCommittedState();
+        AssertExport(fixture.Document, "body-cell", cleared: false); view.CanUndo.Should().BeFalse();
+        var transitions = new List<DocumentCommittedTransition>();
+        using var observe = fixture.Owner.ObserveCommittedTransitions(transitions.Add, _ => { });
+
+        view.ClearFormatting(); Layout(view);
+        AssertClearedStyle(paragraph.Runs.Single(run => run.Text == "TAIL").StyleId);
+        AssertKeptSibling(); var accepted = fixture.Owner.GetCommittedState();
+        accepted.Identity.Should().NotBe(initial.Identity);
+        transitions.Select(value => value.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit);
+        var after = Snapshot(fixture.Document); AssertExport(fixture.Document, "body-cell", cleared: true);
+        using (var stream = new MemoryStream())
+        {
+            DocxWriter.Write(fixture.Document, stream); stream.Position = 0;
+            Target(DocxReader.Read(stream), "body-cell").Runs.Single(run => run.Text == "RIGHT")
+                .Control!.LockMode.Should().Be(ContentControlLockMode.ContentLocked);
+        }
+        view.Undo(); Layout(view); Snapshot(fixture.Document).Should().Be(before);
+        paragraph.Runs.Should().Equal(beforeRuns); AssertKeptSibling();
+        fixture.Owner.GetCommittedState().Identity.Should().Be(initial.Identity); view.CanUndo.Should().BeFalse();
+        view.Redo(); Layout(view); Snapshot(fixture.Document).Should().Be(after); AssertKeptSibling();
+        fixture.Owner.GetCommittedState().Identity.Should().Be(accepted.Identity); view.CanRedo.Should().BeFalse();
+        transitions.Select(value => value.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit,
+            DocumentCommittedTransitionKind.Undo, DocumentCommittedTransitionKind.Redo);
+
+        void AssertKeptSibling()
+        {
+            fixture.AssertSourceAndSelection();
+            var right = paragraph.Runs.Single(run => run.Text == "RIGHT");
+            right.Control.Should().BeSameAs(locked); right.Formatting.Should().BeSameAs(beforeRuns[2].Formatting);
+            right.Control!.LockMode.Should().Be(ContentControlLockMode.ContentLocked);
+        }
+    }, CancellationToken.None);
+
     private static void AssertClearedStyle(string? style)
     {
         style.Should().NotBe("CaseUnderline", "ClearFormatting removes selected character-style effects");
@@ -164,7 +207,7 @@ public sealed class SelectedStoryCharacterClearFormattingTests
         private HeaderFooter Footer { get; }
         private string BodyBefore { get; }
 
-        internal Fixture(string surface)
+        internal Fixture(string surface, bool lockRight = false)
         {
             Surface = surface;
             Document = DocumentEmbeddedFontTests.Document(); Document.Blocks.Clear(); Document.Properties.Clear();
@@ -181,6 +224,8 @@ public sealed class SelectedStoryCharacterClearFormattingTests
             Target = new Paragraph { StyleId = "Normal", MarkFormatting = raw,
                 Runs = { new FreeW.Core.Model.Run("LEFT", raw), new FreeW.Core.Model.Run("TAIL", RunFormatting.Default) { StyleId = "CaseUnderline" },
                     new FreeW.Core.Model.Run("RIGHT", raw with { Italic = true }) } };
+            if (lockRight) Target.Runs[2].Control = new FreeW.Core.Model.ContentControl(
+                ContentControlKind.PlainText, LockMode: ContentControlLockMode.ContentLocked);
             BodyTable = TableWith(surface == "body-cell" ? Target : new Paragraph("CELL_SENTINEL"));
             Document.Blocks.Add(BodyTable);
             Header = new HeaderFooter { Paragraphs = { surface == "header" ? Target : new Paragraph("HEADER_SENTINEL") } };
