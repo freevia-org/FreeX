@@ -8910,12 +8910,10 @@ public static partial class DocxWriter
         AddRunToggle(rPr, "caps", f.AllCaps, f, RunToggleOverrides.AllCaps);
         AddRunToggle(rPr, "smallCaps", f.SmallCaps, f, RunToggleOverrides.SmallCaps);
         AddRunToggle(rPr, "strike", f.Strikethrough, f, RunToggleOverrides.Strikethrough);
-        if (f.DoubleStrikethrough)
-            rPr.Add(new XElement(W + "dstrike"));
+        AddRunToggle(rPr, "dstrike", f.DoubleStrikethrough, f, RunToggleOverrides.DoubleStrikethrough);
         if (f.NoProof)
             rPr.Add(new XElement(W + "noProof"));
-        if (f.Hidden)
-            rPr.Add(new XElement(W + "vanish"));
+        AddRunToggle(rPr, "vanish", f.Hidden, f, RunToggleOverrides.Hidden);
         if (f.WebHidden)
             rPr.Add(new XElement(W + "webHidden"));
         if (BuildRunColorElement(f) is { } color)
@@ -9001,9 +8999,14 @@ public static partial class DocxWriter
                 new XAttribute(W + "color", "auto"),
                 new XAttribute(W + "fill", highlight.TrimStart('#'))));
         }
-        if (f.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript)
+        if (f.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript || f.VerticalAlignExplicitBaseline)
             rPr.Add(new XElement(W + "vertAlign",
-                new XAttribute(W + "val", f.VerticalAlign == VerticalAlign.Superscript ? "superscript" : "subscript")));
+                new XAttribute(W + "val", f.VerticalAlign switch
+                {
+                    VerticalAlign.Superscript => "superscript",
+                    VerticalAlign.Subscript => "subscript",
+                    _ => "baseline",
+                })));
         // w:rtl is an inherited on/off property; preserve authored false separately from omission.
         AddRunToggle(rPr, "rtl", f.Rtl, f, RunToggleOverrides.Rtl);
         // w:lang (proofing language) — val/eastAsia/bidi are three independent BCP-47 tags (general/Latin,
@@ -11011,12 +11014,10 @@ public static partial class DocxWriter
             rPr.Add(new XElement(W + "smallCaps"));
         if (f.Strikethrough)
             rPr.Add(new XElement(W + "strike"));
-        if (f.DoubleStrikethrough)
-            rPr.Add(new XElement(W + "dstrike"));
+        AddRunToggle(rPr, "dstrike", f.DoubleStrikethrough, f, RunToggleOverrides.DoubleStrikethrough);
         if (f.NoProof)
             rPr.Add(new XElement(W + "noProof"));
-        if (f.Hidden)
-            rPr.Add(new XElement(W + "vanish"));
+        AddRunToggle(rPr, "vanish", f.Hidden, f, RunToggleOverrides.Hidden);
         if (f.WebHidden)
             rPr.Add(new XElement(W + "webHidden"));
         if (BuildRunColorElement(f) is { } color)
@@ -11056,9 +11057,14 @@ public static partial class DocxWriter
                 new XAttribute(W + "val", "clear"),
                 new XAttribute(W + "color", "auto"),
                 new XAttribute(W + "fill", highlight.TrimStart('#'))));
-        if (f.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript)
+        if (f.VerticalAlign is VerticalAlign.Superscript or VerticalAlign.Subscript || f.VerticalAlignExplicitBaseline)
             rPr.Add(new XElement(W + "vertAlign",
-                new XAttribute(W + "val", f.VerticalAlign == VerticalAlign.Superscript ? "superscript" : "subscript")));
+                new XAttribute(W + "val", f.VerticalAlign switch
+                {
+                    VerticalAlign.Superscript => "superscript",
+                    VerticalAlign.Subscript => "subscript",
+                    _ => "baseline",
+                })));
         AddRunToggle(rPr, "rtl", f.Rtl, f, RunToggleOverrides.Rtl);
         if (BuildLanguageElement(f) is { } langEl)
             rPr.Add(langEl);

@@ -94,7 +94,9 @@ public static class RunStyleCascade
             | (direct.Strikethrough ? RunToggleOverrides.Strikethrough : RunToggleOverrides.None)
             | (direct.SmallCaps ? RunToggleOverrides.SmallCaps : RunToggleOverrides.None)
             | (direct.AllCaps ? RunToggleOverrides.AllCaps : RunToggleOverrides.None)
-            | (direct.Rtl ? RunToggleOverrides.Rtl : RunToggleOverrides.None);
+            | (direct.Rtl ? RunToggleOverrides.Rtl : RunToggleOverrides.None)
+            | (direct.Hidden ? RunToggleOverrides.Hidden : RunToggleOverrides.None)
+            | (direct.DoubleStrikethrough ? RunToggleOverrides.DoubleStrikethrough : RunToggleOverrides.None);
         return Overlay(inherited, direct) with
         {
             ExplicitlyOff = (inherited.ExplicitlyOff | direct.ExplicitlyOff) & ~enabled,
@@ -124,9 +126,12 @@ public static class RunStyleCascade
         LanguageTag = direct.LanguageTag ?? inherited.LanguageTag,
         EastAsiaLanguageTag = direct.EastAsiaLanguageTag ?? inherited.EastAsiaLanguageTag,
         BidiLanguageTag = direct.BidiLanguageTag ?? inherited.BidiLanguageTag,
-        VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline
+        VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline || direct.VerticalAlignExplicitBaseline
             ? direct.VerticalAlign
             : inherited.VerticalAlign,
+        VerticalAlignExplicitBaseline = direct.VerticalAlign != VerticalAlign.Baseline || direct.VerticalAlignExplicitBaseline
+            ? direct.VerticalAlign == VerticalAlign.Baseline && direct.VerticalAlignExplicitBaseline
+            : inherited.VerticalAlign == VerticalAlign.Baseline && inherited.VerticalAlignExplicitBaseline,
         Rtl = Toggle(inherited.Rtl, direct.Rtl, direct, RunToggleOverrides.Rtl),
         CharacterSpacingPt = direct.CharacterSpacingPt != 0 || direct.CharacterSpacingExplicitZero
             ? direct.CharacterSpacingPt
@@ -160,9 +165,8 @@ public static class RunStyleCascade
         Italic = Toggle(inherited.Italic, direct.Italic, direct, RunToggleOverrides.Italic),
         Underline = Toggle(inherited.Underline, direct.Underline, direct, RunToggleOverrides.Underline),
         Strikethrough = Toggle(inherited.Strikethrough, direct.Strikethrough, direct, RunToggleOverrides.Strikethrough),
-        // Double strikethrough and hidden text keep their pinned logical-OR contract.
-        DoubleStrikethrough = inherited.DoubleStrikethrough || direct.DoubleStrikethrough,
-        Hidden = inherited.Hidden || direct.Hidden,
+        DoubleStrikethrough = Toggle(inherited.DoubleStrikethrough, direct.DoubleStrikethrough, direct, RunToggleOverrides.DoubleStrikethrough),
+        Hidden = Toggle(inherited.Hidden, direct.Hidden, direct, RunToggleOverrides.Hidden),
         WebHidden = inherited.WebHidden || direct.WebHidden,
         NoProof = inherited.NoProof || direct.NoProof,
         SmallCaps = Toggle(inherited.SmallCaps, direct.SmallCaps, direct, RunToggleOverrides.SmallCaps),

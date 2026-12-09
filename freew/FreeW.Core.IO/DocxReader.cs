@@ -3410,22 +3410,24 @@ public static partial class DocxReader
 
     private static RunFormatting OverlayRunFormatting(RunFormatting inherited, RunFormatting direct)
     {
-        var rtl = RunStyleCascade.OverlayAuthored(inherited, direct);
+        var authored = RunStyleCascade.OverlayAuthored(inherited, direct);
         return direct with
         {
             Bold = direct.Bold || inherited.Bold,
             Italic = direct.Italic || inherited.Italic,
             Underline = direct.Underline || inherited.Underline,
             Strikethrough = direct.Strikethrough || inherited.Strikethrough,
-            DoubleStrikethrough = direct.DoubleStrikethrough || inherited.DoubleStrikethrough,
+            DoubleStrikethrough = authored.DoubleStrikethrough,
             NoProof = direct.NoProof || inherited.NoProof,
-            Hidden = direct.Hidden || inherited.Hidden,
+            Hidden = authored.Hidden,
             WebHidden = direct.WebHidden || inherited.WebHidden,
             SmallCaps = direct.SmallCaps || inherited.SmallCaps,
             AllCaps = direct.AllCaps || inherited.AllCaps,
-            Rtl = rtl.Rtl,
-            ExplicitlyOff = (direct.ExplicitlyOff & ~RunToggleOverrides.Rtl) | (rtl.ExplicitlyOff & RunToggleOverrides.Rtl),
-            VerticalAlign = direct.VerticalAlign != VerticalAlign.Baseline ? direct.VerticalAlign : inherited.VerticalAlign,
+            Rtl = authored.Rtl,
+            ExplicitlyOff = (direct.ExplicitlyOff & ~(RunToggleOverrides.Rtl | RunToggleOverrides.Hidden | RunToggleOverrides.DoubleStrikethrough))
+                | (authored.ExplicitlyOff & (RunToggleOverrides.Rtl | RunToggleOverrides.Hidden | RunToggleOverrides.DoubleStrikethrough)),
+            VerticalAlign = authored.VerticalAlign,
+            VerticalAlignExplicitBaseline = authored.VerticalAlignExplicitBaseline,
             FontFamily = direct.FontFamily ?? inherited.FontFamily,
             EastAsiaFontFamily = direct.EastAsiaFontFamily ?? inherited.EastAsiaFontFamily,
             ComplexScriptFontFamily = direct.ComplexScriptFontFamily ?? inherited.ComplexScriptFontFamily,
@@ -9608,6 +9610,8 @@ public static partial class DocxReader
         NoteOff("b", RunToggleOverrides.Bold);
         NoteOff("i", RunToggleOverrides.Italic);
         NoteOff("strike", RunToggleOverrides.Strikethrough);
+        NoteOff("dstrike", RunToggleOverrides.DoubleStrikethrough);
+        NoteOff("vanish", RunToggleOverrides.Hidden);
 
         NoteOff("caps", RunToggleOverrides.AllCaps);
         NoteOff("smallCaps", RunToggleOverrides.SmallCaps);
@@ -9657,6 +9661,7 @@ public static partial class DocxReader
                 "subscript" => VerticalAlign.Subscript,
                 _ => VerticalAlign.Baseline
             },
+            VerticalAlignExplicitBaseline = vertAlign == "baseline",
             // w:spacing is in dxa; authored zero resets inheritance, while omission retains it.
             CharacterSpacingPt = spacing is null ? 0 : DxaToPoints(spacing),
             CharacterSpacingExplicitZero = IsExplicitZeroInteger(spacing),
@@ -10048,7 +10053,7 @@ public static partial class DocxReader
         {
             document.UseWordApplicationDefaultRunFormatting = false;
             var defaultRun = ReadRunFormatting(ddRPr, themeFonts);
-            var defaultRtl = RunStyleCascade.OverlayAuthored(document.DefaultRun, defaultRun);
+            var defaultAuthored = RunStyleCascade.OverlayAuthored(document.DefaultRun, defaultRun);
             // Merge: keep the existing DefaultRun value for any field that docDefaults does not override.
             document.DefaultRun = document.DefaultRun with
             {
@@ -10076,17 +10081,16 @@ public static partial class DocxReader
                 AllCaps = defaultRun.AllCaps || document.DefaultRun.AllCaps,
                 SmallCaps = defaultRun.SmallCaps || document.DefaultRun.SmallCaps,
                 Strikethrough = defaultRun.Strikethrough || document.DefaultRun.Strikethrough,
-                DoubleStrikethrough = defaultRun.DoubleStrikethrough || document.DefaultRun.DoubleStrikethrough,
+                DoubleStrikethrough = defaultAuthored.DoubleStrikethrough,
                 NoProof = defaultRun.NoProof || document.DefaultRun.NoProof,
-                Hidden = defaultRun.Hidden || document.DefaultRun.Hidden,
+                Hidden = defaultAuthored.Hidden,
                 WebHidden = defaultRun.WebHidden || document.DefaultRun.WebHidden,
                 Underline = defaultRun.Underline || document.DefaultRun.Underline,
-                VerticalAlign = defaultRun.VerticalAlign != VerticalAlign.Baseline
-                    ? defaultRun.VerticalAlign
-                    : document.DefaultRun.VerticalAlign,
-                Rtl = defaultRtl.Rtl,
-                ExplicitlyOff = (document.DefaultRun.ExplicitlyOff & ~RunToggleOverrides.Rtl)
-                    | (defaultRtl.ExplicitlyOff & RunToggleOverrides.Rtl),
+                VerticalAlign = defaultAuthored.VerticalAlign,
+                VerticalAlignExplicitBaseline = defaultAuthored.VerticalAlignExplicitBaseline,
+                Rtl = defaultAuthored.Rtl,
+                ExplicitlyOff = (document.DefaultRun.ExplicitlyOff & ~(RunToggleOverrides.Rtl | RunToggleOverrides.Hidden | RunToggleOverrides.DoubleStrikethrough))
+                    | (defaultAuthored.ExplicitlyOff & (RunToggleOverrides.Rtl | RunToggleOverrides.Hidden | RunToggleOverrides.DoubleStrikethrough)),
                 CharacterSpacingPt = defaultRun.CharacterSpacingPt != 0 || defaultRun.CharacterSpacingExplicitZero
                     ? defaultRun.CharacterSpacingPt
                     : document.DefaultRun.CharacterSpacingPt,

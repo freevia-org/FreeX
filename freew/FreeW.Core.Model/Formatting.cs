@@ -194,6 +194,8 @@ public enum RunToggleOverrides
     AllCaps = 1 << 4,
     SmallCaps = 1 << 5,
     Rtl = 1 << 6,
+    Hidden = 1 << 7,
+    DoubleStrikethrough = 1 << 8,
 }
 
 public sealed record RunFormatting
@@ -216,13 +218,14 @@ public sealed record RunFormatting
     /// <summary>
     /// Whether the run uses Word's double strikethrough decoration (<c>w:rPr/w:dstrike</c>).
     /// The single and double flags are retained independently; double strike wins only at paint time.
+    /// A false value inherits unless ExplicitlyOff includes DoubleStrikethrough.
     /// </summary>
     public bool DoubleStrikethrough { get; init; }
 
     /// <summary>
     /// Whether the run is hidden text (<c>w:rPr/w:vanish</c>). Defaults to false. As with the other
-    /// non-nullable run toggles, style and document-default inheritance resolves this property with
-    /// logical OR; a direct false value therefore means "not set here", not an explicit inheritance reset.
+    /// non-nullable run toggles, a direct false value means "not set here" unless
+    /// <see cref="ExplicitlyOff"/> includes <see cref="RunToggleOverrides.Hidden"/>.
     /// </summary>
     public bool Hidden { get; init; }
 
@@ -309,6 +312,11 @@ public sealed record RunFormatting
     /// <see cref="VerticalAlign.Baseline"/> (no offset).
     /// </summary>
     public VerticalAlign VerticalAlign { get; init; } = VerticalAlign.Baseline;
+
+    /// <summary>Authored <c>w:vertAlign w:val="baseline"</c>, distinct from an omitted
+    /// baseline value which inherits. Meaningful only when VerticalAlign is Baseline.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+    public bool VerticalAlignExplicitBaseline { get; init; }
 
     /// <summary>
     /// Run-level right-to-left characteristics (rPr/w:rtl), independent of paragraph bidi direction.
