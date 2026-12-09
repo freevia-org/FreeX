@@ -5702,6 +5702,12 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     {
         var showHeadings = _session.IsShowingHeadings;
         var zoomFactor = GetActiveZoomFactor();
+        var objectDisplay = _optionsRuntimeSession.LiveOptions.ObjectsDisplay switch
+        {
+            AppOptionsObjectDisplay.Placeholders => AppOptionsObjectDisplay.Placeholders,
+            AppOptionsObjectDisplay.Nothing => AppOptionsObjectDisplay.Nothing,
+            _ => AppOptionsObjectDisplay.All,
+        };
         var overlay = new Canvas
         {
             Width = CalculateDisplayedGridWidth(viewport, showHeadings, zoomFactor),
@@ -5710,22 +5716,26 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             IsHitTestVisible = true,
         };
 
-        // Charts live on the sheet (not projected into viewport.DrawingObjects), so paint them first —
-        // before the drawing-object early-out — so a chart renders even when no other objects exist.
-        AddChartOverlays(overlay, viewport);
+        if (objectDisplay == AppOptionsObjectDisplay.All)
+        {
+            // Charts live on the sheet (not projected into viewport.DrawingObjects), so paint them
+            // first — before the drawing-object early-out — so a chart renders even when no other
+            // objects exist.
+            AddChartOverlays(overlay, viewport);
 
-        // Slicers and timelines are positioned drawing objects connected at the workbook level
-        // (not projected into viewport.DrawingObjects), so paint them here — before the
-        // drawing-object early-out — so they render even when no other objects exist.
-        AddSlicerTimelineOverlays(overlay, viewport);
+            // Slicers and timelines are positioned drawing objects connected at the workbook level
+            // (not projected into viewport.DrawingObjects), so paint them here — before the
+            // drawing-object early-out — so they render even when no other objects exist.
+            AddSlicerTimelineOverlays(overlay, viewport);
 
-        // Legacy form controls (checkbox/option/spinner/scrollbar/groupbox/label) live on the sheet,
-        // not in viewport.DrawingObjects — paint them before the early-out so they render standalone.
-        // Embedded/linked OLE objects show their cached preview picture, as Excel does when it can't
-        // activate the object. They also live on the sheet, outside viewport.DrawingObjects.
-        AddOleObjectOverlays(overlay, viewport);
-
-        AddFormControlOverlays(overlay, viewport);
+            // Legacy form controls and cached OLE previews also belong to the sheet's object layer.
+            AddOleObjectOverlays(overlay, viewport);
+            AddFormControlOverlays(overlay, viewport);
+        }
+        else if (objectDisplay == AppOptionsObjectDisplay.Placeholders)
+        {
+            AddWorksheetObjectPlaceholders(overlay, viewport, showHeadings, zoomFactor);
+        }
 
         // Formula-auditing trace arrows live in an app-side set, not in viewport.DrawingObjects —
         // paint them before the early-out so they render even with no other drawing objects.
@@ -5744,9 +5754,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // separating line itself needs to be drawn here — mirrors WPF's RenderFreezeDivider.
         AddFreezePaneDividerOverlay(overlay, viewport, showHeadings, zoomFactor);
 
-        AddTextBoxInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
+        if (objectDisplay == AppOptionsObjectDisplay.All)
+            AddTextBoxInlineEditorOverlay(overlay, viewport, showHeadings, zoomFactor);
 
-        if (viewport.DrawingObjects is not { Count: > 0 })
+        if (objectDisplay != AppOptionsObjectDisplay.All || viewport.DrawingObjects is not { Count: > 0 })
             return overlay;
 
         foreach (var renderPlan in DrawingObjectRenderPlanner.Plan(viewport))
