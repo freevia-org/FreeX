@@ -392,7 +392,8 @@ public sealed partial class DocumentView
         && first.Owner == second.Owner && ReferenceEquals(first.Document, second.Document) && Equals(first.Key, second.Key);
 
     private void ApplyTargetRunFormatting(Func<RunFormatting, RunFormatting> transform,
-        PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle)
+        PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle,
+        CharacterStyleUpdate bodyStyleUpdate = default)
     {
         if (ActiveFontTarget() is not { } target) return;
         if (target.Collapsed)
@@ -414,7 +415,10 @@ public sealed partial class DocumentView
         }
         if (target.Owner == FontOwner.Body)
         {
-            _editingSession.TryApplyRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), transform);
+            if (bodyStyleUpdate == CharacterStyleUpdate.Preserve)
+                _editingSession.TryApplyRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), transform);
+            else
+                _editingSession.TryApplyRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), transform, bodyStyleUpdate);
             return;
         }
         if (!FontTargetFormats(target).Any(format => transform(format) != format)) return;

@@ -699,6 +699,71 @@ public sealed class DocumentEditingSession
         return true;
     }
 
+    /// <summary>Applies an explicit character-style operation and direct formatting to captured
+    /// BODY ranges. Invalid ranges refuse the entire request; a valid no-op preserves history.</summary>
+    public bool TryApplyRunFormatting(
+        IReadOnlyList<DocumentTextRange> ranges,
+        Func<RunFormatting, RunFormatting> transform,
+        CharacterStyleUpdate styleUpdate,
+        string undoLabel = "Character Formatting") =>
+        TryApplyRunFormatting(ranges, [], transform, styleUpdate, undoLabel);
+
+    public bool TryApplyRunFormatting(
+        IReadOnlyList<DocumentTextRange> ranges,
+        IReadOnlyList<int> selectedParagraphMarkBlockIndices,
+        Func<RunFormatting, RunFormatting> transform,
+        CharacterStyleUpdate styleUpdate,
+        string undoLabel = "Character Formatting")
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        ArgumentNullException.ThrowIfNull(selectedParagraphMarkBlockIndices);
+        ArgumentNullException.ThrowIfNull(transform);
+        ArgumentException.ThrowIfNullOrWhiteSpace(undoLabel);
+        var document = Document;
+        var bus = _commands;
+        var targets = new Dictionary<int, List<(int Start, int End)>>();
+        foreach (var requested in ranges)
+        {
+            var range = requested.Normalize();
+            if (range.IsCollapsed || range.Start.BlockIndex < 0 || range.End.BlockIndex >= document.Blocks.Count)
+                return false;
+            for (var index = range.Start.BlockIndex; index <= range.End.BlockIndex; index++)
+            {
+                if (document.Blocks[index] is not Paragraph paragraph) return false;
+                var start = index == range.Start.BlockIndex ? range.Start.Offset : 0;
+                var text = paragraph.PlainText;
+                var end = index == range.End.BlockIndex ? range.End.Offset : text.Length;
+                if (start < 0 || end < start || end > text.Length
+                    || SplitsSurrogate(text, start) || SplitsSurrogate(text, end)) return false;
+                if (!targets.TryGetValue(index, out var spans)) targets.Add(index, spans = []);
+                if (end > start) spans.Add((start, end));
+            }
+        }
+        var marks = selectedParagraphMarkBlockIndices.ToHashSet();
+        foreach (var index in marks)
+        {
+            if (index < 0 || index >= document.Blocks.Count || document.Blocks[index] is not Paragraph) return false;
+            targets.TryAdd(index, []);
+        }
+        if (targets.Count == 0) return false;
+        // Capture every owner/raw source BEFORE invoking a transform or review-identity provider.
+        var commands = targets.OrderBy(pair => pair.Key).Select(pair => new BodyCharacterFormattingCommand(
+            document, pair.Key, (Paragraph)document.Blocks[pair.Key], pair.Value, marks.Contains(pair.Key), undoLabel)).ToArray();
+        if (commands.Any(command => !command.IsAvailable)) return false;
+        var author = _revisionAuthor();
+        var date = _revisionDateXml();
+        foreach (var command in commands) command.Prepare(transform, styleUpdate, author, date);
+        if (!ReferenceEquals(Document, document) || !ReferenceEquals(_commands, bus)
+            || commands.Any(command => !command.IsPreparedSourceCurrent)) return false;
+        var changes = commands.Where(command => command.ChangesSource).Cast<IDocumentCommand>().ToArray();
+        if (changes.Length > 0)
+            bus.Execute(changes.Length == 1 ? changes[0] : new CompositeDocumentCommand(undoLabel, changes));
+        return true;
+
+        static bool SplitsSurrogate(string text, int offset) => offset > 0 && offset < text.Length
+            && char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset]);
+    }
+
     /// <summary>
     /// Sets character formatting over exact body-text ranges, using <paramref name="isSet"/> to preserve
     /// semantic no-op behavior such as case-insensitive color equality.
@@ -2303,7 +2368,20 @@ public sealed class DocumentEditingSession
         TextDocument document,
         string? revisionAuthor,
         string? revisionDateXml,
-        string? styleId = null)
+        string? styleId = null) => ApplyRunFormattingToTextRange(paragraph, startOffset, endOffset,
+            transform, document, revisionAuthor, revisionDateXml,
+            styleId is null ? CharacterStyleUpdate.Preserve : CharacterStyleUpdate.Set(styleId));
+
+    private static void ApplyRunFormattingToTextRange(
+        Paragraph paragraph,
+        int startOffset,
+        int endOffset,
+        Func<RunFormatting, RunFormatting> transform,
+        TextDocument document,
+        string? revisionAuthor,
+        string? revisionDateXml,
+        CharacterStyleUpdate styleUpdate,
+        bool? trackFormatting = null)
     {
         var rebuilt = new List<Run>();
         var position = 0;
@@ -2335,9 +2413,8 @@ public sealed class DocumentEditingSession
             var covered = RevisionEditPlanner.CloneRunWithText(source, source.Text[localStart..localEnd]);
             var formatting = transform(source.Formatting);
             covered.Formatting = formatting;
-            if (styleId is not null)
-                covered.StyleId = styleId;
-            if (document is { TrackRevisions: true, DoNotTrackFormatting: false }
+            covered.StyleId = styleUpdate.Apply(source.StyleId);
+            if ((trackFormatting ?? (document is { TrackRevisions: true, DoNotTrackFormatting: false }))
                 && (formatting != source.Formatting || covered.StyleId != source.StyleId)
                 && covered.FormatRevision is null)
             {
@@ -2384,6 +2461,148 @@ public sealed class DocumentEditingSession
         // context before renderers observe it; this copy is not an independent authored edit.
         SynchronizeNumberingContext();
         Changed?.Invoke();
+    }
+
+    // Only the explicit style-operation API uses this prepared, formatting-owned data command.
+    // Legacy formatting APIs retain their existing producer and admission behavior.
+    private sealed class BodyCharacterFormattingCommand : IDocumentCommand,
+        IDocumentCommandOwnershipPreflight, IDocumentCommandAvailabilityPreflight, IDocumentReplayRecordable,
+        IDocumentCommandFailureProof
+    {
+        private readonly TextDocument _document;
+        private readonly ParagraphFormattingTarget _owner;
+        private readonly Run[] _before;
+        private readonly Run[] _beforeTemplate;
+        private readonly NoteRunState[] _beforeState;
+        private readonly RetainedRunSnapshot _beforeValues;
+        private readonly RunFormatting? _beforeMark;
+        private readonly RunFormatting _markSeed;
+        private readonly (int Start, int End)[] _ranges;
+        private readonly bool _includesMark, _track, _doNotTrack, _final;
+        private readonly ProtectionSettings _protection;
+        private readonly ParagraphReplayPolicy _sourcePolicy;
+        private Run[]? _after;
+        private NoteRunState[]? _afterState;
+        private RetainedRunSnapshot? _afterValues;
+        private RunFormatting? _afterMark;
+        private bool _applied, _started, _pureRefusal;
+        public BodyCharacterFormattingCommand(TextDocument document, int index, Paragraph paragraph,
+            IReadOnlyList<(int Start, int End)> ranges, bool includesMark, string label)
+        {
+            _document = document; _owner = ParagraphFormattingTarget.ForBody(document, index, paragraph);
+            Label = label; _before = paragraph.Runs.ToArray();
+            _beforeTemplate = _before.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToArray();
+            _beforeState = _before.Select(run => new NoteRunState(run)).ToArray();
+            _beforeValues = new(_before); _beforeMark = paragraph.MarkFormatting;
+            _markSeed = ParagraphMarkFormatting.GetRawSeed(paragraph); _sourcePolicy = new(paragraph);
+            _includesMark = includesMark; _track = document.TrackRevisions;
+            _doNotTrack = document.DoNotTrackFormatting; _final = document.MarkedAsFinal; _protection = document.Protection;
+            var merged = new List<(int Start, int End)>();
+            foreach (var range in ranges.OrderBy(range => range.Start))
+                if (merged.Count > 0 && range.Start <= merged[^1].End)
+                    merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, range.End));
+                else merged.Add(range);
+            _ranges = merged.ToArray();
+        }
+        private Paragraph Source => _owner.Paragraph;
+        public string Label { get; }
+        public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
+        public int EstimatedBytes => (int)Math.Min(int.MaxValue,
+            256L + _beforeValues.EstimatedBytes + (_afterValues?.EstimatedBytes ?? 0) + _sourcePolicy.EstimatedBytes
+            + _beforeTemplate.Sum(run => 384L + run.Text.Length * 2L)
+            + _beforeState.Sum(state => (long)state.EstimatedBytes)
+            + (_afterState?.Sum(state => (long)state.EstimatedBytes) ?? 0));
+        bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureRefusal;
+        public bool ChangesSource { get; private set; }
+        public bool IsAvailable => _owner.IsCurrent && Available();
+        public bool IsPreparedSourceCurrent => IsAvailable && InitialPolicyCurrent()
+            && _sourcePolicy.SameValues(new(Source)) && Matches(_before, _beforeState, _beforeMark);
+        private bool InitialPolicyCurrent() => _document.TrackRevisions == _track
+            && _document.DoNotTrackFormatting == _doNotTrack && _document.MarkedAsFinal == _final
+            && _document.Protection == _protection;
+        internal void Prepare(Func<RunFormatting, RunFormatting> transform, CharacterStyleUpdate styleUpdate,
+            string? author, string? date)
+        {
+            var detached = new Paragraph { MarkFormatting = _beforeMark };
+            detached.Runs.AddRange(_beforeTemplate.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
+            foreach (var range in _ranges)
+                ApplyRunFormattingToTextRange(detached, range.Start, range.End, transform,
+                    _document, author, date, styleUpdate, trackFormatting: _track && !_doNotTrack);
+            if (_includesMark && transform(_markSeed) is { } mark && mark != _markSeed)
+                detached.MarkFormatting = mark;
+            _after = detached.Runs.ToArray(); _afterState = _after.Select(run => new NoteRunState(run)).ToArray();
+            _afterValues = new(_after); _afterMark = detached.MarkFormatting;
+            ChangesSource = !_beforeState.SequenceEqual(_afterState) || _beforeMark != _afterMark;
+        }
+        private bool Available()
+        {
+            var policy = RestrictEditingEnforcementPolicy.From(_document.Protection, _document.MarkedAsFinal);
+            var decision = policy.DecisionFor(RestrictEditingOperationKind.BodyFormatting);
+            if (!decision.IsAllowed || decision.RequiresTrackedChanges && !_document.TrackRevisions
+                || ContentControlInteractionPlanner.IsBlockContentControlLocked(Source.BlockContentControl)) return false;
+            var offset = 0;
+            foreach (var run in Source.Runs)
+            {
+                var end = offset + run.Text.Length;
+                foreach (var range in _ranges)
+                    if (Math.Min(range.End, end) > Math.Max(range.Start, offset)
+                        && (StoryParagraphRunEditPlanner.IsAtomic(run) && (range.Start > offset || range.End < end)
+                            || run.Control is not null && !ContentControlInteractionPlanner.CanEditContentControlText(run, policy)))
+                        return false;
+                offset = end;
+            }
+            return true;
+        }
+        private bool Matches(Run[] runs, NoteRunState[] states, RunFormatting? mark) =>
+            Source.Runs.Count == runs.Length && Source.Runs.Zip(runs).All(pair => ReferenceEquals(pair.First, pair.Second))
+            && Source.Runs.Select(run => new NoteRunState(run)).SequenceEqual(states) && Source.MarkFormatting == mark;
+        private void Guard(IDocumentCommandContext context, bool undo)
+        {
+            _pureRefusal = false;
+            var document = context.Document; // Caller code precedes the final callback-free raw witness.
+            _pureRefusal = true;
+            _owner.Validate(document);
+            if (_after is null || _afterState is null || _afterValues is null
+                || !undo && (!Available() || !_started && (!InitialPolicyCurrent() || !_sourcePolicy.SameValues(new(Source))))
+                || !Matches(undo ? _after : _before, undo ? _afterState : _beforeState, undo ? _afterMark : _beforeMark))
+            { _pureRefusal = true; throw new InvalidOperationException("The BODY character-formatting source changed."); }
+        }
+        public bool HasEffect(IDocumentCommandContext context) { Guard(context, false); return ChangesSource; }
+        public void Apply(IDocumentCommandContext context)
+        {
+            Guard(context, false);
+            if (_applied) throw new InvalidOperationException("The BODY character-formatting edit is already applied.");
+            Source.Runs.EnsureCapacity(_after!.Length);
+            var runs = _afterValues!.Restore();
+            _pureRefusal = false;
+            Source.Runs.Clear(); Source.Runs.AddRange(runs); Source.MarkFormatting = _afterMark;
+            _applied = true; _started = true;
+        }
+        public void Revert(IDocumentCommandContext context)
+        {
+            if (!_applied) return;
+            Guard(context, true); Source.Runs.EnsureCapacity(_before.Length);
+            var runs = _beforeValues.Restore();
+            _pureRefusal = false;
+            Source.Runs.Clear(); Source.Runs.AddRange(runs); Source.MarkFormatting = _beforeMark; _applied = false;
+        }
+        void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Guard(context, false);
+        void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
+        { if (_applied) Guard(context, true); }
+        void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) => Guard(context, false);
+        void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
+        void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
+            _owner.CaptureReplayOwnership(capture);
+        void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+        {
+            _owner.ValidateReplayStage(context.Document, view, apply: false);
+            var runs = apply ? _before : _after!;
+            var states = apply ? _beforeState : _afterState!;
+            if (!view.Read<Run>(Source, "runs").SequenceEqual(runs, ReferenceEqualityComparer.Instance)
+                || !view.Read<NoteRunState>(Source, "note-runs").SequenceEqual(states)
+                || apply && !Available())
+                throw new InvalidOperationException("The recorded BODY character-formatting owner changed.");
+        }
     }
 
     private sealed class RunFormattingRangeCommand(

@@ -22973,7 +22973,7 @@ public sealed partial class DocumentView : Control
     /// Paragraph-level properties (alignment, list kind, style) are untouched.
     /// </summary>
     public void ClearFormatting() => ApplyRunFormatting(_ => RunFormatting.Default,
-        PendingCharacterStylePolicy.SuppressInferredStyle);
+        PendingCharacterStylePolicy.SuppressInferredStyle, CharacterStyleUpdate.Clear);
 
     /// <summary>
     /// Set the text (foreground) colour of the selection or current paragraph to the given RRGGBB
@@ -26870,8 +26870,9 @@ public sealed partial class DocumentView : Control
     }
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform,
-        PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle) =>
-        ApplyTargetRunFormatting(transform, stylePolicy);
+        PendingCharacterStylePolicy stylePolicy = PendingCharacterStylePolicy.PreserveSourceStyle,
+        CharacterStyleUpdate bodyStyleUpdate = default) =>
+        ApplyTargetRunFormatting(transform, stylePolicy, bodyStyleUpdate);
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set) =>
         ToggleTargetRunFlag(get, set);
