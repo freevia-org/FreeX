@@ -1,73 +1,73 @@
 <Project>
   <PropertyGroup>
-    <AvaloniaGridVersion>12.0.5-freex.grid.8.freew.3</AvaloniaGridVersion>
-    <AvaloniaGridArchiveSha256>4e91d0081bd4bf4558daad0c26c70546d4fb2f38bf51590a5124fdb52c8b5e7c</AvaloniaGridArchiveSha256>
-    <AvaloniaGridArchiveBytes>15896418</AvaloniaGridArchiveBytes>
-    <AvaloniaGridArchiveUrl>https://github.com/freevia-org/FreeX/releases/download/freex-build-dependencies/freex-avalonia-grid-12.0.5-freex.grid.8.freew.3-review.zip</AvaloniaGridArchiveUrl>
+    <AvaloniaGridVersion>12.0.5-freex.grid.8.freew.4</AvaloniaGridVersion>
+    <AvaloniaGridArchiveSha256>9c11da883db4a3ed0a6a7fa73ae72eafb084b56e94289840166617b04608076c</AvaloniaGridArchiveSha256>
+    <AvaloniaGridArchiveBytes>15883919</AvaloniaGridArchiveBytes>
+    <AvaloniaGridArchiveUrl>https://github.com/freevia-org/FreeX/releases/download/freex-build-dependencies/freex-avalonia-grid-12.0.5-freex.grid.8.freew.4-review.zip</AvaloniaGridArchiveUrl>
   </PropertyGroup>
   <ItemGroup>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>5c142daf5f1c7a006f91d6a83e95cdfc5eb4f560fd1c72fad2df2183e82b801f</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>28b6c80aeb64ce8dd890bf22eca97e7ba0beaac8a29fae29bf7579746ed3912c</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Controls.ColorPicker.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>3ce69f45e1553204cd0ff387f7d67b59d424ca3aedfa2046badeadabbfc40aaa</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Controls.ColorPicker.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>8245f84ff3c7bb92d04dd7cd94e7bcff5793957375a9d8248a4ddfe905887194</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Desktop.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>31f63099136749827ce8c4299668c9dc3b9bbe56a8026d02499ad9c4ad1383f2</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Desktop.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>d5e816087dde631ab875ac5a59a5eb917f4c5a5d0f4a506581562ebc66467243</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Fonts.Inter.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>f2f81b61ec93ceb7e571b9c48b7cc166c0518f921585e0d9e892c2caf4a8a9c2</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Fonts.Inter.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>4c5844755f0a24e012f613ea37149dacefd1ad47c2eb5d3419d100f8771742eb</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>1a5c2a2eda2cb4f1b89e73c0d1e8ab28e1ec2936655370d4783ebb5072f0c3b8</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>a33be86c7f4fdc58b7cce47184b1d63a289e7d98976a71a30678b37ab0527e16</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.AtSpi.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>93f6c6f1554454452ce26799796e8edd9decbbe291f64d0c1c70b426fdee7b24</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.FreeDesktop.AtSpi.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>13fa7ee5c67527dde550769e2f9f49afe85b41a1a2e403d7074eb1a597540931</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.HarfBuzz.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>15ee4ce6c2586e263e46f804980dbf636ff7e1cf47d282b9d6881480d64cf120</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.HarfBuzz.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>339b4113edbbb42d88f4a73d56f733acfa29458a71d144017e4b70c06a9404cb</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>9f332edf2192fdc6c71380d590a03d0866c18275f8f38586d1002bfde30b55d3</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>3301f9a9a4ff226db89cc9f93cb1309e1e9d43b3d568ecf663906f50130d7863</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.NUnit.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>df9cdf36c4d16e2c0dfd605eb0716aeb4b7f604055b3aa473311a4ad9f76514f</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.NUnit.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>b1ad7661e123bec034bb177a942c541cb446ff301a6dfb5a6d409d7d186860b2</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.Vnc.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>a2f97c691ff46e4ce632f0dca277e8a72ad100f270f954a8ca8ba82ad632e853</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.Vnc.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>6a773fd0c7d1570f4ffd037df4e0a827edaf4d57bac4607b7ef3a691fde1b5a8</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.XUnit.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>91aa85d4e2ea43332b1510e0c78853430e9dfcd9c41bb0933ca69466b52e7890</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Headless.XUnit.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>85fd98f27651137128a888a7cdd3a3610ad5b7604303159bfd8570a837bbbb00</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.LinuxFramebuffer.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>f8f442b7edec9d608093866eed7a436904193a88e9497b1d1f9ecc18020433d0</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.LinuxFramebuffer.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>6a4278f6c84ace99b9b7e7f3ccd9bd1e63878db1e3d2e3e6e9cad9bad94d7d9a</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Markup.Xaml.Loader.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>7488f27ed12cd50dcac81c7e1b4efaa0d850b26ec545d2433bd50fb8de6d761b</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Markup.Xaml.Loader.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>51624eab9ad4bace1abde3ef5c9d2f8b4f3dd70e188d969e0465774551d27017</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Native.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>e50b7b1f151af6c95604dbcddba9b0286c243b49c2251f4186c8125224db1cce</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Native.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>5a8faf0f41612ab92e1ce08118e56a441dfd3d901bfdce34552cbb4a58429f81</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Remote.Protocol.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>19208268adfbb0f3c8a811091568528e13beee2ed40b14991a36cbb19735efc9</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Remote.Protocol.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>e3f8012eee750bda82fe701a4ae83ab85158c6f15d6d93d2f7ea8b90f8a2ba0c</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Skia.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>b181b02c2db9492dfc8cac5597075590217ab3847678f7415581f06728e079e2</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Skia.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>7a9b230b47122e02f87e0694502f643ffb656422c0ad535b2ba4abcb770f3156</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Fluent.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>67032f3ab6e053da67017833634355d2001e321becd58c0f451decbfbeff2251</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Fluent.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>ea8268943475396fe2a25a8453e460afd7e6ff08b45453189b490a460191c560</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Simple.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>27c81f8ed0ba8363f85dc8070f7b056bf31179e805c70eebc675615b6178b3c8</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Themes.Simple.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>8b3d4064d270631a78b1f4f2074e5ac02ec9a469d3f0aa79cc8d05e92f116bbf</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>d017835b16b50782307bab55efae00c6a24ca2577b95d6e413d624b861bb570d</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>e4400e27b5e793efaea5503a23da28b933fbcdcd809a53e9bb324b90d12a95e0</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.Interoperability.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>ba0e71d9173beffc1b69e61d04fbc7be56a166065c38b540ef0db02b5cf80841</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.Win32.Interoperability.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>5d1418a2f9f4eab795a604e1a1ce127efdbeff3a51511d535b019ff741d7b147</Sha256>
     </_AvaloniaGridPinnedPackage>
-    <_AvaloniaGridPinnedPackage Include="Avalonia.X11.12.0.5-freex.grid.8.freew.3.nupkg">
-      <Sha256>10608b919ca3cb7b5e9bbec0156c310afff27916cbde64d88dd63ea7a62d7de5</Sha256>
+    <_AvaloniaGridPinnedPackage Include="Avalonia.X11.12.0.5-freex.grid.8.freew.4.nupkg">
+      <Sha256>bf343b2987094a6bb743b5586ee4390c99316f1aa3188bc9d802f4663b9dc5db</Sha256>
     </_AvaloniaGridPinnedPackage>
   </ItemGroup>
 </Project>
