@@ -57,11 +57,11 @@ public readonly record struct TimelineHitResult(TimelineHitKind Kind, DateOnly? 
 /// </para>
 /// <para>
 /// <see cref="GranularityDropdownRect"/> is the affordance Excel shows at the top-right of the
-/// header: "MONTHS ▾" (or YEARS/QUARTERS/DAYS) label + chevron. <see cref="ClearFilterIconRect"/>
+/// header: "MONTHS ▾" (or YEARS/QUARTERS/DAYS) label + chevron, wired by each host to explicit
+/// Years/Quarters/Months/Days choices. <see cref="ClearFilterIconRect"/>
 /// is the clear-filter (×) slot immediately to the right of the dropdown, only present when
 /// <see cref="HasActiveFilter"/> is true. Both rects are in the same pixel space as
-/// <see cref="HeaderRect"/>. The actual granularity-change popup is not yet interactive —
-/// renderers should draw the affordances but interactivity is deferred.
+/// <see cref="HeaderRect"/>.
 /// </para>
 /// </summary>
 public sealed record TimelineLayoutModel(
@@ -142,11 +142,6 @@ public static class TimelineLayoutBuilder
     private const double GranClearIconMargin = 4;
     private const double GranDropdownRightMargin = 4;
 
-    // OOXML timeline level → granularity mapping (date hierarchy: 0=years, 1=quarters, 2=months, 3=days).
-    // Confirmed: fixture has level="2" and Excel shows MONTHS.
-    private static readonly TimelineGranularity[] LevelToGranularity =
-        [TimelineGranularity.Year, TimelineGranularity.Quarter, TimelineGranularity.Month, TimelineGranularity.Day];
-
     // Fixed per-period pixel width (at 96 DPI) that Excel uses internally for the timeline track.
     // Derived from the reference image: timeline cx=3302000 EMU ≈ 346px total, track ≈ 330px, 8 months
     // visible → 330/8 ≈ 41px/month. Using 36px gives floor(330/36)=9 periods; 41px gives 8. Use 41px
@@ -173,9 +168,8 @@ public static class TimelineLayoutBuilder
     {
         ArgumentNullException.ThrowIfNull(timeline);
 
-        // Override granularity from OOXML level attribute when present (0=years,1=quarters,2=months,3=days).
-        if (timeline.Level is { } level && (uint)level < (uint)LevelToGranularity.Length)
-            granularity = LevelToGranularity[level];
+        // Override the fallback granularity from OOXML level when it is present and valid.
+        granularity = TimelineGranularityOptions.FromLevel(timeline.Level, granularity);
 
         var rangeStart = ParseDate(timeline.StartDate);
         var rangeEnd = ParseDate(timeline.EndDate);

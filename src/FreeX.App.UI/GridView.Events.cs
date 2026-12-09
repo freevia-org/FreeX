@@ -225,9 +225,9 @@ public partial class GridView
 
     /// <summary>
     /// Fired when the user clicks the granularity dropdown on a native timeline header — carry the
-    /// timeline name. The host cycles the granularity level and commits the command.
+    /// timeline name and grid-local point so the host can place the choice menu under the affordance.
     /// </summary>
-    public event Action<string>? NativeTimelineGranularityToggleRequested;
+    public event Action<string, System.Windows.Point>? NativeTimelineGranularityMenuRequested;
 
     /// <summary>
     /// Fired when the user clicks the track or a drag handle on a native timeline — carry the

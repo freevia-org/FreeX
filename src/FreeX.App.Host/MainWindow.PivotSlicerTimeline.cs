@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using FreeX.App.Presentation.SlicerTimeline;
 using FreeX.Core.Model;
@@ -119,11 +120,57 @@ public partial class MainWindow
         ApplySlicerTimelinePlan(PivotApplication.PlanClearTimeline(timelineName), "Timeline");
     }
 
-    private void OnNativeTimelineGranularityToggleRequested(string timelineName)
+    private void OnNativeTimelineGranularityMenuRequested(string timelineName, Point gridPoint)
     {
-        ApplySlicerTimelinePlan(
-            PivotApplication.PlanCycleTimelineGranularity(timelineName),
-            "Timeline");
+        var timeline = _workbook.Timelines.FirstOrDefault(item =>
+            string.Equals(item.Name, timelineName, StringComparison.OrdinalIgnoreCase));
+        if (timeline is null)
+            return;
+
+        var currentGranularity = TimelineGranularityOptions.FromLevel(
+            timeline.Level,
+            SlicerTimelineGranularity.Resolve(timeline));
+        var menu = BuildTimelineGranularityMenu(timeline, currentGranularity);
+        menu.PlacementTarget = SheetGrid;
+        menu.Placement = PlacementMode.RelativePoint;
+        menu.HorizontalOffset = gridPoint.X;
+        menu.VerticalOffset = gridPoint.Y;
+        menu.IsOpen = true;
+    }
+
+    internal ContextMenu BuildTimelineGranularityMenu(
+        TimelineModel timeline,
+        TimelineGranularity currentGranularity)
+    {
+        var menu = new ContextMenu();
+        foreach (var granularity in TimelineGranularityOptions.All)
+        {
+            var label = TimelineGranularityOptions.MenuLabel(granularity);
+            var item = new MenuItem
+            {
+                Header = label,
+                IsCheckable = true,
+                IsChecked = granularity == currentGranularity,
+            };
+            System.Windows.Automation.AutomationProperties.SetAutomationId(
+                item,
+                $"TimelineGranularity_{label}");
+            System.Windows.Automation.AutomationProperties.SetName(item, label);
+            menu.Items.Add(item);
+            item.Click += (_, _) =>
+            {
+                // MenuItem check marks are independent in WPF. Make the choices behave as a
+                // single-selection list, and keep the selected option checked when re-clicked.
+                foreach (var other in menu.Items.OfType<MenuItem>())
+                    other.IsChecked = ReferenceEquals(other, item);
+
+                ApplySlicerTimelinePlan(
+                    PivotApplication.PlanTimelineGranularity(timeline.Name, granularity),
+                    "Timeline");
+            };
+        }
+
+        return menu;
     }
 
     private void OnNativeTimelineRangeRequested(string timelineName, string? startDate, string? endDate)

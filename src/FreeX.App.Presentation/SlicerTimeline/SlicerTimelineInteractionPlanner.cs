@@ -131,25 +131,32 @@ public static class SlicerTimelineInteractionPlanner
 
     // ── Granularity dropdown ─────────────────────────────────────────────────────
 
-    /// <summary>
-    /// Builds a <see cref="SetTimelineGranularityCommand"/> that cycles the timeline's display
-    /// granularity one step (Years → Quarters → Months → Days → Years), or <c>null</c> when the
-    /// point does not hit <see cref="TimelineLayoutModel.GranularityDropdownRect"/>.
-    /// A simple cycle-on-click is used: no popup is opened.
-    /// </summary>
-    public static SetTimelineGranularityCommand? BuildTimelineGranularityCommand(
-        TimelineModel timeline,
+    /// <summary>Returns whether a pointer hit the timeline's granularity choice affordance.</summary>
+    public static bool IsTimelineGranularityDropdownHit(
         TimelineLayoutModel layout,
         LayoutPoint point)
     {
-        ArgumentNullException.ThrowIfNull(timeline);
         ArgumentNullException.ThrowIfNull(layout);
 
-        if (!Contains(layout.GranularityDropdownRect, point))
+        return Contains(layout.GranularityDropdownRect, point);
+    }
+
+    /// <summary>
+    /// Builds the command for one explicit display choice. Selecting the already displayed level
+    /// is a no-op, preserving an absent OOXML level when its automatic display choice is selected.
+    /// </summary>
+    public static SetTimelineGranularityCommand? BuildTimelineGranularitySelectionCommand(
+        TimelineModel timeline,
+        TimelineGranularity currentGranularity,
+        TimelineGranularity selectedGranularity)
+    {
+        ArgumentNullException.ThrowIfNull(timeline);
+        if (selectedGranularity == currentGranularity)
             return null;
 
-        var nextLevel = SetTimelineGranularityCommand.CycleLevel(timeline.Level);
-        return new SetTimelineGranularityCommand(timeline.Name, nextLevel);
+        return new SetTimelineGranularityCommand(
+            timeline.Name,
+            TimelineGranularityOptions.ToLevel(selectedGranularity));
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────────
