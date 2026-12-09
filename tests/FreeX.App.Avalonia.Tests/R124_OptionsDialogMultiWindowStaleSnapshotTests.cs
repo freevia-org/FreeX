@@ -344,16 +344,16 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
     }
 
     /// <summary>
-    /// Switches the Options dialog's left category list to the "Advanced" page (index 6, where
+    /// Switches the Options dialog's left category list to the "Advanced" page (index 7, where
     /// the workbook display controls are constructed and hosted in <c>MainWindow.Options.cs</c>).
     /// </summary>
-    private static void SelectAdvancedCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 6);
+    private static void SelectAdvancedCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 7);
 
     /// <summary>Switches the Options dialog's left category list to the General page (index 0).</summary>
     private static void SelectGeneralCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 0);
 
-    /// <summary>Switches the Options dialog's left category list to the "Proofing" page (index 2).</summary>
-    private static void SelectProofingCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 2);
+    /// <summary>Switches the Options dialog's left category list to the "Proofing" page (index 3).</summary>
+    private static void SelectProofingCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 3);
 
     /// <summary>Switches the Options dialog's left category list to the "Formulas" page (index 1).</summary>
     private static void SelectFormulasCategory(Window dialog) => SelectCategory(dialog, categoryIndex: 1);

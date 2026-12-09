@@ -1,11 +1,30 @@
 using System.Text.Json;
 using FluentAssertions;
 using FreeX.App.Services;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
 
 public sealed class AppOptionsStoreTests
 {
+    [Fact]
+    public void SaveAndLoad_PreservesNewPivotTableDataDefaults()
+    {
+        using var temp = new TestTemporaryDirectory();
+        var path = Path.Combine(temp.Path, "options.json");
+        var options = new AppOptions
+        {
+            NewPivotTableReportLayout = PivotReportLayout.Tabular,
+            NewPivotTableAutofitColumnsOnUpdate = false,
+        };
+
+        AppOptionsStore.SaveToPath(options, path).Should().BeTrue();
+        var loaded = AppOptionsStore.LoadFromPath(path);
+
+        loaded.NewPivotTableReportLayout.Should().Be(PivotReportLayout.Tabular);
+        loaded.NewPivotTableAutofitColumnsOnUpdate.Should().BeFalse();
+    }
+
     [Fact]
     public void GetDefaultStorePath_UsesApplicationDataPathProvider()
     {

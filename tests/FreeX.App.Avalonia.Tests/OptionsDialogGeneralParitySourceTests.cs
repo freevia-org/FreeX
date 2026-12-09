@@ -28,6 +28,24 @@ public sealed class OptionsDialogGeneralParitySourceTests
     }
 
     [Fact]
+    public void DataOptions_UseTheSharedDefaultsAndExposeMatchingControls()
+    {
+        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));
+        var wpf = File.ReadAllText(RepoFile("src", "FreeX.App.Host", "OptionsDialog.xaml"));
+
+        source.Should().Contain("OptionsText(\"Options_CategoryData\")");
+        source.Should().Contain("var dataPanel = OptionsCategoryPanel(");
+        source.Should().Contain("ItemsSource = PivotOptionsPlanner.ReportLayouts");
+        source.Should().Contain("current.NewPivotTableReportLayout");
+        source.Should().Contain("current.NewPivotTableAutofitColumnsOnUpdate");
+        source.Should().Contain("newPivotTableReportLayout:");
+        source.Should().Contain("newPivotTableAutofitColumnsOnUpdate:");
+        wpf.Should().Contain("x:Name=\"PanelData\"");
+        wpf.Should().Contain("OptionsNewPivotTableReportLayoutComboBox");
+        wpf.Should().Contain("OptionsNewPivotTableAutofitColumnsOnUpdateCheckBox");
+    }
+
+    [Fact]
     public void SaveOptions_UsesWpfSectionGeometryAndStretching()
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.Options.cs"));

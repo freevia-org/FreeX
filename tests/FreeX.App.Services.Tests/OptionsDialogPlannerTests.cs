@@ -1,9 +1,47 @@
 using FluentAssertions;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
 
 public sealed class OptionsDialogPlannerTests
 {
+    [Fact]
+    public void DataDefaults_ProjectAndMergeOnlyWhenChanged()
+    {
+        var defaults = new AppOptions();
+        defaults.NewPivotTableReportLayout.Should().Be(PivotReportLayout.Compact);
+        defaults.NewPivotTableAutofitColumnsOnUpdate.Should().BeTrue();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Tester",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: true,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var input, out _,
+            newPivotTableReportLayout: PivotReportLayout.Outline,
+            newPivotTableAutofitColumnsOnUpdate: false).Should().BeTrue();
+
+        var edited = OptionsDialogPlanner.Project(defaults, input);
+        edited.NewPivotTableReportLayout.Should().Be(PivotReportLayout.Outline);
+        edited.NewPivotTableAutofitColumnsOnUpdate.Should().BeFalse();
+
+        var fresh = new AppOptions { GenerateGetPivotData = false };
+        var merged = OptionsDialogPlanner.MergeOntoFreshLoad(fresh, defaults, edited);
+        merged.NewPivotTableReportLayout.Should().Be(PivotReportLayout.Outline);
+        merged.NewPivotTableAutofitColumnsOnUpdate.Should().BeFalse();
+        merged.GenerateGetPivotData.Should().BeFalse("an unrelated fresh option must survive the dialog merge");
+
+        var untouched = OptionsDialogPlanner.Project(defaults, input with
+        {
+            NewPivotTableReportLayout = null,
+            NewPivotTableAutofitColumnsOnUpdate = null,
+        });
+        untouched.NewPivotTableReportLayout.Should().Be(PivotReportLayout.Compact);
+        untouched.NewPivotTableAutofitColumnsOnUpdate.Should().BeTrue();
+    }
+
     [Fact]
     public void ParityFixtureUsesProductionViewDefaultsWithoutPersistingState()
     {

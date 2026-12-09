@@ -8,6 +8,7 @@ using FreeX.App.Localization;
 using FreeX.App.Presentation.Calculation;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Presentation.Options;
+using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -157,6 +158,9 @@ public partial class OptionsDialog : Window
         OptProofingIgnoreUppercase.IsChecked = _opts.ProofingIgnoreUppercase;
         OptProofingIgnoreNumbers.IsChecked = _opts.ProofingIgnoreNumbers;
         OptProofingFlagRepeatedWords.IsChecked = _opts.ProofingFlagRepeatedWords;
+        OptNewPivotReportLayout.ItemsSource = PivotOptionsPlanner.ReportLayouts.Select(option => option.Label).ToArray();
+        OptNewPivotReportLayout.SelectedIndex = PivotOptionsPlanner.FindReportLayoutIndex(_opts.NewPivotTableReportLayout);
+        OptNewPivotAutofitColumnsOnUpdate.IsChecked = _opts.NewPivotTableAutofitColumnsOnUpdate;
         PopulateErrorCheckingRules();
         PopulateProofingCustomDictionaryWords();
 
@@ -242,15 +246,16 @@ public partial class OptionsDialog : Window
         var selectedIndex = TabList.SelectedIndex;
         PanelGeneral.Visibility = selectedIndex == 0 ? Visibility.Visible : Visibility.Collapsed;
         PanelFormulas.Visibility = selectedIndex == 1 ? Visibility.Visible : Visibility.Collapsed;
-        PanelProofing.Visibility = selectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
-        PanelSave.Visibility = selectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
-        PanelLanguage.Visibility = selectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
-        PanelEaseOfAccess.Visibility = selectedIndex == 5 ? Visibility.Visible : Visibility.Collapsed;
-        PanelAdvanced.Visibility = selectedIndex == 6 ? Visibility.Visible : Visibility.Collapsed;
-        PanelCustomizeRibbon.Visibility = selectedIndex == 7 ? Visibility.Visible : Visibility.Collapsed;
-        PanelQuickAccessToolbar.Visibility = selectedIndex == 8 ? Visibility.Visible : Visibility.Collapsed;
-        PanelAddIns.Visibility = selectedIndex == 9 ? Visibility.Visible : Visibility.Collapsed;
-        PanelTrustCenter.Visibility = selectedIndex == 10 ? Visibility.Visible : Visibility.Collapsed;
+        PanelData.Visibility = selectedIndex == 2 ? Visibility.Visible : Visibility.Collapsed;
+        PanelProofing.Visibility = selectedIndex == 3 ? Visibility.Visible : Visibility.Collapsed;
+        PanelSave.Visibility = selectedIndex == 4 ? Visibility.Visible : Visibility.Collapsed;
+        PanelLanguage.Visibility = selectedIndex == 5 ? Visibility.Visible : Visibility.Collapsed;
+        PanelEaseOfAccess.Visibility = selectedIndex == 6 ? Visibility.Visible : Visibility.Collapsed;
+        PanelAdvanced.Visibility = selectedIndex == 7 ? Visibility.Visible : Visibility.Collapsed;
+        PanelCustomizeRibbon.Visibility = selectedIndex == 8 ? Visibility.Visible : Visibility.Collapsed;
+        PanelQuickAccessToolbar.Visibility = selectedIndex == 9 ? Visibility.Visible : Visibility.Collapsed;
+        PanelAddIns.Visibility = selectedIndex == 10 ? Visibility.Visible : Visibility.Collapsed;
+        PanelTrustCenter.Visibility = selectedIndex == 11 ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void FocusInitialKeyboardTarget()
@@ -550,7 +555,10 @@ public partial class OptionsDialog : Window
                 crashAnalyticsEnabled: OptCrashAnalytics.IsChecked == true,
                 formulaAutoComplete: OptFormulasAutocomplete.IsChecked == true,
                 proofingFlagRepeatedWords: OptProofingFlagRepeatedWords.IsChecked == true,
-                showQuickAnalysisOptionsOnSelection: OptEaseQuickAnalysis.IsChecked == true))
+                showQuickAnalysisOptionsOnSelection: OptEaseQuickAnalysis.IsChecked == true,
+                newPivotTableReportLayout: PivotOptionsPlanner.ReportLayouts[
+                    Math.Clamp(OptNewPivotReportLayout.SelectedIndex, 0, PivotOptionsPlanner.ReportLayouts.Count - 1)].Value,
+                newPivotTableAutofitColumnsOnUpdate: OptNewPivotAutofitColumnsOnUpdate.IsChecked == true))
         {
             var presentation = OptionsDialogPlanner.DescribeInputError(inputError);
             ShowInvalidInputWarning(

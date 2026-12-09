@@ -1809,6 +1809,9 @@
   <data name="Options_CategoryFormulas" xml:space="preserve">
     <value>Formulas</value>
   </data>
+  <data name="Options_CategoryData" xml:space="preserve">
+    <value>Data</value>
+  </data>
   <data name="Options_CategoryProofing" xml:space="preserve">
     <value>Proofing</value>
   </data>
@@ -1817,6 +1820,12 @@
   </data>
   <data name="Options_CategorySave" xml:space="preserve">
     <value>Save</value>
+  </data>
+  <data name="Options_DataOptionsForCreatingPivotTables" xml:space="preserve">
+    <value>Data options for creating PivotTables</value>
+  </data>
+  <data name="Options_DefaultReportLayoutForNewPivotTables" xml:space="preserve">
+    <value>Default report layout for new PivotTables:</value>
   </data>
   <data name="Options_NewWorkbooksHeader" xml:space="preserve">
     <value>When creating new workbooks</value>

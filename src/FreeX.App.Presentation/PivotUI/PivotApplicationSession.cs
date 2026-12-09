@@ -199,15 +199,23 @@ public sealed partial class PivotApplicationSession
     private readonly Workbook _workbook;
     private readonly PivotReferenceResolver _resolveReference;
     private readonly PivotCommandExecutor _executeCommand;
+    private readonly PivotReportLayout _newPivotReportLayout;
+    private readonly bool _newPivotAutofitColumnsOnUpdate;
 
     public PivotApplicationSession(
         Workbook workbook,
         PivotReferenceResolver resolveReference,
-        PivotCommandExecutor executeCommand)
+        PivotCommandExecutor executeCommand,
+        PivotReportLayout newPivotReportLayout = PivotReportLayout.Compact,
+        bool newPivotAutofitColumnsOnUpdate = true)
     {
         _workbook = workbook ?? throw new ArgumentNullException(nameof(workbook));
         _resolveReference = resolveReference ?? throw new ArgumentNullException(nameof(resolveReference));
         _executeCommand = executeCommand ?? throw new ArgumentNullException(nameof(executeCommand));
+        _newPivotReportLayout = Enum.IsDefined(newPivotReportLayout)
+            ? newPivotReportLayout
+            : PivotReportLayout.Compact;
+        _newPivotAutofitColumnsOnUpdate = newPivotAutofitColumnsOnUpdate;
     }
 
     public PivotTargetResolution ResolveTarget(
@@ -321,7 +329,9 @@ public sealed partial class PivotApplicationSession
             rowIndexes,
             dataIndexes,
             targetSheetId,
-            target);
+            target,
+            _newPivotReportLayout,
+            _newPivotAutofitColumnsOnUpdate);
         var transition = new PivotDisplayTransition(
             RefreshFieldList: submission.OpenFieldList,
             RefreshSheetTabs: target is null,

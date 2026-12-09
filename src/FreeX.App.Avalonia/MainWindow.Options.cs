@@ -13,6 +13,7 @@ using FreeX.App.Localization;
 using FreeX.App.Presentation.Calculation;
 using Free.Shared.Localization;
 using FreeX.App.Presentation.Options;
+using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
 using FreeX.App.Services.Ribbon;
@@ -367,6 +368,35 @@ public sealed partial class MainWindow
             var margin = row.Margin;
             row.Margin = new Thickness(margin.Left, margin.Top + formulasWpfRowLead[index], margin.Right, margin.Bottom);
         }
+
+        // Data defaults apply only to PivotTables created after this application preference is saved.
+        var newPivotReportLayoutBox = new ComboBox
+        {
+            MinWidth = OptionsDialogPlanner.GeneralSmallFieldWidth,
+            ItemsSource = PivotOptionsPlanner.ReportLayouts.Select(option => option.Label).ToArray(),
+            SelectedIndex = PivotOptionsPlanner.FindReportLayoutIndex(current.NewPivotTableReportLayout),
+        };
+        ApplyOptionsComboBoxChrome(newPivotReportLayoutBox);
+        AutomationProperties.SetAutomationId(newPivotReportLayoutBox, "OptionsNewPivotTableReportLayoutComboBox");
+        var newPivotAutofitColumnsBox = new CheckBox
+        {
+            Content = OptionsText("PivotTableOptions_AutofitColumnWidthsOnUpdate"),
+            IsChecked = current.NewPivotTableAutofitColumnsOnUpdate,
+        };
+        ApplyOptionsCheckBoxChrome(newPivotAutofitColumnsBox);
+        AutomationProperties.SetAutomationId(newPivotAutofitColumnsBox, "OptionsNewPivotTableAutofitColumnsOnUpdateCheckBox");
+        var dataPanel = OptionsCategoryPanel(
+            OptionsSectionHeader(OptionsText("Options_DataOptionsForCreatingPivotTables"), topMargin: 0),
+            OptionsLabeled(
+                OptionsText("Options_DefaultReportLayoutForNewPivotTables"),
+                newPivotReportLayoutBox,
+                labelWidth: OptionsDialogPlanner.GeneralLabelWidth,
+                fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth,
+                spacing: OptionsDialogPlanner.GeneralFieldSpacing,
+                margin: new Thickness(0, 0, 0, 8)),
+            OptionsToggleRow(newPivotAutofitColumnsBox, new Thickness(0, 0, 0, 6)));
+        dataPanel.MinWidth = OptionsDialogPlanner.GeneralContentWidth;
+        dataPanel.Spacing = 0;
 
         // ── Proofing ────────────────────────────────────────────────────────────
         var proofingWordsList = new ListBox
@@ -1166,6 +1196,7 @@ public sealed partial class MainWindow
         {
             generalPanel,
             formulasPanel,
+            dataPanel,
             proofingPanel,
             savePanel,
             languagePanel,
@@ -1183,6 +1214,7 @@ public sealed partial class MainWindow
         {
             UiText.Get("Options_CategoryGeneral"),
             UiText.Get("Options_CategoryFormulas"),
+            OptionsText("Options_CategoryData"),
             UiText.Get("Options_CategoryProofing"),
             UiText.Get("Options_CategorySave"),
             OptionsText("Options_CategoryLanguage"),
@@ -1378,7 +1410,10 @@ public sealed partial class MainWindow
                     crashAnalyticsEnabled: crashAnalyticsBox.IsChecked == true,
                     formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true,
                     proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true,
-                    showQuickAnalysisOptionsOnSelection: quickAnalysisSelectionOptionsBox.IsChecked == true))
+                    showQuickAnalysisOptionsOnSelection: quickAnalysisSelectionOptionsBox.IsChecked == true,
+                    newPivotTableReportLayout: PivotOptionsPlanner.ReportLayouts[
+                        Math.Clamp(newPivotReportLayoutBox.SelectedIndex, 0, PivotOptionsPlanner.ReportLayouts.Count - 1)].Value,
+                    newPivotTableAutofitColumnsOnUpdate: newPivotAutofitColumnsBox.IsChecked == true))
             {
                 var inputPresentation = OptionsDialogPlanner.DescribeInputError(inputError);
                 await WarnAndFocusAsync(

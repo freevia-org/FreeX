@@ -286,8 +286,6 @@ public sealed partial class OptionsDialogSourceTests
 
         "OptEaseFeedbackSound",
 
-        "OptEaseQuickAnalysis",
-
         "OptEaseAccessibilityDisplay"
 
     ];
