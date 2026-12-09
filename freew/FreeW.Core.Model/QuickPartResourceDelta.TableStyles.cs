@@ -45,6 +45,12 @@ internal sealed partial class QuickPartResourceDelta
             var style = pair.Value;
             if (style.PreservedTableStyleXml is not { } raw) { result.Add(pair.Key, style); continue; }
             var xml = ReadTableStyle(raw); var changed = false;
+            // The retained Word HSL quantization control is unresolved. A cached RGB is not
+            // authority to project a transformed source theme color into a new document.
+            if (xml.DescendantsAndSelf().Attributes().Any(attribute => attribute.Name == Word + "themeTint"
+                || attribute.Name == Word + "themeShade" || attribute.Name == Word + "themeFillTint"
+                || attribute.Name == Word + "themeFillShade"))
+            { refusal = "Transformed table-style theme colors need verified source quantization."; return false; }
             foreach (var element in xml.DescendantsAndSelf())
             {
                 foreach (var (themeName, literalName, tintName, shadeName) in new[]

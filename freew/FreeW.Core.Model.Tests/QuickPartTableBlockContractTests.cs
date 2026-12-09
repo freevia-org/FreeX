@@ -166,6 +166,25 @@ public sealed class QuickPartTableBlockContractTests
     }
 
     [Fact]
+    public void UnverifiedWordThemeShadeRemainsLosslessInThePayloadButCannotPublishAnImportedLiteral()
+    {
+        var source = Source(); AddTableStyles(source); ((Table)source.Blocks[1]).TableStyleId = "Bands";
+        source.Theme = source.Theme with { PrimaryColorHex = "#C0504D" };
+        var raw = StyleXml("Bands", "<w:basedOn w:val=\"Base\"/><w:tblStylePr w:type=\"firstRow\"><w:tcPr><w:shd w:fill=\"943634\" w:themeFill=\"accent1\" w:themeFillShade=\"BF\"/></w:tcPr></w:tblStylePr>");
+        source.Styles["Bands"] = new DocumentStyle(source.Styles["Bands"]) { PreservedTableStyleXml = raw };
+        var content = Capture(source);
+        content.ExportData().Context.Styles.Single(style => style.Id == "Bands").PreservedTableStyleXml.Should().Be(raw);
+        var destination = Document("LEFTdropRIGHT"); var original = destination.Blocks[0];
+        var bus = new DocumentCommandBus(new Context(destination)); var state = bus.GetCommittedState();
+        QuickPartBodyInsertTarget.TryCapture(destination, 0, 4, 0, 8, out var target, out _).Should().BeTrue();
+        QuickPartBodyInsertCommand.TryPrepare(target!, content, out var command, out var refusal).Should().BeFalse();
+        command.Should().BeNull(); refusal.Should().Contain("quantization");
+        destination.Blocks.Should().ContainSingle().Which.Should().BeSameAs(original);
+        destination.Styles.Should().BeEmpty(); destination.EmbeddedFonts.Should().BeEmpty(); bus.GetCommittedState().Should().Be(state);
+        source.Styles["Bands"].PreservedTableStyleXml.Should().Be(raw);
+    }
+
+    [Fact]
     public void WholeTableValueCaptureDoesNotInventUnrepresentedInsertionParagraphEndpoints()
     {
         var source = Source(); var result = QuickPartRichCapture.CaptureBlocks(source, [new(source.Blocks[1])]);
