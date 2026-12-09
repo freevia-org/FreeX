@@ -322,13 +322,8 @@ public sealed partial class DocumentView
         var pen = new Pen(Brushes.Black, 1);
         foreach (var item in _bodyTextLines.Where(item => item.Block == block))
         {
-            var first = Math.Max(start, item.Line.FirstTextSourceIndex);
-            var last = Math.Min(end, item.Line.FirstTextSourceIndex + item.Line.Length);
-            if (last <= first) continue;
-            var origin = BodyTextOrigin(item);
-            foreach (var bounds in item.Line.GetTextBounds(first, last - first))
+            foreach (var rect in BodySourceBounds(item, start, end))
             {
-                var rect = bounds.Rectangle.Translate(new Vector(origin.X, origin.Y));
                 context.DrawLine(pen, new(rect.Left, rect.Bottom - 1), new(rect.Right, rect.Bottom - 1));
             }
         }
