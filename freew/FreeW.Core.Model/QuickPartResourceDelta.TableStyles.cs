@@ -83,6 +83,11 @@ internal sealed partial class QuickPartResourceDelta
                     var font = ThemeFontTokenResolver.Resolve(token.Value, source);
                     if (font is null)
                     { refusal = "A table-style theme font has no captured source program."; return false; }
+                    // Same-element literal/theme precedence is not inferred from a cached font.
+                    // Equal pairs and theme-only values have one unambiguous source name.
+                    if (element.Attribute(Word + literalName) is { } literal
+                        && !string.Equals(literal.Value, font, StringComparison.OrdinalIgnoreCase))
+                    { refusal = "Conflicting table-style literal and theme fonts need verified source precedence."; return false; }
                     changed = true; element.SetAttributeValue(Word + literalName, font); token.Remove();
                 }
             }

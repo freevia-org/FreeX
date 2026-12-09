@@ -211,6 +211,25 @@ public sealed class QuickPartTableBlockContractTests
     }
 
     [Fact]
+    public void EqualLiteralAndThemeFontCanPublishWithoutChangingTheRawCapturedPair()
+    {
+        var source = Source(); AddTableStyles(source); ((Table)source.Blocks[1]).TableStyleId = "Bands";
+        source.Theme = source.Theme with { BodyFont = "Face" };
+        var raw = StyleXml("Bands", "<w:basedOn w:val=\"Base\"/><w:rPr><w:rFonts w:ascii=\"Face\" w:asciiTheme=\"minorHAnsi\"/></w:rPr>");
+        source.Styles["Bands"] = new DocumentStyle(source.Styles["Bands"])
+        { Run = new RunFormatting { FontFamily = "Face", ThemeFonts = new(Ascii: "minorHAnsi") }, PreservedTableStyleXml = raw };
+        var content = Capture(source); var destination = Document("LEFTdropRIGHT"); var command = Prepare(destination, content);
+        var bus = new DocumentCommandBus(new Context(destination)); bus.Execute(command); command.IsApplied.Should().BeTrue();
+        var table = (Table)destination.Blocks[1]; var xml = XElement.Parse(destination.Styles[table.TableStyleId!].PreservedTableStyleXml!);
+        XNamespace w = xml.Name.Namespace;
+        ((string?)xml.Descendants(w + "rFonts").Single().Attribute(w + "ascii")).Should().Be("Face");
+        xml.Descendants(w + "rFonts").Single().Attribute(w + "asciiTheme").Should().BeNull();
+        content.ExportData().Context.Styles.Single(style => style.Id == "Bands").PreservedTableStyleXml.Should().Be(raw);
+        source.Styles["Bands"].PreservedTableStyleXml.Should().Be(raw);
+        bus.Undo().Should().BeTrue(); destination.Blocks.Should().ContainSingle();
+    }
+
+    [Fact]
     public void WholeTableValueCaptureDoesNotInventUnrepresentedInsertionParagraphEndpoints()
     {
         var source = Source(); var result = QuickPartRichCapture.CaptureBlocks(source, [new(source.Blocks[1])]);
