@@ -1,6 +1,7 @@
 using Avalonia.Input;
 using Avalonia.Input.TextInput;
 using FluentAssertions.Execution;
+using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
