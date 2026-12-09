@@ -142,7 +142,15 @@ public sealed class ParagraphFormattingTarget
         if (_cell is { } cell) capture.Cell(cell.Table, cell.Row, cell.Cell);
         _bodyPath?.CaptureReplayOwnership(capture);
     }
-    internal void ValidateReplayStage(TextDocument document, DocumentOwnershipView view, bool apply)
+    internal void ValidateReplayStage(TextDocument document, DocumentOwnershipView view, bool apply) =>
+        ValidateReplayStageCore(document, view, apply, checkAllRunControls: true);
+
+    // Container ownership/locks only. The formatting command must separately validate its
+    // selected literal ranges and controls; this does not add HF replay certification.
+    internal void ValidateSelectedRunContainerReplayStage(TextDocument document, DocumentOwnershipView view, bool apply) =>
+        ValidateReplayStageCore(document, view, apply, checkAllRunControls: false);
+
+    private void ValidateReplayStageCore(TextDocument document, DocumentOwnershipView view, bool apply, bool checkAllRunControls)
     {
         if (_story is not null || !ReferenceEquals(document, _document)
             || !_paragraphWrapper.SameOwner(view.Wrapper(Paragraph))) throw Stale();
@@ -164,7 +172,7 @@ public sealed class ParagraphFormattingTarget
         if (!apply) return;
         _bodyPath?.ValidateReplayAvailability(view);
         CheckRecordedBlock(Paragraph);
-        if (view.Read<ContentControl?>(Paragraph, "controls").Any(control => Locked(control?.LockMode))) throw LockedError();
+        if (checkAllRunControls && view.Read<ContentControl?>(Paragraph, "controls").Any(control => Locked(control?.LockMode))) throw LockedError();
         if (_cell is { } owner)
         {
             CheckRecordedBlock(owner.Table);
@@ -217,10 +225,15 @@ public sealed class ParagraphFormattingTarget
             || Ordinal < 0 || Ordinal >= cell.Paragraphs.Count || !ReferenceEquals(cell.Paragraphs[Ordinal], Paragraph)) throw Stale();
     }
 
-    internal void ValidateAvailability()
+    internal void ValidateAvailability() => ValidateAvailabilityCore(checkAllRunControls: true);
+
+    // Not complete range permission: callers must check selected runs/controls themselves.
+    internal void ValidateSelectedRunContainerAvailability() => ValidateAvailabilityCore(checkAllRunControls: false);
+
+    private void ValidateAvailabilityCore(bool checkAllRunControls)
     {
         CheckBlock(Paragraph);
-        if (Paragraph.Runs.Any(run => Locked(run.Control?.LockMode))) throw LockedError();
+        if (checkAllRunControls && Paragraph.Runs.Any(run => Locked(run.Control?.LockMode))) throw LockedError();
         if (_cell is { } cell) CheckCell(cell.Table, cell.Row, cell.Cell);
         _bodyPath?.ValidateAvailability();
         if (_story is { } story)
