@@ -131,6 +131,13 @@ public sealed class BodySmallCapsTrailingBreakTests(ITestOutputHelper output)
     }
     private Observation Observe(Scene scene, string name)
     {
+        AssertResolvedZeroSpacing(scene.Document);
+        output.WriteLine("SMALLCAPS_TRAILING_SPACING " + JsonSerializer.Serialize(new
+            { name, defaults = SpacingValues(scene.Document.DefaultParagraph),
+              preservedDefaultsPresent = scene.Document.Preserved.DocumentDefaults is not null,
+              paragraphs = scene.Document.Paragraphs.Select(paragraph => new
+                  { raw = SpacingValues(paragraph.Formatting),
+                    resolved = SpacingValues(ParagraphStyleCascade.Resolve(scene.Document, paragraph)) }) }));
         var paint = Paint.Capture(scene.View.Render); using var bytes = new MemoryStream();
         FreeWAvaloniaPdfExport.Save(scene.View, bytes).Backend.Should().Be(PdfExportBackend.Skia);
         Save(name + ".pdf", bytes.ToArray()); var saved = SmallCapsPdfPhysicalEvidence.Read(bytes.ToArray());
@@ -166,14 +173,31 @@ public sealed class BodySmallCapsTrailingBreakTests(ITestOutputHelper output)
         var d = DocumentEmbeddedFontTests.Document(); d.Blocks.Clear(); d.Styles.Clear(); d.Properties.Clear();
         d.DefaultRun = DocumentEmbeddedFontTests.Formatting() with
             { FontSizePt = 11, LanguageTag = "en-US", ColorHex = "#602B80", KerningMinSizePt = 1, Ligatures = LigatureMode.NoneExplicit };
-        d.DefaultParagraph = ParagraphFormatting.Default with
-            { LineRule = LineSpacingRule.Multiple, LineSpacing = 1, LineSpacingIsSet = true, SpaceBeforePt = 0, SpaceAfterPt = 0 };
-        var first = new Paragraph(); first.Runs.Add(new Run(text, d.DefaultRun with { FontSizePt = points, SmallCaps = small }));
+        d.DefaultParagraph = ExplicitZeroSpacing();
+        var first = new Paragraph { Formatting = ExplicitZeroSpacing() }; first.Runs.Add(new Run(text, d.DefaultRun with { FontSizePt = points, SmallCaps = small }));
         if (terminalMark) first.MarkFormatting = d.DefaultRun with { FontSizePt = 24 };
         d.Blocks.Add(first);
-        if (emptyParagraph) d.Blocks.Add(new Paragraph { MarkFormatting = d.DefaultRun with { FontSizePt = 24 } });
-        var next = new Paragraph(); next.Runs.Add(new Run("NEXT", d.DefaultRun)); d.Blocks.Add(next); return d;
+        if (emptyParagraph) d.Blocks.Add(new Paragraph { Formatting = ExplicitZeroSpacing(), MarkFormatting = d.DefaultRun with { FontSizePt = 24 } });
+        var next = new Paragraph { Formatting = ExplicitZeroSpacing() }; next.Runs.Add(new Run("NEXT", d.DefaultRun)); d.Blocks.Add(next); return d;
     }
+    private static ParagraphFormatting ExplicitZeroSpacing() => ParagraphFormatting.Default with
+        { LineRule = LineSpacingRule.Multiple, LineSpacing = 1, LineSpacingIsSet = true,
+          SpaceBeforePt = 0, SpaceAfterPt = 0, SpaceBeforeIsSet = true, SpaceAfterIsSet = true };
+    private static void AssertResolvedZeroSpacing(TextDocument document)
+    {
+        foreach (var paragraph in document.Paragraphs)
+        {
+            paragraph.Formatting.SpaceBeforeIsSet.Should().BeTrue(); paragraph.Formatting.SpaceAfterIsSet.Should().BeTrue();
+            paragraph.Formatting.SpaceBeforePt.Should().Be(0); paragraph.Formatting.SpaceAfterPt.Should().Be(0);
+            var resolved = ParagraphStyleCascade.Resolve(document, paragraph);
+            resolved.SpaceBeforeIsSet.Should().BeTrue(); resolved.SpaceAfterIsSet.Should().BeTrue();
+            resolved.SpaceBeforePt.Should().Be(0); resolved.SpaceAfterPt.Should().Be(0);
+            resolved.BeforeAutoSpacing.Should().BeFalse(); resolved.AfterAutoSpacing.Should().BeFalse();
+        }
+    }
+    private static object SpacingValues(ParagraphFormatting formatting) => new
+        { formatting.SpaceBeforePt, formatting.SpaceBeforeIsSet, formatting.SpaceAfterPt, formatting.SpaceAfterIsSet,
+          formatting.BeforeAutoSpacing, formatting.AfterAutoSpacing };
     private sealed class Scene : IDisposable
     {
         internal TextDocument Document { get; }
@@ -185,7 +209,8 @@ public sealed class BodySmallCapsTrailingBreakTests(ITestOutputHelper output)
         private int _transitions;
         internal Scene(TextDocument document)
         {
-            Document = document; _owner = new(document); View = new DocumentView();
+            Document = document; AssertResolvedZeroSpacing(document);
+            _owner = new(document); View = new DocumentView();
             _window = new Window { Content = View, Width = 900, Height = 800 };
             _observe = _owner.ObserveCommittedTransitions(_ => _transitions++, _ => { });
             try { View.AttachDocument(_owner); _window.Show(); View.Measure(new Size(816, 1200));
