@@ -251,6 +251,89 @@ public sealed class R124_OptionsDialogMultiWindowStaleSnapshotTests
         }
     }
 
+    [Fact]
+    public async Task R124_UnrelatedOptionsSavesPreserveDistinctWorksheetDisplayFlagsAcrossSheetsAndXlsxRoundTrip()
+    {
+        var previousPath = Environment.GetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable);
+        var optionsPath = Path.Combine(Path.GetTempPath(), $"freex-options-sheet-view-roundtrip-{Guid.NewGuid():N}.json");
+        try
+        {
+            AppOptionsStore.SaveToPath(new AppOptions(), optionsPath).Should().BeTrue();
+            Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, optionsPath);
+
+            await Session.Dispatch(async () =>
+            {
+                var window = new MainWindow([]);
+                try
+                {
+                    window.Show();
+                    window.Session.AddSheet().Success.Should().BeTrue();
+                    window.Session.AddSheet().Success.Should().BeTrue();
+
+                    var sheets = window.Session.Workbook.Sheets.ToArray();
+                    sheets.Should().HaveCount(3);
+                    var expected = new[]
+                    {
+                        (Sheet: sheets[0], Gridlines: true, Headings: true),
+                        (Sheet: sheets[1], Gridlines: false, Headings: true),
+                        (Sheet: sheets[2], Gridlines: true, Headings: false),
+                    };
+
+                    foreach (var item in expected)
+                    {
+                        if (window.Session.ActiveSheet.Id != item.Sheet.Id)
+                            window.Session.SelectSheet(item.Sheet.Id).Should().BeTrue();
+                        window.Session.SetShowGridlines(item.Gridlines).Success.Should().BeTrue();
+                        window.Session.SetShowHeadings(item.Headings).Success.Should().BeTrue();
+                    }
+
+                    foreach (var item in expected)
+                    {
+                        if (window.Session.ActiveSheet.Id != item.Sheet.Id)
+                            window.Session.SelectSheet(item.Sheet.Id).Should().BeTrue();
+
+                        var optionsTask = window.ShowOptionsDialogForTestAsync();
+                        var dialog = FindOwnedOptionsWindow(window);
+                        SelectGeneralCategory(dialog);
+                        var screenTips = GetByAutomationId<CheckBox>(dialog, "OptionsShowScreenTipsCheckBox");
+                        screenTips.IsChecked.Should().NotBeNull();
+                        screenTips.IsChecked = !screenTips.IsChecked;
+                        ClickOk(dialog);
+                        await optionsTask;
+
+                        window.Session.IsShowingGridlines.Should().Be(item.Gridlines);
+                        window.Session.IsShowingHeadings.Should().Be(item.Headings);
+                    }
+
+                    using var saved = new MemoryStream();
+                    new FreeX.Core.IO.XlsxFileAdapter().Save(window.Session.Workbook, saved);
+                    saved.Position = 0;
+                    var reloaded = new FreeX.Core.IO.XlsxFileAdapter().Load(saved);
+                    foreach (var item in expected)
+                    {
+                        var persisted = reloaded.Sheets.Single(sheet => sheet.Name == item.Sheet.Name);
+                        persisted.ShowGridlines.Should().Be(item.Gridlines);
+                        persisted.ShowHeadings.Should().Be(item.Headings);
+                    }
+                }
+                finally
+                {
+                    CloseOwnedWindows(window);
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    window.Close();
+                }
+
+                return true;
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, previousPath);
+            if (File.Exists(optionsPath))
+                File.Delete(optionsPath);
+        }
+    }
+
     private static Window FindOwnedOptionsWindow(MainWindow owner)
     {
         var dialog = owner.OwnedWindows.Single(window =>
