@@ -271,7 +271,7 @@ public static class DocumentCompare
                 {
                     var matchedOriginalTable = tableOrdinal < originalTables.Count ? originalTables[tableOrdinal] : null;
                     tableOrdinal++;
-                    result.Blocks.Add(DiffTableIfMatched(matchedOriginalTable, revisedTable, author, dateXml, settings));
+                    result.Blocks.Add(DiffTableIfMatched(matchedOriginalTable, revisedTable, author, dateXml, settings, original, result));
                 }
                 else
                 {
@@ -1210,18 +1210,22 @@ public static class DocumentCompare
     // Diffs a table pair (F2 fix). When `original` is null (no table sits at the matching ordinal position
     // -- see the comment on CompareCore's `originalTables`) the whole table is new to this comparison and
     // is cloned through unmarked, exactly as before this fix. When `original` is non-null but the two
-    // tables' shapes differ (a different row count, or any row pair with a different cell count), diffing
-    // cell-by-cell would require guessing which row/column was added or removed, so this also falls back to
-    // cloning revised through unmarked rather than risking a wrong structural alignment. Only when both
+    // tables' shapes differ, only a unique unchanged literal prefix followed by trailing rows on one
+    // side has an unambiguous structural correspondence. Other dimension mismatches retain the unmarked
+    // fallback rather than guessing an alignment. When both
     // tables have identical row/column shape does this diff each cell's paragraph content against its
     // positional counterpart, using the same engine as table cells everywhere else (DiffParagraphList).
     // Nested tables inside a cell are not diffed either way (out of scope for this fix): they are always
     // cloned through unmarked.
-    private static Table DiffTableIfMatched(Table? original, Table revised, string author, string? dateXml, CompareSettings settings)
+    private static Table DiffTableIfMatched(Table? original, Table revised, string author, string? dateXml, CompareSettings settings,
+        TextDocument originalDocument, TextDocument resultDocument)
     {
         // Structural controls own whole rows/cells. Fine-grained diff cannot preserve their boundaries.
         if (HasTableControls(revised) || original is not null && HasTableControls(original))
             return (Table)CloneBlock(revised);
+        if (original is not null && original.Rows.Count != revised.Rows.Count
+            && TryDiffUniqueTrailingRows(original, revised, originalDocument, resultDocument, author, dateXml, settings, out var trailing))
+            return trailing!;
         if (original is null
             || original.Rows.Count != revised.Rows.Count
             || original.Rows.Zip(revised.Rows, (o, r) => o.Cells.Count == r.Cells.Count).Any(sameShape => !sameShape))
@@ -1267,6 +1271,126 @@ public static class DocumentCompare
         }
         return clone;
     }
+
+    // This is a trailing-row policy, not a row LCS: all shared rows must be identical in order,
+    // values and formatting, and each row's literal identity must be unique within its source table.
+    private static bool TryDiffUniqueTrailingRows(Table original, Table revised, TextDocument originalDocument,
+        TextDocument resultDocument, string author, string? dateXml, CompareSettings settings, out Table? result)
+    {
+        result = null;
+        var inserted = revised.Rows.Count > original.Rows.Count;
+        if (!(inserted ? settings.Insertions : settings.Deletions)
+            || !OrdinaryTrailingRowTable(original) || !OrdinaryTrailingRowTable(revised)
+            || !SameTrailingTableProperties(original, revised)
+            || !SameTrailingRowContext(originalDocument, resultDocument)) return false;
+        var originalKeys = original.Rows.Select(TrailingRowKey).ToArray();
+        var revisedKeys = revised.Rows.Select(TrailingRowKey).ToArray();
+        if (originalKeys.Distinct(StringComparer.Ordinal).Count() != originalKeys.Length
+            || revisedKeys.Distinct(StringComparer.Ordinal).Count() != revisedKeys.Length) return false;
+        var shared = Math.Min(original.Rows.Count, revised.Rows.Count);
+        for (var index = 0; index < shared; index++)
+            if (originalKeys[index] != revisedKeys[index] || !SameTrailingRow(original.Rows[index], revised.Rows[index])) return false;
+        // The existing cloner preserves all row/cell/paragraph values and detaches mutable owners.
+        // Prior revisions were excluded above, so no earlier review role is overwritten here.
+        result = (Table)CloneBlock(inserted ? revised : original);
+        foreach (var row in result.Rows.Skip(shared))
+        {
+            row.RowRevision = inserted ? RevisionKind.Inserted : RevisionKind.Deleted;
+            row.RowRevisionAuthor = author; row.RowRevisionDateXml = dateXml;
+        }
+        return true;
+    }
+
+    private static bool OrdinaryTrailingRowTable(Table table) => table.Rows.Count > 0 && table.ColumnCount > 0
+        && table.BlockContentControl is null && table.BlockCustomXml is null
+        && table.Rows.All(row => row.RowContentControl is null && row.GridBefore == 0 && row.GridAfter == 0
+            && row.RowRevision == RevisionKind.None && row.RowRevisionAuthor is null && row.RowRevisionDateXml is null
+            && row.Cells.Count == table.ColumnCount && row.Cells.All(cell => cell.CellContentControl is null
+                && cell.GridSpan == 1 && cell.VerticalMerge == VerticalMergeState.None
+                && cell.NestedTables.Count == 0 && cell.NestedTableParagraphOffsets.Count == 0 && cell.Paragraphs.Count > 0
+                && cell.Paragraphs.All(p => p.BlockContentControl is null && p.BlockCustomXml is null
+                    && p.MarkRevision == RevisionKind.None && p.MarkRevisionAuthor is null && p.MarkRevisionDateXml is null
+                    && p.ParagraphFormatRevision is null && p.SectionBreak is null && p.PreservedNumbering is null
+                    && p.Formatting.ListKind == ListKind.None && p.BookmarkNames.Count == 0 && p.BookmarkBoundaries.Count == 0
+                    && p.SpanningFieldStart is null && p.SpanningFieldOwner is null && !p.EndsSpanningField
+                    && p.DropCap is null && p.Frame is null && p.LegacyTextBoxFrame is null && p.FrameHorizontalAlignment is null
+                    && TrailingRowEffectsAreSelfContained(p.MarkFormatting?.TextEffects)
+                    && p.Runs.All(run => !StoryParagraphRunEditPlanner.IsAtomic(run) && run.Control is null
+                        && run.Revision == RevisionKind.None && run.RevisionAuthor is null && run.RevisionDateXml is null
+                        && run.FormatRevision is null && run.NestedRevision is null && run.MoveRevisionId is null
+                        && run.CommentId is null && !run.IsCommentReference && run.HyperlinkAnchor is null
+                        && !run.FieldLocked && !run.FieldCodeVisible && TrailingRowEffectsAreSelfContained(run.Formatting.TextEffects)))));
+
+    private static bool TrailingRowEffectsAreSelfContained(RunTextEffects? effects)
+    {
+        if (effects is null) return true;
+        foreach (var xml in new[] { effects.Glow, effects.Shadow, effects.Reflection, effects.Outline,
+            effects.Fill, effects.Scene3D, effects.Props3D, effects.ContextualAlternates }.OfType<string>())
+        {
+            try
+            {
+                using var reader = System.Xml.XmlReader.Create(new System.IO.StringReader(xml), new System.Xml.XmlReaderSettings
+                    { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+                var effect = System.Xml.Linq.XElement.Load(reader);
+                if (effect.DescendantsAndSelf().SelectMany(element => element.Attributes()).Any(attribute => attribute.Name.NamespaceName is
+                    "http://schemas.openxmlformats.org/officeDocument/2006/relationships" or "http://purl.oclc.org/ooxml/officeDocument/relationships")) return false;
+            }
+            catch (System.Xml.XmlException) { return false; }
+        }
+        return true;
+    }
+
+    private static string TrailingRowKey(TableRow row)
+    {
+        var key = new System.Text.StringBuilder();
+        key.Append(row.Cells.Count).Append(':');
+        foreach (var cell in row.Cells)
+        {
+            key.Append(cell.Paragraphs.Count).Append(':');
+            foreach (var p in cell.Paragraphs) key.Append(p.PlainText.Length).Append(':').Append(p.PlainText);
+        }
+        return key.ToString();
+    }
+
+    private static bool SameTrailingTableProperties(Table a, Table b) => Equals(a.Formatting, b.Formatting)
+        && a.TableStyleId == b.TableStyleId && Equals(a.Borders, b.Borders)
+        && a.PreferredWidthPt == b.PreferredWidthPt && a.PreferredWidthPercent == b.PreferredWidthPercent
+        && a.Alignment == b.Alignment && a.IndentFromLeftPt == b.IndentFromLeftPt && Equals(a.FloatingPosition, b.FloatingPosition)
+        && a.FloatingTableAllowsOverlap == b.FloatingTableAllowsOverlap && a.RightToLeft == b.RightToLeft
+        && Equals(a.DefaultCellMargins, b.DefaultCellMargins) && a.CellSpacingPt == b.CellSpacingPt
+        && a.AutoFit == b.AutoFit && a.ColumnWidthsPt.SequenceEqual(b.ColumnWidthsPt);
+
+    private static bool SameTrailingRow(TableRow a, TableRow b) => a.HeightPt == b.HeightPt && a.HeightRule == b.HeightRule
+        && a.AllowBreakAcrossPages == b.AllowBreakAcrossPages && a.IsRepeatingHeader == b.IsRepeatingHeader
+        && a.Cells.Zip(b.Cells).All(pair => SameTrailingCell(pair.First, pair.Second));
+    private static bool SameTrailingCell(TableCell a, TableCell b) => a.ShadingColorHex == b.ShadingColorHex
+        && Equals(a.PreferredWidth, b.PreferredWidth) && a.VerticalAlignment == b.VerticalAlignment
+        && Equals(a.Margins, b.Margins) && Equals(a.Borders, b.Borders) && a.TextDirection == b.TextDirection
+        && a.WrapText == b.WrapText && a.FitText == b.FitText && a.Paragraphs.Count == b.Paragraphs.Count
+        && a.Paragraphs.Zip(b.Paragraphs).All(pair => new ShapeTextParagraphState(pair.First).SameValues(new(pair.Second))
+            && SameTrailingParagraphFormat(pair.First.Formatting, pair.Second.Formatting));
+    private static bool SameTrailingParagraphFormat(ParagraphFormatting a, ParagraphFormatting b) =>
+        (a with { TabStops = b.TabStops }) == b && a.TabStops.SequenceEqual(b.TabStops)
+        && a.InheritedLineSpacing.ExportState() == b.InheritedLineSpacing.ExportState()
+        && a.InheritedParagraphSpacing.ExportState() == b.InheritedParagraphSpacing.ExportState();
+
+    // Deleted-side raw properties must keep resolving in the result. Compare has no general resource
+    // importer: differing defaults, style definitions, theme graphs or embedded faces are a separate gap.
+    private static bool SameTrailingRowContext(TextDocument source, TextDocument result) => source.DefaultRun == result.DefaultRun
+        && TrailingRowEffectsAreSelfContained(source.DefaultRun.TextEffects)
+        && SameTrailingParagraphFormat(source.DefaultParagraph, result.DefaultParagraph)
+        && source.Theme == result.Theme && source.ThemeScriptFonts == result.ThemeScriptFonts
+        && source.Theme.NativeThemeXml == result.Theme.NativeThemeXml && source.Theme.NativeThemePartName == result.Theme.NativeThemePartName
+        && source.Theme.NativeResources.Count == 0 && result.Theme.NativeResources.Count == 0
+        && source.Styles.All(pair => result.Styles.TryGetValue(pair.Key, out var style)
+            && NamedStyleCatalogDeltaCommand.SameDefinition(pair.Value, style) && TrailingRowEffectsAreSelfContained(pair.Value.Run.TextEffects)
+            && SameTrailingParagraphFormat(pair.Value.Paragraph, style.Paragraph))
+        && source.EmbeddedFonts.All(font => result.EmbeddedFonts.Count(other => other.Family == font.Family) == 1
+            && result.EmbeddedFonts.Any(other => other.Family == font.Family
+                && SameTrailingFontBytes(font.Regular, other.Regular) && SameTrailingFontBytes(font.Bold, other.Bold)
+                && SameTrailingFontBytes(font.Italic, other.Italic) && SameTrailingFontBytes(font.BoldItalic, other.BoldItalic)));
+    private static bool SameTrailingFontBytes(byte[]? a, byte[]? b) => ReferenceEquals(a, b)
+        || a is not null && b is not null && a.AsSpan().SequenceEqual(b);
 
     private static bool HasTableControls(Table table) => table.Rows.Any(row => row.RowContentControl is not null
         || row.Cells.Any(cell => cell.CellContentControl is not null || cell.NestedTables.Any(HasTableControls)));

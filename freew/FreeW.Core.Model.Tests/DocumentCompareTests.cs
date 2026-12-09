@@ -1312,11 +1312,11 @@ public class DocumentCompareTests
         cellRuns.Should().Contain(r => r.Revision == RevisionKind.None); // "amount: $" is common to both
     }
 
-    // Sibling: when the two tables' shapes don't match (here, an extra revised row), diffing cell-by-cell
-    // would require guessing which row was added -- must fall back to cloning revised through unmarked
-    // exactly as when there is no original counterpart at all, not fabricate a wrong alignment.
+    // Capability requalification: this unique unchanged-prefix append now has a row-level revision.
+    // The original run-only oracle stays intact: structural row insertion does not imply cell-run
+    // revisions. Ambiguous dimension mismatches retain independent fallback controls.
     [Fact]
-    public void Compare_TableDimensionMismatch_FallsBackToUnmarkedCloneInsteadOfGuessingAlignment()
+    public void Compare_UniqueTrailingRow_IsTrackedWithoutFabricatingCellRunRevisions()
     {
         var original = new TextDocument();
         var originalTable = Table.Create(1, 1);
@@ -1334,6 +1334,9 @@ public class DocumentCompareTests
         var cellRuns = result.Blocks.OfType<Table>().Single().Rows.SelectMany(r => r.Cells)
             .SelectMany(c => c.Paragraphs).SelectMany(p => p.Runs).ToList();
         cellRuns.Should().OnlyContain(r => r.Revision == RevisionKind.None);
+        var rows = result.Blocks.OfType<Table>().Single().Rows;
+        rows[0].RowRevision.Should().Be(RevisionKind.None); rows[1].RowRevision.Should().Be(RevisionKind.Inserted);
+        TrackChanges.HasRevisions(result).Should().BeTrue();
     }
 
     // -----------------------------------------------------------------------
