@@ -1,5 +1,6 @@
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
+using FreeW.Core.IO;
 
 namespace FreeW.App.Presentation.Tests.Editing;
 
@@ -192,6 +193,51 @@ public sealed class BodyCharacterStyleUpdateTests
         next.Runs.Single().Should().BeSameAs(nextRun); nextRun.StyleId.Should().Be("Emphasis");
         session.Commands.Redo().Should().BeTrue(); paragraph.Runs.Single().StyleId.Should().BeNull();
         next.Runs.Single().Should().BeSameAs(nextRun); nextRun.StyleId.Should().Be("Emphasis");
+    }
+
+    [Fact]
+    public void PartialStyleOnlyClearPreservesFullBookmarkOffsetsAndExactHistoryBoundaries()
+    {
+        var (session, document, paragraph, original) = Source("Strong");
+        var start = new BookmarkBoundary("all", BookmarkBoundaryKind.Start, 0, "All");
+        var end = new BookmarkBoundary("all", BookmarkBoundaryKind.End, 1);
+        paragraph.BookmarkBoundaries.AddRange([start, end]);
+        AssertRange(paragraph); AssertExport();
+        session.TryApplyRunFormatting([Range(1, 3)], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        paragraph.Runs.Select(run => run.Text).Should().Equal("a", "bc", "d");
+        paragraph.Runs.Select(run => run.StyleId).Should().Equal("Strong", null, "Strong");
+        var acceptedRuns = paragraph.Runs.ToArray(); var acceptedBoundaries = paragraph.BookmarkBoundaries.ToArray();
+        paragraph.BookmarkBoundaries.Select(value => value.RunIndex).Should().Equal(0, 3);
+        AssertRange(paragraph); AssertExport();
+        session.Commands.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(original);
+        paragraph.BookmarkBoundaries.Should().Equal(start, end);
+        paragraph.BookmarkBoundaries[0].Should().BeSameAs(start); paragraph.BookmarkBoundaries[1].Should().BeSameAs(end);
+        original[0].StyleId.Should().Be("Strong"); AssertRange(paragraph); AssertExport();
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.Redo().Should().BeTrue();
+        paragraph.Runs.Should().Equal(acceptedRuns); paragraph.BookmarkBoundaries.Should().Equal(acceptedBoundaries);
+        for (var index = 0; index < acceptedBoundaries.Length; index++)
+            paragraph.BookmarkBoundaries[index].Should().BeSameAs(acceptedBoundaries[index]);
+        AssertRange(paragraph); AssertExport(); session.Commands.CanRedo.Should().BeFalse();
+
+        static void AssertRange(Paragraph source)
+        {
+            source.PlainText.Should().Be("abcd"); source.BookmarkBoundaries.Should().HaveCount(2);
+            source.BookmarkBoundaries.Select(value => value.PairKey).Should().Equal("all", "all");
+            source.BookmarkBoundaries.Select(value => value.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
+            var offsets = source.BookmarkBoundaries.Select(boundary => source.Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length)).ToArray();
+            offsets.Should().Equal(0, 4); source.PlainText[offsets[0]..offsets[1]].Should().Be("abcd");
+        }
+        void AssertExport()
+        {
+            var runs = paragraph.Runs.ToArray(); var boundaries = paragraph.BookmarkBoundaries.ToArray();
+            using var bytes = new MemoryStream(); DocxWriter.Write(document, bytes); bytes.Position = 0;
+            var fresh = DocxReader.Read(bytes); var loaded = fresh.Paragraphs.Single();
+            loaded.BookmarkBoundaries.Select(value => value.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
+            var offsets = loaded.BookmarkBoundaries.Select(boundary => loaded.Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length)).ToArray();
+            offsets.Should().Equal(0, 4); loaded.PlainText[offsets[0]..offsets[1]].Should().Be("abcd");
+            paragraph.Runs.Should().Equal(runs); paragraph.BookmarkBoundaries.Should().Equal(boundaries);
+        }
     }
 
     private static DocumentTextRange Range(int start, int end) => new(new(0, start), new(0, end));

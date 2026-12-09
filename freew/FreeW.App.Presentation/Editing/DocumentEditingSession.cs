@@ -2488,6 +2488,8 @@ public sealed class DocumentEditingSession
         private readonly RetainedRunSnapshot _beforeValues;
         private readonly RunFormatting? _beforeMark;
         private readonly RunFormatting _markSeed;
+        private readonly BookmarkBoundary[] _beforeBookmarks;
+        private readonly IReadOnlyList<BookmarkBoundaryMapper.Position> _bookmarkPositions;
         private readonly (int Start, int End)[] _ranges;
         private readonly bool _includesMark, _track, _doNotTrack, _final;
         private readonly ProtectionSettings _protection;
@@ -2496,6 +2498,7 @@ public sealed class DocumentEditingSession
         private NoteRunState[]? _afterState;
         private RetainedRunSnapshot? _afterValues;
         private RunFormatting? _afterMark;
+        private BookmarkBoundary[]? _afterBookmarks;
         private bool _applied, _started, _pureRefusal;
         public BodyCharacterFormattingCommand(TextDocument document, int index, Paragraph paragraph,
             IReadOnlyList<(int Start, int End)> ranges, bool includesMark, string label)
@@ -2506,6 +2509,8 @@ public sealed class DocumentEditingSession
             _beforeState = _before.Select(run => new NoteRunState(run)).ToArray();
             _beforeValues = new(_before); _beforeMark = paragraph.MarkFormatting;
             _markSeed = ParagraphMarkFormatting.GetRawSeed(paragraph); _sourcePolicy = new(paragraph);
+            _beforeBookmarks = paragraph.BookmarkBoundaries.ToArray();
+            _bookmarkPositions = BookmarkBoundaryMapper.Capture(paragraph).ToArray();
             _includesMark = includesMark; _track = document.TrackRevisions;
             _doNotTrack = document.DoNotTrackFormatting; _final = document.MarkedAsFinal; _protection = document.Protection;
             var merged = new List<(int Start, int End)>();
@@ -2522,12 +2527,14 @@ public sealed class DocumentEditingSession
             256L + _beforeValues.EstimatedBytes + (_afterValues?.EstimatedBytes ?? 0) + _sourcePolicy.EstimatedBytes
             + _beforeTemplate.Sum(run => 384L + run.Text.Length * 2L)
             + _beforeState.Sum(state => (long)state.EstimatedBytes)
-            + (_afterState?.Sum(state => (long)state.EstimatedBytes) ?? 0));
+            + (_afterState?.Sum(state => (long)state.EstimatedBytes) ?? 0)
+            + (_beforeBookmarks.LongLength + (_afterBookmarks?.LongLength ?? 0)) * 128L);
+
         bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _pureRefusal;
         public bool ChangesSource { get; private set; }
         public bool IsAvailable => _owner.IsCurrent && Available();
         public bool IsPreparedSourceCurrent => IsAvailable && InitialPolicyCurrent()
-            && _sourcePolicy.SameValues(new(Source)) && Matches(_before, _beforeState, _beforeMark);
+            && _sourcePolicy.SameValues(new(Source)) && Matches(_before, _beforeState, _beforeMark, _beforeBookmarks);
         private bool InitialPolicyCurrent() => _document.TrackRevisions == _track
             && _document.DoNotTrackFormatting == _doNotTrack && _document.MarkedAsFinal == _final
             && _document.Protection == _protection;
@@ -2542,9 +2549,15 @@ public sealed class DocumentEditingSession
                     preserveUnchangedRunBoundaries: true);
             if (_includesMark && transform(_markSeed) is { } mark && mark != _markSeed)
                 detached.MarkFormatting = mark;
+            // Bookmark positions address run boundaries, not character offsets. Resolve their
+            // original offsets against the detached split runs before retaining the after-state.
+            detached.BookmarkBoundaries.AddRange(_beforeBookmarks);
+            BookmarkBoundaryMapper.Restore(detached, _bookmarkPositions);
+            _afterBookmarks = detached.BookmarkBoundaries.ToArray();
             _after = detached.Runs.ToArray(); _afterState = _after.Select(run => new NoteRunState(run)).ToArray();
             _afterValues = new(_after); _afterMark = detached.MarkFormatting;
-            ChangesSource = !_beforeState.SequenceEqual(_afterState) || _beforeMark != _afterMark;
+            ChangesSource = !_beforeState.SequenceEqual(_afterState) || _beforeMark != _afterMark
+                || !_beforeBookmarks.SequenceEqual(_afterBookmarks);
         }
         private bool Available()
         {
@@ -2565,18 +2578,20 @@ public sealed class DocumentEditingSession
             }
             return true;
         }
-        private bool Matches(Run[] runs, NoteRunState[] states, RunFormatting? mark) =>
+        private bool Matches(Run[] runs, NoteRunState[] states, RunFormatting? mark, BookmarkBoundary[] bookmarks) =>
             Source.Runs.Count == runs.Length && Source.Runs.Zip(runs).All(pair => ReferenceEquals(pair.First, pair.Second))
-            && Source.Runs.Select(run => new NoteRunState(run)).SequenceEqual(states) && Source.MarkFormatting == mark;
+            && Source.Runs.Select(run => new NoteRunState(run)).SequenceEqual(states) && Source.MarkFormatting == mark
+            && Source.BookmarkBoundaries.SequenceEqual(bookmarks);
         private void Guard(IDocumentCommandContext context, bool undo)
         {
             _pureRefusal = false;
             var document = context.Document; // Caller code precedes the final callback-free raw witness.
             _pureRefusal = true;
             _owner.Validate(document);
-            if (_after is null || _afterState is null || _afterValues is null
+            if (_after is null || _afterState is null || _afterValues is null || _afterBookmarks is null
                 || !undo && (!Available() || !_started && (!InitialPolicyCurrent() || !_sourcePolicy.SameValues(new(Source))))
-                || !Matches(undo ? _after : _before, undo ? _afterState : _beforeState, undo ? _afterMark : _beforeMark))
+                || !Matches(undo ? _after : _before, undo ? _afterState : _beforeState,
+                    undo ? _afterMark : _beforeMark, undo ? _afterBookmarks : _beforeBookmarks))
             { _pureRefusal = true; throw new InvalidOperationException("The BODY character-formatting source changed."); }
         }
         public bool HasEffect(IDocumentCommandContext context) { Guard(context, false); return ChangesSource; }
@@ -2584,19 +2599,22 @@ public sealed class DocumentEditingSession
         {
             Guard(context, false);
             if (_applied) throw new InvalidOperationException("The BODY character-formatting edit is already applied.");
-            Source.Runs.EnsureCapacity(_after!.Length);
+            Source.Runs.EnsureCapacity(_after!.Length); Source.BookmarkBoundaries.EnsureCapacity(_afterBookmarks!.Length);
             var runs = _afterValues!.Restore();
             _pureRefusal = false;
             Source.Runs.Clear(); Source.Runs.AddRange(runs); Source.MarkFormatting = _afterMark;
+            Source.BookmarkBoundaries.Clear(); Source.BookmarkBoundaries.AddRange(_afterBookmarks);
             _applied = true; _started = true;
         }
         public void Revert(IDocumentCommandContext context)
         {
             if (!_applied) return;
             Guard(context, true); Source.Runs.EnsureCapacity(_before.Length);
+            Source.BookmarkBoundaries.EnsureCapacity(_beforeBookmarks.Length);
             var runs = _beforeValues.Restore();
             _pureRefusal = false;
-            Source.Runs.Clear(); Source.Runs.AddRange(runs); Source.MarkFormatting = _beforeMark; _applied = false;
+            Source.Runs.Clear(); Source.Runs.AddRange(runs); Source.MarkFormatting = _beforeMark;
+            Source.BookmarkBoundaries.Clear(); Source.BookmarkBoundaries.AddRange(_beforeBookmarks); _applied = false;
         }
         void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Guard(context, false);
         void IDocumentCommandOwnershipPreflight.ValidateRevertOwnership(IDocumentCommandContext context)
@@ -2612,6 +2630,7 @@ public sealed class DocumentEditingSession
             var states = apply ? _beforeState : _afterState!;
             if (!view.Read<Run>(Source, "runs").SequenceEqual(runs, ReferenceEqualityComparer.Instance)
                 || !view.Read<NoteRunState>(Source, "note-runs").SequenceEqual(states)
+                || !view.Read<BookmarkBoundary>(Source, "note-bookmarks").SequenceEqual(apply ? _beforeBookmarks : _afterBookmarks!)
                 || apply && !Available())
                 throw new InvalidOperationException("The recorded BODY character-formatting owner changed.");
         }
