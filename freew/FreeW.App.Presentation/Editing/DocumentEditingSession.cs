@@ -722,11 +722,16 @@ public sealed class DocumentEditingSession
         var document = Document;
         var bus = _commands;
         var targets = new Dictionary<int, List<(int Start, int End)>>();
+        var marks = selectedParagraphMarkBlockIndices.ToHashSet();
+        foreach (var index in marks)
+        {
+            if (index < 0 || index >= document.Blocks.Count || document.Blocks[index] is not Paragraph) return false;
+            targets.TryAdd(index, []);
+        }
         foreach (var requested in ranges)
         {
             var range = requested.Normalize();
-            if (range.IsCollapsed || range.Start.BlockIndex < 0 || range.End.BlockIndex >= document.Blocks.Count)
-                return false;
+            if (range.Start.BlockIndex < 0 || range.End.BlockIndex >= document.Blocks.Count) return false;
             for (var index = range.Start.BlockIndex; index <= range.End.BlockIndex; index++)
             {
                 if (document.Blocks[index] is not Paragraph paragraph) return false;
@@ -735,15 +740,12 @@ public sealed class DocumentEditingSession
                 var end = index == range.End.BlockIndex ? range.End.Offset : text.Length;
                 if (start < 0 || end < start || end > text.Length
                     || SplitsSurrogate(text, start) || SplitsSurrogate(text, end)) return false;
+                // Renderer projections include empty text endpoints on otherwise nonempty
+                // selections. Validate them, then leave mark ownership to the explicit mark list.
+                if (end == start) continue;
                 if (!targets.TryGetValue(index, out var spans)) targets.Add(index, spans = []);
-                if (end > start) spans.Add((start, end));
+                spans.Add((start, end));
             }
-        }
-        var marks = selectedParagraphMarkBlockIndices.ToHashSet();
-        foreach (var index in marks)
-        {
-            if (index < 0 || index >= document.Blocks.Count || document.Blocks[index] is not Paragraph) return false;
-            targets.TryAdd(index, []);
         }
         if (targets.Count == 0) return false;
         // Capture every owner/raw source BEFORE invoking a transform or review-identity provider.

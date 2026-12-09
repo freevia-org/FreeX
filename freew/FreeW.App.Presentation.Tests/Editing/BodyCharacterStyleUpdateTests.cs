@@ -131,6 +131,65 @@ public sealed class BodyCharacterStyleUpdateTests
         session.Commands.CanUndo.Should().BeFalse();
     }
 
+    [Fact]
+    public void EmptySelectedMarkAndLaterStyledTextClearTogetherWithoutInventingAnEmptyRun()
+    {
+        var (session, document, tail, original) = Source("Strong");
+        var mark = RunFormatting.Default with { Bold = true };
+        var empty = new Paragraph { MarkFormatting = mark };
+        document.Blocks.Insert(0, empty);
+        var ranges = new[] { Range(0, 0), new DocumentTextRange(new(1, 0), new(1, 4)) };
+        session.TryApplyRunFormatting(ranges, [0], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        document.Blocks.Should().Equal(empty, tail); empty.Runs.Should().BeEmpty();
+        empty.MarkFormatting.Should().Be(RunFormatting.Default); tail.Runs.Single().StyleId.Should().BeNull();
+        session.Commands.Undo().Should().BeTrue();
+        empty.MarkFormatting.Should().BeSameAs(mark); empty.Runs.Should().BeEmpty();
+        tail.Runs.Should().Equal(original); original[0].StyleId.Should().Be("Strong");
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.Redo().Should().BeTrue();
+        empty.MarkFormatting.Should().Be(RunFormatting.Default); empty.Runs.Should().BeEmpty();
+        tail.Runs.Single().StyleId.Should().BeNull();
+    }
+
+    [Fact]
+    public void ExplicitMarkOnlySelectionUsesRawMarkHistoryAndUnselectedCollapsedRangeStillRefuses()
+    {
+        var document = TextDocument.CreateEmpty(); document.Blocks.Clear();
+        var mark = RunFormatting.Default with { Italic = true };
+        var paragraph = new Paragraph { MarkFormatting = mark }; document.Blocks.Add(paragraph);
+        var session = new DocumentEditingSession(); session.LoadDocument(document);
+        session.TryApplyRunFormatting([Range(0, 0)], [0], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        paragraph.MarkFormatting.Should().Be(RunFormatting.Default); paragraph.Runs.Should().BeEmpty();
+        session.Commands.Undo().Should().BeTrue(); paragraph.MarkFormatting.Should().BeSameAs(mark);
+        session.TryApplyRunFormatting([Range(0, 0)], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeFalse();
+        paragraph.MarkFormatting.Should().BeSameAs(mark); paragraph.Runs.Should().BeEmpty();
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.CanRedo.Should().BeTrue();
+        session.Commands.Redo().Should().BeTrue(); paragraph.MarkFormatting.Should().Be(RunFormatting.Default);
+        paragraph.Runs.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void FinalUnmarkedZeroLengthEndpointDoesNotRefuseTheEarlierSelectedTextAndMark()
+    {
+        var (session, document, paragraph, original) = Source("Strong");
+        var mark = RunFormatting.Default with { Italic = true }; paragraph.MarkFormatting = mark;
+        var next = new Paragraph(); var nextRun = new Run("next") { StyleId = "Emphasis" };
+        next.Runs.Add(nextRun); document.Blocks.Add(next);
+        var ranges = new[] { Range(0, 4), new DocumentTextRange(new(1, 0), new(1, 0)) };
+        session.TryApplyRunFormatting(ranges, [0], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        paragraph.Runs.Single().StyleId.Should().BeNull(); paragraph.MarkFormatting.Should().Be(RunFormatting.Default);
+        next.Runs.Should().ContainSingle().Which.Should().BeSameAs(nextRun);
+        nextRun.Text.Should().Be("next"); nextRun.StyleId.Should().Be("Emphasis"); next.MarkFormatting.Should().BeNull();
+        session.Commands.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(original);
+        paragraph.MarkFormatting.Should().BeSameAs(mark); session.Commands.CanUndo.Should().BeFalse();
+        next.Runs.Single().Should().BeSameAs(nextRun); nextRun.StyleId.Should().Be("Emphasis");
+        session.Commands.Redo().Should().BeTrue(); paragraph.Runs.Single().StyleId.Should().BeNull();
+        next.Runs.Single().Should().BeSameAs(nextRun); nextRun.StyleId.Should().Be("Emphasis");
+    }
+
     private static DocumentTextRange Range(int start, int end) => new(new(0, start), new(0, end));
     private static (DocumentEditingSession Session, TextDocument Document, Paragraph Paragraph, Run[] Runs) Source(string? style)
     {
