@@ -154,7 +154,7 @@ public sealed class BodyUnicodeAllCapsReferenceTests
         // Independent, explicit-language shaping verifies entire literal coverage, including
         // combining clusters. Glyph count is deliberately not equated with UTF-16 length.
         var first = result.Paint.Runs.First();
-        FontFeature[] features = [Feature("kern"), Feature("liga"), Feature("clig"), Feature("hlig"), Feature("dlig")];
+        FontFeature[] features = [Feature("kern"), Feature("liga"), Feature("clig"), Feature("hlig"), Feature("dlig"), Feature("calt")];
         using var shaped = TextShaper.Current.ShapeText(text.AsMemory(), new TextShaperOptions(
             first.Typeface, first.EmSizeDip, 0, CultureInfo.GetCultureInfo("en-US"), 0, 0, features));
         var glyphs = shaped.ToArray(); glyphs.Should().NotBeEmpty().And.OnlyContain(glyph => glyph.GlyphIndex != 0);
