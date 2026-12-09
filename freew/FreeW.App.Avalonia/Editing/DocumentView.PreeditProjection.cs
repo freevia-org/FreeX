@@ -86,7 +86,8 @@ public sealed partial class DocumentView
 
     private PreeditRenderOwner? PrepareBodyPreedit(DocumentTextInputMethodClient client, TextInputMethodContext context)
     {
-        if (!IsBodyPreeditContext(context) || CaptureExternalMutationInvocation() is not { } invocation) return null;
+        if (!IsBodyPreeditContext(context) || context.Paragraph!.Runs.Any(run => run.StyleId is not null)
+            || CaptureExternalMutationInvocation() is not { } invocation) return null;
         var source = context.Document;
         var paragraph = context.Paragraph!;
         // DOCX omits a plain empty text run while the canonical model still owns it. Only a
