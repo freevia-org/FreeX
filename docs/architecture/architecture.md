@@ -414,11 +414,12 @@ shape names from related worksheet drawing parts into nullable `DrawingAnchor` a
 anchor immediately to the right of the connected PivotTable target range so the existing drawing path can show them
 without requiring a save/load round trip. Timeline authoring requires at least one real `DateTimeValue` in the selected
 source field, matching the timeline filtering command's date-row semantics instead of treating ordinary numbers as date serials.
-`MainWindow` passes anchored slicers/timelines connected to PivotTables on the active
-sheet into `GridView`, which maps the two-cell anchors to viewport pixels and redraws lightweight native-control visuals
-or object placeholders. Exact Excel styling and placement on sheets that differ from the connected PivotTable sheet remain
-partial because the model does not yet persist the owning worksheet for native control drawing parts; unsupported drawing
-XML remains package-preserved.
+The XLSX reader resolves each slicer/timeline drawing's host worksheet from the worksheet-to-drawing relationship
+chain. WPF and Avalonia render the anchored control only on that host worksheet; its PivotTable connections continue to
+control which data it filters, including when those PivotTables are on other sheets. Models without host-sheet metadata
+retain the connected-PivotTable-sheet fallback. Both hosts map the two-cell anchor to viewport pixels and redraw a
+lightweight native-control visual or placeholder. Exact Excel styling remains partial, and unsupported drawing XML
+remains package-preserved.
 
 Structured table authoring stays command-owned. `CreateStructuredTableCommand` creates the model metadata and
 `CreateStyledStructuredTableCommand` layers visible banding as one undoable operation. Loaded table totals metadata is
