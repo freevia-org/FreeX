@@ -19,6 +19,7 @@ public sealed class QuickPartLibrary
     private readonly object _sync = new();
     private List<StoredEntry> _entries = [];
     private string? _lastError;
+    private bool _unsupportedRoot;
     private readonly JsonSettingsStore<List<JsonElement>>? _settingsStore;
 
     private QuickPartLibrary(JsonSettingsStore<List<JsonElement>>? settingsStore)
@@ -126,6 +127,7 @@ public sealed class QuickPartLibrary
             {
                 using var fileLock = _settingsStore is null ? null : AcquireCrossProcessLock();
                 var next = _settingsStore is null ? _entries : ReadEntries();
+                if (_unsupportedRoot) return false;
                 if (_settingsStore?.LastError is not null)
                 { _lastError = _settingsStore.LastError; return false; }
                 _entries = next;
@@ -145,10 +147,33 @@ public sealed class QuickPartLibrary
     {
         if (_settingsStore is null) return;
         _entries = ReadEntries();
-        _lastError = _settingsStore.LastError;
+        if (!_unsupportedRoot) _lastError = _settingsStore.LastError;
     }
 
-    private List<StoredEntry> ReadEntries() => _settingsStore!.Load().Select(DecodeEntry).ToList();
+    private List<StoredEntry> ReadEntries()
+    {
+        _unsupportedRoot = false;
+        try
+        {
+            if (File.Exists(_settingsStore!.StorePath))
+            {
+                using var input = File.OpenRead(_settingsStore.StorePath);
+                using var json = JsonDocument.Parse(input);
+                if (json.RootElement.ValueKind != JsonValueKind.Array)
+                {
+                    _unsupportedRoot = true;
+                    _lastError = "This Quick Parts store envelope is unsupported and remains read-only.";
+                    return [];
+                }
+            }
+        }
+        catch (Exception ex) when (ex is JsonException or IOException or UnauthorizedAccessException)
+        {
+            // Syntax-corrupt/unreadable files retain JsonSettingsStore's existing rescue path.
+            // A syntactically valid unknown root never reaches that overwrite policy.
+        }
+        return _settingsStore!.Load().Select(DecodeEntry).ToList();
+    }
     private static IEnumerable<StoredEntry> ByName(IEnumerable<StoredEntry> entries, string? name) =>
         entries.Where(e => string.Equals(e.Value.Identity?.Name, name?.Trim(), StringComparison.OrdinalIgnoreCase));
     private static bool LegacyAmbiguous(IReadOnlyList<StoredEntry> matches) =>
@@ -165,6 +190,7 @@ public sealed class QuickPartLibrary
             {
                 using var fileLock = _settingsStore is null ? null : AcquireCrossProcessLock();
                 var next = _settingsStore is null ? new List<StoredEntry>(_entries) : ReadEntries();
+                if (_unsupportedRoot) return false;
                 var matches = (exact is null ? ByName(next, part?.Name ?? removeName)
                     : next.Where(e => exact.Matches(e.Value.Identity))).ToArray();
                 if (expected is not null && matches.LastOrDefault()?.Value.Token != expected.Token)

@@ -163,6 +163,28 @@ public sealed class QuickPartRichPersistenceTests
     }
 
     [Fact]
+    public void ValidUnknownRootIsReadOnlyRatherThanQuarantinedOrOverwritten()
+    {
+        using var temporary = new TestTemporaryDirectory("freew-quickparts-rich-");
+        var path = Path.Combine(temporary.Path, "quickparts.json");
+        const string future = "{\"Version\":99,\"Entries\":[{\"Name\":\"Future\",\"Content\":\"retain exactly\"}]}";
+        File.WriteAllText(path, future); var before = File.ReadAllBytes(path);
+        var library = QuickPartLibrary.LoadFromPath(path);
+        library.LastError.Should().NotBeNullOrWhiteSpace();
+        library.TrySave(new QuickPart("Other", ["not accepted"])).Should().BeFalse();
+        library.TryRemove("Future").Should().BeFalse();
+        library.TrySaveEntry(QuickPart.FromRichContent("Rich", Source().Content)).Should().BeFalse();
+        library.TryRemoveEntry(new("Future")).Should().BeFalse();
+        library.LastError.Should().NotBeNullOrWhiteSpace(); library.Entries.Should().BeEmpty();
+        File.ReadAllBytes(path).Should().Equal(before); File.Exists(path + ".unreadable").Should().BeFalse();
+        // A later externally supplied supported root is reclassified; the refusal is not sticky.
+        File.WriteAllText(path, "[]");
+        library.TrySave(new QuickPart("Accepted", ["supported root"])).Should().BeTrue();
+        library.LastError.Should().BeNull();
+        QuickPartLibrary.LoadFromPath(path).Get("Accepted")!.Text.Should().Be("supported root");
+    }
+
+    [Fact]
     public void NamingCapturedContentDoesNotRecaptureTheChangedSourceOrTurnPlainFactoriesRich()
     {
         var (document, captured, _) = Source();
