@@ -25,7 +25,7 @@ public sealed class ExplicitResetIntentRoundTripTests
         var authored = new Run("RESET", reset);
         var revised = new Run("CURRENT", on)
         {
-            FormatRevision = new FormatRevision(reset, "", "2026-01-01T00:00:00Z"),
+            FormatRevision = new FormatRevision(reset, "Reviewer", "2026-01-01T00:00:00Z"),
         };
         var paragraph = new Paragraph { StyleId = "Leaf", MarkFormatting = reset, Runs = { omitted, authored, revised } };
         document.Blocks.Add(paragraph);
