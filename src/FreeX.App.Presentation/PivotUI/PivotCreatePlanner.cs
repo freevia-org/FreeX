@@ -143,6 +143,33 @@ public static class PivotCreatePlanner
         return roles;
     }
 
+    public static IReadOnlyDictionary<int, FieldRole> RolesForRecommendedLayout(
+        IReadOnlyList<SourceField> fields,
+        RecommendedPivotTableLayout layout)
+    {
+        ArgumentNullException.ThrowIfNull(fields);
+        ArgumentNullException.ThrowIfNull(layout);
+
+        var roles = fields.ToDictionary(field => field.Index, _ => FieldRole.Unused);
+        ApplyRecommendedRole(layout.RowFieldIndexes, FieldRole.Row);
+        ApplyRecommendedRole(layout.DataFieldIndexes, FieldRole.Value);
+        if (!roles.Values.Contains(FieldRole.Value))
+            throw new ArgumentException("A recommended PivotTable layout must contain a value field.", nameof(layout));
+
+        return roles;
+
+        void ApplyRecommendedRole(IReadOnlyList<int> indexes, FieldRole role)
+        {
+            foreach (var index in indexes)
+            {
+                if (!roles.ContainsKey(index) || roles[index] != FieldRole.Unused)
+                    throw new ArgumentException("A recommended PivotTable layout contains an invalid or overlapping field index.", nameof(layout));
+
+                roles[index] = role;
+            }
+        }
+    }
+
     public static IReadOnlyList<int> RowIndexes(IReadOnlyDictionary<int, FieldRole> roles)
     {
         ArgumentNullException.ThrowIfNull(roles);

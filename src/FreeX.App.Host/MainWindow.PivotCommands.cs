@@ -7,6 +7,7 @@ using System.Windows.Input;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.PivotUI;
 using FreeX.App.Presentation.SlicerTimeline;
+using FreeX.App.Services;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Host;
@@ -18,6 +19,63 @@ public partial class MainWindow
     private void PivotTableBtn_Click(object sender, RoutedEventArgs e)
     {
         var createModel = PivotApplication.PrepareCreate(_currentSheetId, SheetGrid.SelectedRange);
+        ShowPivotTableDialog(createModel);
+    }
+
+    private void RecommendedPivotTablesBtn_Click(object sender, RoutedEventArgs e)
+    {
+        var createModel = PivotApplication.PrepareCreate(_currentSheetId, SheetGrid.SelectedRange);
+        if (!createModel.CanShow || createModel.SourceRange is not { } sourceRange)
+        {
+            ShowPivotApplicationMessage(
+                createModel.Message,
+                UiText.Get("MainWindowMessage_InsertPivotTableTitle"));
+            return;
+        }
+
+        var sourceSheet = _workbook.GetSheet(sourceRange.Start.Sheet);
+        if (sourceSheet is null)
+            return;
+
+        var layouts = PivotCreatePlanner.CreateRecommendedLayouts(sourceSheet, sourceRange);
+        var options = layouts.Select(layout => new RecommendedPivotTableDialogOption(
+            layout.Title,
+            $"{UiText.Get("PivotLoc_BucketRows")}: {string.Join(", ", layout.RowFieldIndexes.Select(index => createModel.Fields[index].Header))}   " +
+            $"{UiText.Get("PivotLoc_BucketValues")}: {string.Join(", ", layout.DataFieldIndexes.Select(index => createModel.Fields[index].Header))}"))
+            .ToList();
+        var dialog = new RecommendedPivotTablesDialog(options) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+
+        if (dialog.Result == RecommendedPivotTablesDialogResult.BlankPivotTable)
+        {
+            ShowPivotTableDialog(createModel);
+            return;
+        }
+
+        if (dialog.Result != RecommendedPivotTablesDialogResult.RecommendedPivotTable ||
+            dialog.SelectedRecommendationIndex is not { } selectedIndex ||
+            (uint)selectedIndex >= (uint)layouts.Count)
+        {
+            return;
+        }
+
+        var selectedLayout = layouts[selectedIndex];
+        var roles = PivotCreatePlanner.RolesForRecommendedLayout(createModel.Fields, selectedLayout);
+        ApplyPivotApplicationPlan(
+            PivotApplication.PlanCreate(
+                _currentSheetId,
+                new PivotCreateSubmission(
+                    createModel.SourceRangeText,
+                    PivotDestinationKind.NewWorksheet,
+                    createModel.DestinationRangeText,
+                    OpenFieldList: true,
+                    Roles: roles)),
+            UiText.Get("MainWindowMessage_InsertPivotTableTitle"));
+    }
+
+    private void ShowPivotTableDialog(PivotCreateDialogModel createModel)
+    {
         if (!createModel.CanShow || createModel.SourceRange is not { } sourceRange)
         {
             ShowPivotApplicationMessage(
