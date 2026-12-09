@@ -166,6 +166,115 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
     }
 
     [Fact]
+    public async Task ScreenPicturePlaceholders_OmitObjectsOutsideRangeAndKeepIntersectingObjects()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var ownedResources = new List<IDisposable>();
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ScreenPicturePlaceholderBounds");
+                window.Session.SelectSheet(sheet.Id);
+                sheet.ShowHeadings = false;
+                var range = new GridRange(
+                    new CellAddress(sheet.Id, 5, 3),
+                    new CellAddress(sheet.Id, 8, 6));
+                window.Session.SelectRange(range);
+
+                ScreenPictureViewportPlanner.TryPlan(
+                        window.Session.ComputeRangeMetrics,
+                        range,
+                        zoomFactor: 1,
+                        minimumColumnWidthDip: 0,
+                        minimumRowHeightDip: 0,
+                        out var plan)
+                    .Should().BeTrue();
+                var chartOriginLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, range.Start.Col - 1);
+                var chartOriginTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, range.Start.Row - 1);
+                var intersectingChart = new ChartModel
+                {
+                    Type = ChartType.Column,
+                    Left = chartOriginLeft + plan.WidthDip - 20,
+                    Top = chartOriginTop + 10,
+                    Width = 60,
+                    Height = 50,
+                };
+                var outsideChart = new ChartModel
+                {
+                    Type = ChartType.Column,
+                    Left = chartOriginLeft + plan.WidthDip + 40,
+                    Top = chartOriginTop + 10,
+                    Width = 60,
+                    Height = 50,
+                };
+                sheet.Charts.Add(intersectingChart);
+                sheet.Charts.Add(outsideChart);
+
+                var intersectingShape = new DrawingShapeModel
+                {
+                    Anchor = range.Start,
+                    AnchorOffsetX = plan.WidthDip - 12,
+                    AnchorOffsetY = 10,
+                    Width = 32,
+                    Height = 28,
+                    Kind = DrawingShapeKind.Rectangle,
+                };
+                var outsideShape = new DrawingShapeModel
+                {
+                    Anchor = range.Start,
+                    AnchorOffsetX = plan.WidthDip + 40,
+                    AnchorOffsetY = 10,
+                    Width = 32,
+                    Height = 28,
+                    Kind = DrawingShapeKind.Rectangle,
+                };
+                sheet.DrawingShapes.Add(intersectingShape);
+                sheet.DrawingShapes.Add(outsideShape);
+
+                var viewport = window.Session.BuildScreenPictureViewport(plan);
+                viewport.DrawingObjects.Should().Contain(item => item.Id == intersectingShape.Id);
+                viewport.DrawingObjects.Should().Contain(item => item.Id == outsideShape.Id,
+                    "the shape is anchored in-range even though its rectangle is wholly outside the copied surface");
+                var options = GetLiveOptions(window);
+                var originalDisplay = options.ObjectsDisplay;
+                try
+                {
+                    options.ObjectsDisplay = AppOptionsObjectDisplay.Placeholders;
+                    var overlay = (Canvas)InvokePrivate(
+                        window,
+                        "CreateScreenPictureObjectOverlay",
+                        viewport,
+                        plan,
+                        1d,
+                        ownedResources)!;
+                    var automationIds = overlay.Children
+                        .Select(AutomationProperties.GetAutomationId)
+                        .ToArray();
+
+                    automationIds.Should().Contain($"ScreenPicturePlaceholderChart{intersectingChart.Id:N}");
+                    automationIds.Should().NotContain($"ScreenPicturePlaceholderChart{outsideChart.Id:N}");
+                    automationIds.Should().Contain($"ScreenPicturePlaceholderShape{intersectingShape.Id:N}");
+                    automationIds.Should().NotContain($"ScreenPicturePlaceholderShape{outsideShape.Id:N}");
+                }
+                finally
+                {
+                    options.ObjectsDisplay = originalDisplay;
+                }
+
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+            }
+            finally
+            {
+                foreach (var resource in ownedResources)
+                    resource.Dispose();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task WorksheetObjectDisplayOption_AppliesAllPlaceholdersAndNothingModes()
     {
         await Session.Dispatch(() =>
