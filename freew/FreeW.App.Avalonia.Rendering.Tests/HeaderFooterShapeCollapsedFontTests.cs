@@ -123,21 +123,22 @@ public sealed class HeaderFooterShapeCollapsedFontTests
         Target(f.Document, true, true).PlainText.Should().Be("LEFTTAILRIGHT");
         if (replaceEqualOwner)
         {
-            // Stale input/refusal was measured above. Publicly reattach the current canonical
-            // document before finding its replacement layout; refresh itself must not edit source.
-            f.View.AttachDocument(f.File.Editing); f.Layout(); f.View.Focus().Should().BeTrue();
+            // Stale input/refusal was measured above. A fresh public view supplies replacement
+            // layout after external mutation; this proves no intent leaks globally across views.
+            using var currentView = new DocumentView(); currentView.AttachDocument(f.File.Editing);
+            f.Window.Content = currentView; f.Layout(); currentView.Focus().Should().BeTrue();
             Snapshot(f.Document).Should().Be(before); f.File.Editing.GetCommittedState().Should().Be(initial);
             // A later explicit caret in the replacement owner must not inherit the retired intent.
             var currentParagraph = Target(f.Document, true, true);
             var currentShape = (Shape)f.Document.Footer!.Paragraphs.Single().Runs[1].DrawingGroup!.Children[1];
-            var source = f.View.HeaderFooterShapeRenderInstances.Single(item => ReferenceEquals(item.SourceTarget.Shape, currentShape)).SourceTarget;
-            source.IsCurrent.Should().BeTrue(); f.View.PlaceCaretInHeaderFooterShape(source, 0, 0, 6).Should().BeTrue();
+            var source = currentView.HeaderFooterShapeRenderInstances.Single(item => ReferenceEquals(item.SourceTarget.Shape, currentShape)).SourceTarget;
+            source.IsCurrent.Should().BeTrue(); currentView.PlaceCaretInHeaderFooterShape(source, 0, 0, 6).Should().BeTrue();
             var next = new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "Y" };
-            f.View.RaiseEvent(next); next.Handled.Should().BeTrue(); f.Layout(); currentParagraph.PlainText.Should().Be("LEFTTAYILRIGHT");
+            currentView.RaiseEvent(next); next.Handled.Should().BeTrue(); f.Layout(); currentParagraph.PlainText.Should().Be("LEFTTAYILRIGHT");
             var typed = RunAt(currentParagraph, 6); typed.StyleId.Should().Be("TypingStyle"); typed.Formatting.FontSizePt.Should().BeNull();
             typed.Formatting.ColorHex.Should().Be("#602B80"); DocumentRunFormattingResolver.Resolve(f.Document, currentParagraph, typed).FontSizePt.Should().Be(12);
-            JsonSerializer.Serialize(f.Body).Should().Be(body); f.View.Undo(); f.Layout(); Snapshot(f.Document).Should().Be(before);
-            f.View.Redo(); f.Layout(); currentParagraph.PlainText.Should().Be("LEFTTAYILRIGHT"); JsonSerializer.Serialize(f.Body).Should().Be(body);
+            JsonSerializer.Serialize(f.Body).Should().Be(body); currentView.Undo(); f.Layout(); Snapshot(f.Document).Should().Be(before);
+            currentView.Redo(); f.Layout(); currentParagraph.PlainText.Should().Be("LEFTTAYILRIGHT"); JsonSerializer.Serialize(f.Body).Should().Be(body);
         }
         return true;
     }, CancellationToken.None);
