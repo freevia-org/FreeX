@@ -53,7 +53,7 @@ public static partial class RevisionList
             Owner = owner; Table = table; Row = row; Index = index;
             _kind = row.RowRevision; _author = row.RowRevisionAuthor; _date = row.RowRevisionDateXml; _ordinal = ordinal;
             _text = string.Join("\t", row.Cells.Select(cell => cell.PlainText));
-            _source = CaptureValues();
+            _source = CaptureValues(rowLocal: true);
         }
         internal RevisionEntry Entry() => new(_ordinal,
             _kind == RevisionKind.Inserted ? RevisionEntryKind.Insertion : RevisionEntryKind.Deletion,
@@ -130,19 +130,36 @@ public static partial class RevisionList
             note?.RefreshRevisionAliases();
             return true;
         }
-        private DocumentOwnershipView CaptureValues()
+        private DocumentOwnershipView CaptureValues(bool rowLocal = false)
         {
             var capture = new DocumentOwnershipCapture();
-            CaptureReplayValues(capture);
+            CaptureReplayValues(capture, rowLocal);
             return capture.Finish();
         }
-        internal void CaptureReplayValues(DocumentOwnershipCapture capture)
+        internal void CaptureReplayValues(DocumentOwnershipCapture capture, bool rowLocal = false)
         {
             capture.Add(Row, "review-row-values", () => [Row.RowRevision, Row.RowRevisionAuthor, Row.RowRevisionDateXml,
                 Row.HeightPt, Row.HeightRule, Row.AllowBreakAcrossPages, Row.IsRepeatingHeader]);
+            if (rowLocal)
+            {
+                // Discovery already has the exact indexed table/row path and alias ledger.
+                // Do not copy every sibling row once per listed change. Accepted history
+                // retains full table membership through the default replay capture below.
+                capture.Add(Row, "cells", () => Row.Cells.Cast<object?>().ToArray());
+                capture.Add(Row, "control", () => [Row.RowContentControl]);
+                capture.Add(Row, "grid", () => [Row.GridBefore, Row.GridAfter]);
+            }
             foreach (var cell in Row.Cells)
             {
-                capture.Cell(Table, Row, cell);
+                if (!rowLocal) capture.Cell(Table, Row, cell);
+                else
+                {
+                    capture.Add(cell, "paragraphs", () => cell.Paragraphs.Cast<object?>().ToArray());
+                    capture.Add(cell, "tables", () => cell.NestedTables.Cast<object?>().ToArray());
+                    capture.Add(cell, "offsets", () => cell.NestedTableParagraphOffsets.Cast<object?>().ToArray());
+                    capture.Add(cell, "control", () => [cell.CellContentControl]);
+                    capture.Add(cell, "span", () => [cell.GridSpan, cell.VerticalMerge]);
+                }
                 capture.Add(cell, "review-cell-values", () => [cell.PreferredWidth, cell.VerticalAlignment, cell.Margins,
                     cell.Borders, cell.ShadingColorHex, cell.TextDirection, cell.WrapText, cell.FitText]);
                 foreach (var paragraph in cell.Paragraphs) capture.Block(paragraph);
