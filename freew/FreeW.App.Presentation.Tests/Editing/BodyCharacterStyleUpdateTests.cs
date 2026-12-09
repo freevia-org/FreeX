@@ -201,7 +201,7 @@ public sealed class BodyCharacterStyleUpdateTests
         var (session, document, paragraph, original) = Source("Strong");
         var start = new BookmarkBoundary("all", BookmarkBoundaryKind.Start, 0, "All");
         var end = new BookmarkBoundary("all", BookmarkBoundaryKind.End, 1);
-        paragraph.BookmarkBoundaries.AddRange([start, end]);
+        paragraph.BookmarkBoundaries.AddRange([start, end]); paragraph.BookmarkNames.Add("All");
         AssertRange(paragraph); AssertExport();
         session.TryApplyRunFormatting([Range(1, 3)], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
             .Should().BeTrue();
@@ -223,6 +223,7 @@ public sealed class BodyCharacterStyleUpdateTests
         static void AssertRange(Paragraph source)
         {
             source.PlainText.Should().Be("abcd"); source.BookmarkBoundaries.Should().HaveCount(2);
+            source.BookmarkNames.Should().Equal("All");
             source.BookmarkBoundaries.Select(value => value.PairKey).Should().Equal("all", "all");
             source.BookmarkBoundaries.Select(value => value.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
             var offsets = source.BookmarkBoundaries.Select(boundary => source.Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length)).ToArray();
@@ -233,6 +234,7 @@ public sealed class BodyCharacterStyleUpdateTests
             var runs = paragraph.Runs.ToArray(); var boundaries = paragraph.BookmarkBoundaries.ToArray();
             using var bytes = new MemoryStream(); DocxWriter.Write(document, bytes); bytes.Position = 0;
             var fresh = DocxReader.Read(bytes); var loaded = fresh.Paragraphs.Single();
+            loaded.BookmarkNames.Should().Equal("All");
             loaded.BookmarkBoundaries.Select(value => value.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
             var offsets = loaded.BookmarkBoundaries.Select(boundary => loaded.Runs.Take(boundary.RunIndex).Sum(run => run.Text.Length)).ToArray();
             offsets.Should().Equal(0, 4); loaded.PlainText[offsets[0]..offsets[1]].Should().Be("abcd");
