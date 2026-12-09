@@ -529,7 +529,7 @@ public sealed class SlicerTimelineInteractionPlannerTests
     // ── Granularity dropdown ─────────────────────────────────────────────────────
 
     [Fact]
-    public void BuildTimelineGranularityCommand_HitsDropdownRect_ReturnsCycledLevel()
+    public void IsTimelineGranularityDropdownHit_HitsDropdownRect()
     {
         // Level=2 (Months) → cycling should yield 3 (Days).
         var timeline = new TimelineModel
@@ -545,14 +545,13 @@ public sealed class SlicerTimelineInteractionPlannerTests
 
         layout.GranularityDropdownRect.Width.Should().BeGreaterThan(0);
 
-        var command = SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(
-            timeline, layout, layout.GranularityDropdownRect.Center);
-
-        command.Should().NotBeNull().And.BeOfType<SetTimelineGranularityCommand>();
+        SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(
+            layout,
+            layout.GranularityDropdownRect.Center).Should().BeTrue();
     }
 
     [Fact]
-    public void BuildTimelineGranularityCommand_PointMissesDropdownRect_ReturnsNull()
+    public void IsTimelineGranularityDropdownHit_PointMissesDropdownRect()
     {
         var timeline = new TimelineModel
         {
@@ -565,9 +564,48 @@ public sealed class SlicerTimelineInteractionPlannerTests
         var bounds = new LayoutRect(0, 0, 300, 100);
         var layout = TimelineLayoutBuilder.Build(timeline, bounds, TimelineGranularity.Month);
 
-        SlicerTimelineInteractionPlanner.BuildTimelineGranularityCommand(
-                timeline, layout, layout.TrackRect.Center)
+        SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(
+                layout,
+                layout.TrackRect.Center)
+            .Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(TimelineGranularity.Year, 0)]
+    [InlineData(TimelineGranularity.Quarter, 1)]
+    [InlineData(TimelineGranularity.Month, 2)]
+    [InlineData(TimelineGranularity.Day, 3)]
+    public void TimelineGranularityOptions_MapEveryExcelChoiceToPersistedLevel(
+        TimelineGranularity granularity,
+        int expectedLevel)
+    {
+        TimelineGranularityOptions.ToLevel(granularity).Should().Be(expectedLevel);
+        TimelineGranularityOptions.FromLevel(expectedLevel, TimelineGranularity.Day)
+            .Should().Be(granularity);
+    }
+
+    [Fact]
+    public void BuildTimelineGranularitySelectionCommand_UsesExplicitChoiceAndSkipsCurrent()
+    {
+        var timeline = new TimelineModel { Name = "OrderDate", Level = 2 };
+
+        var command = SlicerTimelineInteractionPlanner.BuildTimelineGranularitySelectionCommand(
+            timeline,
+            TimelineGranularity.Month,
+            TimelineGranularity.Day);
+        command.Should().NotBeNull().And.BeOfType<SetTimelineGranularityCommand>();
+
+        SlicerTimelineInteractionPlanner.BuildTimelineGranularitySelectionCommand(
+                timeline,
+                TimelineGranularity.Month,
+                TimelineGranularity.Month)
             .Should().BeNull();
+
+        TimelineGranularityOptions.All.Should().Equal(
+            TimelineGranularity.Year,
+            TimelineGranularity.Quarter,
+            TimelineGranularity.Month,
+            TimelineGranularity.Day);
     }
 
     // ── SetTimelineGranularityCommand.CycleLevel ──────────────────────────────
