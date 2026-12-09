@@ -25,10 +25,15 @@ public sealed partial class DocumentView
     private void RetireBodyBlockSelection() => _bodyBlockSelection = null;
     private bool TrySelectAllBodyBlocks()
     {
-        if (!IsQuickPartBodyDomain || _doc.Blocks.Count == 0 || !_doc.Blocks.All(block => block is Table)) return false;
+        // Loading a leading BODY table intentionally starts in its first cell. Select All is
+        // allowed to leave that flat BODY cell, but never a note, shape, H/F or nested story.
+        if (HasHeaderFooterShapeCaretDomain || HasLiveNoteBinding || HasNativeNoteCaret
+            || _shapeCaret is not null || _hfCaret is not null || _bodyNestedCaret is not null
+            || CurrentFindNestedCueIsActive() || _doc.Blocks.Count == 0 || !_doc.Blocks.All(block => block is Table)) return false;
         if (HasBoundHistory && !IsBoundHistoryCurrent
             || !DocumentBlockSelection.TryCapture(_doc, _doc.Blocks[0], _doc.Blocks[^1], out var selection)) return true;
-        _selectionAnchor = null; _cellAnchor = null; _cellBlockAnchor = null; _cellBlockFocus = null;
+        _selectionAnchor = null; _cellCaret = null; _cellAnchor = null; _cellBlockAnchor = null; _cellBlockFocus = null;
+        _cellLiteralAffinity = null; _pendingCellLiteralAffinity = null;
         _bodyBlockSelection = new(selection!, _caretBindingIdentity, _editingSession, _bus, _clipboardModelGeneration);
         ClearPendingFontFormatting();
         RaiseAutomationSelectionChanged();
