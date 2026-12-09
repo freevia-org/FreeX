@@ -37,12 +37,13 @@ public sealed class BoundNoteTableRowReviewTests
         var document = Source(footnote); var table = Roots(document, footnote).OfType<Table>().Single();
         var rows = table.Rows.ToArray(); var roots = Roots(document, footnote).ToArray();
         var noteObject = NoteObject(document, footnote); var body = document.Blocks[0]; var bodyBefore = JsonSerializer.Serialize((object)body);
-        var otherBefore = OtherSnapshot(document, footnote); var catalog = document.Styles.ToArray();
+        var otherBefore = OtherSnapshot(document, footnote); var initialCatalog = document.Styles.ToArray();
+        var initialCatalogSnapshot = JsonSerializer.Serialize(initialCatalog);
         AssertPending(table); AssertExport(document, footnote, ["ROW_A", "ROW_B"], pending: true);
         var canonical = RevisionList.Enumerate(document).Should().ContainSingle().Which;
         canonical.Target.Should().Be(RevisionEntryTarget.TableRow); canonical.Kind.Should().Be(RevisionEntryKind.Insertion);
         canonical.Run.Should().BeNull(); canonical.Paragraph.Should().BeSameAs(rows[1].Cells[0].Paragraphs[0]);
-        var pending = Snapshot(document, footnote);
+        var beforeShell = Snapshot(document, footnote, includeCatalog: false);
         var store = new AutosaveSnapshotStore(Path.Combine(temporary.Path, "recovery")); var autosaves = new List<FreeWAutosaveSession>();
         FreeWAutosaveSession CreateAutosave(AutosaveDocumentPorts<TextDocument> ports)
         { var session = new FreeWAutosaveSession(ports, store, "note-row-" + Guid.NewGuid().ToString("N")); autosaves.Add(session); return session; }
@@ -56,6 +57,16 @@ public sealed class BoundNoteTableRowReviewTests
                 createAutosaveSession: CreateAutosave, suppressStartupRecoveryOffer: true,
                 loadDocumentRecentFilesStore: () => RecentFilesStore.Load(Path.Combine(temporary.Path, "recent.json"))) { Width = 1400, Height = 1000 };
             window.Show(); Pump(window); window.Editor.Document.Should().BeSameAs(document);
+            // The real styles gallery seeds NoSpacing during shell construction. Establish the
+            // review baseline afterwards, while proving that loading preserved every source value
+            // outside that catalog addition and kept the canonical note/table/row owners.
+            Snapshot(document, footnote, includeCatalog: false).Should().Be(beforeShell);
+            NoteObject(document, footnote).Should().BeSameAs(noteObject); Roots(document, footnote).Should().Equal(roots);
+            table.Rows.Should().Equal(rows);
+            foreach (var pair in initialCatalog) document.Styles[pair.Key].Should().BeSameAs(pair.Value);
+            JsonSerializer.Serialize(initialCatalog).Should().Be(initialCatalogSnapshot);
+            document.Styles.Keys.Except(initialCatalog.Select(pair => pair.Key), StringComparer.Ordinal).Should().Equal("NoSpacing");
+            var catalog = document.Styles.ToArray(); var pending = Snapshot(document, footnote);
             window.Editor.FindNext("BODY_TRAP").Should().BeTrue();
             var pane = window.GetVisualDescendants().OfType<NotesPane>().Single(); pane.ShowAndSelect(footnote, NoteId); Pump(window);
             var editor = pane.CurrentEditor.Should().NotBeNull().And.BeOfType<DocumentView>().Which;
@@ -189,9 +200,9 @@ public sealed class BoundNoteTableRowReviewTests
     private static string OtherSnapshot(TextDocument document, bool footnote) => JsonSerializer.Serialize(new
     { otherId = footnote ? document.Footnotes[OtherId].Content : document.Endnotes[OtherId].Content,
         otherKind = footnote ? document.Endnotes[NoteId].Content : document.Footnotes[NoteId].Content });
-    private static string Snapshot(TextDocument document, bool footnote) => JsonSerializer.Serialize(new
+    private static string Snapshot(TextDocument document, bool footnote, bool includeCatalog = true) => JsonSerializer.Serialize(new
     { body = document.Blocks.Cast<object>().ToArray(), note = Roots(document, footnote).Cast<object>().ToArray(),
-        other = OtherSnapshot(document, footnote), styles = document.Styles.ToArray(), document.DefaultRun, document.DefaultParagraph,
+        other = OtherSnapshot(document, footnote), styles = includeCatalog ? document.Styles.ToArray() : [], document.DefaultRun, document.DefaultParagraph,
         document.Protection, document.MarkedAsFinal, document.TrackRevisions, document.DoNotTrackFormatting });
     private static void AssertPending(Table table)
     {
