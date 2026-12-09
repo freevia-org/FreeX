@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
+using FreeX.App.Services;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -117,7 +118,14 @@ public sealed class AvaloniaShellFocusCycleRuntimeTests
 
     private static Task Run(Func<MainWindow, Task> test) => Session.Dispatch(async () =>
     {
-        var window = new MainWindow([]);
+        // These tests require Formula Bar in the F6 cycle. Keep their options in-memory so the
+        // persisted user preference (which may be changed by earlier tests) cannot hide it.
+        var options = new AppOptions { ShowFormulaBar = true };
+        var optionsSession = new FreeXOptionsRuntimeSession(
+            initialOptions: options,
+            load: () => options.Clone(),
+            save: _ => true);
+        var window = new MainWindow([], null!, optionsSession);
         try
         {
             window.Show();
