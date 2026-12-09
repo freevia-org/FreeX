@@ -155,7 +155,7 @@ public sealed class QuickPartLibraryCacheTests
     }
 
     [Fact]
-    public void FailedAtomicWriteDoesNotPublishTheIntendedCacheChange()
+    public void FailedDirectoryStoreDoesNotPublishTheIntendedCacheChange()
     {
         using var temporary = new TestTemporaryDirectory("freew-quickparts-cache-");
         var path = Path.Combine(temporary.Path, "quickparts.json");
