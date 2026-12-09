@@ -93,6 +93,50 @@ public sealed class EmptyBodyCompositionTests
         fixture.Transitions.Should().BeEmpty(); fixture.View.CanUndo.Should().BeFalse();
     });
 
+    [Fact]
+    public Task RepairingTheActiveEmptyRunDoesNotAdmitAnotherUnmappedParagraph() => Run(() =>
+    {
+        var unrelated = new Paragraph(); var unrelatedRun = new global::FreeW.Core.Model.Run(string.Empty);
+        unrelated.Runs.Add(unrelatedRun);
+        using var fixture = new Fixture(true, document => document.Blocks.Add(unrelated));
+        var before = fixture.Owner.GetCommittedState(); var activeRun = fixture.Paragraph.Runs.Single();
+        AssertEmpty(fixture);
+        (BaseClient(fixture.View) is ITextCompositionClient).Should().BeFalse(
+            "the separately dropped empty run is not the admitted composition source");
+        fixture.Paragraph.Runs.Should().ContainSingle().Which.Should().BeSameAs(activeRun);
+        unrelated.Runs.Should().ContainSingle().Which.Should().BeSameAs(unrelatedRun);
+        fixture.Paragraph.PlainText.Should().BeEmpty(); unrelated.PlainText.Should().BeEmpty();
+        fixture.Owner.GetCommittedState().Should().Be(before);
+        fixture.Transitions.Should().BeEmpty(); fixture.View.CanUndo.Should().BeFalse();
+    });
+
+    [Fact]
+    public Task UnsupportedEmptyStyledAndAtomicRunsDoNotGainCompositionAuthority() => Run(() =>
+    {
+        foreach (var run in new[]
+        {
+            new global::FreeW.Core.Model.Run(string.Empty) { StyleId = "Strong" },
+            global::FreeW.Core.Model.Run.PageBreak(),
+        })
+        {
+            using var fixture = new Fixture(false, document =>
+            {
+                if (run.StyleId is { } styleId)
+                    document.Styles[styleId] = new DocumentStyle { Id = styleId, Name = styleId, Type = StyleType.Character };
+                ((Paragraph)document.Blocks[0]).Runs.Add(run);
+            });
+            var before = fixture.Owner.GetCommittedState();
+            var request = new TextInputMethodClientRequestedEventArgs
+                { RoutedEvent = InputElement.TextInputMethodClientRequestedEvent };
+            fixture.View.RaiseEvent(request);
+            (request.Client is ITextCompositionClient).Should().BeFalse();
+            fixture.Paragraph.Runs.Should().ContainSingle().Which.Should().BeSameAs(run);
+            fixture.Paragraph.PlainText.Should().BeEmpty();
+            fixture.Owner.GetCommittedState().Should().Be(before);
+            fixture.Transitions.Should().BeEmpty(); fixture.View.CanUndo.Should().BeFalse();
+        }
+    });
+
     private static TextInputMethodClient BaseClient(DocumentView view)
     {
         var request = new TextInputMethodClientRequestedEventArgs
@@ -147,13 +191,13 @@ public sealed class EmptyBodyCompositionTests
         private readonly Window _window;
         private readonly IDisposable _observe;
         public List<DocumentCommittedTransition> Transitions { get; } = [];
-        public Fixture(bool defaultEmptyRun)
+        public Fixture(bool defaultEmptyRun, Action<TextDocument>? configure = null)
         {
             var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear(); document.Properties.Clear();
             document.DefaultRun = DocumentEmbeddedFontTests.Formatting() with { ColorHex = "#602B80" };
             Paragraph = new Paragraph { StyleId = "Normal" };
             if (defaultEmptyRun) Paragraph.Runs.Add(new(string.Empty));
-            document.Blocks.Add(Paragraph); Owner = new(document);
+            document.Blocks.Add(Paragraph); configure?.Invoke(document); Owner = new(document);
             // Single-letter follow-up isolates empty storage admission; normal AutoCorrect parity
             // is independently covered by the existing composition49 suite.
             View = new DocumentView { AutoCorrectEnabled = false }; View.AttachDocument(Owner);
