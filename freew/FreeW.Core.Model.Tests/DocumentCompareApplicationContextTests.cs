@@ -41,7 +41,7 @@ public sealed class DocumentCompareApplicationContextTests
         sourceRows.Select(Text).Should().Equal("A", "B"); revisedTable.Rows.Should().ContainSingle().Which.Should().BeSameAs(revisedRow);
         Text(revisedRow).Should().Be("A"); sourceRows.Should().OnlyContain(row => row.RowRevision == RevisionKind.None);
         var output = compared.Blocks.OfType<Table>().Single();
-        output.Rows.Select(Text).Should().Equal("A",
+        output.Rows.Select(Text).Should().Equal(new[] { "A" },
             "equal raw formatting does not make different application-default contexts interchangeable for a retained deleted row");
         output.Rows.Should().OnlyContain(row => row.RowRevision == RevisionKind.None);
         TrackChanges.HasRevisions(compared).Should().BeFalse();
