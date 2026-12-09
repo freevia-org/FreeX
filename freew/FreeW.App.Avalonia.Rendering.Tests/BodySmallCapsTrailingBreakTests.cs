@@ -59,15 +59,20 @@ public sealed class BodySmallCapsTrailingBreakTests(ITestOutputHelper output)
             using var cache = new TextRunCache();
             using var firstLine = TextFormatter.Current.FormatLine(input, 0, 600, paragraph, null, cache);
             firstLine.Should().NotBeNull(); firstLine!.Length.Should().Be(5 + lineBreak.Length);
-            firstLine.NewLineLength.Should().Be(lineBreak.Length);
             firstLine.TextLineBreak!.TextEndOfLine.Should().BeAssignableTo<TextEndOfLine>()
                 .And.NotBeOfType<TextEndOfParagraph>();
+            // The custom EOL is a source run; NewLineLength comes from shaped glyph metrics.
+            firstLine.TextLineBreak!.TextEndOfLine!.Length.Should().Be(lineBreak.Length);
             using var terminal = TextFormatter.Current.FormatLine(input, firstLine.Length, 600, paragraph, firstLine.TextLineBreak, cache);
             terminal.Should().NotBeNull(); terminal!.FirstTextSourceIndex.Should().Be(5 + lineBreak.Length);
             terminal.Length.Should().Be(1, "the layout-only EOP token is distinct from the original source storage");
             terminal.TextLineBreak!.TextEndOfLine.Should().BeOfType<TextEndOfParagraph>();
             terminal.WidthIncludingTrailingWhitespace.Should().Be(0); terminal.Height.Should().BeGreaterThan(0);
             terminal.TextRuns.OfType<ShapedTextRun>().Should().BeEmpty("the EOP token is not another drawable source glyph");
+            output.WriteLine("SMALLCAPS_TRAILING_FORMATTER " + JsonSerializer.Serialize(new
+                { id, sourceBreakLength = lineBreak.Length, endOfLineLength = firstLine.TextLineBreak!.TextEndOfLine!.Length,
+                  formatterLines = new[] { firstLine, terminal }.Select(line => new
+                      { line.FirstTextSourceIndex, line.Length, line.NewLineLength, line.Height, line.Baseline }) }));
             output.WriteLine("SMALLCAPS_TRAILING reference-complete " + id);
 
             using var target = new Scene(Document("hello" + lineBreak, 11, small: true, terminalMark: true));
