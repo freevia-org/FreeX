@@ -14,20 +14,21 @@ internal static class FreeWNativeTextContextCapability
     internal const string PatchSha256 = "a32ea93966412e1d7924ad404dee53b3f59a1f681278124eea6c830f766bb1b0";
     internal const string NativeSourceMode = "integrated-source-embedded-v1";
     internal const string GeneratedHeaderSha256 = "9ea6769ada280beec0652067e057269b4a35bbf9f613908aee9e325dc7687fbb";
-    internal const string EmbeddedNativeSha256 = "332d3a4901a5efe4c273f8090a42d99328ef21af900a1f1bc165768b5e024b25";
-    internal const string IntegratedQualificationSha256 = "bfc1be0a2e4609fb0922ef565fdde3048d0ad16ea86ee04ea8209edc674587e9";
+    internal const string EmbeddedNativeSha256 = "68fd1d83681ff64253665ca72e4dda51f42eee16765645383c23d6cce2648353";
+    // HELD until this producer has an actual native/managed qualification envelope.
+    internal const string IntegratedQualificationSha256 = "";
     internal const string IdlSha256 = "06a5ebbec0207955291ec75e69dff000a436974155d959a481986b73f1a1c73c";
-    internal const string DependencyCommit = "6259d929125afc52b4bc5f86ac282c3a8a0e244a";
-    internal const string DependencyTree = "eebbfca3fe740d095f0db37b84f8d4cd5214a604";
-    internal const string DependencyPatchSha256 = "fd084229f3d0ae528af3f9e04885f4b804d162bb36ee60c23817da68654e7224";
-    internal const string DependencyArchiveSha256 = "9c11da883db4a3ed0a6a7fa73ae72eafb084b56e94289840166617b04608076c";
-    internal const string ManagedNativeSha256 = "12a1cec181162a5eef9f073d33735ff9914ca461a908e7a2fbb425d1ce04218e";
+    internal const string DependencyCommit = "ac1c7946221f90519a9c9923469514da39b1d5cd";
+    internal const string DependencyTree = "ee1d60a330ce1429fee21c9378d8952ba40de77d";
+    internal const string DependencyPatchSha256 = "4358468aa6f1eaad1b20a7edba65b0b33a86789a473c58ff5732434828917f6a";
+    internal const string DependencyArchiveSha256 = "760c28f12b1b6f63614cf25c948b1c723bbdb18a1dd65009e902562ed7c01de5";
+    internal const string ManagedNativeSha256 = "426f339faabfa7ac50100f3cf98032f5d2abfab4ba107c4137de6db051e09c3c";
     internal const string LibraryFileName = "libAvaloniaNative.dylib";
     internal const string ManifestFileName = "FreeW.NativeTextContext.json";
     internal const string AssemblyHashKey = "FreeW.NativeTextContext.Sha256";
     internal const string MarkerSymbol = "FreeW_AvaloniaNative_TextContext_V1";
     internal const string MarkerAbi = "cdecl:int32(void)";
-    internal const string ManagedInformationalVersion = "12.0.4+6259d929125afc52b4bc5f86ac282c3a8a0e244a";
+    internal const string ManagedInformationalVersion = "12.0.4+ac1c7946221f90519a9c9923469514da39b1d5cd";
     private static readonly Lazy<bool> CurrentProcessBridge = new(VerifyCurrentProcessBridge);
 
     internal static bool AllowsClient(TopLevel? topLevel) => AllowsBackend(
@@ -74,7 +75,8 @@ internal static class FreeWNativeTextContextCapability
     // Activation must use the exact qualified embedded leaf, not merely a self-consistent
     // replacement file and assembly metadata. Keep the loaded-image/marker proof downstream.
     internal static bool VerifyActivatedPackage(string directory, string? assemblyHash, Func<string, bool> verifyLoadedMarker) =>
-        string.Equals(assemblyHash, EmbeddedNativeSha256, StringComparison.OrdinalIgnoreCase)
+        IsSha256(IntegratedQualificationSha256)
+        && string.Equals(assemblyHash, EmbeddedNativeSha256, StringComparison.OrdinalIgnoreCase)
         && VerifyPackage(directory, assemblyHash, verifyLoadedMarker);
 
     // Kept separate from the loader so malformed/missing package evidence can be tested without

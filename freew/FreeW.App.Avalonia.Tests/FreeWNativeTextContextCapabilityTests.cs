@@ -29,7 +29,9 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("12.0.5-freex.grid.8.freew.3", false)]
     [InlineData("12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8", false)]
     [InlineData("12.0.5-freex.grid.8.freew.4", false)]
-    [InlineData("12.0.4+6259d929125afc52b4bc5f86ac282c3a8a0e244a", true)]
+    [InlineData("12.0.4+6259d929125afc52b4bc5f86ac282c3a8a0e244a", false)]
+    [InlineData("12.0.5-freex.grid.8.freew.5", false)]
+    [InlineData("12.0.4+ac1c7946221f90519a9c9923469514da39b1d5cd", true)]
     public void ManagedBridgeMustMatchTheExactPackageAndSourceCommit(string? version, bool compatible) =>
         FreeWNativeTextContextCapability.MatchesManagedVersion(version).Should().Be(compatible);
 
@@ -45,7 +47,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979", false)]
     [InlineData("cf636b79d6d877e26e04a0b36ca69e75df1e3fb064a591d4f717470ae6786e7c", false)]
     [InlineData("4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb", false)]
-    [InlineData("12a1cec181162a5eef9f073d33735ff9914ca461a908e7a2fbb425d1ce04218e", true)]
+    [InlineData("12a1cec181162a5eef9f073d33735ff9914ca461a908e7a2fbb425d1ce04218e", false)]
+    [InlineData("426f339faabfa7ac50100f3cf98032f5d2abfab4ba107c4137de6db051e09c3c", true)]
     public void MatchingVersionAlsoRequiresTheExactManagedBridgeBytes(string? hash, bool expected) =>
         FreeWNativeTextContextCapability.MatchesManagedBridge(FreeWNativeTextContextCapability.ManagedInformationalVersion, hash)
             .Should().Be(expected);
@@ -140,6 +143,27 @@ public sealed class FreeWNativeTextContextCapabilityTests
         fixture.Manifest["managedNativeSha256"] = "4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb";
         fixture.Manifest["managedNativeVersion"] = "12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8";
         fixture.Manifest["idlSha256"] = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
+        fixture.WriteManifest();
+        var calls = 0;
+        FreeWNativeTextContextCapability.VerifyPackage(fixture.DirectoryPath, fixture.Hash,
+            _ => { calls++; return true; }).Should().BeFalse();
+        calls.Should().Be(0);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACoherentFamily4ManifestCannotActivateTheNewProducer(bool bundle)
+    {
+        using var fixture = new PackageFixture(bundle);
+        fixture.Manifest["dependencyCommit"] = "6259d929125afc52b4bc5f86ac282c3a8a0e244a";
+        fixture.Manifest["dependencyTree"] = "eebbfca3fe740d095f0db37b84f8d4cd5214a604";
+        fixture.Manifest["dependencyPatchSha256"] = "fd084229f3d0ae528af3f9e04885f4b804d162bb36ee60c23817da68654e7224";
+        fixture.Manifest["dependencyArchiveSha256"] = "9c11da883db4a3ed0a6a7fa73ae72eafb084b56e94289840166617b04608076c";
+        fixture.Manifest["managedNativeSha256"] = "12a1cec181162a5eef9f073d33735ff9914ca461a908e7a2fbb425d1ce04218e";
+        fixture.Manifest["managedNativeVersion"] = "12.0.4+6259d929125afc52b4bc5f86ac282c3a8a0e244a";
+        fixture.Manifest["embeddedNativeSha256"] = "332d3a4901a5efe4c273f8090a42d99328ef21af900a1f1bc165768b5e024b25";
+        fixture.Manifest["integratedQualificationSha256"] = "bfc1be0a2e4609fb0922ef565fdde3048d0ad16ea86ee04ea8209edc674587e9";
         fixture.WriteManifest();
         var calls = 0;
         FreeWNativeTextContextCapability.VerifyPackage(fixture.DirectoryPath, fixture.Hash,
