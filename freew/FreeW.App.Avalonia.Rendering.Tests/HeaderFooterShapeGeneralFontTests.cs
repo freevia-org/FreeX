@@ -9,6 +9,7 @@ using Avalonia.Interactivity;
 using Avalonia.LogicalTree;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using FreeW.App.Avalonia.Editing;
@@ -72,8 +73,20 @@ public sealed class HeaderFooterShapeGeneralFontTests
         var pending = FontDialog.ShowAndApplyAsync(f.Window, f.View);
         var dialog = f.Window.OwnedWindows.OfType<FontDialog>().Should().ContainSingle().Which;
         dialog.IsVisible.Should().BeTrue(); dialog.Owner.Should().BeSameAs(f.Window);
+        Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout(); Dispatcher.UIThread.RunJobs(); dialog.UpdateLayout();
         var size = FieldControl<ComboBox>(dialog, FontDialogFieldKind.FontSize);
-        size.Focus().Should().BeTrue(); f.View.IsFocused.Should().BeFalse(); size.Text = "18";
+        size.IsVisible.Should().BeTrue(); size.IsEnabled.Should().BeTrue(); size.IsEditable.Should().BeTrue();
+        TopLevel.GetTopLevel(size).Should().BeSameAs(dialog);
+        dialog.GetVisualDescendants().OfType<ComboBox>().Should().Contain(size);
+        size.ApplyTemplate(); dialog.UpdateLayout();
+        // Focus the actual attached editable field, as in the existing ribbon-input controls,
+        // rather than assuming the ComboBox container is the keyboard recipient.
+        var input = size.GetVisualDescendants().OfType<TextBox>()
+            .Single(control => control.Name == "PART_EditableTextBox" && control.IsVisible);
+        input.IsVisible.Should().BeTrue(); input.IsEnabled.Should().BeTrue(); TopLevel.GetTopLevel(input).Should().BeSameAs(dialog);
+        input.Focus().Should().BeTrue(); Dispatcher.UIThread.RunJobs();
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(input);
+        f.View.IsFocused.Should().BeFalse(); size.Text = "18";
         EffectControl(dialog, FontDialogEffectKind.Italic).IsChecked.Should().BeTrue();
         EffectControl(dialog, FontDialogEffectKind.Italic).IsChecked = false;
         var tabs = dialog.GetLogicalDescendants().OfType<TabControl>().Distinct<TabControl>(ReferenceEqualityComparer.Instance).Single();
