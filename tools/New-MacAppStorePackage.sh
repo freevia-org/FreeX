@@ -200,11 +200,19 @@ codesign --verify --deep --strict --verbose=2 "$app"
 codesign -d --entitlements - "$app" | tee "$stage_root/applied-entitlements.txt"
 
 pkg="$output_root/FreeX-$version-$build_number-mac-app-store.pkg"
+# Keep extended attributes (for example com.apple.provenance, which xattr cannot clear) from
+# turning into AppleDouble ._ files in the installer payload.
+export COPYFILE_DISABLE=1
 if [[ "$adhoc" == "true" ]]; then
   productbuild --component "$app" /Applications "$pkg"
 else
   productbuild --component "$app" /Applications --sign "$installer_identity" "$pkg"
   pkgutil --check-signature "$pkg"
+fi
+appledouble_count="$(pkgutil --payload-files "$pkg" | grep -c '/\._' || true)"
+if [[ "$appledouble_count" != "0" ]]; then
+  echo "WARNING: the package payload has $appledouble_count AppleDouble ._ entries (extended attributes on the build machine). Do not upload it; build on a clean runner." >&2
+  [[ "$adhoc" == "true" ]] || exit 1
 fi
 (cd "$output_root" && shasum -a 256 "$(basename "$pkg")" > "$(basename "$pkg").sha256")
 
