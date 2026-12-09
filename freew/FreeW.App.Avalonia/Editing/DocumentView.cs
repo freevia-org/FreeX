@@ -23015,7 +23015,7 @@ public sealed partial class DocumentView : Control
             return;
         _selectionAnchor = new DocPosition(0, 0);
         var lastBlock = _doc.Blocks.Count - 1;
-        _caret = new DocPosition(lastBlock, BlockLength(lastBlock));
+        _caret = new DocPosition(lastBlock, QuickPartSelectAllDisplayEnd(lastBlock, BlockLength(lastBlock)));
         InvalidateVisual();
     }
 
@@ -26442,6 +26442,7 @@ public sealed partial class DocumentView : Control
                 return ShapeKeyboardSelectedText();
             if (_hfCaret is not null)
                 return HeaderFooterSelectedText();
+            if (TryQuickPartBodySelectedDisplayText(out var fieldDisplayText)) return fieldDisplayText;
             if (TryGetDisplaySelectionText(out var displayText))
                 return displayText;
             if (HasCellTextSelection())
@@ -26530,6 +26531,7 @@ public sealed partial class DocumentView : Control
 
         if (TrySelectAllNoteDraftDisplayText())
             return;
+        if (TrySelectAllQuickPartBodyText()) return;
         if (_editingSession.Interaction.SelectAllBodyText() is not { } selection)
             return;
 
