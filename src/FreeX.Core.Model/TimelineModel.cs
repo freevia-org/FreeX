@@ -24,6 +24,11 @@ public sealed class TimelineModel
     public string PackagePart { get; init; } = "";
     public DrawingAnchorRange? DrawingAnchor { get; init; }
     public string? DrawingShapeName { get; init; }
+    /// <summary>
+    /// Name of the worksheet whose drawing hosts this timeline's anchor. This can differ from the
+    /// worksheet containing the connected PivotTable. Resolved from the worksheet → drawing
+    /// relationship chain on load and used to decide whether the timeline belongs on the active sheet.
+    /// </summary>
     public string? SourceSheetName { get; set; }
     /// <summary>
     /// The OOXML <c>level</c> attribute from the timeline definition part (xl/timelines/*.xml).

@@ -95,9 +95,9 @@ public sealed class SlicerModel
     public bool ShowCaption { get; init; } = true;
 
     /// <summary>
-    /// Name of the worksheet whose drawing hosts this slicer's anchor. Table slicers have no
-    /// <see cref="SourcePivotTableName"/>, so the visibility gate uses this to decide whether the slicer
-    /// belongs on the active sheet. Resolved from the worksheet → drawing relationship chain on load.
+    /// Name of the worksheet whose drawing hosts this slicer's anchor. This can differ from the worksheet
+    /// containing the connected PivotTable. Resolved from the worksheet → drawing relationship chain on
+    /// load and used to decide whether the slicer belongs on the active sheet.
     /// </summary>
     public string? SourceSheetName { get; set; }
 
