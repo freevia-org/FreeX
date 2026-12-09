@@ -64,7 +64,7 @@ public sealed class SimpleFieldCharacterStyleTests
         field.ComplexField.Should().BeNull();
         field.Formatting.Italic.Should().BeTrue(); field.Formatting.ColorHex.Should().Be("#8A315D");
         field.Formatting.Bold.Should().BeFalse(); field.Formatting.Underline.Should().BeFalse();
-        var effective = DocumentRunFormattingResolver.Resolve(document, paragraph, field);
+        var effective = RunStyleCascade.Resolve(document, paragraph, field);
         effective.Bold.Should().BeTrue(); effective.Underline.Should().BeTrue(); effective.Italic.Should().BeTrue();
         effective.ColorHex.Should().Be("#8A315D");
         paragraph.Runs[0].Text.Should().Be("LEFT"); paragraph.Runs[2].Text.Should().Be("RIGHT");
