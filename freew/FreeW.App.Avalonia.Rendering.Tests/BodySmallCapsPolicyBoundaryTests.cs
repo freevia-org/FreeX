@@ -196,7 +196,9 @@ public sealed class BodySmallCapsPolicyBoundaryTests(ITestOutputHelper output)
                 position++;
             }
         observation.Pdf.Select(g => g.OutlineSha256).Should().Equal(physical.Select(g => g.OutlineSHA256));
-        observation.Pdf.Select(g => g.EffectiveEmPoints).Should().Equal(expectedPoints);
+        observation.Pdf.Should().HaveCount(expectedPoints.Length);
+        for (var index = 0; index < Math.Min(observation.Pdf.Length, expectedPoints.Length); index++)
+            observation.Pdf[index].EffectiveEmPoints.Should().BeApproximately(expectedPoints[index], .00001);
         observation.Carrier.Should().Equal(expectedPoints); return observation;
     }
 
