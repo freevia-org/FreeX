@@ -262,7 +262,11 @@ public static class AutoFilterDropdownMenuPlanner
         var options = new List<AutoFilterColorOption>();
         options.AddRange(fillColors.Select(color =>
             new AutoFilterColorOption(FormatHexColor(color), AutoFilterColorFilterKind.CellFillColor, color)));
-        if (hasNoFill && fillColors.Count > 0)
+        // A font-colored column can expose the Filter by Color menu even when none of its cells
+        // has a fill. In that case the unfilled cells are still a valid filter target; keep the
+        // No Fill option alongside the font-color choices. A column with no fill OR font colors
+        // still has no meaningful color menu at all.
+        if (hasNoFill && (fillColors.Count > 0 || fontColors.Count > 0))
             options.Add(new AutoFilterColorOption(textProvider.Get("AutoFilter_NoFill"), AutoFilterColorFilterKind.NoFill, null));
         options.AddRange(fontColors.Select(color =>
             new AutoFilterColorOption(FormatHexColor(color), AutoFilterColorFilterKind.FontColor, color)));
