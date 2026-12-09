@@ -864,6 +864,15 @@ public static class DocumentCompare
         CompareSettings settings)
     {
         DocumentModelCloner.CopyShellBase(source, target);
+        // CopyShellBase carries defaults/styles/page geometry, not the theme or embedded faces.
+        // Preserve the revised rendering context without applying a theme (which rewrites styles).
+        target.Theme = source.Theme with { NativeResources = source.Theme.NativeResources };
+        target.ThemeScriptFonts = source.ThemeScriptFonts is { } scripts ? scripts with { } : null;
+        target.EmbeddedFonts.AddRange(source.EmbeddedFonts.Select(font => font with
+        {
+            Regular = font.Regular?.ToArray(), Bold = font.Bold?.ToArray(),
+            Italic = font.Italic?.ToArray(), BoldItalic = font.BoldItalic?.ToArray(),
+        }));
         target.DoNotTrackMoves = source.DoNotTrackMoves;
         target.DoNotTrackFormatting = source.DoNotTrackFormatting;
         foreach (var (id, comment) in source.Comments)

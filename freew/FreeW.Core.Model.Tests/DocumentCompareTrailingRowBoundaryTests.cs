@@ -115,14 +115,18 @@ public sealed class DocumentCompareTrailingRowBoundaryTests
         foreach (var document in new[] { original, revised })
         {
             DefineStyles(document, bold: true);
-            document.Theme = DocumentTheme.Default with { Name = "SharedTheme" };
+            document.Theme = DocumentTheme.Default with { Name = "SharedTheme",
+                NativeThemeXml = "<a:theme xmlns:a='http://schemas.openxmlformats.org/drawingml/2006/main' name='SharedTheme'/>",
+                NativeThemePartName = "/word/theme/theme1.xml" };
+            // Opaque model-copy bytes only: this test does not decode a font or measure glyphs.
+            document.EmbeddedFonts.Add(new("SharedFont", [1, 2, 3], [4], [5], [6]));
             document.ThemeScriptFonts = new ThemeScriptFonts(MinorEastAsia: "SharedEastAsia");
             foreach (var row in Table(document).Rows)
             {
                 var paragraph = row.Cells[0].Paragraphs[0]; paragraph.StyleId = "CellP";
                 paragraph.Formatting = ParagraphFormatting.Default with { SpaceBeforePt = 0, SpaceBeforeIsSet = true, TabStops = Array.Empty<TabStop>() };
                 var run = paragraph.Runs[0]; run.StyleId = "CellR";
-                run.Formatting = new RunFormatting { TextEffects = new RunTextEffects
+                run.Formatting = new RunFormatting { FontFamily = "SharedFont", TextEffects = new RunTextEffects
                     { Glow = "<w14:glow xmlns:w14='http://schemas.microsoft.com/office/word/2010/wordml' w14:rad='63500'><w14:srgbClr w14:val='112233'/></w14:glow>" } };
             }
         }
@@ -137,6 +141,27 @@ public sealed class DocumentCompareTrailingRowBoundaryTests
         copied.Runs[0].Formatting.TextEffects.Should().Be(Run(Table(original), 1).Formatting.TextEffects);
         TrackChanges.RejectAll(compared); Table(compared).Rows.Select(Text).Should().Equal("A", "B");
         copied.Runs[0].Should().NotBeSameAs(Run(Table(original), 1));
+        compared.Theme.Should().Be(revised.Theme).And.NotBeSameAs(revised.Theme);
+        compared.Theme.NativeThemeXml.Should().Be(original.Theme.NativeThemeXml);
+        compared.Theme.NativeThemePartName.Should().Be(original.Theme.NativeThemePartName);
+        compared.ThemeScriptFonts.Should().Be(revised.ThemeScriptFonts).And.NotBeSameAs(revised.ThemeScriptFonts);
+        var font = compared.EmbeddedFonts.Single(); var sourceFont = revised.EmbeddedFonts.Single();
+        font.Regular.Should().Equal(1, 2, 3).And.NotBeSameAs(sourceFont.Regular);
+        font.Bold.Should().Equal(4).And.NotBeSameAs(sourceFont.Bold);
+        font.Italic.Should().Equal(5).And.NotBeSameAs(sourceFont.Italic);
+        font.BoldItalic.Should().Equal(6).And.NotBeSameAs(sourceFont.BoldItalic);
+        font.Regular![0] = 99; sourceFont.Regular.Should().Equal(1, 2, 3);
+        original.EmbeddedFonts.Single().Regular.Should().Equal(1, 2, 3);
+        // Native resource graphs remain closed for NEW row alignment, but a normal unchanged
+        // comparison must still carry the revised theme's detached graph in its result shell.
+        revised.Theme = revised.Theme with { NativeResources = [new(new PreservedPart("/word/theme/value.bin", [11, 12], "application/octet-stream"))] };
+        var unchanged = DocumentCompare.Compare(revised, revised, Author, Date);
+        var part = unchanged.Theme.NativeResources.Single();
+        part.Should().NotBeSameAs(revised.Theme.NativeResources.Single()); part.CopyPart().Bytes.Should().Equal(11, 12);
+        part.CopyPart().Bytes[0] = 90;
+        revised.Theme.NativeResources.Single().CopyPart().Bytes.Should().Equal(11, 12);
+        unchanged.Theme.NativeThemeXml.Should().Be(revised.Theme.NativeThemeXml);
+        unchanged.Theme.NativeThemePartName.Should().Be(revised.Theme.NativeThemePartName);
     }
 
     private static void DefineStyles(TextDocument document, bool bold)
