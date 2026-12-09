@@ -8,7 +8,7 @@ namespace Free.Shared.Shell.Avalonia;
 /// .NET itself derives CurrentUICulture on macOS from the Region setting, which is not what a Mac
 /// app is expected to follow; see LocalizedAppLanguageCatalog.ResolvePreferredSystemCulture.
 /// </summary>
-public static class MacOsPreferredLanguages
+public static partial class MacOsPreferredLanguages
 {
     private const string CoreFoundationLibrary = "/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation";
 
@@ -68,21 +68,21 @@ public static class MacOsPreferredLanguages
         public readonly nint Length = length;
     }
 
-    [DllImport(CoreFoundationLibrary)]
-    private static extern nint CFLocaleCopyPreferredLanguages();
+    [LibraryImport(CoreFoundationLibrary)]
+    private static partial nint CFLocaleCopyPreferredLanguages();
 
-    [DllImport(CoreFoundationLibrary)]
-    private static extern nint CFArrayGetCount(nint array);
+    [LibraryImport(CoreFoundationLibrary)]
+    private static partial nint CFArrayGetCount(nint array);
 
-    [DllImport(CoreFoundationLibrary)]
-    private static extern nint CFArrayGetValueAtIndex(nint array, nint index);
+    [LibraryImport(CoreFoundationLibrary)]
+    private static partial nint CFArrayGetValueAtIndex(nint array, nint index);
 
-    [DllImport(CoreFoundationLibrary)]
-    private static extern nint CFStringGetLength(nint value);
+    [LibraryImport(CoreFoundationLibrary)]
+    private static partial nint CFStringGetLength(nint value);
 
-    [DllImport(CoreFoundationLibrary, CharSet = CharSet.Unicode)]
-    private static extern void CFStringGetCharacters(nint value, CFRange range, [Out] char[] buffer);
+    [LibraryImport(CoreFoundationLibrary, StringMarshalling = StringMarshalling.Utf16)]
+    private static partial void CFStringGetCharacters(nint value, CFRange range, [Out] char[] buffer);
 
-    [DllImport(CoreFoundationLibrary)]
-    private static extern void CFRelease(nint value);
+    [LibraryImport(CoreFoundationLibrary)]
+    private static partial void CFRelease(nint value);
 }
