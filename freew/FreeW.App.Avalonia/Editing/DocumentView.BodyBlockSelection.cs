@@ -12,7 +12,7 @@ public sealed partial class DocumentView
     private DocumentBlockSelection? CurrentBodyBlockSelection()
     {
         if (_bodyBlockSelection is not { } selection) return null;
-        if (!IsQuickPartBodyDomain || !ReferenceEquals(selection.Source.Document, _doc)
+        if (HasBoundHistory && !IsBoundHistoryCurrent || !IsQuickPartBodyDomain || !ReferenceEquals(selection.Source.Document, _doc)
             || !ReferenceEquals(selection.Binding, _caretBindingIdentity)
             || !ReferenceEquals(selection.Session, _editingSession) || !ReferenceEquals(selection.Bus, _bus)
             || selection.Generation != _clipboardModelGeneration || !selection.Source.IsCurrent)
@@ -26,7 +26,8 @@ public sealed partial class DocumentView
     private bool TrySelectAllBodyBlocks()
     {
         if (!IsQuickPartBodyDomain || _doc.Blocks.Count == 0 || !_doc.Blocks.All(block => block is Table)) return false;
-        if (!DocumentBlockSelection.TryCapture(_doc, _doc.Blocks[0], _doc.Blocks[^1], out var selection)) return true;
+        if (HasBoundHistory && !IsBoundHistoryCurrent
+            || !DocumentBlockSelection.TryCapture(_doc, _doc.Blocks[0], _doc.Blocks[^1], out var selection)) return true;
         _selectionAnchor = null; _cellAnchor = null; _cellBlockAnchor = null; _cellBlockFocus = null;
         _bodyBlockSelection = new(selection!, _caretBindingIdentity, _editingSession, _bus, _clipboardModelGeneration);
         ClearPendingFontFormatting();
