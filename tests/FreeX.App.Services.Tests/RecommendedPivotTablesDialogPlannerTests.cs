@@ -12,6 +12,7 @@ public sealed class RecommendedPivotTablesDialogPlannerTests
         RecommendedPivotTablesDialogPlanner.BlankPivotTableKey.Should().Be("RecommendedPivotTables_BlankPivotTable");
         RecommendedPivotTablesDialogPlanner.DialogAutomationId.Should().Be("RecommendedPivotTablesDialog");
         RecommendedPivotTablesDialogPlanner.BlankPivotTableAutomationId.Should().Be("RecommendedPivotTablesBlankPivotTableButton");
+        RecommendedPivotTablesDialogPlanner.RecommendationButtonAutomationIdPrefix.Should().Be("RecommendedPivotTablesRecommendation");
         RecommendedPivotTablesDialogPlanner.Width.Should().Be(560);
         RecommendedPivotTablesDialogPlanner.MinHeight.Should().Be(340);
         RecommendedPivotTablesDialogPlanner.BlankPivotTableButtonWidth.Should().Be(132);
