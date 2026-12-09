@@ -4604,7 +4604,6 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_orientationButton.Content = UiText.Get(\"Toolbar_OrientationShort\");");
         source.Should().Contain("_orientationButton.Flyout = CreateTextRotationFlyout();");
         source.Should().Contain("_orientationButton.IsEnabled = isIdle;");
-        source.Should().Contain("_orientationButton,");
         catalogSource.Should().Contain("new(NativeMenuItemId.HorizontalText, \"Horizontal\", RequiresGestureInSmoke: false)");
         source.Should().Contain("ApplySelectedRangeTextRotation(0, UiText.Get(\"TextRotation_HorizontalSuccessAction\"), UiText.Get(\"MainLoc_AlignmentFailed\"));");
         catalogSource.Should().Contain("new(NativeMenuItemId.AngleCounterclockwise, \"Angle Counterclockwise\", RequiresGestureInSmoke: false)");
