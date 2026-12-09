@@ -10,7 +10,6 @@ using Avalonia.LogicalTree;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
-using FluentAssertions.Execution;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Dialogs;
 using FreeW.App.Presentation.DocumentView;
@@ -77,11 +76,10 @@ public sealed class HeaderFooterShapeCollapsedFontTests
         var text = new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "Z" };
         f.View.RaiseEvent(text); text.Handled.Should().BeTrue(); f.Layout();
         f.Paragraph.PlainText.Should().Be("LEFTTAZILRIGHT"); var typed = RunAt(f.Paragraph, 6);
-        using (new AssertionScope())
-        {
-            capability.Should().BeTrue("a valid collapsed HF literal owner needs the Font capability");
-            AssertChosen(f.Document, f.Paragraph, typed, route);
-        }
+        // Observe actual typed formatting before capability: a capability failure must not
+        // hide the action's result or grant unexecuted assertions through aggregation assumptions.
+        AssertChosen(f.Document, f.Paragraph, typed, route);
+        capability.Should().BeTrue("a valid collapsed HF literal owner needs the Font capability");
         typed.StyleId.Should().Be("TypingStyle"); typed.FormatRevision.Should().BeNull(); typed.Revision.Should().Be(RevisionKind.None);
         f.AssertCaret(7); f.AssertOwners(); f.AssertExport("Z", route);
         transitions.Select(change => change.Kind).Should().Equal(DocumentCommittedTransitionKind.HistoryCommit); faults.Should().BeEmpty();
@@ -125,6 +123,10 @@ public sealed class HeaderFooterShapeCollapsedFontTests
         Target(f.Document, true, true).PlainText.Should().Be("LEFTTAILRIGHT");
         if (replaceEqualOwner)
         {
+            // Stale input/refusal was measured above. Publicly reattach the current canonical
+            // document before finding its replacement layout; refresh itself must not edit source.
+            f.View.AttachDocument(f.File.Editing); f.Layout(); f.View.Focus().Should().BeTrue();
+            Snapshot(f.Document).Should().Be(before); f.File.Editing.GetCommittedState().Should().Be(initial);
             // A later explicit caret in the replacement owner must not inherit the retired intent.
             var currentParagraph = Target(f.Document, true, true);
             var currentShape = (Shape)f.Document.Footer!.Paragraphs.Single().Runs[1].DrawingGroup!.Children[1];
