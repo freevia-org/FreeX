@@ -102,11 +102,17 @@ public sealed partial class MainWindow
         var index = 1;
         foreach (var chart in sheet.Charts)
         {
-            if (chart.IsVisible)
-                AddObjectPlaceholder(overlay, chart.Left - chartOriginLeft, chart.Top - chartOriginTop,
-                    Math.Max(24, chart.Width), Math.Max(18, chart.Height),
+            var left = chart.Left - chartOriginLeft;
+            var top = chart.Top - chartOriginTop;
+            var width = Math.Max(24, chart.Width);
+            var height = Math.Max(18, chart.Height);
+            if (chart.IsVisible && ShouldDisplayScreenPicturePlaceholder(
+                    left, top, width, height, rotationDegrees: 0, zoomFactor, plan))
+            {
+                AddObjectPlaceholder(overlay, left, top, width, height,
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Chart", chart.Name, index), zoomFactor,
                     $"ScreenPicturePlaceholderChart{chart.Id:N}");
+            }
             index++;
         }
 
@@ -131,11 +137,22 @@ public sealed partial class MainWindow
             if (objectType.Length == 0 || objectIndex <= 0)
                 continue;
 
-            AddObjectPlaceholder(overlay, drawingObject.Left, drawingObject.Top,
-                Math.Max(24, drawingObject.Width), Math.Max(18, drawingObject.Height),
-                DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
-                zoomFactor,
-                $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}");
+            var width = Math.Max(24, drawingObject.Width);
+            var height = Math.Max(18, drawingObject.Height);
+            if (ShouldDisplayScreenPicturePlaceholder(
+                    drawingObject.Left,
+                    drawingObject.Top,
+                    width,
+                    height,
+                    drawingObject.RotationDegrees,
+                    zoomFactor,
+                    plan))
+            {
+                AddObjectPlaceholder(overlay, drawingObject.Left, drawingObject.Top, width, height,
+                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
+                    zoomFactor,
+                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}");
+            }
         }
 
         index = 1;
@@ -145,10 +162,16 @@ public sealed partial class MainWindow
                 TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
             {
                 var name = slicer.DrawingShapeName ?? slicer.Caption ?? slicer.Name;
-                AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
-                    Math.Max(80, bounds.Width / zoomFactor), Math.Max(44, bounds.Height / zoomFactor),
-                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Slicer", name, index), zoomFactor,
-                    $"ScreenPicturePlaceholderSlicer{index}");
+                var left = bounds.Left / zoomFactor;
+                var top = bounds.Top / zoomFactor;
+                var width = Math.Max(80, bounds.Width / zoomFactor);
+                var height = Math.Max(44, bounds.Height / zoomFactor);
+                if (ShouldDisplayScreenPicturePlaceholder(left, top, width, height, 0, zoomFactor, plan))
+                {
+                    AddObjectPlaceholder(overlay, left, top, width, height,
+                        DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Slicer", name, index), zoomFactor,
+                        $"ScreenPicturePlaceholderSlicer{index}");
+                }
             }
             index++;
         }
@@ -160,13 +183,43 @@ public sealed partial class MainWindow
                 TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
             {
                 var name = timeline.DrawingShapeName ?? timeline.Caption ?? timeline.Name;
-                AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
-                    Math.Max(80, bounds.Width / zoomFactor), Math.Max(44, bounds.Height / zoomFactor),
-                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Timeline", name, index), zoomFactor,
-                    $"ScreenPicturePlaceholderTimeline{index}");
+                var left = bounds.Left / zoomFactor;
+                var top = bounds.Top / zoomFactor;
+                var width = Math.Max(80, bounds.Width / zoomFactor);
+                var height = Math.Max(44, bounds.Height / zoomFactor);
+                if (ShouldDisplayScreenPicturePlaceholder(left, top, width, height, 0, zoomFactor, plan))
+                {
+                    AddObjectPlaceholder(overlay, left, top, width, height,
+                        DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Timeline", name, index), zoomFactor,
+                        $"ScreenPicturePlaceholderTimeline{index}");
+                }
             }
             index++;
         }
+    }
+
+    private static bool ShouldDisplayScreenPicturePlaceholder(
+        double left,
+        double top,
+        double width,
+        double height,
+        double rotationDegrees,
+        double zoomFactor,
+        ScreenPictureViewportPlan plan)
+    {
+        // Match AddObjectPlaceholder's output sizing so objects whose anchor is in the range but
+        // whose full rectangle lies beyond its edge are culled, while partially intersecting ones
+        // remain visible. Rotation is used for the intersection bounds just as in the live grid.
+        var rendered = new LayoutRect(
+            left * zoomFactor,
+            top * zoomFactor,
+            Math.Max(24, width * zoomFactor),
+            Math.Max(18, height * zoomFactor));
+        return DrawingObjectViewportPlanner.ShouldDisplayObjectRect(
+            rendered,
+            rotationDegrees,
+            plan.PixelWidth,
+            plan.PixelHeight);
     }
 
     private static void AddObjectPlaceholder(
