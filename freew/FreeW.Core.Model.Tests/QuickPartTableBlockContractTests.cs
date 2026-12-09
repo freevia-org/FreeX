@@ -144,6 +144,28 @@ public sealed class QuickPartTableBlockContractTests
     }
 
     [Fact]
+    public void ImportedConditionalThemeValuesAreAbsoluteWhileStoredSourceAndDestinationThemesStayRaw()
+    {
+        var source = Source(); AddTableStyles(source); ((Table)source.Blocks[1]).TableStyleId = "Bands";
+        source.Theme = source.Theme with { BodyFont = "Source Face", PrimaryColorHex = "#112233" };
+        var raw = StyleXml("Bands", "<w:basedOn w:val=\"Base\"/><w:tblStylePr w:type=\"firstRow\"><w:rPr><w:rFonts w:asciiTheme=\"minorHAnsi\"/></w:rPr><w:tcPr><w:shd w:fill=\"FFFFFF\" w:themeFill=\"accent1\"/></w:tcPr></w:tblStylePr>");
+        source.Styles["Bands"] = new DocumentStyle(source.Styles["Bands"]) { PreservedTableStyleXml = raw };
+        var content = Capture(source); var destination = Document("LEFTdropRIGHT");
+        destination.Theme = destination.Theme with { BodyFont = "Destination Face", PrimaryColorHex = "#998877" };
+        var theme = destination.Theme; var command = Prepare(destination, content);
+        var bus = new DocumentCommandBus(new Context(destination)); bus.Execute(command);
+        var table = (Table)destination.Blocks[1]; var xml = XElement.Parse(destination.Styles[table.TableStyleId!].PreservedTableStyleXml!);
+        XNamespace w = xml.Name.Namespace;
+        ((string?)xml.Descendants(w + "shd").Single().Attribute(w + "fill")).Should().Be("112233");
+        xml.Descendants(w + "shd").Single().Attribute(w + "themeFill").Should().BeNull();
+        ((string?)xml.Descendants(w + "rFonts").Single().Attribute(w + "ascii")).Should().Be("Source Face");
+        xml.Descendants(w + "rFonts").Single().Attribute(w + "asciiTheme").Should().BeNull();
+        source.Styles["Bands"].PreservedTableStyleXml.Should().Be(raw);
+        content.ExportData().Context.Styles.Single(s => s.Id == "Bands").PreservedTableStyleXml.Should().Be(raw);
+        destination.Theme.Should().BeSameAs(theme); bus.Undo().Should().BeTrue(); destination.Theme.Should().BeSameAs(theme);
+    }
+
+    [Fact]
     public void WholeTableValueCaptureDoesNotInventUnrepresentedInsertionParagraphEndpoints()
     {
         var source = Source(); var result = QuickPartRichCapture.CaptureBlocks(source, [new(source.Blocks[1])]);
