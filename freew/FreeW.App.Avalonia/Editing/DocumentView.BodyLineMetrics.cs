@@ -89,12 +89,7 @@ public sealed partial class DocumentView
     // Existing AllCaps/scalar contexts and their source eligibility remain unchanged.
     private double MeasureBodyCaseAdvance(Paragraph paragraph, ParagraphFormatting formatting, double naturalHeight)
     {
-        var explicitMultiple = formatting.LineRule == LineSpacingRule.Multiple && formatting.LineSpacing > 0
-            && (formatting.LineSpacingIsSet || Math.Abs(formatting.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001);
-        var referenceApplication = BodyLineSpacingProfile == BodyApplicationLineSpacingProfile.WordReferenceApplicationDefault
-            && (BodyParagraphLineSpacingPlanner.Resolve(_doc, formatting, BodyLineSpacingProfile).Intent == BodyLineSpacingIntent.ApplicationDefault
-                || _doc.Preserved.DocumentDefaults is not null);
-        var naturalSourceContext = (explicitMultiple || referenceApplication) && !_bodyLineMetricsHaveExclusionSources;
+        var naturalSourceContext = TryGetNaturalBodyStrutFormatting(paragraph, formatting, out _, forCaseProjection: true);
         var existing = BodyLineMetrics(paragraph, formatting);
         var context = new BodyLineMetricContext(naturalSourceContext ? naturalHeight : Math.Max(existing.MinimumNaturalHeight, naturalHeight));
         if (BodyLineSpacingProfile != BodyApplicationLineSpacingProfile.ExistingBehavior
@@ -104,7 +99,8 @@ public sealed partial class DocumentView
             context.SpacingPlan is null ? BodyNaturalLineHeightScale(paragraph, formatting) : 1).AdvanceHeight;
     }
 
-    private bool TryGetNaturalBodyStrutFormatting(Paragraph paragraph, ParagraphFormatting formatting, out RunFormatting strut)
+    private bool TryGetNaturalBodyStrutFormatting(Paragraph paragraph, ParagraphFormatting formatting, out RunFormatting strut,
+        bool forCaseProjection = false)
     {
         strut = RunFormatting.Default;
         var explicitMultiple = formatting.LineRule == LineSpacingRule.Multiple && formatting.LineSpacing > 0
@@ -136,7 +132,8 @@ public sealed partial class DocumentView
             strut = mark;
             return true;
         }
-        if (paragraph.MarkFormatting is not null)
+        // A retained case plan already certifies this mark's simple, source-sized typography.
+        if (paragraph.MarkFormatting is not null && !(forCaseProjection && BodyCaseMarkHasSupportedTypography(paragraph)))
             return false;
 
         RunFormatting? uniform = null;
@@ -162,7 +159,7 @@ public sealed partial class DocumentView
             if (resolved.Underline || resolved.Strikethrough || resolved.DoubleStrikethrough || BodyHyperlink(run) is not null)
                 return false;
             if (resolved.Hidden || resolved.WebHidden || resolved.Rtl || resolved.VerticalAlign != VerticalAlign.Baseline
-                || resolved.PositionPt != 0 || resolved.SmallCaps || resolved.AllCaps || resolved.SymbolFont is not null
+                || resolved.PositionPt != 0 || (!forCaseProjection && (resolved.SmallCaps || resolved.AllCaps)) || resolved.SymbolFont is not null
                 || resolved.TextEffects is not null || resolved.CharacterSpacingPt != 0
                 || resolved.CharacterScalePercent is not (0 or 100))
                 return false;
