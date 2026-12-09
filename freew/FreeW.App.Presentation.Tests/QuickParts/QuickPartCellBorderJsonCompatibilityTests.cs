@@ -22,11 +22,18 @@ public sealed class QuickPartCellBorderJsonCompatibilityTests
         void Aliases() { foreach (var side in Sides) wire.Add("No" + side, absence != CellBorderAbsence.Nil); }
         void Typed() { foreach (var side in Sides) wire.Add(side + "Absence", absence.ToString()); }
         if (aliasesFirst) { Aliases(); Typed(); } else { Typed(); Aliases(); }
+        var originalWire = wire.DeepClone();
         Cell(entries)["Borders"] = wire; File.WriteAllText(path, entries.ToJsonString());
         var library = QuickPartLibrary.LoadFromPath(path);
         AssertAbsence(library, absence);
-        // A later unrelated write uses the new authoritative wire and must retain the same entry.
+        // Unrelated writes deliberately retain even a known entry's original envelope losslessly.
         library.TrySave(new QuickPart("Other", ["TEXT"])).Should().BeTrue();
+        var fresh = QuickPartLibrary.LoadFromPath(path); AssertAbsence(fresh, absence);
+        var preserved = JsonNode.Parse(File.ReadAllText(path))!.AsArray();
+        JsonNode.DeepEquals(originalWire, Cell(preserved)["Borders"]).Should().BeTrue();
+        // Explicit replacement has no retained envelope, so its immutable content exercises Write.
+        var replacement = QuickPart.FromRichContent("Borders", fresh.Get("Borders")!.RichContent!);
+        fresh.TrySaveEntry(replacement).Should().BeTrue();
         AssertAbsence(QuickPartLibrary.LoadFromPath(path), absence);
         var stored = JsonNode.Parse(File.ReadAllText(path))!.AsArray();
         var borders = Cell(stored)["Borders"]!.AsObject();
