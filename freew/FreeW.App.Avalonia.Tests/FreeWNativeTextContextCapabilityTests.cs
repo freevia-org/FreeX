@@ -27,7 +27,9 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("12.0.5-freex.grid.8.freew.2", false)]
     [InlineData("12.0.4+106800d95337eb92053f1f31f8ed0a7ee0ca0559", false)]
     [InlineData("12.0.5-freex.grid.8.freew.3", false)]
-    [InlineData("12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8", true)]
+    [InlineData("12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8", false)]
+    [InlineData("12.0.5-freex.grid.8.freew.4", false)]
+    [InlineData("12.0.4+6259d929125afc52b4bc5f86ac282c3a8a0e244a", true)]
     public void ManagedBridgeMustMatchTheExactPackageAndSourceCommit(string? version, bool compatible) =>
         FreeWNativeTextContextCapability.MatchesManagedVersion(version).Should().Be(compatible);
 
@@ -42,7 +44,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData("0356b2d456d03aa5e47d888f51302d4b65b7e36980995fa0ffb4b3c0af8a7974", false)]
     [InlineData("382be99dc5bc908426897f40b581823e851596bc162d8f7262ff8eb2bb841979", false)]
     [InlineData("cf636b79d6d877e26e04a0b36ca69e75df1e3fb064a591d4f717470ae6786e7c", false)]
-    [InlineData("4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb", true)]
+    [InlineData("4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb", false)]
+    [InlineData("12a1cec181162a5eef9f073d33735ff9914ca461a908e7a2fbb425d1ce04218e", true)]
     public void MatchingVersionAlsoRequiresTheExactManagedBridgeBytes(string? hash, bool expected) =>
         FreeWNativeTextContextCapability.MatchesManagedBridge(FreeWNativeTextContextCapability.ManagedInformationalVersion, hash)
             .Should().Be(expected);
@@ -52,6 +55,7 @@ public sealed class FreeWNativeTextContextCapabilityTests
     [InlineData(true, "NSView", false, false)]
     [InlineData(true, "NSWindow", true, true)]
     [InlineData(true, "Headless", false, true)]
+    [InlineData(true, "STUB", false, true)]
     [InlineData(true, null, false, true)]
     [InlineData(false, "HWND", false, true)]
     [InlineData(false, "XID", false, true)]
@@ -67,7 +71,8 @@ public sealed class FreeWNativeTextContextCapabilityTests
         from bundle in new[] { false, true }
         from fault in new[] { "metadata", "manifest", "library", "malformed", "source", "patch", "idl",
             "generator", "symbol", "abi", "version", "hash", "bytes", "dependencyCommit", "dependencyTree",
-            "dependencyPatchSha256", "dependencyArchiveSha256", "managedNativeSha256", "managedNativeVersion", "old7a" }
+            "dependencyPatchSha256", "dependencyArchiveSha256", "managedNativeSha256", "managedNativeVersion", "old7a",
+            "nativeSourceMode", "patchApplied", "generatedHeaderSha256", "embeddedNativeSha256", "integratedQualificationSha256" }
         select new object[] { bundle, fault };
 
     [Theory]
@@ -91,6 +96,7 @@ public sealed class FreeWNativeTextContextCapabilityTests
             case "version": fixture.Manifest["contractVersion"] = 2; break;
             case "hash": fixture.Manifest["librarySha256"] = new string('0', 64); break;
             case "bytes": File.AppendAllText(fixture.LibraryPath, "changed"); break;
+            case "patchApplied": fixture.Manifest["patchApplied"] = true; break;
             case "old7a": fixture.Manifest["idlSha256"] = "e0c7b0e2b1155b38cb04306a91b992d7c89ccd78ef0905007bc1fd198fd76224"; break;
             default: fixture.Manifest[fault] = "wrong-or-old-dependency"; break;
         }
@@ -100,6 +106,51 @@ public sealed class FreeWNativeTextContextCapabilityTests
             _ => { nativeCalls++; return true; }).Should().BeFalse();
         nativeCalls.Should().Be(0, "unverified package bytes must never be probed as native code");
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingOrWronglyTypedIntegratedIdentityNeverReachesTheLoadedMarker(bool bundle)
+    {
+        foreach (var field in IntegratedFields)
+        foreach (var missing in new[] { false, true })
+        {
+            using var fixture = new PackageFixture(bundle);
+            if (missing) fixture.Manifest.Remove(field);
+            else fixture.Manifest[field] = field == "patchApplied" ? (object)"false" : false;
+            fixture.WriteManifest();
+            var calls = 0;
+            FreeWNativeTextContextCapability.VerifyPackage(fixture.DirectoryPath, fixture.Hash,
+                _ => { calls++; return true; }).Should().BeFalse($"{field} must have its exact integrated type and value");
+            calls.Should().Be(0);
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ACoherentHistoricalFamily3ManifestCannotActivateTheIntegratedBackend(bool bundle)
+    {
+        using var fixture = new PackageFixture(bundle);
+        foreach (var field in IntegratedFields) fixture.Manifest.Remove(field);
+        fixture.Manifest["dependencyCommit"] = "25062f638fc9e6446311a21fbcbfd9c08e1536e8";
+        fixture.Manifest["dependencyTree"] = "722437248d4ede40bb8218010389340b8823c659";
+        fixture.Manifest["dependencyPatchSha256"] = "c2da5c566abc3bc29ba151fb9032ce2f6f2a5bcef2982b246ef222bbca604961";
+        fixture.Manifest["dependencyArchiveSha256"] = "4e91d0081bd4bf4558daad0c26c70546d4fb2f38bf51590a5124fdb52c8b5e7c";
+        fixture.Manifest["managedNativeSha256"] = "4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb";
+        fixture.Manifest["managedNativeVersion"] = "12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8";
+        fixture.Manifest["idlSha256"] = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
+        fixture.WriteManifest();
+        var calls = 0;
+        FreeWNativeTextContextCapability.VerifyPackage(fixture.DirectoryPath, fixture.Hash,
+            _ => { calls++; return true; }).Should().BeFalse();
+        calls.Should().Be(0);
+    }
+
+    private static readonly string[] IntegratedFields =
+    [
+        "nativeSourceMode", "patchApplied", "generatedHeaderSha256", "embeddedNativeSha256", "integratedQualificationSha256",
+    ];
 
     [Theory]
     [InlineData(false, false)]
@@ -187,6 +238,11 @@ public sealed class FreeWNativeTextContextCapabilityTests
             Manifest = new()
             {
                 ["schemaVersion"] = 1, ["contractVersion"] = 1,
+                ["nativeSourceMode"] = FreeWNativeTextContextCapability.NativeSourceMode,
+                ["patchApplied"] = false,
+                ["generatedHeaderSha256"] = FreeWNativeTextContextCapability.GeneratedHeaderSha256,
+                ["embeddedNativeSha256"] = FreeWNativeTextContextCapability.EmbeddedNativeSha256,
+                ["integratedQualificationSha256"] = FreeWNativeTextContextCapability.IntegratedQualificationSha256,
                 ["upstreamCommit"] = FreeWNativeTextContextCapability.UpstreamCommit,
                 ["patchSha256"] = FreeWNativeTextContextCapability.PatchSha256,
                 ["idlSha256"] = FreeWNativeTextContextCapability.IdlSha256,

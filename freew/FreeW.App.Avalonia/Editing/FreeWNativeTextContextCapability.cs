@@ -6,23 +6,28 @@ using Avalonia.Controls;
 
 namespace FreeW.App.Avalonia.Editing;
 
-/// <summary>Enables Cocoa text context only for the verified, already loaded FreeW-local native patch.</summary>
+/// <summary>Enables Cocoa text context only for the verified, already loaded integrated native package.</summary>
 internal static class FreeWNativeTextContextCapability
 {
     internal const string UpstreamCommit = "a8dd6417fd8918570edefdbecd92d16ac7620069";
+    // Historical private-patch lineage; this integrated family never reapplies that patch.
     internal const string PatchSha256 = "a32ea93966412e1d7924ad404dee53b3f59a1f681278124eea6c830f766bb1b0";
-    internal const string IdlSha256 = "80da9051949e0ea486ea68ba7ceeb6966b663118b5b562d2b8db683709334725";
-    internal const string DependencyCommit = "25062f638fc9e6446311a21fbcbfd9c08e1536e8";
-    internal const string DependencyTree = "722437248d4ede40bb8218010389340b8823c659";
-    internal const string DependencyPatchSha256 = "c2da5c566abc3bc29ba151fb9032ce2f6f2a5bcef2982b246ef222bbca604961";
-    internal const string DependencyArchiveSha256 = "4e91d0081bd4bf4558daad0c26c70546d4fb2f38bf51590a5124fdb52c8b5e7c";
-    internal const string ManagedNativeSha256 = "4e15779c883557fb7163dae7790f95360a40379ebb8e63fbd20cfd1040dd5afb";
+    internal const string NativeSourceMode = "integrated-source-embedded-v1";
+    internal const string GeneratedHeaderSha256 = "9ea6769ada280beec0652067e057269b4a35bbf9f613908aee9e325dc7687fbb";
+    internal const string EmbeddedNativeSha256 = "332d3a4901a5efe4c273f8090a42d99328ef21af900a1f1bc165768b5e024b25";
+    internal const string IntegratedQualificationSha256 = "bfc1be0a2e4609fb0922ef565fdde3048d0ad16ea86ee04ea8209edc674587e9";
+    internal const string IdlSha256 = "06a5ebbec0207955291ec75e69dff000a436974155d959a481986b73f1a1c73c";
+    internal const string DependencyCommit = "6259d929125afc52b4bc5f86ac282c3a8a0e244a";
+    internal const string DependencyTree = "eebbfca3fe740d095f0db37b84f8d4cd5214a604";
+    internal const string DependencyPatchSha256 = "fd084229f3d0ae528af3f9e04885f4b804d162bb36ee60c23817da68654e7224";
+    internal const string DependencyArchiveSha256 = "9c11da883db4a3ed0a6a7fa73ae72eafb084b56e94289840166617b04608076c";
+    internal const string ManagedNativeSha256 = "12a1cec181162a5eef9f073d33735ff9914ca461a908e7a2fbb425d1ce04218e";
     internal const string LibraryFileName = "libAvaloniaNative.dylib";
     internal const string ManifestFileName = "FreeW.NativeTextContext.json";
     internal const string AssemblyHashKey = "FreeW.NativeTextContext.Sha256";
     internal const string MarkerSymbol = "FreeW_AvaloniaNative_TextContext_V1";
     internal const string MarkerAbi = "cdecl:int32(void)";
-    internal const string ManagedInformationalVersion = "12.0.4+25062f638fc9e6446311a21fbcbfd9c08e1536e8";
+    internal const string ManagedInformationalVersion = "12.0.4+6259d929125afc52b4bc5f86ac282c3a8a0e244a";
     private static readonly Lazy<bool> CurrentProcessBridge = new(VerifyCurrentProcessBridge);
 
     internal static bool AllowsClient(TopLevel? topLevel) => AllowsBackend(
@@ -97,6 +102,11 @@ internal static class FreeWNativeTextContextCapability
             var root = manifest.RootElement;
             if (root.GetProperty("schemaVersion").GetInt32() != 1
                 || root.GetProperty("contractVersion").GetInt32() != 1
+                || root.GetProperty("nativeSourceMode").GetString() != NativeSourceMode
+                || root.GetProperty("patchApplied").GetBoolean()
+                || root.GetProperty("generatedHeaderSha256").GetString() != GeneratedHeaderSha256
+                || root.GetProperty("embeddedNativeSha256").GetString() != EmbeddedNativeSha256
+                || root.GetProperty("integratedQualificationSha256").GetString() != IntegratedQualificationSha256
                 || root.GetProperty("upstreamCommit").GetString() != UpstreamCommit
                 || root.GetProperty("patchSha256").GetString() != PatchSha256
                 || root.GetProperty("idlSha256").GetString() != IdlSha256
