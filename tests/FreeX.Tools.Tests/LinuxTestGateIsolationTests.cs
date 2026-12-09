@@ -4,6 +4,7 @@ using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Xml.Linq;
 using FluentAssertions;
 using Xunit.Abstractions;
 
@@ -232,7 +233,7 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
         Value(run, "--memory").Should().Be("6g");
         Value(run, "--ulimit").Should().Be("core=0");
         Mounts(run).Should().Contain("freex-linux-testgate-repo-freew-verifier:/repo");
-        Mounts(run).Should().Contain("freex-linux-testgate-nuget:/nuget-cache");
+        Mounts(run).Should().Contain("freex-linux-testgate-nuget:/repo/.dependencies/nuget-packages");
         Mounts(run).Should().NotContain("freex-linux-testgate-repo:/repo");
         fixture.InnerScript.Should().Contain("for gate in alpha-linux beta-linux; do");
         fixture.InnerScript.Should().Contain("runuser -u app -- pwsh -NoProfile -File tools/Invoke-TestGate.ps1");
@@ -248,9 +249,50 @@ public sealed class LinuxTestGateIsolationTests(ITestOutputHelper output)
         result.ExitCode.Should().Be(0, result.CombinedOutput);
         var run = fixture.Calls.Single(args => args[0] == "run");
         Mounts(run).Should().Contain("freex-linux-testgate-repo:/repo");
-        Mounts(run).Should().Contain("freex-linux-testgate-nuget:/nuget-cache");
+        Mounts(run).Should().Contain("freex-linux-testgate-nuget:/repo/.dependencies/nuget-packages");
         run.Should().NotContain("--name").And.NotContain("--cpus").And.NotContain("--memory");
         Value(run, "--ulimit").Should().Be("core=0");
+    }
+
+    [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7, "dotnet")]
+    public void SharedCacheMountMatchesRepositoryRestorePolicyAcrossConfigurationsAndIsolation()
+    {
+        foreach (var configuration in new[] { "Debug", "Release" })
+        foreach (var isolated in new[] { false, true })
+        {
+            using var fixture = new Fixture();
+            // Evaluate the real repository policy without running any restore, build or bootstrap target.
+            var project = Path.Combine(fixture.RootPath, "storage-policy.proj");
+            new XElement("Project",
+                new XElement("PropertyGroup",
+                    new XElement("Configuration", configuration),
+                    new XElement("AvaloniaGridRepositoryRoot", fixture.RootPath)),
+                new XElement("Import", new XAttribute("Project", WorkspaceFileLocator.Find(
+                    "eng", "dependencies", "AvaloniaGridBootstrap.targets"))))
+                .Save(project);
+            var policy = TestProcessRunner.Run("dotnet",
+                "msbuild \"" + project + "\" -nologo -getProperty:RestorePackagesPath", fixture.RootPath,
+                timeout: TimeSpan.FromSeconds(30));
+            policy.ExitCode.Should().Be(0, policy.CombinedOutput);
+            var cacheRelative = Path.GetRelativePath(fixture.RootPath, policy.Output.Trim()).Replace('\\', '/');
+            cacheRelative.Should().Be(".dependencies/nuget-packages",
+                "the normal repository bootstrap owns the restore-cache location");
+            var containerCache = "/repo/" + cacheRelative;
+
+            var result = fixture.Run("-Configuration " + configuration +
+                (isolated ? " -IsolationKey storage-contract" : ""));
+            result.ExitCode.Should().Be(0, result.CombinedOutput);
+            var run = fixture.Calls.Single(args => args[0] == "run");
+            Mounts(run).Should().ContainSingle(mount => mount == "freex-linux-testgate-nuget:" + containerCache);
+            Mounts(run).Should().NotContain("freex-linux-testgate-nuget:/nuget-cache");
+            fixture.InnerScript.Should().Contain("export NUGET_PACKAGES=" + containerCache);
+            fixture.InnerScript.Should().Contain("chown -R app:app /repo " + containerCache);
+            fixture.InnerScript.Should().Contain("--exclude='/" + cacheRelative + "'");
+            fixture.InnerScript.Should().Contain("-Configuration \"" + configuration + "\"");
+            fixture.InnerScript.Should().NotContain("RestorePackagesPath=");
+            fixture.InnerScript.Should().NotContain("args+=(-NoBuild)").And.NotContain("args+=(-NoRestore)");
+            output.WriteLine($"Actual bootstrap cache policy {configuration}, isolated={isolated}: {containerCache}");
+        }
     }
 
     [RequiresExternalToolFact(ExternalToolPreconditions.PowerShell7)]
