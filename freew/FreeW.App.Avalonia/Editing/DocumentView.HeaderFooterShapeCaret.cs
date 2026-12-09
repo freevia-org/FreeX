@@ -360,19 +360,22 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool EditHeaderFooterShapeText(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text, bool advancePastKeptText = false)
+    private bool EditHeaderFooterShapeText(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text,
+        bool advancePastKeptText = false, Func<bool>? invocationCurrent = null)
     {
         if (!HeaderFooterShapeCanWrite(start, end)) return false;
         var invocationCaret = _headerFooterShapeCaret; var invocationAnchor = _headerFooterShapeAnchor;
         bool IntentCurrent() => ReferenceEquals(invocationCaret, _headerFooterShapeCaret) && ReferenceEquals(invocationAnchor, _headerFooterShapeAnchor);
         if (start.ParagraphIndex != end.ParagraphIndex || text.IndexOfAny(['\r', '\n']) >= 0)
-            return ReplaceHeaderFooterShapeRange(start, end, text);
+            return ReplaceHeaderFooterShapeRange(start, end, text, invocationCurrent);
         var source = start.Source; var from = start.Offset; var to = end.Offset;
         if (from == to && text.Length == 0) return false;
         if (StoryParagraphRunEditPlanner.PlanReplace(source, from, to, [new Run(string.Empty)]) is null) return false;
         var tracking = TrackChangesEnabled;
         var author = tracking ? RevisionAuthor : string.Empty;
+        if (invocationCurrent is not null && !invocationCurrent()) return false;
         var date = tracking ? _editingSession.RevisionDateXmlForEdit() : null;
+        if (invocationCurrent is not null && !invocationCurrent()) return false;
         if (!IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)) return false;
         var affected = RunsInHeaderFooterShapeRange(source, from, to).ToArray();
         if (affected.Any(run => run.MoveRevisionId is not null || run.NestedRevision is not null
@@ -391,7 +394,8 @@ public sealed partial class DocumentView
                 from, to, inserted.Length > 0 ? from + text.Length : advancePastKeptText && deletion.KeptDeletedText
                     ? from + clone.PlainText.Length - (source.PlainText.Length - (to - from)) : deletion.CaretOffset);
         }
-        if (plan is null || !IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)) return false;
+        if (plan is null || !IntentCurrent() || !HeaderFooterShapeCanWrite(start, end)
+            || invocationCurrent is not null && !invocationCurrent()) return false;
         var command = new EditShapeTextParagraphCommand(start.Target, start.ParagraphIndex, source, plan);
         _bus.Execute(command);
         if (!command.IsApplied) return false;
@@ -457,7 +461,8 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private bool ReplaceHeaderFooterShapeRange(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text)
+    private bool ReplaceHeaderFooterShapeRange(HeaderFooterShapeCaretState start, HeaderFooterShapeCaretState end, string text,
+        Func<bool>? invocationCurrent = null)
     {
         if (!HeaderFooterShapeCanWrite(start, end) || !TryHeaderFooterShapePoint(start.Source, start.Offset, out var from)
             || !TryHeaderFooterShapePoint(end.Source, end.Offset, out var to)) return false;
@@ -476,6 +481,7 @@ public sealed partial class DocumentView
             bool Current() => ReferenceEquals(document, _doc) && ReferenceEquals(binding, _caretBindingIdentity)
                 && ReferenceEquals(bus, _bus) && generation == _clipboardModelGeneration && SameClipboardCaret(invocationCaretState, CaptureTextCaretState())
                 && TrackChangesEnabled == tracking && HeaderFooterShapeCanWrite(start, end)
+                && (invocationCurrent is null || invocationCurrent())
                 && paragraphs.SequenceEqual(shape.TextParagraphs, ReferenceEqualityComparer.Instance)
                 && witnesses.All(witness => witness.IsCurrent)
                 && paragraphs.Select((paragraph, index) => start.Target.CanEditParagraph(index, paragraph, 0, paragraph.PlainText.Length)).All(allowed => allowed);
@@ -494,6 +500,7 @@ public sealed partial class DocumentView
         var replacement = shape.TextParagraphs.Take(start.ParagraphIndex).Concat(plan.Paragraphs)
             .Concat(shape.TextParagraphs.Skip(end.ParagraphIndex + 1)).ToArray();
         var command = new ReplaceSourceBoundShapeTextParagraphsCommand(start.Target, replacement);
+        if (invocationCurrent is not null && !invocationCurrent()) return false;
         _bus.Execute(command);
         if (!command.IsApplied) return false;
         SetAcceptedHeaderFooterShapeCaret(start, start.ParagraphIndex + plan.CaretParagraphIndex, plan.CaretTextOffset);

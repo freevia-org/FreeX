@@ -81,8 +81,11 @@ public sealed partial class DocumentView
         || point.SourceRun is { Control: not null } run && ContentControlInteractionPlanner.CanEditExistingContentControl(run, RestrictEditingPolicy)
         || paragraph.BlockContentControl is { } block && ContentControlInteractionPlanner.CanEditExistingBlockContentControl(block, RestrictEditingPolicy);
 
-    private bool TryLiveNoteLiteral(string text)
+    private bool TryLiveNoteLiteral(string text) => TryLiveNoteLiteral(text, out _);
+
+    private bool TryLiveNoteLiteral(string text, out bool applied, Func<bool>? invocationCurrent = null)
     {
+        applied = false;
         if (!HasLiveNoteBinding) return false;
         if (!TryLiveNoteTarget(out var owner, out var address, out var display, out var start, out var end, allowTrackedLiteral: true))
         {
@@ -90,7 +93,9 @@ public sealed partial class DocumentView
             if (text.Length > 0 && text.IndexOfAny(['\r', '\n']) < 0 && !IsEditingLocked && !TrackChangesEnabled && CurrentNoteInputOwner() is { Roots.Count: 0 } empty && !empty.Document.TrackRevisions)
             {
                 var paragraph = new Paragraph(); paragraph.Runs.Add(new Run(text, _pendingRunFmt ?? ParagraphMarkFormatting.GetRawSeed(CurrentParagraph() ?? paragraph)));
+                if (invocationCurrent is not null && !invocationCurrent()) return true;
                 _bus.Execute(new NoteStoryEditCommand(empty.PrepareSplice(empty.RootContainer(), 0, 0, [paragraph])));
+                applied = true;
                 PlaceNoteCaret(paragraph, text.Length); ClearPendingFontFormatting();
             }
             return true;
@@ -104,13 +109,21 @@ public sealed partial class DocumentView
         {
             var styledPlan = NoteEditorPlanner.NamedStyleLiteral(address, from, text,
                 formatting ?? styledInput.Intent.Formatting, styledInput.Intent.StyleId, out var command);
-            if (ApplyNotePlan(styledPlan, "Edit note text")) styledInput.Receipt = command?.Receipt;
+            applied = ApplyNotePlan(styledPlan, "Edit note text", invocationCurrent);
+            if (applied) styledInput.Receipt = command?.Receipt;
             return true;
         }
-        var plan = TrackChangesEnabled
-            ? NoteEditorPlanner.TrackedLiteral(address, from, to, text, RevisionAuthor, _editingSession.RevisionDateXmlForEdit(), formatting)
-            : NoteEditorPlanner.Literal(address, from, to, text, formatting);
-        ApplyNotePlan(plan, "Edit note text"); return true;
+        NoteEditorPlan? plan;
+        if (TrackChangesEnabled)
+        {
+            var author = RevisionAuthor;
+            if (invocationCurrent is not null && !invocationCurrent()) return true;
+            var date = _editingSession.RevisionDateXmlForEdit();
+            if (invocationCurrent is not null && !invocationCurrent()) return true;
+            plan = NoteEditorPlanner.TrackedLiteral(address, from, to, text, author, date, formatting);
+        }
+        else plan = NoteEditorPlanner.Literal(address, from, to, text, formatting);
+        applied = ApplyNotePlan(plan, "Edit note text", invocationCurrent); return true;
     }
 
     private bool TryLiveNoteDelete(bool backward)
@@ -239,9 +252,9 @@ public sealed partial class DocumentView
         return ApplyNotePlan(NoteEditorPlanner.Literal(address, from, to, ""), "Delete note selection");
     }
 
-    private bool ApplyNotePlan(NoteEditorPlan? plan, string label)
+    private bool ApplyNotePlan(NoteEditorPlan? plan, string label, Func<bool>? invocationCurrent = null)
     {
-        if (plan is null || !plan.IsAvailable) return false;
+        if (plan is null || !plan.IsAvailable || invocationCurrent is not null && !invocationCurrent()) return false;
         NoteAnnotationCleanupPlanner.Execute(plan, _bus, label);
         ClearPendingFontFormatting(); PlaceNoteCaret(plan.CaretParagraph, plan.CaretSourceOffset, plan.CaretAtParagraphStart);
         InvalidateLayoutAndVisual(); CaretMoved?.Invoke(); return true;

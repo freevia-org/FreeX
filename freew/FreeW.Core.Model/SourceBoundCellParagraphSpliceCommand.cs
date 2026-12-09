@@ -98,6 +98,9 @@ public sealed class SourceBoundCellParagraphSpliceCommand : IDocumentCommand,
         catch (InvalidOperationException) { return null; }
     }
 
+    /// <summary>Whether this concrete accepted splice is currently published on its original cell.</summary>
+    public bool IsApplied => _applied;
+
     public string Label { get; }
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyText;
     public int EstimatedBytes => (int)Math.Min(int.MaxValue, 512L + (_before.Length + (long)_after.Length) * IntPtr.Size
