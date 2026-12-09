@@ -1,5 +1,10 @@
 namespace FreeW.Core.Model;
 
+/// <summary>Exact captured source values/presence. Null BeforePt records the absence of a capture.</summary>
+public readonly record struct InheritedParagraphSpacingState(double? BeforePt, double AfterPt,
+    bool BeforeAutomatic, bool AfterAutomatic, bool BeforeNumericWasAuthored, bool AfterNumericWasAuthored,
+    bool BeforeAutomaticWasAuthored, bool AfterAutomaticWasAuthored);
+
 /// <summary>
 /// Imported before/after values and known token presence. This immutable source annotation is not
 /// visible formatting: equality/hash are intentionally neutral in ParagraphFormatting. Serialization
@@ -19,6 +24,21 @@ public readonly struct InheritedParagraphSpacingSource : IEquatable<InheritedPar
         _beforeAutomatic = formatting.BeforeAutoSpacing; _afterAutomatic = formatting.AfterAutoSpacing;
         BeforeNumericWasAuthored = beforeNumeric; AfterNumericWasAuthored = afterNumeric;
         BeforeAutomaticWasAuthored = beforeAutomatic; AfterAutomaticWasAuthored = afterAutomatic;
+    }
+    private InheritedParagraphSpacingSource(InheritedParagraphSpacingState state)
+    {
+        _beforePt = state.BeforePt; _afterPt = state.AfterPt;
+        _beforeAutomatic = state.BeforeAutomatic; _afterAutomatic = state.AfterAutomatic;
+        BeforeNumericWasAuthored = state.BeforeNumericWasAuthored; AfterNumericWasAuthored = state.AfterNumericWasAuthored;
+        BeforeAutomaticWasAuthored = state.BeforeAutomaticWasAuthored; AfterAutomaticWasAuthored = state.AfterAutomaticWasAuthored;
+    }
+    public InheritedParagraphSpacingState ExportState() => new(_beforePt, _afterPt, _beforeAutomatic, _afterAutomatic,
+        BeforeNumericWasAuthored, AfterNumericWasAuthored, BeforeAutomaticWasAuthored, AfterAutomaticWasAuthored);
+    public static InheritedParagraphSpacingSource RestoreState(InheritedParagraphSpacingState state)
+    {
+        if (state.BeforePt is { } before && !double.IsFinite(before) || !double.IsFinite(state.AfterPt))
+            throw new ArgumentException("Invalid captured paragraph-spacing tuple.", nameof(state));
+        return new(state);
     }
     public bool HasValue => _beforePt.HasValue;
     public bool BeforeNumericWasAuthored { get; }

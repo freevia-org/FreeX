@@ -5,6 +5,37 @@ namespace FreeW.Core.Model.Tests;
 public class QuickPartRichContentTests
 {
     [Fact]
+    public void SourceAnnotationStateCodecsRoundTripOriginalTuplesIncludingEmptyCaptures()
+    {
+        var original = ParagraphFormatting.Default with { LineRule = LineSpacingRule.Exact, LineHeightPt = 23.5,
+            LineSpacing = 1.23, SpaceBeforePt = 4.5, SpaceAfterPt = 9, BeforeAutoSpacing = true };
+        var current = original with { LineHeightPt = 31, SpaceBeforePt = 2, SpaceAfterPt = 3, BeforeAutoSpacing = false };
+        var line = InheritedLineSpacingSource.Capture(original);
+        var spacing = InheritedParagraphSpacingSource.Capture(original, beforeNumeric: true, afterNumeric: true, beforeAutomatic: true);
+        var lineState = System.Text.Json.JsonSerializer.Deserialize<InheritedLineSpacingState>(System.Text.Json.JsonSerializer.Serialize(line.ExportState()));
+        var spacingState = System.Text.Json.JsonSerializer.Deserialize<InheritedParagraphSpacingState>(System.Text.Json.JsonSerializer.Serialize(spacing.ExportState()));
+        lineState.Should().Be(new InheritedLineSpacingState(LineSpacingRule.Exact, 1.23, 23.5));
+        spacingState.Should().Be(new InheritedParagraphSpacingState(4.5, 9, true, false, true, true, true, false));
+        var restoredLine = InheritedLineSpacingSource.RestoreState(lineState);
+        var restoredSpacing = InheritedParagraphSpacingSource.RestoreState(spacingState);
+        restoredLine.HasValue.Should().BeTrue(); restoredLine.Matches(original).Should().BeTrue(); restoredLine.Matches(current).Should().BeFalse();
+        restoredSpacing.HasValue.Should().BeTrue(); restoredSpacing.MatchesBefore(original).Should().BeTrue(); restoredSpacing.MatchesAfter(original).Should().BeTrue();
+        restoredSpacing.MatchesBefore(current).Should().BeFalse(); restoredSpacing.MatchesAfter(current).Should().BeFalse();
+        restoredSpacing.BeforeNumericWasAuthored.Should().BeTrue(); restoredSpacing.AfterNumericWasAuthored.Should().BeTrue();
+        restoredSpacing.BeforeAutomaticWasAuthored.Should().BeTrue(); restoredSpacing.AfterAutomaticWasAuthored.Should().BeFalse();
+        var emptyLine = default(InheritedLineSpacingSource).ExportState();
+        var emptySpacing = default(InheritedParagraphSpacingSource).ExportState();
+        InheritedLineSpacingSource.RestoreState(emptyLine).HasValue.Should().BeFalse();
+        InheritedParagraphSpacingSource.RestoreState(emptySpacing).HasValue.Should().BeFalse();
+        InheritedLineSpacingSource.RestoreState(emptyLine).ExportState().Should().Be(emptyLine);
+        InheritedParagraphSpacingSource.RestoreState(emptySpacing).ExportState().Should().Be(emptySpacing);
+        Action invalid = () => InheritedLineSpacingSource.RestoreState(new(LineSpacingRule.Exact, double.NaN, 1));
+        invalid.Should().Throw<ArgumentException>();
+        Action invalidSpacing = () => InheritedParagraphSpacingSource.RestoreState(new(1, double.PositiveInfinity, false, false, false, false, false, false));
+        invalidSpacing.Should().Throw<ArgumentException>();
+    }
+
+    [Fact]
     public void CaptureRetainsVariableParagraphRunsAndFullRawFormattingWithoutChangingSource()
     {
         var source = Source();
