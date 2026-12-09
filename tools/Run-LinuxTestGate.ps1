@@ -291,8 +291,9 @@ foreach ($volumeName in @($nugetVolume, $repoVolume)) {
 # NOT passed, never deleted from the destination either), so they persist inside the volume across
 # runs and give real incremental-build speedups -- a bind-mounted Windows filesystem is slow for the
 # large number of small files MSBuild/NuGet write under bin/obj, but the volume lives entirely inside
-# the Linux VM/container storage. NuGet's global packages folder is likewise redirected to a separate
-# named volume so restores are warm across runs too. Host-local NuGet/HTTP/dotnet-home caches
+# the Linux VM/container storage. Mount the shared NuGet volume at the repository bootstrap's
+# RestorePackagesPath, so its explicit project-local policy and NUGET_PACKAGES use the same cache.
+# Host-local NuGet/HTTP/dotnet-home caches
 # are excluded too: the raw pinned grid feed still transfers, while target-side caches remain
 # protected by ordinary exclude semantics (never --delete-excluded).
 $gateIdList = $resolvedGateIds -join " "
@@ -329,11 +330,11 @@ mkdir -p "$resultsSource"
 # the persistent volumes as root, then use the same ordinary-user semantics as hosted CI.
 # Do not chown /results: it is a host bind mount, and changing its owner would affect the host.
 id app
-chown -R app:app /repo /nuget-cache
+chown -R app:app /repo /repo/.dependencies/nuget-packages
 
 cd /repo
 __VALIDATE_GIT_SOURCE__
-export NUGET_PACKAGES=/nuget-cache
+export NUGET_PACKAGES=/repo/.dependencies/nuget-packages
 status=0
 for gate in __GATE_IDS__; do
     echo ''
@@ -449,7 +450,7 @@ $innerScript = $innerScript.Replace('__COPY_GIT_METADATA__', $copyMetadata).
     $runArguments += @(
         "-v", "${repoRoot}:/repo-src:ro",
         "-v", "${repoVolume}:/repo",
-        "-v", "${nugetVolume}:/nuget-cache",
+        "-v", "${nugetVolume}:/repo/.dependencies/nuget-packages",
         "-v", "${resultsFullPath}:/results",
         "-v", "${innerScriptPath}:/run-gates.sh:ro",
         $imageTag, "bash", "/run-gates.sh"
