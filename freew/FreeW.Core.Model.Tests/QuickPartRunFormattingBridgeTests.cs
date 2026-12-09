@@ -63,20 +63,48 @@ public sealed class QuickPartRunFormattingBridgeTests
         destination.Styles.Should().ContainSingle(); destination.Styles[style.Id].Should().BeSameAs(style);
     }
 
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void UnexpressibleInheritedResetRefusesWithoutEditingEitherContext(bool hidden)
+    [Fact]
+    public void UnexpressibleInheritedHighlightResetRefusesWithoutEditingEitherContext()
     {
         var source = Document("Face", 12, "#000000"); var paragraph = new Paragraph("visible"); source.Blocks.Add(paragraph);
         var destination = Document("Face", 12, "#000000");
-        var inherited = hidden ? new RunFormatting { Hidden = true } : new RunFormatting { HighlightColorHex = "#FFFF00" };
+        var inherited = new RunFormatting { HighlightColorHex = "#FFFF00" };
         var target = Target(destination, inherited); var before = target.Formatting;
         QuickPartRunFormattingBridge.TryProject(source, paragraph, paragraph.Runs[0], destination, target, null,
             out var direct, out var reason).Should().BeFalse();
         direct.Should().BeSameAs(RunFormatting.Default); reason.Should().NotBeNullOrWhiteSpace();
         destination.Styles["Destination"].Run.Should().BeSameAs(inherited); target.Formatting.Should().BeSameAs(before);
         paragraph.PlainText.Should().Be("visible"); target.PlainText.Should().Be("target");
+    }
+
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("double-strike")]
+    [InlineData("superscript")]
+    [InlineData("subscript")]
+    public void RepresentableInheritedResetsPreserveSourceAppearanceWithoutEditingEitherContext(string effect)
+    {
+        var source = Document("Face", 12, "#000000"); var paragraph = new Paragraph("visible"); source.Blocks.Add(paragraph);
+        var sourceRaw = paragraph.Runs[0].Formatting;
+        var destination = Document("Face", 12, "#000000");
+        var inherited = effect switch
+        {
+            "hidden" => new RunFormatting { Hidden = true },
+            "double-strike" => new RunFormatting { DoubleStrikethrough = true },
+            "superscript" => new RunFormatting { VerticalAlign = VerticalAlign.Superscript },
+            "subscript" => new RunFormatting { VerticalAlign = VerticalAlign.Subscript },
+            _ => throw new ArgumentOutOfRangeException(nameof(effect)),
+        };
+        var target = Target(destination, inherited); var before = target.Formatting; var style = destination.Styles["Destination"];
+        QuickPartRunFormattingBridge.TryProject(source, paragraph, paragraph.Runs[0], destination, target, null,
+            out var direct, out var reason).Should().BeTrue(); reason.Should().BeNull();
+        var actual = RunStyleCascade.Resolve(destination, target, direct);
+        actual.Hidden.Should().BeFalse(); actual.DoubleStrikethrough.Should().BeFalse(); actual.VerticalAlign.Should().Be(VerticalAlign.Baseline);
+        direct.ExplicitlyOff.Should().HaveFlag(RunToggleOverrides.Hidden).And.HaveFlag(RunToggleOverrides.DoubleStrikethrough);
+        direct.VerticalAlignExplicitBaseline.Should().BeTrue();
+        destination.Styles["Destination"].Should().BeSameAs(style); style.Run.Should().BeSameAs(inherited);
+        target.Formatting.Should().BeSameAs(before); target.StyleId.Should().Be("Destination");
+        paragraph.Runs[0].Formatting.Should().BeSameAs(sourceRaw); paragraph.PlainText.Should().Be("visible"); target.PlainText.Should().Be("target");
     }
 
     [Fact]

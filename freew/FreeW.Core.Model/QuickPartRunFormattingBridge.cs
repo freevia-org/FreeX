@@ -45,7 +45,9 @@ public static class QuickPartRunFormattingBridge
             | (!desired.Strikethrough ? RunToggleOverrides.Strikethrough : 0)
             | (!desired.AllCaps ? RunToggleOverrides.AllCaps : 0)
             | (!desired.SmallCaps ? RunToggleOverrides.SmallCaps : 0)
-            | (!desired.Rtl ? RunToggleOverrides.Rtl : 0);
+            | (!desired.Rtl ? RunToggleOverrides.Rtl : 0)
+            | (!desired.Hidden ? RunToggleOverrides.Hidden : 0)
+            | (!desired.DoubleStrikethrough ? RunToggleOverrides.DoubleStrikethrough : 0);
         var candidate = desired with
         {
             // These are absolute insertion properties. Keeping a theme token beside its cached
@@ -54,6 +56,7 @@ public static class QuickPartRunFormattingBridge
             ThemeColor = null,
             ThemeFonts = null,
             ExplicitlyOff = off,
+            VerticalAlignExplicitBaseline = desired.VerticalAlign == VerticalAlign.Baseline,
             CharacterSpacingExplicitZero = desired.CharacterSpacingPt == 0,
             PositionExplicitZero = desired.PositionPt == 0,
             CharacterScalePercent = desired.CharacterScalePercent == 0 ? 100 : desired.CharacterScalePercent,
@@ -64,7 +67,7 @@ public static class QuickPartRunFormattingBridge
         };
         var actual = Effective(destinationContext, destinationParagraph, candidate, mappedStyleId);
         // Several legacy properties cannot yet express an authored reset (for example, clearing
-        // inherited hidden text or a character border). Refuse that mismatch rather than publishing
+        // an inherited character border). Refuse that mismatch rather than publishing
         // different formatting or changing the destination paragraph to make the comparison pass.
         if (!AreEquivalent(desired, actual))
         {
@@ -96,6 +99,7 @@ public static class QuickPartRunFormattingBridge
         // These presence flags/default spellings are necessary in the authored insertion layer,
         // but do not distinguish the resulting character properties after the cascade.
         ExplicitlyOff = RunToggleOverrides.None,
+        VerticalAlignExplicitBaseline = false,
         CharacterSpacingExplicitZero = false,
         PositionExplicitZero = false,
         CharacterScalePercent = value.CharacterScalePercent == 0 ? 100 : value.CharacterScalePercent,

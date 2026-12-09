@@ -8,7 +8,8 @@ public sealed class FontDialogDesiredTogglePlannerTests
 {
     private const RunToggleOverrides All = RunToggleOverrides.Bold | RunToggleOverrides.Italic
         | RunToggleOverrides.Underline | RunToggleOverrides.Strikethrough
-        | RunToggleOverrides.SmallCaps | RunToggleOverrides.AllCaps;
+        | RunToggleOverrides.SmallCaps | RunToggleOverrides.AllCaps
+        | RunToggleOverrides.Hidden | RunToggleOverrides.DoubleStrikethrough;
 
     [Theory]
     [InlineData(FontDialogToggleCommand.Bold, RunToggleOverrides.Bold, false)]
@@ -73,8 +74,51 @@ public sealed class FontDialogDesiredTogglePlannerTests
     [InlineData(FontDialogToggleCommand.DoubleStrikethrough)]
     [InlineData(FontDialogToggleCommand.Superscript)]
     [InlineData(FontDialogToggleCommand.Subscript)]
-    public void UnrepresentedTargetsRetainTheirLegacyAdapterPath(FontDialogToggleCommand target) =>
-        FontDialogPlanner.BuildDesiredToggleEdit(target, RunFormatting.Default).Should().BeNull();
+    public void RepresentableInheritedResetsAuthorIntentAndEnablingClearsStaleResetIntent(FontDialogToggleCommand target)
+    {
+        var effects = new RunTextEffects { Shadow = "retained shadow" };
+        var inherited = new RunFormatting { Hidden = true, DoubleStrikethrough = true, VerticalAlign = VerticalAlign.Superscript };
+        var document = TextDocument.CreateEmpty();
+        document.Styles["On"] = new DocumentStyle { Id = "On", Name = "On", Run = inherited };
+        var paragraph = new Paragraph { StyleId = "On" };
+        var raw = new RunFormatting { ColorHex = "#123456", Italic = true, TextEffects = effects };
+        var reset = FontDialogPlanner.BuildDesiredToggleEdit(target, RunFormatting.Default)!(raw);
+        var effective = DocumentRunFormattingResolver.Resolve(document, paragraph, reset);
+        if (target == FontDialogToggleCommand.Hidden)
+        {
+            reset.Hidden.Should().BeFalse(); effective.Hidden.Should().BeFalse();
+            (reset.ExplicitlyOff & RunToggleOverrides.Hidden).Should().Be(RunToggleOverrides.Hidden);
+        }
+        else if (target == FontDialogToggleCommand.DoubleStrikethrough)
+        {
+            reset.DoubleStrikethrough.Should().BeFalse(); effective.DoubleStrikethrough.Should().BeFalse();
+            (reset.ExplicitlyOff & RunToggleOverrides.DoubleStrikethrough).Should().Be(RunToggleOverrides.DoubleStrikethrough);
+        }
+        else
+        {
+            reset.VerticalAlign.Should().Be(VerticalAlign.Baseline); reset.VerticalAlignExplicitBaseline.Should().BeTrue();
+            effective.VerticalAlign.Should().Be(VerticalAlign.Baseline);
+        }
+        var desired = target == FontDialogToggleCommand.Subscript
+            ? inherited with { VerticalAlign = VerticalAlign.Subscript } : inherited;
+        var enabled = FontDialogPlanner.BuildDesiredToggleEdit(target, desired)!(reset);
+        if (target == FontDialogToggleCommand.Hidden)
+        {
+            enabled.Hidden.Should().BeTrue(); (enabled.ExplicitlyOff & RunToggleOverrides.Hidden).Should().Be(RunToggleOverrides.None);
+        }
+        else if (target == FontDialogToggleCommand.DoubleStrikethrough)
+        {
+            enabled.DoubleStrikethrough.Should().BeTrue();
+            (enabled.ExplicitlyOff & RunToggleOverrides.DoubleStrikethrough).Should().Be(RunToggleOverrides.None);
+        }
+        else
+        {
+            enabled.VerticalAlign.Should().Be(desired.VerticalAlign); enabled.VerticalAlignExplicitBaseline.Should().BeFalse();
+        }
+        enabled.ColorHex.Should().Be(raw.ColorHex); enabled.Italic.Should().BeTrue(); enabled.TextEffects.Should().BeSameAs(effects);
+        raw.ExplicitlyOff.Should().Be(RunToggleOverrides.None); raw.VerticalAlignExplicitBaseline.Should().BeFalse();
+        document.Styles["On"].Run.Should().BeSameAs(inherited);
+    }
 
     [Theory]
     [InlineData(FontDialogToggleCommand.Bold, RunToggleOverrides.Bold, false)]
@@ -85,6 +129,10 @@ public sealed class FontDialogDesiredTogglePlannerTests
     [InlineData(FontDialogToggleCommand.Underline, RunToggleOverrides.Underline, true)]
     [InlineData(FontDialogToggleCommand.Strikethrough, RunToggleOverrides.Strikethrough, false)]
     [InlineData(FontDialogToggleCommand.Strikethrough, RunToggleOverrides.Strikethrough, true)]
+    [InlineData(FontDialogToggleCommand.Hidden, RunToggleOverrides.Hidden, false)]
+    [InlineData(FontDialogToggleCommand.Hidden, RunToggleOverrides.Hidden, true)]
+    [InlineData(FontDialogToggleCommand.DoubleStrikethrough, RunToggleOverrides.DoubleStrikethrough, false)]
+    [InlineData(FontDialogToggleCommand.DoubleStrikethrough, RunToggleOverrides.DoubleStrikethrough, true)]
     public void WorkflowBasicRequestOverridesOppositeSeedAndNullRequestKeepsSeedAuthority(
         FontDialogToggleCommand target, RunToggleOverrides flag, bool requested)
     {
@@ -121,7 +169,8 @@ public sealed class FontDialogDesiredTogglePlannerTests
             target == FontDialogToggleCommand.Italic ? requested : null,
             target == FontDialogToggleCommand.Underline ? requested : null,
             target == FontDialogToggleCommand.Strikethrough ? requested : null,
-            DoubleStrikethrough: null, Hidden: null,
+            DoubleStrikethrough: target == FontDialogToggleCommand.DoubleStrikethrough ? requested : null,
+            Hidden: target == FontDialogToggleCommand.Hidden ? requested : null,
             FamilyChanged: false, SizeChanged: false, AdvancedChanged: false, HighlightHex: null);
 
     private static readonly FontDialogToggleCommand[] SupportedTargets =
@@ -133,7 +182,7 @@ public sealed class FontDialogDesiredTogglePlannerTests
     private static RunFormatting Flags(bool value) => new()
     {
         Bold = value, Italic = value, Underline = value, Strikethrough = value,
-        SmallCaps = value, AllCaps = value,
+        SmallCaps = value, AllCaps = value, Hidden = value, DoubleStrikethrough = value,
     };
 
     private static bool Value(RunFormatting format, FontDialogToggleCommand target) => target switch
@@ -144,6 +193,8 @@ public sealed class FontDialogDesiredTogglePlannerTests
         FontDialogToggleCommand.Strikethrough => format.Strikethrough,
         FontDialogToggleCommand.SmallCaps => format.SmallCaps,
         FontDialogToggleCommand.AllCaps => format.AllCaps,
+        FontDialogToggleCommand.Hidden => format.Hidden,
+        FontDialogToggleCommand.DoubleStrikethrough => format.DoubleStrikethrough,
         _ => throw new ArgumentOutOfRangeException(nameof(target)),
     };
 
@@ -155,6 +206,8 @@ public sealed class FontDialogDesiredTogglePlannerTests
         FontDialogToggleCommand.Strikethrough => format with { Strikethrough = value },
         FontDialogToggleCommand.SmallCaps => format with { SmallCaps = value },
         FontDialogToggleCommand.AllCaps => format with { AllCaps = value },
+        FontDialogToggleCommand.Hidden => format with { Hidden = value },
+        FontDialogToggleCommand.DoubleStrikethrough => format with { DoubleStrikethrough = value },
         _ => throw new ArgumentOutOfRangeException(nameof(target)),
     };
 }

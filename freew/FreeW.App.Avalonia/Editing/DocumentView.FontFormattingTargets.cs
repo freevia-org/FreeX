@@ -680,11 +680,18 @@ public sealed partial class DocumentView
                 | (on.Underline != off.Underline ? RunToggleOverrides.Underline : 0)
                 | (on.Strikethrough != off.Strikethrough ? RunToggleOverrides.Strikethrough : 0)
                 | (on.AllCaps != off.AllCaps ? RunToggleOverrides.AllCaps : 0)
-                | (on.SmallCaps != off.SmallCaps ? RunToggleOverrides.SmallCaps : 0);
+                | (on.SmallCaps != off.SmallCaps ? RunToggleOverrides.SmallCaps : 0)
+                | (on.Hidden != off.Hidden ? RunToggleOverrides.Hidden : 0)
+                | (on.DoubleStrikethrough != off.DoubleStrikethrough ? RunToggleOverrides.DoubleStrikethrough : 0);
             ApplyTargetRunFormatting(raw =>
             {
                 var edited = set(raw, hfValue);
-                return edited with { ExplicitlyOff = hfValue ? edited.ExplicitlyOff & ~mask : edited.ExplicitlyOff | mask };
+                return edited with
+                {
+                    ExplicitlyOff = hfValue ? edited.ExplicitlyOff & ~mask : edited.ExplicitlyOff | mask,
+                    VerticalAlignExplicitBaseline = on.VerticalAlign != off.VerticalAlign
+                        ? edited.VerticalAlign == VerticalAlign.Baseline : edited.VerticalAlignExplicitBaseline,
+                };
             });
             return;
         }

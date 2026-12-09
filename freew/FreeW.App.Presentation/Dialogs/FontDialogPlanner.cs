@@ -733,6 +733,8 @@ public static class FontDialogPlanner
             FontDialogToggleCommand.Italic when accepted.Italic is { } value => accepted.Formatting with { Italic = value },
             FontDialogToggleCommand.Underline when accepted.Underline is { } value => accepted.Formatting with { Underline = value },
             FontDialogToggleCommand.Strikethrough when accepted.Strikethrough is { } value => accepted.Formatting with { Strikethrough = value },
+            FontDialogToggleCommand.DoubleStrikethrough when accepted.DoubleStrikethrough is { } value => accepted.Formatting with { DoubleStrikethrough = value },
+            FontDialogToggleCommand.Hidden when accepted.Hidden is { } value => accepted.Formatting with { Hidden = value },
             _ => accepted.Formatting,
         };
         return BuildDesiredToggleEdit(target, formatting);
@@ -770,6 +772,21 @@ public static class FontDialogPlanner
             {
                 Strikethrough = accepted.Strikethrough,
                 ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.Strikethrough, accepted.Strikethrough),
+            },
+            FontDialogToggleCommand.DoubleStrikethrough => raw => raw with
+            {
+                DoubleStrikethrough = accepted.DoubleStrikethrough,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.DoubleStrikethrough, accepted.DoubleStrikethrough),
+            },
+            FontDialogToggleCommand.Hidden => raw => raw with
+            {
+                Hidden = accepted.Hidden,
+                ExplicitlyOff = DesiredToggleMask(raw, RunToggleOverrides.Hidden, accepted.Hidden),
+            },
+            FontDialogToggleCommand.Superscript or FontDialogToggleCommand.Subscript => raw => raw with
+            {
+                VerticalAlign = accepted.VerticalAlign,
+                VerticalAlignExplicitBaseline = accepted.VerticalAlign == VerticalAlign.Baseline,
             },
             FontDialogToggleCommand.SmallCaps => raw => raw with
             {
