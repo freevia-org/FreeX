@@ -198,6 +198,8 @@ public sealed partial class DocumentCommandBus
         private bool _needsRevert;
         private bool _lastFailureLeftSourceUnchanged;
         bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
+        private bool PureFormattingRevisionRefusal => child is NoteFormattingRevisionResolutionCommand
+            && child is IDocumentCommandFailureProof { LastFailureLeftSourceUnchanged: true };
         private void ValidateAdmission(IDocumentCommandContext context)
         {
             try { binding.Validate(context); }
@@ -230,20 +232,32 @@ public sealed partial class DocumentCommandBus
         public void ValidateApplyOwnership(IDocumentCommandContext context)
         {
             ValidateAdmission(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
-            if (child is IDocumentCommandOwnershipPreflight guarded)
-                guarded.ValidateApplyOwnership(projectionContext);
+            try
+            {
+                if (child is IDocumentCommandOwnershipPreflight guarded)
+                    guarded.ValidateApplyOwnership(projectionContext);
+            }
+            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
         }
         public void ValidateRevertOwnership(IDocumentCommandContext context)
         {
             ValidateAdmission(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
-            if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded)
-                guarded.ValidateRevertOwnership(projectionContext);
+            try
+            {
+                if (_needsRevert && child is IDocumentCommandOwnershipPreflight guarded)
+                    guarded.ValidateRevertOwnership(projectionContext);
+            }
+            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
         }
         public void ValidateApplyAvailability(IDocumentCommandContext context)
         {
             ValidateAdmission(context); binding.ValidateSupported(child); binding.ValidateProjectionOwnership();
-            if (child is IDocumentCommandAvailabilityPreflight guarded)
-                guarded.ValidateApplyAvailability(projectionContext);
+            try
+            {
+                if (child is IDocumentCommandAvailabilityPreflight guarded)
+                    guarded.ValidateApplyAvailability(projectionContext);
+            }
+            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
         }
         public void Apply(IDocumentCommandContext context)
         {
@@ -270,6 +284,14 @@ public sealed partial class DocumentCommandBus
             }
             catch (Exception failure)
             {
+                // This concrete child certifies only its own pre-source guards. It clears that
+                // proof before calling the resolver, so an arbitrary execution failure still
+                // follows the existing compensation path below.
+                if (PureFormattingRevisionRefusal)
+                {
+                    _needsRevert = false; _lastFailureLeftSourceUnchanged = true;
+                    throw;
+                }
                 try
                 {
                     child.Revert(projectionContext);
@@ -287,7 +309,8 @@ public sealed partial class DocumentCommandBus
             ValidateRevertOwnership(context);
             if (!_needsRevert) return;
             if (child is not INoteOwnedCommand && _projectionWasEmptyAfterApply) binding.RemoveEmptyPlaceholderForReplay();
-            child.Revert(projectionContext);
+            try { child.Revert(projectionContext); }
+            catch { _lastFailureLeftSourceUnchanged = PureFormattingRevisionRefusal; throw; }
             if (child is INoteOwnedCommand) binding.RefreshProjection(); else binding.PublishProjection(_wasEmptyBeforeApply);
             _needsRevert = false;
         }
