@@ -116,7 +116,9 @@ public sealed class ReviewStoryCommandTests
         if (kind == "format")
         {
             field.Formatting = RunFormatting.Default with { Bold = true };
-            field.FormatRevision = new(RunFormatting.Default, "Fixture", "2026-01-01T00:00:00Z");
+            // This fixture changes only direct formatting; the complete prior rPr retains rStyle.
+            field.FormatRevision = new(RunFormatting.Default, "Fixture", "2026-01-01T00:00:00Z")
+                { PreviousStyleId = field.StyleId };
         }
         else field.Revision = kind == "insert" ? RevisionKind.Inserted : RevisionKind.Deleted;
         var payload = new Paragraph(); payload.Runs.Add(field); payload.Runs.Add(new Run(" tail"));
