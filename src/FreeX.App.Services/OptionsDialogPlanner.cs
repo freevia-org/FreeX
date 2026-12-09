@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Linq;
 using Free.Shared.Localization;
 using FreeX.App.Presentation.Options;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
 
@@ -173,7 +174,9 @@ public static class OptionsDialogPlanner
         bool? CrashAnalyticsEnabled = null,
         bool? FormulaAutoComplete = null,
         bool? ProofingFlagRepeatedWords = null,
-        bool? ShowQuickAnalysisOptionsOnSelection = null);
+        bool? ShowQuickAnalysisOptionsOnSelection = null,
+        PivotReportLayout? NewPivotTableReportLayout = null,
+        bool? NewPivotTableAutofitColumnsOnUpdate = null);
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -252,7 +255,9 @@ public static class OptionsDialogPlanner
         bool? crashAnalyticsEnabled = null,
         bool? formulaAutoComplete = null,
         bool? proofingFlagRepeatedWords = null,
-        bool? showQuickAnalysisOptionsOnSelection = null)
+        bool? showQuickAnalysisOptionsOnSelection = null,
+        PivotReportLayout? newPivotTableReportLayout = null,
+        bool? newPivotTableAutofitColumnsOnUpdate = null)
     {
         input = null!;
 
@@ -292,7 +297,9 @@ public static class OptionsDialogPlanner
             crashAnalyticsEnabled,
             formulaAutoComplete,
             proofingFlagRepeatedWords,
-            showQuickAnalysisOptionsOnSelection);
+            showQuickAnalysisOptionsOnSelection,
+            newPivotTableReportLayout,
+            newPivotTableAutofitColumnsOnUpdate);
         return true;
     }
 
@@ -341,6 +348,8 @@ public static class OptionsDialogPlanner
             SpellCheckCustomDictionaryWords = existing.SpellCheckCustomDictionaryWords,
             FormulaBarExpanded = existing.FormulaBarExpanded,
             GenerateGetPivotData = existing.GenerateGetPivotData,
+            NewPivotTableReportLayout = input.NewPivotTableReportLayout ?? existing.NewPivotTableReportLayout,
+            NewPivotTableAutofitColumnsOnUpdate = input.NewPivotTableAutofitColumnsOnUpdate ?? existing.NewPivotTableAutofitColumnsOnUpdate,
             EnableAutoCompleteForCellValues = existing.EnableAutoCompleteForCellValues,
             AutomaticallyFlashFill = existing.AutomaticallyFlashFill,
             StatusBarShowCellMode = existing.StatusBarShowCellMode,
@@ -427,6 +436,8 @@ public static class OptionsDialogPlanner
         if (edited.UseR1C1ReferenceStyle != openTimeSnapshot.UseR1C1ReferenceStyle) merged.UseR1C1ReferenceStyle = edited.UseR1C1ReferenceStyle;
         if (edited.EnableFormulaAutoComplete != openTimeSnapshot.EnableFormulaAutoComplete) merged.EnableFormulaAutoComplete = edited.EnableFormulaAutoComplete;
         if (edited.GenerateGetPivotData != openTimeSnapshot.GenerateGetPivotData) merged.GenerateGetPivotData = edited.GenerateGetPivotData;
+        if (edited.NewPivotTableReportLayout != openTimeSnapshot.NewPivotTableReportLayout) merged.NewPivotTableReportLayout = edited.NewPivotTableReportLayout;
+        if (edited.NewPivotTableAutofitColumnsOnUpdate != openTimeSnapshot.NewPivotTableAutofitColumnsOnUpdate) merged.NewPivotTableAutofitColumnsOnUpdate = edited.NewPivotTableAutofitColumnsOnUpdate;
         if (edited.ErrorCheckingEnabled != openTimeSnapshot.ErrorCheckingEnabled) merged.ErrorCheckingEnabled = edited.ErrorCheckingEnabled;
         if (edited.ProofingIgnoreUppercase != openTimeSnapshot.ProofingIgnoreUppercase) merged.ProofingIgnoreUppercase = edited.ProofingIgnoreUppercase;
         if (edited.ProofingIgnoreNumbers != openTimeSnapshot.ProofingIgnoreNumbers) merged.ProofingIgnoreNumbers = edited.ProofingIgnoreNumbers;

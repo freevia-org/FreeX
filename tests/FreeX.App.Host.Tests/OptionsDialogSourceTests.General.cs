@@ -232,6 +232,25 @@ public sealed partial class OptionsDialogSourceTests
     }
 
     [Fact]
+    public void DataOptions_ExposePersistedDefaultsForNewPivotTables()
+    {
+        var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("OptionsDialog.xaml");
+        var source = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");
+        var bypass = DialogSourceTestSupport.ReadHostSources("MainWindow.TableDesignCommands.cs");
+
+        xaml.Should().Contain("<ListBoxItem Content=\"Data\"/>");
+        xaml.Should().Contain("x:Name=\"PanelData\"");
+        xaml.Should().Contain("OptionsNewPivotTableReportLayoutComboBox");
+        xaml.Should().Contain("OptionsNewPivotTableAutofitColumnsOnUpdateCheckBox");
+        source.Should().Contain("newPivotTableReportLayout:");
+        source.Should().Contain("newPivotTableAutofitColumnsOnUpdate:");
+        source.Should().Contain("OptNewPivotReportLayout.SelectedIndex");
+        source.Should().Contain("OptNewPivotAutofitColumnsOnUpdate.IsChecked");
+        bypass.Should().Contain("_options.NewPivotTableReportLayout");
+        bypass.Should().Contain("_options.NewPivotTableAutofitColumnsOnUpdate");
+    }
+
+    [Fact]
     public void OptionsDialogInvalidGeneralInputs_ShowOwnedWarningsAndRefocusEditors()
     {
         var source = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");

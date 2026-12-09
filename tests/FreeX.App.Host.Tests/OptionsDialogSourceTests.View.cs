@@ -94,7 +94,7 @@ public sealed partial class OptionsDialogSourceTests
             dialog.Show();
             try
             {
-                GetControl<ListBox>(dialog, "TabList").SelectedIndex = 6;
+                GetControl<ListBox>(dialog, "TabList").SelectedIndex = 7;
                 dialog.UpdateLayout();
                 var showFormulaBar = GetControl<CheckBox>(dialog, "OptShowFormulaBar");
                 var expandedFormulaBar = GetControl<CheckBox>(dialog, "OptFormulaBarExpanded");
@@ -146,7 +146,7 @@ public sealed partial class OptionsDialogSourceTests
             dialog.Show();
             try
             {
-                GetControl<ListBox>(dialog, "TabList").SelectedIndex = 6;
+                GetControl<ListBox>(dialog, "TabList").SelectedIndex = 7;
                 dialog.UpdateLayout();
 
                 GetControl<CheckBox>(dialog, "OptShowGridlines").IsChecked.Should().BeFalse();

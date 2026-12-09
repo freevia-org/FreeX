@@ -18,7 +18,9 @@ public partial class MainWindow
                     outcome.ErrorMessage,
                     outcome.IsNoOp,
                     outcome.AffectedCells);
-            });
+            },
+            _options.NewPivotTableReportLayout,
+            _options.NewPivotTableAutofitColumnsOnUpdate);
 
     private bool TryResolvePivotTarget(
         string title,

@@ -218,8 +218,10 @@ public static class PivotCreatePlanner
         GridRange source,
         string name,
         IReadOnlyList<int> rowIndexes,
-        IReadOnlyList<int> dataIndexes) =>
-        new(source, name, rowIndexes, dataIndexes);
+        IReadOnlyList<int> dataIndexes,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true) =>
+        new(source, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
 
     public static AddPivotTableCommand BuildInPlaceCommand(
         SheetId targetSheetId,
@@ -227,8 +229,10 @@ public static class PivotCreatePlanner
         GridRange targetRange,
         string name,
         IReadOnlyList<int> rowIndexes,
-        IReadOnlyList<int> dataIndexes) =>
-        new(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes);
+        IReadOnlyList<int> dataIndexes,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true) =>
+        new(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
 
     public static IWorkbookCommand BuildCommand(
         GridRange source,
@@ -236,15 +240,17 @@ public static class PivotCreatePlanner
         IReadOnlyList<int> rowIndexes,
         IReadOnlyList<int> dataIndexes,
         SheetId targetSheetId,
-        CellAddress? target)
+        CellAddress? target,
+        PivotReportLayout reportLayout = PivotReportLayout.Compact,
+        bool autofitColumnsOnUpdate = true)
     {
         if (target is { } cell)
         {
             var targetRange = new GridRange(cell, cell);
-            return BuildInPlaceCommand(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes);
+            return BuildInPlaceCommand(targetSheetId, source, targetRange, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
         }
 
-        return BuildNewWorksheetCommand(source, name, rowIndexes, dataIndexes);
+        return BuildNewWorksheetCommand(source, name, rowIndexes, dataIndexes, reportLayout, autofitColumnsOnUpdate);
     }
 
     public static IReadOnlyList<RecommendedPivotTableLayout> CreateRecommendedLayouts(Sheet sheet, GridRange sourceRange)
