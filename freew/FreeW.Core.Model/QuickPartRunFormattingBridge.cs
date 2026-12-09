@@ -1,0 +1,106 @@
+namespace FreeW.Core.Model;
+
+/// <summary>
+/// Prepares direct character properties for a rich fragment without transferring its paragraph
+/// properties. This is a pure formatting projection, not permission to insert or import resources.
+/// The caller supplies the destination's already planned style catalog and the actual output pPr.
+/// </summary>
+public static class QuickPartRunFormattingBridge
+{
+    public static bool TryProject(TextDocument sourceContext, Paragraph sourceParagraph, Run sourceRun,
+        TextDocument destinationContext, Paragraph destinationParagraph, string? mappedStyleId,
+        out RunFormatting formatting, out string? refusal)
+    {
+        ArgumentNullException.ThrowIfNull(sourceContext);
+        ArgumentNullException.ThrowIfNull(sourceParagraph);
+        ArgumentNullException.ThrowIfNull(sourceRun);
+        ArgumentNullException.ThrowIfNull(destinationContext);
+        ArgumentNullException.ThrowIfNull(destinationParagraph);
+        formatting = RunFormatting.Default;
+        refusal = null;
+        if (mappedStyleId is not null && !destinationContext.Styles.ContainsKey(mappedStyleId))
+        {
+            refusal = "The imported character style has no destination definition.";
+            return false;
+        }
+
+        var desired = Effective(sourceContext, sourceParagraph, sourceRun.Formatting, sourceRun.StyleId);
+        if (!Finite(desired))
+        {
+            refusal = "The captured character formatting contains an invalid numeric value.";
+            return false;
+        }
+
+        // A resolved false/default must not mean 'inherit the destination heading's value'.
+        // Keep the original raw properties in the stored fragment; these are insertion properties.
+        var off = (!desired.Bold ? RunToggleOverrides.Bold : 0)
+            | (!desired.Italic ? RunToggleOverrides.Italic : 0)
+            | (!desired.Underline ? RunToggleOverrides.Underline : 0)
+            | (!desired.Strikethrough ? RunToggleOverrides.Strikethrough : 0)
+            | (!desired.AllCaps ? RunToggleOverrides.AllCaps : 0)
+            | (!desired.SmallCaps ? RunToggleOverrides.SmallCaps : 0)
+            | (!desired.Rtl ? RunToggleOverrides.Rtl : 0);
+        var candidate = desired with
+        {
+            ExplicitlyOff = off,
+            CharacterSpacingExplicitZero = desired.CharacterSpacingPt == 0,
+            PositionExplicitZero = desired.PositionPt == 0,
+            CharacterScalePercent = desired.CharacterScalePercent == 0 ? 100 : desired.CharacterScalePercent,
+            KerningMinSizePt = desired.KerningMinSizePt ?? 0,
+            Ligatures = desired.Ligatures == LigatureMode.None ? LigatureMode.NoneExplicit : desired.Ligatures,
+            NumberForm = desired.NumberForm == NumberForm.Default ? NumberForm.DefaultExplicit : desired.NumberForm,
+            NumberSpacing = desired.NumberSpacing == NumberSpacing.Default ? NumberSpacing.DefaultExplicit : desired.NumberSpacing,
+        };
+        var actual = Effective(destinationContext, destinationParagraph, candidate, mappedStyleId);
+        // Several legacy properties cannot yet express an authored reset (for example, clearing
+        // inherited hidden text or a character border). Refuse that mismatch rather than publishing
+        // different formatting or changing the destination paragraph to make the comparison pass.
+        if (Comparable(desired) != Comparable(actual))
+        {
+            refusal = "The destination requires a character-property reset that the model cannot express.";
+            return false;
+        }
+        formatting = candidate;
+        return true;
+    }
+
+    private static RunFormatting Effective(TextDocument document, Paragraph paragraph,
+        RunFormatting direct, string? styleId) => ThemeFontTokenResolver.ApplyForRendering(
+            RunStyleCascade.Resolve(document, paragraph, direct, styleId), document);
+
+    private static bool Finite(RunFormatting value) =>
+        (value.FontSizePt is null || double.IsFinite(value.FontSizePt.Value) && value.FontSizePt > 0)
+        && (value.ComplexScriptFontSizePt is null || double.IsFinite(value.ComplexScriptFontSizePt.Value)
+            && value.ComplexScriptFontSizePt > 0)
+        && double.IsFinite(value.CharacterSpacingPt) && double.IsFinite(value.PositionPt)
+        && (value.KerningMinSizePt is null || double.IsFinite(value.KerningMinSizePt.Value)
+            && value.KerningMinSizePt >= 0)
+        && value.CharacterScalePercent >= 0;
+
+    private static RunFormatting Comparable(RunFormatting value) => value with
+    {
+        // These presence flags/default spellings are necessary in the authored insertion layer,
+        // but do not distinguish the resulting character properties after the cascade.
+        ExplicitlyOff = RunToggleOverrides.None,
+        CharacterSpacingExplicitZero = false,
+        PositionExplicitZero = false,
+        CharacterScalePercent = value.CharacterScalePercent == 0 ? 100 : value.CharacterScalePercent,
+        KerningMinSizePt = value.KerningMinSizePt ?? 0,
+        Ligatures = value.Ligatures == LigatureMode.NoneExplicit ? LigatureMode.None : value.Ligatures,
+        NumberForm = value.NumberForm == NumberForm.DefaultExplicit ? NumberForm.Default : value.NumberForm,
+        NumberSpacing = value.NumberSpacing == NumberSpacing.DefaultExplicit ? NumberSpacing.Default : value.NumberSpacing,
+        ThemeFonts = UnresolvedFontTokens(value),
+        TextEffects = value.TextEffects?.IsEmpty == true ? null : value.TextEffects,
+    };
+
+    private static RunThemeFontTokens? UnresolvedFontTokens(RunFormatting value)
+    {
+        if (value.ThemeFonts is not { } tokens) return null;
+        var unresolved = new RunThemeFontTokens(
+            value.FontFamily is null ? tokens.Ascii : null,
+            value.FontFamily is null ? tokens.HAnsi : null,
+            value.EastAsiaFontFamily is null ? tokens.EastAsia : null,
+            value.ComplexScriptFontFamily is null ? tokens.ComplexScript : null);
+        return unresolved.IsEmpty ? null : unresolved;
+    }
+}
