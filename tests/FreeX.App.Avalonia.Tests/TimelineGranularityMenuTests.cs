@@ -58,3 +58,15 @@ public sealed class TimelineGranularityMenuTests
             BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(window)
             ?? throw new InvalidOperationException("The shipping workbook session was not found."));
 }
+
+file static class TimelineGranularityMenuWindowLifetime
+{
+    internal static void AllowCloseWithoutDirtyPromptForParityCapture(this ShippingMainWindow window)
+    {
+        var field = typeof(ShippingMainWindow).GetField(
+            "_allowCloseWithoutDirtyPrompt",
+            BindingFlags.Instance | BindingFlags.NonPublic)
+            ?? throw new InvalidOperationException("The shipping window close guard was not found.");
+        field.SetValue(window, true);
+    }
+}
