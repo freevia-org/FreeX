@@ -2012,6 +2012,7 @@ public sealed class DocumentEditingSession
         IsMergeableTextRun(left)
         && IsMergeableTextRun(right)
         && left.Formatting.Equals(right.Formatting)
+        && string.Equals(left.StyleId, right.StyleId, StringComparison.Ordinal)
         && string.Equals(left.HyperlinkUrl, right.HyperlinkUrl, StringComparison.Ordinal)
         && string.Equals(left.HyperlinkAnchor, right.HyperlinkAnchor, StringComparison.Ordinal)
         && string.Equals(left.HyperlinkTooltip, right.HyperlinkTooltip, StringComparison.Ordinal);
