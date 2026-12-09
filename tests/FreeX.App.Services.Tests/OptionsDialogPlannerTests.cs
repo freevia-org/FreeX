@@ -153,6 +153,44 @@ public sealed class OptionsDialogPlannerTests
     }
 
     [Fact]
+    public void Project_KeepsWorksheetDisplayFlagsOutOfApplicationOptions()
+    {
+        var existing = new AppOptions { ShowGridlines = true, ShowHeadings = true };
+        var ok = OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Tester",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: true,
+            showFormulaBar: true, showGridlines: false, showHeadings: false,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var input, out var error);
+
+        ok.Should().BeTrue();
+        error.Should().Be(OptionsDialogPlanner.OptionsInputError.None);
+        var projected = OptionsDialogPlanner.Project(existing, input);
+
+        projected.ShowGridlines.Should().BeTrue();
+        projected.ShowHeadings.Should().BeTrue();
+    }
+
+    [Fact]
+    public void CompareWorksheetDisplayOptions_ReturnsOnlyControlsChangedByTheUser()
+    {
+        var change = OptionsDialogPlanner.CompareWorksheetDisplayOptions(
+            new WorksheetDisplayOptions(ShowGridlines: false, ShowHeadings: false),
+            new WorksheetDisplayOptions(ShowGridlines: true, ShowHeadings: false));
+
+        change.HasChanges.Should().BeTrue();
+        change.ShowGridlines.Should().BeTrue();
+        change.ShowHeadings.Should().BeNull();
+
+        var unchanged = OptionsDialogPlanner.CompareWorksheetDisplayOptions(
+            new WorksheetDisplayOptions(ShowGridlines: false, ShowHeadings: false),
+            new WorksheetDisplayOptions(ShowGridlines: false, ShowHeadings: false));
+        unchanged.HasChanges.Should().BeFalse();
+    }
+
+    [Fact]
     public void TryBuildInput_ProjectsObjectsDisplayWhenAdvancedPickerChanges()
     {
         var ok = OptionsDialogPlanner.TryBuildInput(

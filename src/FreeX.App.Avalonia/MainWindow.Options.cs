@@ -549,10 +549,10 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(formulaBarExpandedBox, "OptionsFormulaBarExpandedCheckBox");
         showFormulaBarBox.IsCheckedChanged += (_, _) =>
             formulaBarExpandedBox.IsEnabled = showFormulaBarBox.IsChecked == true;
-        var showGridlinesBox = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_ShowGridlines")), IsChecked = current.ShowGridlines };
+        var showGridlinesBox = new CheckBox { Content = StripDisplayMnemonic(UiText.Get("Options_ShowGridlines")), IsChecked = _session.IsShowingGridlines };
         ApplyOptionsCheckBoxChrome(showGridlinesBox);
         AutomationProperties.SetAutomationId(showGridlinesBox, "OptionsShowGridlinesCheckBox");
-        var showHeadingsBox = new CheckBox { Content = UiText.Get("Options_ShowHeadings"), IsChecked = current.ShowHeadings };
+        var showHeadingsBox = new CheckBox { Content = UiText.Get("Options_ShowHeadings"), IsChecked = _session.IsShowingHeadings };
         ApplyOptionsCheckBoxChrome(showHeadingsBox);
         AutomationProperties.SetAutomationId(showHeadingsBox, "OptionsShowHeadingsCheckBox");
 

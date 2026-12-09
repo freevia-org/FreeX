@@ -1138,12 +1138,22 @@ public partial class MainWindow
     private void ShowOptionsDialog(OptionsDialogInitialSection initialSection = OptionsDialogInitialSection.General)
     {
         var previousAppLanguage = AppLanguageCatalog.NormalizeCultureName(_options.AppLanguage);
+        var currentSheet = _workbook.GetSheet(_currentSheetId);
+        WorksheetDisplayOptions? worksheetDisplayAtOpen = null;
+        if (currentSheet is not null)
+        {
+            var currentView = GetEffectiveViewState(currentSheet);
+            worksheetDisplayAtOpen = new WorksheetDisplayOptions(
+                currentView.ShowGridlines,
+                currentView.ShowHeadings);
+        }
         var dlg = new OptionsDialog(
             _options,
             _workbook.DisabledFormulaErrorCodes,
             initialSection,
             CalculationOptionsDialogState.FromWorkbook(_workbook),
-            _optionsRuntimeSession);
+            _optionsRuntimeSession,
+            worksheetDisplayAtOpen);
         if (ShowOwnedDialog(dlg) == true)
         {
             _options = dlg.Result;
@@ -1184,7 +1194,7 @@ public partial class MainWindow
             // committing it here must rebuild every OTHER open window's QAT chrome too, not just
             // this window's.
             _windowRegistry?.BroadcastQuickAccessToolbarChanged(this);
-            ApplyOptionsWorksheetViewSettings();
+            ApplyOptionsWorksheetViewSettings(dlg.WorksheetDisplayChangesResult);
             ApplyOptionsToView();
             UpdateViewport();
 
@@ -1209,23 +1219,26 @@ public partial class MainWindow
             ApplyCalculationWorkflowOutcome(modeOutcome);
     }
 
-    private void ApplyOptionsWorksheetViewSettings()
+    private void ApplyOptionsWorksheetViewSettings(WorksheetDisplayOptionsChange changes)
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        if (sheet is null)
+        if (sheet is null || !changes.HasChanges)
             return;
 
-        if (sheet.ShowGridlines == _options.ShowGridlines &&
-            sheet.ShowHeadings == _options.ShowHeadings)
+        var currentView = GetEffectiveViewState(sheet);
+        var showGridlines = changes.ShowGridlines ?? currentView.ShowGridlines;
+        var showHeadings = changes.ShowHeadings ?? currentView.ShowHeadings;
+        if (currentView.ShowGridlines == showGridlines &&
+            currentView.ShowHeadings == showHeadings)
             return;
 
         TryExecuteGroupedSheetCommand(
             "Worksheet View Options",
             sheetId => new SetWorksheetViewOptionsCommand(
                 sheetId,
-                _options.ShowGridlines,
-                _options.ShowHeadings,
-                _workbook.GetSheet(sheetId)?.ShowRulers ?? true));
+                showGridlines,
+                showHeadings,
+                GetEffectiveViewState(_workbook.GetSheet(sheetId)).ShowRulers));
     }
 
     private void ApplyFormulaErrorCheckingOptions(IReadOnlySet<string> disabledErrorCodes)
