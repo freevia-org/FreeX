@@ -126,7 +126,8 @@ public static partial class RevisionList
         internal bool Matches(RevisionEntry entry) => _entry.BlockIndex == entry.BlockIndex && _entry.Kind == entry.Kind
             && _entry.Author == entry.Author && _entry.DateXml == entry.DateXml && _entry.Text == entry.Text
             && _entry.Target == entry.Target && ReferenceEquals(Paragraph, entry.Paragraph)
-            && ReferenceEquals(_entry.Run, entry.Run) && ReferenceEquals(_entry.PropertiesWitness, entry.PropertiesWitness);
+            && ReferenceEquals(_entry.Run, entry.Run) && ReferenceEquals(_entry.PropertiesWitness, entry.PropertiesWitness)
+            && ReferenceEquals(_entry.RowWitness, entry.RowWitness);
         internal bool IsCurrent(TextDocument document)
         {
             if (!ReferenceEquals(Document, document) || _occurrence is not { } occurrence
@@ -141,6 +142,8 @@ public static partial class RevisionList
                 try { _orderedNote.EnsureValidStructure(); }
                 catch (NoteStoryIntegrityException) { return false; }
             }
+            if (_entry.Target == RevisionEntryTarget.TableRow)
+                return _entry.RowWitness?.IsCurrent(document, _entry) == true;
             if (_entry.Target == RevisionEntryTarget.ParagraphProperties)
                 return _entry.PropertiesWitness?.IsNavigationRevisionCurrent(_entry) == true
                     && PropertiesOwnerLedger.Capture(document).Count(Paragraph) == 1;
@@ -217,7 +220,7 @@ public static partial class RevisionList
         ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(entry);
         if (entry.NavigationOwner is { } captured)
             return ReferenceEquals(document, captured.Document) && captured.Matches(entry) ? captured.Packet() : null;
-        if (entry.Target == RevisionEntryTarget.ParagraphProperties || !ValidTarget(entry)) return null;
+        if (entry.Target is RevisionEntryTarget.ParagraphProperties or RevisionEntryTarget.TableRow || !ValidTarget(entry)) return null;
         var ledger = PropertiesOwnerLedger.Capture(document);
         var paragraphs = EnumerateParagraphs(document).ToArray();
         if (entry.BlockIndex < 0 || entry.BlockIndex >= paragraphs.Length

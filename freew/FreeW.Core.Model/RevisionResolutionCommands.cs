@@ -12,6 +12,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
     private IRevisionSnapshot? _snapshot;
     private int _estimatedBytes = 256;
     private bool _lastFailureLeftSourceUnchanged;
+    private RevisionList.RowRevisionWitness.RowRevisionAppliedBoundary? _rowAppliedBoundary;
     bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
 
     public abstract string Label { get; }
@@ -21,18 +22,38 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
     /// <summary>True immediately after this command resolved at least one pending revision.</summary>
     public bool WasResolved { get; private set; }
 
-    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
+    void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
         (_replayOwnership ??= new(context.Document, includeParagraphPropertiesOwners: ParagraphPropertiesHistoryTarget is not null
             || ResolvesAllProperties && RevisionList.GroupedPropertiesOwners(context.Document).Count != 0
             || RevisionList.GroupedRevisionShapes(context.Document).Count != 0)).Capture(capture, context);
+        RowHistoryTarget?.RowWitness?.CaptureReplayValues(capture);
+    }
 
-    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
         (_replayOwnership ?? throw DocumentOwnershipView.Stale()).ValidateStage(context, view);
+        if (RowHistoryTarget?.RowWitness is { } row && !row.Available(context.Document, RowHistoryAccept, undo: !apply))
+            throw new InvalidOperationException("The row revision is unavailable under the current editing policy.");
+    }
 
     protected abstract bool Resolve(TextDocument document);
     protected virtual RevisionEntry? ParagraphPropertiesHistoryTarget => null;
     protected virtual RevisionEntry? GroupedRevisionHistoryTarget => null;
     protected virtual bool ResolvesAllProperties => false;
+    protected virtual RevisionEntry? RowHistoryTarget => null;
+    protected virtual bool RowHistoryAccept => true;
+
+    private void ValidateRowHistoryTarget(TextDocument document, bool apply)
+    {
+        if (RowHistoryTarget is not { } entry) return;
+        _lastFailureLeftSourceUnchanged = true;
+        if (entry.RowWitness is not { } row || !row.Available(document, RowHistoryAccept, undo: !apply)
+            || (apply ? !row.IsCurrent(document, entry) || !row.CanMutate(document, RowHistoryAccept)
+                : _rowAppliedBoundary?.IsCurrent(document) != true))
+            throw new InvalidOperationException("The row revision lost its exact source, applied state or edit availability.");
+        _lastFailureLeftSourceUnchanged = false;
+    }
 
     private void ValidateParagraphPropertiesHistoryTarget(TextDocument document, bool apply)
     {
@@ -71,6 +92,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
     public void Apply(IDocumentCommandContext context)
     {
         _lastFailureLeftSourceUnchanged = false;
+        ValidateRowHistoryTarget(context.Document, apply: true);
         ValidateParagraphPropertiesHistoryTarget(context.Document, apply: true);
         if (GroupedRevisionHistoryTarget is { } grouped)
         {
@@ -83,6 +105,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             GetTargetParagraph(context.Document) is { } paragraph ? [paragraph] : null, ParagraphPropertiesHistoryTarget, ResolvesAllProperties);
         WasResolved = Resolve(context.Document);
         if (WasResolved) snapshot.SealAfterResolution();
+        if (WasResolved && RowHistoryTarget?.RowWitness is { } row) _rowAppliedBoundary = row.SealAppliedBoundary();
         _snapshot = WasResolved ? snapshot : null;
         _estimatedBytes = WasResolved ? snapshot.EstimatedBytes : 256;
     }
@@ -94,6 +117,7 @@ internal abstract class RevisionResolutionCommand : IDocumentCommand, IDocumentR
             return;
 
         ValidateParagraphPropertiesHistoryTarget(context.Document, apply: false);
+        ValidateRowHistoryTarget(context.Document, apply: false);
         _snapshot.Restore(context.Document);
         WasResolved = false;
     }
@@ -741,6 +765,7 @@ internal sealed class RejectAllRevisionsCommand : RevisionResolutionCommand
 
 internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResolutionCommand
 {
+    protected override RevisionEntry? RowHistoryTarget => entry.Target == RevisionEntryTarget.TableRow ? entry : null;
     protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
         entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : null;
     protected override RevisionEntry? GroupedRevisionHistoryTarget => entry.GroupedWitness is null ? null : entry;
@@ -756,6 +781,8 @@ internal sealed class AcceptRevisionCommand(RevisionEntry entry) : RevisionResol
 
 internal sealed class RejectRevisionCommand(RevisionEntry entry) : RevisionResolutionCommand
 {
+    protected override RevisionEntry? RowHistoryTarget => entry.Target == RevisionEntryTarget.TableRow ? entry : null;
+    protected override bool RowHistoryAccept => false;
     protected override RevisionEntry? ParagraphPropertiesHistoryTarget =>
         entry.Target == RevisionEntryTarget.ParagraphProperties ? entry : null;
     protected override RevisionEntry? GroupedRevisionHistoryTarget => entry.GroupedWitness is null ? null : entry;

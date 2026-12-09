@@ -13,7 +13,7 @@ public enum RevisionEntryKind
 }
 
 /// <summary>The source carrying a revision; distinct from its insertion/deletion/formatting verb.</summary>
-public enum RevisionEntryTarget { Run, ParagraphMark, ParagraphProperties }
+public enum RevisionEntryTarget { Run, ParagraphMark, ParagraphProperties, TableRow }
 
 /// <summary>
 /// One reviewable tracked change, as surfaced by the Reviewing Pane: the change's <see cref="Kind"/>,
@@ -22,7 +22,9 @@ public enum RevisionEntryTarget { Run, ParagraphMark, ParagraphProperties }
 /// body-paragraph walk (top-level paragraphs and those nested in table cells, in order) — a stable handle
 /// for click-to-navigate. The owning <see cref="Paragraph"/> and <see cref="Run"/> are carried so a single
 /// entry can be accepted or rejected directly. A null <see cref="Run"/> describes either a paragraph mark
-/// or paragraph properties, distinguished by <see cref="Target"/>. Mark entries use the pilcrow as text.
+/// or paragraph properties, distinguished by <see cref="Target"/>. A row entry anchors at its first
+/// physical cell paragraph and carries private row ownership rather than a fabricated run/mark.
+/// Mark entries use the pilcrow as text.
 /// Immutable snapshot: re-enumerate after any accept/reject.
 /// </summary>
 public sealed record RevisionEntry(
@@ -45,6 +47,7 @@ public sealed record RevisionEntry(
     internal RevisionList.ParagraphPropertiesWitness? PropertiesWitness { get; init; }
     internal RevisionList.NavigationStamp? NavigationOwner { get; init; }
     internal RevisionList.GroupedRevisionWitness? GroupedWitness { get; init; }
+    internal RevisionList.RowRevisionWitness? RowWitness { get; init; }
 
     // Navigation authority is deliberately excluded from the public record's pre-existing value
     // contract. A new enumeration must not make otherwise equal legacy rows unequal.
@@ -53,12 +56,13 @@ public sealed record RevisionEntry(
         && DateXml == other.DateXml && Text == other.Text
         && EqualityComparer<Paragraph>.Default.Equals(Paragraph, other.Paragraph)
         && EqualityComparer<Run?>.Default.Equals(Run, other.Run)
-        && _target == other._target && ReferenceEquals(PropertiesWitness, other.PropertiesWitness);
+        && _target == other._target && ReferenceEquals(PropertiesWitness, other.PropertiesWitness)
+        && ReferenceEquals(RowWitness, other.RowWitness);
     public override int GetHashCode()
     {
         var hash = new HashCode();
         hash.Add(BlockIndex); hash.Add(Kind); hash.Add(Author); hash.Add(DateXml); hash.Add(Text);
-        hash.Add(Paragraph); hash.Add(Run); hash.Add(_target); hash.Add(PropertiesWitness);
+        hash.Add(Paragraph); hash.Add(Run); hash.Add(_target); hash.Add(PropertiesWitness); hash.Add(RowWitness);
         return hash.ToHashCode();
     }
 
@@ -83,7 +87,8 @@ public static partial class RevisionList
     /// as a <see cref="RevisionEntry"/>. A single run can yield two entries when it is both inserted/deleted
     /// and format-changed (mirroring how <see cref="TrackChanges"/> resolves the two marks independently).
     /// A uniquely owned modeled paragraph's properties revision adds a separate Formatting row
-    /// after its existing run/mark rows. Other story run/mark order and duplicates stay unchanged.
+    /// after its existing run/mark rows. A uniquely owned row revision precedes its first cell's rows.
+    /// Other story run/mark order and duplicates stay unchanged.
     /// Order drives the Reviewing Pane and Previous/Next navigation.
     /// </summary>
     public static IReadOnlyList<RevisionEntry> Enumerate(TextDocument document)
@@ -95,11 +100,20 @@ public static partial class RevisionList
         var paragraphs = EnumerateParagraphs(document).ToArray();
         var properties = ledger.EmissionPoints(paragraphs);
         var navigation = NavigationEmissionOwners(document, ledger, paragraphs);
+        var rows = RowListingWitnesses(ledger, paragraphs).ToLookup(witness => witness.Owner.Paragraph, ReferenceEqualityComparer.Instance);
+        var emittedRows = new HashSet<TableRow>(ReferenceEqualityComparer.Instance);
         var grouped = GroupedListingOwners(ledger).ToLookup(owner => owner.EmissionAnchor, ReferenceEqualityComparer.Instance);
         var emittedGrouped = new HashSet<Paragraph>(ReferenceEqualityComparer.Instance);
         var blockIndex = 0;
         foreach (var paragraph in paragraphs)
         {
+            foreach (var witness in rows[paragraph])
+                if (emittedRows.Add(witness.Row))
+                {
+                    var entry = witness.Entry();
+                    entries.Add(StampNavigation(document, entry, new NavigationOccurrence(witness.Owner,
+                        navigation[blockIndex]?.Attachment, navigation[blockIndex]?.DisplayParagraphIndex ?? -1), -1));
+                }
             for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
             {
                 var run = paragraph.Runs[runIndex];
@@ -201,6 +215,8 @@ public static partial class RevisionList
     {
         ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(entry);
         if (!ValidTarget(entry)) return false;
+        if (entry.Target == RevisionEntryTarget.TableRow)
+            return entry.RowWitness?.IsCurrent(document, entry) == true;
         if (entry.Target == RevisionEntryTarget.ParagraphProperties)
             return entry.PropertiesWitness?.IsCurrent(document, entry) == true;
         if (entry.GroupedWitness is { } grouped) return grouped.IsCurrent(document, entry);
@@ -215,6 +231,8 @@ public static partial class RevisionList
             || !ReferenceEquals(left.Paragraph, right.Paragraph) || !ReferenceEquals(left.Run, right.Run)) return false;
         if (left.GroupedWitness is not null || right.GroupedWitness is not null)
             return left.GroupedWitness is { } grouped && right.GroupedWitness is { } other && grouped.SameSource(other);
+        if (left.Target == RevisionEntryTarget.TableRow)
+            return left.RowWitness is { } row && right.RowWitness is { } otherRow && row.SameSource(otherRow);
         return left.Target != RevisionEntryTarget.ParagraphProperties
             || left.PropertiesWitness is { } first && right.PropertiesWitness is { } second && first.SameSource(second);
     }
@@ -224,6 +242,7 @@ public static partial class RevisionList
         RevisionEntryTarget.ParagraphMark => entry.Run is null && (entry.Kind is RevisionEntryKind.Insertion or RevisionEntryKind.Deletion),
         RevisionEntryTarget.ParagraphProperties => entry.Run is null && entry.Kind == RevisionEntryKind.Formatting
             && entry.PropertiesWitness?.MatchesEntry(entry) == true,
+        RevisionEntryTarget.TableRow => entry.Run is null && entry.RowWitness?.Matches(entry) == true,
         _ => false,
     });
     // Undo runs after resolution removed the revision. Only its original physical owner may
@@ -238,7 +257,8 @@ public static partial class RevisionList
 
     private static bool Resolve(TextDocument document, RevisionEntry entry, bool accept, bool apply = true)
     {
-        if (!IsCurrent(document, entry) || entry.GroupedWitness is { } grouped && !grouped.CanMutate(document)) return false;
+        if (!IsCurrent(document, entry) || entry.GroupedWitness is { } grouped && !grouped.CanMutate(document)
+            || entry.RowWitness is { } row && !row.CanMutate(document, accept)) return false;
         var mirror = apply ? CaptureDirectMirror(document, entry.Paragraph) : null;
         var resolved = ResolveCurrent(document, entry, accept, apply);
         if (resolved && apply && mirror is { } direct && ReferenceEquals(direct.Run.Shape, direct.Shape)
@@ -249,6 +269,8 @@ public static partial class RevisionList
     {
         var paragraph = entry.Paragraph;
         var run = entry.Run;
+        if (entry.Target == RevisionEntryTarget.TableRow)
+            return !apply || entry.RowWitness!.Resolve(document, accept);
         if (entry.Target == RevisionEntryTarget.ParagraphProperties)
             return !apply || TrackChanges.ResolveParagraphProperties(paragraph, accept);
         if (entry.Target == RevisionEntryTarget.ParagraphMark)
