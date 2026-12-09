@@ -264,26 +264,8 @@ public sealed partial class DocumentView
                 : Bounds.Width > 0 && double.IsFinite(Bounds.Width) ? Bounds.Width : FallbackWidth);
         foreach (var item in _bodyTextLines.Where(item => item.Block == block))
         {
-            var first = item.Line.FirstTextSourceIndex; var end = first + item.Line.Length;
-            if (range.Start < first || range.Start >= end && !(range.Length == 0 && range.Start == end)) continue;
-            var origin = BodyTextOrigin(item);
-            if (range.Length == 0)
-            {
-                var x = item.Line.GetDistanceFromCharacterHit(new(range.Start, 0));
-                return new(range, new Rect(origin.X + x, origin.Y, 1.5, item.Line.Height));
-            }
-            var last = Math.Min(range.End, end);
-            var bounds = item.Line.GetTextBounds(range.Start, last - range.Start);
-            if (bounds.Count == 0) return null;
-            var fragment = bounds[0];
-            if (fragment.TextRunBounds.Count == 0) return null;
-            var actualStart = fragment.TextRunBounds.Min(value => value.TextSourceCharacterIndex);
-            var actualEnd = fragment.TextRunBounds.Max(value => value.TextSourceCharacterIndex + value.Length);
-            if (actualStart < 0 || actualEnd <= actualStart || _doc.Blocks.ElementAtOrDefault(block) is not Paragraph paragraph
-                || actualEnd > paragraph.PlainText.Length) return null;
-            // Return the first actual shaped fragment, including any cluster expansion reported
-            // by the formatter. Do not join disjoint bidi boxes or report the whole wrapped range.
-            return new(new(actualStart, actualEnd - actualStart), fragment.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+            if (BodySourceGeometry(item, range.Start, range.Length) is not { } fragment) continue;
+            return new(new(fragment.Start, fragment.End - fragment.Start), fragment.Rectangle);
         }
         // Conventional literal lines are laid out as source-indexed glyph cells. Return the first
         // actual line fragment, never a body ordinal/cue or an invented whole-range caret rectangle.
@@ -316,8 +298,7 @@ public sealed partial class DocumentView
             if (_surfacePlan.UsesProjectedPageFlow && RenderedPageIndexForPoint(point.X, point.Y) != page) continue;
             if (ColumnIndexForRenderedX(point.X, page) != ColumnIndexForRenderedX(origin.X, page)) continue;
             if (point.Y < origin.Y || point.Y > origin.Y + item.Line.Height) continue;
-            var hit = item.Line.GetCharacterHitFromDistance(point.X - origin.X);
-            return hit.FirstCharacterIndex + hit.TrailingLength;
+            return BodySourceHit(item, point.X - origin.X);
         }
         var pointPage = RenderedPageIndexForPoint(point.X, point.Y); var pointColumn = ColumnIndexForRenderedX(point.X, pointPage);
         var glyphs = _placed.Where(glyph => glyph.Block == block && glyph.ShapedText is null && !glyph.Sentinel

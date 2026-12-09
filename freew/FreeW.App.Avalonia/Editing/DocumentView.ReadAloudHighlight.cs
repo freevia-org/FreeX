@@ -140,12 +140,8 @@ public sealed partial class DocumentView
                 if (range.Row < 0)
                     foreach (var line in _bodyTextLines.Where(line => line.Block == range.RootBlock))
                     {
-                        var from = Math.Max(range.DisplayStart, line.Line.FirstTextSourceIndex);
-                        var to = Math.Min(end, Math.Min(line.Text.Length, line.Line.FirstTextSourceIndex + line.Line.Length));
-                        if (to <= from) continue;
-                        var origin = BodyTextOrigin(line);
-                        foreach (var bounds in line.Line.GetTextBounds(from, to - from))
-                            if (bounds.Rectangle.Width > 0) rectangles.Add(bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+                        foreach (var bounds in BodySourceBounds(line, range.DisplayStart, end))
+                            if (bounds.Width > 0) rectangles.Add(bounds);
                     }
                 else
                     foreach (var line in _cellLiteralLines.Where(line => SpeechPhysicalOccurrenceMatches(location,

@@ -16,6 +16,7 @@ public sealed partial class DocumentView
 {
     private readonly List<BodyTextLine> _bodyTextLines = [];
     private readonly List<TextRunCache> _bodyTextRunCaches = [];
+    // Offset is semantic; LineStart/LineEnd identify the retained visual line after reflow.
     private sealed record BodyCaretAffinity(int Block, int Offset, int LineStart, int LineEnd);
     private BodyCaretAffinity? _bodyCaretAffinity;
     private BodyCaretAffinity? _pendingBodyHitAffinity;
@@ -34,13 +35,12 @@ public sealed partial class DocumentView
         if (_bodyCaretAffinity is { } affinity && affinity.Block == block && affinity.Offset == offset)
         {
             var preferred = lines.FirstOrDefault(item => item.Line.FirstTextSourceIndex == affinity.LineStart
-                && Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length) == affinity.LineEnd
-                && offset >= item.Line.FirstTextSourceIndex && offset <= affinity.LineEnd);
+                && BodyVisualEnd(item) == affinity.LineEnd
+                && offset >= BodySourceLineStart(item) && offset <= BodySourceLineEnd(item));
             if (preferred is not null) return preferred;
             _bodyCaretAffinity = null; // Reflow changed this source line; do not reuse its affinity.
         }
-        return lines.LastOrDefault(item => offset >= item.Line.FirstTextSourceIndex
-            && offset <= Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length));
+        return lines.LastOrDefault(item => offset >= BodySourceLineStart(item) && offset <= BodySourceLineEnd(item));
     }
 
     private BodyCaretAffinity? CaptureBodyCaretAffinity()
@@ -66,10 +66,10 @@ public sealed partial class DocumentView
         edge = 0; affinity = null;
         var item = ShapedBodyLineForCaret(block, offset);
         if (item is null) return false;
-        var end = Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length);
-        edge = toStart ? item.Line.FirstTextSourceIndex : end;
-        while (!toStart && edge > item.Line.FirstTextSourceIndex && IsBodySoftLineBreak(item.Text[edge - 1])) edge--;
-        affinity = new(block, edge, item.Line.FirstTextSourceIndex, end);
+        var start = BodySourceLineStart(item); var end = BodySourceLineEnd(item);
+        edge = toStart ? start : end;
+        while (!toStart && edge > start && IsBodySoftLineBreak(item.Text[edge - 1])) edge--;
+        affinity = new(block, edge, item.Line.FirstTextSourceIndex, BodyVisualEnd(item));
         return true;
     }
 
@@ -82,9 +82,9 @@ public sealed partial class DocumentView
     private sealed record LiteralTextPiece(Run Source, int Start, int End, RunFormatting Formatting, LinkInfo? Link, int? CommentId);
     private readonly record struct BodySoftMetadata(string? Url, string? Anchor, string? Tooltip, int? CommentId);
     private sealed record PreparedLiteralLine(TextLine Line, double ExtraInset, double Width, double Height);
-    private sealed record BodyParagraphPlan(string Text, int[] Stops, List<LiteralTextPiece> Pieces, List<PreparedLiteralLine> Lines, TextRunCache ShapeCache);
+    private sealed record BodyParagraphPlan(string Text, int[] Stops, List<LiteralTextPiece> Pieces, List<PreparedLiteralLine> Lines, TextRunCache ShapeCache, BodyCasePlan? CasePlan);
     private sealed record BodyTextLine(int Block, string Text, int[] Boundaries, TextLine Line,
-        IReadOnlyList<LiteralTextPiece> Pieces, int AnchorIndex, double AnchorDistance, double AdvanceHeight, double ColumnInset);
+        IReadOnlyList<LiteralTextPiece> Pieces, int AnchorIndex, double AnchorDistance, double AdvanceHeight, double ColumnInset, BodyCasePlan? CasePlan);
 
     private void ClearBodyTextLines()
     {
@@ -122,6 +122,7 @@ public sealed partial class DocumentView
         BodySoftMetadata? previousVisibleMetadata = null;
         double? uniformTracking = null;
         var needsOptionalShaping = false;
+        var ordinaryAllCaps = false;
         foreach (var run in paragraph.Runs)
         {
             if (!IsUnicodeLiteralRun(run) || run.Control is not null || run.TableFormula is not null
@@ -151,7 +152,8 @@ public sealed partial class DocumentView
             var tracking = RunCharacterSpacingPlanner.ResolveAdvanceDip(formatting, PxPerPoint);
             if (!hasMultiUnitElement)
             {
-                if (run.EmbeddedObject is not null || tracking != 0 || formatting.SmallCaps || formatting.AllCaps
+                ordinaryAllCaps |= formatting.AllCaps;
+                if (run.EmbeddedObject is not null || tracking != 0 || formatting.SmallCaps
                     || formatting.SymbolFont is not null || formatting.CharacterScalePercent is not (0 or 100)
                     || formatting.TextEffects is { } effects && !(effects with { ContextualAlternates = null }).IsEmpty)
                     return false;
@@ -177,7 +179,11 @@ public sealed partial class DocumentView
                 sourcePosition += run.Text.Length;
             }
         }
-        if (!hasMultiUnitElement && !needsOptionalShaping) return false;
+        if (!hasMultiUnitElement)
+        {
+            var casePlan = ordinaryAllCaps ? BuildBodyCasePlan(paragraph, BuildBodyTextPieces(paragraph).Pieces) : null;
+            if (casePlan is null && (ordinaryAllCaps || !needsOptionalShaping)) return false;
+        }
         // No individual source run is required to contain a complete scalar: equal rendering
         // styles are coalesced over the whole backing string, while pieces retain run identity.
         for (var offset = 0; offset < text.Length; offset++)
@@ -219,8 +225,10 @@ public sealed partial class DocumentView
             // Preserve the existing multi-unit route. New plain optional-feature admission has
             // no multi-grapheme interior-caret policy: reject its complete plan before placements,
             // pagination height or ownership changes. Measurement makes this same decision.
-            supported = HasMultiUnitLiteralTextElement(prepared.Text, prepared.Stops)
-                || prepared.Lines.Count > 0 && LiteralClustersHaveSingleTextElements(prepared.Text, prepared.Stops, prepared.Lines);
+            var display = prepared.CasePlan?.Projection.VisualText ?? prepared.Text;
+            var displayStops = prepared.CasePlan?.VisualStops ?? prepared.Stops;
+            supported = prepared.CasePlan is null && HasMultiUnitLiteralTextElement(prepared.Text, prepared.Stops)
+                || prepared.Lines.Count > 0 && LiteralClustersHaveSingleTextElements(display, displayStops, prepared.Lines);
         }
         catch { DisposeBodyParagraphPlan(prepared); throw; }
         if (!supported)
@@ -252,9 +260,12 @@ public sealed partial class DocumentView
         var text = paragraph.PlainText;
         var stops = StringInfo.ParseCombiningCharacters(text).Append(text.Length).Distinct().ToArray();
         var (pieces, spans) = BuildBodyTextPieces(paragraph);
-        ITextSource source = new HeaderFooterTextSource(text, spans);
+        var casePlan = BuildBodyCasePlan(paragraph, pieces);
+        var visualText = casePlan?.Projection.VisualText ?? text;
+        if (casePlan is not null) spans = BodyCaseTextSpans(casePlan);
+        ITextSource source = new HeaderFooterTextSource(visualText, spans);
         var tracking = RunCharacterSpacingPlanner.ResolveAdvanceDip(pieces.First(piece => piece.End > piece.Start).Formatting, PxPerPoint);
-        if (tracking != 0 && !TryCreateTrackedBodySource(text, spans, tracking, out source))
+        if (tracking != 0 && !TryCreateTrackedBodySource(visualText, spans, tracking, out source))
             throw new InvalidOperationException("The tracked body paragraph changed its shaping capability during layout.");
         var defaults = spans[0].Properties;
         var pf = ResolveBodyParagraphLayoutFormatting(block, paragraph);
@@ -266,7 +277,7 @@ public sealed partial class DocumentView
                 ModelAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
                 _ => global::Avalonia.Media.TextAlignment.Left,
             }, textWrapping: TextWrapping.Wrap);
-        return FormatBodyTextLines(paragraph, text, stops, pieces, source, pf, available, formattingProperties);
+        return FormatBodyTextLines(paragraph, text, stops, pieces, source, pf, available, formattingProperties, casePlan);
     }
 
     private (List<LiteralTextPiece> Pieces, List<(int Start, int End, TextRunProperties Properties)> Spans) BuildBodyTextPieces(Paragraph paragraph) =>
@@ -339,8 +350,9 @@ public sealed partial class DocumentView
 
     private static bool ClipBodyMetadataToLine(BodyTextLine item, ref int start, ref int end)
     {
-        var lineStart = Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex);
-        var visibleEnd = Math.Max(lineStart, Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length) - item.Line.NewLineLength);
+        var lineStart = BodySourceLineStart(item);
+        var visualEnd = Math.Max(item.Line.FirstTextSourceIndex, BodyVisualEnd(item) - item.Line.NewLineLength);
+        var visibleEnd = BodyVisualToSource(item.CasePlan, visualEnd, MappingAffinity.Backward);
         while (visibleEnd > lineStart && IsBodySoftLineBreak(item.Text[visibleEnd - 1])) visibleEnd--;
         start = Math.Max(start, lineStart);
         end = Math.Min(end, visibleEnd);
@@ -348,7 +360,7 @@ public sealed partial class DocumentView
     }
 
     private BodyParagraphPlan FormatBodyTextLines(Paragraph paragraph, string text, int[] stops, List<LiteralTextPiece> pieces,
-        ITextSource source, ParagraphFormatting pf, double available, TextParagraphProperties formattingProperties)
+        ITextSource source, ParagraphFormatting pf, double available, TextParagraphProperties formattingProperties, BodyCasePlan? casePlan)
     {
         var lineMetrics = BodyLineMetrics(paragraph, pf);
         var scale = BodyNaturalLineHeightScale(paragraph, pf);
@@ -359,7 +371,7 @@ public sealed partial class DocumentView
                     : Math.Max(0, -pf.FirstLineIndentPt * PxPerPoint);
                 return (extra, Math.Max(20, available - extra));
             }, line => lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight);
-        return new BodyParagraphPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache);
+        return new BodyParagraphPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache, casePlan);
     }
 
     private static (List<PreparedLiteralLine> Lines, TextRunCache ShapeCache) FormatLiteralTextLines(
@@ -560,14 +572,17 @@ public sealed partial class DocumentView
                 var y = ContentYToPageSpaceY(contentY);
                 var x = ColumnLeftFor(contentY) + leftInset + pf.IndentLeftPt * PxPerPoint + item.ExtraInset;
                 var line = item.Line;
-                var start = Math.Min(text.Length, line.FirstTextSourceIndex);
-                var end = Math.Min(text.Length, line.FirstTextSourceIndex + line.Length);
-                var visibleEnd = Math.Max(start, end - line.NewLineLength);
+                var display = plan.CasePlan?.Projection.VisualText ?? text;
+                var displayStops = plan.CasePlan?.VisualStops ?? stops;
+                var visualStart = Math.Min(display.Length, line.FirstTextSourceIndex);
+                var visualEnd = Math.Min(display.Length, line.FirstTextSourceIndex + line.Length);
+                var start = BodyVisualToSource(plan.CasePlan, visualStart, MappingAffinity.Backward);
+                var visibleEnd = BodyVisualToSource(plan.CasePlan, Math.Max(visualStart, visualEnd - line.NewLineLength), MappingAffinity.Forward);
                 // Explicit source controls may be reported through TextLineBreak rather than
                 // NewLineLength. They own raw offsets, but never a drawable glyph or extra width.
                 while (visibleEnd > start && IsBodySoftLineBreak(text[visibleEnd - 1])) visibleEnd--;
                 var anchorIndex = _placed.Count;
-                var startDistance = BodyInsertionDistance(line, stops, start);
+                var startDistance = BodyInsertionDistance(line, displayStops, visualStart);
                 var firstStop = Array.BinarySearch(stops, start);
                 firstStop = firstStop >= 0 ? firstStop : ~firstStop;
                 for (var stopIndex = firstStop; stopIndex < stops.Length && stops[stopIndex] <= visibleEnd; stopIndex++)
@@ -575,8 +590,10 @@ public sealed partial class DocumentView
                     var stop = stops[stopIndex];
                     var next = stopIndex + 1 < stops.Length ? stops[stopIndex + 1] : text.Length;
                     var length = Math.Max(0, Math.Min(visibleEnd, next) - stop);
-                    var distance = BodyInsertionDistance(line, stops, stop);
-                    var advance = length > 0 ? BodyInsertionDistance(line, stops, stop + length) - distance : 0;
+                    var visualStop = Math.Clamp(BodySourceToVisual(plan.CasePlan, stop, MappingAffinity.Forward), visualStart, visualEnd);
+                    var distance = BodyInsertionDistance(line, displayStops, visualStop);
+                    var nextVisual = Math.Clamp(BodySourceToVisual(plan.CasePlan, stop + length, MappingAffinity.Forward), visualStart, visualEnd);
+                    var advance = length > 0 ? BodyInsertionDistance(line, displayStops, nextVisual) - distance : 0;
                     var piece = BodyPieceAtOffset(pieces, stop);
                     _placed.Add(new PlacedChar(block, stop, x + distance, y, Math.Max(0, advance), item.Height,
                         piece.Formatting, length > 0 ? text[stop] : '\0', Sentinel: length == 0,
@@ -587,7 +604,7 @@ public sealed partial class DocumentView
                     _placed.Add(new PlacedChar(block, start, x + startDistance, y, 0, item.Height,
                         BodyPieceAtOffset(pieces, start).Formatting, '\0', Sentinel: true, ShapedText: ""));
                 _bodyTextLines.Add(new(block, text, stops, line, pieces, anchorIndex, startDistance, item.Height,
-                    leftInset + pf.IndentLeftPt * PxPerPoint + item.ExtraInset));
+                    leftInset + pf.IndentLeftPt * PxPerPoint + item.ExtraInset, plan.CasePlan));
                 if (ParagraphDecorationVisualPlanner.HasInk(pf))
                     _paragraphDecorations.Add(new(new Rect(x - 2, y, item.Width + 4, item.Height), pf, paragraph, block, 0));
                 if (lineIndex == 0 && marker is not null)
@@ -678,28 +695,24 @@ public sealed partial class DocumentView
             foreach (var piece in item.Pieces)
             {
                 var background = RunDecorationVisualPlanner.Build(piece.Formatting, PxPerPoint).BackgroundColorHex;
-                var start = Math.Max(piece.Start, item.Line.FirstTextSourceIndex);
-                var end = Math.Min(piece.End, Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length));
-                if (background is null || end <= start) continue;
-                foreach (var bounds in item.Line.GetTextBounds(start, end - start))
-                    context.FillRectangle(BrushFor(background), bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+                if (background is null) continue;
+                foreach (var bounds in BodySourceBounds(item, piece.Start, piece.End))
+                    context.FillRectangle(BrushFor(background), bounds);
             }
             if (selection is { } range && item.Block >= range.Start.Block && item.Block <= range.End.Block)
             {
-                var start = Math.Max(item.Line.FirstTextSourceIndex, item.Block == range.Start.Block ? range.Start.Offset : 0);
-                var end = Math.Min(Math.Min(item.Text.Length, item.Line.FirstTextSourceIndex + item.Line.Length),
-                    item.Block == range.End.Block ? range.End.Offset : item.Text.Length);
-                if (end > start)
-                    foreach (var bounds in item.Line.GetTextBounds(start, end - start))
-                        if (bounds.Rectangle.Width > 0) context.FillRectangle(SelectionBrush, bounds.Rectangle.Translate(new Vector(origin.X, origin.Y)));
+                var start = item.Block == range.Start.Block ? range.Start.Offset : 0;
+                var end = item.Block == range.End.Block ? range.End.Offset : item.Text.Length;
+                foreach (var bounds in BodySourceBounds(item, start, end))
+                    if (bounds.Width > 0) context.FillRectangle(SelectionBrush, bounds);
             }
             if (CurrentReviewDisplayPolicy.ShouldHighlightComments)
                 foreach (var commentRange in BodyMetadataRanges<int>(item.Pieces, static piece => piece.CommentId))
                 {
                     var start = commentRange.Start; var end = commentRange.End;
                     if (!ClipBodyMetadataToLine(item, ref start, ref end)) continue;
-                    var left = BodyInsertionDistance(item.Line, item.Boundaries, start);
-                    var right = BodyInsertionDistance(item.Line, item.Boundaries, end);
+                    var left = BodySourceDistance(item, start);
+                    var right = BodySourceDistance(item, end);
                     if (right <= left) continue;
                     var tint = IsCommentResolved(commentRange.Value) ? ResolvedCommentTintBrush : CommentTintBrush;
                     context.FillRectangle(tint, new Rect(origin.X + left, origin.Y, right - left, item.AdvanceHeight));
@@ -731,7 +744,7 @@ public sealed partial class DocumentView
         var item = ShapedBodyLineForCaret(_caret.Block, _caret.Offset);
         if (item is null) return false;
         var origin = BodyTextOrigin(item);
-        rect = new Rect(origin.X + BodyInsertionDistance(item.Line, item.Boundaries, _caret.Offset),
+        rect = new Rect(origin.X + BodySourceDistance(item, _caret.Offset),
             origin.Y, 1.5, item.Line.Height);
         return true;
     }
@@ -777,17 +790,18 @@ public sealed partial class DocumentView
         // A nearby conventional paragraph/cell still owns its own pointer band.
         var bestOrigin = BodyTextOrigin(best);
         if (point.Y < bestOrigin.Y || point.Y > bestOrigin.Y + best.AdvanceHeight) return false;
-        var hit = best.Line.GetCharacterHitFromDistance(point.X - bestOrigin.X);
-        var offset = Math.Clamp(hit.FirstCharacterIndex + hit.TrailingLength, 0, best.Text.Length);
+        var offset = Math.Clamp(BodySourceHit(best, point.X - bestOrigin.X), 0, best.Text.Length);
         var boundary = Array.BinarySearch(best.Boundaries, offset);
         if (boundary < 0) offset = best.Boundaries[Math.Max(0, ~boundary - 1)];
         position = new DocPosition(best.Block, offset);
         _pendingBodyHitAffinity = new(best.Block, offset, best.Line.FirstTextSourceIndex,
-            Math.Min(best.Text.Length, best.Line.FirstTextSourceIndex + best.Line.Length));
+            BodyVisualEnd(best));
         _cellCaret = null;
         return true;
     }
 
+    // Start/Text use retained visual coordinates, as do captured decoration owners.
+    // Canonical source formatting is resolved only after mapping Start back to semantic text.
     private sealed record BodyPdfSpan(int Start, string Text, double X, double Width, string? FontFamily,
         double BaselineFromLineTopDip, PdfShapedText? Shaping = null, double? EmSizeDip = null);
     private IEnumerable<BodyPdfSpan> BodyPdfSpans(BodyTextLine item)
@@ -795,15 +809,16 @@ public sealed partial class DocumentView
         if (item.Pieces.Any(piece => piece.End > piece.Start && RunCharacterSpacingPlanner.ResolveAdvanceDip(piece.Formatting, PxPerPoint) != 0))
         {
             var first = item.Line.FirstTextSourceIndex;
-            var end = Math.Min(item.Text.Length, first + item.Line.Length);
-            for (var index = 0; index + 1 < item.Boundaries.Length; index++)
+            var end = BodyVisualEnd(item);
+            var visualText = BodyVisualText(item); var visualStops = BodyVisualStops(item);
+            for (var index = 0; index + 1 < visualStops.Length; index++)
             {
-                var start = item.Boundaries[index]; var next = item.Boundaries[index + 1];
+                var start = visualStops[index]; var next = visualStops[index + 1];
                 if (start < first || next > end) continue;
-                var text = item.Text[start..next];
+                var text = visualText[start..next];
                 if (text.All(IsBodySoftLineBreak)) continue;
-                var x = BodyInsertionDistance(item.Line, item.Boundaries, start);
-                var width = Math.Max(0, BodyInsertionDistance(item.Line, item.Boundaries, next) - x);
+                var x = BodyInsertionDistance(item.Line, visualStops, start);
+                var width = Math.Max(0, BodyInsertionDistance(item.Line, visualStops, next) - x);
                 var source = first;
                 string? family = null;
                 foreach (var run in item.Line.TextRuns)
@@ -811,7 +826,7 @@ public sealed partial class DocumentView
                     if (run is ShapedTextRun shaped && start >= source && start < source + run.Length)
                     {
                         family = PdfFamilyForSelectedGlyphs(
-                            BodyPieceAtOffset(item.Pieces, start).Formatting.FontFamily,
+                            BodyPieceAtOffset(item.Pieces, BodyVisualToSource(item.CasePlan, start, MappingAffinity.Backward)).Formatting.FontFamily,
                             shaped.ShapedBuffer.GlyphTypeface);
                         break;
                     }
@@ -827,7 +842,7 @@ public sealed partial class DocumentView
         {
             if (run is ShapedTextRun shaped)
             {
-                var formatting = item.Pieces.FirstOrDefault(piece => position >= piece.Start && position < piece.End)?.Formatting ?? item.Pieces[^1].Formatting;
+                var formatting = BodyPieceAtOffset(item.Pieces, BodyVisualToSource(item.CasePlan, position, MappingAffinity.Forward)).Formatting;
                 yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width,
                     PdfFamilyForSelectedGlyphs(formatting.FontFamily, shaped.ShapedBuffer.GlyphTypeface, retainUnembeddedName: true), item.Line.Baseline);
                 distance += shaped.Size.Width;
@@ -845,7 +860,7 @@ public sealed partial class DocumentView
         {
             if (run is ShapedTextRun shaped)
             {
-                var formatting = BodyPieceAtOffset(item.Pieces, position).Formatting;
+                var formatting = BodyPieceAtOffset(item.Pieces, BodyVisualToSource(item.CasePlan, position, MappingAffinity.Forward)).Formatting;
                 var face = DocumentEmbeddedFontScope.Face(formatting.Bold, formatting.Italic);
                 if (fonts.TryCapture(shaped, face, out var key, out var shaping))
                     yield return new(position, shaped.Text.ToString(), distance, shaped.Size.Width,
@@ -891,7 +906,7 @@ public sealed partial class DocumentView
             {
                 var span = spans[spanIndex];
                 var x = origin.X + span.X;
-                var sourceOffset = span.Start;
+                var sourceOffset = BodyVisualToSource(item.CasePlan, span.Start, MappingAffinity.Forward);
                 var text = span.Text;
                 var piece = BodyPieceAtOffset(item.Pieces, sourceOffset);
                 var formatting = BodyDisplayFormatting(piece.Formatting, piece.Link);
@@ -933,8 +948,8 @@ public sealed partial class DocumentView
             {
                 var start = range.Start; var end = range.End;
                 if (!ClipBodyMetadataToLine(item, ref start, ref end)) continue;
-                var left = BodyInsertionDistance(item.Line, item.Boundaries, start);
-                var right = BodyInsertionDistance(item.Line, item.Boundaries, end);
+                var left = BodySourceDistance(item, start);
+                var right = BodySourceDistance(item, end);
                 if (right <= left) continue;
                 while (pageLinkOverlays.Count <= page) pageLinkOverlays.Add([]);
                 var link = range.Value;
