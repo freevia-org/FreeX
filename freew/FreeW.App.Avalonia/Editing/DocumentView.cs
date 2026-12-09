@@ -26117,8 +26117,15 @@ public sealed partial class DocumentView : Control
         var run = ParagraphMarkFormatting.CanUseRawSeedForTyping(target.Paragraph)
             ? ResolveRunFmt(ParagraphMarkFormatting.GetRawSeed(target.Paragraph), target.Paragraph, null)
             : formatting.Run;
-        var pending = PendingFontFormattingForCurrentCaret(target.Paragraph, target.Offset);
-        var pendingStyle = pending is null ? null
+        var hfPending = HasHeaderFooterShapeCaretDomain ? PendingHeaderFooterShapeFontInsertion() : null;
+        var pending = HasHeaderFooterShapeCaretDomain
+            ? (hfPending is not null && ReferenceEquals(hfPending.Target.CaretParagraph, target.Paragraph)
+                && hfPending.Target.CaretOffset == target.Offset ? hfPending.Formatting : null)
+            : PendingFontFormattingForCurrentCaret(target.Paragraph, target.Offset);
+        // Observe the same HF source style that the accepted TypingRun will retain. The pending
+        // value remains raw; neither source inheritance nor a dormant BODY seed is baked into it.
+        var pendingStyle = pending is null ? null : hfPending is not null
+            ? StoryParagraphRunEditPlanner.TypingRun(target.Paragraph, target.Offset, string.Empty).StyleId
             : OrdinaryBodyCharacterStyleSeed(target.Paragraph, target.Offset, pending)?.StyleId;
         return (pending is null ? run : ResolveRunFmt(pending, target.Paragraph, pendingStyle), formatting.Paragraph);
     }
