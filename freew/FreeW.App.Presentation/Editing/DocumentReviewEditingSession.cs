@@ -424,6 +424,64 @@ public sealed class DocumentReviewEditingSession
         return null;
     }
 
+    /// <summary>Finds one pending run revision at or after an exact point in this HF textbox only.
+    /// A source address, never the BODY ordinal or row ID, bounds the search and grants no permission.</summary>
+    public RevisionTargetDecision? ResolveRevisionTargetAtOrAfterHeaderFooterShapePoint(ShapeTextSourceTarget source,
+        int paragraphIndex, Paragraph paragraph, StoryParagraphRangePoint point)
+    {
+        ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(paragraph);
+        var document = _editingSession.Document; var commands = _editingSession.Commands;
+        if (!CanResolveRevisions || source.IsBody || !ReferenceEquals(source.Document, document) || !source.IsCurrent
+            || !ReferenceEquals(source.Shape.TextParagraphs.ElementAtOrDefault(paragraphIndex), paragraph)
+            || RevisionList.CaptureUniqueParagraphSourceOwner(document, paragraph, source.Shape) is null) return null;
+        if (paragraph.Runs.Count == 0)
+        {
+            if (point.SourceRun is not null || point.RunIndex != 0 || point.Offset != 0 || point.AfterAtomic) return null;
+        }
+        else
+        {
+            if (point.RunIndex < 0 || point.RunIndex >= paragraph.Runs.Count
+                || !ReferenceEquals(paragraph.Runs[point.RunIndex], point.SourceRun) || point.SourceRun is not { } run
+                || paragraph.Runs.Count(item => ReferenceEquals(item, run)) != 1
+                || point.Offset < 0 || point.Offset > run.Text.Length) return null;
+            if (StoryParagraphRunEditPlanner.IsAtomic(run)
+                ? point.Offset != (point.AfterAtomic ? run.Text.Length : 0)
+                : point.AfterAtomic || point.Offset > 0 && point.Offset < run.Text.Length
+                    && char.IsHighSurrogate(run.Text[point.Offset - 1]) && char.IsLowSurrogate(run.Text[point.Offset])) return null;
+        }
+        var paragraphs = source.Shape.TextParagraphs.ToArray();
+        var entries = ListRevisions();
+        for (var index = paragraphIndex; index < paragraphs.Length; index++)
+        {
+            var current = paragraphs[index];
+            if (RevisionList.CaptureUniqueParagraphSourceOwner(document, current, source.Shape) is null) return null;
+            var offset = 0;
+            for (var runIndex = 0; runIndex < current.Runs.Count; runIndex++)
+            {
+                var run = current.Runs[runIndex]; var end = offset + run.Text.Length;
+                var beforePoint = index == paragraphIndex && (runIndex < point.RunIndex
+                    || runIndex == point.RunIndex && (point.AfterAtomic || run.Text.Length > 0 && point.Offset == run.Text.Length));
+                if (!beforePoint)
+                {
+                    var entry = entries.FirstOrDefault(item => item.Target == RevisionEntryTarget.Run
+                        && ReferenceEquals(item.Paragraph, current) && ReferenceEquals(item.Run, run));
+                    if (entry is not null)
+                    {
+                        if (current.Runs.Count(item => ReferenceEquals(item, run)) != 1
+                            || entries.Any(item => ReferenceEquals(item.Run, run) && !ReferenceEquals(item.Paragraph, current))
+                            || !source.CanEditParagraph(index, current, offset, end)) return null;
+                        var target = ResolveRevisionTarget(entry);
+                        return ReferenceEquals(document, _editingSession.Document) && ReferenceEquals(commands, _editingSession.Commands)
+                            && source.IsCurrent && paragraphs.SequenceEqual(source.Shape.TextParagraphs, ReferenceEqualityComparer.Instance)
+                            ? target : null;
+                    }
+                }
+                offset = end;
+            }
+        }
+        return null; // No pending run in this textbox; never borrow a different story's revision.
+    }
+
     public RevisionTargetDecision? ResolveRevisionTargetAtOrAfterTopLevelBlock(int topLevelBlockIndex)
     {
         var entries = ListRevisions();

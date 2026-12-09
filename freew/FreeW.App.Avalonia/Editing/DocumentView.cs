@@ -22815,13 +22815,28 @@ public sealed partial class DocumentView : Control
     private bool ResolveCurrentRevision(bool accept)
     {
         if (!CanResolveRevisions) return false;
-        var target = _editingSession.Review.ResolveRevisionTargetAtOrAfterTopLevelBlock(_caret.Block);
+        var target = HasHeaderFooterShapeCaretDomain
+            ? ResolveCurrentHeaderFooterShapeRevision()
+            : _editingSession.Review.ResolveRevisionTargetAtOrAfterTopLevelBlock(_caret.Block);
         if (target is null)
             return false;
 
         return _editingSession.Review.TryResolveRevision(
             target,
             accept ? RevisionResolutionAction.Accept : RevisionResolutionAction.Reject);
+    }
+
+    private RevisionTargetDecision? ResolveCurrentHeaderFooterShapeRevision()
+    {
+        if (!HeaderFooterShapeRange(out var start, out _)
+            || !TryHeaderFooterShapePoint(start.Source, start.Offset, out var point)) return null;
+        var caret = _headerFooterShapeCaret; var anchor = _headerFooterShapeAnchor;
+        var session = _editingSession; var binding = _caretBindingIdentity;
+        var target = session.Review.ResolveRevisionTargetAtOrAfterHeaderFooterShapePoint(
+            start.Target, start.ParagraphIndex, start.Source, point);
+        return ReferenceEquals(session, _editingSession) && ReferenceEquals(binding, _caretBindingIdentity)
+            && ReferenceEquals(caret, _headerFooterShapeCaret) && ReferenceEquals(anchor, _headerFooterShapeAnchor)
+            && HeaderFooterShapeCaretCurrent(start) ? target : null;
     }
 
     /// <summary>Accepts one reviewing-pane entry through the shared undoable revision command path.</summary>
