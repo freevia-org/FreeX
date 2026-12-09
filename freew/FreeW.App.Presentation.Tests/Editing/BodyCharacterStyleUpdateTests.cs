@@ -65,6 +65,10 @@ public sealed class BodyCharacterStyleUpdateTests
             .Should().BeTrue();
         paragraph.Runs.Should().Equal(original); paragraph.MarkFormatting.Should().BeNull();
         session.Commands.CanUndo.Should().BeFalse(); session.Commands.CanRedo.Should().BeTrue();
+        session.TryApplyRunFormatting([Range(1, 3)], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        paragraph.Runs.Should().Equal(original); paragraph.MarkFormatting.Should().BeNull();
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.CanRedo.Should().BeTrue();
         session.Commands.Redo().Should().BeTrue(); paragraph.Runs.Single().Formatting.Bold.Should().BeTrue();
     }
 

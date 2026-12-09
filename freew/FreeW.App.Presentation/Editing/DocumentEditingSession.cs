@@ -2383,7 +2383,8 @@ public sealed class DocumentEditingSession
         string? revisionAuthor,
         string? revisionDateXml,
         CharacterStyleUpdate styleUpdate,
-        bool? trackFormatting = null)
+        bool? trackFormatting = null,
+        bool preserveUnchangedRunBoundaries = false)
     {
         var rebuilt = new List<Run>();
         var position = 0;
@@ -2416,6 +2417,14 @@ public sealed class DocumentEditingSession
             var formatting = transform(source.Formatting);
             covered.Formatting = formatting;
             covered.StyleId = styleUpdate.Apply(source.StyleId);
+            if (preserveUnchangedRunBoundaries && formatting == source.Formatting && covered.StyleId == source.StyleId)
+            {
+                // A selected subrange of an unchanged run is still a semantic no-op. The
+                // legacy producer keeps its existing splitting behavior; only prepared edits opt in.
+                if (localStart > 0) rebuilt.RemoveAt(rebuilt.Count - 1);
+                rebuilt.Add(RevisionEditPlanner.CloneRunWithText(source, source.Text));
+                continue;
+            }
             if ((trackFormatting ?? (document is { TrackRevisions: true, DoNotTrackFormatting: false }))
                 && (formatting != source.Formatting || covered.StyleId != source.StyleId)
                 && covered.FormatRevision is null)
@@ -2529,7 +2538,8 @@ public sealed class DocumentEditingSession
             detached.Runs.AddRange(_beforeTemplate.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
             foreach (var range in _ranges)
                 ApplyRunFormattingToTextRange(detached, range.Start, range.End, transform,
-                    _document, author, date, styleUpdate, trackFormatting: _track && !_doNotTrack);
+                    _document, author, date, styleUpdate, trackFormatting: _track && !_doNotTrack,
+                    preserveUnchangedRunBoundaries: true);
             if (_includesMark && transform(_markSeed) is { } mark && mark != _markSeed)
                 detached.MarkFormatting = mark;
             _after = detached.Runs.ToArray(); _afterState = _after.Select(run => new NoteRunState(run)).ToArray();
