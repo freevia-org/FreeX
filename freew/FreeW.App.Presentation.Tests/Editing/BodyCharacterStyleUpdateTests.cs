@@ -240,6 +240,61 @@ public sealed class BodyCharacterStyleUpdateTests
         }
     }
 
+    [Fact]
+    public void RequiredRunTrackingOverridesSuppressionWithoutChangingDocumentPolicy()
+    {
+        var (session, document, paragraph, original) = Source("Strong");
+        var protection = new ProtectionSettings(ProtectionMode.TrackChangesOnly);
+        document.Protection = protection; document.TrackRevisions = false; document.DoNotTrackFormatting = true;
+        session.TryApplyRunFormatting([Range(0, 4)], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        var accepted = paragraph.Runs.Single(); accepted.StyleId.Should().BeNull();
+        accepted.FormatRevision.Should().NotBeNull(); accepted.FormatRevision!.PreviousStyleId.Should().Be("Strong");
+        accepted.FormatRevision.PreviousFormatting.Should().Be(RunFormatting.Default);
+        document.Protection.Should().BeSameAs(protection); document.TrackRevisions.Should().BeFalse();
+        document.DoNotTrackFormatting.Should().BeTrue(); original[0].StyleId.Should().Be("Strong");
+        session.Commands.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(original);
+        session.Commands.Redo().Should().BeTrue(); paragraph.Runs.Single().Should().BeSameAs(accepted);
+        accepted.FormatRevision.Should().NotBeNull(); document.TrackRevisions.Should().BeFalse();
+        document.DoNotTrackFormatting.Should().BeTrue();
+    }
+
+    [Fact]
+    public void AcceptedUntrackedPayloadCannotRedoUnderNewRequiredTrackingPolicy()
+    {
+        var (session, document, paragraph, original) = Source("Strong");
+        session.TryApplyRunFormatting([Range(0, 4)], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeTrue();
+        var accepted = paragraph.Runs.Single(); accepted.StyleId.Should().BeNull(); accepted.FormatRevision.Should().BeNull();
+        session.Commands.Undo().Should().BeTrue(); paragraph.Runs.Should().Equal(original);
+        var protection = new ProtectionSettings(ProtectionMode.TrackChangesOnly);
+        document.Protection = protection; document.TrackRevisions = true; document.DoNotTrackFormatting = true;
+        Action redo = () => session.Commands.Redo(); redo.Should().Throw<InvalidOperationException>();
+        paragraph.Runs.Should().Equal(original); original[0].StyleId.Should().Be("Strong"); original[0].FormatRevision.Should().BeNull();
+        session.Commands.CanUndo.Should().BeFalse(); session.Commands.CanRedo.Should().BeTrue();
+        document.Protection.Should().BeSameAs(protection); document.TrackRevisions.Should().BeTrue();
+        document.DoNotTrackFormatting.Should().BeTrue();
+        document.Protection = ProtectionSettings.Unprotected;
+        session.Commands.Redo().Should().BeTrue(); paragraph.Runs.Single().Should().BeSameAs(accepted);
+        accepted.StyleId.Should().BeNull(); accepted.FormatRevision.Should().BeNull("Redo must not recompute the accepted payload");
+        document.TrackRevisions.Should().BeTrue(); document.DoNotTrackFormatting.Should().BeTrue();
+    }
+
+    [Fact]
+    public void RequiredTrackingRefusesAnUnrepresentableMarkChangeBeforeAnyRunClear()
+    {
+        var (session, document, paragraph, original) = Source("Strong");
+        document.Protection = new(ProtectionMode.TrackChangesOnly); document.TrackRevisions = true;
+        var mark = RunFormatting.Default with { Italic = true }; paragraph.MarkFormatting = mark;
+        session.TryApplyRunFormatting([Range(0, 4)], [0], _ => RunFormatting.Default, CharacterStyleUpdate.Clear)
+            .Should().BeFalse();
+        paragraph.Runs.Should().Equal(original); original[0].StyleId.Should().Be("Strong");
+        original[0].FormatRevision.Should().BeNull(); paragraph.MarkFormatting.Should().BeSameAs(mark);
+        paragraph.PlainText.Should().Be("abcd"); session.Commands.CanUndo.Should().BeFalse(); session.Commands.CanRedo.Should().BeFalse();
+        document.Protection.Mode.Should().Be(ProtectionMode.TrackChangesOnly); document.TrackRevisions.Should().BeTrue();
+        document.DoNotTrackFormatting.Should().BeFalse();
+    }
+
     private static DocumentTextRange Range(int start, int end) => new(new(0, start), new(0, end));
     private static (DocumentEditingSession Session, TextDocument Document, Paragraph Paragraph, Run[] Runs) Source(string? style)
     {

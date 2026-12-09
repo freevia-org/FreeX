@@ -2491,7 +2491,7 @@ public sealed class DocumentEditingSession
         private readonly BookmarkBoundary[] _beforeBookmarks;
         private readonly IReadOnlyList<BookmarkBoundaryMapper.Position> _bookmarkPositions;
         private readonly (int Start, int End)[] _ranges;
-        private readonly bool _includesMark, _track, _doNotTrack, _final;
+        private readonly bool _includesMark, _track, _doNotTrack, _final, _trackFormatting;
         private readonly ProtectionSettings _protection;
         private readonly ParagraphReplayPolicy _sourcePolicy;
         private Run[]? _after;
@@ -2499,7 +2499,7 @@ public sealed class DocumentEditingSession
         private RetainedRunSnapshot? _afterValues;
         private RunFormatting? _afterMark;
         private BookmarkBoundary[]? _afterBookmarks;
-        private bool _applied, _started, _pureRefusal;
+        private bool _applied, _started, _pureRefusal, _runChanges;
         public BodyCharacterFormattingCommand(TextDocument document, int index, Paragraph paragraph,
             IReadOnlyList<(int Start, int End)> ranges, bool includesMark, string label)
         {
@@ -2513,6 +2513,8 @@ public sealed class DocumentEditingSession
             _bookmarkPositions = BookmarkBoundaryMapper.Capture(paragraph).ToArray();
             _includesMark = includesMark; _track = document.TrackRevisions;
             _doNotTrack = document.DoNotTrackFormatting; _final = document.MarkedAsFinal; _protection = document.Protection;
+            _trackFormatting = RestrictEditingEnforcementPolicy.From(_protection, _final)
+                .DecisionFor(RestrictEditingOperationKind.BodyFormatting).RequiresTrackedChanges || _track && !_doNotTrack;
             var merged = new List<(int Start, int End)>();
             foreach (var range in ranges.OrderBy(range => range.Start))
                 if (merged.Count > 0 && range.Start <= merged[^1].End)
@@ -2545,7 +2547,7 @@ public sealed class DocumentEditingSession
             detached.Runs.AddRange(_beforeTemplate.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)));
             foreach (var range in _ranges)
                 ApplyRunFormattingToTextRange(detached, range.Start, range.End, transform,
-                    _document, author, date, styleUpdate, trackFormatting: _track && !_doNotTrack,
+                    _document, author, date, styleUpdate, trackFormatting: _trackFormatting,
                     preserveUnchangedRunBoundaries: true);
             if (_includesMark && transform(_markSeed) is { } mark && mark != _markSeed)
                 detached.MarkFormatting = mark;
@@ -2556,15 +2558,20 @@ public sealed class DocumentEditingSession
             _afterBookmarks = detached.BookmarkBoundaries.ToArray();
             _after = detached.Runs.ToArray(); _afterState = _after.Select(run => new NoteRunState(run)).ToArray();
             _afterValues = new(_after); _afterMark = detached.MarkFormatting;
-            ChangesSource = !_beforeState.SequenceEqual(_afterState) || _beforeMark != _afterMark
-                || !_beforeBookmarks.SequenceEqual(_afterBookmarks);
+            _runChanges = !_beforeState.SequenceEqual(_afterState);
+            ChangesSource = _runChanges || _beforeMark != _afterMark || !_beforeBookmarks.SequenceEqual(_afterBookmarks);
         }
         private bool Available()
         {
             var policy = RestrictEditingEnforcementPolicy.From(_document.Protection, _document.MarkedAsFinal);
             var decision = policy.DecisionFor(RestrictEditingOperationKind.BodyFormatting);
-            if (!decision.IsAllowed || decision.RequiresTrackedChanges && !_document.TrackRevisions
+            if (!decision.IsAllowed
                 || ContentControlInteractionPlanner.IsBlockContentControlLocked(Source.BlockContentControl)) return false;
+            // Replay uses the accepted data, never a new tracking decision. Mark rPr has no
+            // tracked-format representation here, so a required-tracking mark change refuses
+            // the entire request instead of publishing an untracked sibling of a tracked run.
+            if (_after is not null && decision.RequiresTrackedChanges
+                && (_beforeMark != _afterMark || _runChanges && !_trackFormatting)) return false;
             var offset = 0;
             foreach (var run in Source.Runs)
             {
