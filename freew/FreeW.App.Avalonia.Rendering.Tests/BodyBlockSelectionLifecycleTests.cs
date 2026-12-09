@@ -1,6 +1,7 @@
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using Avalonia.Media;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Editing;
@@ -80,6 +81,67 @@ public sealed class BodyBlockSelectionLifecycleTests
                 owner.GetCommittedState().Should().Be(initial);
             }
             view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task AnEmptySingleCellStillCopiesAsNativeStructuralContent() => Session.Dispatch(() =>
+    {
+        var source = DocumentEmbeddedFontTests.Document(); source.Blocks.Clear(); var table = Table.Create(1, 1);
+        source.Blocks.Add(table); using var owner = new OpenDocumentEditingSession(source);
+        var view = new DocumentView(); view.AttachDocument(owner); var window = Show(view);
+        try
+        {
+            view.Focus().Should().BeTrue(); var initial = owner.GetCommittedState(); view.SelectAll();
+            view.HasSelection.Should().BeTrue(); view.SelectedText.Should().BeEmpty();
+            var document = view.CaptureBodyBlockClipboardDocument(); document.Should().NotBeNull();
+            var content = FreeWClipboardApplicationWorkflow.CreateWriteContent(view.SelectedText, document, document);
+            content.Should().NotBeNull(); content!.Text.Should().BeEmpty();
+            var bytes = content.GetBytes(FreeWClipboardApplicationWorkflow.NativeDocumentFormat); bytes.Should().NotBeNullOrEmpty();
+            using var input = new MemoryStream(bytes!); var fresh = DocxReader.Read(input);
+            fresh.Blocks.OfType<Table>().Should().ContainSingle().Which.Rows.Single().Cells.Single().PlainText.Should().BeEmpty();
+            FreeWClipboardApplicationWorkflow.CreateWriteContent(string.Empty).Should().BeNull();
+            source.Blocks.Should().ContainSingle().Which.Should().BeSameAs(table);
+            owner.GetCommittedState().Should().Be(initial); view.CanUndo.Should().BeFalse();
+        }
+        finally { window.Close(); }
+    }, CancellationToken.None);
+
+    [Theory]
+    [InlineData("cut-delete")]
+    [InlineData("typing")]
+    [InlineData("paste")]
+    [InlineData("keys")]
+    public Task UnsupportedStructuralEditsRefuseWithoutBorrowingATextCaret(string role) => Session.Dispatch(() =>
+    {
+        var source = Source(); var table = (Table)source.Blocks.Single();
+        using var owner = new OpenDocumentEditingSession(source); var view = new DocumentView(); view.AttachDocument(owner);
+        var window = Show(view);
+        try
+        {
+            view.Focus().Should().BeTrue(); view.SelectAll(); var initial = owner.GetCommittedState();
+            var text = view.SelectedText;
+            switch (role)
+            {
+                case "cut-delete": view.TryDeleteSelection().Should().BeFalse(); break;
+                case "typing":
+                    view.InsertText("NO");
+                    view.RaiseEvent(new TextInputEventArgs { RoutedEvent = InputElement.TextInputEvent, Text = "NO" });
+                    break;
+                case "paste":
+                    view.PastePlainText("NO").Should().BeFalse(); view.PasteMergeFormatting("NO").Should().BeFalse();
+                    break;
+                case "keys":
+                    view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Back });
+                    view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Delete });
+                    break;
+                default: throw new ArgumentOutOfRangeException(nameof(role));
+            }
+            view.HasBodyBlockSelection.Should().BeTrue(); view.SelectedText.Should().Be(text);
+            source.Blocks.Should().ContainSingle().Which.Should().BeSameAs(table);
+            table.Rows.SelectMany(row => row.Cells).Select(cell => cell.PlainText).Should().Equal("0:0", "0:1", "1:0", "1:1");
+            owner.GetCommittedState().Should().Be(initial); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
         }
         finally { window.Close(); }
     }, CancellationToken.None);

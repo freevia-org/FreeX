@@ -226,7 +226,9 @@ public static class FreeWClipboardApplicationWorkflow
         TextDocument? richDocument,
         TextDocument? nativeDocument)
     {
-        if (string.IsNullOrEmpty(selectedText))
+        // An empty cell still belongs to a real whole-table selection. Its native document,
+        // rather than invented plain text, carries the clipboard's structural content.
+        if (string.IsNullOrEmpty(selectedText) && nativeDocument?.Blocks.Any(block => block is Table) != true)
             return null;
 
         List<PlatformClipboardData>? customData = null;

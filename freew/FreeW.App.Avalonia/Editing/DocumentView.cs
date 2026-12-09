@@ -19305,6 +19305,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnTextInput(TextInputEventArgs e)
     {
+        if (HasBodyBlockSelection) { e.Handled = true; return; }
         DropDrawingPreviewForInput();
         base.OnTextInput(e);
         if (!string.IsNullOrEmpty(e.Text) && e.Text is not ("\r" or "\n") && TryCommitBodyPreedit(e.Text))
@@ -19507,6 +19508,8 @@ public sealed partial class DocumentView : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (HasBodyBlockSelection && e.Key is Key.Back or Key.Delete or Key.Enter or Key.Tab)
+        { e.Handled = true; return; }
         if (e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
             or Key.PageUp or Key.PageDown) RetireBodyBlockSelection();
         if (e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
@@ -19849,7 +19852,11 @@ public sealed partial class DocumentView : Control
 
     // ---- Editing operations (all via the command bus) -------------------------------------------
 
-    public void InsertText(string text) => RunTextGesture("Insert text", () => InsertTextCore(text));
+    public void InsertText(string text)
+    {
+        if (HasBodyBlockSelection) return;
+        RunTextGesture("Insert text", () => InsertTextCore(text));
+    }
 
     private Run? OrdinaryBodyCharacterStyleSeed(Paragraph paragraph, int offset, RunFormatting? pendingFormatting)
     {
@@ -19876,6 +19883,7 @@ public sealed partial class DocumentView : Control
 
     private void InsertTextCore(string text)
     {
+        if (HasBodyBlockSelection) return;
         if (text.Length == 0) return;
         if (TryEditHeaderFooterShapeText(text)) return;
         if (TryEditBodyNestedText(text)) return;
@@ -21078,6 +21086,7 @@ public sealed partial class DocumentView : Control
 
     private void BackspaceCore()
     {
+        if (HasBodyBlockSelection) return;
         if (TryDeleteHeaderFooterShapeText(backward: true)) return;
         if (TryLiveNoteDelete(backward: true)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
@@ -21233,6 +21242,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForwardCore()
     {
+        if (HasBodyBlockSelection) return;
         if (TryDeleteHeaderFooterShapeText(backward: false)) return;
         if (TryLiveNoteDelete(backward: false)) return;
         if (IsReadOnlyHeaderFooterCaret || IsReadOnlyShapeTextCaret)
@@ -21970,6 +21980,7 @@ public sealed partial class DocumentView : Control
 
     private void DeleteSelectionCore()
     {
+        if (HasBodyBlockSelection) return;
         if (HasHeaderFooterShapeCaretDomain) return; // HF command follow-through owns this route; never use BODY.
         if (HasLiveNoteBinding) { DeleteLiveNoteSelection(); return; }
         if (IsEditingLocked)
@@ -26512,10 +26523,11 @@ public sealed partial class DocumentView : Control
         return to > from ? text[from..to] : string.Empty;
     }
 
-    public bool TryDeleteSelection() => RunTextGesture("Delete selection", TryDeleteSelectionCore);
+    public bool TryDeleteSelection() => !HasBodyBlockSelection && RunTextGesture("Delete selection", TryDeleteSelectionCore);
 
     private bool TryDeleteSelectionCore()
     {
+        if (HasBodyBlockSelection) return false;
         if (HasHeaderFooterShapeCaretDomain) return DeleteHeaderFooterShapeClipboardSelection();
         if (TryEditNativeBodyRange(string.Empty, "Delete selection", out var bodyDeleted)) return bodyDeleted;
         if (HasLiveNoteBinding) return DeleteLiveNoteSelection();
@@ -26571,10 +26583,11 @@ public sealed partial class DocumentView : Control
     /// tracked-change edits keep the merge-formatting route until inline rich splicing is lossless.
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source) =>
-        RunTextGesture("Paste", () => PasteKeepSourceFormattingCore(source));
+        !HasBodyBlockSelection && RunTextGesture("Paste", () => PasteKeepSourceFormattingCore(source));
 
     private bool PasteKeepSourceFormattingCore(TextDocument source)
     {
+        if (HasBodyBlockSelection) return false;
         if (HasHeaderFooterShapeCaretDomain) return PasteHeaderFooterShapeClipboardRichDocument(source);
         if (TryPasteNoteLiteralParagraph(source, out var notePasted)) return notePasted;
         if (source is null
@@ -26667,10 +26680,11 @@ public sealed partial class DocumentView : Control
     }
 
     private bool PasteNormalizedText(string? clipboardText, DocumentPasteTextKind kind) =>
-        RunTextGesture("Paste", () => PasteNormalizedTextCore(clipboardText, kind));
+        !HasBodyBlockSelection && RunTextGesture("Paste", () => PasteNormalizedTextCore(clipboardText, kind));
 
     private bool PasteNormalizedTextCore(string? clipboardText, DocumentPasteTextKind kind)
     {
+        if (HasBodyBlockSelection) return false;
         if (HasHeaderFooterShapeCaretDomain) return PasteHeaderFooterShapeClipboardText(clipboardText, kind);
         if (TryLiveNotePaste(clipboardText, kind, out var notePasted)) return notePasted;
         if (IsEditingLocked)
