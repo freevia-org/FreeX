@@ -26,10 +26,18 @@ public sealed partial class App : Application
                 // the restart changed nothing. FreeX had the same bug and fixing it there alone
                 // left it here, so the applier is wired through the shared profile for every
                 // sister Avalonia app rather than in one App.cs.
-                uiLanguage => AvaloniaAppLocalizationBootstrap.ApplyAppLanguage(
-                    uiLanguage,
-                    name => AppLanguageCatalog.ResolveCulture(name, CultureInfo.CurrentUICulture),
-                    CultureInfo.CurrentUICulture)),
+                // "System default" follows the Mac's preferred-language order, not .NET's
+                // region-derived CurrentUICulture (no-op on Windows/Linux).
+                uiLanguage =>
+                {
+                    var systemUiCulture = AppLanguageCatalog.ResolvePreferredSystemCulture(
+                        MacOsPreferredLanguages.Read(),
+                        CultureInfo.CurrentUICulture);
+                    AvaloniaAppLocalizationBootstrap.ApplyAppLanguage(
+                        uiLanguage,
+                        name => AppLanguageCatalog.ResolveCulture(name, systemUiCulture),
+                        systemUiCulture);
+                }),
             new SisterAvaloniaThemeStartupDescriptor<Theme>(
                 FreeWApplicationStartup.Theme,
                 theme => ActiveTheme = theme,
