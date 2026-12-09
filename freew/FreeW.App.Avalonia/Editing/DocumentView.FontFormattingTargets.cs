@@ -425,6 +425,13 @@ public sealed partial class DocumentView
                 _editingSession.TryApplyRunFormatting(target.BodyRanges!, FontBodyMarkBlockIndices(target), transform, bodyStyleUpdate);
             return;
         }
+        if (bodyStyleUpdate != CharacterStyleUpdate.Preserve && target.Owner is FontOwner.Cell or FontOwner.HeaderFooter)
+        {
+            // This bounded range uses prepared values and exact source ownership, not a late rebuild.
+            if (target.Spans.Count == 1 && target.Spans[0] is { IncludesMark: false, SourceOwner: { } source } span)
+                _editingSession.TryApplyOwnedLiteralCharacterFormatting(source, span.Start, span.End, transform, bodyStyleUpdate);
+            return; // A recognized unsupported/stale story must never borrow the BODY selection.
+        }
         if (!FontTargetFormats(target).Any(format => transform(format) != format)) return;
         if (target.Shape is { } shape)
         {

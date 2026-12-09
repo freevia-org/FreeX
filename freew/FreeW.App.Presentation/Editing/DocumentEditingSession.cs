@@ -766,6 +766,30 @@ public sealed class DocumentEditingSession
             && char.IsHighSurrogate(text[offset - 1]) && char.IsLowSurrogate(text[offset]);
     }
 
+    /// <summary>Applies an explicit character-style operation to one captured paragraph owner's
+    /// selected literal range. Paragraph marks, atomic payloads and multi-span edits are not admitted.</summary>
+    public bool TryApplyOwnedLiteralCharacterFormatting(ParagraphFormattingTarget target, int from, int to,
+        Func<RunFormatting, RunFormatting> transform, CharacterStyleUpdate styleUpdate)
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(transform);
+        var document = Document; var bus = _commands; var text = target.Paragraph.PlainText;
+        if (from < 0 || to <= from || to > text.Length || SplitsSurrogate(from) || SplitsSurrogate(to)) return false;
+        try { target.Validate(document); }
+        catch (InvalidOperationException) { return false; }
+        var command = new BodyCharacterFormattingCommand(document, target, [(from, to)], false,
+            "Character Formatting", ownedLiteral: true);
+        if (!command.IsAvailable) return false;
+        var author = _revisionAuthor(); var date = _revisionDateXml();
+        command.Prepare(transform, styleUpdate, author, date);
+        if (!ReferenceEquals(Document, document) || !ReferenceEquals(_commands, bus)
+            || !command.IsPreparedSourceCurrent) return false;
+        if (command.ChangesSource) bus.Execute(command);
+        return true;
+
+        bool SplitsSurrogate(int boundary) => boundary > 0 && boundary < text.Length
+            && char.IsHighSurrogate(text[boundary - 1]) && char.IsLowSurrogate(text[boundary]);
+    }
+
     /// <summary>
     /// Sets character formatting over exact body-text ranges, using <paramref name="isSet"/> to preserve
     /// semantic no-op behavior such as case-insensitive color equality.
@@ -2500,10 +2524,15 @@ public sealed class DocumentEditingSession
         private RunFormatting? _afterMark;
         private BookmarkBoundary[]? _afterBookmarks;
         private bool _applied, _started, _pureRefusal, _runChanges;
+        private readonly bool _ownedLiteral;
         public BodyCharacterFormattingCommand(TextDocument document, int index, Paragraph paragraph,
             IReadOnlyList<(int Start, int End)> ranges, bool includesMark, string label)
+            : this(document, ParagraphFormattingTarget.ForBody(document, index, paragraph), ranges, includesMark, label, false) { }
+        public BodyCharacterFormattingCommand(TextDocument document, ParagraphFormattingTarget owner,
+            IReadOnlyList<(int Start, int End)> ranges, bool includesMark, string label, bool ownedLiteral)
         {
-            _document = document; _owner = ParagraphFormattingTarget.ForBody(document, index, paragraph);
+            _document = document; _owner = owner; _ownedLiteral = ownedLiteral;
+            var paragraph = owner.Paragraph;
             Label = label; _before = paragraph.Runs.ToArray();
             _beforeTemplate = _before.Select(run => RevisionEditPlanner.CloneRunWithText(run, run.Text)).ToArray();
             _beforeState = _before.Select(run => new NoteRunState(run)).ToArray();
@@ -2561,8 +2590,13 @@ public sealed class DocumentEditingSession
             _runChanges = !_beforeState.SequenceEqual(_afterState);
             ChangesSource = _runChanges || _beforeMark != _afterMark || !_beforeBookmarks.SequenceEqual(_afterBookmarks);
         }
-        private bool Available()
+        private bool Available(bool requireAcceptedTracking = true)
         {
+            if (_ownedLiteral)
+            {
+                try { _owner.ValidateSelectedRunContainerAvailability(); }
+                catch (InvalidOperationException) { return false; }
+            }
             var policy = RestrictEditingEnforcementPolicy.From(_document.Protection, _document.MarkedAsFinal);
             var decision = policy.DecisionFor(RestrictEditingOperationKind.BodyFormatting);
             if (!decision.IsAllowed
@@ -2570,15 +2604,20 @@ public sealed class DocumentEditingSession
             // Replay uses the accepted data, never a new tracking decision. Mark rPr has no
             // tracked-format representation here, so a required-tracking mark change refuses
             // the entire request instead of publishing an untracked sibling of a tracked run.
-            if (_after is not null && decision.RequiresTrackedChanges
+            if (requireAcceptedTracking && _after is not null && decision.RequiresTrackedChanges
                 && (_beforeMark != _afterMark || _runChanges && !_trackFormatting)) return false;
             var offset = 0;
             foreach (var run in Source.Runs)
             {
                 var end = offset + run.Text.Length;
                 foreach (var range in _ranges)
-                    if (Math.Min(range.End, end) > Math.Max(range.Start, offset)
-                        && (StoryParagraphRunEditPlanner.IsAtomic(run) && (range.Start > offset || range.End < end)
+                    if ((Math.Min(range.End, end) > Math.Max(range.Start, offset)
+                            || _ownedLiteral && run.Text.Length == 0 && range.Start < offset && offset < range.End)
+                        && (_ownedLiteral && (StoryParagraphRunEditPlanner.IsAtomic(run)
+                                || run.Revision is not (RevisionKind.None or RevisionKind.Inserted)
+                                || run.NestedRevision is not null || run.MoveRevisionId is not null
+                                || run.Control?.Kind is not null and not (ContentControlKind.PlainText or ContentControlKind.RichText))
+                            || StoryParagraphRunEditPlanner.IsAtomic(run) && (range.Start > offset || range.End < end)
                             || run.Control is not null && !ContentControlInteractionPlanner.CanEditContentControlText(run, policy)))
                         return false;
                 offset = end;
@@ -2597,6 +2636,7 @@ public sealed class DocumentEditingSession
             _owner.Validate(document);
             if (_after is null || _afterState is null || _afterValues is null || _afterBookmarks is null
                 || !undo && (!Available() || !_started && (!InitialPolicyCurrent() || !_sourcePolicy.SameValues(new(Source))))
+                || undo && _ownedLiteral && !Available(requireAcceptedTracking: false)
                 || !Matches(undo ? _after : _before, undo ? _afterState : _beforeState,
                     undo ? _afterMark : _beforeMark, undo ? _afterBookmarks : _beforeBookmarks))
             { _pureRefusal = true; throw new InvalidOperationException("The BODY character-formatting source changed."); }
@@ -2628,11 +2668,13 @@ public sealed class DocumentEditingSession
         { if (_applied) Guard(context, true); }
         void IDocumentCommandAvailabilityPreflight.ValidateApplyAvailability(IDocumentCommandContext context) => Guard(context, false);
         void IDocumentCommandAvailabilityPreflight.ApplyAfterAvailabilityPreflight(IDocumentCommandContext context) => Apply(context);
+        bool IDocumentReplayRecordable.CanRecordReplay => _owner.CanRecordReplay;
         void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
             _owner.CaptureReplayOwnership(capture);
         void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
         {
-            _owner.ValidateReplayStage(context.Document, view, apply: false);
+            if (_ownedLiteral) _owner.ValidateSelectedRunContainerReplayStage(context.Document, view, apply);
+            else _owner.ValidateReplayStage(context.Document, view, apply: false);
             var runs = apply ? _before : _after!;
             var states = apply ? _beforeState : _afterState!;
             if (!view.Read<Run>(Source, "runs").SequenceEqual(runs, ReferenceEqualityComparer.Instance)
