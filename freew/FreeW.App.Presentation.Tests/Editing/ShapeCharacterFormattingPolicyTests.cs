@@ -1,4 +1,7 @@
+using System.Globalization;
+using System.IO.Compression;
 using System.Text.Json;
+using System.Xml.Linq;
 using FreeW.App.Presentation.DocumentView;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.IO;
@@ -82,7 +85,26 @@ public sealed class ShapeCharacterFormattingPolicyTests
 
         void BookmarkExport()
         {
-            var snapshot = Snapshot(f.Document); var fresh = Reopen(f.Document); Bookmark(ShapeParagraph(fresh, false));
+            var snapshot = Snapshot(f.Document);
+            using var bytes = new MemoryStream(); DocxWriter.Write(f.Document, bytes); bytes.Position = 0;
+            string wirePairKey;
+            using (var zip = new ZipArchive(bytes, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                using var part = zip.GetEntry("word/document.xml")!.Open(); var xml = XDocument.Load(part);
+                XNamespace w = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+                var start = xml.Descendants(w + "bookmarkStart").Should().ContainSingle().Which;
+                var end = xml.Descendants(w + "bookmarkEnd").Should().ContainSingle().Which;
+                ((string?)start.Attribute(w + "name")).Should().Be("All");
+                var id = start.Attribute(w + "id"); id.Should().NotBeNull(); wirePairKey = id!.Value;
+                int.TryParse(wirePairKey, NumberStyles.None, CultureInfo.InvariantCulture, out var numericId).Should().BeTrue();
+                numericId.Should().BeGreaterThan(0);
+                ((string?)end.Attribute(w + "id")).Should().Be(wirePairKey);
+                xml.Descendants().Where(node => node.Name == w + "bookmarkStart" || node.Name == w + "bookmarkEnd")
+                    .Select(node => node.Name.LocalName).Should().Equal("bookmarkStart", "bookmarkEnd");
+            }
+            // PairKey is the writer's newly allocated OOXML w:id, not the source's opaque "all" key.
+            bytes.Position = 0; var fresh = DocxReader.Read(bytes); Bookmark(ShapeParagraph(fresh, false), wirePairKey);
+            Bookmark(f.Paragraph); // Export must retain the canonical key and original source span.
             Snapshot(f.Document).Should().Be(snapshot);
         }
     }
@@ -197,10 +219,10 @@ public sealed class ShapeCharacterFormattingPolicyTests
         for (var index = 0; index < expected.Count; index++) paragraph.Runs[index].Should().BeSameAs(expected[index]);
     }
 
-    private static void Bookmark(Paragraph paragraph)
+    private static void Bookmark(Paragraph paragraph, string pairKey = "all")
     {
         paragraph.PlainText.Should().Be("abcd"); paragraph.BookmarkNames.Should().Equal("All");
-        paragraph.BookmarkBoundaries.Select(value => value.PairKey).Should().Equal("all", "all");
+        paragraph.BookmarkBoundaries.Select(value => value.PairKey).Should().Equal(pairKey, pairKey);
         paragraph.BookmarkBoundaries.Select(value => value.Kind).Should().Equal(BookmarkBoundaryKind.Start, BookmarkBoundaryKind.End);
         var offsets = paragraph.BookmarkBoundaries.Select(value => paragraph.Runs.Take(value.RunIndex).Sum(run => run.Text.Length)).ToArray();
         offsets.Should().Equal(0, 4); paragraph.PlainText[offsets[0]..offsets[1]].Should().Be("abcd");
