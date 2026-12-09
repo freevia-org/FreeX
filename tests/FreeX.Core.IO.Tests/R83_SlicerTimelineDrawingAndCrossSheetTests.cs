@@ -230,6 +230,13 @@ public sealed class R83_SlicerTimelineDrawingAndCrossSheetTests
             "the slicer is anchored on Dashboard, so ITS worksheet must carry the slicer relationship/extLst");
         WorksheetHasSlicerRelationship(saved, dataPath).Should().BeFalse(
             "the pivot's own sheet (Data) must NOT get the slicer relationship just because it hosts the bound pivot table");
+
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved);
+        var reloadedSlicer = reloaded.Slicers.Should().ContainSingle().Subject;
+        reloadedSlicer.SourceSheetName.Should().Be("Dashboard",
+            "loading must recover the worksheet that owns the drawing, not the pivot's source sheet");
+        reloadedSlicer.DrawingAnchor.Should().NotBeNull();
     }
 
     // Sibling/no-regression: when SourceSheetName is absent (a freshly-inserted, same-sheet slicer never
@@ -293,6 +300,89 @@ public sealed class R83_SlicerTimelineDrawingAndCrossSheetTests
             "the append-new-control path must also bind to the slicer's OWN sheet");
         WorksheetHasSlicerRelationship(saved, dataPath).Should().BeFalse(
             "the pivot's own sheet must not get the relationship just because it hosts the bound pivot table");
+
+        saved.Position = 0;
+        var reloaded = adapter.Load(saved);
+        var reloadedSlicer = reloaded.Slicers.Should().ContainSingle().Subject;
+        reloadedSlicer.SourceSheetName.Should().Be("Dashboard",
+            "the source-preserving save path must also retain the drawing host on reload");
+        reloadedSlicer.DrawingAnchor.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void CrossSheetTimeline_FreshSave_ReloadsDrawingHostSheetAndAnchor()
+    {
+        var workbook = BuildPivotWorkbook();
+        workbook.AddSheet("Dashboard");
+        workbook.Timelines.Add(new TimelineModel
+        {
+            Name = "Date Timeline",
+            CacheName = "Timeline_Date",
+            Caption = "Order Date",
+            SourcePivotTableName = "PivotTable1",
+            SourceFieldName = "Date",
+            SourceSheetName = "Dashboard",
+            StartDate = "2026-01-01",
+            EndDate = "2026-06-30",
+            DrawingAnchor = new DrawingAnchorRange(
+                new DrawingAnchorPoint(1, 0, 1, 0),
+                new DrawingAnchorPoint(4, 0, 9, 0))
+        });
+
+        using var saved = SaveWorkbook(workbook);
+        SchemaErrors(saved).Should().BeEmpty();
+        var dataPath = ResolveWorksheetPathByName(saved, "Data");
+        var dashboardPath = ResolveWorksheetPathByName(saved, "Dashboard");
+        WorksheetHasTimelineRelationship(saved, dashboardPath).Should().BeTrue();
+        WorksheetHasTimelineRelationship(saved, dataPath).Should().BeFalse();
+
+        saved.Position = 0;
+        var reloaded = new XlsxFileAdapter().Load(saved);
+        var reloadedTimeline = reloaded.Timelines.Should().ContainSingle().Subject;
+        reloadedTimeline.SourceSheetName.Should().Be("Dashboard");
+        reloadedTimeline.DrawingAnchor.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void CrossSheetTimelineAddedToLoadedWorkbook_ResaveReloadsDrawingHostSheetAndAnchor()
+    {
+        var baseWorkbook = BuildPivotWorkbook();
+        baseWorkbook.AddSheet("Dashboard");
+        using var source = SaveWorkbook(baseWorkbook);
+
+        var adapter = new XlsxFileAdapter();
+        var loaded = adapter.Load(source);
+        loaded.Timelines.Add(new TimelineModel
+        {
+            Name = "Date Timeline",
+            CacheName = "Timeline_Date",
+            Caption = "Order Date",
+            SourcePivotTableName = "PivotTable1",
+            SourceFieldName = "Date",
+            SourceSheetName = "Dashboard",
+            StartDate = "2026-01-01",
+            EndDate = "2026-06-30",
+            DrawingAnchor = new DrawingAnchorRange(
+                new DrawingAnchorPoint(1, 0, 1, 0),
+                new DrawingAnchorPoint(4, 0, 9, 0))
+        });
+        var sheet = loaded.GetSheetAt(0);
+        sheet.SetCell(new CellAddress(sheet.Id, 9, 9), new NumberValue(1));
+
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+        adapter.LastSaveDiagnostics.Path.Should().Be(XlsxSavePath.FullSave);
+        SchemaErrors(saved).Should().BeEmpty();
+        var dataPath = ResolveWorksheetPathByName(saved, "Data");
+        var dashboardPath = ResolveWorksheetPathByName(saved, "Dashboard");
+        WorksheetHasTimelineRelationship(saved, dashboardPath).Should().BeTrue();
+        WorksheetHasTimelineRelationship(saved, dataPath).Should().BeFalse();
+
+        saved.Position = 0;
+        var reloaded = adapter.Load(saved);
+        var reloadedTimeline = reloaded.Timelines.Should().ContainSingle().Subject;
+        reloadedTimeline.SourceSheetName.Should().Be("Dashboard");
+        reloadedTimeline.DrawingAnchor.Should().NotBeNull();
     }
 
     // ── helpers ─────────────────────────────────────────────────────────────────────────────────
@@ -365,6 +455,17 @@ public sealed class R83_SlicerTimelineDrawingAndCrossSheetTests
         var xml = XDocument.Load(relsEntry.Open());
         return xml.Root!.Elements(PackageRelNs + "Relationship")
             .Any(element => (element.Attribute("Type")?.Value ?? "").EndsWith("/relationships/slicer", System.StringComparison.Ordinal));
+    }
+
+    private static bool WorksheetHasTimelineRelationship(Stream stream, string worksheetPath)
+    {
+        var worksheetXml = ReadRoot(stream, worksheetPath);
+        var relationshipId = worksheetXml.Descendants()
+            .FirstOrDefault(element => element.Name.LocalName == "timelineRefs")?
+            .Elements()
+            .FirstOrDefault(element => element.Name.LocalName == "timelineRef")?
+            .Attribute(RelNs + "id")?.Value;
+        return !string.IsNullOrWhiteSpace(relationshipId);
     }
 
     private static string GetRelsPath(string partPath)
