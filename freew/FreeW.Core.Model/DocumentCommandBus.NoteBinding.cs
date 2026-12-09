@@ -2,6 +2,21 @@ namespace FreeW.Core.Model;
 
 public sealed partial class DocumentCommandBus
 {
+    /// <summary>Whether this note binding uses an ordered graph rather than legacy paragraph publication.</summary>
+    public bool IsOrderedNoteBound => _ownerBinding is NoteBinding binding && binding.IsOrdered;
+
+    /// <summary>Resolves one canonical note run-formatting revision through this binding's owner history.</summary>
+    public bool TryResolveNoteFormattingRevision(RevisionEntry entry, bool accept)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (!IsNoteBindingCurrent || _ownerBinding is not NoteBinding binding
+            || !NoteFormattingRevisionResolutionCommand.Supports(entry)) return false;
+        var command = binding.PrepareFormattingRevision(entry, accept);
+        if (command is null) return false;
+        Execute(command);
+        return command.WasResolved;
+    }
+
     /// <summary>Routes projection commands to the original note's owner history, preserving their context.</summary>
     public static DocumentCommandBus CreateNoteBound(DocumentCommandBus owner,
         TextDocument expectedOwnerDocument, int noteId, bool footnote,
@@ -39,6 +54,7 @@ public sealed partial class DocumentCommandBus
         private NoteOrderedStory? Story => _expectedNote is Footnote f ? f.OrderedStory : ((Endnote)_expectedNote).OrderedStory;
         private IReadOnlyList<Block> Roots => Story?.OrderedBlocks ?? Content.Cast<Block>().ToArray();
         public bool IsEmpty => Roots.Count == 0;
+        public bool IsOrdered => Story is not null;
         public TextDocument Projection { get; }
         public TextDocument ViewDocument => Projection;
 
@@ -156,6 +172,17 @@ public sealed partial class DocumentCommandBus
                 // its canonical graph against other stories before writing same-node metadata.
                 NoteGraphOwnership.Validate(CanonicalOwner, Story.Storage.NoteStructure());
             }
+        }
+        public NoteFormattingRevisionResolutionCommand? PrepareFormattingRevision(RevisionEntry entry, bool accept)
+        {
+            var owner = CanonicalOwner;
+            // Membership comes from the actual canonical note, never the projection ordinal.
+            var belongs = Story is { } story
+                ? story.Storage.NoteStructure().Paragraphs.ContainsKey(entry.Paragraph)
+                : Content.Any(paragraph => ReferenceEquals(paragraph, entry.Paragraph));
+            if (!belongs) return null;
+            ValidateProjectionOwnership();
+            return NoteFormattingRevisionResolutionCommand.Prepare(owner.ParagraphAddress(entry.Paragraph), entry, accept);
         }
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext)
         {

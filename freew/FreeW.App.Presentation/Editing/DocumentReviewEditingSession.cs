@@ -375,6 +375,15 @@ public sealed class DocumentReviewEditingSession
         if (!CanResolveRevisions || !target.IsCurrent(_editingSession.Document))
             return false;
 
+        if (_editingSession.Commands.IsNoteBound)
+        {
+            if (target.Entry.Target == RevisionEntryTarget.Run && target.Entry.Kind == RevisionEntryKind.Formatting)
+                return _editingSession.Commands.TryResolveNoteFormattingRevision(target.Entry, action == RevisionResolutionAction.Accept);
+            // Ordered notes need a concrete publication adapter. Legacy text/mark review retains
+            // its existing generic paragraph-projection behavior below.
+            if (_editingSession.Commands.IsOrderedNoteBound) return false;
+        }
+
         var command = new ResolveOneRevisionCommand(target, action);
         if (!RevisionList.CanResolve(_editingSession.Document, target.Entry, action == RevisionResolutionAction.Accept)) return false;
         if (!CanResolveRevisions) return false;
