@@ -40,9 +40,10 @@ public sealed partial class MainWindow
         var showHeadings = _session.IsShowingHeadings;
         var zoomFactor = GetActiveZoomFactor();
         var workbook = _session.Workbook;
+        var nativeVisualFilters = SlicerTimelinePanePlanner.GetNativeVisualFilters(workbook, _session.ActiveSheet);
         var sourceSession = new SlicerTimelineSourceSession(workbook);
 
-        foreach (var slicer in workbook.Slicers)
+        foreach (var slicer in nativeVisualFilters.Slicers)
         {
             if (slicer.DrawingAnchor is not { } anchor ||
                 !TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
@@ -60,7 +61,7 @@ public sealed partial class MainWindow
             overlay.Children.Add(visual);
         }
 
-        foreach (var timeline in workbook.Timelines)
+        foreach (var timeline in nativeVisualFilters.Timelines)
         {
             if (timeline.DrawingAnchor is not { } anchor ||
                 !TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
