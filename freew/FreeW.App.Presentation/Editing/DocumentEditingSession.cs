@@ -2034,7 +2034,12 @@ public sealed class DocumentEditingSession
     // excluded regardless of lock) because there is no dedicated interactive UI for it the way there is for
     // a checkbox/date-picker/drop-down run -- ordinary typing inside an unlocked whole-paragraph control is
     // just ordinary typing.
-    private static bool IsPortableBodyTextParagraph(Paragraph paragraph) =>
+    /// <summary>
+    /// Tests only the paragraph's source shape for the existing portable body-text route.
+    /// A true result grants no ownership, range, editing permission, or retained authority;
+    /// the actual command must still validate its current source and policy.
+    /// </summary>
+    public static bool IsPortableBodyTextParagraph(Paragraph paragraph) =>
         paragraph.BookmarkBoundaries.Count == 0
         && !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
         && paragraph.Runs.All(IsPortableBodyTextRun);

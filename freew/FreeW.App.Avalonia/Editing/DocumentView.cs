@@ -19844,29 +19844,25 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text) => RunTextGesture("Insert text", () => InsertTextCore(text));
 
-    private string? InteriorBodyTypingStyleId(Paragraph paragraph, int offset, string text)
+    private Run? OrdinaryBodyTypingStyleSeed(Paragraph paragraph, int offset, string text)
     {
         // Explicit typing gestures keep their existing producer and precedence. This is only
-        // inheritance from one literal's interior, never a new pending named-style intent.
+        // the current raw-format source, never a new pending named-style intent.
         if (_pendingNamedStyle is not null || _pendingFontFormatting is not null || _pendingRunFmt is not null
-            || string.IsNullOrEmpty(text) || text.Any(char.IsControl)) return null;
-        var start = 0;
-        foreach (var run in paragraph.Runs)
-        {
-            var end = start + run.Text.Length;
-            if (start < offset && offset < end)
-            {
-                if (run.StyleId is not { } styleId || string.IsNullOrWhiteSpace(styleId) || run.Control is not null
-                    || StoryParagraphRunEditPlanner.IsAtomic(run) || run.Text.Any(char.IsControl)
-                    || run.Revision != RevisionKind.None || run.FormatRevision is not null
-                    || run.NestedRevision is not null || run.MoveRevisionId is not null
-                    || !_doc.Styles.TryGetValue(styleId, out var style) || style.Type != StyleType.Character)
-                    return null;
-                return styleId;
-            }
-            start = end;
-        }
-        return null;
+            || offset <= 0 || string.IsNullOrEmpty(text) || text.Any(char.IsControl)
+            || ParagraphMarkFormatting.CanUseRawSeedForTyping(paragraph) || !IsTextReplaceable(paragraph)
+            || !DocumentEditingSession.IsPortableBodyTextParagraph(paragraph)) return null;
+        // IsTextReplaceable excludes floating runs, so ParaCells and RunAtOffset count the same
+        // source text. For a valid positive offset both select offset-1, including a run's end.
+        if (offset > paragraph.Runs.Sum(run => run.Text.Length)) return null;
+        var seed = RevisionEditPlanner.RunAtOffset(paragraph, offset);
+        if (seed is null || seed.StyleId is not { } styleId || string.IsNullOrWhiteSpace(styleId) || seed.Control is not null
+            || StoryParagraphRunEditPlanner.IsAtomic(seed) || seed.Text.Any(char.IsControl)
+            || seed.Revision != RevisionKind.None || seed.FormatRevision is not null
+            || seed.NestedRevision is not null || seed.MoveRevisionId is not null
+            || !_doc.Styles.TryGetValue(styleId, out var style) || style.Type != StyleType.Character)
+            return null;
+        return seed;
     }
 
     private void InsertTextCore(string text)
@@ -20012,10 +20008,10 @@ public sealed partial class DocumentView : Control
         // inherit from the character at the caret position.
         var pendingFmt = PendingFontFormattingForCurrentCaret(paragraph, bodyOffset);
         var styledInput = bodyRange.IsCollapsed ? PreparePendingNamedStyleInput(paragraph, bodyOffset, text) : null;
-        var interiorStyleId = bodyRange.IsCollapsed ? InteriorBodyTypingStyleId(paragraph, bodyOffset, text) : null;
+        var ordinaryStyleSeed = bodyRange.IsCollapsed ? OrdinaryBodyTypingStyleSeed(paragraph, bodyOffset, text) : null;
         ClearPendingFontFormatting(); // consume immediately so only the next typed char gets it
         // Keep the raw direct formatting: the character-style link supplies inherited effects.
-        var bodyFmt = pendingFmt ?? ActiveFormatting(paragraph, bodyOffset);
+        var bodyFmt = pendingFmt ?? ordinaryStyleSeed?.Formatting ?? ActiveFormatting(paragraph, bodyOffset);
         // AV-TRACKEDIT: when Track Changes is on, typed characters are recorded as a tracked insertion
         // (author + date) so they render underlined/coloured and round-trip as w:ins. OFF behaves as before.
         // AV-LINK: typing strictly inside a hyperlink span extends that link (Word's behaviour); typing at a
@@ -20032,7 +20028,7 @@ public sealed partial class DocumentView : Control
                     bodyFmt,
                     InheritHyperlink: false,
                     Hyperlink: bodyLink,
-                    CharacterStyleId: styledInput?.Intent.StyleId ?? interiorStyleId),
+                    CharacterStyleId: styledInput?.Intent.StyleId ?? ordinaryStyleSeed?.StyleId),
                 out var result))
         {
             _caret = new DocPosition(result.Caret.BlockIndex, result.Caret.Offset);
@@ -20049,7 +20045,7 @@ public sealed partial class DocumentView : Control
             return;
         }
 
-        if (styledInput is not null || interiorStyleId is not null) return; // A refused styled insertion never falls back to unlinked text.
+        if (styledInput is not null || ordinaryStyleSeed is not null) return; // A refused styled insertion never falls back to unlinked text.
 
         // Structurally special paragraphs stay on the renderer-owned path.
         // AV-UNDOGROUP: DeleteSelection() and the ReplaceParagraphRunsCommand below are two separate
