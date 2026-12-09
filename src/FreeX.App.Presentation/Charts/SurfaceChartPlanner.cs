@@ -104,6 +104,18 @@ public static class SurfaceChartPlanner
             ?? ResolveBandColor(palette, bandIndex);
     }
 
+    public static CellColor? ResolveBandFillColor(
+        IReadOnlyList<CellColor> palette,
+        int bandIndex,
+        ChartModel? chart,
+        WorkbookTheme? theme)
+    {
+        var format = chart?.SurfaceBandFormats.FirstOrDefault(band => band.Index == bandIndex)?.Format;
+        return format?.NoFill == true
+            ? null
+            : ResolveBandColor(palette, bandIndex, chart, theme);
+    }
+
     public static SurfacePaint ResolvePaint(SurfacePrimitive primitive, IReadOnlyList<CellColor> palette) =>
         ResolvePaint(primitive, palette, chart: null, theme: null);
 
@@ -118,15 +130,15 @@ public static class SurfaceChartPlanner
 
         var fallback = ResolveBandColor(palette, primitive.BandIndex);
         var format = chart?.SurfaceBandFormats.FirstOrDefault(band => band.Index == primitive.BandIndex)?.Format;
-        var fill = ResolveBandColor(palette, primitive.BandIndex, chart, theme);
+        var fill = ResolveBandFillColor(palette, primitive.BandIndex, chart, theme);
         var border = theme is null ? format?.BorderColor : format?.ResolveBorderColor(theme);
         var thickness = format?.BorderThickness;
 
         return primitive.Role switch
         {
-            SurfacePrimitiveRole.BandFill => new(fill, border ?? fill, thickness ?? 0.5),
-            SurfacePrimitiveRole.BandLine => new(null, border ?? fill, thickness ?? 1.25),
-            _ => new(null, border ?? ChartBarShapeGeometry.Shade(fill, 0.72), thickness ?? 0.5),
+            SurfacePrimitiveRole.BandFill => new(fill, border ?? fill ?? fallback, thickness ?? 0.5),
+            SurfacePrimitiveRole.BandLine => new(null, border ?? fallback, thickness ?? 1.25),
+            _ => new(null, border ?? ChartBarShapeGeometry.Shade(fallback, 0.72), thickness ?? 0.5),
         };
     }
 

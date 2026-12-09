@@ -215,7 +215,8 @@ internal static class XlsxChartFormattingReader
         ApplySurfaceFill(shapeProperties, result);
         ApplySurfaceBorder(shapeProperties, result);
 
-        return result.FillColor is null
+        return !result.NoFill
+            && result.FillColor is null
             && result.FillThemeColor is null
             && result.BorderColor is null
             && result.BorderThemeColor is null
@@ -255,6 +256,14 @@ internal static class XlsxChartFormattingReader
 
     private static void ApplySurfaceFill(XElement shapeProperties, ChartSurfaceFormatModel result)
     {
+        if (shapeProperties.Element(DrawingNs + "noFill") is not null)
+        {
+            result.NoFill = true;
+            result.FillColor = null;
+            result.FillThemeColor = null;
+            return;
+        }
+
         var solidFill = shapeProperties.Element(DrawingNs + "solidFill");
         if (solidFill is null)
             return;

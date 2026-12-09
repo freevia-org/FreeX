@@ -433,6 +433,37 @@ public class SheetTabCommandTests
     }
 
     [Fact]
+    public void DuplicateSheetCommand_CopiesSurfaceBandFormatsIncludingNoFill()
+    {
+        var wb = new Workbook("test");
+        var sheet = wb.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(wb);
+        var bandFormats = new List<ChartSurfaceBandFormatModel>
+        {
+            new(0, new ChartSurfaceFormatModel
+            {
+                NoFill = true,
+                BorderColor = new CellColor(40, 50, 60),
+                BorderThickness = 1.5
+            })
+        };
+        sheet.Charts.Add(new ChartModel
+        {
+            Name = "Surface",
+            Type = ChartType.ThreeDSurface,
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2)),
+            SurfaceBandFormats = bandFormats
+        });
+
+        new DuplicateSheetCommand(sheet.Id).Apply(ctx).Success.Should().BeTrue();
+
+        var copiedBands = wb.Sheets[1].Charts.Should().ContainSingle().Subject.SurfaceBandFormats;
+        copiedBands.Should().BeEquivalentTo(bandFormats);
+        copiedBands.Should().NotBeSameAs(bandFormats);
+        copiedBands[0].Format.Should().NotBeSameAs(bandFormats[0].Format);
+    }
+
+    [Fact]
     public void MoveSheetCommand_NoOpMove_DoesNotCreateUndoEntry()
     {
         var wb = new Workbook("test");

@@ -376,6 +376,10 @@ public sealed partial class ChartRendererTests
                     FillColor = fill,
                     BorderColor = border,
                     BorderThickness = 2.25
+                }),
+                new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+                {
+                    NoFill = true
                 })
             ]
         };
@@ -402,6 +406,9 @@ public sealed partial class ChartRendererTests
                 && annotation.Stroke == expectedBorder
                 && annotation.StrokeThickness == 2.25,
                 "the WPF mesh paint and its legend use the same indexed band format");
+        model.Annotations.OfType<PolygonAnnotation>()
+            .Should().Contain(annotation => annotation.Fill == OxyColors.Transparent,
+                "an explicitly unfilled band stays transparent in the rendered mesh and legend");
     }
 
     [Fact]

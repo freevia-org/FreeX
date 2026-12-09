@@ -1924,7 +1924,9 @@ public sealed class AvaloniaChartRenderer
 
             var entryFormat = isPie || entry.WaterfallKind is not null || entry.IsSurfaceBand ? null : FindSeriesFormat(entry.SeriesIndex);
             IBrush swatchFill = entry.IsSurfaceBand
-                ? SolidBrush(SurfaceChartPlanner.ResolveBandColor(ThemePalette, entry.SeriesIndex, _chart, _theme))
+                ? SurfaceChartPlanner.ResolveBandFillColor(ThemePalette, entry.SeriesIndex, _chart, _theme) is { } surfaceBandFill
+                    ? SolidBrush(surfaceBandFill)
+                    : Brushes.Transparent
                 : entry.WaterfallKind is { } legendWaterfallKind
                 ? SolidBrush(ChartRenderPolicyPlanner.ResolveWaterfallBarColor(legendWaterfallKind, ThemePalette))
                 : entryFormat?.NoFill == true

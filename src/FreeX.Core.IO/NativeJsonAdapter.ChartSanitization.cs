@@ -280,6 +280,12 @@ public sealed partial class NativeJsonAdapter
         if (format is null)
             return;
 
+        if (format.NoFill)
+        {
+            format.FillColor = null;
+            format.FillThemeColor = null;
+        }
+
         format.BorderThickness = ClampNullableDouble(format.BorderThickness, 0, 10);
     }
 

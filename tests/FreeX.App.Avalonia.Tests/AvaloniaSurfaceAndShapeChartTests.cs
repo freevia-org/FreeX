@@ -76,6 +76,10 @@ public sealed class AvaloniaSurfaceAndShapeChartTests
                         FillColor = fill,
                         BorderColor = border,
                         BorderThickness = 2.25
+                    }),
+                    new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+                    {
+                        NoFill = true
                     })
                 ]
             };
@@ -94,6 +98,8 @@ public sealed class AvaloniaSurfaceAndShapeChartTests
             canvas.Children.OfType<Rectangle>().Any(r =>
                     r.Fill is ISolidColorBrush fillBrush && fillBrush.Color == fillColor)
                 .Should().BeTrue("the band legend swatch uses the same explicit format as the mesh");
+            canvas.Children.OfType<Rectangle>().Any(r => r.Fill == Brushes.Transparent)
+                .Should().BeTrue("an explicitly unfilled band has a transparent legend swatch");
         }, CancellationToken.None);
     }
 

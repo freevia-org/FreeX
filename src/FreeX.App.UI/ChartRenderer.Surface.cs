@@ -114,10 +114,10 @@ public static partial class ChartRenderer
         var legendColor = ToOxyColor(chart.ResolveLegendTextColor(theme)) ?? SurfaceAxisLabelColor;
         foreach (var entry in layout.Legend.Entries)
         {
-            var band = SurfaceChartPlanner.ResolveBandColor(palette, entry.SeriesIndex, chart, theme);
+            var band = SurfaceChartPlanner.ResolveBandFillColor(palette, entry.SeriesIndex, chart, theme);
             var swatch = new PolygonAnnotation
             {
-                Fill = OxyColor.FromRgb(band.R, band.G, band.B),
+                Fill = band is { } color ? OxyColor.FromRgb(color.R, color.G, color.B) : OxyColors.Transparent,
                 StrokeThickness = 0,
                 Layer = AnnotationLayer.AboveSeries,
             };

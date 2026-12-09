@@ -151,7 +151,8 @@ internal static partial class XlsxChartXmlWriter
             format.FillColor,
             format.BorderThemeColor,
             format.BorderColor,
-            format.BorderThickness);
+            format.BorderThickness,
+            noFill: format.NoFill);
 
         return shapeProperties is null
             ? null
@@ -174,7 +175,8 @@ internal static partial class XlsxChartXmlWriter
                     band.Format.FillColor,
                     band.Format.BorderThemeColor,
                     band.Format.BorderColor,
-                    band.Format.BorderThickness);
+                    band.Format.BorderThickness,
+                    noFill: band.Format.NoFill);
                 return shapeProperties is null
                     ? null
                     : new XElement(chartNs + "bandFmt",

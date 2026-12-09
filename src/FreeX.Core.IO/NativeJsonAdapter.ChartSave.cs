@@ -335,6 +335,7 @@ public sealed partial class NativeJsonAdapter
             ? null
             : new ChartSurfaceFormatDto
             {
+                NoFill = format.NoFill,
                 FillColor = format.FillColor,
                 FillThemeColor = FromThemeColorReference(format.FillThemeColor),
                 BorderColor = format.BorderColor,

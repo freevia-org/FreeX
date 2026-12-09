@@ -156,6 +156,10 @@ public sealed class XlsxChartShapeAndSurfaceRoundTripTests
                 new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
                 {
                     FillThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent4)
+                }),
+                new ChartSurfaceBandFormatModel(4, new ChartSurfaceFormatModel
+                {
+                    NoFill = true
                 })
             ];
         });
@@ -165,14 +169,16 @@ public sealed class XlsxChartShapeAndSurfaceRoundTripTests
         var plot = LoadChartXml(saved).Descendants(ChartNs + elementName).Should().ContainSingle().Subject;
         var bandFormats = plot.Element(ChartNs + "bandFmts")!.Elements(ChartNs + "bandFmt").ToList();
         bandFormats.Select(element => (string?)element.Element(ChartNs + "idx")?.Attribute("val"))
-            .Should().Equal("0", "2");
+            .Should().Equal("0", "2", "4");
         bandFormats[0].Descendants(DrawingNs + "srgbClr").Select(element => (string?)element.Attribute("val"))
             .Should().Contain("0C2238").And.Contain("5A5046");
         bandFormats[1].Descendants(DrawingNs + "schemeClr").Select(element => (string?)element.Attribute("val"))
             .Should().Contain("accent4");
+        bandFormats[2].Element(ChartNs + "spPr")!.Element(DrawingNs + "noFill").Should().NotBeNull();
 
         var xlsxReloaded = LoadSingleChart(saved);
         xlsxReloaded.SurfaceBandFormats.Should().BeEquivalentTo(chart.SurfaceBandFormats);
+        xlsxReloaded.SurfaceBandFormats.Single(band => band.Index == 4).Format.NoFill.Should().BeTrue();
 
         using var nativeStream = new MemoryStream();
         var nativeAdapter = new NativeJsonAdapter();

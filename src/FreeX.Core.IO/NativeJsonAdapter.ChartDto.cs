@@ -343,6 +343,7 @@ public sealed partial class NativeJsonAdapter
 
     private sealed class ChartSurfaceFormatDto
     {
+        public bool NoFill { get; set; }
         public CellColor? FillColor { get; set; }
         public ThemeColorReferenceDto? FillThemeColor { get; set; }
         public CellColor? BorderColor { get; set; }

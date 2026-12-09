@@ -62,6 +62,10 @@ public sealed class SurfaceLayoutTests
                     FillThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent3),
                     BorderColor = explicitBorder,
                     BorderThickness = 2.25
+                }),
+                new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+                {
+                    NoFill = true
                 })
             ]);
         var palette = new[] { new CellColor(1, 2, 3), new CellColor(4, 5, 6), new CellColor(7, 8, 9) };
@@ -75,6 +79,12 @@ public sealed class SurfaceLayoutTests
         paint.Fill.Should().Be(WorkbookTheme.Office.GetColor(WorkbookThemeColorSlot.Accent3));
         paint.Stroke.Should().Be(explicitBorder);
         paint.StrokeThickness.Should().Be(2.25);
+
+        SurfaceChartPlanner.ResolvePaint(
+            new SurfacePrimitive(SurfacePrimitiveRole.BandFill, [], 2),
+            palette,
+            chart,
+            WorkbookTheme.Office).Fill.Should().BeNull();
     }
 
     [Fact]
