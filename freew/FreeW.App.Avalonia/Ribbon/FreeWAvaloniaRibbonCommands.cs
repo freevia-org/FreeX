@@ -109,9 +109,7 @@ internal static class FreeWAvaloniaRibbonCommands
         var resolveClearFormattingEditor = clearFormattingEditor ?? resolveFontEditor;
         void ApplyFont(Action<DocumentView> apply)
         {
-            var target = resolveFontEditor();
-            if (target is not null) { target.Focus(); apply(target); }
-            fontExecuted?.Invoke(target);
+            ApplyCapturedFont(resolveFontEditor, fontExecuted, apply);
         }
         var resolveParagraphEditor = paragraphEditor ?? (() => editor);
         var resolveStyleEditor = namedStyleEditor ?? resolveParagraphEditor;
@@ -824,13 +822,9 @@ internal static class FreeWAvaloniaRibbonCommands
     {
         public void Execute(RibbonCommandContext context)
         {
-            var editor = resolve();
-            if (!string.IsNullOrWhiteSpace(context.SelectedValue) && editor is not null)
-            {
-                editor.Focus();
-                editor.SetSelectionFontFamily(context.SelectedValue);
-            }
-            executed?.Invoke(editor);
+            if (!string.IsNullOrWhiteSpace(context.SelectedValue))
+                ApplyCapturedFont(resolve, executed, target => target.SetSelectionFontFamily(context.SelectedValue));
+            else executed?.Invoke(resolve());
         }
 
         public RibbonCommandState GetState() =>
@@ -843,15 +837,9 @@ internal static class FreeWAvaloniaRibbonCommands
     {
         public void Execute(RibbonCommandContext context)
         {
-            var editor = resolve();
-            if (FreeWRibbonNumericValueParser.TryParseTypedFontSize(
-                    context.SelectedValue,
-                    out var points) && editor is not null)
-            {
-                editor.Focus();
-                editor.SetSelectionFontSize(points);
-            }
-            executed?.Invoke(editor);
+            if (FreeWRibbonNumericValueParser.TryParseTypedFontSize(context.SelectedValue, out var points))
+                ApplyCapturedFont(resolve, executed, target => target.SetSelectionFontSize(points));
+            else executed?.Invoke(resolve());
         }
 
         public RibbonCommandState GetState() =>
@@ -1508,13 +1496,26 @@ internal static class FreeWAvaloniaRibbonCommands
                 crop.Bottom),
             ResetImage: editor.ResetSelectedImage);
 
+    private static void ApplyCapturedFont(Func<DocumentView?> resolve, Action<DocumentView?>? executed, Action<DocumentView> apply)
+    {
+        var editor = resolve();
+        var captured = editor?.CaptureFontFormattingTarget();
+        if (editor is not null && captured is not null)
+        {
+            // Focus and state queries may reenter. Every font action keeps the original target,
+            // including the raw HF preparation; a later resolver result grants no new authority.
+            editor.Focus();
+            if (ReferenceEquals(editor, resolve()))
+                editor.TryExecuteFontFormatting(captured, "Character Formatting", () => apply(editor));
+        }
+        executed?.Invoke(editor);
+    }
+
     private static FontEffectRibbonPorts CreateFontEffectPorts(Func<DocumentView?> resolve, Action<DocumentView?>? executed)
     {
         void Apply(Action<DocumentView> apply)
         {
-            var editor = resolve();
-            if (editor is not null) { editor.Focus(); apply(editor); }
-            executed?.Invoke(editor);
+            ApplyCapturedFont(resolve, executed, apply);
         }
         IRibbonStatefulCommand Toggle(FontEffectRibbonKind kind, Action<DocumentView> execute) =>
             FontEffectRibbonStatePlanner.CreateCommand(

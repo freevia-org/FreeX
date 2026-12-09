@@ -345,33 +345,36 @@ public sealed class FontDialog : FreeWDialogWindow
         {
             foreach (var command in plan.Commands)
             {
-                switch (command)
+                editor.ExecuteFontDialogStep(() =>
                 {
-                    case FontDialogApplyCommand.SetFamily setFamily:
-                        editor.SetSelectionFontFamily(setFamily.Family ?? string.Empty);
-                        break;
-                    case FontDialogApplyCommand.SetSize setSize:
-                        editor.SetSelectionFontSize(setSize.SizePt);
-                        break;
-                    case FontDialogApplyCommand.Toggle toggle:
-                        ExecuteToggle(editor, toggle.Target, accepted);
-                        break;
-                    case FontDialogApplyCommand.SetColor setColor:
-                        editor.SetFontColor(setColor.ColorHex);
-                        break;
-                    case FontDialogApplyCommand.SetHighlight setHighlight:
-                        editor.SetHighlightColor(setHighlight.ColorHex);
-                        break;
-                    case FontDialogApplyCommand.ApplyAdvanced applyAdvanced:
-                        editor.ApplyAdvancedFontFormatting(applyAdvanced.Formatting, beforeDialog);
-                        break;
-                    case FontDialogApplyCommand.SetContextualAlternates alternates:
-                        editor.ApplyTextEffectFormatting(formatting => formatting with
-                        {
-                            TextEffects = formatting.TextEffects.WithContextualAlternates(alternates.Enabled),
+                    switch (command)
+                    {
+                        case FontDialogApplyCommand.SetFamily setFamily:
+                            editor.SetSelectionFontFamily(setFamily.Family ?? string.Empty);
+                            break;
+                        case FontDialogApplyCommand.SetSize setSize:
+                            editor.SetSelectionFontSize(setSize.SizePt);
+                            break;
+                        case FontDialogApplyCommand.Toggle toggle:
+                            ExecuteToggle(editor, toggle.Target, accepted);
+                            break;
+                        case FontDialogApplyCommand.SetColor setColor:
+                            editor.SetFontColor(setColor.ColorHex);
+                            break;
+                        case FontDialogApplyCommand.SetHighlight setHighlight:
+                            editor.SetHighlightColor(setHighlight.ColorHex);
+                            break;
+                        case FontDialogApplyCommand.ApplyAdvanced applyAdvanced:
+                            editor.ApplyAdvancedFontFormatting(applyAdvanced.Formatting, beforeDialog);
+                            break;
+                        case FontDialogApplyCommand.SetContextualAlternates alternates:
+                            editor.ApplyTextEffectFormatting(formatting => formatting with
+                            {
+                                TextEffects = formatting.TextEffects.WithContextualAlternates(alternates.Enabled),
                         });
                         break;
                 }
+                });
             }
         });
     }
