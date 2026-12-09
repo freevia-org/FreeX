@@ -1,3 +1,4 @@
+using FreeW.App.Presentation.DocumentView;
 using FreeW.Core.Model;
 
 namespace FreeW.App.Presentation.Editing;
