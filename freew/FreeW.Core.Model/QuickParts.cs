@@ -51,7 +51,10 @@ public sealed class QuickPart
         string? gallery = null, string? category = null, string? description = null)
     {
         ArgumentNullException.ThrowIfNull(content);
-        var lines = content.ExportData().Paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))).ToArray();
+        var data = content.ExportData();
+        var paragraphs = data.Version == QuickPartRichContent.BlockVersion
+            ? QuickPartRichContent.BlockParagraphs(data.Blocks!) : data.Paragraphs;
+        var lines = paragraphs.Select(p => string.Concat(p.Runs.Select(r => r.Text))).ToArray();
         return new QuickPart(name, lines, gallery, category, description) { RichContent = content };
     }
 

@@ -2,7 +2,27 @@ namespace FreeW.Core.Model;
 
 /// <summary>Detached interchange data, not an accepted immutable payload. Import through TryCreate.</summary>
 public sealed record QuickPartFragmentData(int Version,
-    IReadOnlyList<QuickPartParagraphData> Paragraphs, QuickPartContextData Context);
+    IReadOnlyList<QuickPartParagraphData> Paragraphs, QuickPartContextData Context)
+{
+    /// <summary>Version3 only. The tagged block sequence is authoritative; Paragraphs must be empty.</summary>
+    [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)]
+    public IReadOnlyList<QuickPartBlockData>? Blocks { get; init; }
+}
+
+public enum QuickPartBlockKind { Paragraph, Table }
+public sealed record QuickPartBlockData(QuickPartBlockKind Kind, QuickPartParagraphData? Paragraph,
+    QuickPartTableData? Table);
+public sealed record QuickPartTableData(IReadOnlyList<double> ColumnWidthsPt,
+    IReadOnlyList<QuickPartTableRowData> Rows, TableFormatting Formatting, string? TableStyleId,
+    TableBorders? Borders, double? PreferredWidthPt, double? PreferredWidthPercent,
+    TableAlignment Alignment, double? IndentFromLeftPt, bool RightToLeft,
+    TableCellMargins? DefaultCellMargins, double? CellSpacingPt, AutoFitMode AutoFit);
+public sealed record QuickPartTableRowData(IReadOnlyList<QuickPartTableCellData> Cells,
+    double? HeightPt, TableRowHeightRule HeightRule, bool AllowBreakAcrossPages, bool IsRepeatingHeader);
+public sealed record QuickPartTableCellData(IReadOnlyList<QuickPartParagraphData> Paragraphs,
+    TableCellPreferredWidth? PreferredWidth, TableCellVerticalAlignment VerticalAlignment,
+    TableCellMargins? Margins, CellBorders? Borders, string? ShadingColorHex,
+    CellTextDirection TextDirection, bool WrapText, bool FitText);
 
 public sealed record QuickPartParagraphData(IReadOnlyList<QuickPartRunData> Runs,
     ParagraphFormatting Formatting, string? StyleId, QuickPartSelectedMarkData? SelectedMark);
@@ -45,6 +65,9 @@ public sealed record QuickPartParagraphSelection(Paragraph Paragraph, int From, 
     public StoryParagraphRangePoint? SourceStart { get; init; }
     public StoryParagraphRangePoint? SourceEnd { get; init; }
 }
+
+/// <summary>Invocation-local physical BODY block owner. A table is selected whole, never by cached text.</summary>
+public sealed record QuickPartBlockSelection(Block Block, QuickPartParagraphSelection? ParagraphSelection = null);
 
 /// <summary>Each materialization owns its complete graph. Marks remain explicit; pPr alone is not mark authority.</summary>
 public sealed record QuickPartMaterializedFragment(TextDocument Document,

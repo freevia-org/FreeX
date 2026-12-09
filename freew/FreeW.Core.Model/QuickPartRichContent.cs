@@ -5,11 +5,12 @@ using Free.Shared.Opc;
 namespace FreeW.Core.Model;
 
 /// <summary>Immutable paragraph rich content. No source owner, IO codec or destination is retained.</summary>
-public sealed class QuickPartRichContent
+public sealed partial class QuickPartRichContent
 {
     // Keep the existing literal profile/constructors stable; atomic capture explicitly opts into v2.
     public const int CurrentVersion = 1;
     public const int SimpleFieldVersion = 2;
+    public const int BlockVersion = 3;
     private readonly QuickPartFragmentData _data;
     private QuickPartRichContent(QuickPartFragmentData data) => _data = Copy(data);
 
@@ -49,16 +50,22 @@ public sealed class QuickPartRichContent
         if (context.DocumentDefaults is { } defaults)
             document.Preserved.DocumentDefaults = new(ParseXml(defaults.OriginalXml),
                 ParseXml(defaults.RunProjectionXml), ParseXml(defaults.ParagraphProjectionXml));
-        foreach (var value in data.Paragraphs)
-        {
-            var paragraph = new Paragraph { Formatting = value.Formatting, StyleId = value.StyleId,
-                MarkFormatting = value.SelectedMark?.Formatting };
-            foreach (var run in value.Runs) paragraph.Runs.Add(new(run.Text, run.Formatting)
-            { StyleId = run.StyleId, FieldKind = run.SimpleField?.Kind ?? RunFieldKind.None,
-                FieldLocked = run.SimpleField?.Locked ?? false, FieldCodeVisible = run.SimpleField?.CodeVisible ?? false });
-            document.Blocks.Add(paragraph);
-        }
-        return new(document, Array.AsReadOnly(data.Paragraphs.Select(p => p.SelectedMark).ToArray()));
+        var values = data.Version == BlockVersion ? data.Blocks!
+            : data.Paragraphs.Select(p => new QuickPartBlockData(QuickPartBlockKind.Paragraph, p, null)).ToArray();
+        foreach (var value in values)
+            document.Blocks.Add(value.Kind == QuickPartBlockKind.Paragraph
+                ? MaterializeParagraph(value.Paragraph!) : MaterializeTable(value.Table!));
+        return new(document, Array.AsReadOnly(values.Select(p => p.Paragraph?.SelectedMark).ToArray()));
+    }
+
+    internal static Paragraph MaterializeParagraph(QuickPartParagraphData value)
+    {
+        var paragraph = new Paragraph { Formatting = value.Formatting, StyleId = value.StyleId,
+            MarkFormatting = value.SelectedMark?.Formatting };
+        foreach (var run in value.Runs) paragraph.Runs.Add(new(run.Text, run.Formatting)
+        { StyleId = run.StyleId, FieldKind = run.SimpleField?.Kind ?? RunFieldKind.None,
+            FieldLocked = run.SimpleField?.Locked ?? false, FieldCodeVisible = run.SimpleField?.CodeVisible ?? false });
+        return paragraph;
     }
 
     internal static ParagraphFormatting CopyParagraphFormat(ParagraphFormatting value) => value with
@@ -70,9 +77,8 @@ public sealed class QuickPartRichContent
         BoldItalic = font.BoldItalic?.ToArray() };
     private static QuickPartFragmentData Copy(QuickPartFragmentData data) => data with
     {
-        Paragraphs = Array.AsReadOnly(data.Paragraphs.Select(p => p with
-        { Runs = Array.AsReadOnly(p.Runs.Select(r => r with { }).ToArray()),
-            Formatting = CopyParagraphFormat(p.Formatting), SelectedMark = p.SelectedMark is { } mark ? mark with { } : null }).ToArray()),
+        Paragraphs = Array.AsReadOnly(data.Paragraphs.Select(CopyParagraph).ToArray()),
+        Blocks = data.Blocks is null ? null : Array.AsReadOnly(data.Blocks.Select(CopyBlock).ToArray()),
         Context = data.Context with
         {
             DefaultParagraph = CopyParagraphFormat(data.Context.DefaultParagraph),
@@ -90,10 +96,16 @@ public sealed class QuickPartRichContent
     {
         var issues = new List<QuickPartRichIssue>();
         void Invalid(string code) => issues.Add(new(QuickPartRichIssueKind.InvalidData, code));
-        if (data is null || data.Version is not (CurrentVersion or SimpleFieldVersion) || data.Paragraphs is null || data.Context is null)
+        if (data is null || data.Version is not (CurrentVersion or SimpleFieldVersion or BlockVersion) || data.Paragraphs is null || data.Context is null)
         { Invalid("FragmentVersionOrShape"); return issues; }
+        if (data.Version == BlockVersion ? data.Paragraphs.Count != 0 || data.Blocks is null || data.Blocks.Count == 0
+            : data.Blocks is not null)
+        { Invalid("FragmentBlockProfile"); return issues; }
+        if (data.Version == BlockVersion) ValidateBlocks(data.Blocks!, issues);
+        if (issues.Count != 0) return issues;
+        IReadOnlyList<QuickPartParagraphData> paragraphs = data.Version == BlockVersion ? BlockParagraphs(data.Blocks!).ToArray() : data.Paragraphs;
         var c = data.Context;
-        if (data.Paragraphs.Count == 0 || !Valid(c.DefaultRun) || !Valid(c.DefaultParagraph)
+        if (paragraphs.Count == 0 || !Valid(c.DefaultRun) || !Valid(c.DefaultParagraph)
             || c.Styles is null || c.Theme is null || c.EmbeddedFonts is null || c.CompatibilityFlags is null || c.ContentTypeDefaults is null)
         { Invalid("FragmentContext"); return issues; }
         var t = c.Theme;
@@ -110,8 +122,10 @@ public sealed class QuickPartRichContent
             if (style is null || string.IsNullOrWhiteSpace(style.Id) || style.Name is null || !Valid(style.Run)
                 || !Valid(style.Paragraph) || !Enum.IsDefined(style.Type) || !styles.TryAdd(style.Id, style))
             { Invalid("StyleDefinition"); continue; }
-            if (style.PreservedNumbering is not null || style.PreservedTableStyleXml is not null)
+            if (style.PreservedNumbering is not null || style.PreservedTableStyleXml is not null && data.Version != BlockVersion)
                 issues.Add(new(QuickPartRichIssueKind.UnsupportedStructure, "StyleNumberingOrTableResource"));
+            if (data.Version == BlockVersion && style.PreservedTableStyleXml is not null)
+                ValidateTableStyle(style, issues);
             ValidateEffects(style.Run, issues);
         }
         void Style(string? id)
@@ -129,7 +143,7 @@ public sealed class QuickPartRichContent
                 current = current.BasedOnStyleId is { } parent && styles.TryGetValue(parent, out var next) ? next : null;
             }
         }
-        foreach (var paragraph in data.Paragraphs)
+        foreach (var paragraph in paragraphs)
         {
             if (paragraph is null || paragraph.Runs is null || !Valid(paragraph.Formatting))
             { Invalid("ParagraphData"); continue; }
@@ -142,13 +156,17 @@ public sealed class QuickPartRichContent
                 { Invalid("RunData"); continue; }
                 Style(run.StyleId);
                 ValidateEffects(run.Formatting, issues);
-                if (run.SimpleField is { } field && (data.Version != SimpleFieldVersion
+                if (run.SimpleField is { } field && (data.Version is not (SimpleFieldVersion or BlockVersion)
                     || field.Kind == RunFieldKind.None || !Enum.IsDefined(field.Kind))) Invalid("SimpleFieldData");
             }
         }
-        if (data.Paragraphs.Take(data.Paragraphs.Count - 1).Any(p => p?.SelectedMark is null))
+        if (data.Version == BlockVersion)
+        {
+            foreach (var block in data.Blocks!) if (block.Table?.TableStyleId is { } id) Style(id);
+        }
+        if (data.Version != BlockVersion && data.Paragraphs.Take(data.Paragraphs.Count - 1).Any(p => p?.SelectedMark is null))
             Invalid("UnownedInternalParagraphBreak");
-        if (data.Paragraphs.All(p => p is not null && p.SelectedMark is null
+        if (data.Version != BlockVersion && data.Paragraphs.All(p => p is not null && p.SelectedMark is null
             && p.Runs is not null && p.Runs.All(r => r?.Text is { Length: 0 } && r.SimpleField is null)))
             Invalid("EmptyFragment");
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -156,7 +174,7 @@ public sealed class QuickPartRichContent
             if (font is null || string.IsNullOrWhiteSpace(font.Family) || !font.HasAnyStyle || !names.Add(font.Family))
                 Invalid("EmbeddedFont");
         if (c.DefaultParagraph.ListKind == ListKind.MultiLevel
-            || data.Paragraphs.Any(p => p?.Formatting?.ListKind == ListKind.MultiLevel)
+            || paragraphs.Any(p => p?.Formatting?.ListKind == ListKind.MultiLevel)
             || styles.Values.Any(s => s.Paragraph.ListKind == ListKind.MultiLevel))
             issues.Add(new(QuickPartRichIssueKind.UnsupportedStructure, "MultiLevelListDefinition"));
         names.Clear();

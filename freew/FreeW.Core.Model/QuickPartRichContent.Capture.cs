@@ -3,7 +3,7 @@ using System.Xml.Linq;
 namespace FreeW.Core.Model;
 
 /// <summary>Invocation-local BODY paragraph capture. Unsupported selected nodes never become cached plain text.</summary>
-public static class QuickPartRichCapture
+public static partial class QuickPartRichCapture
 {
     public static QuickPartRichCaptureResult Capture(TextDocument source,
         IReadOnlyList<QuickPartParagraphSelection> selection)
@@ -128,9 +128,9 @@ public static class QuickPartRichCapture
     // Copy every mutable collection/byte program before returning to an awaiting UI workflow.
     internal static QuickPartContextData? CaptureContext(TextDocument source,
         IReadOnlyList<QuickPartParagraphData> paragraphs, List<QuickPartRichIssue> issues,
-        TextDocument? styleContext = null)
+        TextDocument? styleContext = null, IEnumerable<string?>? additionalStyleIds = null)
     {
-        var styles = CaptureStyles(styleContext ?? source, paragraphs, issues);
+        var styles = CaptureStyles(styleContext ?? source, paragraphs, issues, additionalStyleIds);
         if (issues.Count != 0) return null;
         var theme = source.Theme;
         return new(source.DefaultRun, QuickPartRichContent.CopyParagraphFormat(source.DefaultParagraph),
@@ -152,11 +152,12 @@ public static class QuickPartRichCapture
     }
 
     private static IReadOnlyList<DocumentStyle> CaptureStyles(TextDocument source,
-        IReadOnlyList<QuickPartParagraphData> paragraphs, List<QuickPartRichIssue> issues)
+        IReadOnlyList<QuickPartParagraphData> paragraphs, List<QuickPartRichIssue> issues, IEnumerable<string?>? additionalStyleIds = null)
     {
         var pending = new Queue<string>(); var seen = new HashSet<string>(StringComparer.Ordinal);
         var result = new List<DocumentStyle>();
         void Add(string? id) { if (id is not null) pending.Enqueue(id); }
+        foreach (var id in additionalStyleIds ?? []) Add(id);
         foreach (var p in paragraphs) { Add(p.StyleId); foreach (var r in p.Runs) Add(r.StyleId); }
         foreach (var pair in source.Styles.Where(p => p.Value.IsDefault && p.Value.Type is StyleType.Paragraph or StyleType.Character)) Add(pair.Key);
         while (pending.TryDequeue(out var id))
@@ -178,7 +179,19 @@ public static class QuickPartRichCapture
         Format(source.DefaultRun);
         foreach (var p in paragraphs)
         { foreach (var r in p.Runs) Format(r.Formatting); if (p.SelectedMark?.Formatting is { } mark) Format(mark); }
-        foreach (var style in styles) Format(style.Run);
+        foreach (var style in styles)
+        {
+            Format(style.Run);
+            if (style.PreservedTableStyleXml is { } xml)
+            {
+                using var input = new StringReader(xml);
+                using var reader = System.Xml.XmlReader.Create(input, new System.Xml.XmlReaderSettings
+                    { DtdProcessing = System.Xml.DtdProcessing.Prohibit, XmlResolver = null });
+                foreach (var attribute in XElement.Load(reader).DescendantsAndSelf()
+                    .Where(e => e.Name.LocalName == "rFonts").Attributes()
+                    .Where(a => a.Name.LocalName is "ascii" or "hAnsi" or "eastAsia" or "cs")) Add(attribute.Value);
+            }
+        }
         Add(source.Theme.HeadingFont); Add(source.Theme.BodyFont);
         if (source.ThemeScriptFonts is { } script)
         { Add(script.MajorEastAsia); Add(script.MinorEastAsia); Add(script.MajorComplexScript); Add(script.MinorComplexScript); Add(script.MajorBidiScript); Add(script.MinorBidiScript); }

@@ -9,6 +9,7 @@ public sealed partial class DocumentView
     /// remain explicit; this route never flattens fields, tables or another story into BODY text.</summary>
     public QuickPartRichCaptureResult CaptureQuickPartSelection()
     {
+        if (TryCaptureQuickPartBlocks(out var blockResult)) return blockResult;
         if (!TryQuickPartBodyRange(out var range, out var sourceStart, out var sourceEnd))
             return new(QuickPartRichCaptureStatus.Unsupported, null,
                 [new(QuickPartRichIssueKind.UnsupportedStructure, "body-selection-required")]);
@@ -35,6 +36,35 @@ public sealed partial class DocumentView
                 [new(QuickPartRichIssueKind.UnsupportedStructure, "non-paragraph-selection")]);
         return QuickPartRichCapture.Capture(_doc, ranges.Select(item =>
             new QuickPartParagraphSelection(item.Paragraph, item.StartOffset, item.EndOffset, item.IncludesParagraphMark)).ToArray());
+    }
+
+    private bool TryCaptureQuickPartBlocks(out QuickPartRichCaptureResult result)
+    {
+        result = new(QuickPartRichCaptureStatus.Unsupported, null,
+            [new(QuickPartRichIssueKind.UnsupportedStructure, "physical-block-selection-required")]);
+        if (!IsQuickPartBodyDomain || NormalizedSelection() is not { } range) return false;
+        var first = range.Start.Block; var last = range.End.Block;
+        if (first < 0 || last >= _doc.Blocks.Count || last < first
+            || !_doc.Blocks.Skip(first).Take(last - first + 1).Any(block => block is Table)) return false;
+        // A table's BODY text length is zero, so a table-only numeric caret cannot prove its
+        // selected before/after sides. The bounded public route requires paragraph endpoints.
+        if (_doc.Blocks[first] is not Paragraph || _doc.Blocks[last] is not Paragraph) return true;
+        var document = _doc; var stamp = CaptureClipboardSelectionStamp();
+        var blocks = new List<QuickPartBlockSelection>();
+        for (var index = first; index <= last; index++)
+        {
+            var block = document.Blocks[index];
+            if (block is Table) { blocks.Add(new(block)); continue; }
+            if (block is not Paragraph paragraph) return true;
+            var from = QuickPartParagraphBoundary(paragraph, false); var to = QuickPartParagraphBoundary(paragraph, true);
+            if (index == first && !TryQuickPartSourcePoint(index, range.Start.Offset, out from, wholeParagraphStart: range.Start.Offset == 0)
+                || index == last && !TryQuickPartSourcePoint(index, range.End.Offset, out to)) return true;
+            blocks.Add(new(block, new(paragraph, QuickPartRawOffset(paragraph, from), QuickPartRawOffset(paragraph, to), index < last)
+                { SourceStart = from, SourceEnd = to }));
+        }
+        var captured = QuickPartRichCapture.CaptureBlocks(document, blocks);
+        if (!ReferenceEquals(document, _doc) || !MatchesClipboardSelectionStamp(stamp)) return true;
+        result = captured; return true;
     }
 
     /// <summary>Captured BEFORE the insert dialog/organizer awaits. No late current selection is borrowed.</summary>
