@@ -64,7 +64,8 @@ public sealed class NoteSelectedClearFormattingTests
             var original = source.Paragraph.Runs.ToArray(); var before = Snapshot(source.Paragraph);
             var body = Snapshot(source.Body); var other = Snapshot(source.Other);
             var styles = document.Styles.ToArray(); var catalog = JsonSerializer.Serialize(styles);
-            var roots = NoteStoryOwner.Capture(document, 7, true).Roots.ToArray(); var note = document.Footnotes[7];
+            var noteOwner = NoteStoryOwner.Capture(document, 7, true);
+            var roots = noteOwner.Roots.ToArray(); var note = document.Footnotes[7];
             var initial = owner.Editing.GetCommittedState(); var saved = owner.SavedIdentity;
             var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
             using var observe = owner.Editing.ObserveCommittedTransitions(transitions.Add, faults.Add);
@@ -139,7 +140,14 @@ public sealed class NoteSelectedClearFormattingTests
                 var range = editor.GetSelectionRichSnapshot().Ranges.Should().ContainSingle().Which;
                 range.Paragraph.Should().BeSameAs(source.Paragraph); range.StartOffset.Should().Be(4); range.EndOffset.Should().Be(8);
                 range.IncludesParagraphMark.Should().BeFalse();
-                if (location == "cell") editor.CellCaretInfo.Should().NotBeNull();
+                if (location == "cell")
+                {
+                    source.Cell.Should().NotBeNull();
+                    var address = noteOwner.ParagraphAddress(range.Paragraph);
+                    address.Container.Cell.Should().BeSameAs(source.Cell);
+                    noteOwner.ContainerBlocks(address.Container).Should().Contain(source.Paragraph);
+                    source.Cell!.Paragraphs.Single().Should().BeSameAs(source.Paragraph);
+                }
             }
             void AssertEnvelope()
             {
