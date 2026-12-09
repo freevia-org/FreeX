@@ -63,10 +63,10 @@ public sealed class QuickPartSimpleFieldEditorTests
 
                 var target = DocumentEmbeddedFontTests.Document(); target.Blocks.Clear(); target.Blocks.Add(new Paragraph("LEFT-RIGHT"));
                 var editor = new DocumentView(); editor.LoadDocument(target); editor.Measure(new Size(900, 750));
-                editor.SetSelectionRangePublic(0, 4, 0, 4);
+                editor.FindNext("-").Should().BeTrue(); editor.SelectedText.Should().Be("-");
                 var invocation = editor.CaptureQuickPartInsertion(); invocation.Should().NotBeNull();
                 editor.TryInsertQuickPart(invocation!, captured.Content).Should().BeTrue();
-                target.Paragraphs.Single().PlainText.Should().Be("LEFT" + cache + "-RIGHT");
+                target.Paragraphs.Single().PlainText.Should().Be("LEFT" + cache + "RIGHT");
                 var inserted = target.Paragraphs.Single().Runs.Single(run => run.FieldKind != RunFieldKind.None);
                 Field(inserted, kind, cache); inserted.Should().NotBeSameAs(original).And.NotBeSameAs(saved);
                 using var output = new MemoryStream(); DocxWriter.Write(target, output); Wire(output, kind, cache); output.Position = 0;
