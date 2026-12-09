@@ -131,7 +131,7 @@ public sealed class BodyInheritedToggleBoundaryTests
             Document.Styles["First"] = new DocumentStyle { Id = "First", Name = "First", Type = StyleType.Character, Run = new RunFormatting { Bold = true } };
             Document.Styles["Second"] = new DocumentStyle { Id = "Second", Name = "Second", Type = StyleType.Character, Run = new RunFormatting { Bold = !mixed } };
             var raw = RunFormatting.Default with { ColorHex = "#602B80" };
-            Paragraph = new Paragraph { MarkFormatting = basis, Runs = { new ModelRun("abc", raw) { StyleId = "First" }, new ModelRun("def", raw) { StyleId = "Second" } };
+            Paragraph = new Paragraph { MarkFormatting = basis, Runs = { new ModelRun("abc", raw) { StyleId = "First" }, new ModelRun("def", raw) { StyleId = "Second" } } };
             if (selectedMark)
             {
                 Paragraph.Runs.Clear(); Paragraph.Runs.Add(new ModelRun("TAIL", RunFormatting.Default) { StyleId = "First" });
