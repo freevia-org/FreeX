@@ -3,8 +3,11 @@ namespace FreeX.App.Services;
 public enum RecommendedPivotTablesDialogResult
 {
     None,
-    BlankPivotTable
+    BlankPivotTable,
+    RecommendedPivotTable
 }
+
+public sealed record RecommendedPivotTableDialogOption(string Title, string Description);
 
 public static class RecommendedPivotTablesDialogPlanner
 {
@@ -16,6 +19,7 @@ public static class RecommendedPivotTablesDialogPlanner
     public const string BlankPivotTableAutomationHelpTextKey = "RecommendedPivotTables_BlankPivotTableAutomationHelpText";
     public const string DialogAutomationId = "RecommendedPivotTablesDialog";
     public const string BlankPivotTableAutomationId = "RecommendedPivotTablesBlankPivotTableButton";
+    public const string RecommendationButtonAutomationIdPrefix = "RecommendedPivotTablesRecommendation";
     public const double Width = 560;
     public const double MinHeight = 340;
     public const double BlankPivotTableButtonWidth = 132;
