@@ -42,6 +42,13 @@ public sealed partial class DocumentView
     {
         result = new(QuickPartRichCaptureStatus.Unsupported, null,
             [new(QuickPartRichIssueKind.UnsupportedStructure, "physical-block-selection-required")]);
+        if (CurrentBodyBlockSelection() is { } wholeBlocks)
+        {
+            var captured = QuickPartRichCapture.CaptureBlocks(_doc,
+                wholeBlocks.Blocks.Select(block => new QuickPartBlockSelection(block)).ToArray());
+            if (ReferenceEquals(wholeBlocks, CurrentBodyBlockSelection())) result = captured;
+            return true;
+        }
         if (!IsQuickPartBodyDomain || NormalizedSelection() is not { } range) return false;
         var first = range.Start.Block; var last = range.End.Block;
         if (first < 0 || last >= _doc.Blocks.Count || last < first

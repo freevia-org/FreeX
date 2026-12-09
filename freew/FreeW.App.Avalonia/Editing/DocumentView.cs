@@ -425,6 +425,7 @@ public sealed partial class DocumentView : Control
     {
         _editingSession = new DocumentEditingSession(_revisionAuthorContext.Resolve);
         _revisionAuthorContext.Document = _doc;
+        CaretMoved += RetireBodyBlockSelection;
         CaretMoved += DiscardFontPendingAfterCaretMove;
         _customDictionary = customDictionary ?? CustomDictionaryStore.Load();
         Focusable = true;
@@ -659,6 +660,7 @@ public sealed partial class DocumentView : Control
         _cellLiteralAffinity = null;
         _pendingCellLiteralAffinity = null;
         _clipboardModelGeneration++;
+        RetireBodyBlockSelection();
         ClearPendingFontFormatting();
         _liveNoteOwnerEditor = liveNoteOwner;
         _liveNoteOwnerDocument = liveNoteOwner?.Document;
@@ -13023,6 +13025,8 @@ public sealed partial class DocumentView : Control
             }
         }
 
+        DrawBodyBlockSelection(context);
+
         // Find Next landed in a table nested in a cell (a table this surface does not lay out): shade the
         // top-level cell that holds it until the caret moves or the document is edited.
         if (FindNestedCueRect() is { } nestedFindCue)
@@ -13446,7 +13450,7 @@ public sealed partial class DocumentView : Control
         // -- or instead of -- the shape-text caret while a floating text box is being edited.
         if (IsFocused && _hfCaret is not null && TryGetHfCaretRect(out var hfRect))
             context.FillRectangle(Brushes.Black, hfRect);
-        else if (IsFocused && NormalizedSelection() is null && _hfCaret is null && _shapeCaret is null && !HasHeaderFooterShapeCaretDomain
+        else if (IsFocused && !HasBodyBlockSelection && NormalizedSelection() is null && _hfCaret is null && _shapeCaret is null && !HasHeaderFooterShapeCaretDomain
             && TryGetCaretRect(out var caretRect))
             context.FillRectangle(Brushes.Black, caretRect);
     }
@@ -18494,7 +18498,7 @@ public sealed partial class DocumentView : Control
         var state = ContextMenuStateProvider?.Invoke() ?? new FreeWEditorContextMenuState(
             CanUndo,
             CanRedo,
-            HasSelection: SelectedText.Length > 0,
+            HasSelection: HasSelection,
             CanPaste: CanPasteProvider?.Invoke() == true,
             CanEdit: !IsEditingLocked);
         var menu = AvaloniaContextMenuRenderer.BuildContextMenu(
@@ -18803,6 +18807,7 @@ public sealed partial class DocumentView : Control
 
     protected override void OnPointerPressed(PointerPressedEventArgs e)
     {
+        RetireBodyBlockSelection();
         RetireActivePreedit();
         DropDrawingPreviewForInput();
         base.OnPointerPressed(e);
@@ -19502,6 +19507,8 @@ public sealed partial class DocumentView : Control
 
     protected override void OnKeyDown(KeyEventArgs e)
     {
+        if (e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
+            or Key.PageUp or Key.PageDown) RetireBodyBlockSelection();
         if (e.Key is Key.Escape or Key.Left or Key.Right or Key.Up or Key.Down or Key.Home or Key.End
             or Key.PageUp or Key.PageDown or Key.Back or Key.Delete) RetireActivePreedit();
         DropDrawingPreviewForInput();
@@ -23011,6 +23018,7 @@ public sealed partial class DocumentView : Control
         }
         if (TrySelectAllNoteDraftDisplayText())
             return;
+        if (TrySelectAllBodyBlocks()) return;
         if (_doc.Blocks.Count == 0)
             return;
         _selectionAnchor = new DocPosition(0, 0);
@@ -26444,6 +26452,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (TryBodyBlockSelectedText(out var blockText)) return blockText;
             if (HasHeaderFooterShapeCaretDomain) return HeaderFooterShapeSelectedText();
             if (_shapeCaret is not null)
                 return ShapeKeyboardSelectedText();
@@ -26538,6 +26547,7 @@ public sealed partial class DocumentView : Control
 
         if (TrySelectAllNoteDraftDisplayText())
             return;
+        if (TrySelectAllBodyBlocks()) return;
         if (TrySelectAllQuickPartBodyText()) return;
         if (_editingSession.Interaction.SelectAllBodyText() is not { } selection)
             return;
@@ -27515,6 +27525,7 @@ public sealed partial class DocumentView : Control
 
     private void OnModelChanged()
     {
+        RetireBodyBlockSelection();
         RetirePreeditForModelChange();
         DropDrawingPreview(invalidated: true);
         RetireStalePendingNamedStyle();

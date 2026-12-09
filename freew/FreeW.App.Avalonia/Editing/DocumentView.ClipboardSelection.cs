@@ -16,7 +16,8 @@ public sealed partial class DocumentView
         (int TableBlock, int Row, int Col)? CellBlockAnchor,
         (int TableBlock, int Row, int Col)? CellBlockFocus,
         string SelectedText,
-        HeaderFooterShapeClipboardWitness? HeaderFooterShape);
+        HeaderFooterShapeClipboardWitness? HeaderFooterShape,
+        DocumentBlockSelection? BodyBlocks);
 
     internal object CaptureClipboardSelectionStamp()
     {
@@ -28,7 +29,7 @@ public sealed partial class DocumentView
                 ? child with { ChildPath = child.ChildPath.ToArray() } : null,
         };
         return new ClipboardSelectionStamp(this, _doc, _clipboardModelGeneration, _bus.IsUndoGroupOpen, caret,
-            _cellBlockAnchor, _cellBlockFocus, SelectedText, CaptureHeaderFooterShapeClipboardWitness());
+            _cellBlockAnchor, _cellBlockFocus, SelectedText, CaptureHeaderFooterShapeClipboardWitness(), CurrentBodyBlockSelection());
     }
 
     internal bool MatchesClipboardSelectionStamp(object stamp) =>
@@ -40,6 +41,7 @@ public sealed partial class DocumentView
         && captured.CellBlockAnchor == _cellBlockAnchor
         && captured.CellBlockFocus == _cellBlockFocus
         && string.Equals(captured.SelectedText, SelectedText, StringComparison.Ordinal)
+        && ReferenceEquals(captured.BodyBlocks, CurrentBodyBlockSelection())
         && SameClipboardCaret(captured.Caret, CaptureTextCaretState())
         && (captured.HeaderFooterShape is { } shape ? shape.IsCurrent : !HasHeaderFooterShapeCaretDomain);
 

@@ -9,6 +9,8 @@ internal sealed record QuickPartBodyRangePlan(Block[] Blocks, int CaretBlockInde
         out QuickPartBodyRangePlan? result, out string? refusal)
     {
         result = null; refusal = null;
+        if (fragment.Document.Blocks.Count > 0 && fragment.Document.Blocks.All(block => block is Table))
+            return TryPlanWholeTables(sources, start, end, fragment, resources, out result, out refusal);
         var incoming = fragment.Document.Blocks.OfType<Paragraph>().ToArray();
         var marks = fragment.Document.Blocks.Select((block, index) => (block, index)).Where(item => item.block is Paragraph)
             .Select(item => fragment.SelectedMarks[item.index]).ToArray();
@@ -119,6 +121,29 @@ internal sealed record QuickPartBodyRangePlan(Block[] Blocks, int CaretBlockInde
         var caretBlock = blocks.FindIndex(block => ReferenceEquals(block, actual));
         if (caretBlock < 0) { refusal = "The accepted structural fragment lost its paragraph caret."; return false; }
         result = new(blocks.ToArray(), caretBlock, caretOffset) { CaretPoint = point }; return true;
+    }
+    private static bool TryPlanWholeTables(IReadOnlyList<Paragraph> sources, StoryParagraphRangePoint start,
+        StoryParagraphRangePoint end, QuickPartMaterializedFragment fragment, QuickPartResourceDelta resources,
+        out QuickPartBodyRangePlan? result, out string? refusal)
+    {
+        result = null; refusal = null;
+        // A tagged whole table owns both physical block sides. There are no incoming text
+        // endpoints or synthetic paragraph payloads. Split only the original destination range;
+        // its real prefix/suffix paragraphs bracket the imported blocks and retain bookmark affinity.
+        if (fragment.SelectedMarks.Count != fragment.Document.Blocks.Count || fragment.SelectedMarks.Any(mark => mark is not null))
+        { refusal = "A whole-table fragment cannot carry paragraph-mark selection metadata."; return false; }
+        var boundary = StoryParagraphRangeEditPlanner.Plan(sources, start, end, "\n");
+        if (boundary.Outcome != StoryParagraphRangeEditOutcome.Planned || boundary.Paragraphs.Count != 2)
+        { refusal = boundary.RefusalReason ?? "The original range cannot be split around whole blocks."; return false; }
+        var blocks = new List<Block> { boundary.Paragraphs[0] };
+        foreach (var table in fragment.Document.Blocks.Cast<Table>())
+        {
+            if (!resources.TryProjectTable(fragment.Document, table, out var imported, out refusal)) return false;
+            blocks.Add(imported!);
+        }
+        blocks.Add(boundary.Paragraphs[1]);
+        result = new(blocks.ToArray(), blocks.Count - 1, boundary.CaretTextOffset) { CaretPoint = boundary.Caret };
+        return true;
     }
     private static (int Index, int Offset) Boundary(StoryParagraphRangePoint point) => point.SourceRun is not { } run ? (0, 0)
         : StoryParagraphRunEditPlanner.IsAtomic(run) ? (point.RunIndex + (point.AfterAtomic ? 1 : 0), 0)

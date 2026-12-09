@@ -3773,6 +3773,8 @@ public sealed partial class MainWindow : Window
         var editor = source ?? ResolveClipboardEditor(forMutation: false);
         if (editor is null || !IsLiveFindEditor(editor))
             return new FreeWClipboardTransferResult(FreeWClipboardTransferStatus.Unsupported);
+        var blockClipboard = editor.HasBodyBlockSelection;
+        var blockSelection = blockClipboard ? editor.CaptureClipboardSelectionStamp() : null;
         var shapeClipboard = editor.HasHeaderFooterShapeClipboardDomain;
         var shapeSelection = shapeClipboard ? editor.CaptureClipboardSelectionStamp() : null;
         var (document, ranges) = editor.GetSelectionRichSnapshot();
@@ -3781,7 +3783,15 @@ public sealed partial class MainWindow : Window
         // ...and alongside it FreeW's own flavour, which keeps what RTF/HTML cannot express — a content
         // control, a tracked change's author, a comment anchor — for a paste back into FreeW.
         TextDocument? nativeDocument = null;
-        if (shapeClipboard)
+        if (blockClipboard)
+        {
+            var fragment = editor.CaptureBodyBlockClipboardDocument();
+            if (fragment is null || !editor.HasBodyBlockSelection || !ReferenceEquals(editor.Document, document)
+                || !editor.MatchesClipboardSelectionStamp(blockSelection!))
+                return new FreeWClipboardTransferResult(FreeWClipboardTransferStatus.Unsupported);
+            richDocument = fragment; nativeDocument = fragment;
+        }
+        else if (shapeClipboard)
         {
             var fragment = DocumentShapeClipboardBuilder.Build(document, ranges);
             if (!editor.HasHeaderFooterShapeClipboardDomain || !ReferenceEquals(editor.Document, document)
