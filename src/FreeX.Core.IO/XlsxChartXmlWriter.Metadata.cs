@@ -158,6 +158,35 @@ internal static partial class XlsxChartXmlWriter
             : new XElement(chartNs + elementName, shapeProperties);
     }
 
+    private static XElement? ToSurfaceBandFormatsXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
+    {
+        var formats = chart.SurfaceBandFormats
+            .Where(band => band.Index >= 0 && band.Format is not null)
+            .GroupBy(band => band.Index)
+            .Select(group => group.Last())
+            .OrderBy(band => band.Index)
+            .Select(band =>
+            {
+                var shapeProperties = ToShapeProperties(
+                    chartNs,
+                    drawingNs,
+                    band.Format.FillThemeColor,
+                    band.Format.FillColor,
+                    band.Format.BorderThemeColor,
+                    band.Format.BorderColor,
+                    band.Format.BorderThickness);
+                return shapeProperties is null
+                    ? null
+                    : new XElement(chartNs + "bandFmt",
+                        new XElement(chartNs + "idx", new XAttribute("val", band.Index)),
+                        shapeProperties);
+            })
+            .Where(element => element is not null)
+            .ToArray();
+
+        return formats.Length == 0 ? null : new XElement(chartNs + "bandFmts", formats);
+    }
+
     private static XElement? ToExcelNativeDefault3DSurfaceFormatXml(
         ChartType chartType,
         XNamespace chartNs,

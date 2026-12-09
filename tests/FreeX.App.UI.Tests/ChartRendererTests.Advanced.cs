@@ -356,6 +356,55 @@ public sealed partial class ChartRendererTests
     }
 
     [Fact]
+    public void SurfaceRenderer_AppliesIndexedBandFormatToMeshAndLegend()
+    {
+        var sheetId = SheetId.New();
+        var fill = new CellColor(240, 20, 180);
+        var border = new CellColor(10, 200, 230);
+        var chart = new ChartModel
+        {
+            Type = ChartType.ThreeDSurface,
+            ShowLegend = true,
+            YAxisMinimum = 0,
+            YAxisMaximum = 30,
+            YAxisMajorUnit = 10,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 3)),
+            SurfaceBandFormats =
+            [
+                new ChartSurfaceBandFormatModel(1, new ChartSurfaceFormatModel
+                {
+                    FillColor = fill,
+                    BorderColor = border,
+                    BorderThickness = 2.25
+                })
+            ]
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "North"),
+                Cell(1, 3, "South"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "10"),
+                Cell(2, 3, "20"),
+                Cell(3, 1, "Q2"),
+                Cell(3, 2, "30"),
+                Cell(3, 3, "40")
+            ],
+            [],
+            []));
+
+        var expectedFill = OxyColor.FromRgb(fill.R, fill.G, fill.B);
+        var expectedBorder = OxyColor.FromRgb(border.R, border.G, border.B);
+        model.Annotations.OfType<PolygonAnnotation>()
+            .Should().Contain(annotation => annotation.Fill == expectedFill
+                && annotation.Stroke == expectedBorder
+                && annotation.StrokeThickness == 2.25,
+                "the WPF mesh paint and its legend use the same indexed band format");
+    }
+
+    [Fact]
     public void SurfaceRenderer_ParsesInvariantDecimalValues()
     {
         RunWithCulture("de-DE", () =>

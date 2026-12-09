@@ -184,6 +184,14 @@ public sealed partial class NativeJsonAdapter
         SanitizeChartSurfaceFormat(chart.FloorFormat);
         SanitizeChartSurfaceFormat(chart.SideWallFormat);
         SanitizeChartSurfaceFormat(chart.BackWallFormat);
+        chart.SurfaceBandFormats = chart.SurfaceBandFormats
+            .Where(band => band.Index >= 0 && band.Format is not null)
+            .GroupBy(band => band.Index)
+            .Select(group => group.Last())
+            .OrderBy(band => band.Index)
+            .ToList();
+        foreach (var band in chart.SurfaceBandFormats)
+            SanitizeChartSurfaceFormat(band.Format);
         ChartTrendlineSupportPolicy.NormalizeUnsupported(
             chart,
             UnsupportedChartTrendlineState.LabelFormatting |

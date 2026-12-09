@@ -224,6 +224,35 @@ internal static class XlsxChartFormattingReader
                 : result;
     }
 
+    public static List<ChartSurfaceBandFormatModel> ReadSurfaceBandFormats(XElement? surfaceChartElement)
+    {
+        if (surfaceChartElement is null)
+            return [];
+
+        var bandFormats = surfaceChartElement.Element(surfaceChartElement.Name.Namespace + "bandFmts");
+        if (bandFormats is null)
+            return [];
+
+        var result = new List<ChartSurfaceBandFormatModel>();
+        foreach (var bandFormat in bandFormats.Elements(surfaceChartElement.Name.Namespace + "bandFmt"))
+        {
+            if (!int.TryParse(bandFormat.Element(ChartNs + "idx")?.Attribute("val")?.Value,
+                    NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0)
+                continue;
+
+            var format = ReadSurfaceFormat(bandFormat);
+            if (format is not null)
+                result.Add(new ChartSurfaceBandFormatModel(index, format));
+        }
+
+        return result
+            .GroupBy(band => band.Index)
+            .Select(group => group.Last())
+            .OrderBy(band => band.Index)
+            .ToList();
+    }
+
     private static void ApplySurfaceFill(XElement shapeProperties, ChartSurfaceFormatModel result)
     {
         var solidFill = shapeProperties.Element(DrawingNs + "solidFill");

@@ -111,6 +111,8 @@ public sealed class ChartModel
     public ChartSurfaceFormatModel? FloorFormat { get; set; }
     public ChartSurfaceFormatModel? SideWallFormat { get; set; }
     public ChartSurfaceFormatModel? BackWallFormat { get; set; }
+    /// <summary>Explicit OOXML per-value-band formats for surface chart groups.</summary>
+    public List<ChartSurfaceBandFormatModel> SurfaceBandFormats { get; set; } = [];
     public int? BarGapWidth { get; set; }
     public int? BarOverlap { get; set; }
     public bool? VaryColorsByPoint { get; set; }

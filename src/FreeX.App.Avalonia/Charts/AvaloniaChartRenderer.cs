@@ -1924,7 +1924,7 @@ public sealed class AvaloniaChartRenderer
 
             var entryFormat = isPie || entry.WaterfallKind is not null || entry.IsSurfaceBand ? null : FindSeriesFormat(entry.SeriesIndex);
             IBrush swatchFill = entry.IsSurfaceBand
-                ? SolidBrush(SurfaceChartPlanner.ResolveBandColor(ThemePalette, entry.SeriesIndex))
+                ? SolidBrush(SurfaceChartPlanner.ResolveBandColor(ThemePalette, entry.SeriesIndex, _chart, _theme))
                 : entry.WaterfallKind is { } legendWaterfallKind
                 ? SolidBrush(ChartRenderPolicyPlanner.ResolveWaterfallBarColor(legendWaterfallKind, ThemePalette))
                 : entryFormat?.NoFill == true
@@ -1971,7 +1971,7 @@ public sealed class AvaloniaChartRenderer
             if (primitive.Points.Count < 2)
                 continue;
 
-            var paint = SurfaceChartPlanner.ResolvePaint(primitive, ThemePalette);
+            var paint = SurfaceChartPlanner.ResolvePaint(primitive, ThemePalette, _chart, _theme);
             var points = primitive.Points.Select(p => new AvaloniaPoint(p.X, p.Y)).ToList();
             if (primitive.Closed)
             {
