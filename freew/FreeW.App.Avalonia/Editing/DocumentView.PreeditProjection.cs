@@ -86,7 +86,8 @@ public sealed partial class DocumentView
 
     private PreeditRenderOwner? PrepareBodyPreedit(DocumentTextInputMethodClient client, TextInputMethodContext context)
     {
-        if (!IsBodyPreeditContext(context) || CaptureExternalMutationInvocation() is not { } invocation) return null;
+        if (!IsBodyPreeditContext(context) || context.Paragraph!.Runs.Any(run => run.StyleId is not null)
+            || CaptureExternalMutationInvocation() is not { } invocation) return null;
         var source = context.Document;
         var paragraph = context.Paragraph!;
         // DOCX omits a plain empty text run while the canonical model still owns it. Only a
@@ -152,6 +153,15 @@ public sealed partial class DocumentView
     {
         if (_isPreeditDrawingSurface || _textInputMethodClient is not { Context: { } context } previous
             || !IsBodyPreeditContext(context)) return;
+        // Styled literals can expose ordinary ranges without granting either legacy
+        // marked text or prepared composition. Refresh creates a base client with
+        // supportsPreedit:false if a previously promoted client must be retired.
+        if (context.Paragraph!.Runs.Any(run => run.StyleId is not null))
+        {
+            if (previous.SupportsPreedit)
+            { RetireTextInputMethodClient(); RefreshTextInputMethod(); }
+            return;
+        }
         if (previous.Preedit is { } prepared && prepared.IsCurrent(this)) return;
         ClearClientPreedit(previous);
         var eligible = PrepareBodyComposition(context) is not null;
