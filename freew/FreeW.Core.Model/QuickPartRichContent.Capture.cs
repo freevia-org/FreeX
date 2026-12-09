@@ -67,20 +67,38 @@ public static class QuickPartRichCapture
                 item.IncludesParagraphMark ? new(p.MarkFormatting) : null));
         }
         if (issues.Count != 0) return Unsupported(issues);
-        var styles = CaptureStyles(source, paragraphs, issues);
-        if (issues.Count != 0) return Unsupported(issues);
-        var theme = source.Theme;
-        var context = new QuickPartContextData(source.DefaultRun, source.DefaultParagraph, styles,
-            new(theme.Name, theme.HeadingFont, theme.BodyFont, theme.EffectSetName, theme.ColorScheme,
-                theme.NativeThemeXml, theme.NativeThemePartName, theme.NativeResources.Select(r => r.CopyPart()).ToArray()),
-            source.ThemeScriptFonts, CaptureFonts(source, paragraphs, styles),
-            source.Preserved.DocumentDefaults is { } defaults ? new(Xml(defaults.Original),
-                Xml(defaults.RunProjection), Xml(defaults.ParagraphProjection)) : null,
-            source.UseWordApplicationDefaultRunFormatting, source.UseWordApplicationDefaultLineSpacing,
-            source.CompatibilityMode, source.CompatibilityFlags, source.Preserved.ContentTypeDefaults);
+        var context = CaptureContext(source, paragraphs, issues);
+        if (context is null) return Unsupported(issues);
         if (!QuickPartRichContent.TryCreate(new(QuickPartRichContent.CurrentVersion, paragraphs, context), out var content, out var invalid))
             return new(QuickPartRichCaptureStatus.Unsupported, null, invalid);
         return new(QuickPartRichCaptureStatus.Captured, content, Array.Empty<QuickPartRichIssue>());
+    }
+
+    // Shared value capture only: neither this context nor its users grant insertion authority.
+    // Copy every mutable collection/byte program before returning to an awaiting UI workflow.
+    internal static QuickPartContextData? CaptureContext(TextDocument source,
+        IReadOnlyList<QuickPartParagraphData> paragraphs, List<QuickPartRichIssue> issues,
+        TextDocument? styleContext = null)
+    {
+        var styles = CaptureStyles(styleContext ?? source, paragraphs, issues);
+        if (issues.Count != 0) return null;
+        var theme = source.Theme;
+        return new(source.DefaultRun, QuickPartRichContent.CopyParagraphFormat(source.DefaultParagraph),
+            Array.AsReadOnly(styles.Select(QuickPartRichContent.CopyStyle).ToArray()),
+            new(theme.Name, theme.HeadingFont, theme.BodyFont, theme.EffectSetName, theme.ColorScheme,
+                theme.NativeThemeXml, theme.NativeThemePartName,
+                Array.AsReadOnly(theme.NativeResources.Select(resource => resource.CopyPart())
+                    .Select(part => part with { Bytes = part.Bytes.ToArray() }).ToArray())),
+            source.ThemeScriptFonts,
+            Array.AsReadOnly(CaptureFonts(source, paragraphs, styles).Select(font => font with
+            { Regular = font.Regular?.ToArray(), Bold = font.Bold?.ToArray(), Italic = font.Italic?.ToArray(),
+                BoldItalic = font.BoldItalic?.ToArray() }).ToArray()),
+            source.Preserved.DocumentDefaults is { } defaults ? new(Xml(defaults.Original),
+                Xml(defaults.RunProjection), Xml(defaults.ParagraphProjection)) : null,
+            source.UseWordApplicationDefaultRunFormatting, source.UseWordApplicationDefaultLineSpacing,
+            source.CompatibilityMode, Array.AsReadOnly(source.CompatibilityFlags.ToArray()),
+            new System.Collections.ObjectModel.ReadOnlyDictionary<string, string>(
+                new Dictionary<string, string>(source.Preserved.ContentTypeDefaults, StringComparer.OrdinalIgnoreCase)));
     }
 
     private static IReadOnlyList<DocumentStyle> CaptureStyles(TextDocument source,
