@@ -113,7 +113,7 @@ public sealed class HeaderFooterShapeDateTimeFieldTests
             void AssertInserted()
             {
                 target.PlainText.Should().Be("LEFT" + cache + "RIGHT");
-                var field = target.Runs.Should().ContainSingle(run => run.ComplexField is not null).Which;
+                var field = target.Runs.Should().ContainSingle(run => run.ComplexField != null).Which;
                 field.Text.Should().Be(cache); field.ComplexField!.Instruction.Trim().Should().Be(instruction);
                 field.ComplexField.Keyword.Should().Be(footer ? "TIME" : "DATE");
                 field.ComplexField.ShowCode.Should().BeFalse(); field.ComplexField.IsLocked.Should().BeFalse();
@@ -197,12 +197,12 @@ public sealed class HeaderFooterShapeDateTimeFieldTests
         paragraph.PlainText.Should().Be(inserted ? "LEFT" + cache + "RIGHT" : "LEFTTAILRIGHT");
         if (inserted)
         {
-            var field = paragraph.Runs.Should().ContainSingle(run => run.ComplexField is not null).Which;
+            var field = paragraph.Runs.Should().ContainSingle(run => run.ComplexField != null).Which;
             field.Text.Should().Be(cache); field.ComplexField!.Instruction.Trim().Should().Be(instruction);
         }
         else
         {
-            paragraph.Runs.Should().OnlyContain(run => run.ComplexField is null);
+            paragraph.Runs.Should().OnlyContain(run => run.ComplexField == null);
             var selected = paragraph.Runs.Single(run => run.Text == "TAIL");
             selected.StyleId.Should().Be("CaseUnderline"); selected.Formatting.Italic.Should().BeTrue();
             DocumentRunFormattingResolver.Resolve(fresh, paragraph, selected).Underline.Should().BeTrue();
