@@ -98,12 +98,20 @@ public sealed class BodyTabLeaderPdfParityTests
             var content = view.BuildPdfContent();
             using var output = new MemoryStream();
             FreeWAvaloniaPdfExport.Save(view, output).Backend.Should().Be(PdfExportBackend.Skia);
+            BodyTableGlyphPdfSaveTests.SaveEvidence($"tab-leader-{leader}-{secondPage}.pdf", output.ToArray());
             using var saved = PdfDocument.Open(output.ToArray());
             saved.NumberOfPages.Should().Be(secondPage ? 2 : 1);
             var savedPage = saved.GetPage(saved.NumberOfPages);
             string.Concat(savedPage.Letters.Where(letter => !string.IsNullOrWhiteSpace(letter.Value)).Select(letter => letter.Value)).Should().Be("AB");
             var savedPaths = savedPage.ExperimentalAccess.Paths
                 .Where(path => (path.IsStroked && IsInk(path.StrokeColor)) || (path.IsFilled && IsInk(path.FillColor))).ToArray();
+            BodyTableGlyphPdfSaveTests.SaveEvidence($"tab-leader-{leader}-{secondPage}-vectors.json",
+                System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(savedPaths.Select(path => new
+                {
+                    path.IsStroked, path.IsFilled, path.LineWidth, dash = path.LineDashPattern?.Array,
+                    subpaths = path.Select(subpath => subpath.Commands.OfType<PdfSubpath.Line>()
+                        .Select(line => new { x1 = line.From.X, y1 = line.From.Y, x2 = line.To.X, y2 = line.To.Y }).ToArray()).ToArray(),
+                })));
             var savedInk = savedPaths.Select(path =>
                 {
                     var points = path.SelectMany(subpath => subpath.Commands.OfType<PdfSubpath.Line>())
@@ -143,10 +151,39 @@ public sealed class BodyTabLeaderPdfParityTests
                 savedPaths.Should().ContainSingle();
                 if (savedPaths.Length == 1)
                 {
-                    savedPaths[0].LineDashPattern.Should().NotBeNull();
                     if (savedPaths[0].LineDashPattern is { } savedDash)
                         savedDash.Array.Select(length => (double)length).Should()
                             .Equal(expectedDash, (actual, expected) => Math.Abs(actual - expected) < .001);
+                    else
+                    {
+                        // Skia can lower a dash effect into separate physical subpaths instead
+                        // of emitting a PDF dash operator. Verify every painted dash and gap.
+                        var expectedPieces = new List<Rect>();
+                        var gap = nativeInk.Single();
+                        nativePen.DashStyle!.Offset.Should().Be(0);
+                        for (var x = gap.X; x < gap.Right; x += expectedDash.Sum())
+                            expectedPieces.Add(new Rect(x, gap.Y, Math.Min(expectedDash[0], gap.Right - x), gap.Height));
+                        var actualPieces = savedPaths[0].Select(subpath =>
+                        {
+                            var lines = subpath.Commands.OfType<PdfSubpath.Line>().ToArray();
+                            lines.Should().NotBeEmpty();
+                            var points = lines.SelectMany(line => new[] { line.From, line.To }).ToArray();
+                            if (savedPaths[0].IsStroked)
+                            {
+                                lines.Should().OnlyContain(line => Math.Abs(line.From.Y - line.To.Y) < .001,
+                                    "a lowered dashed stroke must consist of horizontal segments");
+                                return new Rect(points.Min(point => point.X), points.Min(point => point.Y) - (double)savedPaths[0].LineWidth / 2,
+                                    points.Max(point => point.X) - points.Min(point => point.X), (double)savedPaths[0].LineWidth);
+                            }
+                            savedPaths[0].IsFilled.Should().BeTrue();
+                            lines.Should().OnlyContain(line => Math.Abs(line.From.Y - line.To.Y) < .001 || Math.Abs(line.From.X - line.To.X) < .001,
+                                "outlined flat-cap dashes must have rectangular axis-aligned edges");
+                            return new Rect(points.Min(point => point.X), points.Min(point => point.Y),
+                                points.Max(point => point.X) - points.Min(point => point.X), points.Max(point => point.Y) - points.Min(point => point.Y));
+                        }).OrderBy(rect => rect.X).ToArray();
+                        actualPieces.Length.Should().BeGreaterThan(1, "a solid line is not a dashed leader");
+                        AssertBounds(actualPieces, expectedPieces.ToArray(), .03, "the actual saved dash segments and gaps");
+                    }
                 }
             }
         }, CancellationToken.None);
