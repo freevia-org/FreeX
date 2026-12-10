@@ -5253,8 +5253,7 @@ public sealed partial class DocumentView : Control
             for (var columnIndex = 0; columnIndex < _colCount - 1; columnIndex++)
             {
                 var gapCenterDip = _contentLeft
-                    + (columnIndex + 1) * (_colWidth + _colGap)
-                    - _colGap / 2;
+                    + NativeColumnOffset(columnIndex + 1) - _colGap / 2;
                 var pixelCenteredDip = Math.Floor(gapCenterDip) - 0.5;
                 var x = (pixelCenteredDip - _pageLeft) / PxPerPoint;
                 ops.Add(new Free.Shared.Pdf.PdfLine(
@@ -7027,7 +7026,8 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        // Body text layout uses _colWidth as the per-column wrap width.
+        BuildNativeColumnBands();
+        // _colWidth remains the shared/WPF representative; Native resolves an authored band per line.
         var textWidth = _colWidth;
         // Available text-area height per page (between top and bottom margin).
         // For Web/Draft this is effectively infinite so ReserveContentY never paginates.
@@ -10054,7 +10054,9 @@ public sealed partial class DocumentView : Control
         // Total left offset = list inset (already in leftInset) + paragraph indent.
         var paraLeftInset = leftInset + indentLeft;
         // Available width shrinks by both left+right paragraph indents.
-        var availableWidth = Math.Max(60, textWidth - leftInset - indentLeft - indentRight);
+        double AvailableWidth() => Math.Max(60, (_nativeColumnWidths is null ? textWidth
+            : NativeColumnWidthAt(PeekFirstLineContentY())) - leftInset - indentLeft - indentRight);
+        var availableWidth = AvailableWidth();
 
         _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
 
@@ -10111,7 +10113,7 @@ public sealed partial class DocumentView : Control
             // AV-COL: resolve column X for the list marker (same column as the paragraph's first line).
             var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = markerSlot % _colCount;
-            var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
+            var markerColLeft  = _contentLeft + NativeColumnOffset(markerColIndex);
             var markerOffset = DocumentBodyParagraphLayoutPlanner.MarkerOffsetFromTextPt(
                 ResolveParagraphFmt(paragraph), markerWidth / PxPerPoint, 6 / PxPerPoint) * PxPerPoint;
             _markers.Add(new(markerColLeft + paraLeftInset + markerOffset, markerY, marker, markerFmt,
@@ -10258,6 +10260,20 @@ public sealed partial class DocumentView : Control
 
         while (i < cells.Count)
         {
+            if (_nativeColumnWidths is not null)
+            {
+                if (i == lineStart) BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                var natural = bodyLineMetrics.MinimumNaturalHeight;
+                for (var cellIndex = lineStart; cellIndex <= i; cellIndex++) natural = Math.Max(natural, heights[cellIndex]);
+                var previousColumn = NativeColumnIndexAt(_layoutContentY);
+                ReserveContentY(bodyLineMetrics.Measure(natural, pf, naturalLineHeightScale).AdvanceHeight);
+                availableWidth = AvailableWidth();
+                if (previousColumn != NativeColumnIndexAt(_layoutContentY) && i > lineStart)
+                {
+                    i = lineStart; lineWidth = 0; lastBreak = -1;
+                    continue;
+                }
+            }
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
             if (flowBreakKind != InlineFlowBreakKind.None)
             {
@@ -10438,6 +10454,14 @@ public sealed partial class DocumentView : Control
 
         {
             // Last (or only) line of the paragraph.
+            if (_nativeColumnWidths is not null)
+            {
+                BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                var natural = bodyLineMetrics.MinimumNaturalHeight;
+                for (var cellIndex = lineStart; cellIndex < cells.Count; cellIndex++) natural = Math.Max(natural, heights[cellIndex]);
+                ReserveContentY(bodyLineMetrics.Measure(natural, pf, naturalLineHeightScale).AdvanceHeight);
+                availableWidth = AvailableWidth();
+            }
             var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
@@ -10548,7 +10572,7 @@ public sealed partial class DocumentView : Control
         // AV-COL: compute the left edge of the column this line lands in.
         // slot = which column-slot (0-based across all pages); colIndex = slot % _colCount.
         var lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
-        var colLeft = _contentLeft + (lineSlot % _colCount) * (_colWidth + _colGap);
+        var colLeft = _contentLeft + NativeColumnOffset(lineSlot % _colCount);
 
         DocumentFloatingTextWrapLinePlan? wrapLinePlan = null;
         if (_wrapExclusions.Count > 0)
@@ -10818,7 +10842,7 @@ public sealed partial class DocumentView : Control
             return _contentLeft;
         var slot     = (int)(contentY / _layoutTextAreaHeight);
         var colIndex = slot % _colCount;
-        return _contentLeft + colIndex * (_colWidth + _colGap);
+        return _contentLeft + NativeColumnOffset(colIndex);
     }
 
     // ── AV-TAB: tab-stop resolution helpers ───────────────────────────────────────────────────────
@@ -12986,7 +13010,7 @@ public sealed partial class DocumentView : Control
                     // Gap centre X = left edge of next column minus half gap.
                     var gapCentreX = _surfacePlan.RenderedPageLeftDip(pi)
                         + (_contentLeft - _pageLeft)
-                        + (ci + 1) * (_colWidth + _colGap) - _colGap / 2;
+                        + NativeColumnOffset(ci + 1) - _colGap / 2;
                     var pixelCenteredX = Math.Floor(gapCentreX) - 0.5;
                     context.DrawLine(ColumnRulePen, new Point(pixelCenteredX, ruleTop), new Point(pixelCenteredX, ruleBottom));
                 }
@@ -13558,7 +13582,7 @@ public sealed partial class DocumentView : Control
             var line = sourceLines[index];
             var pageLeft = _surfacePlan.RenderedPageLeftDip(line.PageIndex);
             var columnLeft = pageLeft + (_contentLeft - _pageLeft)
-                + line.ColumnIndex * (_colWidth + _colGap);
+                + NativeColumnOffset(line.ColumnIndex);
             results.Add(new LineNumberRenderItem(
                 plan.Number,
                 plan.PageIndex,
@@ -13571,10 +13595,17 @@ public sealed partial class DocumentView : Control
         return results;
     }
 
-    private int ColumnIndexFor(double x) =>
-        _colCount <= 1 || _colWidth <= 0
-            ? 0
+    private int ColumnIndexFor(double x)
+    {
+        if (_nativeColumnWidths is not null)
+        {
+            for (var index = _colCount - 1; index > 0; index--)
+                if (x >= _contentLeft + NativeColumnOffset(index)) return index;
+            return 0;
+        }
+        return _colCount <= 1 || _colWidth <= 0 ? 0
             : Math.Clamp((int)Math.Floor((x - _contentLeft) / (_colWidth + _colGap)), 0, _colCount - 1);
+    }
 
     private int ColumnIndexForRenderedX(double x, int pageIndex)
     {

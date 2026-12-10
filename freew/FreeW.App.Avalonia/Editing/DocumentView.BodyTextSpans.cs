@@ -215,11 +215,11 @@ public sealed partial class DocumentView
     }
 
     private bool TryFormatShapedBodyParagraph(int block, Paragraph paragraph, double textWidth, double leftInset,
-        out BodyParagraphPlan plan)
+        out BodyParagraphPlan plan, double? columnStartY = null, int columnBreakBeforeLine = -1)
     {
         plan = null!;
         if (!BodyUsesShapedLiteralText(paragraph)) return false;
-        var prepared = FormatShapedBodyParagraph(block, paragraph, textWidth, leftInset);
+        var prepared = FormatShapedBodyParagraph(block, paragraph, textWidth, leftInset, columnStartY, columnBreakBeforeLine);
         bool supported;
         try
         {
@@ -256,7 +256,8 @@ public sealed partial class DocumentView
         return false;
     }
 
-    private BodyParagraphPlan FormatShapedBodyParagraph(int block, Paragraph paragraph, double textWidth, double leftInset)
+    private BodyParagraphPlan FormatShapedBodyParagraph(int block, Paragraph paragraph, double textWidth, double leftInset,
+        double? columnStartY = null, int columnBreakBeforeLine = -1)
     {
         var text = paragraph.PlainText;
         var stops = StringInfo.ParseCombiningCharacters(text).Append(text.Length).Distinct().ToArray();
@@ -278,7 +279,8 @@ public sealed partial class DocumentView
                 ModelAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
                 _ => global::Avalonia.Media.TextAlignment.Left,
             }, textWrapping: TextWrapping.Wrap);
-        return FormatBodyTextLines(paragraph, text, stops, pieces, source, pf, available, formattingProperties, casePlan);
+        return FormatBodyTextLines(paragraph, text, stops, pieces, source, pf, available, formattingProperties, casePlan,
+            columnStartY, columnBreakBeforeLine, leftInset + (pf.IndentLeftPt + pf.IndentRightPt) * PxPerPoint);
     }
 
     private (List<LiteralTextPiece> Pieces, List<(int Start, int End, TextRunProperties Properties)> Spans) BuildBodyTextPieces(Paragraph paragraph) =>
@@ -361,16 +363,29 @@ public sealed partial class DocumentView
     }
 
     private BodyParagraphPlan FormatBodyTextLines(Paragraph paragraph, string text, int[] stops, List<LiteralTextPiece> pieces,
-        ITextSource source, ParagraphFormatting pf, double available, TextParagraphProperties formattingProperties, BodyCasePlan? casePlan)
+        ITextSource source, ParagraphFormatting pf, double available, TextParagraphProperties formattingProperties, BodyCasePlan? casePlan,
+        double? columnStartY = null, int columnBreakBeforeLine = -1, double columnInset = 0)
     {
         var lineMetrics = BodyLineMetrics(paragraph, pf);
         var scale = BodyNaturalLineHeightScale(paragraph, pf);
+        var columnCursor = columnStartY ?? 0;
+        var trialY = columnCursor;
+        var useBands = _nativeColumnWidths is not null && columnStartY.HasValue;
+        (double ExtraInset, double Width) WidthAt(int index)
+        {
+            var extra = index == 0 ? Math.Max(0, pf.FirstLineIndentPt * PxPerPoint)
+                : Math.Max(0, -pf.FirstLineIndentPt * PxPerPoint);
+            var bandWidth = useBands ? Math.Max(60, NativeColumnWidthAt(trialY) - columnInset) : available;
+            return (extra, Math.Max(20, bandWidth - extra));
+        }
         var formatted = FormatLiteralTextLines(source, formattingProperties,
             index =>
             {
-                var extra = index == 0 ? Math.Max(0, pf.FirstLineIndentPt * PxPerPoint)
-                    : Math.Max(0, -pf.FirstLineIndentPt * PxPerPoint);
-                return (extra, Math.Max(20, available - extra));
+                trialY = columnCursor;
+                if (useBands && columnBreakBeforeLine > 0 && index == columnBreakBeforeLine
+                    && trialY % _layoutTextAreaHeight > 0)
+                    trialY = (Math.Floor(trialY / _layoutTextAreaHeight) + 1) * _layoutTextAreaHeight;
+                return WidthAt(index);
             }, line => lineMetrics.Measure(line.Height, pf, scale).AdvanceHeight,
             casePlan is { HasSmallCaps: true } ? offset =>
             {
@@ -383,7 +398,14 @@ public sealed partial class DocumentView
             {
                 var box = BodyCasePhysicalLineBox(paragraph, casePlan, pieces, line);
                 return (MeasureBodyCaseAdvance(paragraph, pf, box.NaturalHeight), box);
-            } : null);
+            } : null,
+            useBands ? (index, height) =>
+            {
+                // A line crossing a physical boundary cannot borrow the previous band again.
+                trialY = PeekContentYAt(trialY, height);
+                return WidthAt(index);
+            } : null,
+            useBands ? height => columnCursor = trialY + height : null);
         return new BodyParagraphPlan(text, stops, pieces, formatted.Lines, formatted.ShapeCache, casePlan);
     }
 
@@ -391,7 +413,9 @@ public sealed partial class DocumentView
         ITextSource source, TextParagraphProperties formattingProperties,
         Func<int, (double ExtraInset, double Width)> widthForLine, Func<TextLine, double> advanceForLine,
         Func<int, TextParagraphProperties>? propertiesForOffset = null,
-        Func<TextLine, (double Advance, BodyCaseLineBox Box)>? measureCaseLine = null)
+        Func<TextLine, (double Advance, BodyCaseLineBox Box)>? measureCaseLine = null,
+        Func<int, double, (double ExtraInset, double Width)>? widthForMeasuredLine = null,
+        Action<double>? lineAccepted = null)
     {
         var prepared = new List<PreparedLiteralLine>();
         // Split lines borrow pre-wrap shaped runs: keep this cache until all lines are disposed.
@@ -414,14 +438,25 @@ public sealed partial class DocumentView
                 BodyCaseLineBox? caseBox = null;
                 try
                 {
-                    if (measureCaseLine is not null)
+                    while (true)
                     {
-                        var measured = measureCaseLine(line); height = measured.Advance; caseBox = measured.Box;
+                        if (measureCaseLine is not null)
+                        {
+                            var measured = measureCaseLine(line); height = measured.Advance; caseBox = measured.Box;
+                        }
+                        else height = advanceForLine(line);
+                        if (widthForMeasuredLine is null) break;
+                        var adjusted = widthForMeasuredLine(prepared.Count, height);
+                        if (Math.Abs(adjusted.Width - width) < .001 && Math.Abs(adjusted.ExtraInset - extra) < .001) break;
+                        line.Dispose(); (extra, width) = adjusted;
+                        line = TextFormatter.Current.FormatLine(source, offset, width,
+                            propertiesForOffset?.Invoke(offset) ?? formattingProperties, previousLine?.TextLineBreak, shapeCache)
+                            ?? throw new InvalidOperationException("The destination column lost its shaped text line.");
                     }
-                    else height = advanceForLine(line);
                 }
                 catch { line.Dispose(); throw; }
                 prepared.Add(new(line, extra, width, height, caseBox));
+                lineAccepted?.Invoke(height);
                 offset += line.Length;
                 previousLine = line;
                 if (line.TextLineBreak?.TextEndOfLine is TextEndOfParagraph) break;
@@ -568,13 +603,24 @@ public sealed partial class DocumentView
 
     private bool TryLayoutShapedLiteralBody(int block, Paragraph paragraph, double textWidth, double leftInset, string? marker)
     {
-        if (!TryFormatShapedBodyParagraph(block, paragraph, textWidth, leftInset, out var plan)) return false;
-        _bodyTextRunCaches.Add(plan.ShapeCache);
+        var originalY = _layoutContentY;
+        var pf = ResolveBodyParagraphLayoutFormatting(block, paragraph);
+        var startY = originalY + pf.SpaceBeforePt * PxPerPoint;
+        if (!TryFormatShapedBodyParagraph(block, paragraph, textWidth, leftInset, out var plan,
+            _nativeColumnWidths is null ? null : startY)) return false;
+        var cached = false;
         var text = plan.Text;
         var stops = plan.Stops;
         var pieces = plan.Pieces;
         var prepared = plan.Lines;
-        var pf = ResolveBodyParagraphLayoutFormatting(block, paragraph);
+        bool Reformat(int breakBefore = -1)
+        {
+            if (!TryFormatShapedBodyParagraph(block, paragraph, textWidth, leftInset, out var replacement,
+                _layoutContentY, breakBefore)) return false;
+            DisposeBodyParagraphPlan(plan); plan = replacement;
+            prepared = plan.Lines; pieces = plan.Pieces;
+            return true;
+        }
         try
         {
             _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
@@ -585,8 +631,24 @@ public sealed partial class DocumentView
                 var follow = keepNext ? MeasureKeepWithNextFollowOnHeight(block, textWidth) : 0;
                 ReserveCompleteParagraph(prepared.Sum(item => item.Height) + (keepNext ? pf.SpaceAfterPt * PxPerPoint + follow : 0));
             }
+            if (_nativeColumnWidths is not null && _layoutContentY != startY && !Reformat())
+            { DisposeBodyParagraphPlan(plan); _layoutContentY = originalY; return false; }
+            var beforeWidowY = _layoutContentY;
             var widowBreak = !keep && !keepNext && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf)
                 ? PlanWidowOrphanBreak(prepared.Select(item => item.Height).ToArray()) : -1;
+            if (_nativeColumnWidths is not null && _layoutContentY != beforeWidowY && !Reformat())
+            { DisposeBodyParagraphPlan(plan); _layoutContentY = originalY; return false; }
+            if (_nativeColumnWidths is not null && widowBreak >= 0)
+            {
+                while (true)
+                {
+                    if (!Reformat(widowBreak))
+                    { DisposeBodyParagraphPlan(plan); _layoutContentY = originalY; return false; }
+                    if (widowBreak <= 0 || prepared.Count - widowBreak >= 2) break;
+                    widowBreak--;
+                }
+            }
+            _bodyTextRunCaches.Add(plan.ShapeCache); cached = true;
             for (var lineIndex = 0; lineIndex < prepared.Count; lineIndex++)
             {
                 var item = prepared[lineIndex];
@@ -648,6 +710,7 @@ public sealed partial class DocumentView
             // Do not leave the formatter's shaped buffers alive on a failed layout.
             foreach (var item in prepared)
                 if (!_bodyTextLines.Any(owned => ReferenceEquals(owned.Line, item.Line))) item.Line.Dispose();
+            if (!cached) plan.ShapeCache.Dispose();
             throw;
         }
     }
