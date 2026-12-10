@@ -23132,6 +23132,7 @@ public sealed partial class DocumentView : Control
         if (NormalizedSelection() is null)
             return;
 
+        if (kind == CaseKind.Capitalize && TryCapitalizeAsciiBodySelection()) return;
         ApplyRunFormattingToText(text => ChangeCase.Apply(text, kind));
     }
 
