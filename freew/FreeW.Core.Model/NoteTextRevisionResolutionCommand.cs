@@ -72,7 +72,7 @@ internal sealed class NoteTextRevisionResolutionCommand : IDocumentCommand, INot
     {
         // Paragraph ownership does not imply Run ownership: a public run list can alias another story.
         var count = TextDocumentStoryTraversal.EnumerateParagraphs(Owner.Document,
-            Owner.Document.Comments.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content),
+            Owner.Document.Comments.Values.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content),
             TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
                 | TextDocumentStoryTraversalOptions.IncludeNestedTables | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
             .Where(paragraph => !ReferenceEquals(paragraph, _address.Paragraph))
