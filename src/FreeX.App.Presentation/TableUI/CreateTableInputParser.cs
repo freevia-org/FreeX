@@ -33,31 +33,25 @@ public static class CreateTableInputParser
             return false;
         }
 
-        try
-        {
-            var trimmedRangeText = rangeText.Trim();
-            var range = trimmedRangeText.Contains(':', StringComparison.Ordinal)
-                ? GridRange.Parse(trimmedRangeText, sheetId)
-                : new GridRange(
-                    CellAddress.Parse(trimmedRangeText, sheetId),
-                    CellAddress.Parse(trimmedRangeText, sheetId));
-
-            if (range.End.Row <= range.Start.Row)
-            {
-                issue = CreateTableInputParseIssue.MinimumRows;
-                return false;
-            }
-
-            result = new CreateTableInputParseResult(
-                range,
-                firstRowHasHeaders,
-                tableStyleName?.Trim() ?? "");
-            return true;
-        }
-        catch (FormatException)
+        // The dialog pre-fills an absolute reference ($A$1:$D$5), and Excel also accepts a leading
+        // '=' and a single cell, so parse with the shared reference codec rather than plain A1.
+        var trimmedRangeText = rangeText.Trim().TrimStart('=').Trim();
+        if (!WorkbookRangeTextCodec.TryParseOnCurrentSheet(sheetId, trimmedRangeText, out var range))
         {
             issue = CreateTableInputParseIssue.InvalidRange;
             return false;
         }
+
+        if (range.End.Row <= range.Start.Row)
+        {
+            issue = CreateTableInputParseIssue.MinimumRows;
+            return false;
+        }
+
+        result = new CreateTableInputParseResult(
+            range,
+            firstRowHasHeaders,
+            tableStyleName?.Trim() ?? "");
+        return true;
     }
 }
