@@ -30,7 +30,25 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, true)]
-    public Task PublicCenterAlignsTheSelectedHfTextboxWithoutChangingOtherStories(bool footer, bool grouped) => Session.Dispatch<bool>(async () =>
+    public Task PublicCenterAlignsTheSelectedHfTextboxWithoutChangingOtherStories(bool footer, bool grouped) => Run(footer, grouped, false);
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, true)]
+    public Task RegisteredAlignmentIsSeparateFromUnsupportedParagraphOperations(bool footer, bool grouped) => Run(footer, grouped, true);
+
+    [Theory]
+    [InlineData(false, false, "tracking")]
+    [InlineData(true, true, "tracking")]
+    [InlineData(false, false, "protected")]
+    [InlineData(true, true, "protected")]
+    [InlineData(false, false, "locked")]
+    [InlineData(true, true, "locked")]
+    [InlineData(false, false, "stale")]
+    [InlineData(true, true, "stale")]
+    public Task UnavailableTextboxAlignmentCannotBorrowTheBodyCaret(bool footer, bool grouped, string refusal) => Run(footer, grouped, true, refusal);
+
+    private static Task Run(bool footer, bool grouped, bool ribbon, string? refusal = null) => Session.Dispatch<bool>(async () =>
     {
         using var temporary = new TestTemporaryDirectory(nameof(HeaderFooterShapeParagraphAlignmentTests));
         var path = Path.Combine(temporary.Path, "source.docx"); DocxWriter.Write(Create(footer, grouped), path);
@@ -46,7 +64,7 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
                 quickPartLibrary: QuickPartLibrary.LoadFromPath(null),
                 createAutosaveSession: ports =>
                 {
-                    var session = new FreeWAutosaveSession(ports, store, "hf-clear-ribbon-" + Guid.NewGuid().ToString("N"));
+                    var session = new FreeWAutosaveSession(ports, store, "hf-alignment-" + Guid.NewGuid().ToString("N"));
                     autosaves.Add(session); return session;
                 }) { Width = 1920, Height = 1100 };
             window.Show(); Layout(window); var view = window.Editor; view.Focus().Should().BeTrue();
@@ -90,7 +108,47 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
             var boundsBefore = instance.Bounds;
             var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
             using var observer = owner.Editing.ObserveCommittedTransitions(transitions.Add, faults.Add);
-            view.SetAlignment(FreeW.Core.Model.TextAlignment.Center); Layout(window);
+            if (refusal is not null)
+            {
+                if (refusal == "tracking") document.TrackRevisions = true;
+                else if (refusal == "protected") document.Protection = new(ProtectionMode.ReadOnly);
+                else if (refusal == "locked") target.Runs[1].Control = new ContentControl(ContentControlKind.RichText,
+                    LockMode: ContentControlLockMode.ContentLocked);
+                else
+                {
+                    var copy = DocumentModelCloner.CloneParagraph(anchor, RevisionClonePolicy.Preserve).Runs[1];
+                    if (grouped) drawing.DrawingGroup = copy.DrawingGroup; else drawing.Shape = copy.Shape;
+                }
+                var unavailable = Snapshot(document); var unavailableState = owner.Editing.GetCommittedState();
+                view.CanAlignParagraphSelection.Should().BeFalse();
+                foreach (var id in new[] { "freew.align-left", "freew.align-center", "freew.align-right", "freew.align-justify" })
+                {
+                    var command = Command(window, id);
+                    command.Should().BeAssignableTo<IRibbonStatefulCommand>().Which.GetState().IsEnabled.Should().BeFalse();
+                    command.Execute(RibbonCommandContext.Empty);
+                }
+                view.SetAlignment(FreeW.Core.Model.TextAlignment.Center);
+                Snapshot(document).Should().Be(unavailable); owner.Editing.GetCommittedState().Should().Be(unavailableState);
+                transitions.Should().BeEmpty(); faults.Should().BeEmpty(); view.CanUndo.Should().BeFalse();
+                return true;
+            }
+            view.CanAlignParagraphSelection.Should().BeTrue();
+            view.CanFormatParagraphSelection.Should().BeFalse("other H/F textbox paragraph operations remain unsupported");
+            foreach (var id in new[] { "freew.bullets", "freew.keep-with-next", "freew.paragraph-dialog" })
+            {
+                var command = Command(window, id);
+                command.Should().BeAssignableTo<IRibbonStatefulCommand>().Which.GetState().IsEnabled.Should().BeFalse();
+                command.Execute(RibbonCommandContext.Empty);
+            }
+            Snapshot(document).Should().Be(before); transitions.Should().BeEmpty();
+            if (ribbon)
+            {
+                foreach (var id in new[] { "freew.align-left", "freew.align-center", "freew.align-right", "freew.align-justify" })
+                    Command(window, id).Should().BeAssignableTo<IRibbonStatefulCommand>().Which.GetState().IsEnabled.Should().BeTrue();
+                Command(window, "freew.align-center").Execute(RibbonCommandContext.Empty);
+            }
+            else view.SetAlignment(FreeW.Core.Model.TextAlignment.Center);
+            Layout(window);
             target.Formatting.Alignment.Should().Be(FreeW.Core.Model.TextAlignment.Center,
                 "the selected editable H/F textbox owns alignment, never the dormant BODY caret");
             target.Formatting.AlignmentIsSet.Should().BeTrue();

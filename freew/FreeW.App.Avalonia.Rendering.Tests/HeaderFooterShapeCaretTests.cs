@@ -276,8 +276,8 @@ public sealed class HeaderFooterShapeCaretTests
         view.PasteKeepSourceFormatting(incoming).Should().BeFalse(); view.InsertDocument(incoming);
         view.CanOpenFontDialogForCurrentTextTarget().Should().BeTrue(); view.CaptureNamedStyleTarget().Should().BeNull();
         // Selected character formatting is now admitted separately; unsupported rich insertion,
-        // named styles and paragraph changes must still leave this exact HF source untouched.
-        view.CanFormatParagraphSelection.Should().BeFalse(); view.SetAlignment(FreeW.Core.Model.TextAlignment.Center);
+        // named styles and non-alignment paragraph changes must still leave this exact HF source untouched.
+        view.CanFormatParagraphSelection.Should().BeFalse(); view.ToggleKeepWithNext();
         SamePayload(before, fixture.Document); fixture.Owner.GetCommittedState().Should().Be(unsupportedState); view.SelectedText.Should().Be("A"); view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeTrue();
     });
 
