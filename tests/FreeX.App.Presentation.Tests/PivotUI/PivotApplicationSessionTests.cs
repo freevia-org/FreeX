@@ -128,6 +128,53 @@ public sealed class PivotApplicationSessionTests
     }
 
     [Fact]
+    public void ExecuteCreateOnNewWorksheet_SelectsTheCreatedReportForFieldListDisplay()
+    {
+        var workbook = new Workbook("Book");
+        var source = workbook.AddSheet("Data");
+        source.SetCell(new CellAddress(source.Id, 1, 1), new TextValue("Region"));
+        source.SetCell(new CellAddress(source.Id, 1, 2), new TextValue("Sales"));
+        source.SetCell(new CellAddress(source.Id, 2, 1), new TextValue("North"));
+        source.SetCell(new CellAddress(source.Id, 2, 2), new NumberValue(12));
+        source.SetCell(new CellAddress(source.Id, 3, 1), new TextValue("South"));
+        source.SetCell(new CellAddress(source.Id, 3, 2), new NumberValue(8));
+        var sourceRange = new GridRange(
+            new CellAddress(source.Id, 1, 1),
+            new CellAddress(source.Id, 3, 2));
+        var references = new Dictionary<string, GridRange>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["source"] = sourceRange,
+        };
+
+        bool Resolve(SheetId _, string reference, out GridRange range) => references.TryGetValue(reference, out range);
+
+        PivotCommandExecutionResult Execute(IWorkbookCommand command, string _)
+        {
+            var outcome = command.Apply(new TestCommandContext(workbook));
+            return new PivotCommandExecutionResult(
+                outcome.Success,
+                outcome.ErrorMessage,
+                outcome.IsNoOp,
+                outcome.AffectedCells);
+        }
+
+        var session = new PivotApplicationSession(workbook, Resolve, Execute);
+        var plan = session.PlanCreate(
+            source.Id,
+            new PivotCreateSubmission("source", PivotDestinationKind.NewWorksheet, null, OpenFieldList: true));
+
+        var outcome = session.Execute(plan);
+
+        outcome.Success.Should().BeTrue();
+        outcome.Transition.RefreshFieldList.Should().BeTrue();
+        var destination = workbook.Sheets.Single(sheet => sheet.Id != source.Id && sheet.PivotTables.Count > 0);
+        var reportAnchor = destination.PivotTables.Should().ContainSingle().Which.TargetRange.Start;
+        outcome.Transition.ActivateSheetId.Should().Be(destination.Id);
+        outcome.Transition.SelectionRange.Should().Be(new GridRange(reportAnchor, reportAnchor));
+        outcome.Transition.EnsureVisible.Should().Be(reportAnchor);
+    }
+
+    [Fact]
     public void PlanCreate_RejectsMissingValueAndCrossSheetDestination()
     {
         var fixture = new Fixture();
