@@ -222,6 +222,69 @@ public sealed class SurfaceLayoutTests
     }
 
     [Fact]
+    public void ThreeDSurface_PerspectiveChangesProjectedGeometry()
+    {
+        var parallel = ThreeDSurfacePoints(new Chart3DViewModel { Perspective = 0 });
+        var perspective = ThreeDSurfacePoints(new Chart3DViewModel { Perspective = 100 });
+
+        perspective.Should().HaveCount(parallel.Length);
+        perspective.Zip(parallel).Any(pair =>
+                Math.Abs(pair.First.X - pair.Second.X) > 1e-6 || Math.Abs(pair.First.Y - pair.Second.Y) > 1e-6)
+            .Should().BeTrue("a nonzero perspective should distort the normalized surface mesh");
+    }
+
+    [Fact]
+    public void ThreeDSurface_OmittedPerspectiveUsesTheSchemaDefault()
+    {
+        var omitted = ThreeDSurfacePoints(new Chart3DViewModel());
+        var explicitDefault = ThreeDSurfacePoints(new Chart3DViewModel { Perspective = 30 });
+
+        omitted.Should().Equal(explicitDefault);
+    }
+
+    [Fact]
+    public void ThreeDSurface_LegacyDoubledPerspectiveMapsToTheChartRange()
+    {
+        var standardMaximum = ThreeDSurfacePoints(new Chart3DViewModel { Perspective = 100 });
+        var legacyMaximum = ThreeDSurfacePoints(new Chart3DViewModel { Perspective = 200 });
+
+        legacyMaximum.Should().Equal(standardMaximum);
+    }
+
+    [Fact]
+    public void ThreeDSurface_RightAngleAxesIgnoresPerspective()
+    {
+        var noPerspective = ThreeDSurfacePoints(new Chart3DViewModel { RightAngleAxes = true, Perspective = 0 });
+        var maximumPerspective = ThreeDSurfacePoints(new Chart3DViewModel { RightAngleAxes = true, Perspective = 100 });
+
+        maximumPerspective.Should().Equal(noPerspective);
+    }
+
+    [Theory]
+    [InlineData(-90, 0)]
+    [InlineData(90, 359)]
+    public void ThreeDSurface_MaximumPerspectiveRemainsFiniteAndInsidePlot(int rotationX, int rotationY)
+    {
+        var chart = Chart(ChartType.ThreeDSurface, c => c.ThreeDView = new Chart3DViewModel
+        {
+            RotationX = rotationX,
+            RotationY = rotationY,
+            HeightPercent = 500,
+            DepthPercent = 2000,
+            Perspective = 100,
+            RightAngleAxes = false
+        });
+        var layout = ChartLayoutEngine.Layout(Request(
+            chart,
+            ["A", "B", "C"],
+            [Series(0, "S1", 3, 9, 4), Series(1, "S2", 8, 2, 6), Series(2, "S3", 5, 7, 1)]));
+        var points = layout.Series[0].SurfacePrimitives.SelectMany(p => p.Points).ToArray();
+
+        points.Should().NotBeEmpty();
+        points.Should().OnlyContain(p => double.IsFinite(p.X) && double.IsFinite(p.Y) && Inside(p, StandardPlot));
+    }
+
+    [Fact]
     public void WireframeThreeDSurface_DrawsBandColouredMeshLines_WithoutFills()
     {
         var layout = ChartLayoutEngine.Layout(Request(
@@ -279,6 +342,22 @@ public sealed class SurfaceLayoutTests
     private static bool Inside(LayoutPoint p, PlotRect plot) =>
         p.X >= plot.X - 1e-6 && p.X <= plot.X + plot.Width + 1e-6 &&
         p.Y >= plot.Y - 1e-6 && p.Y <= plot.Y + plot.Height + 1e-6;
+
+    private static LayoutPoint[] ThreeDSurfacePoints(Chart3DViewModel view)
+    {
+        var chart = Chart(ChartType.ThreeDSurface, c =>
+        {
+            c.YAxisMinimum = 0;
+            c.YAxisMaximum = 10;
+            c.YAxisMajorUnit = 5;
+            c.ThreeDView = view;
+        });
+        return ChartLayoutEngine.Layout(Request(
+            chart,
+            ["A", "B", "C"],
+            [Series(0, "S1", 0, 9, 3), Series(1, "S2", 7, 2, 10), Series(2, "S3", 4, 8, 1)]))
+            .Series[0].SurfacePrimitives.SelectMany(p => p.Points).ToArray();
+    }
 
     [Fact]
     public void Surface_EmptySeriesOrCategories_ReturnsEmptyLayout()
