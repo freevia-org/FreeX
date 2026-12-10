@@ -19080,6 +19080,24 @@ and {0} more.</value>
   <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
     <value>Πάχος περιγράμματος</value>
   </data>
+  <data name="ChartFormatPane_3DRotationX" xml:space="preserve">
+    <value>Ανύψωση</value>
+  </data>
+  <data name="ChartFormatPane_3DHeightPercent" xml:space="preserve">
+    <value>Ύψος (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRotationY" xml:space="preserve">
+    <value>Περιστροφή (°)</value>
+  </data>
+  <data name="ChartFormatPane_3DDepthPercent" xml:space="preserve">
+    <value>Βάθος (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRightAngleAxes" xml:space="preserve">
+    <value>Ορθογώνιοι άξονες</value>
+  </data>
+  <data name="ChartFormatPane_3DPerspective" xml:space="preserve">
+    <value>Προοπτική</value>
+  </data>
   <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
     <value>Εμφάνιση ετικετών άξονα</value>
   </data>

@@ -18211,6 +18211,24 @@ and {0} more.</value>
   <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
     <value>Kantlinjetykkelse</value>
   </data>
+  <data name="ChartFormatPane_3DRotationX" xml:space="preserve">
+    <value>Elevasjon</value>
+  </data>
+  <data name="ChartFormatPane_3DHeightPercent" xml:space="preserve">
+    <value>Høyde (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRotationY" xml:space="preserve">
+    <value>Rotasjon (°)</value>
+  </data>
+  <data name="ChartFormatPane_3DDepthPercent" xml:space="preserve">
+    <value>Dybde (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRightAngleAxes" xml:space="preserve">
+    <value>Rettvinklede akser</value>
+  </data>
+  <data name="ChartFormatPane_3DPerspective" xml:space="preserve">
+    <value>Perspektiv</value>
+  </data>
   <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
     <value>Vis akseetiketter</value>
   </data>
