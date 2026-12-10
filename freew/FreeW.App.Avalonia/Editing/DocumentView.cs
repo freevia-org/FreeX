@@ -3712,6 +3712,7 @@ public sealed partial class DocumentView : Control
         var pagesOps = new List<List<Free.Shared.Pdf.PdfDrawOp>>();
         var pageLinkOverlays = new List<List<Free.Shared.Pdf.PdfLinkOverlay>>();
         var pageNamedDestinations = new List<List<Free.Shared.Pdf.PdfNamedDestination>>();
+        AppendPdfBodyTabLeaders(pagesOps, pageHeightPt);
 
         var runStartX = 0.0;
         var runEndX = 0.0;
