@@ -65,6 +65,14 @@ public sealed record RibbonGroup(
     /// continue to expose only the group's primary commands.
     /// </summary>
     public RibbonGroupLauncher? Launcher { get; init; }
+
+    /// <summary>
+    /// Optional authored key tip for the group's collapsed overflow button. Office uses a Z prefix
+    /// (Excel Home: ZL Clipboard, ZF Font, ZA Alignment, ZN Number, ZC Cells, ZE Editing) so it never
+    /// shadows the key tips of the commands inside the group. When absent, renderers derive one from
+    /// the header.
+    /// </summary>
+    public string? CollapsedKeyTip { get; init; }
 }
 
 /// <summary>Command and accessible tooltip metadata for a ribbon group's dialog launcher.</summary>

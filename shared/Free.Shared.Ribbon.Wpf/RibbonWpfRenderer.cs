@@ -83,8 +83,8 @@ public static class RibbonWpfRenderer
 
             var full = (FrameworkElement)BuildGroup(group, resourceHost, registry, stateStore, options);
             var captured = group;
-            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.DeriveGroupKeyTip(
-                group.Header,
+            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(
+                group,
                 usedGroupKeyTips);
             panel.Children.Add(new RibbonGroupHost(
                 group,

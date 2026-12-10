@@ -69,6 +69,7 @@ public sealed class RibbonGroupBuilder
     private readonly List<RibbonControl> _controls = new();
     private RibbonGroupSizing _sizing = RibbonGroupSizing.Default;
     private RibbonGroupLauncher? _launcher;
+    private string? _collapsedKeyTip;
 
     internal RibbonGroupBuilder(string id, string header, string? keyTip, int priority)
     {
@@ -209,9 +210,17 @@ public sealed class RibbonGroupBuilder
         return this;
     }
 
+    /// <summary>The key tip the group's collapsed overflow button shows (Excel uses Z + a letter, e.g. ZN).</summary>
+    public RibbonGroupBuilder CollapsedKeyTip(string keyTip)
+    {
+        _collapsedKeyTip = keyTip;
+        return this;
+    }
+
     internal RibbonGroup Build() => new(_id, _header, _keyTip, _priority, _controls.ToArray(), _sizing)
     {
-        Launcher = _launcher
+        Launcher = _launcher,
+        CollapsedKeyTip = _collapsedKeyTip
     };
 }
 

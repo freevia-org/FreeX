@@ -29,6 +29,7 @@ public static class HomeRibbonDefinition
     public static RibbonTab HomeTab() => new RibbonDefinitionBuilder()
         .Tab("HomeTab", "Home", "H", tab => tab
             .Group("HomeClipboardGroup", "Clipboard", "C", priority: 95, g => g
+                .CollapsedKeyTip("ZL")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive with { KeepLargeControlsWhenCompact = true })
                 .SplitButton("Paste", "Paste", HomeRibbonMenus.Paste, control => control with
                 {
@@ -46,6 +47,7 @@ public static class HomeRibbonDefinition
                 .Medium("Format Painter", "Format Painter", Ico.FormatPainter, "FP"))
 
             .Group("HomeFontGroup", "Font", "F", priority: 90, g => g
+                .CollapsedKeyTip("ZF")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
                 .DialogLauncher("Format Cells Font", "Font dialog", "Open Format Cells on the Font tab.")
                 .ComboBox("Font", "Font", c => c with
@@ -71,6 +73,7 @@ public static class HomeRibbonDefinition
                 .Icon("Font Color", "Font Color", Ico.Color, "FC", dropdown: true))
 
             .Group("HomeAlignmentGroup", "Alignment", "A", priority: 80, g => g
+                .CollapsedKeyTip("ZA")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
                 .DialogLauncher("Format Cells Alignment", "Alignment dialog", "Open Format Cells on the Alignment tab.")
                 .IconToggle("Top Align", "Top Align", Ico.Align, "AT")
@@ -89,6 +92,7 @@ public static class HomeRibbonDefinition
                 .Medium("Merge & Center", "Merge & Center", Ico.Merge, "M", menu: HomeRibbonMenus.MergeCenter))
 
             .Group("HomeNumberGroup", "Number", "N", priority: 70, g => g
+                .CollapsedKeyTip("ZN")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
                 .DialogLauncher("Format Cells Number", "Number dialog", "Open Format Cells on the Number tab.")
                 .ComboBox("Number Format", "Number Format", c => c with
@@ -113,12 +117,14 @@ public static class HomeRibbonDefinition
                 .Large("Cell Styles", "Cell Styles", Ico.Theme, "J", menu: HomeRibbonMenus.CellStyles))
 
             .Group("HomeCellsGroup", "Cells", "E", priority: 65, g => g
+                .CollapsedKeyTip("ZC")
                 .Sizing(RibbonGroupSizing.OfficeAdaptive)
                 .Large("Insert", "Insert", Ico.Insert, "I", menu: HomeRibbonMenus.Insert)
                 .Large("Delete", "Delete", Ico.Delete, "D", menu: HomeRibbonMenus.Delete)
                 .Large("Format", "Format", Ico.Size, "O", menu: HomeRibbonMenus.Format))
 
             .Group("HomeEditingGroup", "Editing", "G", priority: 40, g => g
+                .CollapsedKeyTip("ZE")
                 .Sizing(EditingSizing)
                 .Medium("AutoSum", "AutoSum", Ico.Sum, "U", menu: HomeRibbonMenus.AutoSum)
                 .Medium("Fill", "Fill", Ico.Fill, "FI", menu: HomeRibbonMenus.Fill)

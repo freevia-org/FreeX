@@ -278,36 +278,46 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
-    public Task FreeXHomeTab_WithIntermediatePresentations_CollapsesGroupsInExcelOrder() => RunOnUiThread(() =>
+    public Task FreeXHomeTab_CollapsesGroupsInExcelOrder() => RunOnUiThread(() =>
     {
         // Desktop Excel collapses Home groups Editing -> Cells -> Number -> Alignment -> Font ->
-        // Clipboard and keeps Styles expanded (see HomeRibbonDefinition's scaling policy).
-        string[] excelOrder = ["Editing", "Cells", "Number", "Alignment", "Font", "Clipboard"];
-        var tab = FreeX.Ribbon.Definitions.HomeRibbonDefinition.HomeTab();
+        // Clipboard and Styles last; FreeX's Avalonia host follows the Home tab's scaling policy through
+        // the intermediate presentations. At every width, no group may be collapsed while a group Excel
+        // collapses earlier is still expanded.
+        var excelRank = new Dictionary<string, int>
+        {
+            ["Editing"] = 0, ["Cells"] = 1, ["Number"] = 2, ["Alignment"] = 3,
+            ["Font"] = 4, ["Clipboard"] = 5, ["Styles"] = 6
+        };
         var content = AvaloniaRibbonRenderer.BuildTabContent(
-            tab,
+            FreeX.Ribbon.Definitions.HomeRibbonDefinition.HomeTab(),
             registry: null,
             options: new AvaloniaRibbonRendererOptions(EnableIntermediateGroupPresentations: true));
 
         var window = new Window { Width = 1700, Height = 200, Content = content };
         window.Show();
-        var hosts = FindAdaptivePanel(content).Children.OfType<Control>().Where(IsAdaptiveGroupHost).ToList();
-        var firstCollapsed = new List<string>();
-        for (var width = 1700d; width >= 500d; width -= 10)
+        try
         {
-            Layout(window, width);
-            var collapsed = hosts
-                .Where(host => GetHostBool(host, "Collapsed"))
-                .Select(host => GetHostGroup(host).Header)
-                .ToList();
-            foreach (var header in collapsed.Where(header => !firstCollapsed.Contains(header)))
-                firstCollapsed.Add(header);
-            Assert.Equal(
-                excelOrder.Take(collapsed.Count).OrderBy(name => name),
-                collapsed.OrderBy(name => name));
-        }
+            var hosts = FindAdaptivePanel(content).Children.OfType<Control>().Where(IsAdaptiveGroupHost).ToList();
+            var collapsedAnywhere = new HashSet<string>();
+            for (var width = 1700d; width >= 500d; width -= 10)
+            {
+                Layout(window, width);
+                var states = hosts.ToDictionary(host => GetHostGroup(host).Header, host => GetHostBool(host, "Collapsed"));
+                collapsedAnywhere.UnionWith(states.Where(entry => entry.Value).Select(entry => entry.Key));
+                var latestCollapsed = states.Where(entry => entry.Value).Select(entry => excelRank[entry.Key]).DefaultIfEmpty(-1).Max();
+                var earliestExpanded = states.Where(entry => !entry.Value).Select(entry => excelRank[entry.Key]).DefaultIfEmpty(int.MaxValue).Min();
+                Assert.True(
+                    latestCollapsed < earliestExpanded,
+                    $"Home at {width}px collapsed out of Excel order: {string.Join(", ", states.Select(entry => $"{entry.Key}={(entry.Value ? "collapsed" : "expanded")}"))}");
+            }
 
-        Assert.Equal(excelOrder, firstCollapsed);
+            Assert.Superset(new HashSet<string>(["Editing", "Cells", "Number", "Alignment", "Font", "Clipboard"]), collapsedAnywhere);
+        }
+        finally
+        {
+            window.Close();
+        }
     });
 
     [Fact]

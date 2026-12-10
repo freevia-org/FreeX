@@ -556,8 +556,8 @@ public static partial class AvaloniaRibbonRenderer
         {
             if (!first)
                 panel.Children.Add(BuildGroupDivider(resolvedPalette));
-            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.DeriveGroupKeyTip(
-                group.Header,
+            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(
+                group,
                 usedGroupKeyTips);
             panel.Children.Add(new AvaloniaRibbonGroupHost(
                 group,

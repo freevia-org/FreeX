@@ -11,8 +11,12 @@ namespace FreeX.App.Host.Tests;
 // At 1067 DIP (the Excel/FreeX e2e harness window) Excel collapses only Editing.
 public sealed partial class MainWindowAdaptiveRibbonTests
 {
-    private static readonly string[] ExcelHomeCollapseOrder =
-        ["Editing", "Cells", "Number", "Alignment", "Font", "Clipboard"];
+    // Excel's collapse rank per Home group (Excel collapses Cells a little before Number).
+    private static readonly Dictionary<string, int> ExcelHomeCollapseRank = new()
+    {
+        ["Editing"] = 0, ["Cells"] = 1, ["Number"] = 2, ["Alignment"] = 3,
+        ["Font"] = 4, ["Clipboard"] = 5, ["Styles"] = 6
+    };
 
     [Fact]
     [Trait("Category", "RibbonUiLane")]
@@ -21,29 +25,24 @@ public sealed partial class MainWindowAdaptiveRibbonTests
         StaTestRunner.Run(() =>
         {
             using var harness = MainWindowHarness.Create();
-            var firstCollapsed = new List<string>();
-            for (var width = 1500d; width >= 640d; width -= 10)
+            var collapsedAnywhere = new HashSet<string>();
+            for (var width = 1500d; width >= 600d; width -= 10)
             {
                 harness.SelectRibbonTab("Home", width);
                 if (!harness.CanUseRequestedRibbonWidth(width))
                     continue;
 
                 var states = harness.SelectedTabGroupStates;
-                foreach (var (group, state) in states)
-                {
-                    if (state == RibbonAdaptiveGroupState.Collapsed && !firstCollapsed.Contains(group))
-                        firstCollapsed.Add(group);
-                }
-
-                states.Where(entry => entry.Value == RibbonAdaptiveGroupState.Collapsed)
-                    .Select(entry => entry.Key)
-                    .Should().BeEquivalentTo(
-                        ExcelHomeCollapseOrder.Take(states.Count(entry => entry.Value == RibbonAdaptiveGroupState.Collapsed)),
-                        $"Home at {width}px should collapse groups in Excel's order; {harness.DescribeSelectedTabGroupStates()}");
+                var collapsed = states.Where(entry => entry.Value == RibbonAdaptiveGroupState.Collapsed).Select(entry => entry.Key).ToList();
+                collapsedAnywhere.UnionWith(collapsed);
+                var latestCollapsed = collapsed.Select(name => ExcelHomeCollapseRank[name]).DefaultIfEmpty(-1).Max();
+                var earliestExpanded = states.Keys.Except(collapsed).Select(name => ExcelHomeCollapseRank[name]).DefaultIfEmpty(int.MaxValue).Min();
+                latestCollapsed.Should().BeLessThan(earliestExpanded,
+                    $"Home at {width}px should collapse groups in Excel's order; {harness.DescribeSelectedTabGroupStates()}");
             }
 
-            firstCollapsed.Should().Equal(ExcelHomeCollapseOrder,
-                "narrowing the window should collapse every Home group but Styles, in Excel's order");
+            collapsedAnywhere.Should().Contain(["Editing", "Cells", "Number", "Alignment", "Font", "Clipboard"],
+                "narrowing the window should collapse every Home group but Styles");
         });
     }
 

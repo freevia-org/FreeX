@@ -5,6 +5,7 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Free.Shared.Ribbon.KeyTips;
 using Free.Shared.Ribbon.Wpf;
 using FreeX.App.Presentation.Ribbon;
 
@@ -127,12 +128,80 @@ public partial class MainWindow
             return;
         }
 
+        if (_ribbonKeyTipSession.Scope != RibbonKeyTipScope.Menu)
+        {
+            switch (TryRouteCollapsedGroupCommandKeyTip(step.Input))
+            {
+                case CollapsedGroupKeyTipRoute.Invoked:
+                    ExitRibbonKeyTipMode();
+                    return;
+                case CollapsedGroupKeyTipRoute.OpenedMenu:
+                    return;
+            }
+        }
+
         if (_ribbonKeyTipSession.Scope != RibbonKeyTipScope.Menu &&
-            !HasVisibleCommandKeyTipPrefix(step.Input))
+            !HasVisibleCommandKeyTipPrefix(step.Input) &&
+            !HasCollapsedGroupCommandKeyTipPrefix(step.Input))
         {
             ExitRibbonKeyTipMode();
         }
     }
+
+    private enum CollapsedGroupKeyTipRoute { None, Invoked, OpenedMenu }
+
+    // Excel keeps a command's key tip working while its group is collapsed: with Home's Number group
+    // folded into one button, Alt, H, P still applies Percent Style. Resolve the typed key tip against
+    // the direct commands of every collapsed group on the tab, open that group's menu and route the
+    // key tip inside it exactly as if the user had opened the group first.
+    private CollapsedGroupKeyTipRoute TryRouteCollapsedGroupCommandKeyTip(string keyTip)
+    {
+        var normalized = RibbonKeyTipText.Normalize(keyTip);
+        if (normalized is null)
+            return CollapsedGroupKeyTipRoute.None;
+
+        foreach (var button in GetCollapsedGroupButtonsWithMenus())
+        {
+            var menu = button.ContextMenu!;
+            if (!GetDirectMenuItems(menu).Any(item =>
+                    item.IsEnabled &&
+                    string.Equals(RibbonKeyTipText.Normalize(RibbonTooltip.GetKeyTip(item)), normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            OpenRibbonContextMenu(button, menu, enterKeyTipMenuScope: true);
+            if (TryOpenActiveMenuItemSubmenuKeyTip(normalized))
+                return CollapsedGroupKeyTipRoute.OpenedMenu;
+
+            return TryInvokeActiveMenuItemKeyTip(normalized)
+                ? CollapsedGroupKeyTipRoute.Invoked
+                : CollapsedGroupKeyTipRoute.OpenedMenu;
+        }
+
+        return CollapsedGroupKeyTipRoute.None;
+    }
+
+    private bool HasCollapsedGroupCommandKeyTipPrefix(string keyTipPrefix)
+    {
+        var normalized = RibbonKeyTipText.Normalize(keyTipPrefix);
+        return normalized is not null &&
+               GetCollapsedGroupButtonsWithMenus().Any(button => GetDirectMenuItems(button.ContextMenu!).Any(item =>
+                   item.IsEnabled &&
+                   RibbonKeyTipText.Normalize(RibbonTooltip.GetKeyTip(item)) is { } itemKeyTip &&
+                   itemKeyTip.Length > normalized.Length &&
+                   itemKeyTip.StartsWith(normalized, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private IEnumerable<ButtonBase> GetCollapsedGroupButtonsWithMenus() =>
+        GetRoutableKeyTipElements(RibbonKeyTipScope.Commands)
+            .OfType<ButtonBase>()
+            .Where(button => button.IsEnabled &&
+                             RibbonMetadata.IsCollapsedGroupButton(button) &&
+                             button.ContextMenu is not null);
+
+    private static IEnumerable<MenuItem> GetDirectMenuItems(ItemsControl itemsControl) =>
+        itemsControl.Items.OfType<MenuItem>();
 
     private bool TryHandleDirectRibbonKeyTip(Key key)
     {
