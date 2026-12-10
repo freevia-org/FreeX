@@ -17,6 +17,7 @@ public enum ChartElementFormatTarget
     /// <summary>Format Axis dialog for the vertical (Y) axis, including its gridlines.</summary>
     YAxis,
     DataSeries,
+    SurfaceBand,
     DataLabels,
     /// <summary>Format Trendline dialog.</summary>
     Trendline,
@@ -87,6 +88,7 @@ public static class ChartElementCommandPlanner
             // The secondary value axis has no dialog of its own; it shares the vertical axis dialog.
             ChartElementKind.SecondaryValueAxis => ChartElementFormatTarget.YAxis,
             ChartElementKind.Series or ChartElementKind.DataPoint => ChartElementFormatTarget.DataSeries,
+            ChartElementKind.SurfaceBand => ChartElementFormatTarget.SurfaceBand,
             ChartElementKind.Trendline => ChartElementFormatTarget.Trendline,
             ChartElementKind.ErrorBars => ChartElementFormatTarget.ErrorBars,
             ChartElementKind.DataLabels => ChartElementFormatTarget.DataLabels,
@@ -233,6 +235,12 @@ public static class ChartElementCommandPlanner
         if (element.Kind == ChartElementKind.LegendEntry)
         {
             var name = string.IsNullOrWhiteSpace(seriesName) ? $"{element.SeriesIndex + 1}" : seriesName;
+            return LocalizedTextDescriptor.Resource("ChartElement_LegendEntry", name);
+        }
+
+        if (element.Kind == ChartElementKind.SurfaceBand)
+        {
+            var name = string.IsNullOrWhiteSpace(seriesName) ? $"{element.BandIndex + 1}" : seriesName;
             return LocalizedTextDescriptor.Resource("ChartElement_LegendEntry", name);
         }
 

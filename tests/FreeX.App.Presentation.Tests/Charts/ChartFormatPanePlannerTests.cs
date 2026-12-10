@@ -167,6 +167,63 @@ public sealed class ChartFormatPanePlannerTests
     }
 
     [Fact]
+    public void Surface_band_pane_edits_only_that_band_and_preserves_other_overrides()
+    {
+        var chart = Column();
+        chart.Type = ChartType.ThreeDSurface;
+        chart.SurfaceBandFormats =
+        [
+            new ChartSurfaceBandFormatModel(1, new ChartSurfaceFormatModel
+            {
+                FillThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1),
+                BorderThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2),
+                BorderThickness = 2,
+            }),
+            new ChartSurfaceBandFormatModel(4, new ChartSurfaceFormatModel { NoFill = true }),
+        ];
+        var element = ChartElementRef.ForSurfaceBand(1);
+
+        var pane = ChartFormatPanePlanner.Build(chart, element, "10-20");
+        pane.Rows.Select(row => row.Id).Should().Equal(
+            ChartFormatPanePlanner.RowSurfaceBandFillColor,
+            ChartFormatPanePlanner.RowSurfaceBandNoFill,
+            ChartFormatPanePlanner.RowSurfaceBandBorderColor,
+            ChartFormatPanePlanner.RowSurfaceBandBorderWidth);
+        pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SurfaceBand);
+
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSurfaceBandFillColor, "#123456")!;
+        var edited = options.SurfaceBandFormats!.Single(band => band.Index == 1).Format;
+        edited.FillColor.Should().Be(new CellColor(0x12, 0x34, 0x56));
+        edited.FillThemeColor.Should().BeNull();
+        edited.BorderThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent2));
+        edited.BorderThickness.Should().Be(2);
+        options.SurfaceBandFormats.Should().Contain(band => band.Index == 4 && band.Format.NoFill);
+    }
+
+    [Fact]
+    public void Surface_band_no_fill_clears_only_the_fill_and_invalid_colors_are_rejected()
+    {
+        var chart = Column();
+        chart.Type = ChartType.ThreeDSurface;
+        chart.SurfaceBandFormats =
+        [new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+        {
+            FillColor = new CellColor(0xAA, 0xBB, 0xCC),
+            BorderColor = new CellColor(1, 2, 3),
+            BorderThickness = 1.5,
+        })];
+        var element = ChartElementRef.ForSurfaceBand(2);
+
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSurfaceBandNoFill, "true")!;
+        var noFill = options.SurfaceBandFormats!.Single().Format;
+        noFill.NoFill.Should().BeTrue();
+        noFill.FillColor.Should().BeNull();
+        noFill.BorderColor.Should().Be(new CellColor(1, 2, 3));
+        noFill.BorderThickness.Should().Be(1.5);
+        ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSurfaceBandBorderColor, "not a color").Should().BeNull();
+    }
+
+    [Fact]
     public void Series_pane_trendline_and_error_bar_toggles_target_the_series()
     {
         var element = ChartElementRef.ForSeries(2);

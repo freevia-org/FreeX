@@ -252,7 +252,7 @@ Home -> Format Painter (paint-brush icon) copies the format of the selected cell
 | Combo | Mixed series using secondary axis |
 | Area | Area, Stacked Area |
 
-Charts not yet supported for authoring/rendering: Filled Map. Surface charts render their value bands as a mesh, and imported Excel band formats are preserved and displayed. Excel's perspective distortion and lighting for true 3-D surfaces remain partial.
+Charts not yet supported for authoring/rendering: Filled Map. Surface charts render value bands as a mesh. Select a band in the chart or its legend to edit its fill, no-fill state, and border in the Format pane; imported Excel band formats are preserved. Excel's perspective distortion and lighting for true 3-D surfaces remain partial.
 
 ### Chart Tab (Context)
 
