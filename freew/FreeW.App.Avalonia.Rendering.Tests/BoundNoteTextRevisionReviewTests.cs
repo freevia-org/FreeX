@@ -79,13 +79,13 @@ public sealed class BoundNoteTextRevisionReviewTests
                 }
                 else paragraph.Runs.Should().NotContain(changed);
                 editor.Revisions.Should().BeEmpty(); noteOwner.Roots.Should().Equal(roots);
-                editor.Document.Blocks.Should().Equal(roots); document.Blocks[0].PlainText.Should().Be("BODY_PENDING");
+                editor.Document.Blocks.Should().Equal(roots); ((Paragraph)document.Blocks[0]).PlainText.Should().Be("BODY_PENDING");
                 ((Paragraph)document.Blocks[0]).Runs[0].Revision.Should().Be(RevisionKind.Inserted);
                 var reopened = DocumentEmbeddedFontTests.Reopen(document);
                 var fresh = NoteStoryOwner.Capture(reopened, 7, footnote).Roots.OfType<Paragraph>().Single(p => p.PlainText.StartsWith("KEEP"));
                 fresh.PlainText.Should().Be(paragraph.PlainText); fresh.Runs.Should().OnlyContain(run => run.Revision == RevisionKind.None);
             }
-            string Snapshot() => JsonSerializer.Serialize(new { roots = noteOwner.Roots, body = document.Blocks, styles = document.Styles });
+            string Snapshot() => JsonSerializer.Serialize(new { roots = noteOwner.Roots.Cast<object>().ToArray(), body = document.Blocks.Cast<object>().ToArray(), styles = document.Styles });
         }
         finally { window.Close(); }
     }, CancellationToken.None);
