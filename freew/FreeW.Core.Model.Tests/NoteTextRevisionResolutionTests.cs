@@ -59,13 +59,11 @@ public sealed class NoteTextRevisionResolutionTests
     [InlineData("ancestor-lock")]
     public void ReviewRefusesCanonicalProtectionOrContentLocksWithoutHistory(string policy)
     {
-        using var f = new Fixture(false, false); var entry = f.Entry();
+        using var f = new Fixture(false, false, ancestorLocked: policy == "ancestor-lock"); var entry = f.Entry();
         if (policy == "readonly") f.Document.Protection = new(ProtectionMode.ReadOnly);
         if (policy == "tracking") f.Document.Protection = new(ProtectionMode.TrackChangesOnly);
         if (policy == "final") f.Document.MarkedAsFinal = true;
         if (policy == "run-lock") f.Run.Control = new(ContentControlKind.RichText, LockMode: ContentControlLockMode.ContentLocked);
-        if (policy == "ancestor-lock") f.Paragraph.BlockContentControl = new(BlockContentControlKind.RichText,
-            LockMode: ContentControlLockMode.ContentLocked);
         f.Owner.RecordExternalMutation(); var state = f.Owner.GetCommittedState(); var raw = Snapshot(f);
         f.View.TryResolveNoteTextRevision(entry, false).Should().BeFalse();
         Snapshot(f).Should().Be(raw); f.Owner.GetCommittedState().Should().Be(state);
@@ -141,7 +139,7 @@ public sealed class NoteTextRevisionResolutionTests
         public DocumentCommandBus Owner { get; }
         public DocumentCommandBus View { get; }
         public Context Context { get; }
-        public Fixture(bool footnote, bool deletion)
+        public Fixture(bool footnote, bool deletion, bool ancestorLocked = false)
         {
             Document.Blocks.Add(new Paragraph("BODY_TRAP"));
             Document.Styles["NoteCharacter"] = new DocumentStyle { Id = "NoteCharacter", Name = "Note character", Type = StyleType.Character,
@@ -149,6 +147,8 @@ public sealed class NoteTextRevisionResolutionTests
             Run = new Run("CHANGE", new() { ColorHex = "#235F91" }) { StyleId = "NoteCharacter",
                 Revision = deletion ? RevisionKind.Deleted : RevisionKind.Inserted, RevisionAuthor = "Review", RevisionDateXml = "2026-01-01T00:00:00Z" };
             Paragraph = new Paragraph { MarkFormatting = new() { FontSizePt = 17 }, Runs = { new Run("KEEP"), Run, new Run("TAIL") } };
+            if (ancestorLocked) Paragraph.BlockContentControl = new(BlockContentControlKind.RichText,
+                LockMode: ContentControlLockMode.ContentLocked);
             var table = Table.Create(1, 1); table.Rows[0].Cells[0].Paragraphs.Clear(); table.Rows[0].Cells[0].Paragraphs.Add(Paragraph);
             if (footnote) Document.Footnotes[7] = Footnote.FromOrderedBlocks(7, [table]);
             else Document.Endnotes[7] = Endnote.FromOrderedBlocks(7, [table]);
