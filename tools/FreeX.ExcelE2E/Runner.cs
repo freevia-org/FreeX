@@ -52,6 +52,7 @@ internal sealed class Runner(RunOptions options)
         var excelFile = Path.Combine(dir, "excel.xlsx");
         var freexFile = Path.Combine(dir, "freex.xlsx");
         scenario.WriteSeed(seed);
+        Excel.Resave(seed);
         File.Copy(seed, excelFile, true);
         File.Copy(seed, freexFile, true);
         var bounds = WindowBounds();

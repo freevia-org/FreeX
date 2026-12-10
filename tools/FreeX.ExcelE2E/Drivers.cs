@@ -101,6 +101,32 @@ internal sealed class ExcelDriver : IAppDriver
         Thread.Sleep(400);
     }
 
+    /// <summary>
+    /// Opens a generated seed in Excel and saves it back, so its formulas carry cached results like
+    /// any real Excel file (ClosedXML writes formulas without them).
+    /// </summary>
+    public void Resave(string path)
+    {
+        var app = App;
+        var wb = ExcelComAutomation.WithExcelBusyRetry<object>(() => app.Workbooks.Open(path, 0), "open seed");
+        try
+        {
+            ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
+            {
+                ((dynamic)wb).Save();
+                return null;
+            }, "save seed");
+        }
+        finally
+        {
+            ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
+            {
+                ((dynamic)wb).Close(false);
+                return null;
+            }, "close seed");
+        }
+    }
+
     public void Save()
     {
         var wb = _workbook ?? throw new InvalidOperationException("No workbook");
