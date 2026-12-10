@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
   MSIX manifest template for the Microsoft Store build of FreeX (WPF host).
-  tools/New-MsixPackage.ps1 replaces the {{TOKENS}}; Identity values must match the app's
-  reservation in Partner Center (Product identity page). See docs/release/app-store-publishing.md.
+  tools/New-MsixPackage.ps1 replaces the double-brace tokens; Identity values must match the app's
+  reservation in Partner Center (Product identity page), and the display name must be one of the
+  app's reserved names. See docs/release/app-store-publishing.md.
   File associations mirror src/FreeX.App.Services/FileAssociations/FreeXFileAssociations.cs.
 -->
 <Package
@@ -18,7 +19,7 @@
     ProcessorArchitecture="{{ARCH}}" />
 
   <Properties>
-    <DisplayName>FreeX</DisplayName>
+    <DisplayName>{{DISPLAY_NAME}}</DisplayName>
     <PublisherDisplayName>{{PUBLISHER_DISPLAY_NAME}}</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
     <Description>FreeX spreadsheet editor for XLSX, XLS, ODS and CSV workbooks.</Description>
@@ -35,7 +36,7 @@
   <Applications>
     <Application Id="FreeX" Executable="FreeX.App.Host.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="FreeX"
+        DisplayName="{{DISPLAY_NAME}}"
         Description="FreeX spreadsheet editor"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
