@@ -156,12 +156,13 @@ public sealed partial class DocumentView
         return true;
     }
 
-    private double CellLineAlignmentOffset(Paragraph paragraph, CellWrappedLine line, double availableWidth)
+    private double CellLineAlignmentOffset(TableCell cell, Paragraph paragraph, CellWrappedLine line, double availableWidth)
     {
         var format = ResolveParagraphFmt(paragraph);
         // Keep the existing direction, indentation, list and tab layout paths intact.
         // These need their own paragraph extents/tab-stop contract rather than a whole-line shift.
-        if (format.Rtl || format.IndentLeftPt != 0 || format.IndentRightPt != 0
+        if (cell.TextDirection != CellTextDirection.Horizontal || cell.FitText || !cell.WrapText
+            || format.Rtl || format.IndentLeftPt != 0 || format.IndentRightPt != 0
             || format.FirstLineIndentPt != 0 || format.ListKind != ListKind.None
             || paragraph.PlainText.Contains('\t')) return 0;
         var width = line.LiteralLine?.Line.WidthIncludingTrailingWhitespace

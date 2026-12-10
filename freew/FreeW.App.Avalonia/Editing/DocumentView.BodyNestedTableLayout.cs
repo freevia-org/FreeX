@@ -111,7 +111,7 @@ public sealed partial class DocumentView
                     {
                         var margin = cell.Cell.Margins ?? measured.Table.DefaultCellMargins ?? TableCellMargins.Default;
                         var available = Math.Max(10, Math.Max(10, cell.Width - cell.Left - margin.RightPt * PxPerPoint) - item.MarkerInset);
-                        var tx = left + cell.Left + item.MarkerInset + CellLineAlignmentOffset(source, line, available);
+                        var tx = left + cell.Left + item.MarkerInset + CellLineAlignmentOffset(cell.Cell, source, line, available);
                         endX = tx; endY = cy; endHeight = line.Height;
                         if (line.LiteralPlan is not null)
                         {

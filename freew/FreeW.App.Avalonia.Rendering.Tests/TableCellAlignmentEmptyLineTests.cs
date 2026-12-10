@@ -45,7 +45,7 @@ public sealed class TableCellAlignmentEmptyLineTests
             window.Show(); view.Measure(new Size(816, 1200)); view.Arrange(new Rect(0, 0, 816, 1200));
             view.Focus().Should().BeTrue();
             var paint = Paint.Capture(view.Render); paint.Text.Should().Be("HH"); paint.Paper.Should().NotBeNull();
-            var fill = view.BuildPdfContent().Pages.Single().Ops.OfType<PdfFillRect>()
+            var fill = view.BuildPdfContent().Pages.Single().Ops.SelectMany(Flat).OfType<PdfFillRect>()
                 .Single(rect => rect.Color.R == 0xAA && rect.Color.G == 0xCC && rect.Color.B == 0xAA);
             var margins = table.DefaultCellMargins!;
             var expectedX = paint.Paper!.Value.X + (fill.X + margins.LeftPt
@@ -61,4 +61,11 @@ public sealed class TableCellAlignmentEmptyLineTests
         }
         finally { window.Close(); }
     }, CancellationToken.None);
+    private static IEnumerable<PdfDrawOp> Flat(PdfDrawOp op) => op switch
+    {
+        PdfClipGroup clip => clip.Ops.SelectMany(Flat),
+        PdfOpacityGroup opacity => opacity.Ops.SelectMany(Flat),
+        PdfRotationGroup rotation => rotation.Ops.SelectMany(Flat),
+        _ => [op],
+    };
 }

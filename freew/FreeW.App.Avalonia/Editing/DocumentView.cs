@@ -11251,7 +11251,7 @@ public sealed partial class DocumentView : Control
                     {
                         var lineHeight = line.Height;
                         var tx = rect.Left + leftPad + markerInset
-                            + CellLineAlignmentOffset(cellModel.Paragraphs[pIdx], line,
+                            + CellLineAlignmentOffset(cellModel, cellModel.Paragraphs[pIdx], line,
                                 Math.Max(10, rect.Width - leftPad - paintMargins.RightPt * PxPerPoint - markerInset));
                         if (line.LiteralPlan is not null)
                         {
@@ -11332,7 +11332,7 @@ public sealed partial class DocumentView : Control
                     // BE1: sentinel at end of this paragraph (at the end of its last visual line).
                     CellWrappedLine? lastParaLine = paraLines.Count > 0 ? paraLines[^1] : null;
                     var sentinelX = rect.Left + leftPad + markerInset
-                        + (lastParaLine.HasValue ? CellLineAlignmentOffset(cellModel.Paragraphs[pIdx], lastParaLine.Value,
+                        + (lastParaLine.HasValue ? CellLineAlignmentOffset(cellModel, cellModel.Paragraphs[pIdx], lastParaLine.Value,
                             Math.Max(10, rect.Width - leftPad - paintMargins.RightPt * PxPerPoint - markerInset)) : 0)
                         + (lastParaLine?.LiteralLine is { } shapedLast ? shapedLast.Line.WidthIncludingTrailingWhitespace
                             : lastParaLine.HasValue ? lastParaLine.Value.Items.Sum(item => item.Width) : 0);
