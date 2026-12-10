@@ -630,6 +630,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         RefreshStatusBar();
     }
 
+    // Preset geometry and weights follow desktop Excel (checked through COM ExecuteMso): single-edge
+    // presets touch only the selection's outer edge, and the "Thick" presets use the medium line.
     private void ApplySelectedBorderPreset()
     {
         switch (_selectedBorderPreset)
@@ -655,32 +657,44 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
                 break;
 
             case RibbonBorderPreset.Bottom:
-                ApplyStyleDiff(BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, _borderPickerSession.Style, _borderPickerSession.Color));
+                ApplyRangeBorderPreset(
+                    (range, address) => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, _borderPickerSession.Style, _borderPickerSession.Color),
+                    "Bottom Border");
                 break;
 
             case RibbonBorderPreset.Top:
-                ApplyStyleDiff(BorderShortcutService.GetSingleBorderDiff(BorderEdge.Top, _borderPickerSession.Style, _borderPickerSession.Color));
+                ApplyRangeBorderPreset(
+                    (range, address) => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Top, _borderPickerSession.Style, _borderPickerSession.Color),
+                    "Top Border");
                 break;
 
             case RibbonBorderPreset.Left:
-                ApplyStyleDiff(BorderShortcutService.GetSingleBorderDiff(BorderEdge.Left, _borderPickerSession.Style, _borderPickerSession.Color));
+                ApplyRangeBorderPreset(
+                    (range, address) => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Left, _borderPickerSession.Style, _borderPickerSession.Color),
+                    "Left Border");
                 break;
 
             case RibbonBorderPreset.Right:
-                ApplyStyleDiff(BorderShortcutService.GetSingleBorderDiff(BorderEdge.Right, _borderPickerSession.Style, _borderPickerSession.Color));
+                ApplyRangeBorderPreset(
+                    (range, address) => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Right, _borderPickerSession.Style, _borderPickerSession.Color),
+                    "Right Border");
                 break;
 
             case RibbonBorderPreset.ThickBottom:
-                ApplyStyleDiff(BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, BorderStyle.Thick, _borderPickerSession.Color));
+                ApplyRangeBorderPreset(
+                    (range, address) => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, BorderStyle.Medium, _borderPickerSession.Color),
+                    "Thick Bottom Border");
                 break;
 
             case RibbonBorderPreset.BottomDouble:
-                ApplyStyleDiff(BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, BorderStyle.Double, _borderPickerSession.Color));
+                ApplyRangeBorderPreset(
+                    (range, address) => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, BorderStyle.Double, _borderPickerSession.Color),
+                    "Bottom Double Border");
                 break;
 
             case RibbonBorderPreset.ThickBox:
                 ApplyRangeBorderPreset(
-                    (range, address) => BorderShortcutService.GetOutlineBorderDiff(range, address, BorderStyle.Thick, _borderPickerSession.Color),
+                    (range, address) => BorderShortcutService.GetOutlineBorderDiff(range, address, BorderStyle.Medium, _borderPickerSession.Color),
                     "Thick Outside Borders");
                 break;
 
@@ -692,7 +706,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
             case RibbonBorderPreset.TopAndThickBottom:
                 ApplyRangeBorderPreset(
-                    (range, address) => BorderShortcutService.GetTopAndBottomBorderDiff(range, address, _borderPickerSession.Style, BorderStyle.Thick, _borderPickerSession.Color),
+                    (range, address) => BorderShortcutService.GetTopAndBottomBorderDiff(range, address, _borderPickerSession.Style, BorderStyle.Medium, _borderPickerSession.Color),
                     "Top and Thick Bottom Border");
                 break;
 
