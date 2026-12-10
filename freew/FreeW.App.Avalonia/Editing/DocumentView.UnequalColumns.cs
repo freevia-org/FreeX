@@ -17,8 +17,11 @@ public sealed partial class DocumentView
         // layout keeps its prior representative-width policy until it owns per-column measurement.
         if (_doc.Blocks.Any(block => block is not Paragraph paragraph || paragraph.Frame is not null
             || paragraph.LegacyTextBoxFrame is not null || paragraph.DropCap is not null
-            || ResolveParagraphFmt(paragraph).Rtl || ContainsUnsupportedBodyDirection(paragraph.PlainText)
-            || paragraph.Runs.Any(run => !IsUnicodeLiteralRun(run) && !run.IsPageBreak && !run.IsColumnBreak))) return;
+            || ResolveParagraphFmt(paragraph).Rtl || ResolveParagraphFmt(paragraph).ListKind != ListKind.None
+            || paragraph.PreservedNumbering is not null || paragraph.PlainText.Contains('\t')
+            || ContainsUnsupportedBodyDirection(paragraph.PlainText)
+            || paragraph.Runs.Any(run => ResolveRunFmt(run, paragraph).Rtl
+                || !IsUnicodeLiteralRun(run) && !run.IsPageBreak && !run.IsColumnBreak))) return;
         var result = widths.Select(width => width * PxPerPoint).ToArray();
         if (result.Sum() + (_colCount - 1) * _colGap > _contentWidth + .001) return;
         _nativeColumnWidths = result;

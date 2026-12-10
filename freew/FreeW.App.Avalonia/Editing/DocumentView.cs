@@ -9794,13 +9794,14 @@ public sealed partial class DocumentView : Control
         double naturalLineHeightScale,
         BodyLineMetricContext lineMetrics,
         string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths)
+        IReadOnlyDictionary<int, double> automaticHyphenWidths,
+        List<int>? lineEndOffsets = null, int sourceStart = 0)
     {
         if (cells.Count == 0)
             return [lineMetrics.Measure(0, pf, naturalLineHeightScale).AdvanceHeight];
 
         var lineHeights = new List<double>();
-        var lineStart = 0;
+        var lineStart = sourceStart;
         var lineWidth = 0.0;
         var lastBreak = -1;
         var consecutiveAutomaticHyphenLines = 0;
@@ -9813,9 +9814,10 @@ public sealed partial class DocumentView : Control
             for (var index = from; index < to; index++)
                 naturalHeight = Math.Max(naturalHeight, heights[index]);
             lineHeights.Add(lineMetrics.Measure(naturalHeight, pf, naturalLineHeightScale).AdvanceHeight);
+            lineEndOffsets?.Add(to);
         }
 
-        for (var index = 0; index < cells.Count; index++)
+        for (var index = sourceStart; index < cells.Count; index++)
         {
             if (IsBodySoftLineBreak(cells[index].Ch) && heights[index] > 0)
             {
@@ -10231,9 +10233,34 @@ public sealed partial class DocumentView : Control
         }
         else if (supportsCompleteParagraphPlanning && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf))
         {
-            widowBreakBeforeLine = PlanWidowOrphanBreak(MeasurePlainParagraphLineHeights(
-                cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths));
+            var ends = _nativeColumnWidths is null ? null : new List<int>();
+            var lineHeights = MeasurePlainParagraphLineHeights(cells, measured, heights, availableWidth, pf, _doc.Page,
+                naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths, ends);
+            if (_nativeColumnWidths is null) widowBreakBeforeLine = PlanWidowOrphanBreak(lineHeights);
+            else if (_layoutContentY % _layoutTextAreaHeight > 0)
+            {
+                var page = (int)(_layoutContentY / _layoutTextAreaHeight) / _colCount;
+                var reservation = _footnoteBandHeightByPage.TryGetValue(page, out var band) ? band : 0;
+                var remainingHeight = AvailableBodyHeightForPage(page, reservation) - _layoutContentY % _layoutTextAreaHeight;
+                var fit = 0; var used = 0d;
+                while (fit < lineHeights.Count && used + lineHeights[fit] <= remainingHeight)
+                    used += lineHeights[fit++];
+                if (fit < lineHeights.Count)
+                {
+                    var nextWidth = Math.Max(60, NativeColumnWidth((NativeColumnIndexAt(_layoutContentY) + 1) % _colCount)
+                        - leftInset - indentLeft - indentRight);
+                    while (fit >= DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines)
+                    {
+                        var tail = MeasurePlainParagraphLineHeights(cells, measured, heights, nextWidth, pf, _doc.Page,
+                            naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths,
+                            sourceStart: ends![fit - 1]);
+                        if (tail.Count >= DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines) break;
+                        fit--;
+                    }
+                    if (fit < DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines) AdvanceToNextColumnSlot();
+                    else widowBreakBeforeLine = fit;
+                }
+            }
         }
 
         var lineIndex = 0;

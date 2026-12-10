@@ -642,9 +642,15 @@ public sealed partial class DocumentView
             {
                 while (true)
                 {
+                    if (widowBreak < DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines)
+                    {
+                        AdvanceToNextColumnSlot(); widowBreak = -1;
+                        if (!Reformat()) { DisposeBodyParagraphPlan(plan); _layoutContentY = originalY; return false; }
+                        break;
+                    }
                     if (!Reformat(widowBreak))
                     { DisposeBodyParagraphPlan(plan); _layoutContentY = originalY; return false; }
-                    if (widowBreak <= 0 || prepared.Count - widowBreak >= 2) break;
+                    if (prepared.Count - widowBreak >= DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines) break;
                     widowBreak--;
                 }
             }
