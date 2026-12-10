@@ -161,6 +161,12 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    public int? ThreeDRotationX { get; init; }
+    public int? ThreeDHeightPercent { get; init; }
+    public int? ThreeDRotationY { get; init; }
+    public int? ThreeDDepthPercent { get; init; }
+    public bool? ThreeDRightAngleAxes { get; init; }
+    public int? ThreeDPerspective { get; init; }
     /// <summary>The secondary value axis title (null leaves it unchanged; empty clears it). Init-only so the positional constructor stays binary-compatible.</summary>
     public string? SecondaryAxisTitle { get; init; }
 
@@ -248,6 +254,18 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             return new CommandOutcome(true, IsNoOp: true);
 
         _previous = Capture(chart);
+        _previousThreeDView = chart.ThreeDView is { } view
+            ? new Chart3DViewModel
+            {
+                RotationX = view.RotationX,
+                HeightPercent = view.HeightPercent,
+                RotationY = view.RotationY,
+                DepthPercent = view.DepthPercent,
+                RightAngleAxes = view.RightAngleAxes,
+                Perspective = view.Perspective,
+            }
+            : null;
+        _previousThreeDViewCaptured = true;
         ApplyOptions(chart, _options);
         return new CommandOutcome(true, AffectedCells: [chart.DataRange.Start]);
     }
@@ -261,6 +279,20 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             return;
 
         RestoreLayout(chart, _previous);
+        if (_previousThreeDViewCaptured)
+        {
+            chart.ThreeDView = _previousThreeDView is { } view
+                ? new Chart3DViewModel
+                {
+                    RotationX = view.RotationX,
+                    HeightPercent = view.HeightPercent,
+                    RotationY = view.RotationY,
+                    DepthPercent = view.DepthPercent,
+                    RightAngleAxes = view.RightAngleAxes,
+                    Perspective = view.Perspective,
+                }
+                : null;
+        }
     }
 
     private static ChartLayoutOptions Capture(ChartModel chart) =>

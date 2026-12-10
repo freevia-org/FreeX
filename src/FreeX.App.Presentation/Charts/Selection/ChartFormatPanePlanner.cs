@@ -87,6 +87,12 @@ public static class ChartFormatPanePlanner
     public const string RowSeriesDashStyle = "seriesDashStyle";
     public const string RowSeriesMarkerStyle = "seriesMarkerStyle";
     public const string RowSeriesMarkerSize = "seriesMarkerSize";
+    public const string RowThreeDRotationX = "threeDRotationX";
+    public const string RowThreeDHeightPercent = "threeDHeightPercent";
+    public const string RowThreeDRotationY = "threeDRotationY";
+    public const string RowThreeDDepthPercent = "threeDDepthPercent";
+    public const string RowThreeDRightAngleAxes = "threeDRightAngleAxes";
+    public const string RowThreeDPerspective = "threeDPerspective";
     public const string RowSurfaceBandFillColor = "surfaceBandFillColor";
     public const string RowSurfaceBandNoFill = "surfaceBandNoFill";
     public const string RowSurfaceBandBorderColor = "surfaceBandBorderColor";
@@ -104,6 +110,8 @@ public static class ChartFormatPanePlanner
                 rows.Add(Text(RowText, "ChartFormatPane_ChartTitleText", chart.Title));
                 rows.Add(Toggle(RowShowLegend, "ChartFormatPane_ShowLegend", chart.ShowLegend));
                 rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels", chart.ShowDataLabels));
+                if (chart.Type == ChartType.ThreeDSurface)
+                    AddThreeDSurfaceRows(rows, chart);
                 break;
             case ChartElementKind.PlotArea:
                 rows.Add(Number(RowBorderThickness, "ChartFormatPane_BorderThickness", chart.PlotAreaBorderThickness));
@@ -253,6 +261,18 @@ public static class ChartFormatPanePlanner
                     : null;
             case RowBorderThickness:
                 return TryNumber(value, 0, 10, out var thickness) ? new ChartLayoutOptions(PlotAreaBorderThickness: thickness) : null;
+            case RowThreeDRotationX:
+                return TryInteger(value, -90, 90, out var rotationX) ? new ChartLayoutOptions { ThreeDRotationX = rotationX } : null;
+            case RowThreeDHeightPercent:
+                return TryInteger(value, 5, 500, out var heightPercent) ? new ChartLayoutOptions { ThreeDHeightPercent = heightPercent } : null;
+            case RowThreeDRotationY:
+                return TryInteger(value, 0, 360, out var rotationY) ? new ChartLayoutOptions { ThreeDRotationY = rotationY } : null;
+            case RowThreeDDepthPercent:
+                return TryInteger(value, 20, 2000, out var depthPercent) ? new ChartLayoutOptions { ThreeDDepthPercent = depthPercent } : null;
+            case RowThreeDRightAngleAxes:
+                return new ChartLayoutOptions { ThreeDRightAngleAxes = on };
+            case RowThreeDPerspective:
+                return TryInteger(value, 0, 240, out var perspective) ? new ChartLayoutOptions { ThreeDPerspective = perspective } : null;
             case RowShowLabels:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisLabels: on) : new ChartLayoutOptions(ShowYAxisLabels: on);
             case RowLabelFontSize:
@@ -316,6 +336,17 @@ public static class ChartFormatPanePlanner
         rows.Add(Toggle(RowSurfaceBandNoFill, "ChartFormatPane_SurfaceBandNoFill", format?.NoFill == true));
         rows.Add(Text(RowSurfaceBandBorderColor, "ChartFormatPane_SurfaceBandBorderColor", FormatHex(format?.BorderColor)));
         rows.Add(Number(RowSurfaceBandBorderWidth, "ChartFormatPane_SurfaceBandBorderWidth", format?.BorderThickness));
+    }
+
+    private static void AddThreeDSurfaceRows(List<ChartFormatPaneRow> rows, ChartModel chart)
+    {
+        var view = chart.ThreeDView;
+        rows.Add(Number(RowThreeDRotationX, "ChartFormatPane_3DRotationX", view?.RotationX ?? 15));
+        rows.Add(Number(RowThreeDHeightPercent, "ChartFormatPane_3DHeightPercent", view?.HeightPercent ?? 100));
+        rows.Add(Number(RowThreeDRotationY, "ChartFormatPane_3DRotationY", view?.RotationY ?? 20));
+        rows.Add(Number(RowThreeDDepthPercent, "ChartFormatPane_3DDepthPercent", view?.DepthPercent ?? 100));
+        rows.Add(Toggle(RowThreeDRightAngleAxes, "ChartFormatPane_3DRightAngleAxes", view?.RightAngleAxes ?? false));
+        rows.Add(Number(RowThreeDPerspective, "ChartFormatPane_3DPerspective", view?.Perspective ?? 0));
     }
 
     private static ChartLayoutOptions? PlanSurfaceBandFormat(ChartModel chart, ChartElementRef element, string rowId, string value)
@@ -595,5 +626,14 @@ public static class ChartFormatPanePlanner
                double.TryParse(text, NumberStyles.Float, CultureInfo.CurrentCulture, out parsed)
             ? double.IsFinite(parsed) && parsed >= min && parsed <= max && (number = parsed) == parsed
             : false;
+    }
+
+    private static bool TryInteger(string text, int min, int max, out int number)
+    {
+        number = 0;
+        if (!TryNumber(text, min, max, out var parsed) || parsed != Math.Truncate(parsed))
+            return false;
+        number = (int)parsed;
+        return true;
     }
 }

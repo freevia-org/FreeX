@@ -4,6 +4,9 @@ namespace FreeX.Core.Commands;
 
 public sealed partial class SetChartLayoutCommand
 {
+    private Chart3DViewModel? _previousThreeDView;
+    private bool _previousThreeDViewCaptured;
+
     private static void ApplyManualLayouts(ChartModel chart, ChartLayoutOptions options)
     {
         var clear = options.ClearManualLayouts;
@@ -30,6 +33,24 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisTitleLayout = options.YAxisTitleLayout;
     }
 
+    private static void ApplyThreeDViewOptions(ChartModel chart, ChartLayoutOptions options)
+    {
+        if (chart.Type != ChartType.ThreeDSurface ||
+            (options.ThreeDRotationX is null && options.ThreeDHeightPercent is null &&
+             options.ThreeDRotationY is null && options.ThreeDDepthPercent is null &&
+             options.ThreeDRightAngleAxes is null && options.ThreeDPerspective is null))
+            return;
+
+        var view = chart.ThreeDView ?? new Chart3DViewModel();
+        if (options.ThreeDRotationX is { } rotationX) view.RotationX = Math.Clamp(rotationX, -90, 90);
+        if (options.ThreeDHeightPercent is { } heightPercent) view.HeightPercent = Math.Clamp(heightPercent, 5, 500);
+        if (options.ThreeDRotationY is { } rotationY) view.RotationY = Math.Clamp(rotationY, 0, 360);
+        if (options.ThreeDDepthPercent is { } depthPercent) view.DepthPercent = Math.Clamp(depthPercent, 20, 2000);
+        if (options.ThreeDRightAngleAxes is { } rightAngleAxes) view.RightAngleAxes = rightAngleAxes;
+        if (options.ThreeDPerspective is { } perspective) view.Perspective = Math.Clamp(perspective, 0, 240);
+        chart.ThreeDView = view;
+    }
+
     private static void ApplyOptions(ChartModel chart, ChartLayoutOptions options)
     {
         if (options.Title is not null)
@@ -41,6 +62,7 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisTitle is not null)
             chart.SecondaryAxisTitle = options.SecondaryAxisTitle;
         ApplyManualLayouts(chart, options);
+        ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
         if (options.ChartTitleTextColor is not null)
