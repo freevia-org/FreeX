@@ -44,7 +44,9 @@ internal sealed class NoteTextRevisionResolutionCommand : IDocumentCommand, INot
     {
         if (!Supports(entry) || !ReferenceEquals(address.Paragraph, entry.Paragraph)
             || address.Paragraph.SpanningFieldStart is not null || address.Paragraph.SpanningFieldOwner is not null
-            || address.Paragraph.EndsSpanningField) return null;
+            || address.Paragraph.EndsSpanningField
+            || address.Paragraph.Runs.Any(run => run.Control is not null
+                || StoryParagraphRunEditPlanner.IsAtomic(run) && run.NoteReferenceMark is null)) return null;
         var command = new NoteTextRevisionResolutionCommand(address, entry, accept);
         // The existing run resolver does not relocate physical bookmark boundaries when dropping a run.
         if (command._drop && address.Paragraph.BookmarkBoundaries.Count != 0) return null;
@@ -71,14 +73,35 @@ internal sealed class NoteTextRevisionResolutionCommand : IDocumentCommand, INot
     private void ValidateRunAttachment(bool undo, DocumentOwnershipView? stage = null)
     {
         // Paragraph ownership does not imply Run ownership: a public run list can alias another story.
+        var active = new HashSet<object>(ReferenceEqualityComparer.Instance);
         var count = TextDocumentStoryTraversal.EnumerateParagraphs(Owner.Document,
             Owner.Document.Comments.Values.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content),
-            TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
-                | TextDocumentStoryTraversalOptions.IncludeNestedTables | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
-            .Where(paragraph => !ReferenceEquals(paragraph, _address.Paragraph))
-            .Sum(paragraph => paragraph.Runs.Count(run => ReferenceEquals(run, _entry.Run)));
-        IEnumerable<Run> sourceRuns = stage is null ? _address.Paragraph.Runs : stage.Read<Run>(_address.Paragraph, "runs");
-        count += sourceRuns.Count(run => ReferenceEquals(run, _entry.Run));
+            TextDocumentStoryTraversalOptions.IncludeNestedTables | TextDocumentStoryTraversalOptions.PreserveDuplicateParagraphs)
+            .Sum(paragraph => CountParagraph(paragraph, 0));
+        int CountParagraph(Paragraph paragraph, int depth)
+        {
+            if (depth > 64 || !active.Add(paragraph)) throw Owner.Error("The document text ownership graph is cyclic or too deep.");
+            IEnumerable<Run> runs = stage is not null && ReferenceEquals(paragraph, _address.Paragraph)
+                ? stage.Read<Run>(paragraph, "runs") : paragraph.Runs;
+            var total = runs.Count(run => ReferenceEquals(run, _entry.Run));
+            foreach (var run in paragraph.Runs)
+            {
+                if (run.Shape is { } shape) total += CountDrawing(shape, depth + 1);
+                if (run.DrawingGroup is { } group) total += CountDrawing(group, depth + 1);
+            }
+            active.Remove(paragraph); return total;
+        }
+        int CountDrawing(object drawing, int depth)
+        {
+            if (depth > 64 || !active.Add(drawing)) throw Owner.Error("The document drawing ownership graph is cyclic or too deep.");
+            var total = drawing switch
+            {
+                Shape shape => shape.TextParagraphs.Sum(paragraph => CountParagraph(paragraph, depth + 1)),
+                DrawingGroup group => group.Children.Sum(child => CountDrawing(child, depth + 1)),
+                _ => 0,
+            };
+            active.Remove(drawing); return total;
+        }
         if (count != (undo && _drop ? 0 : 1) || undo && _drop && !_detachedSource.IsCurrent)
             throw Owner.Error("The note revision run acquired another owner or its detached source changed.");
     }
