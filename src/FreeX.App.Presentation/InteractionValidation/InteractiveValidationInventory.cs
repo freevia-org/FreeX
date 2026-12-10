@@ -530,7 +530,7 @@ public static class InteractiveValidationInventory
         ["W", "FP", "R"], ["W", "FP", "C"], ["W", "FP", "F"], ["W", "FP", "U"],
         ["W", "SP"], ["W", "A", "V"], ["W", "A", "C"],
         ["A", "W"], ["A", "G", "G"], ["A", "U", "U"],
-        ["H", "B", "S", "D"],
+        ["H", "B", "Y", "D"],
     ];
 
     private static ShortcutInteractionDescriptor RibbonSequence(IReadOnlyList<string> tokens)

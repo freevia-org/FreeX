@@ -206,8 +206,8 @@ public sealed class AvaloniaLegacyShortcutSequenceTests
 
             await PressHandled(window, Key.B);
             window.RibbonKeyTipInputForTest.Should().Be("HB");
-            await PressHandled(window, Key.S);
-            window.RibbonKeyTipInputForTest.Should().Be("HBS");
+            await PressHandled(window, Key.Y);
+            window.RibbonKeyTipInputForTest.Should().Be("HBY");
             await PressHandled(window, Key.D);
             window.RibbonKeyTipInputForTest.Should().BeEmpty();
         });
