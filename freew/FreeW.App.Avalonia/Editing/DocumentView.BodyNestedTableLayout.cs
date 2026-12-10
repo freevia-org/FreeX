@@ -109,7 +109,10 @@ public sealed partial class DocumentView
                     var endX = left + cell.Left + item.MarkerInset; var endY = cy; var endHeight = Build("Ag", item.Format).Height; var endOffset = 0;
                     foreach (var line in item.Lines!)
                     {
-                        var tx = left + cell.Left + item.MarkerInset; endY = cy; endHeight = line.Height;
+                        var margin = cell.Cell.Margins ?? measured.Table.DefaultCellMargins ?? TableCellMargins.Default;
+                        var available = Math.Max(10, Math.Max(10, cell.Width - cell.Left - margin.RightPt * PxPerPoint) - item.MarkerInset);
+                        var tx = left + cell.Left + item.MarkerInset + CellLineAlignmentOffset(source, line, available);
+                        endX = tx; endY = cy; endHeight = line.Height;
                         if (line.LiteralPlan is not null)
                         {
                             var placedStart = _placed.Count; var literalStart = _cellLiteralLines.Count;
