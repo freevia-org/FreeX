@@ -21,6 +21,11 @@ public static class CellEntryParser
     /// </summary>
     public static Cell CreateCell(string text, CellAddress address, bool useR1C1ReferenceStyle, Workbook? workbook = null)
     {
+        // Alt+Enter line breaks are stored as a bare LF, the way Excel stores them; the editors
+        // insert Environment.NewLine, which was saved as "_x000D_" plus LF.
+        if (text.Contains('\r'))
+            text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+
         if (workbook is not null && IsTargetTextFormatted(workbook, address))
         {
             return Cell.FromValue(new TextValue(TruncateToExcelCellTextLimit(text)));
@@ -99,6 +104,19 @@ public static class CellEntryParser
 
         var value = ParseScalarValue(text, out var inferredNumberFormat);
         var cell = Cell.FromValue(value);
+
+        // Excel turns on Wrap Text for a typed entry that contains a line break, so the row grows
+        // to show every line.
+        if (value is TextValue { Value: var typedText } && typedText.Contains('\n') && workbook is not null)
+        {
+            var wrapStyle = workbook.GetStyle(GetTargetStyleId(workbook, address));
+            if (!wrapStyle.WrapText)
+            {
+                wrapStyle = wrapStyle.Clone();
+                wrapStyle.WrapText = true;
+                cell.StyleId = workbook.RegisterStyle(wrapStyle);
+            }
+        }
 
         if (inferredNumberFormat is not null && workbook is not null && IsTargetFormatGeneral(workbook, address))
         {

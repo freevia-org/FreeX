@@ -112,6 +112,19 @@ public sealed class CellEntryExcelEntryCorrectionsTests
         workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(format);
     }
 
+    [Fact]
+    public void CreateCell_AltEnterLineBreakIsStoredAsLfAndTurnsOnWrapText()
+    {
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 2, 6);
+
+        var cell = CellEntryParser.CreateCell("line1\r\nline2", address, useR1C1ReferenceStyle: false, workbook);
+
+        cell.Value.Should().Be(new TextValue("line1\nline2"));
+        workbook.GetStyle(cell.StyleId).WrapText.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData("Item-5")]
     [InlineData("A1")]
