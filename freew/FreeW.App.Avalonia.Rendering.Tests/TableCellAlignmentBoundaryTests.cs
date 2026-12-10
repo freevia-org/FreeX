@@ -5,6 +5,7 @@ using Avalonia.Media;
 using Free.Shared.Pdf;
 using FreeW.Core.Model;
 using Paint = FreeW.App.Avalonia.Rendering.Tests.BodyTableGlyphPdfSaveTests;
+using DrawingGroup = Avalonia.Media.DrawingGroup;
 using TextAlignment = FreeW.Core.Model.TextAlignment;
 
 namespace FreeW.App.Avalonia.Rendering.Tests;
