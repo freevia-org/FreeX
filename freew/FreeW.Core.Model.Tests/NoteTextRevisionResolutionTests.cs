@@ -30,12 +30,21 @@ public sealed class NoteTextRevisionResolutionTests
     [InlineData("metadata")]
     [InlineData("replacement")]
     [InlineData("alias")]
+    [InlineData("nested-alias")]
     public void StaleOrAliasedLiteralTargetsCannotBorrowCanonicalAuthority(string change)
     {
         using var f = new Fixture(true, false); var entry = f.Entry();
         if (change == "metadata") f.Run.RevisionAuthor = "Changed";
         if (change == "replacement") f.Paragraph.Runs[1] = RevisionEditPlanner.CloneRunWithText(f.Run, f.Run.Text);
         if (change == "alias") ((Paragraph)f.Document.Blocks[0]).Runs.Add(f.Run);
+        if (change == "nested-alias")
+        {
+            var shape = new Shape(ShapeKind.Rectangle, 80, 40);
+            shape.TextParagraphs.Add(new Paragraph { Runs = { f.Run } });
+            var inner = new DrawingGroup(); inner.Children.Add(shape); inner.ChildOffsets.Add((0, 0));
+            var outer = new DrawingGroup(); outer.Children.Add(inner); outer.ChildOffsets.Add((0, 0));
+            ((Paragraph)f.Document.Blocks[0]).Runs.Add(Run.FromDrawingGroup(outer));
+        }
         f.Owner.RecordExternalMutation(); var state = f.Owner.GetCommittedState(); var raw = Snapshot(f);
         f.View.TryResolveNoteTextRevision(entry, true).Should().BeFalse();
         Snapshot(f).Should().Be(raw); f.Owner.GetCommittedState().Should().Be(state);
