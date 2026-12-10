@@ -231,6 +231,7 @@ public static class SurfaceChartPlanner
         private readonly bool _threeD;
         private readonly bool _wireframe;
         private readonly double _cosY, _sinY, _cosX, _sinX, _depth, _height;
+        private readonly double _cameraDistance;
         private readonly List<SurfacePrimitive> _primitives = [];
         private readonly List<PendingLabel> _labels = [];
 
@@ -251,6 +252,52 @@ public static class SurfaceChartPlanner
             _sinX = Math.Sin(rotX);
             _depth = Math.Clamp((view?.DepthPercent ?? 100) / 100.0, 0.2, 20);
             _height = BoxHeight * Math.Clamp((view?.HeightPercent ?? 100) / 100.0, 0.05, 5);
+            _cameraDistance = ResolvePerspectiveCameraDistance(chart, _threeD, _depth, _height, _cosY, _sinY, _cosX, _sinX);
+        }
+
+        private static double ResolvePerspectiveCameraDistance(
+            ChartModel chart,
+            bool threeD,
+            double depth,
+            double height,
+            double cosY,
+            double sinY,
+            double cosX,
+            double sinX)
+        {
+            var view = chart.ThreeDView;
+            if (!threeD || view?.RightAngleAxes == true)
+                return double.PositiveInfinity;
+
+            // c:perspective uses the chart schema's 0..100 range and defaults to 30.
+            // Some Office 2007 files contain the historical 0..200 doubled value; accept
+            // that legacy range without changing the model value written back to the file.
+            var storedPerspective = view?.Perspective ?? 30;
+            var perspective = Math.Clamp(storedPerspective > 100 ? storedPerspective / 2.0 : storedPerspective, 0, 100);
+            if (perspective <= 0)
+                return double.PositiveInfinity;
+
+            var depthValues = new List<double>(8);
+            foreach (var x in new[] { -0.5, 0.5 })
+            foreach (var y in new[] { -depth / 2, depth / 2 })
+            foreach (var z in new[] { -height / 2, height / 2 })
+            {
+                var rotatedY = ((-x * sinY) + (y * cosY)) * cosX - (z * sinX);
+                depthValues.Add(rotatedY);
+            }
+
+            var depthSpan = Math.Max(1e-9, depthValues.Max() - depthValues.Min());
+
+            // Excel narrows the field of view as Perspective decreases. The camera-distance
+            // curve follows the 0..100 chart perspective scale and keeps the nearest chart-box
+            // corner in front of the camera for every supported rotation/depth setting.
+            const double minimumDistanceInVolumeWidths = 0.75;
+            const double maximumDistanceInVolumeWidths = 20;
+            var a = 100 * maximumDistanceInVolumeWidths * minimumDistanceInVolumeWidths
+                / (maximumDistanceInVolumeWidths - minimumDistanceInVolumeWidths);
+            var b = -a / maximumDistanceInVolumeWidths;
+            var distanceInVolumeWidths = a / (perspective - b);
+            return distanceInVolumeWidths * 2 * depthSpan;
         }
 
         // Grid coordinates: x across the categories and y across the series, both in [0, 1]; v is
@@ -269,7 +316,10 @@ public static class SurfaceChartPlanner
             var y1 = (-x0 * _sinY) + (y0 * _cosY);
             var y2 = (y1 * _cosX) - (z0 * _sinX);
             var z2 = (y1 * _sinX) + (z0 * _cosX);
-            return (new LayoutPoint(x1, -z2), y2);
+            var perspectiveScale = double.IsPositiveInfinity(_cameraDistance)
+                ? 1
+                : _cameraDistance / (_cameraDistance + y2);
+            return (new LayoutPoint(x1 * perspectiveScale, -z2 * perspectiveScale), y2);
         }
 
         private LayoutPoint Screen(double x, double y, double v) => Project(x, y, v).Screen;
