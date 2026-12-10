@@ -392,8 +392,16 @@ public partial class MainWindow
             EnterRibbonMenuKeyTipScope(menu);
     }
 
+    private readonly HashSet<ContextMenu> _keyTipInputHookedMenus = new();
+
     private void EnterRibbonMenuKeyTipScope(ContextMenu menu)
     {
+        // An open ContextMenu owns keyboard focus, so its key presses never reach the window's
+        // KeyDown handler that drives key tips: Alt, H, B opened the Borders menu but the menu
+        // key tip (O, A, ...) did nothing and the menu stayed open. Route them from the menu.
+        if (_keyTipInputHookedMenus.Add(menu))
+            menu.PreviewKeyDown += RibbonKeyTipMenu_PreviewKeyDown;
+
         _activeRibbonKeyTipMenu = menu;
         _activeRibbonKeyTipItemsControl = menu;
         _ribbonKeyTipSession.EnterScope(RibbonKeyTipScope.Menu);
@@ -401,6 +409,26 @@ public partial class MainWindow
         InvalidateVisibleKeyTipElementCache();
         InvalidateActiveMenuKeyTipItems();
         ClearKeyTipOverlay();
+    }
+
+    private void RibbonKeyTipMenu_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _activeRibbonKeyTipMenu) ||
+            !_ribbonKeyTipSession.IsActive ||
+            _ribbonKeyTipSession.Scope != RibbonKeyTipScope.Menu ||
+            Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift))
+        {
+            return;
+        }
+
+        // Arrow keys, Enter and Escape keep their normal menu meaning; only key-tip characters
+        // are taken over.
+        var key = GetEffectiveKey(e);
+        if (ToWpfKeyTipToken(key) is null)
+            return;
+
+        HandleActiveRibbonKeyTip(key);
+        e.Handled = true;
     }
 
     private bool TryOpenActiveMenuItemSubmenuKeyTip(string keyTip)
