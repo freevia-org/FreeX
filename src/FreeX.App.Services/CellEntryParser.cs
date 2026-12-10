@@ -188,7 +188,8 @@ public static class CellEntryParser
 
         if (TryParseCurrency(text, out var currencyValue))
         {
-            inferredNumberFormat = HasDecimalDigits(text) ? "$#,##0.00" : "$#,##0";
+            // Excel's built-in formats 8 and 6 (checked against desktop Excel, en-US).
+            inferredNumberFormat = HasDecimalDigits(text) ? "$#,##0.00_);[Red]($#,##0.00)" : "$#,##0_);[Red]($#,##0)";
             return new NumberValue(currencyValue);
         }
 
@@ -219,10 +220,11 @@ public static class CellEntryParser
             // if it didn't, the corrected serial math only applies to genuine dates.
             if (dateTime.Date == DateTime.MinValue.Date)
             {
-                inferredNumberFormat = NumberFormatShortcutService.GetFormat(NumberFormatShortcut.Time);
+                inferredNumberFormat = InferTimeNumberFormat(text);
                 return new DateTimeValue(dateTime.TimeOfDay.TotalDays);
             }
 
+            inferredNumberFormat = InferDateNumberFormat(text);
             return DateTimeValue.FromDateTime(dateTime);
         }
 
@@ -297,6 +299,51 @@ public static class CellEntryParser
     // Trailing '%' (e.g. "50%") -> Excel stores the underlying fraction (0.5), not the literal 50.
     // Excel keeps how a plain number was typed: "1,234" gets "#,##0", "1,234.5" gets "#,##0.00",
     // "1E3" gets "0.00E+00"; a plain "1234" or "12.5" stays General.
+    // Desktop Excel (en-US) picks the display format from the typed shape: "15:30" -> h:mm,
+    // "3:45 PM" / "3 PM" -> h:mm AM/PM, "12:30:45" -> h:mm:ss, "3:45:30 PM" -> h:mm:ss AM/PM.
+    private static string InferTimeNumberFormat(string text)
+    {
+        var hasSeconds = text.Count(c => c == ':') >= 2;
+        var hasDesignator = text.Any(char.IsLetter);
+        return (hasSeconds, hasDesignator) switch
+        {
+            (true, true) => "h:mm:ss AM/PM",
+            (true, false) => "h:mm:ss",
+            (false, true) => "h:mm AM/PM",
+            _ => "h:mm",
+        };
+    }
+
+    // A date typed without a year ("4-Jul", "Jul 4", "3/4") shows as d-mmm, and one with a month
+    // name and a year ("4-Jul-2026") as d-mmm-yy; other dates keep the default short date.
+    private static string? InferDateNumberFormat(string text)
+    {
+        if (text.Contains(':'))
+            return null;
+
+        var digitGroups = 0;
+        var inDigits = false;
+        foreach (var c in text)
+        {
+            if (char.IsDigit(c))
+            {
+                if (!inDigits)
+                    digitGroups++;
+                inDigits = true;
+            }
+            else
+            {
+                inDigits = false;
+            }
+        }
+
+        var hasMonthName = text.Any(char.IsLetter);
+        if (hasMonthName)
+            return digitGroups == 1 ? "d-mmm" : digitGroups == 2 ? "d-mmm-yy" : null;
+
+        return digitGroups == 2 ? "d-mmm" : null;
+    }
+
     private static string? InferPlainNumberFormat(string text)
     {
         var culture = CultureInfo.CurrentCulture.NumberFormat;

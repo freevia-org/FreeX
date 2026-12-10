@@ -103,7 +103,10 @@ public sealed class R386_ClosedXmlEntryPointsAreGatedTests
             {
                 if (file.Contains($"{Path.DirectorySeparatorChar}obj{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
                     file.Contains($"{Path.DirectorySeparatorChar}bin{Path.DirectorySeparatorChar}", StringComparison.Ordinal) ||
-                    Path.GetFileName(file).StartsWith("XlsxFileAdapter.", StringComparison.Ordinal))
+                    Path.GetFileName(file).StartsWith("XlsxFileAdapter.", StringComparison.Ordinal) ||
+                    // The Excel/FreeX E2E harness is its own single-threaded process that only reads
+                    // and seeds files for comparison; it never shares ClosedXML state with the app.
+                    file.Contains($"{Path.DirectorySeparatorChar}FreeX.ExcelE2E{Path.DirectorySeparatorChar}", StringComparison.Ordinal))
                 {
                     continue;
                 }

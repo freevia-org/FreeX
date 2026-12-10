@@ -43,8 +43,8 @@ public sealed class CellEntryExcelEntryCorrectionsTests
     [InlineData("1,234.5", 1234.5d, "#,##0.00")]
     [InlineData("10%", 0.1d, "0%")]
     [InlineData("10.5%", 0.105d, "0.00%")]
-    [InlineData("$5", 5d, "$#,##0")]
-    [InlineData("$5.50", 5.5d, "$#,##0.00")]
+    [InlineData("$5", 5d, "$#,##0_);[Red]($#,##0)")]
+    [InlineData("$5.50", 5.5d, "$#,##0.00_);[Red]($#,##0.00)")]
     [InlineData("1E3", 1000d, "0.00E+00")]
     public void CreateCell_InfersTheNumberFormatExcelUsesForTheTypedShape(string typed, double value, string format)
     {
@@ -57,6 +57,71 @@ public sealed class CellEntryExcelEntryCorrectionsTests
 
         cell.Value.Should().Be(new NumberValue(value));
         workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(format);
+    }
+
+    // Values and formats taken from desktop Excel (en-US) via COM.
+    [Theory]
+    [InlineData("15:30", 0.6458333333333334, "h:mm")]
+    [InlineData("3:45 PM", 0.65625, "h:mm AM/PM")]
+    [InlineData("3 PM", 0.625, "h:mm AM/PM")]
+    [InlineData("12:30:45", 0.5213541666666667, "h:mm:ss")]
+    [InlineData("3:45:30 PM", 0.6565972222222223, "h:mm:ss AM/PM")]
+    public void CreateCell_InfersExcelTimeFormatFromTheTypedShape(string typed, double serial, string format)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+
+        var cell = CellEntryParser.CreateCell(typed, address, useR1C1ReferenceStyle: false, workbook);
+
+        cell.Value.Should().BeOfType<DateTimeValue>().Which.Value.Should().BeApproximately(serial, 1e-9);
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(format);
+    }
+
+    [Theory]
+    [InlineData("4-Jul", 7, 4, "d-mmm")]
+    [InlineData("Jul 4", 7, 4, "d-mmm")]
+    [InlineData("May 5", 5, 5, "d-mmm")]
+    [InlineData("3/4", 3, 4, "d-mmm")]
+    public void CreateCell_TypedDateWithoutAYearUsesTheCurrentYearAndDayMonthFormat(string typed, int month, int day, string format)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+
+        var cell = CellEntryParser.CreateCell(typed, address, useR1C1ReferenceStyle: false, workbook);
+
+        cell.Value.Should().Be(DateTimeValue.FromDateTime(new DateTime(DateTime.Today.Year, month, day)));
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(format);
+    }
+
+    [Theory]
+    [InlineData("4-Jul-2026", "d-mmm-yy")]
+    public void CreateCell_TypedDateWithAYearKeepsExcelsFormat(string typed, string format)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+
+        var cell = CellEntryParser.CreateCell(typed, address, useR1C1ReferenceStyle: false, workbook);
+
+        cell.Value.Should().BeOfType<DateTimeValue>();
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(format);
+    }
+
+    [Theory]
+    [InlineData("Item-5")]
+    [InlineData("A1")]
+    [InlineData("Q1")]
+    [InlineData("5-Item")]
+    public void CreateCell_TextNextToANumberIsNotADate(string typed)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        CellEntryParser.CreateCell(typed, new CellAddress(SheetId.New(), 1, 1), useR1C1ReferenceStyle: false)
+            .Value.Should().Be(new TextValue(typed));
     }
 
     [Theory]
