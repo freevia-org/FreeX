@@ -26838,10 +26838,16 @@ public sealed partial class DocumentView : Control
             return;
 
         var (run, paragraph) = GetCaretFormatting();
+        var bodySource = !HasLiveNoteBinding && !HasHeaderFooterShapeCaretDomain
+            && _nativeNoteCaret is null && _hfCaret is null && _shapeCaret is null && _cellCaret is null && _bodyNestedCaret is null
+            && _selectedInlineObject is null && _selectedFloating is null && _selectedFloatingGroupChild is null
+            && _selectedFloatingObjects.Count == 0 && !HasBodyBlockSelection && !CurrentFindNestedCueIsActive()
+            ? CurrentBodyTextRange() : (DocumentTextRange?)null;
         _editingSession.Interaction.ToggleFormatPainter(
             run,
             paragraph,
-            locked);
+            locked,
+            FormatPainterCapturePolicy.IncludeParagraphFormatting(_doc, bodySource));
     }
 
     public void CancelFormatPainter() =>

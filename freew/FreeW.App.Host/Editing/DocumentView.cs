@@ -4882,10 +4882,13 @@ public sealed partial class DocumentView : RichTextBox
     public bool ArmFormatPainter(bool locked = false)
     {
         Focus();
+        var bodySource = HeaderFooterEditDraft.For(_model) is null && TryGetCurrentBodyTextRange(out var range)
+            ? range : (DocumentTextRange?)null;
         return _editingSession.Interaction.ToggleFormatPainter(
             CaptureSelectionRunFormatting(),
             CaptureCaretParagraphFormatting(),
-            locked);
+            locked,
+            FormatPainterCapturePolicy.IncludeParagraphFormatting(_model, bodySource));
     }
 
     /// <summary>

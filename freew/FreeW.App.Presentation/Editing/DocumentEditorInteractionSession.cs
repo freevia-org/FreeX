@@ -118,7 +118,8 @@ public sealed class DocumentEditorInteractionSession
     public bool ToggleFormatPainter(
         RunFormatting? run,
         ParagraphFormatting? paragraph,
-        bool locked = false)
+        bool locked = false,
+        bool includeParagraphFormatting = true)
     {
         if (_formatPainter is not null)
         {
@@ -132,7 +133,7 @@ public sealed class DocumentEditorInteractionSession
             return false;
         }
 
-        _formatPainter = FormatPainterClipboard.Capture(run, paragraph);
+        _formatPainter = FormatPainterClipboard.Capture(run, paragraph, includeParagraphFormatting);
         _formatPainterLocked = locked;
         return true;
     }
@@ -161,7 +162,8 @@ public sealed class DocumentEditorInteractionSession
 
         foreach (var blockIndex in ranges
                      .Select(range => range.Start.BlockIndex)
-                     .Distinct())
+                     .Distinct()
+                     .Where(_ => painter.IncludeParagraphFormatting))
         {
             var paragraph = (Paragraph)_editing.Document.Blocks[blockIndex];
             commands.Add(new SetParagraphFormattingCommand(

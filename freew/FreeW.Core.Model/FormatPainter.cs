@@ -10,13 +10,23 @@ namespace FreeW.Core.Model;
 /// <param name="Paragraph">The paragraph formatting captured from the source paragraph.</param>
 public sealed record FormatPainterClipboard(RunFormatting Run, ParagraphFormatting Paragraph)
 {
+    /// <summary>Whether the source capture includes paragraph formatting as well as character formatting.</summary>
+    public bool IncludeParagraphFormatting { get; init; } = true;
+
     /// <summary>
     /// Capture the run and paragraph formatting that the painter will later stamp onto a target.
     /// Both arguments default to <c>.Default</c> so a capture from a wholly-unformatted source is
     /// representable (and replayable) rather than null.
     /// </summary>
     public static FormatPainterClipboard Capture(RunFormatting? run, ParagraphFormatting? paragraph) =>
-        new(run ?? RunFormatting.Default, paragraph ?? ParagraphFormatting.Default);
+        Capture(run, paragraph, includeParagraphFormatting: true);
+
+    /// <summary>Capture formatting with an explicit paragraph scope. Null source values still
+    /// represent defaults; omission of paragraph formatting is independent of those values.</summary>
+    public static FormatPainterClipboard Capture(RunFormatting? run, ParagraphFormatting? paragraph,
+        bool includeParagraphFormatting) =>
+        new(run ?? RunFormatting.Default, paragraph ?? ParagraphFormatting.Default)
+        { IncludeParagraphFormatting = includeParagraphFormatting };
 
     /// <summary>
     /// Apply the captured run formatting onto a target run, replacing the target's character
@@ -26,10 +36,10 @@ public sealed record FormatPainterClipboard(RunFormatting Run, ParagraphFormatti
     public RunFormatting ApplyTo(RunFormatting target) => Run;
 
     /// <summary>
-    /// Apply the captured paragraph formatting onto a target paragraph, replacing it wholesale with
-    /// the captured source's paragraph formatting.
+    /// Apply included paragraph formatting wholesale, or retain the exact target when the source
+    /// capture includes character formatting only.
     /// </summary>
-    public ParagraphFormatting ApplyTo(ParagraphFormatting target) => Paragraph;
+    public ParagraphFormatting ApplyTo(ParagraphFormatting target) => IncludeParagraphFormatting ? Paragraph : target;
 }
 
 /// <summary>
