@@ -45,7 +45,7 @@ public sealed class RibbonAdaptiveLayoutPlannerTests
         };
 
         // Policy: compact Clipboard (480), then collapse Editing (334) - Number stays full.
-        RibbonAdaptiveLayoutPlanner.Plan(400, groups, scalingPolicy: policy)
+        RibbonAdaptiveLayoutPlanner.Plan(400, groups, fixedChromeWidth: 0, scalingPolicy: policy)
             .Should()
             .Equal(
                 RibbonAdaptiveGroupState.SmallWithLabels,
@@ -63,7 +63,7 @@ public sealed class RibbonAdaptiveLayoutPlannerTests
         };
         var policy = new[] { new RibbonScalingStep("A", RibbonAdaptiveGroupState.SmallWithLabels) };
 
-        RibbonAdaptiveLayoutPlanner.Plan(360, groups, scalingPolicy: policy)
+        RibbonAdaptiveLayoutPlanner.Plan(360, groups, fixedChromeWidth: 0, scalingPolicy: policy)
             .Should()
             .Equal(RibbonAdaptiveGroupState.Full, RibbonAdaptiveGroupState.SmallWithLabels);
     }
