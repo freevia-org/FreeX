@@ -9,6 +9,8 @@ using FreeW.App.Avalonia.Pdf;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
 using UglyToad.PdfPig;
+using UglyToad.PdfPig.Core;
+using PdfLine = Free.Shared.Pdf.PdfLine;
 using UglyToad.PdfPig.Graphics.Core;
 using DrawingGroup = global::Avalonia.Media.DrawingGroup;
 
