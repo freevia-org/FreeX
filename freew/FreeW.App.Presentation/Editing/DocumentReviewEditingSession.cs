@@ -379,6 +379,10 @@ public sealed class DocumentReviewEditingSession
         {
             if (target.Entry.Target == RevisionEntryTarget.Run && target.Entry.Kind == RevisionEntryKind.Formatting)
                 return _editingSession.Commands.TryResolveNoteFormattingRevision(target.Entry, action == RevisionResolutionAction.Accept);
+            if (target.Entry.Target == RevisionEntryTarget.Run
+                && target.Entry.Kind is RevisionEntryKind.Insertion or RevisionEntryKind.Deletion)
+                return _editingSession.Commands.TryResolveNoteTextRevision(target.Entry,
+                    action == RevisionResolutionAction.Accept);
             if (target.Entry.Target == RevisionEntryTarget.TableRow)
                 return _editingSession.Commands.TryResolveNoteTableRowRevision(target.Entry,
                     action == RevisionResolutionAction.Accept);

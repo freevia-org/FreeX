@@ -28,6 +28,18 @@ public sealed partial class DocumentCommandBus
         return command.WasResolved;
     }
 
+    /// <summary>Resolves one supported literal insertion/deletion through its canonical note owner.</summary>
+    public bool TryResolveNoteTextRevision(RevisionEntry entry, bool accept)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        if (!IsNoteBindingCurrent || _ownerBinding is not NoteBinding binding
+            || !NoteTextRevisionResolutionCommand.Supports(entry)) return false;
+        var command = binding.PrepareTextRevision(entry, accept);
+        if (command is null) return false;
+        Execute(command);
+        return command.WasResolved;
+    }
+
     /// <summary>Routes projection commands to the original note's owner history, preserving their context.</summary>
     public static DocumentCommandBus CreateNoteBound(DocumentCommandBus owner,
         TextDocument expectedOwnerDocument, int noteId, bool footnote,
@@ -211,6 +223,22 @@ public sealed partial class DocumentCommandBus
             return canonical.Length == 1
                 ? NoteTableRowRevisionResolutionCommand.Prepare(CanonicalOwner, canonical[0], accept) : null;
         }
+        public NoteTextRevisionResolutionCommand? PrepareTextRevision(RevisionEntry entry, bool accept)
+        {
+            if (!NoteTextRevisionResolutionCommand.Supports(entry) || !RevisionList.IsCurrent(Projection, entry)) return null;
+            var owner = CanonicalOwner;
+            var belongs = Story is { } story ? story.Storage.NoteStructure().Paragraphs.ContainsKey(entry.Paragraph)
+                : Content.Any(paragraph => ReferenceEquals(paragraph, entry.Paragraph));
+            if (!belongs) return null;
+            ValidateProjectionOwnership();
+            // Projection ordinals and a newly listed equal run are not canonical authority.
+            var canonical = RevisionList.Enumerate(_expectedDocument).Where(candidate =>
+                candidate.Target == RevisionEntryTarget.Run && ReferenceEquals(candidate.Paragraph, entry.Paragraph)
+                && ReferenceEquals(candidate.Run, entry.Run) && candidate.Kind == entry.Kind
+                && candidate.Author == entry.Author && candidate.DateXml == entry.DateXml && candidate.Text == entry.Text).ToArray();
+            return canonical.Length == 1 ? NoteTextRevisionResolutionCommand.Prepare(
+                owner.ParagraphAddress(entry.Paragraph), canonical[0], accept) : null;
+        }
         public IDocumentCommand Capture(IDocumentCommand child, IDocumentCommandContext sourceContext)
         {
             ValidateSupported(child);
@@ -225,7 +253,7 @@ public sealed partial class DocumentCommandBus
         private bool _needsRevert;
         private bool _lastFailureLeftSourceUnchanged;
         bool IDocumentCommandFailureProof.LastFailureLeftSourceUnchanged => _lastFailureLeftSourceUnchanged;
-        private bool PureNoteRevisionRefusal => child is (NoteFormattingRevisionResolutionCommand or NoteTableRowRevisionResolutionCommand)
+        private bool PureNoteRevisionRefusal => child is (NoteFormattingRevisionResolutionCommand or NoteTableRowRevisionResolutionCommand or NoteTextRevisionResolutionCommand)
             && child is IDocumentCommandFailureProof { LastFailureLeftSourceUnchanged: true };
         private void ValidateAdmission(IDocumentCommandContext context)
         {
