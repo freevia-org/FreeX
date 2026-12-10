@@ -24925,6 +24925,12 @@ public sealed partial class DocumentView : Control
 
     private void InsertFieldRunAtActiveCaret(Run run)
     {
+        // A recognized HF textbox, including a refused/stale one, never borrows BODY's caret.
+        if (HasHeaderFooterShapeCaretDomain)
+        {
+            InsertHeaderFooterShapeDateTimeField(run);
+            return;
+        }
         if (IsEditingLocked || IsReadOnlyHeaderFooterCaret)
             return;
 
