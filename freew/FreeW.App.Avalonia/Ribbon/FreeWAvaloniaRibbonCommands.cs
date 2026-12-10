@@ -658,6 +658,7 @@ internal static class FreeWAvaloniaRibbonCommands
             executed?.Invoke(target);
             if (target.CaptureHeaderFooterShapeAlignment() is not { } captured) return;
             target.Focus();
+            if (!ReferenceEquals(resolve(), target)) return;
             target.TryApplyHeaderFooterShapeAlignment(captured, alignment);
         }
     }

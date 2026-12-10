@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Themes.Fluent;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using FreeW.App.Avalonia.Editing;
@@ -36,6 +37,9 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
     [InlineData(false, false)]
     [InlineData(true, true)]
     public Task RegisteredAlignmentIsSeparateFromUnsupportedParagraphOperations(bool footer, bool grouped) => Run(footer, grouped, true);
+
+    [Fact]
+    public Task FocusCannotAuthorizeAnEditorWhichBecomesUnavailable() => Run(true, true, true, "focus-owner");
 
     [Theory]
     [InlineData(false, false, "tracking")]
@@ -108,6 +112,22 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
             var boundsBefore = instance.Bounds;
             var transitions = new List<DocumentCommittedTransition>(); var faults = new List<DocumentCommittedObserverFault>();
             using var observer = owner.Editing.ObserveCommittedTransitions(transitions.Add, faults.Add);
+            if (refusal == "focus-owner")
+            {
+                var sink = window.GetVisualDescendants().OfType<Button>()
+                    .First(button => button.Focusable && button.IsVisible && button.IsEnabled);
+                sink.Focus().Should().BeTrue(); view.IsFocused.Should().BeFalse();
+                var reached = false;
+                void DisableOnFocus(object? sender, GotFocusEventArgs args) { reached = true; view.IsEnabled = false; }
+                view.GotFocus += DisableOnFocus;
+                try { Command(window, "freew.align-center").Execute(RibbonCommandContext.Empty); }
+                finally { view.GotFocus -= DisableOnFocus; view.IsEnabled = true; }
+                reached.Should().BeTrue("the real command must attempt to focus its original editor");
+                Snapshot(document).Should().Be(before); owner.Editing.GetCommittedState().Should().Be(initial);
+                AssertSelection(); AssertOwners(); transitions.Should().BeEmpty(); faults.Should().BeEmpty();
+                view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
+                return true;
+            }
             if (refusal is not null)
             {
                 if (refusal == "tracking") document.TrackRevisions = true;
