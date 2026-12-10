@@ -98,6 +98,45 @@ public sealed class CellEntryExcelEntryCorrectionsTests
     }
 
     [Theory]
+    [InlineData("Dec 2026")]
+    [InlineData("December 2026")]
+    [InlineData("2026 Dec")]
+    [InlineData("Dec-2026")]
+    [InlineData("12/2026")]
+    [InlineData("2026/12")]
+    [InlineData("2026-12")]
+    public void CreateCell_TypedMonthAndYearIsTheFirstOfTheMonthShownAsMonthYear(string typed)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+
+        var cell = CellEntryParser.CreateCell(typed, address, useR1C1ReferenceStyle: false, workbook);
+
+        cell.Value.Should().Be(DateTimeValue.FromDateTime(new DateTime(2026, 12, 1)));
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("mmm-yy");
+    }
+
+    [Theory]
+    [InlineData("Dec 26", "d-mmm")]
+    [InlineData("Dec-26", "d-mmm")]
+    [InlineData("December 26", "d-mmm")]
+    [InlineData("1-Dec-2026", "d-mmm-yy")]
+    public void CreateCell_TypedMonthWithATwoDigitNumberStaysADayOfTheCurrentYear(string typed, string format)
+    {
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+
+        var cell = CellEntryParser.CreateCell(typed, address, useR1C1ReferenceStyle: false, workbook);
+
+        cell.Value.Should().BeOfType<DateTimeValue>();
+        workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(format);
+    }
+
+    [Theory]
     [InlineData("4-Jul-2026", "d-mmm-yy")]
     public void CreateCell_TypedDateWithAYearKeepsExcelsFormat(string typed, string format)
     {
