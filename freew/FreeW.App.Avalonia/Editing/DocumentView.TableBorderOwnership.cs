@@ -55,16 +55,28 @@ public sealed partial class DocumentView
 
     private IEnumerable<int[]> BodyTableBorderBatches()
     {
+        // Nested groups finish registration before their enclosing table. Their surface
+        // indices interleave, so registration order and a last-index cursor can repaint cells.
+        var groups = _bodyTableBorderGroups.Select(group => group.Cells.Select(cell => cell.RectIndex).ToArray())
+            .OrderBy(indices => indices[0]).ToArray();
+        var owned = groups.SelectMany(indices => indices).ToHashSet();
         var cursor = 0;
-        foreach (var group in _bodyTableBorderGroups)
+        foreach (var indices in groups)
         {
-            var indices = group.Cells.Select(cell => cell.RectIndex).ToArray();
-            while (cursor < indices[0]) yield return [cursor++];
+            while (cursor < indices[0])
+            {
+                if (!owned.Contains(cursor)) yield return [cursor];
+                cursor++;
+            }
             yield return indices;
-            cursor = indices[^1] + 1;
+            cursor = Math.Max(cursor, indices[0] + 1);
         }
         // A guarded incomplete layout may have added surfaces before registering a table.
-        while (cursor < _rects.Count) yield return [cursor++];
+        while (cursor < _rects.Count)
+        {
+            if (!owned.Contains(cursor)) yield return [cursor];
+            cursor++;
+        }
     }
 
     private void DrawBodyTableDefaultBorders(DrawingContext context, int index)
