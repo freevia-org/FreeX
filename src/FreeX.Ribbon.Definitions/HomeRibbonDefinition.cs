@@ -64,7 +64,7 @@ public static class HomeRibbonDefinition
                 .IconToggle("Bottom Align", "Bottom Align", Ico.Align, "AB")
                 .Separator()
                 .Icon("Orientation", "Orientation", Ico.Orientation, "RO", menu: HomeRibbonMenus.Orientation)
-                .Medium("Wrap Text", "Wrap Text", Ico.Wrap, "W")
+                .MediumToggle("Wrap Text", "Wrap Text", Ico.Wrap, "W")
                 .RowBreak()
                 .IconToggle("Align Left", "Align Left", Ico.Align, "AL")
                 .IconToggle("Center", "Center", Ico.Align, "AC")

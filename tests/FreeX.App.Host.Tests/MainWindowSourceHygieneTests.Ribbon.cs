@@ -1432,7 +1432,7 @@ public sealed partial class MainWindowSourceHygieneTests
         source.Should().Contain("BeginBorderDrawMode(BorderDrawMode.Erase)");
         source.Should().Contain("ApplyBorderDrawMode");
         source.Should().Contain("BorderDrawPlanner.CreateCommand");
-        source.Should().Contain("BorderShortcutService.GetSingleBorderDiff");
+        source.Should().Contain("BorderShortcutService.GetEdgeBorderDiff");
         source.Should().Contain("BorderShortcutService.GetInsideBorderDiff");
         source.Should().Contain("BorderShortcutService.GetTopAndBottomBorderDiff");
         source.Should().Contain("BorderShortcutService.GetOutlineBorderDiff");

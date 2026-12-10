@@ -16,7 +16,7 @@ public sealed class HomeBorderCommandSourceTests
         source.Should().Contain("_selectedBorderPreset = preset;");
         source.Should().Contain("BorderShortcutService.GetAllBorderDiff(_borderPickerSession.Style, _borderPickerSession.Color)");
         source.Should().Contain("BorderShortcutService.GetClearBorderDiff()");
-        source.Should().Contain("BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, _borderPickerSession.Style, _borderPickerSession.Color)");
+        source.Should().Contain("BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, _borderPickerSession.Style, _borderPickerSession.Color)");
         source.Should().Contain("BorderShortcutService.GetOutlineBorderDiff(range, address, _borderPickerSession.Style, _borderPickerSession.Color)");
         source.Should().Contain("BorderShortcutService.GetInsideBorderDiff(range, address, _borderPickerSession.Style, _borderPickerSession.Color)");
         source.Should().Contain("SelectionStyleCommandPlanner.CreatePerCellStyleCommand(");

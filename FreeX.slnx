@@ -119,6 +119,7 @@
     <Project Path="tools/FreeX.ParityCapture.Wpf/FreeX.ParityCapture.Wpf.csproj" />
     <Project Path="tools/FreeX.RibbonCoverage/FreeX.RibbonCoverage.csproj" />
     <Project Path="tools/FreeX.ForegroundCapture/FreeX.ForegroundCapture.csproj" />
+    <Project Path="tools/FreeX.ExcelE2E/FreeX.ExcelE2E.csproj" />
     <Project Path="tools/FreeW.RenderCompare/FreeW.RenderCompare.csproj" />
     <Project Path="tools/Free.ToolsShared/Free.ToolsShared.csproj" />
     <Project Path="tools/FreeP.KeyboardContextEvidence/FreeP.KeyboardContextEvidence.csproj" />

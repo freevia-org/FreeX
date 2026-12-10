@@ -135,7 +135,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             using var harness = MainWindowHarness.Create();
 
             harness.OpenRibbonMenu(Key.H, Key.B);
-            harness.HandleKeyTip(Key.C);
+            harness.HandleKeyTip(Key.I);
 
             harness.KeyTipScope.Should().Be("Menu");
             harness.ActiveMenuItemSubmenuIsOpen("Line Color").Should().BeTrue();

@@ -1138,13 +1138,14 @@ public partial class MainWindow
 
         if (intent.Action == ExcelEditKeyAction.CommitAndMove && intent.Target is { } rawNext)
         {
-            var enterAfterTab = e.Key == Key.Enter && _lastWorksheetNavigationWasTab;
-            _lastWorksheetNavigationWasTab = e.Key == Key.Tab;
+            var tabRunStart = _tabRunStartColumn;
+            _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(e.Key == Key.Tab, tabRunStart, editNavigationCurrent);
+            var enterAfterTab = e.Key == Key.Enter && tabRunStart is not null;
             var next = ExcelWorksheetNavigationPlanner.AdjustTargetPastMerge(
                 _workbook.GetSheet(_currentSheetId),
                 editNavigationCurrent,
                 enterAfterTab
-                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(editNavigationCurrent)
+                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(editNavigationCurrent, tabRunStart!.Value)
                     : rawNext);
             var text = _inlineEditor!.Text;
             FormulaBar.Text = text;

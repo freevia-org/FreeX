@@ -41,20 +41,21 @@ public static class CellBorderPresetPlanner
             CellBorderPreset.Outside => BorderShortcutService.GetOutlineBorderDiff(range, address, style, borderColor),
             CellBorderPreset.Inside => BorderShortcutService.GetInsideBorderDiff(range, address, style, borderColor),
             CellBorderPreset.NoBorder => BorderShortcutService.GetClearBorderDiff(),
-            CellBorderPreset.Top => BorderShortcutService.GetSingleBorderDiff(BorderEdge.Top, style, borderColor),
-            CellBorderPreset.Right => BorderShortcutService.GetSingleBorderDiff(BorderEdge.Right, style, borderColor),
-            CellBorderPreset.Bottom => BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, style, borderColor),
-            CellBorderPreset.Left => BorderShortcutService.GetSingleBorderDiff(BorderEdge.Left, style, borderColor),
+            CellBorderPreset.Top => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Top, style, borderColor),
+            CellBorderPreset.Right => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Right, style, borderColor),
+            CellBorderPreset.Bottom => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, style, borderColor),
+            CellBorderPreset.Left => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Left, style, borderColor),
+            // Excel's "Thick" border presets draw its medium-weight line (xlMedium), checked via COM.
             CellBorderPreset.ThickBottom =>
-                BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, BorderStyle.Thick, borderColor),
+                BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, BorderStyle.Medium, borderColor),
             CellBorderPreset.DoubleBottom =>
-                BorderShortcutService.GetSingleBorderDiff(BorderEdge.Bottom, BorderStyle.Double, borderColor),
+                BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, BorderStyle.Double, borderColor),
             CellBorderPreset.ThickOutside =>
-                BorderShortcutService.GetOutlineBorderDiff(range, address, BorderStyle.Thick, borderColor),
+                BorderShortcutService.GetOutlineBorderDiff(range, address, BorderStyle.Medium, borderColor),
             CellBorderPreset.TopAndBottom =>
                 BorderShortcutService.GetTopAndBottomBorderDiff(range, address, style, style, borderColor),
             CellBorderPreset.TopAndThickBottom =>
-                BorderShortcutService.GetTopAndBottomBorderDiff(range, address, style, BorderStyle.Thick, borderColor),
+                BorderShortcutService.GetTopAndBottomBorderDiff(range, address, style, BorderStyle.Medium, borderColor),
             CellBorderPreset.TopAndDoubleBottom =>
                 BorderShortcutService.GetTopAndBottomBorderDiff(range, address, style, BorderStyle.Double, borderColor),
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null)
@@ -84,6 +85,12 @@ public static class CellBorderPresetPlanner
     public static bool RequiresPerCellPlanning(CellBorderPreset preset) =>
         preset is CellBorderPreset.Outside
             or CellBorderPreset.Inside
+            or CellBorderPreset.Top
+            or CellBorderPreset.Right
+            or CellBorderPreset.Bottom
+            or CellBorderPreset.Left
+            or CellBorderPreset.ThickBottom
+            or CellBorderPreset.DoubleBottom
             or CellBorderPreset.ThickOutside
             or CellBorderPreset.TopAndBottom
             or CellBorderPreset.TopAndThickBottom

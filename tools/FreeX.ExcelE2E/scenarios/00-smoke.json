@@ -1,0 +1,14 @@
+[
+  {
+    "name": "smoke-type-and-bold",
+    "area": "Grid/Entry",
+    "seed": { "Sheet1": { "A1": "Item", "B1": "Qty", "A2": "Pear", "B2": 3 } },
+    "steps": [
+      { "select": "B3" },
+      { "type": "12", "keys": "{ENTER}" },
+      { "select": "A1:B1" },
+      { "keys": "^b" },
+      { "select": "A1" }
+    ]
+  }
+]

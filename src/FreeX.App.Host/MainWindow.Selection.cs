@@ -970,11 +970,12 @@ public partial class MainWindow
             AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection));
         if (resolution is not { } resolvedNavigation) return;
 
-        var enterAfterTab = e.Key == Key.Enter && _lastWorksheetNavigationWasTab;
-        _lastWorksheetNavigationWasTab = e.Key == Key.Tab;
+        var tabRunStart = _tabRunStartColumn;
+        _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(e.Key == Key.Tab, tabRunStart, current);
+        var enterAfterTab = e.Key == Key.Enter && tabRunStart is not null;
 
         CellAddress? target = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
             : resolvedNavigation.Target;
 
         if (_endMode)
@@ -1783,6 +1784,15 @@ public partial class MainWindow
     {
         if (_workbookSessionDisposed)
             return;
+
+        // A view-state sheet id that no longer belongs to the session's workbook (for example one
+        // captured by a modal dialog while a file open replaced the workbook) must not be pushed into
+        // the session, which rejects it; that turned every later command into a "Command Error".
+        // Fall back to the session's active sheet, the same recovery ApplyWorkbookSessionSelectionToRenderer uses.
+        if (_workbook.GetSheet(_currentSheetId) is null)
+        {
+            _currentSheetId = _session.ActiveSheet.Id;
+        }
 
         if (SheetGrid.SelectedRange is not { } primaryRange ||
             primaryRange.Start.Sheet != _currentSheetId ||

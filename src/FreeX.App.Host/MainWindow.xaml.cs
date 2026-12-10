@@ -138,7 +138,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
     // R83-app-view-modes-5-1).
     private readonly FreeX.Core.Commands.WorksheetViewStateStore _worksheetViewStates = new();
     private bool _endMode;
-    private bool _lastWorksheetNavigationWasTab;
+    private uint? _tabRunStartColumn;
     // Captured from GridView.AutofillModifiersResolved immediately before the paired
     // AutofillRequested call, so OnAutofillRequested can pass Excel's Ctrl-flip state
     // (copy<->series) into AutofillCommand.
@@ -609,6 +609,15 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
 
     private void ReportAsyncCommandFailure(string command, Exception exception)
     {
+        try
+        {
+            // Keep the stack: the dialog only shows the message, which is not enough to find the fault.
+            Serilog.Log.Error(exception, "Command {Command} failed", command);
+        }
+        catch
+        {
+        }
+
         try
         {
             RecordDiagnosticEvent("command_invoked", new Dictionary<string, string?>

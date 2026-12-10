@@ -95,16 +95,27 @@ public sealed class CellBorderPresetPlannerTests
     [InlineData(CellBorderPreset.Right)]
     [InlineData(CellBorderPreset.Bottom)]
     [InlineData(CellBorderPreset.Left)]
-    public void Plan_EdgeChoicesSetOnlyRequestedEdge(CellBorderPreset preset)
+    public void Plan_EdgeChoicesSetOnlyRequestedEdgeOnTheSelectionBoundary(CellBorderPreset preset)
     {
+        // Desktop Excel draws Top/Right/Bottom/Left Border on the selection's outer edge only.
         var range = Range(2, 3, 4, 5);
+        var sheet = range.Start.Sheet;
+        var edgeCell = preset switch
+        {
+            CellBorderPreset.Top => new CellAddress(sheet, 2, 4),
+            CellBorderPreset.Right => new CellAddress(sheet, 3, 5),
+            CellBorderPreset.Bottom => new CellAddress(sheet, 4, 4),
+            _ => new CellAddress(sheet, 3, 3),
+        };
 
-        var diff = CellBorderPresetPlanner.Plan(preset, range, range.Start, color: Accent);
+        var diff = CellBorderPresetPlanner.Plan(preset, range, edgeCell, color: Accent);
+        var inner = CellBorderPresetPlanner.Plan(preset, range, new CellAddress(sheet, 3, 4), color: Accent);
 
         (diff.BorderTop is not null).Should().Be(preset == CellBorderPreset.Top);
         (diff.BorderRight is not null).Should().Be(preset == CellBorderPreset.Right);
         (diff.BorderBottom is not null).Should().Be(preset == CellBorderPreset.Bottom);
         (diff.BorderLeft is not null).Should().Be(preset == CellBorderPreset.Left);
+        GetBorders(inner).Should().OnlyContain(border => border == null);
     }
 
     [Theory]
@@ -132,12 +143,12 @@ public sealed class CellBorderPresetPlannerTests
     [InlineData(CellBorderPreset.Outside, true)]
     [InlineData(CellBorderPreset.Inside, true)]
     [InlineData(CellBorderPreset.NoBorder, false)]
-    [InlineData(CellBorderPreset.Top, false)]
-    [InlineData(CellBorderPreset.Right, false)]
-    [InlineData(CellBorderPreset.Bottom, false)]
-    [InlineData(CellBorderPreset.Left, false)]
-    [InlineData(CellBorderPreset.ThickBottom, false)]
-    [InlineData(CellBorderPreset.DoubleBottom, false)]
+    [InlineData(CellBorderPreset.Top, true)]
+    [InlineData(CellBorderPreset.Right, true)]
+    [InlineData(CellBorderPreset.Bottom, true)]
+    [InlineData(CellBorderPreset.Left, true)]
+    [InlineData(CellBorderPreset.ThickBottom, true)]
+    [InlineData(CellBorderPreset.DoubleBottom, true)]
     [InlineData(CellBorderPreset.ThickOutside, true)]
     [InlineData(CellBorderPreset.TopAndBottom, true)]
     [InlineData(CellBorderPreset.TopAndThickBottom, true)]
@@ -148,13 +159,13 @@ public sealed class CellBorderPresetPlannerTests
     }
 
     [Theory]
-    [InlineData(CellBorderPreset.ThickBottom, BorderStyle.Thick)]
+    [InlineData(CellBorderPreset.ThickBottom, BorderStyle.Medium)]
     [InlineData(CellBorderPreset.DoubleBottom, BorderStyle.Double)]
     public void Plan_CompoundBottomPresetsSetOnlyBottomEdgeWithExpectedStyle(CellBorderPreset preset, BorderStyle expectedStyle)
     {
         var range = Range(2, 3, 4, 5);
 
-        var diff = CellBorderPresetPlanner.Plan(preset, range, range.Start, color: Accent);
+        var diff = CellBorderPresetPlanner.Plan(preset, range, range.End, color: Accent);
 
         diff.BorderBottom.Should().Be(new CellBorder(expectedStyle, Accent));
         diff.BorderTop.Should().BeNull();
@@ -163,7 +174,7 @@ public sealed class CellBorderPresetPlannerTests
     }
 
     [Fact]
-    public void Plan_TopAndThickBottomCombinesThinTopWithThickBottomOnEdgeCells()
+    public void Plan_TopAndThickBottomCombinesThinTopWithExcelMediumBottomOnEdgeCells()
     {
         var range = Range(2, 3, 4, 5);
 
@@ -173,7 +184,7 @@ public sealed class CellBorderPresetPlannerTests
             CellBorderPreset.TopAndThickBottom, range, new CellAddress(range.Start.Sheet, 4, 4), color: Accent);
 
         topRow.BorderTop.Should().Be(new CellBorder(BorderStyle.Thin, Accent));
-        bottomRow.BorderBottom.Should().Be(new CellBorder(BorderStyle.Thick, Accent));
+        bottomRow.BorderBottom.Should().Be(new CellBorder(BorderStyle.Medium, Accent));
     }
 
     private static GridRange Range(uint startRow, uint startCol, uint endRow, uint endCol)
