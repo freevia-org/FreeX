@@ -10285,21 +10285,30 @@ public sealed partial class DocumentView : Control
                 : plan.EffectiveTextWidthDip;
         }
 
+        bool PrepareCompletedLine(int end)
+        {
+            if (_nativeColumnWidths is null) return true;
+            var natural = bodyLineMetrics.MinimumNaturalHeight;
+            if (lineStart == end && lineStart > 0 && IsBodySoftLineBreak(cells[lineStart - 1].Ch))
+                natural = Math.Max(natural, heights[lineStart - 1]);
+            for (var index = lineStart; index < end; index++) natural = Math.Max(natural, heights[index]);
+            var wrappedWidth = availableWidth;
+            ReserveContentY(bodyLineMetrics.Measure(natural, pf, naturalLineHeightScale).AdvanceHeight);
+            availableWidth = AvailableWidth();
+            if (Math.Abs(wrappedWidth - availableWidth) < .001) return true;
+            // No placements were published for this source line. Rewrap its exact source prefix
+            // in the destination band, excluding the next glyph or explicit flow control.
+            i = lineStart; lineWidth = 0; lastBreak = -1;
+            return false;
+        }
+
+    WrapRemainingCellLines:
         while (i < cells.Count)
         {
             if (_nativeColumnWidths is not null)
             {
                 if (i == lineStart) BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
-                var natural = bodyLineMetrics.MinimumNaturalHeight;
-                for (var cellIndex = lineStart; cellIndex <= i; cellIndex++) natural = Math.Max(natural, heights[cellIndex]);
-                var previousColumn = NativeColumnIndexAt(_layoutContentY);
-                ReserveContentY(bodyLineMetrics.Measure(natural, pf, naturalLineHeightScale).AdvanceHeight);
                 availableWidth = AvailableWidth();
-                if (previousColumn != NativeColumnIndexAt(_layoutContentY) && i > lineStart)
-                {
-                    i = lineStart; lineWidth = 0; lastBreak = -1;
-                    continue;
-                }
             }
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
             if (flowBreakKind != InlineFlowBreakKind.None)
@@ -10316,6 +10325,7 @@ public sealed partial class DocumentView : Control
                         if (heights[c] > lineHeight) lineHeight = heights[c];
                     if (_wrapExclusions.Count > 0)
                         AdvancePastTopAndBottomExclusions(lineHeight, breakLineAlignWidth);
+                    if (!PrepareCompletedLine(i)) continue;
                     EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
                         breakLineAlignWidth, paraLeftInset + breakLineExtraInset, pf, isLast: endsParagraphHere,
                         naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
@@ -10382,6 +10392,7 @@ public sealed partial class DocumentView : Control
                 if (_wrapExclusions.Count > 0)
                     AdvancePastTopAndBottomExclusions(breakLineHeight, breakLineAlignWidth);
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                if (!PrepareCompletedLine(breakEnd)) continue;
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakEnd, alignment,
                     breakLineAlignWidth, paraLeftInset + lineExtraInset, pf,
                     naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
@@ -10435,6 +10446,7 @@ public sealed partial class DocumentView : Control
                 if (_wrapExclusions.Count > 0)
                     AdvancePastTopAndBottomExclusions(lineH2, lineAlignWidth);
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                if (!PrepareCompletedLine(breakAt)) continue;
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakAt, alignment,
                     lineAlignWidth, paraLeftInset + lineExtraInset, pf,
                     naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
@@ -10451,6 +10463,7 @@ public sealed partial class DocumentView : Control
                 lineStart = breakAt;
                 lineWidth = 0;
                 lastBreak = -1;
+                if (_nativeColumnWidths is not null) { i = lineStart; continue; }
                 // AV-TAB: recompute tab widths in the partial accumulation so they use the
                 // new line's pen position (tabs reset to a fresh pen at the new lineStart).
                 // BP1 fix: the new lineIndex may change lineExtraInset — recompute it now.
@@ -10484,10 +10497,7 @@ public sealed partial class DocumentView : Control
             if (_nativeColumnWidths is not null)
             {
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
-                var natural = bodyLineMetrics.MinimumNaturalHeight;
-                for (var cellIndex = lineStart; cellIndex < cells.Count; cellIndex++) natural = Math.Max(natural, heights[cellIndex]);
-                ReserveContentY(bodyLineMetrics.Measure(natural, pf, naturalLineHeightScale).AdvanceHeight);
-                availableWidth = AvailableWidth();
+                if (!PrepareCompletedLine(cells.Count)) goto WrapRemainingCellLines;
             }
             var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
