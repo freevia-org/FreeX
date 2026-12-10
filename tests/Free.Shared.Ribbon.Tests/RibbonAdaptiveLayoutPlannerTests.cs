@@ -29,6 +29,46 @@ public sealed class RibbonAdaptiveLayoutPlannerTests
     }
 
     [Fact]
+    public void Plan_AppliesAuthoredScalingPolicyStepsInOrder()
+    {
+        var groups = new[]
+        {
+            new RibbonAdaptiveGroup("Clipboard", 170, 110, 110, 64, "Clip"),
+            new RibbonAdaptiveGroup("Number", 160, 110, 110, 64, "Num"),
+            new RibbonAdaptiveGroup("Editing", 210, 150, 105, 64, "Edit")
+        };
+        var policy = new[]
+        {
+            new RibbonScalingStep("Clip", RibbonAdaptiveGroupState.SmallWithLabels),
+            new RibbonScalingStep("Edit", RibbonAdaptiveGroupState.Collapsed),
+            new RibbonScalingStep("Num", RibbonAdaptiveGroupState.Collapsed)
+        };
+
+        // Policy: compact Clipboard (480), then collapse Editing (334) - Number stays full.
+        RibbonAdaptiveLayoutPlanner.Plan(400, groups, scalingPolicy: policy)
+            .Should()
+            .Equal(
+                RibbonAdaptiveGroupState.SmallWithLabels,
+                RibbonAdaptiveGroupState.Full,
+                RibbonAdaptiveGroupState.Collapsed);
+    }
+
+    [Fact]
+    public void Plan_SkipsPolicyStepsThatDoNotShrinkAndFallsBackWhenPolicyIsExhausted()
+    {
+        var groups = new[]
+        {
+            new RibbonAdaptiveGroup("A", 200, 200, 200, 64, "A"),
+            new RibbonAdaptiveGroup("B", 200, 150, 150, 64, "B")
+        };
+        var policy = new[] { new RibbonScalingStep("A", RibbonAdaptiveGroupState.SmallWithLabels) };
+
+        RibbonAdaptiveLayoutPlanner.Plan(360, groups, scalingPolicy: policy)
+            .Should()
+            .Equal(RibbonAdaptiveGroupState.Full, RibbonAdaptiveGroupState.SmallWithLabels);
+    }
+
+    [Fact]
     public void Plan_SubtractsFixedChromeBeforePlanning()
     {
         var groups = new[]

@@ -13,9 +13,23 @@ public static class HomeRibbonDefinition
 {
     public static RibbonDefinition Build() => new(new[] { HomeTab() });
 
+    // Editing keeps Excel's three stages: labelled AutoSum/Fill/Clear beside large Sort & Filter and
+    // Find & Select, then all-medium, then icons beside the two large buttons.
+    private static readonly RibbonGroupSizing EditingSizing = new(new[]
+    {
+        RibbonAdaptiveGroupState.Full,
+        RibbonAdaptiveGroupState.SmallWithLabels,
+        RibbonAdaptiveGroupState.IconOnly,
+        RibbonAdaptiveGroupState.Collapsed
+    }, EnableCompactPresentation: true)
+    {
+        KeepLargeControlsWhenCompact = true
+    };
+
     public static RibbonTab HomeTab() => new RibbonDefinitionBuilder()
         .Tab("HomeTab", "Home", "H", tab => tab
-            .Group("HomeClipboardGroup", "Clipboard", "C", priority: 100, g => g
+            .Group("HomeClipboardGroup", "Clipboard", "C", priority: 95, g => g
+                .Sizing(RibbonGroupSizing.OfficeIconAdaptive with { KeepLargeControlsWhenCompact = true })
                 .SplitButton("Paste", "Paste", HomeRibbonMenus.Paste, control => control with
                 {
                     PreferredLayout = RibbonCommandLayoutKind.Large,
@@ -32,7 +46,7 @@ public static class HomeRibbonDefinition
                 .Medium("Format Painter", "Format Painter", Ico.FormatPainter, "FP"))
 
             .Group("HomeFontGroup", "Font", "F", priority: 90, g => g
-                .Sizing(RibbonGroupSizing.OfficeAdaptive)
+                .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
                 .DialogLauncher("Format Cells Font", "Font dialog", "Open Format Cells on the Font tab.")
                 .ComboBox("Font", "Font", c => c with
                 {
@@ -57,7 +71,7 @@ public static class HomeRibbonDefinition
                 .Icon("Font Color", "Font Color", Ico.Color, "FC", dropdown: true))
 
             .Group("HomeAlignmentGroup", "Alignment", "A", priority: 80, g => g
-                .Sizing(RibbonGroupSizing.OfficeAdaptive)
+                .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
                 .DialogLauncher("Format Cells Alignment", "Alignment dialog", "Open Format Cells on the Alignment tab.")
                 .IconToggle("Top Align", "Top Align", Ico.Align, "AT")
                 .IconToggle("Middle Align", "Middle Align", Ico.Align, "AM")
@@ -75,7 +89,7 @@ public static class HomeRibbonDefinition
                 .Medium("Merge & Center", "Merge & Center", Ico.Merge, "M", menu: HomeRibbonMenus.MergeCenter))
 
             .Group("HomeNumberGroup", "Number", "N", priority: 70, g => g
-                .Sizing(RibbonGroupSizing.OfficeAdaptive)
+                .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
                 .DialogLauncher("Format Cells Number", "Number dialog", "Open Format Cells on the Number tab.")
                 .ComboBox("Number Format", "Number Format", c => c with
                 {
@@ -92,7 +106,7 @@ public static class HomeRibbonDefinition
                 .Icon("Increase Decimal Places", "Increase Decimal", Ico.Decimal, "QI")
                 .Icon("Decrease Decimal Places", "Decrease Decimal", Ico.Decimal, "QD"))
 
-            .Group("HomeStylesGroup", "Styles", "Y", priority: 60, g => g
+            .Group("HomeStylesGroup", "Styles", "Y", priority: 100, g => g
                 .Sizing(RibbonGroupSizing.OfficeAdaptive)
                 .Large("Conditional Formatting", "Conditional Formatting", Ico.Effects, "L", menu: HomeRibbonMenus.ConditionalFormatting)
                 .Large("Format as Table", "Format as Table", Ico.Table, "T", dropdown: true)
@@ -100,17 +114,37 @@ public static class HomeRibbonDefinition
 
             .Group("HomeCellsGroup", "Cells", "E", priority: 65, g => g
                 .Sizing(RibbonGroupSizing.OfficeAdaptive)
-                .Medium("Insert", "Insert", Ico.Insert, "I", menu: HomeRibbonMenus.Insert)
-                .Medium("Delete", "Delete", Ico.Delete, "D", menu: HomeRibbonMenus.Delete)
-                .Medium("Format", "Format", Ico.Size, "O", menu: HomeRibbonMenus.Format))
+                .Large("Insert", "Insert", Ico.Insert, "I", menu: HomeRibbonMenus.Insert)
+                .Large("Delete", "Delete", Ico.Delete, "D", menu: HomeRibbonMenus.Delete)
+                .Large("Format", "Format", Ico.Size, "O", menu: HomeRibbonMenus.Format))
 
             .Group("HomeEditingGroup", "Editing", "G", priority: 40, g => g
-                .Sizing(RibbonGroupSizing.OfficeAdaptive)
-                .Icon("AutoSum", "AutoSum", Ico.Sum, "U", menu: HomeRibbonMenus.AutoSum)
-                .Icon("Fill", "Fill", Ico.Fill, "FI", menu: HomeRibbonMenus.Fill)
-                .Icon("Clear", "Clear", Ico.Clear, "E", menu: HomeRibbonMenus.Clear)
-                .Icon("Sort & Filter", "Sort & Filter", Ico.Sort, "S", menu: HomeRibbonMenus.SortFilter)
-                .Icon("Find & Select", "Find & Select", Ico.Search, "FD", menu: HomeRibbonMenus.FindSelect)))
+                .Sizing(EditingSizing)
+                .Medium("AutoSum", "AutoSum", Ico.Sum, "U", menu: HomeRibbonMenus.AutoSum)
+                .Medium("Fill", "Fill", Ico.Fill, "FI", menu: HomeRibbonMenus.Fill)
+                .Medium("Clear", "Clear", Ico.Clear, "E", menu: HomeRibbonMenus.Clear)
+                .Large("Sort & Filter", "Sort & Filter", Ico.Sort, "S", menu: HomeRibbonMenus.SortFilter)
+                .Large("Find & Select", "Find & Select", Ico.Search, "FD", menu: HomeRibbonMenus.FindSelect))
+
+            // Desktop Excel's Home-tab reduction sequence, measured with UI Automation on Microsoft 365
+            // (narrowing the window from 1707 to 700 DIP). Groups compact in this order and collapse
+            // Editing -> Cells -> Number -> Alignment -> Font -> Clipboard; Styles collapses last.
+            .Scale("HomeClipboardGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeAlignmentGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeCellsGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeEditingGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeNumberGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeStylesGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeEditingGroup", RibbonAdaptiveGroupState.IconOnly)
+            .Scale("HomeFontGroup", RibbonAdaptiveGroupState.SmallWithLabels)
+            .Scale("HomeAlignmentGroup", RibbonAdaptiveGroupState.IconOnly)
+            .Scale("HomeEditingGroup", RibbonAdaptiveGroupState.Collapsed)
+            .Scale("HomeCellsGroup", RibbonAdaptiveGroupState.Collapsed)
+            .Scale("HomeNumberGroup", RibbonAdaptiveGroupState.Collapsed)
+            .Scale("HomeAlignmentGroup", RibbonAdaptiveGroupState.Collapsed)
+            .Scale("HomeFontGroup", RibbonAdaptiveGroupState.Collapsed)
+            .Scale("HomeClipboardGroup", RibbonAdaptiveGroupState.Collapsed)
+            .Scale("HomeStylesGroup", RibbonAdaptiveGroupState.Collapsed))
         .Build()
         .FindTab("HomeTab")!;
 }

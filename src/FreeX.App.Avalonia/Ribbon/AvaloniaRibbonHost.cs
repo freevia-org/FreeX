@@ -87,7 +87,8 @@ internal static class AvaloniaRibbonHost
             contextSource,
             palette: palette,
             onFileTabSelected: callbacks.Backstage,
-            stateStore: stateStore);
+            stateStore: stateStore,
+            options: RendererOptions);
         return (
             ribbon,
             () => AvaloniaRibbonRenderer.SyncToggleStates(ribbon, registry, palette, stateStore),
@@ -126,8 +127,14 @@ internal static class AvaloniaRibbonHost
         return AvaloniaRibbonRenderer.BuildRibbon(
             definition,
             registry,
-            palette: ResolveRibbonPalette());
+            palette: ResolveRibbonPalette(),
+            options: RendererOptions);
     }
+
+    // Like the WPF host, FreeX steps groups through their compact presentations in the Home tab's
+    // Excel scaling order before collapsing them, instead of jumping straight from full to collapsed.
+    private static readonly AvaloniaRibbonRendererOptions RendererOptions =
+        new(EnableIntermediateGroupPresentations: true);
 }
 
 /// <summary>

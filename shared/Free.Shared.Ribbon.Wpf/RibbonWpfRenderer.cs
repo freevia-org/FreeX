@@ -67,7 +67,8 @@ public static class RibbonWpfRenderer
         var panel = new RibbonAdaptivePanel
         {
             MinHeight = RibbonVisualMetrics.TabContentMinHeight,
-            RefreshFullWidthsFromFullContent = tab.IsContextual
+            RefreshFullWidthsFromFullContent = tab.IsContextual,
+            ScalingPolicy = tab.ScalingPolicy
         };
 
         // Group keytips for the collapsed (overflow) form are derived per tab, deduped against each
@@ -319,6 +320,14 @@ public static class RibbonWpfRenderer
 
         if (control is RibbonSeparator or RibbonRowBreak or RibbonComboBox or RibbonCheckBox)
             return control;
+
+        if (group.Sizing.KeepLargeControlsWhenCompact &&
+            control.PreferredLayout == RibbonCommandLayoutKind.Large &&
+            (state == RibbonAdaptiveGroupState.IconOnly ||
+             state == RibbonAdaptiveGroupState.SmallWithLabels && group.Sizing.CompactControlsAsIcons))
+        {
+            return control;
+        }
 
         return state switch
         {

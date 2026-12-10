@@ -29,6 +29,7 @@ public sealed class RibbonTabBuilder
     private readonly string? _keyTip;
     private readonly RibbonTabContext? _context;
     private readonly List<RibbonGroup> _groups = new();
+    private readonly List<RibbonScalingStep> _scalingPolicy = new();
 
     internal RibbonTabBuilder(string id, string header, string? keyTip, RibbonTabContext? context)
     {
@@ -46,7 +47,17 @@ public sealed class RibbonTabBuilder
         return this;
     }
 
-    internal RibbonTab Build() => new(_id, _header, _keyTip, _context, _groups.ToArray());
+    /// <summary>Appends the next size reduction of this tab's scaling policy (applied in call order).</summary>
+    public RibbonTabBuilder Scale(string groupId, RibbonAdaptiveGroupState state)
+    {
+        _scalingPolicy.Add(new RibbonScalingStep(groupId, state));
+        return this;
+    }
+
+    internal RibbonTab Build() => new(_id, _header, _keyTip, _context, _groups.ToArray())
+    {
+        ScalingPolicy = _scalingPolicy.Count > 0 ? _scalingPolicy.ToArray() : null
+    };
 }
 
 public sealed class RibbonGroupBuilder

@@ -278,6 +278,39 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
+    public Task FreeXHomeTab_WithIntermediatePresentations_CollapsesGroupsInExcelOrder() => RunOnUiThread(() =>
+    {
+        // Desktop Excel collapses Home groups Editing -> Cells -> Number -> Alignment -> Font ->
+        // Clipboard and keeps Styles expanded (see HomeRibbonDefinition's scaling policy).
+        string[] excelOrder = ["Editing", "Cells", "Number", "Alignment", "Font", "Clipboard"];
+        var tab = FreeX.Ribbon.Definitions.HomeRibbonDefinition.HomeTab();
+        var content = AvaloniaRibbonRenderer.BuildTabContent(
+            tab,
+            registry: null,
+            options: new AvaloniaRibbonRendererOptions(EnableIntermediateGroupPresentations: true));
+
+        var window = new Window { Width = 1700, Height = 200, Content = content };
+        window.Show();
+        var hosts = FindAdaptivePanel(content).Children.OfType<Control>().Where(IsAdaptiveGroupHost).ToList();
+        var firstCollapsed = new List<string>();
+        for (var width = 1700d; width >= 500d; width -= 10)
+        {
+            Layout(window, width);
+            var collapsed = hosts
+                .Where(host => GetHostBool(host, "Collapsed"))
+                .Select(host => GetHostGroup(host).Header)
+                .ToList();
+            foreach (var header in collapsed.Where(header => !firstCollapsed.Contains(header)))
+                firstCollapsed.Add(header);
+            Assert.Equal(
+                excelOrder.Take(collapsed.Count).OrderBy(name => name),
+                collapsed.OrderBy(name => name));
+        }
+
+        Assert.Equal(excelOrder, firstCollapsed);
+    });
+
+    [Fact]
     public Task Dropdown_ButtonHasFlyout_BuiltFromMenu() => RunOnUiThread(() =>
     {
         var tab = BuildHomeTab();

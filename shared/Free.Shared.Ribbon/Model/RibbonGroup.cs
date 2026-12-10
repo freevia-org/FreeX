@@ -16,6 +16,14 @@ public sealed record RibbonGroupSizing(
     double? CompactPresentationMinimumWidth = null,
     int? MaximumRowsPerColumn = null)
 {
+    /// <summary>
+    /// Office keeps a group's large buttons (Paste, Sort &amp; Filter, Find &amp; Select) large while it
+    /// reduces the group's smaller commands to icons. When set, the icon-compact
+    /// <see cref="RibbonAdaptiveGroupState.SmallWithLabels"/> form and <see cref="RibbonAdaptiveGroupState.IconOnly"/>
+    /// keep <see cref="RibbonCommandLayoutKind.Large"/> controls large.
+    /// </summary>
+    public bool KeepLargeControlsWhenCompact { get; init; }
+
     /// <summary>Opt-in Office-style command compaction before a group becomes overflow-only.</summary>
     public static readonly RibbonGroupSizing OfficeAdaptive = new(new[]
     {
