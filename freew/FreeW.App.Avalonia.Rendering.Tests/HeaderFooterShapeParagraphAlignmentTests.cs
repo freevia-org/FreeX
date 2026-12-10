@@ -118,7 +118,7 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
                     .First(button => button.Focusable && button.IsVisible && button.IsEnabled);
                 sink.Focus().Should().BeTrue(); view.IsFocused.Should().BeFalse();
                 var reached = false;
-                void DisableOnFocus(object? sender, GotFocusEventArgs args) { reached = true; view.IsEnabled = false; }
+                void DisableOnFocus(object? sender, FocusChangedEventArgs args) { reached = true; view.IsEnabled = false; }
                 view.GotFocus += DisableOnFocus;
                 try { Command(window, "freew.align-center").Execute(RibbonCommandContext.Empty); }
                 finally { view.GotFocus -= DisableOnFocus; view.IsEnabled = true; }
@@ -132,7 +132,7 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
             {
                 if (refusal == "tracking") document.TrackRevisions = true;
                 else if (refusal == "protected") document.Protection = new(ProtectionMode.ReadOnly);
-                else if (refusal == "locked") target.Runs[1].Control = new ContentControl(ContentControlKind.RichText,
+                else if (refusal == "locked") target.Runs[1].Control = new FreeW.Core.Model.ContentControl(ContentControlKind.RichText,
                     LockMode: ContentControlLockMode.ContentLocked);
                 else
                 {
