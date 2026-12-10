@@ -19080,6 +19080,24 @@ and {0} more.</value>
   <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
     <value>Grubość obramowania</value>
   </data>
+  <data name="ChartFormatPane_3DRotationX" xml:space="preserve">
+    <value>Podniesienie</value>
+  </data>
+  <data name="ChartFormatPane_3DHeightPercent" xml:space="preserve">
+    <value>Wysokość (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRotationY" xml:space="preserve">
+    <value>Obrót (°)</value>
+  </data>
+  <data name="ChartFormatPane_3DDepthPercent" xml:space="preserve">
+    <value>Głębokość (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRightAngleAxes" xml:space="preserve">
+    <value>Osie pod kątem prostym</value>
+  </data>
+  <data name="ChartFormatPane_3DPerspective" xml:space="preserve">
+    <value>Perspektywa</value>
+  </data>
   <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
     <value>Pokaż etykiety osi</value>
   </data>
