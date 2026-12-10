@@ -69,7 +69,10 @@ go in **Settings > Secrets and variables > Actions > Variables**; *secret* value
 
 1. Create a Partner Center developer account (individual or company) at
    https://partner.microsoft.com/dashboard/registration.
-2. Reserve the app name **FreeX** (Apps and games > New product > MSIX or PWA app).
+2. Reserve the app name (Apps and games > New product > MSIX or PWA app). "FreeX" was taken, so
+   the reserved name is **FreeX by Freevia** (Store ID 9N4R6ZP5D6GP); the MSIX display name must
+   equal a reserved name. `New-MsixPackage.ps1 -DisplayName` defaults to it, and the optional
+   *variable* `MSSTORE_DISPLAY_NAME` overrides it.
 3. From the app's **Product identity** page copy three values into repository *variables*:
    `MSSTORE_IDENTITY_NAME` (Package/Identity/Name), `MSSTORE_PUBLISHER`
    (Package/Identity/Publisher, starts with `CN=`), `MSSTORE_PUBLISHER_DISPLAY_NAME`.
@@ -100,8 +103,9 @@ Win32 desktop process."
    `3rd Party Mac Developer Installer: Freevia (TEAMID)`).
 4. Create a **Mac App Store** provisioning profile for the App ID and store it base64-encoded as
    the *secret* `MAS_PROVISIONING_PROFILE`.
-5. In App Store Connect create the app record (platform macOS, the same bundle ID, name FreeX,
-   SKU of your choice).
+5. In App Store Connect create the app record (platform macOS, the same bundle ID). Done
+   2026-12-10: "FreeX by Freevia" (FreeX was taken), Apple ID 6845264436, SKU freex-macos, team
+   8C782Q826S, provisioning profile "FreeX Mac App Store 2026-12-10".
 6. Create an App Store Connect API key (Users and Access > Integrations, role App Manager) and
    store `APP_STORE_CONNECT_API_KEY_ID`, `APP_STORE_CONNECT_API_ISSUER_ID` and the `.p8` file
    contents as `APP_STORE_CONNECT_API_KEY_P8` *secrets*.
