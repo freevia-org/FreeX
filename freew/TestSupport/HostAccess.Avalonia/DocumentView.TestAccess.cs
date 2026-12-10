@@ -649,8 +649,8 @@ public sealed partial class DocumentView
     }
 
     /// <summary>
-    /// Width of each equal column in the current layout, in DIP.
-    /// Equal to _contentWidth when single-column.
+    /// Representative equal-column width in the current layout, in DIP.
+    /// Equal to _contentWidth when single-column; use LayoutColumnBand for actual unequal bands.
     /// </summary>
     internal double LayoutColumnWidth
     {
@@ -673,8 +673,7 @@ public sealed partial class DocumentView
     internal (double Left, double Width) LayoutColumnBand(int colIndex)
     {
         if (_laidOutWidth < 0) Relayout(FallbackWidth);
-        var left = _contentLeft + colIndex * (_colWidth + _colGap);
-        return (left, _colWidth);
+        return (_contentLeft + NativeColumnOffset(colIndex), NativeColumnWidth(colIndex));
     }
 
     /// <summary>
