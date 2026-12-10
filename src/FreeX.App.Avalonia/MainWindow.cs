@@ -29119,8 +29119,25 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _pivotFieldPaneSearchBox?.IsFocused == true ||
         _pivotDropZones.Any(zone => zone.Bucket.IsFocused);
 
+    private IReadOnlyList<Control> GetToolbarFocusTargets()
+    {
+        if (_ribbonControl is not { IsVisible: true } ribbon)
+            return [];
+
+        return ribbon.GetVisualDescendants()
+            .OfType<Button>()
+            .Where(control => control.IsVisible && control.IsEnabled && control.Focusable)
+            .Cast<Control>()
+            .ToArray();
+    }
+
     private bool FocusFirstEnabledToolbarControl()
     {
+        // F6 must enter a real command in the mounted ribbon. Detached legacy toolbar fields do
+        // not have a TopLevel focus scope and cannot receive focus.
+        if (_ribbonControl is not { IsVisible: true } ribbon)
+            return false;
+
         foreach (var control in GetToolbarFocusTargets())
         {
             if (FocusControl(control))
@@ -29130,52 +29147,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         return false;
     }
 
-    private IReadOnlyList<Control> GetToolbarFocusTargets() =>
-    [
-        _openButton,
-        _saveButton,
-        _saveAsButton,
-        _undoButton,
-        _redoButton,
-        _cutButton,
-        _copyButton,
-        _pasteButton,
-        _pasteSpecialButton,
-        _formatPainterButton,
-        _autoSumButton,
-        _fillCellsButton,
-        _clearButton,
-        _boldButton,
-        _italicButton,
-        _underlineButton,
-        _doubleUnderlineButton,
-        _strikethroughButton,
-        _increaseFontSizeButton,
-        _decreaseFontSizeButton,
-        _fillColorButton,
-        _fontColorButton,
-        _bordersButton,
-        _cellStylesButton,
-        _orientationButton,
-        _currencyFormatButton,
-        _percentFormatButton,
-        _commaStyleButton,
-        _increaseDecimalButton,
-        _decreaseDecimalButton,
-        _alignTopButton,
-        _alignMiddleButton,
-        _alignBottomButton,
-        _wrapTextButton,
-        _mergeAndCenterButton,
-        _decreaseIndentButton,
-        _increaseIndentButton,
-        _alignLeftButton,
-        _alignCenterButton,
-        _alignRightButton
-    ];
-
     private bool IsAnyToolbarControlFocused() =>
-        GetToolbarFocusTargets().Any(control => control.IsFocused);
+        _ribbonControl is { } ribbon &&
+        ribbon.GetVisualDescendants().OfType<Control>().Any(control => control.IsFocused);
 
     private bool IsAnySheetTabFocused() =>
         _sheetTabsHost.Content is StackPanel panel &&

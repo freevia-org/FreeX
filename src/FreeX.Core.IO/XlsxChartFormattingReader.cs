@@ -211,11 +211,19 @@ internal static class XlsxChartFormattingReader
         if (shapeProperties is null)
             return null;
 
+        // The chart writer emits this complete shape-properties block to preserve Excel's
+        // native 3D defaults. Its noFill/noLine children are default markers, not user
+        // formatting overrides. Treating them as an explicit NoFill surface format makes a
+        // save/load cycle invent floor and wall formats that were absent in the model.
+        if (surfaceElement is not null && IsNativeDefault3DSurfaceFormat(surfaceElement, shapeProperties))
+            return null;
+
         var result = new ChartSurfaceFormatModel();
         ApplySurfaceFill(shapeProperties, result);
         ApplySurfaceBorder(shapeProperties, result);
 
-        return result.FillColor is null
+        return !result.NoFill
+            && result.FillColor is null
             && result.FillThemeColor is null
             && result.BorderColor is null
             && result.BorderThemeColor is null
@@ -224,8 +232,64 @@ internal static class XlsxChartFormattingReader
                 : result;
     }
 
+    private static bool IsNativeDefault3DSurfaceFormat(XElement surfaceElement, XElement shapeProperties)
+    {
+        if (surfaceElement.Name != ChartNs + "floor"
+            && surfaceElement.Name != ChartNs + "sideWall"
+            && surfaceElement.Name != ChartNs + "backWall")
+        {
+            return false;
+        }
+
+        var children = shapeProperties.Elements().ToArray();
+        return surfaceElement.Element(ChartNs + "thickness")?.Attribute("val")?.Value == "0"
+            && children.Length == 4
+            && children[0].Name == DrawingNs + "noFill"
+            && children[1].Name == DrawingNs + "ln"
+            && children[1].Elements().Select(element => element.Name).SequenceEqual([DrawingNs + "noFill"])
+            && children[2].Name == DrawingNs + "effectLst"
+            && children[3].Name == DrawingNs + "sp3d";
+    }
+
+    public static List<ChartSurfaceBandFormatModel> ReadSurfaceBandFormats(XElement? surfaceChartElement)
+    {
+        if (surfaceChartElement is null)
+            return [];
+
+        var bandFormats = surfaceChartElement.Element(surfaceChartElement.Name.Namespace + "bandFmts");
+        if (bandFormats is null)
+            return [];
+
+        var result = new List<ChartSurfaceBandFormatModel>();
+        foreach (var bandFormat in bandFormats.Elements(surfaceChartElement.Name.Namespace + "bandFmt"))
+        {
+            if (!int.TryParse(bandFormat.Element(ChartNs + "idx")?.Attribute("val")?.Value,
+                    NumberStyles.None, CultureInfo.InvariantCulture, out var index)
+                || index < 0)
+                continue;
+
+            var format = ReadSurfaceFormat(bandFormat);
+            if (format is not null)
+                result.Add(new ChartSurfaceBandFormatModel(index, format));
+        }
+
+        return result
+            .GroupBy(band => band.Index)
+            .Select(group => group.Last())
+            .OrderBy(band => band.Index)
+            .ToList();
+    }
+
     private static void ApplySurfaceFill(XElement shapeProperties, ChartSurfaceFormatModel result)
     {
+        if (shapeProperties.Element(DrawingNs + "noFill") is not null)
+        {
+            result.NoFill = true;
+            result.FillColor = null;
+            result.FillThemeColor = null;
+            return;
+        }
+
         var solidFill = shapeProperties.Element(DrawingNs + "solidFill");
         if (solidFill is null)
             return;

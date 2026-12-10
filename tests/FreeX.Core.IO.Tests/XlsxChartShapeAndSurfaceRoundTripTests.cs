@@ -21,6 +21,7 @@ namespace FreeX.Core.IO.Tests;
 public sealed class XlsxChartShapeAndSurfaceRoundTripTests
 {
     private static readonly XNamespace ChartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+    private static readonly XNamespace DrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
     [Theory]
     [InlineData(ChartType.ThreeDColumn, ChartBarShape.Cylinder, "cylinder")]
@@ -134,6 +135,76 @@ public sealed class XlsxChartShapeAndSurfaceRoundTripTests
         var reloaded = LoadSingleChart(saved);
         reloaded.Type.Should().Be(type);
         reloaded.SurfaceWireframe.Should().Be(wireframe);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Surface, "surfaceChart")]
+    [InlineData(ChartType.ThreeDSurface, "surface3DChart")]
+    public void SurfaceBandFormats_RoundTripThroughXlsxAndNativeJson(ChartType chartType, string elementName)
+    {
+        var workbook = CreateWorkbook(out var sheet);
+        var chart = Chart(sheet, chartType, c =>
+        {
+            c.SurfaceBandFormats =
+            [
+                new ChartSurfaceBandFormatModel(0, new ChartSurfaceFormatModel
+                {
+                    FillColor = new CellColor(12, 34, 56),
+                    BorderColor = new CellColor(90, 80, 70),
+                    BorderThickness = 1.5
+                }),
+                new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+                {
+                    FillThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent4)
+                }),
+                new ChartSurfaceBandFormatModel(4, new ChartSurfaceFormatModel
+                {
+                    NoFill = true
+                })
+            ];
+        });
+        sheet.Charts.Add(chart);
+
+        var saved = SaveToBytes(workbook);
+        var plot = LoadChartXml(saved).Descendants(ChartNs + elementName).Should().ContainSingle().Subject;
+        var bandFormats = plot.Element(ChartNs + "bandFmts")!.Elements(ChartNs + "bandFmt").ToList();
+        bandFormats.Select(element => (string?)element.Element(ChartNs + "idx")?.Attribute("val"))
+            .Should().Equal("0", "2", "4");
+        bandFormats[0].Descendants(DrawingNs + "srgbClr").Select(element => (string?)element.Attribute("val"))
+            .Should().Contain("0C2238").And.Contain("5A5046");
+        bandFormats[1].Descendants(DrawingNs + "schemeClr").Select(element => (string?)element.Attribute("val"))
+            .Should().Contain("accent4");
+        bandFormats[2].Element(ChartNs + "spPr")!.Element(DrawingNs + "noFill").Should().NotBeNull();
+
+        var xlsxReloaded = LoadSingleChart(saved);
+        xlsxReloaded.SurfaceBandFormats.Should().BeEquivalentTo(chart.SurfaceBandFormats);
+        xlsxReloaded.SurfaceBandFormats.Single(band => band.Index == 4).Format.NoFill.Should().BeTrue();
+
+        using var nativeStream = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(workbook, nativeStream);
+        nativeStream.Position = 0;
+        var nativeReloaded = nativeAdapter.Load(nativeStream).Sheets[0].Charts.Cast<ChartModel>().Single();
+        nativeReloaded.SurfaceBandFormats.Should().BeEquivalentTo(chart.SurfaceBandFormats);
+    }
+
+    [Fact]
+    public void ThreeDSurface_DefaultSurfaceScaffoldingDoesNotBecomeExplicitFormatButExplicitNoFillDoes()
+    {
+        var workbook = CreateWorkbook(out var sheet);
+        var chart = Chart(sheet, ChartType.ThreeDSurface, c =>
+        {
+            c.FloorFormat = new ChartSurfaceFormatModel { NoFill = true };
+        });
+        sheet.Charts.Add(chart);
+
+        var saved = SaveToBytes(workbook);
+        var reloaded = LoadSingleChart(saved);
+
+        reloaded.FloorFormat.Should().NotBeNull();
+        reloaded.FloorFormat!.NoFill.Should().BeTrue();
+        reloaded.SideWallFormat.Should().BeNull();
+        reloaded.BackWallFormat.Should().BeNull();
     }
 
     [Fact]

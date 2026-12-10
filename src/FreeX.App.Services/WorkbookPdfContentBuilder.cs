@@ -1458,7 +1458,7 @@ public static class WorkbookPdfContentBuilder
                     AddChartSurfaceOps(chartBlock.Bounds, series, ops, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SeriesGeometryKind.SurfacePolygons:
-                    AddChartSurfacePrimitiveOps(chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
+                    AddChartSurfacePrimitiveOps(chart, workbook.Theme, chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
                     break;
             }
         }
@@ -1469,6 +1469,8 @@ public static class WorkbookPdfContentBuilder
     // Surface charts (3-D surface, wireframe, contour): band-coloured pieces, walls and gridlines in
     // painting order, matching AvaloniaChartRenderer.RenderSurfacePrimitives.
     private static void AddChartSurfacePrimitiveOps(
+        ChartModel chart,
+        WorkbookTheme theme,
         LayoutRect chartBounds,
         SeriesLayout series,
         IReadOnlyList<CellColor> palette,
@@ -1482,7 +1484,7 @@ public static class WorkbookPdfContentBuilder
             if (primitive.Points.Count < 2)
                 continue;
 
-            var paint = SurfaceChartPlanner.ResolvePaint(primitive, palette);
+            var paint = SurfaceChartPlanner.ResolvePaint(primitive, palette, chart, theme);
             var pathPoints = primitive.Points.Select(p => ToSeriesPathPoint(chartBounds, p, scaleX, scaleY, pageHeightPoints)).ToList();
             var contour = new PdfPathContour(pathPoints[0], pathPoints.Skip(1).Select(PdfPathSegment.LineTo).ToList(), Closed: primitive.Closed);
             ops.Add(new PdfPath(

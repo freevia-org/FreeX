@@ -64,6 +64,9 @@ public sealed partial class MainWindow
             return false;
         }
 
+        if (outcome.Action == PivotApplicationAction.Create)
+            _pivotFieldPaneUserHidden = !outcome.Transition.RefreshFieldList;
+
         ApplyPivotApplicationOutcome(outcome, successStatus);
         return true;
     }

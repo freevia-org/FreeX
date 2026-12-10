@@ -53,6 +53,7 @@ public sealed partial class NativeJsonAdapter
         public ChartSurfaceFormatDto? FloorFormat { get; set; }
         public ChartSurfaceFormatDto? SideWallFormat { get; set; }
         public ChartSurfaceFormatDto? BackWallFormat { get; set; }
+        public List<ChartSurfaceBandFormatDto>? SurfaceBandFormats { get; set; }
         public bool ShowPivotChartFieldButtons { get; set; } = true;
         public bool ShowPivotChartReportFilterButtons { get; set; } = true;
         public bool ShowPivotChartAxisFieldButtons { get; set; } = true;
@@ -342,10 +343,17 @@ public sealed partial class NativeJsonAdapter
 
     private sealed class ChartSurfaceFormatDto
     {
+        public bool NoFill { get; set; }
         public CellColor? FillColor { get; set; }
         public ThemeColorReferenceDto? FillThemeColor { get; set; }
         public CellColor? BorderColor { get; set; }
         public ThemeColorReferenceDto? BorderThemeColor { get; set; }
         public double? BorderThickness { get; set; }
+    }
+
+    private sealed class ChartSurfaceBandFormatDto
+    {
+        public int Index { get; set; }
+        public ChartSurfaceFormatDto? Format { get; set; }
     }
 }

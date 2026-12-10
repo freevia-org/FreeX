@@ -674,7 +674,11 @@ public sealed partial class PivotApplicationSession
         var transition = plan.Transition;
         if (plan.Command is AddPivotTableToNewWorksheetCommand { CreatedSheetId: { } createdSheetId })
         {
-            var anchor = new CellAddress(createdSheetId, 1, 1);
+            // The new PivotTable starts below its title area, so selecting A1 leaves the active cell
+            // outside the report. Both shells resolve the field pane and contextual tabs from the
+            // active cell; land on the report itself so OpenFieldList is honored for new-sheet pivots.
+            var anchor = _workbook.GetSheet(createdSheetId)?.PivotTables.FirstOrDefault()?.TargetRange.Start
+                ?? new CellAddress(createdSheetId, 1, 1);
             transition = transition with
             {
                 ActivateSheetId = createdSheetId,

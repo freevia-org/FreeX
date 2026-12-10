@@ -42,6 +42,11 @@ public sealed partial class NativeJsonAdapter
         FloorFormat = FromChartSurfaceFormat(chart.FloorFormat),
         SideWallFormat = FromChartSurfaceFormat(chart.SideWallFormat),
         BackWallFormat = FromChartSurfaceFormat(chart.BackWallFormat),
+        SurfaceBandFormats = chart.SurfaceBandFormats.Select(band => new ChartSurfaceBandFormatDto
+        {
+            Index = band.Index,
+            Format = FromChartSurfaceFormat(band.Format)
+        }).ToList(),
         ShowPivotChartFieldButtons = chart.ShowPivotChartFieldButtons,
         ShowPivotChartReportFilterButtons = chart.ShowPivotChartReportFilterButtons,
         ShowPivotChartAxisFieldButtons = chart.ShowPivotChartAxisFieldButtons,
@@ -330,6 +335,7 @@ public sealed partial class NativeJsonAdapter
             ? null
             : new ChartSurfaceFormatDto
             {
+                NoFill = format.NoFill,
                 FillColor = format.FillColor,
                 FillThemeColor = FromThemeColorReference(format.FillThemeColor),
                 BorderColor = format.BorderColor,

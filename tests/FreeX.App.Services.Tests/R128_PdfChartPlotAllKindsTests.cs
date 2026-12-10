@@ -136,6 +136,47 @@ public sealed class R128_PdfChartPlotAllKindsTests
             .HaveCount(3, "the simple column chart should still emit one vector plot rectangle per data point");
     }
 
+    [Fact]
+    public void BuildWithPageSetup_SurfaceBandFormattingFlowsIntoPdfPaths()
+    {
+        var workbook = new Workbook { Name = "SurfaceBandFormatting.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintArea = GridRange.Parse("A1:C3", sheet.Id);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("North"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("South"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(5));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(8));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(15));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new NumberValue(18));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.ThreeDSurface,
+            DataRange = GridRange.Parse("A1:C3", sheet.Id),
+            YAxisMinimum = 0,
+            YAxisMaximum = 30,
+            YAxisMajorUnit = 10,
+            SurfaceBandFormats =
+            [
+                new ChartSurfaceBandFormatModel(0, new ChartSurfaceFormatModel
+                {
+                    FillColor = new CellColor(240, 20, 180),
+                    BorderColor = new CellColor(10, 200, 230),
+                    BorderThickness = 2.25
+                })
+            ]
+        });
+
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var paths = document.Pages.Should().ContainSingle().Subject.Ops.OfType<PdfPath>();
+
+        paths.Should().Contain(path =>
+            path.FillColor == new PdfColor(240, 20, 180)
+            && path.StrokeColor == new PdfColor(10, 200, 230));
+    }
+
     private static PortablePdfExportPlan CreatePageSetupPdfPlan(Workbook workbook)
     {
         var printPlan = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(

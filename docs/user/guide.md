@@ -245,14 +245,14 @@ Home -> Format Painter (paint-brush icon) copies the format of the selected cell
 | Bubble | Bubble |
 | Radar | Radar, Radar with Markers, Filled Radar |
 | Stock | High-Low-Close, Open-High-Low-Close, Volume Stock |
-| Surface | 2-D Surface, 3-D Surface (matrix rendering) |
+| Surface | 2-D Surface, 3-D Surface (banded mesh rendering) |
 | Statistical / chartEx | Histogram, Pareto, Box-and-Whisker |
 | Hierarchy / chartEx | Treemap, Sunburst |
 | Waterfall / Funnel | Waterfall, Funnel |
 | Combo | Mixed series using secondary axis |
 | Area | Area, Stacked Area |
 
-Charts not yet supported for authoring/rendering: Filled Map. True 3-D surface mesh rendering remains partial; FreeX renders 3-D surface charts as a value-colored matrix.
+Charts not yet supported for authoring/rendering: Filled Map. Surface charts render their value bands as a mesh, and imported Excel band formats are preserved and displayed. Excel's perspective distortion and lighting for true 3-D surfaces remain partial.
 
 ### Chart Tab (Context)
 
