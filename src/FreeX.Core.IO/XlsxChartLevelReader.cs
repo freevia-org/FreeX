@@ -38,6 +38,9 @@ internal static class XlsxChartLevelReader
         chart.FloorFormat = XlsxChartFormattingReader.ReadSurfaceFormat(chartElement?.Element(ChartNs + "floor"));
         chart.SideWallFormat = XlsxChartFormattingReader.ReadSurfaceFormat(chartElement?.Element(ChartNs + "sideWall"));
         chart.BackWallFormat = XlsxChartFormattingReader.ReadSurfaceFormat(chartElement?.Element(ChartNs + "backWall"));
+        var surfaceGroup = plotArea?.Elements().FirstOrDefault(element =>
+            element.Name == ChartNs + "surfaceChart" || element.Name == ChartNs + "surface3DChart");
+        chart.SurfaceBandFormats = XlsxChartFormattingReader.ReadSurfaceBandFormats(surfaceGroup);
         chart.DataTable = ReadChartDataTable(plotArea?.Element(chartNs + "dTable"));
         XlsxChartFormattingReader.ApplyPlotAreaShapeProperties(plotArea?.Element(chartNs + "spPr"), chart);
         XlsxChartAxisReader.ApplyAxisMetadata(plotArea, chart);

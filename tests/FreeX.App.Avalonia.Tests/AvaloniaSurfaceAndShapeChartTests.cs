@@ -55,6 +55,55 @@ public sealed class AvaloniaSurfaceAndShapeChartTests
     }
 
     [Fact]
+    public async Task ThreeDSurface_AppliesIndexedBandFormatToMeshAndLegend()
+    {
+        await Session.Dispatch(() =>
+        {
+            var fill = new CellColor(240, 20, 180);
+            var border = new CellColor(10, 200, 230);
+            var chart = new ChartModel
+            {
+                Type = ChartType.ThreeDSurface,
+                ShowLegend = true,
+                LegendPosition = ChartLegendPosition.Right,
+                YAxisMinimum = 0,
+                YAxisMaximum = 30,
+                YAxisMajorUnit = 10,
+                SurfaceBandFormats =
+                [
+                    new ChartSurfaceBandFormatModel(1, new ChartSurfaceFormatModel
+                    {
+                        FillColor = fill,
+                        BorderColor = border,
+                        BorderThickness = 2.25
+                    }),
+                    new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+                    {
+                        NoFill = true
+                    })
+                ]
+            };
+
+            var canvas = Render(chart, [[1, 12, 25], [4, 18, 29]]);
+            var fillColor = Color.FromRgb(fill.R, fill.G, fill.B);
+            var borderColor = Color.FromRgb(border.R, border.G, border.B);
+
+            canvas.Children.OfType<Polygon>().Any(p =>
+                    p.Fill is ISolidColorBrush fillBrush
+                    && fillBrush.Color == fillColor
+                    && p.Stroke is ISolidColorBrush strokeBrush
+                    && strokeBrush.Color == borderColor
+                    && p.StrokeThickness == 2.25)
+                .Should().BeTrue();
+            canvas.Children.OfType<Rectangle>().Any(r =>
+                    r.Fill is ISolidColorBrush fillBrush && fillBrush.Color == fillColor)
+                .Should().BeTrue("the band legend swatch uses the same explicit format as the mesh");
+            canvas.Children.OfType<Rectangle>().Any(r => r.Fill == Brushes.Transparent)
+                .Should().BeTrue("an explicitly unfilled band has a transparent legend swatch");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task CylinderColumns_ArePaintedAsProjectedFaces_NotRectangles()
     {
         await Session.Dispatch(() =>

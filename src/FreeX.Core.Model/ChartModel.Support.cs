@@ -431,12 +431,19 @@ public sealed class Chart3DViewModel
 
 public sealed class ChartSurfaceFormatModel
 {
+    public bool NoFill { get; set; }
     public CellColor? FillColor { get; set; }
     public WorkbookThemeColorReference? FillThemeColor { get; set; }
     public CellColor? BorderColor { get; set; }
     public WorkbookThemeColorReference? BorderThemeColor { get; set; }
     public double? BorderThickness { get; set; }
+
+    public CellColor? ResolveFillColor(WorkbookTheme theme) => NoFill ? null : FillThemeColor?.Resolve(theme) ?? FillColor;
+    public CellColor? ResolveBorderColor(WorkbookTheme theme) => BorderThemeColor?.Resolve(theme) ?? BorderColor;
 }
+
+/// <summary>Explicit formatting for one indexed value band in a surface chart.</summary>
+public sealed record ChartSurfaceBandFormatModel(int Index, ChartSurfaceFormatModel Format);
 
 /// <summary>
 /// Per-data-point fill color override for pie/doughnut slices, read from

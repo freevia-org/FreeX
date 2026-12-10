@@ -51,6 +51,43 @@ public sealed class SurfaceLayoutTests
     }
 
     [Fact]
+    public void SurfacePaint_UsesIndexedBandFormatsAndWorkbookThemeColors()
+    {
+        var explicitBorder = new CellColor(12, 34, 56);
+        var chart = Chart(ChartType.ThreeDSurface, c =>
+            c.SurfaceBandFormats =
+            [
+                new ChartSurfaceBandFormatModel(1, new ChartSurfaceFormatModel
+                {
+                    FillThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent3),
+                    BorderColor = explicitBorder,
+                    BorderThickness = 2.25
+                }),
+                new ChartSurfaceBandFormatModel(2, new ChartSurfaceFormatModel
+                {
+                    NoFill = true
+                })
+            ]);
+        var palette = new[] { new CellColor(1, 2, 3), new CellColor(4, 5, 6), new CellColor(7, 8, 9) };
+
+        var paint = SurfaceChartPlanner.ResolvePaint(
+            new SurfacePrimitive(SurfacePrimitiveRole.BandFill, [new LayoutPoint(0, 0), new LayoutPoint(1, 0), new LayoutPoint(1, 1)], 1),
+            palette,
+            chart,
+            WorkbookTheme.Office);
+
+        paint.Fill.Should().Be(WorkbookTheme.Office.GetColor(WorkbookThemeColorSlot.Accent3));
+        paint.Stroke.Should().Be(explicitBorder);
+        paint.StrokeThickness.Should().Be(2.25);
+
+        SurfaceChartPlanner.ResolvePaint(
+            new SurfacePrimitive(SurfacePrimitiveRole.BandFill, [], 2),
+            palette,
+            chart,
+            WorkbookTheme.Office).Fill.Should().BeNull();
+    }
+
+    [Fact]
     public void Legend_ListsTheValueBands_NotTheSeries()
     {
         var chart = Chart(ChartType.ThreeDSurface, c =>
