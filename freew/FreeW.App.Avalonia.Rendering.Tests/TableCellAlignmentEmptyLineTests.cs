@@ -50,7 +50,7 @@ public sealed class TableCellAlignmentEmptyLineTests
             var margins = table.DefaultCellMargins!;
             var expectedX = paint.Paper!.Value.X + (fill.X + margins.LeftPt
                 + (fill.Width - margins.LeftPt - margins.RightPt) * (alignment == TextAlignment.Center ? .5 : 1)) * 4 / 3;
-            view.FindText("HH").Should().BeTrue(); view.SelectedText.Should().Be("HH");
+            view.FindNext("HH").Should().BeTrue(); view.SelectedText.Should().Be("HH");
             void Right() => view.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right });
             Right(); Right();
             view.SelectedText.Should().BeEmpty();
