@@ -160,6 +160,7 @@ public sealed partial class DocumentView
     {
         if (paragraph is null) return 0;
         var format = ResolveParagraphFmt(paragraph);
+        if (format.Alignment is not (FreeW.Core.Model.TextAlignment.Center or FreeW.Core.Model.TextAlignment.Right)) return 0;
         // Keep the existing direction, indentation, list and tab layout paths intact.
         // These need their own paragraph extents/tab-stop contract rather than a whole-line shift.
         if (cell.TextDirection != CellTextDirection.Horizontal || cell.FitText || !cell.WrapText
