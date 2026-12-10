@@ -23228,6 +23228,12 @@ public sealed partial class DocumentView : Control
 
     public void SetAlignment(TextAlignment alignment)
     {
+        if (HasHeaderFooterShapeCaretDomain)
+        {
+            if (CaptureHeaderFooterShapeAlignment() is { } captured)
+                TryApplyHeaderFooterShapeAlignment(captured, alignment);
+            return; // A recognized but unavailable shape never borrows the BODY caret.
+        }
         FormatParagraphSelection(formatting => formatting with { Alignment = alignment, AlignmentIsSet = true });
     }
 

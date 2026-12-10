@@ -811,6 +811,12 @@ public sealed partial class MainWindow : Window
         return editor is { CanFormatParagraphSelection: true } ? editor : null;
     }
 
+    private DocumentView? ResolveRibbonAlignmentEditor()
+    {
+        var editor = ResolveFindDialogEditor();
+        return editor is { CanAlignParagraphSelection: true } ? editor : null;
+    }
+
     private DocumentView? ResolveRibbonNamedStyleEditor()
     {
         var editor = ResolveFindDialogEditor();
@@ -2465,7 +2471,8 @@ public sealed partial class MainWindow : Window
         // Avalonia dialogs over the same session the ribbon commands share.
         var registry = FreeWAvaloniaRibbonCommands.Build(_editor, callbacks, out var mailMerge,
             ResolveRibbonFontEditor, RecordFontRibbonExecution, CanUseBodyTableCommands,
-            ResolveRibbonParagraphEditor, RecordParagraphRibbonExecution, ResolveRibbonNamedStyleEditor, ResolveRibbonClearFormattingEditor);
+            ResolveRibbonParagraphEditor, RecordParagraphRibbonExecution, ResolveRibbonNamedStyleEditor, ResolveRibbonClearFormattingEditor,
+            ResolveRibbonAlignmentEditor);
         // Resolve text ownership at execution time, before ribbon focus can become body focus.
         var insertHyperlink = new HyperlinkRibbonCommand(
             () => ResolveHyperlinkEditor() is not null, () => RunUiTask(OpenHyperlinkDialogAsync));

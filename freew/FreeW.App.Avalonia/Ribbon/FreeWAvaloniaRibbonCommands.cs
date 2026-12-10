@@ -100,7 +100,7 @@ internal static class FreeWAvaloniaRibbonCommands
         Func<DocumentView?>? fontEditor = null, Action<DocumentView?>? fontExecuted = null,
         Func<bool>? allowBodyTableCommands = null, Func<DocumentView?>? paragraphEditor = null,
         Action<DocumentView?>? paragraphExecuted = null, Func<DocumentView?>? namedStyleEditor = null,
-        Func<DocumentView?>? clearFormattingEditor = null)
+        Func<DocumentView?>? clearFormattingEditor = null, Func<DocumentView?>? alignmentEditor = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(callbacks);
@@ -623,10 +623,43 @@ internal static class FreeWAvaloniaRibbonCommands
 
         var registry = FreeWRibbonExecutionProfile.Build(r).Registry;
         GuardParagraphCommands(registry, resolveParagraphEditor, paragraphExecuted);
+        GuardAlignmentCommands(registry, alignmentEditor ?? resolveParagraphEditor, paragraphExecuted);
         if (allowBodyTableCommands is not null || editor.IsLiveNoteEditor)
             GuardBodyTableCommands(registry, tableFamily,
                 () => !editor.IsLiveNoteEditor && (allowBodyTableCommands?.Invoke() ?? true));
         return registry;
+    }
+
+    private static void GuardAlignmentCommands(RibbonCommandRegistry registry,
+        Func<DocumentView?> resolve, Action<DocumentView?>? executed)
+    {
+        foreach (var (id, alignment) in new[]
+        {
+            ("freew.align-left", TextAlignment.Left), ("freew.align-center", TextAlignment.Center),
+            ("freew.align-right", TextAlignment.Right), ("freew.align-justify", TextAlignment.Justify),
+        })
+            if (registry.TryGet(new RibbonCommandId(id), out var command) && command is not null)
+                registry.Register(new RibbonCommandId(id), new AlignmentTargetCommand(command, resolve, executed, alignment));
+    }
+
+    private sealed class AlignmentTargetCommand(IRibbonCommand command, Func<DocumentView?> resolve,
+        Action<DocumentView?>? executed, TextAlignment alignment) : IRibbonStatefulCommand
+    {
+        public RibbonCommandState GetState()
+        {
+            var state = command is IRibbonStatefulCommand stateful ? stateful.GetState() : RibbonCommandState.Default;
+            return resolve() is { HasHeaderFooterShapeAlignmentDomain: true } target
+                ? state with { IsEnabled = target.CanAlignParagraphSelection } : state;
+        }
+        public void Execute(RibbonCommandContext context)
+        {
+            var target = resolve();
+            if (target is not { HasHeaderFooterShapeAlignmentDomain: true }) { command.Execute(context); return; }
+            executed?.Invoke(target);
+            if (target.CaptureHeaderFooterShapeAlignment() is not { } captured) return;
+            target.Focus();
+            target.TryApplyHeaderFooterShapeAlignment(captured, alignment);
+        }
     }
 
     private static void GuardParagraphCommands(RibbonCommandRegistry registry,

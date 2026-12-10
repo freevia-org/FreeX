@@ -11,18 +11,22 @@ public sealed class ParagraphFormattingTarget
     private readonly CellOwner? _cell;
     private readonly StoryOwner? _story;
     private readonly BodyTableParagraphOwnerPath? _bodyPath;
+    private readonly ShapeOwner? _shape;
     private readonly HeaderFooterWrapperOwnership _paragraphWrapper;
 
     private sealed record CellOwner(int RowIndex, int Column, Table Table, TableRow Row, TableCell Cell,
         TableContentControl? RowControl, TableContentControl? CellControl, HeaderFooterWrapperOwnership Wrapper);
     private sealed record StoryOwner(int SectionIndex, bool Final, Section? Section, SectionHeadersFooters Store,
         int Slot, HeaderFooter Story, HeaderFooterParagraphAddress? OrderedAddress);
+    private sealed record ShapeOwner(ShapeTextSourceTarget Target, RevisionList.ParagraphPropertiesOwner SourceOwner,
+        Run[] Runs, NoteRunState[] RunStates, ParagraphReplayPolicy InitialPolicy);
 
     private ParagraphFormattingTarget(TextDocument document, int blockIndex, int ordinal, Paragraph source,
-        CellOwner? cell = null, StoryOwner? story = null, BodyTableParagraphOwnerPath? bodyPath = null)
+        CellOwner? cell = null, StoryOwner? story = null, BodyTableParagraphOwnerPath? bodyPath = null,
+        ShapeOwner? shape = null)
     {
         _document = document; _blockIndex = blockIndex; Ordinal = ordinal; Paragraph = source;
-        _cell = cell; _story = story; _bodyPath = bodyPath; _paragraphWrapper = new(source);
+        _cell = cell; _story = story; _bodyPath = bodyPath; _shape = shape; _paragraphWrapper = new(source);
         Validate(document);
     }
 
@@ -33,6 +37,18 @@ public sealed class ParagraphFormattingTarget
     {
         ArgumentNullException.ThrowIfNull(document); ArgumentNullException.ThrowIfNull(source);
         return new(document, blockIndex, blockIndex, source);
+    }
+
+    /// <summary>One exact header/footer textbox paragraph. New edits admit only ordinary,
+    /// untracked literal source; accepted inverse history retains its original source authority.</summary>
+    public static ParagraphFormattingTarget ForShape(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source)
+    {
+        ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source);
+        if (target.IsBody) throw Stale();
+        target.ValidateSource(target.Document); target.ValidateParagraph(paragraphIndex, source);
+        var owner = RevisionList.CaptureUniqueParagraphSourceOwner(target.Document, source, target.Shape) ?? throw Stale();
+        return new(target.Document, -1, paragraphIndex, source, shape: new(target, owner,
+            source.Runs.ToArray(), source.Runs.Select(run => new NoteRunState(run)).ToArray(), new(source)));
     }
 
     /// <summary>The column is the cell's logical grid start, including horizontally merged cells.</summary>
@@ -93,7 +109,21 @@ public sealed class ParagraphFormattingTarget
             && (_bodyPath is null ? other._bodyPath is null : other._bodyPath is not null && _bodyPath.SamePath(other._bodyPath))
             && ReferenceEquals(_cell?.Cell, other._cell?.Cell) && _cell?.RowIndex == other._cell?.RowIndex
             && _cell?.Column == other._cell?.Column && ReferenceEquals(_story?.Store, other._story?.Store)
-            && _story?.Slot == other._story?.Slot;
+            && _story?.Slot == other._story?.Slot && SameShapeOwner(other);
+    }
+
+    private bool SameShapeOwner(ParagraphFormattingTarget other) => _shape is not { } shape ? other._shape is null
+        : other._shape is { } second && ReferenceEquals(shape.Target.AnchorParagraph, second.Target.AnchorParagraph)
+            && ReferenceEquals(shape.Target.AnchorRun, second.Target.AnchorRun)
+            && ReferenceEquals(shape.Target.Shape, second.Target.Shape)
+            && shape.Target.ChildPath.SequenceEqual(second.Target.ChildPath);
+
+    internal ParagraphReplayPolicy? CaptureShapeParagraphPolicy()
+    {
+        if (_shape is not { } shape) return null;
+        Validate(_document);
+        if (!shape.InitialPolicy.SameValues(new(Paragraph))) throw Stale();
+        return shape.InitialPolicy;
     }
 
     public bool IsCurrent
@@ -126,21 +156,38 @@ public sealed class ParagraphFormattingTarget
         get
         {
             Validate(_document);
-            var previous = _cell is { } cell ? cell.Cell.Paragraphs.ElementAtOrDefault(Ordinal - 1)
+            var previous = _shape is { } shape ? shape.Target.Shape.TextParagraphs.ElementAtOrDefault(Ordinal - 1)
+                : _cell is { } cell ? cell.Cell.Paragraphs.ElementAtOrDefault(Ordinal - 1)
                 : _story is { } story ? story.Story.Paragraphs.ElementAtOrDefault(Ordinal - 1)
                 : Ordinal > 0 ? _document.Blocks[Ordinal - 1] as Paragraph : null;
             return previous?.Formatting.ListKind == ListKind.Number;
         }
     }
 
-    // Ordered header/footer transitions are not represented by this bounded replay protocol.
-    // Their ordinary strict ownership checks remain in force.
+    // Root header/footer paragraph targets retain strict ordinary ownership. Shape targets use
+    // their existing source-bound drawing replay protocol through the context overloads below.
     internal bool CanRecordReplay => _story is null;
     internal void CaptureReplayOwnership(DocumentOwnershipCapture capture)
     {
+        if (_shape is not null) throw Stale(); // Shape replay requires the real command context.
         capture.BlockAt(_document, _blockIndex); capture.Block(Paragraph);
         if (_cell is { } cell) capture.Cell(cell.Table, cell.Row, cell.Cell);
         _bodyPath?.CaptureReplayOwnership(capture);
+    }
+    internal void CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context)
+    {
+        if (_shape is not { } shape) { CaptureReplayOwnership(capture); return; }
+        shape.Target.CaptureReplayOwnership(capture, context); capture.Block(Paragraph);
+    }
+    internal void ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        if (_shape is not { } shape) { ValidateReplayStage(context.Document, view, apply); return; }
+        if (!ReferenceEquals(context.Document, _document) || !_paragraphWrapper.SameOwner(view.Wrapper(Paragraph))) throw Stale();
+        shape.Target.ValidateReplayStage(context, view, apply);
+        if (!ReferenceEquals(view.Read<Paragraph>(shape.Target.Shape, "text").ElementAtOrDefault(Ordinal), Paragraph)
+            || !view.Read<Run>(Paragraph, "runs").SequenceEqual(shape.Runs, ReferenceEqualityComparer.Instance)
+            || !view.Read<NoteRunState>(Paragraph, "note-runs").SequenceEqual(shape.RunStates)) throw Stale();
+        if (apply) ValidateShapeAvailability(shape);
     }
     internal void ValidateReplayStage(TextDocument document, DocumentOwnershipView view, bool apply) =>
         ValidateReplayStageCore(document, view, apply, checkAllRunControls: true);
@@ -191,6 +238,15 @@ public sealed class ParagraphFormattingTarget
     {
         if (!ReferenceEquals(document, _document)
             || !_paragraphWrapper.SameOwner(new HeaderFooterWrapperOwnership(Paragraph))) throw Stale();
+        if (_shape is { } shape)
+        {
+            shape.Target.ValidateSource(document); shape.Target.ValidateParagraph(Ordinal, Paragraph);
+            var owner = RevisionList.CaptureUniqueParagraphSourceOwner(document, Paragraph, shape.Target.Shape);
+            if (owner is null || !shape.SourceOwner.SameSource(owner)
+                || !Paragraph.Runs.SequenceEqual(shape.Runs, ReferenceEqualityComparer.Instance)
+                || !Paragraph.Runs.Select(run => new NoteRunState(run)).SequenceEqual(shape.RunStates)) throw Stale();
+            return;
+        }
         if (_story is { } story)
         {
             var sections = document.Sections;
@@ -232,6 +288,7 @@ public sealed class ParagraphFormattingTarget
 
     private void ValidateAvailabilityCore(bool checkAllRunControls)
     {
+        if (_shape is { } shape) { ValidateShapeAvailability(shape); return; }
         CheckBlock(Paragraph);
         if (checkAllRunControls && Paragraph.Runs.Any(run => Locked(run.Control?.LockMode))) throw LockedError();
         if (_cell is { } cell) CheckCell(cell.Table, cell.Row, cell.Cell);
@@ -242,6 +299,21 @@ public sealed class ParagraphFormattingTarget
             if (story.OrderedAddress is { } address)
                 foreach (var step in address.Container.Path) CheckCell(step.Table, step.Row, step.Cell);
         }
+    }
+
+    private void ValidateShapeAvailability(ShapeOwner shape)
+    {
+        if (_document.TrackRevisions || _document.MarkedAsFinal || _document.Protection.Mode != ProtectionMode.None
+            || Paragraph.ParagraphFormatRevision is not null || Paragraph.MarkRevision != RevisionKind.None
+            || Paragraph.MarkRevisionAuthor is not null || Paragraph.MarkRevisionDateXml is not null
+            || Paragraph.SpanningFieldStart is not null || Paragraph.SpanningFieldOwner is not null || Paragraph.EndsSpanningField
+            || Paragraph.Runs.Any(run => StoryParagraphRunEditPlanner.IsAtomic(run) || run.Revision != RevisionKind.None
+                || run.RevisionAuthor is not null || run.RevisionDateXml is not null || run.FormatRevision is not null
+                || run.MoveRevisionId is not null || run.NestedRevision is not null
+                || Locked(run.Control?.LockMode)
+                || run.Control?.Kind is not null and not (ContentControlKind.PlainText or ContentControlKind.RichText)))
+            throw LockedError();
+        shape.Target.ValidateAvailability(Paragraph, 0, Paragraph.PlainText.Length);
     }
 
     private static void CheckCell(Table table, TableRow row, TableCell cell)

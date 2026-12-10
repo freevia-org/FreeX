@@ -18,6 +18,9 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
     private PreservedNumbering? _previousNumbering;
     private string? _previousStyle;
     private bool _clearedNumbering;
+    private readonly ParagraphReplayPolicy? _shapeBeforePolicy;
+    private ParagraphReplayPolicy? _shapeAfterPolicy;
+    private bool _shapeApplied;
 
     /// <param name="linkedStyleId">A non-null value applies a linked style; null retains the source style.</param>
     public SourceBoundParagraphFormattingCommand(TextDocument document, int index, Paragraph source,
@@ -31,13 +34,19 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
         ArgumentNullException.ThrowIfNull(formatting);
         _target = target; _formatting = formatting; _linkedStyleId = linkedStyleId;
         if (!target.IsCurrent) throw new InvalidOperationException("The paragraph formatting target is stale.");
+        _shapeBeforePolicy = target.CaptureShapeParagraphPolicy();
     }
 
     bool IDocumentReplayRecordable.CanRecordReplay => _target.CanRecordReplay;
     void IDocumentReplayRecordable.CaptureReplayOwnership(DocumentOwnershipCapture capture, IDocumentCommandContext context) =>
-        _target.CaptureReplayOwnership(capture);
-    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply) =>
-        _target.ValidateReplayStage(context.Document, view, apply);
+        _target.CaptureReplayOwnership(capture, context);
+    void IDocumentReplayRecordable.ValidateReplayStage(IDocumentCommandContext context, DocumentOwnershipView view, bool apply)
+    {
+        _target.ValidateReplayStage(context, view, apply);
+        if (_shapeBeforePolicy is not null
+            && !view.Read<ParagraphReplayPolicyToken>(Source, "paragraph-policy")[0]
+                .Matches(apply ? _shapeBeforePolicy : _shapeAfterPolicy!)) throw ShapeTextSourceTarget.Stale();
+    }
 
     public string Label => "Paragraph Formatting";
     public DocumentCommandMutationKind MutationKind => DocumentCommandMutationKind.BodyFormatting;
@@ -71,6 +80,11 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
         _clearedNumbering = _previousNumbering is not null && _formatting.ListKind != _previous.ListKind;
         if (_clearedNumbering) Source.PreservedNumbering = null;
         if (_linkedStyleId is not null) Source.StyleId = _linkedStyleId;
+        if (_shapeBeforePolicy is not null)
+        {
+            _shapeAfterPolicy ??= new(Source);
+            _shapeApplied = true;
+        }
     }
 
     public void Revert(IDocumentCommandContext context)
@@ -81,6 +95,7 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
         Source.ParagraphFormatRevision = _previousRevision;
         if (_clearedNumbering) Source.PreservedNumbering = _previousNumbering;
         if (_linkedStyleId is not null) Source.StyleId = _previousStyle;
+        _shapeApplied = false;
     }
 
     void IDocumentCommandOwnershipPreflight.ValidateApplyOwnership(IDocumentCommandContext context) => Validate(context);
@@ -101,5 +116,8 @@ public sealed class SourceBoundParagraphFormattingCommand : IDocumentCommand,
     {
         ArgumentNullException.ThrowIfNull(context);
         _target.Validate(context.Document);
+        if (_shapeBeforePolicy is not null
+            && !(_shapeApplied ? _shapeAfterPolicy! : _shapeBeforePolicy).SameValues(new(Source)))
+            throw ShapeTextSourceTarget.Stale();
     }
 }
