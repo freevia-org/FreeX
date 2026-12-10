@@ -19,6 +19,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     private bool _applied, _started;
     private readonly NoteCharacterFormattingPolicy? _formattingPolicy;
     private readonly ShapeCharacterFormattingCapability _formattingCapability;
+    private readonly bool _untrackedHeaderFooterField;
     private bool _pureAdmissionRefusal;
     internal bool PureAdmissionRefusal => _pureAdmissionRefusal;
     /// <summary>Whether this concrete accepted edit is currently published on its original source.</summary>
@@ -32,6 +33,16 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         StoryParagraphRunEditPlan plan, string label = "Edit shape text")
         : this(target, paragraphIndex, source, plan, label, null, ShapeCharacterFormattingCapability.Body) { }
 
+    /// <summary>Source-bound field insertion whose forward replay requires the original untracked, unrestricted cohort.</summary>
+    public static EditShapeTextParagraphCommand ForUntrackedHeaderFooterField(ShapeTextSourceTarget target,
+        int paragraphIndex, Paragraph source, StoryParagraphRunEditPlan plan)
+    {
+        ArgumentNullException.ThrowIfNull(target);
+        if (target.IsBody) throw new ArgumentException("This field capability belongs to a header/footer shape.", nameof(target));
+        return new(target, paragraphIndex, source, plan, "Insert Field", null,
+            ShapeCharacterFormattingCapability.Body, untrackedHeaderFooterField: true);
+    }
+
     // Reuse the same source/run replay engine for accepted literal formatting. The existing
     // raw policy snapshot carries no note address or authority and retains no callback.
     internal EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
@@ -41,9 +52,10 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
 
     private EditShapeTextParagraphCommand(ShapeTextSourceTarget target, int paragraphIndex, Paragraph source,
         StoryParagraphRunEditPlan plan, string label, NoteCharacterFormattingPolicy? formattingPolicy,
-        ShapeCharacterFormattingCapability capability)
+        ShapeCharacterFormattingCapability capability, bool untrackedHeaderFooterField = false)
     {
         _formattingPolicy = formattingPolicy; _formattingCapability = capability;
+        _untrackedHeaderFooterField = untrackedHeaderFooterField;
         ArgumentNullException.ThrowIfNull(target); ArgumentNullException.ThrowIfNull(source); ArgumentNullException.ThrowIfNull(plan);
         if (formattingPolicy is not null && ((capability == ShapeCharacterFormattingCapability.Body) != target.IsBody))
             throw new ArgumentException("The formatting capability does not belong to this shape source.", nameof(capability));
@@ -77,7 +89,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     {
         _pureAdmissionRefusal = false;
         Validate(context, false);
-        if (_formattingPolicy is not null) Available();
+        if (_formattingPolicy is not null || _untrackedHeaderFooterField) Available();
         return ShapeTextCommandAdmission.AllowsWrite(_target.Document)
             && (!_beforeState.SequenceEqual(_afterState) || !_before.BookmarkBoundaries.SequenceEqual(_after.BookmarkBoundaries));
     }
@@ -100,6 +112,16 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
         ShapeTextCommandAdmission.RequireWrite(_target.Document, ref _pureAdmissionRefusal);
         _target.ValidateAvailability(_source, _after.StartOffset, _after.EndOffset);
         ValidateFormattingAvailability();
+        ValidateFieldForwardAvailability();
+    }
+    private void ValidateFieldForwardAvailability()
+    {
+        if (!_untrackedHeaderFooterField) return;
+        _pureAdmissionRefusal = true;
+        if (_target.Document.TrackRevisions || _target.Document.Protection.Mode != ProtectionMode.None
+            || _target.Document.MarkedAsFinal)
+            throw new InvalidOperationException("HF textbox field insertion requires an untracked, unrestricted document.");
+        _pureAdmissionRefusal = false;
     }
     private void ValidateFormattingAvailability(bool requireAcceptedTracking = true)
     {
@@ -180,6 +202,7 @@ public sealed class EditShapeTextParagraphCommand : IDocumentCommand, IDocumentC
     {
         _pureAdmissionRefusal = false; _target.ValidateReplayStage(context, view, apply);
         if (_formattingPolicy is not null) ValidateFormattingAvailability(requireAcceptedTracking: apply);
+        if (apply) ValidateFieldForwardAvailability();
         if (!view.Read<ParagraphReplayPolicyToken>(_source, "paragraph-policy")[0].Matches(apply ? _beforePolicy : _afterPolicy!)
             || !view.Read<NoteRunState>(_target.AnchorParagraph, "note-runs")[_target.AnchorRunIndex].Equals(apply ? _beforeAnchor : _afterAnchor)
             || !ReferenceEquals(view.Read<Paragraph>(_target.Shape, "text").ElementAtOrDefault(_index), _source)

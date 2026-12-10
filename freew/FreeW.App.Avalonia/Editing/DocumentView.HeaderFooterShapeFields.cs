@@ -8,7 +8,7 @@ public sealed partial class DocumentView
     // This adapter neither evaluates fields nor grants tracking/structural editing authority.
     private bool InsertHeaderFooterShapeDateTimeField(Run field)
     {
-        if (field.ComplexField?.Keyword is not ("DATE" or "TIME") || field.Text.Length == 0
+        if (_textGestureActive || field.ComplexField?.Keyword is not ("DATE" or "TIME") || field.Text.Length == 0
             || field.Text.IndexOfAny(['\r', '\n']) >= 0 || !OrdinaryPolicy()) return false;
         var document = _doc; var bus = _bus; var binding = _caretBindingIdentity;
         var caret = _headerFooterShapeCaret; var anchor = _headerFooterShapeAnchor;
@@ -16,14 +16,15 @@ public sealed partial class DocumentView
         if (!SameInvocation() || !HeaderFooterShapeRange(out var start, out var end)
             || start.ParagraphIndex != end.ParagraphIndex || !HeaderFooterShapeCanWrite(start, end)) return false;
         var source = start.Source;
-        if (source.MarkRevision != RevisionKind.None || source.ParagraphFormatRevision is not null
+        if (source.SpanningFieldStart is not null || source.SpanningFieldOwner is not null || source.EndsSpanningField
+            || source.MarkRevision != RevisionKind.None || source.ParagraphFormatRevision is not null
             || source.Runs.Any(run => StoryParagraphRunEditPlanner.IsAtomic(run) || run.Control is not null
                 || run.Revision != RevisionKind.None || run.NestedRevision is not null || run.MoveRevisionId is not null
                 || run.FormatRevision is not null)) return false;
         var witness = new StructuralRevisionSourceWitness(source);
         var plan = StoryParagraphRunEditPlanner.PlanReplace(source, start.Offset, end.Offset, [field]);
         if (plan is null || !SameInvocation() || !witness.IsCurrent || !HeaderFooterShapeCanWrite(start, end)) return false;
-        var command = new EditShapeTextParagraphCommand(start.Target, start.ParagraphIndex, source, plan, "Insert Field");
+        var command = EditShapeTextParagraphCommand.ForUntrackedHeaderFooterField(start.Target, start.ParagraphIndex, source, plan);
         try
         {
             return RunTextGesture("Insert Field", () =>

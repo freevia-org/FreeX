@@ -2,6 +2,7 @@ using System.Text.Json;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Input;
 using FreeW.App.Avalonia.Editing;
 using FreeW.App.Presentation.Editing;
 using FreeW.Core.Model;
@@ -27,6 +28,10 @@ public sealed class HeaderFooterShapeDateTimeFieldBoundaryTests
     [InlineData(true, "locked")]
     [InlineData(false, "stale-owner")]
     [InlineData(true, "stale-owner")]
+    [InlineData(false, "spanning-field")]
+    [InlineData(true, "spanning-field")]
+    [InlineData(false, "nested-gesture")]
+    [InlineData(true, "nested-gesture")]
     public Task RefusedTextboxFieldCannotMutateDormantBodyOrCreateHistory(bool grouped, string refusal) => Session.Dispatch(() =>
     {
         var document = DocumentEmbeddedFontTests.Document(); document.Blocks.Clear();
@@ -63,6 +68,12 @@ public sealed class HeaderFooterShapeDateTimeFieldBoundaryTests
                     replacement.TextParagraphs.Add(DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve));
                     if (grouped) group.Children[1] = replacement; else drawing.Shape = replacement;
                     instance.SourceTarget.IsCurrent.Should().BeFalse(); break;
+                case "spanning-field":
+                    paragraph.SpanningFieldStart = paragraph.SpanningFieldOwner = new ComplexField(" IF 1 = 1 ");
+                    paragraph.EndsSpanningField = true; break;
+                case "nested-gesture":
+                    var key = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Right, KeyModifiers = KeyModifiers.Shift };
+                    view.RaiseEvent(key); key.Handled.Should().BeTrue(); view.SelectedText.Should().Be("G"); break;
                 default: throw new InvalidOperationException("Unknown fixture policy.");
             }
             // Intentional policy/owner mutation precedes the baseline. The rejected operation
@@ -70,7 +81,10 @@ public sealed class HeaderFooterShapeDateTimeFieldBoundaryTests
             var bodyBefore = JsonSerializer.Serialize(body); var before = Snapshot(); var state = owner.GetCommittedState(); var detached = JsonSerializer.Serialize(shape);
             var transitions = new List<DocumentCommittedTransition>();
             using var observer = owner.ObserveCommittedTransitions(transitions.Add, fault => throw fault.Exception);
-            view.InsertComplexField("DATE \\@ \"yyyy-MM-dd\"", "2040-01-02");
+            if (refusal == "nested-gesture")
+                view.TryExecuteFontFormatting(view.CaptureFontFormattingTarget(), "Outer Font Gesture",
+                    () => view.InsertComplexField("DATE \\@ \"yyyy-MM-dd\"", "2040-01-02")).Should().BeTrue();
+            else view.InsertComplexField("DATE \\@ \"yyyy-MM-dd\"", "2040-01-02");
             JsonSerializer.Serialize(body).Should().Be(bodyBefore);
             Snapshot().Should().Be(before); JsonSerializer.Serialize(shape).Should().Be(detached);
             owner.GetCommittedState().Should().Be(state); transitions.Should().BeEmpty();
