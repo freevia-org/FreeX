@@ -4607,7 +4607,6 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_orientationButton.Content = UiText.Get(\"Toolbar_OrientationShort\");");
         source.Should().Contain("_orientationButton.Flyout = CreateTextRotationFlyout();");
         source.Should().Contain("_orientationButton.IsEnabled = isIdle;");
-        source.Should().Contain("_orientationButton,");
         catalogSource.Should().Contain("new(NativeMenuItemId.HorizontalText, \"Horizontal\", RequiresGestureInSmoke: false)");
         source.Should().Contain("ApplySelectedRangeTextRotation(0, UiText.Get(\"TextRotation_HorizontalSuccessAction\"), UiText.Get(\"MainLoc_AlignmentFailed\"));");
         catalogSource.Should().Contain("new(NativeMenuItemId.AngleCounterclockwise, \"Angle Counterclockwise\", RequiresGestureInSmoke: false)");
@@ -5311,8 +5310,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("FocusControl(_sheetGridHost)");
         source.Should().Contain("private bool FocusFirstEnabledToolbarControl()");
         source.Should().Contain("private IReadOnlyList<Control> GetToolbarFocusTargets()");
-        source.Should().Contain("_openButton,");
-        source.Should().Contain("_alignRightButton");
+        source.Should().Contain("ribbon.GetVisualDescendants()");
+        source.Should().Contain(".OfType<Button>()");
+        source.Should().Contain(".Where(control => control.IsVisible && control.IsEnabled && control.Focusable)");
         source.Should().Contain("private bool IsAnyToolbarControlFocused()");
         source.Should().Contain("private bool IsAnySheetTabFocused()");
         source.Should().Contain("private static bool FocusControl(Control control)");

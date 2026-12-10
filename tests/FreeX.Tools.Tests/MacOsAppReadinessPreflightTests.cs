@@ -756,6 +756,9 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("private bool FocusShellRegion(ShellFocusTarget target)");
         script.Should().Contain("private bool FocusFirstEnabledToolbarControl()");
         script.Should().Contain("private IReadOnlyList<Control> GetToolbarFocusTargets()");
+        script.Should().Contain("ribbon.GetVisualDescendants()");
+        script.Should().Contain(".OfType<Button>()");
+        script.Should().Contain(".Where(control => control.IsVisible && control.IsEnabled && control.Focusable)");
         script.Should().Contain("private static bool FocusControl(Control control)");
         script.Should().Contain("private void NavigateSheetTabFromKeyboard(SheetId sheetId, KeyEventArgs args)");
         script.Should().Contain("private bool SelectAdjacentVisibleSheetFromKeyboard(int direction, bool selectRange)");
@@ -3559,11 +3562,16 @@ public sealed class MacOsAppReadinessPreflightTests
                     _ => FocusControl(_sheetGridHost)
                 };
                 private bool FocusFirstEnabledToolbarControl() => true;
-                private IReadOnlyList<Control> GetToolbarFocusTargets() =>
-                [
-                    _openButton,
-                    _alignRightButton
-                ];
+                private IReadOnlyList<Control> GetToolbarFocusTargets()
+                {
+                    if (_ribbonControl is not { IsVisible: true } ribbon)
+                        return [];
+                    return ribbon.GetVisualDescendants()
+                        .OfType<Button>()
+                        .Where(control => control.IsVisible && control.IsEnabled && control.Focusable)
+                        .Cast<Control>()
+                        .ToArray();
+                }
                 private bool IsAnyToolbarControlFocused() => true;
                 private bool IsAnySheetTabFocused() => true;
                 private static bool FocusControl(Control control) => true;
