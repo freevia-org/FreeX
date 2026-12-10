@@ -5253,8 +5253,7 @@ public sealed partial class DocumentView : Control
             for (var columnIndex = 0; columnIndex < _colCount - 1; columnIndex++)
             {
                 var gapCenterDip = _contentLeft
-                    + (columnIndex + 1) * (_colWidth + _colGap)
-                    - _colGap / 2;
+                    + NativeColumnOffset(columnIndex + 1) - _colGap / 2;
                 var pixelCenteredDip = Math.Floor(gapCenterDip) - 0.5;
                 var x = (pixelCenteredDip - _pageLeft) / PxPerPoint;
                 ops.Add(new Free.Shared.Pdf.PdfLine(
@@ -7027,7 +7026,8 @@ public sealed partial class DocumentView : Control
             }
         }
 
-        // Body text layout uses _colWidth as the per-column wrap width.
+        BuildNativeColumnBands();
+        // _colWidth remains the shared/WPF representative; Native resolves an authored band per line.
         var textWidth = _colWidth;
         // Available text-area height per page (between top and bottom margin).
         // For Web/Draft this is effectively infinite so ReserveContentY never paginates.
@@ -9794,13 +9794,14 @@ public sealed partial class DocumentView : Control
         double naturalLineHeightScale,
         BodyLineMetricContext lineMetrics,
         string automaticHyphenationText,
-        IReadOnlyDictionary<int, double> automaticHyphenWidths)
+        IReadOnlyDictionary<int, double> automaticHyphenWidths,
+        List<int>? lineEndOffsets = null, int sourceStart = 0)
     {
         if (cells.Count == 0)
             return [lineMetrics.Measure(0, pf, naturalLineHeightScale).AdvanceHeight];
 
         var lineHeights = new List<double>();
-        var lineStart = 0;
+        var lineStart = sourceStart;
         var lineWidth = 0.0;
         var lastBreak = -1;
         var consecutiveAutomaticHyphenLines = 0;
@@ -9813,9 +9814,10 @@ public sealed partial class DocumentView : Control
             for (var index = from; index < to; index++)
                 naturalHeight = Math.Max(naturalHeight, heights[index]);
             lineHeights.Add(lineMetrics.Measure(naturalHeight, pf, naturalLineHeightScale).AdvanceHeight);
+            lineEndOffsets?.Add(to);
         }
 
-        for (var index = 0; index < cells.Count; index++)
+        for (var index = sourceStart; index < cells.Count; index++)
         {
             if (IsBodySoftLineBreak(cells[index].Ch) && heights[index] > 0)
             {
@@ -10054,7 +10056,9 @@ public sealed partial class DocumentView : Control
         // Total left offset = list inset (already in leftInset) + paragraph indent.
         var paraLeftInset = leftInset + indentLeft;
         // Available width shrinks by both left+right paragraph indents.
-        var availableWidth = Math.Max(60, textWidth - leftInset - indentLeft - indentRight);
+        double AvailableWidth() => Math.Max(60, (_nativeColumnWidths is null ? textWidth
+            : NativeColumnWidthAt(PeekFirstLineContentY())) - leftInset - indentLeft - indentRight);
+        var availableWidth = AvailableWidth();
 
         _layoutContentY += pf.SpaceBeforePt * PxPerPoint;
 
@@ -10111,7 +10115,7 @@ public sealed partial class DocumentView : Control
             // AV-COL: resolve column X for the list marker (same column as the paragraph's first line).
             var markerSlot     = _layoutTextAreaHeight > 0 ? (int)(_layoutContentY / _layoutTextAreaHeight) : 0;
             var markerColIndex = markerSlot % _colCount;
-            var markerColLeft  = _contentLeft + markerColIndex * (_colWidth + _colGap);
+            var markerColLeft  = _contentLeft + NativeColumnOffset(markerColIndex);
             var markerOffset = DocumentBodyParagraphLayoutPlanner.MarkerOffsetFromTextPt(
                 ResolveParagraphFmt(paragraph), markerWidth / PxPerPoint, 6 / PxPerPoint) * PxPerPoint;
             _markers.Add(new(markerColLeft + paraLeftInset + markerOffset, markerY, marker, markerFmt,
@@ -10229,9 +10233,34 @@ public sealed partial class DocumentView : Control
         }
         else if (supportsCompleteParagraphPlanning && DocumentParagraphPaginationPlanner.IsWidowControlEffective(pf))
         {
-            widowBreakBeforeLine = PlanWidowOrphanBreak(MeasurePlainParagraphLineHeights(
-                cells, measured, heights, availableWidth, pf, _doc.Page,
-                naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths));
+            var ends = _nativeColumnWidths is null ? null : new List<int>();
+            var lineHeights = MeasurePlainParagraphLineHeights(cells, measured, heights, availableWidth, pf, _doc.Page,
+                naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths, ends);
+            if (_nativeColumnWidths is null) widowBreakBeforeLine = PlanWidowOrphanBreak(lineHeights);
+            else if (_layoutContentY % _layoutTextAreaHeight > 0)
+            {
+                var page = (int)(_layoutContentY / _layoutTextAreaHeight) / _colCount;
+                var reservation = _footnoteBandHeightByPage.TryGetValue(page, out var band) ? band : 0;
+                var remainingHeight = AvailableBodyHeightForPage(page, reservation) - _layoutContentY % _layoutTextAreaHeight;
+                var fit = 0; var used = 0d;
+                while (fit < lineHeights.Count && used + lineHeights[fit] <= remainingHeight)
+                    used += lineHeights[fit++];
+                if (fit < lineHeights.Count)
+                {
+                    var nextWidth = Math.Max(60, NativeColumnWidth((NativeColumnIndexAt(_layoutContentY) + 1) % _colCount)
+                        - leftInset - indentLeft - indentRight);
+                    while (fit >= DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines)
+                    {
+                        var tail = MeasurePlainParagraphLineHeights(cells, measured, heights, nextWidth, pf, _doc.Page,
+                            naturalLineHeightScale, bodyLineMetrics, automaticHyphenationText, automaticHyphenWidths,
+                            sourceStart: ends![fit - 1]);
+                        if (tail.Count >= DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines) break;
+                        fit--;
+                    }
+                    if (fit < DocumentParagraphPaginationPlanner.WordWidowOrphanMinimumLines) AdvanceToNextColumnSlot();
+                    else widowBreakBeforeLine = fit;
+                }
+            }
         }
 
         var lineIndex = 0;
@@ -10256,8 +10285,31 @@ public sealed partial class DocumentView : Control
                 : plan.EffectiveTextWidthDip;
         }
 
+        bool PrepareCompletedLine(int end)
+        {
+            if (_nativeColumnWidths is null) return true;
+            var natural = bodyLineMetrics.MinimumNaturalHeight;
+            if (lineStart == end && lineStart > 0 && IsBodySoftLineBreak(cells[lineStart - 1].Ch))
+                natural = Math.Max(natural, heights[lineStart - 1]);
+            for (var index = lineStart; index < end; index++) natural = Math.Max(natural, heights[index]);
+            var wrappedWidth = availableWidth;
+            ReserveContentY(bodyLineMetrics.Measure(natural, pf, naturalLineHeightScale).AdvanceHeight);
+            availableWidth = AvailableWidth();
+            if (Math.Abs(wrappedWidth - availableWidth) < .001) return true;
+            // No placements were published for this source line. Rewrap its exact source prefix
+            // in the destination band, excluding the next glyph or explicit flow control.
+            i = lineStart; lineWidth = 0; lastBreak = -1;
+            return false;
+        }
+
+    WrapRemainingCellLines:
         while (i < cells.Count)
         {
+            if (_nativeColumnWidths is not null)
+            {
+                if (i == lineStart) BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                availableWidth = AvailableWidth();
+            }
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
             if (flowBreakKind != InlineFlowBreakKind.None)
             {
@@ -10273,6 +10325,7 @@ public sealed partial class DocumentView : Control
                         if (heights[c] > lineHeight) lineHeight = heights[c];
                     if (_wrapExclusions.Count > 0)
                         AdvancePastTopAndBottomExclusions(lineHeight, breakLineAlignWidth);
+                    if (!PrepareCompletedLine(i)) continue;
                     EmitLinePaged(blockIndex, cells, measured, heights, lineStart, i, alignment,
                         breakLineAlignWidth, paraLeftInset + breakLineExtraInset, pf, isLast: endsParagraphHere,
                         naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
@@ -10339,6 +10392,7 @@ public sealed partial class DocumentView : Control
                 if (_wrapExclusions.Count > 0)
                     AdvancePastTopAndBottomExclusions(breakLineHeight, breakLineAlignWidth);
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                if (!PrepareCompletedLine(breakEnd)) continue;
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakEnd, alignment,
                     breakLineAlignWidth, paraLeftInset + lineExtraInset, pf,
                     naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
@@ -10392,6 +10446,7 @@ public sealed partial class DocumentView : Control
                 if (_wrapExclusions.Count > 0)
                     AdvancePastTopAndBottomExclusions(lineH2, lineAlignWidth);
                 BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                if (!PrepareCompletedLine(breakAt)) continue;
                 EmitLinePaged(blockIndex, cells, measured, heights, lineStart, breakAt, alignment,
                     lineAlignWidth, paraLeftInset + lineExtraInset, pf,
                     naturalLineHeightScale: naturalLineHeightScale, lineMetrics: bodyLineMetrics,
@@ -10408,6 +10463,7 @@ public sealed partial class DocumentView : Control
                 lineStart = breakAt;
                 lineWidth = 0;
                 lastBreak = -1;
+                if (_nativeColumnWidths is not null) { i = lineStart; continue; }
                 // AV-TAB: recompute tab widths in the partial accumulation so they use the
                 // new line's pen position (tabs reset to a fresh pen at the new lineStart).
                 // BP1 fix: the new lineIndex may change lineExtraInset — recompute it now.
@@ -10438,6 +10494,11 @@ public sealed partial class DocumentView : Control
 
         {
             // Last (or only) line of the paragraph.
+            if (_nativeColumnWidths is not null)
+            {
+                BreakForWidowOrphanPlan(lineIndex, widowBreakBeforeLine);
+                if (!PrepareCompletedLine(cells.Count)) goto WrapRemainingCellLines;
+            }
             var lineExtraInset = (lineIndex == 0 && indentFirst > 0) ? indentFirst :
                                  (lineIndex  > 0 && indentFirst < 0) ? -indentFirst : 0.0;
             lineExtraInset += DropCapLineInset(lineIndex);
@@ -10548,7 +10609,7 @@ public sealed partial class DocumentView : Control
         // AV-COL: compute the left edge of the column this line lands in.
         // slot = which column-slot (0-based across all pages); colIndex = slot % _colCount.
         var lineSlot = _layoutTextAreaHeight > 0 ? (int)(contentY / _layoutTextAreaHeight) : 0;
-        var colLeft = _contentLeft + (lineSlot % _colCount) * (_colWidth + _colGap);
+        var colLeft = _contentLeft + NativeColumnOffset(lineSlot % _colCount);
 
         DocumentFloatingTextWrapLinePlan? wrapLinePlan = null;
         if (_wrapExclusions.Count > 0)
@@ -10818,7 +10879,7 @@ public sealed partial class DocumentView : Control
             return _contentLeft;
         var slot     = (int)(contentY / _layoutTextAreaHeight);
         var colIndex = slot % _colCount;
-        return _contentLeft + colIndex * (_colWidth + _colGap);
+        return _contentLeft + NativeColumnOffset(colIndex);
     }
 
     // ── AV-TAB: tab-stop resolution helpers ───────────────────────────────────────────────────────
@@ -12986,7 +13047,7 @@ public sealed partial class DocumentView : Control
                     // Gap centre X = left edge of next column minus half gap.
                     var gapCentreX = _surfacePlan.RenderedPageLeftDip(pi)
                         + (_contentLeft - _pageLeft)
-                        + (ci + 1) * (_colWidth + _colGap) - _colGap / 2;
+                        + NativeColumnOffset(ci + 1) - _colGap / 2;
                     var pixelCenteredX = Math.Floor(gapCentreX) - 0.5;
                     context.DrawLine(ColumnRulePen, new Point(pixelCenteredX, ruleTop), new Point(pixelCenteredX, ruleBottom));
                 }
@@ -13558,7 +13619,7 @@ public sealed partial class DocumentView : Control
             var line = sourceLines[index];
             var pageLeft = _surfacePlan.RenderedPageLeftDip(line.PageIndex);
             var columnLeft = pageLeft + (_contentLeft - _pageLeft)
-                + line.ColumnIndex * (_colWidth + _colGap);
+                + NativeColumnOffset(line.ColumnIndex);
             results.Add(new LineNumberRenderItem(
                 plan.Number,
                 plan.PageIndex,
@@ -13571,10 +13632,17 @@ public sealed partial class DocumentView : Control
         return results;
     }
 
-    private int ColumnIndexFor(double x) =>
-        _colCount <= 1 || _colWidth <= 0
-            ? 0
+    private int ColumnIndexFor(double x)
+    {
+        if (_nativeColumnWidths is not null)
+        {
+            for (var index = _colCount - 1; index > 0; index--)
+                if (x >= _contentLeft + NativeColumnOffset(index)) return index;
+            return 0;
+        }
+        return _colCount <= 1 || _colWidth <= 0 ? 0
             : Math.Clamp((int)Math.Floor((x - _contentLeft) / (_colWidth + _colGap)), 0, _colCount - 1);
+    }
 
     private int ColumnIndexForRenderedX(double x, int pageIndex)
     {

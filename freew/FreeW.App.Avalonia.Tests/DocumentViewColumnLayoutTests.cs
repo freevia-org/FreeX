@@ -114,6 +114,7 @@ public sealed class DocumentViewColumnLayoutTests
         doc.Page.ColumnCount        = page.ColumnCount;
         doc.Page.ColumnSpacingPt    = page.ColumnSpacingPt > 0 ? page.ColumnSpacingPt : 36;
         doc.Page.ColumnsLineBetween = page.ColumnsLineBetween;
+        doc.Page.ColumnWidthsPt     = page.ColumnWidthsPt?.ToArray();
         return doc;
     }
 
@@ -754,20 +755,16 @@ public sealed class DocumentViewColumnLayoutTests
         colCount.Should().Be(1, "Draft mode ignores ColumnCount and always uses a single column");
     }
 
-    // ── freew-columns-flow F2: unequal-width column preset must fill the content width ──────────────
+    // ── Unequal-width column preset preserves authored bands across the content width ──────────────
 
     /// <summary>
-    /// Regression test for freew-columns-flow F2. FreeW's own 'Left' column preset declares two
-    /// unequal-width columns (108pt narrow / 324pt wide, 36pt gap). BuildColumnPlan approximates this
-    /// with a single WidthDip (the narrowest column, 108pt = 144 DIP) since the shared plan type has no
-    /// per-column width array. Before the fix, DocumentView placed both columns back-to-back at that
-    /// narrow width (144+48+144 = 336 DIP of the 624 DIP content width), leaving ~288 DIP (46%) of the
-    /// page unexplained blank space and wrapping the 'wide' column as if it were only 108pt. After the
-    /// fix, the fixed column COUNT (2) is preserved but the width is redistributed to fill the full
-    /// content width, matching the no-explicit-widths equal-column formula.
+    /// FreeW's 'Left' preset declares 108pt and 324pt columns with a 36pt gap. Native layout must
+    /// preserve those individual bands while covering the full content width. LayoutColumnWidth
+    /// retains the shared plan's representative equal-column width for compatibility; it does not
+    /// describe either actual unequal band.
     /// </summary>
     [Fact]
-    public async Task TwoColumn_unequal_preset_width_stretches_to_fill_content_width()
+    public async Task TwoColumn_unequal_preset_preserves_authored_column_bands()
     {
         int colCount = -1;
         double colWidth = -1, colGap = -1, contentWidthUsed = -1;
@@ -802,12 +799,12 @@ public sealed class DocumentViewColumnLayoutTests
 
         colCount.Should().Be(2, "the preset still declares two columns");
         colGap.Should().BeApproximately(48, 0.01, "36pt gap converts to 48 DIP");
-        // Equal redistribution over the fixed count: (624 - 48) / 2 = 288 DIP per column.
+        // The legacy representative remains (624 - 48) / 2 = 288 DIP, independent of actual bands.
         colWidth.Should().BeApproximately(288, 0.01,
-            "the column width must be redistributed to fill the content width, not left at the " +
-            "narrowest-approximation 144 DIP");
-        band1.Left.Should().BeApproximately(band0.Left + colWidth + colGap, 0.01);
-        // Before the fix this totalled 336 DIP (144+48+144), leaving ~288 DIP of the page unused.
+            "LayoutColumnWidth reports the representative width rather than either unequal band");
+        band0.Width.Should().BeApproximately(144, 0.01, "the first authored column is 108pt");
+        band1.Width.Should().BeApproximately(432, 0.01, "the second authored column is 324pt");
+        band1.Left.Should().BeApproximately(band0.Left + band0.Width + colGap, 0.01);
         contentWidthUsed.Should().BeApproximately(624, 0.5,
             "both columns plus the gap between them must span the full content width");
     }
