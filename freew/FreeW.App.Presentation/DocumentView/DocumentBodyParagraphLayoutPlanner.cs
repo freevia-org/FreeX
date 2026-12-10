@@ -32,13 +32,22 @@ public static class DocumentBodyParagraphLayoutPlanner
         TextDocument document, int blockIndex, ParagraphFormatting formatting)
     {
         ArgumentNullException.ThrowIfNull(document);
-        if ((uint)blockIndex >= (uint)document.Blocks.Count
-            || document.Blocks[blockIndex] is not Paragraph paragraph)
+        return Spacing(document, document.Blocks, blockIndex, formatting);
+    }
+
+    /// <summary>Resolves adjacent paragraph gaps within the supplied physical story sequence.</summary>
+    public static DocumentBodyParagraphSpacingPlan Spacing(
+        TextDocument document, IReadOnlyList<Block> blocks, int blockIndex, ParagraphFormatting formatting)
+    {
+        ArgumentNullException.ThrowIfNull(document);
+        ArgumentNullException.ThrowIfNull(blocks);
+        if ((uint)blockIndex >= (uint)blocks.Count
+            || blocks[blockIndex] is not Paragraph paragraph)
             throw new ArgumentOutOfRangeException(nameof(blockIndex));
 
         var before = formatting.SpaceBeforePt;
         var after = formatting.SpaceAfterPt;
-        if (blockIndex > 0 && document.Blocks[blockIndex - 1] is Paragraph previous
+        if (blockIndex > 0 && blocks[blockIndex - 1] is Paragraph previous
             && SharesBoundary(document, previous, formatting))
         {
             var previousFormatting = DocumentParagraphFormattingResolver.Resolve(document, previous);
@@ -50,7 +59,7 @@ public static class DocumentBodyParagraphLayoutPlanner
                 // current side only supplies the remainder of Word's maximum boundary gap.
                 before = Math.Max(0, before - Math.Max(0, previousFormatting.SpaceAfterPt));
         }
-        if (blockIndex + 1 < document.Blocks.Count && document.Blocks[blockIndex + 1] is Paragraph next
+        if (blockIndex + 1 < blocks.Count && blocks[blockIndex + 1] is Paragraph next
             && SameStyle(document, paragraph, next))
         {
             var nextFormatting = DocumentParagraphFormattingResolver.Resolve(document, next);

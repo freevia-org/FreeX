@@ -61,6 +61,10 @@ public sealed partial class DocumentView
             var index = story.Paragraphs.IndexOf(paragraph);
             var target = targetFactory?.Invoke(index);
             var formatting = ResolveParagraphFmt(paragraph);
+            // Use this physical story sequence, never the flattened paragraph list: a table
+            // ends adjacency. The legacy one-paragraph adapter below supplies line height only.
+            var spacing = DocumentBodyParagraphLayoutPlanner.Spacing(_doc, blocks, blockOrdinal, formatting);
+            formatting = formatting with { SpaceBeforePt = spacing.BeforePt, SpaceAfterPt = spacing.AfterPt };
             y += Math.Max(0, formatting.SpaceBeforePt) * PxPerPoint;
             var paragraphTop = y;
             var paragraphFirst = _headerFooterItems.Count;
