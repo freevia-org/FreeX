@@ -32,6 +32,9 @@ param(
 
     [string]$PublisherDisplayName = "Freevia",
 
+    # Must equal a name reserved for the app in Partner Center ("FreeX" was already taken).
+    [string]$DisplayName = "FreeX by Freevia",
+
     [string]$StoreProductUrl = "",
 
     [string]$OutputDir = "artifacts/msix",
@@ -176,6 +179,7 @@ foreach ($rid in $RuntimeIdentifier) {
         Replace("{{IDENTITY_NAME}}", (ConvertTo-XmlText $IdentityName)).
         Replace("{{PUBLISHER}}", (ConvertTo-XmlText $Publisher)).
         Replace("{{PUBLISHER_DISPLAY_NAME}}", (ConvertTo-XmlText $PublisherDisplayName)).
+        Replace("{{DISPLAY_NAME}}", (ConvertTo-XmlText $DisplayName)).
         Replace("{{VERSION}}", $packageVersion).
         Replace("{{ARCH}}", $arch)
     if ($manifest -match '\{\{[A-Z_]+\}\}') { throw "Unreplaced token in AppxManifest.xml: $($Matches[0])" }
