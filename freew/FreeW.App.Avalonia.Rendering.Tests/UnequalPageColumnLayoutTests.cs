@@ -40,13 +40,16 @@ public sealed class UnequalPageColumnLayoutTests
                 paragraph.Runs.Add(new Run(new string('H', 60), formatting));
                 return paragraph;
             }
-            document.Blocks.Add(Text()); document.Blocks.Add(DocumentOps.CreateColumnBreak()); document.Blocks.Add(Text());
+            var textParagraph = Text();
+            textParagraph.Runs.Add(DocumentOps.CreateColumnBreak().Runs.Single());
+            textParagraph.Runs.Add(new Run(new string('H', 60), formatting));
+            document.Blocks.Add(textParagraph);
             document = DocumentEmbeddedFontTests.Reopen(document);
             document.Page.ColumnCount.Should().Be(2); document.Page.ColumnSpacingPt.Should().Be(36);
             if (preset == "equal") document.Page.ColumnWidthsPt.Should().BeNull();
             else document.Page.ColumnWidthsPt.Should().Equal(firstPt, secondPt);
-            var paragraphs = document.Blocks.OfType<Paragraph>().ToArray(); paragraphs.Should().HaveCount(3);
-            paragraphs[1].Runs.Should().ContainSingle(run => run.IsColumnBreak);
+            var paragraphs = document.Blocks.OfType<Paragraph>().ToArray(); paragraphs.Should().ContainSingle();
+            paragraphs[0].Runs.Should().ContainSingle(run => run.IsColumnBreak);
             var before = JsonSerializer.Serialize(new { blocks = document.Blocks.Cast<object>().ToArray(), document.Page, document.Styles });
             using var view = Paint.Layout(document); view.ShowRuler = false;
             var paint = Paint.Capture(view.Render); paint.Paper.Should().NotBeNull();
