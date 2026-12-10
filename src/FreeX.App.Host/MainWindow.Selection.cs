@@ -970,11 +970,12 @@ public partial class MainWindow
             AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection));
         if (resolution is not { } resolvedNavigation) return;
 
-        var enterAfterTab = e.Key == Key.Enter && _lastWorksheetNavigationWasTab;
-        _lastWorksheetNavigationWasTab = e.Key == Key.Tab;
+        var tabRunStart = _tabRunStartColumn;
+        _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(e.Key == Key.Tab, tabRunStart, current);
+        var enterAfterTab = e.Key == Key.Enter && tabRunStart is not null;
 
         CellAddress? target = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
             : resolvedNavigation.Target;
 
         if (_endMode)

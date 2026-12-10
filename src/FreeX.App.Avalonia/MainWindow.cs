@@ -867,7 +867,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private CellAddress? _selectionExtensionAnchor;
     private CellAddress? _selectionExtensionCursor;
     private bool _endMode;
-    private bool _lastWorksheetNavigationWasTab;
+    private uint? _tabRunStartColumn;
     private bool _autofillDragging;
     private GridRange? _autofillSourceRange;
     private CellAddress? _autofillTarget;
@@ -10092,13 +10092,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
         else if (intent.Action == ExcelEditKeyAction.CommitAndMove && intent.Target is { } target)
         {
-            var enterAfterTab = args.Key == Key.Enter && _lastWorksheetNavigationWasTab;
-            _lastWorksheetNavigationWasTab = args.Key == Key.Tab;
+            var tabRunStart = _tabRunStartColumn;
+            _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(args.Key == Key.Tab, tabRunStart, address);
+            var enterAfterTab = args.Key == Key.Enter && tabRunStart is not null;
             var adjustedTarget = ExcelWorksheetNavigationPlanner.AdjustTargetPastMerge(
                 _session.Workbook.GetSheet(address.Sheet),
                 address,
                 enterAfterTab
-                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address)
+                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address, tabRunStart!.Value)
                     : target);
             CommitInlineCellEdit(address, adjustedTarget, args.Key, args.KeyModifiers.HasFlag(KeyModifiers.Shift));
             args.Handled = true;
@@ -29341,8 +29342,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (resolution is not { } resolvedNavigation)
             return;
-        var enterAfterTab = navigationKey == ExcelWorksheetNavigationKey.Enter && _lastWorksheetNavigationWasTab;
-        _lastWorksheetNavigationWasTab = navigationKey == ExcelWorksheetNavigationKey.Tab;
+        var tabRunStart = _tabRunStartColumn;
+        _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(navigationKey == ExcelWorksheetNavigationKey.Tab, tabRunStart, current);
+        var enterAfterTab = navigationKey == ExcelWorksheetNavigationKey.Enter && tabRunStart is not null;
 
         // Presentation owns traversal order, multi-area wrapping, and merged-cell eligibility.
         // Avalonia retains native key conversion and applies only the returned active-cell target.
@@ -29365,7 +29367,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var navigationTarget = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
             : resolvedNavigation.Target;
 
         // Arrow/Tab/Enter navigation on a protected sheet must SKIP a locked cell it would

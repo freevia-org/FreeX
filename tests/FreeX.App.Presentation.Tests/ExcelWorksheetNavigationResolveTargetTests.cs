@@ -250,14 +250,29 @@ public sealed class ExcelWorksheetNavigationResolveTargetTests
     }
 
     [Fact]
-    public void EnterAfterTab_FromLastEnteredColumn_WrapsToColumnAOnNextRow()
+    public void EnterAfterTab_ReturnsToTheColumnWhereTheTabRunStarted()
     {
         var (_, sheet) = NewSheet();
 
-        ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(At(sheet, 1, 3))
+        ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(At(sheet, 1, 3), tabRunStartColumn: 1)
             .Should().Be(At(sheet, 2, 1));
-        ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(At(sheet, CellAddress.MaxRow, 3))
-            .Should().Be(At(sheet, CellAddress.MaxRow, 1));
+        // Excel: F1 Tab G1 Tab H1 Enter lands on F2 (verified side by side with desktop Excel).
+        ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(At(sheet, 1, 8), tabRunStartColumn: 6)
+            .Should().Be(At(sheet, 2, 6));
+        ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(At(sheet, CellAddress.MaxRow, 3), tabRunStartColumn: 2)
+            .Should().Be(At(sheet, CellAddress.MaxRow, 2));
+    }
+
+    [Fact]
+    public void TabRunStartColumn_StartsOnFirstTabKeepsItAndEndsOnOtherKeys()
+    {
+        var (_, sheet) = NewSheet();
+
+        var run = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(isTab: true, null, At(sheet, 1, 6));
+        run.Should().Be(6u);
+        run = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(isTab: true, run, At(sheet, 1, 7));
+        run.Should().Be(6u);
+        ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(isTab: false, run, At(sheet, 1, 8)).Should().BeNull();
     }
 
     // ── Tab ─────────────────────────────────────────────────────────────────
