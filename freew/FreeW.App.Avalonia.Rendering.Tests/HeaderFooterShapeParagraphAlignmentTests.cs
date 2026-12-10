@@ -193,10 +193,6 @@ public sealed class HeaderFooterShapeParagraphAlignmentTests
     }
     private static T Field<T>(object source, string name) =>
         (T)source.GetType().GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(source)!;
-    {
-        style.Should().NotBe("CaseUnderline");
-        (style is null or "DefaultParagraphFont").Should().BeTrue("only the seeded neutral default is an allowed alias");
-    }
     private static void AssertExport(TextDocument document, bool footer, bool grouped, bool centered)
     {
         var reopened = DocumentEmbeddedFontTests.Reopen(document);
