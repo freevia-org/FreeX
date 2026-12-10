@@ -234,6 +234,36 @@ public sealed class R38_AutoFilterAdvancedCriteriaPersistenceTests
     }
 
     [Fact]
+    public void XlsxLoad_CustomFilterTreatsTildeBeforeOrdinaryCharacterLiterally()
+    {
+        var workbook = new Workbook("inline-tilde");
+        var sheet = workbook.AddSheet("Sheet1");
+        SetText(sheet, 1, 1, "Value");
+        SetText(sheet, 2, 1, "a~b");
+        SetText(sheet, 3, 1, "ab");
+        SetText(sheet, 4, 1, "a*b");
+        SetText(sheet, 5, 1, "a?b");
+        SetText(sheet, 6, 1, "trail~");
+        SetText(sheet, 7, 1, "trail");
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 7, 1));
+        sheet.AutoFilter = new WorksheetAutoFilterModel(range.ToString(), null);
+        new FilterConditionCommand(sheet.Id, range, 0, new TextEqualsFilterCriterion("a~b"))
+            .Apply(new TestCommandContext(workbook))
+            .Success.Should().BeTrue();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(workbook, stream);
+        RemoveFilteredRowBitsAndUseInlineStrings(stream, ["Value", "a~b", "ab", "a*b", "a?b", "trail~", "trail"]);
+
+        stream.Position = 0;
+        var reloadedSheet = adapter.Load(stream).Sheets.Single();
+
+        reloadedSheet.FilterHiddenRows.Should().BeEquivalentTo([3u, 4u, 5u, 6u, 7u]);
+        reloadedSheet.FilterHiddenRows.Should().NotContain(2u);
+    }
+
+    [Fact]
     public void XlsxLoad_NumericCustomFilter_ReappliesWithoutRowHiddenBits()
     {
         var (workbook, sheet, _, range) = MakeSheet();

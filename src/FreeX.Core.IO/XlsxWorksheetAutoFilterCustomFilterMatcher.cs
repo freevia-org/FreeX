@@ -102,7 +102,7 @@ internal static class XlsxWorksheetAutoFilterCustomFilterMatcher
         for (var i = 0; i < pattern.Length; i++)
         {
             var character = pattern[i];
-            if (character == '~' && i + 1 < pattern.Length)
+            if (character == '~' && i + 1 < pattern.Length && pattern[i + 1] is '*' or '?' or '~')
                 regex.Append(Regex.Escape(pattern[++i].ToString()));
             else if (character == '*')
                 regex.Append(".*");

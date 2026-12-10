@@ -59,7 +59,7 @@ internal static class FilterWildcard
         for (var i = 0; i < pattern.Length; i++)
         {
             var c = pattern[i];
-            if (c == '~' && i + 1 < pattern.Length)
+            if (c == '~' && i + 1 < pattern.Length && pattern[i + 1] is '*' or '?' or '~')
             {
                 builder.Append(Regex.Escape(pattern[++i].ToString()));
             }
