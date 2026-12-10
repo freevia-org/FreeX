@@ -31,6 +31,7 @@ internal sealed class ScenarioResult
 internal sealed class Runner(RunOptions options)
 {
     private ExcelDriver? _excel;
+    private string? _currentDir;
 
     public ExcelDriver Excel => _excel ??= new ExcelDriver();
 
@@ -46,6 +47,7 @@ internal sealed class Runner(RunOptions options)
 
         System.IO.Directory.CreateDirectory(dir);
         result.Directory = dir;
+        _currentDir = dir;
         var seed = Path.Combine(dir, "seed.xlsx");
         var excelFile = Path.Combine(dir, "excel.xlsx");
         var freexFile = Path.Combine(dir, "freex.xlsx");
@@ -231,6 +233,11 @@ internal sealed class Runner(RunOptions options)
         }
 
         var windows = OpenWindows(app);
+        if (step.Shot is not null && _currentDir is not null)
+        {
+            Win32.CaptureScreen(Win32.GetBounds(app.MainWindow), Path.Combine(_currentDir, $"{app.Name.ToLowerInvariant()}-{step.Shot}.png"));
+        }
+
         switch (step.Dialog?.ToLowerInvariant())
         {
             case "accept":

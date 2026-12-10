@@ -89,7 +89,7 @@ internal sealed class WorkbookSnapshot
             for (var c = 1; c <= lastCol + 1; c++)
             {
                 var col = ws.Column(c);
-                Add("colWidth", s, ExcelDriver.ColumnName(c), col.Width.ToString("0.0", CultureInfo.InvariantCulture));
+                Add("colWidth", s, ExcelDriver.ColumnName(c), col.IsHidden ? null : col.Width.ToString("0.0", CultureInfo.InvariantCulture));
                 Add("colHidden", s, ExcelDriver.ColumnName(c), col.IsHidden ? "hidden" : null);
                 Add("colOutline", s, ExcelDriver.ColumnName(c), col.OutlineLevel > 0 ? col.OutlineLevel.ToString(CultureInfo.InvariantCulture) : null);
             }
@@ -97,7 +97,7 @@ internal sealed class WorkbookSnapshot
             for (var r = 1; r <= lastRow + 1; r++)
             {
                 var row = ws.Row(r);
-                Add("rowHeight", s, r.ToString(CultureInfo.InvariantCulture), row.Height.ToString("0.0", CultureInfo.InvariantCulture));
+                Add("rowHeight", s, r.ToString(CultureInfo.InvariantCulture), row.IsHidden ? null : row.Height.ToString("0.0", CultureInfo.InvariantCulture));
                 Add("rowHidden", s, r.ToString(CultureInfo.InvariantCulture), row.IsHidden ? "hidden" : null);
                 Add("rowOutline", s, r.ToString(CultureInfo.InvariantCulture), row.OutlineLevel > 0 ? row.OutlineLevel.ToString(CultureInfo.InvariantCulture) : null);
             }

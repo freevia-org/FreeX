@@ -160,6 +160,9 @@ internal sealed class Step
 
     public int? Wait { get; set; }
 
+    /// <summary>Captures the app window after this step as &lt;app&gt;-&lt;shot&gt;.png (for diagnosing a route).</summary>
+    public string? Shot { get; set; }
+
     public string? Note { get; set; }
 
     public override string ToString()
