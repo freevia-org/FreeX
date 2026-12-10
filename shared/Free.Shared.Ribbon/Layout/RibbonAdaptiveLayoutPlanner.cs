@@ -9,8 +9,19 @@ public static class RibbonAdaptiveLayoutPlanner
     public static RibbonAdaptiveGroupState[] Plan(
         double availableWidth,
         IReadOnlyList<RibbonAdaptiveGroup> groups,
-        double fixedChromeWidth = 0,
-        IReadOnlyList<RibbonScalingStep>? scalingPolicy = null)
+        double fixedChromeWidth = 0) =>
+        Plan(availableWidth, groups, fixedChromeWidth, scalingPolicy: null);
+
+    /// <summary>
+    /// Plans group states, applying <paramref name="scalingPolicy"/> (matched against
+    /// <see cref="RibbonAdaptiveGroup.CatalogId"/>, else <see cref="RibbonAdaptiveGroup.Name"/>) before
+    /// the generic right-to-left fallback.
+    /// </summary>
+    public static RibbonAdaptiveGroupState[] Plan(
+        double availableWidth,
+        IReadOnlyList<RibbonAdaptiveGroup> groups,
+        double fixedChromeWidth,
+        IReadOnlyList<RibbonScalingStep>? scalingPolicy)
     {
         availableWidth = Math.Max(0, availableWidth - Math.Max(0, fixedChromeWidth));
         var states = new RibbonAdaptiveGroupState[groups.Count];
