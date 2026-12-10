@@ -198,6 +198,9 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Replaces the per-series error-bar entries wholesale (also the undo snapshot); null leaves them unchanged.</summary>
     public IReadOnlyList<ChartSeriesErrorBars>? SeriesErrorBars { get; init; }
+
+    /// <summary>Replaces explicit surface-band formats wholesale (also used by the command undo snapshot).</summary>
+    public IReadOnlyList<ChartSurfaceBandFormatModel>? SurfaceBandFormats { get; init; }
 }
 
 /// <summary>The chart elements whose manual layout <see cref="ChartLayoutOptions.ClearManualLayouts"/> can reset.</summary>
@@ -425,6 +428,17 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisTitleLayout = chart.YAxisTitleLayout,
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
+            SurfaceBandFormats = chart.SurfaceBandFormats
+                .Select(band => new ChartSurfaceBandFormatModel(band.Index, new ChartSurfaceFormatModel
+                {
+                    NoFill = band.Format.NoFill,
+                    FillColor = band.Format.FillColor,
+                    FillThemeColor = band.Format.FillThemeColor,
+                    BorderColor = band.Format.BorderColor,
+                    BorderThemeColor = band.Format.BorderThemeColor,
+                    BorderThickness = band.Format.BorderThickness,
+                }))
+                .ToArray(),
         };
 
 }

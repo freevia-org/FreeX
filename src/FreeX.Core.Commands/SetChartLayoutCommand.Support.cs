@@ -167,6 +167,20 @@ public sealed partial class SetChartLayoutCommand
             Position = ValidNullableEnumOrNull(format.Position)
         };
 
+    private static ChartSurfaceFormatModel ClampSurfaceFormat(ChartSurfaceFormatModel format) => new()
+    {
+        NoFill = format.NoFill,
+        FillColor = format.NoFill ? null : format.FillColor,
+        FillThemeColor = format.NoFill ? null : format.FillThemeColor,
+        BorderColor = format.BorderColor,
+        BorderThemeColor = format.BorderThemeColor,
+        BorderThickness = format.BorderThickness is { } thickness ? ClampFinite(thickness, 0, 10) : null,
+    };
+
+    private static bool HasSurfaceFormat(ChartSurfaceFormatModel format) =>
+        format.NoFill || format.FillColor is not null || format.FillThemeColor is not null ||
+        format.BorderColor is not null || format.BorderThemeColor is not null || format.BorderThickness is not null;
+
     private static ChartSeriesFormat ClampSeriesFormat(ChartType chartType, ChartSeriesFormat format)
     {
         var supportsMarkers = ChartTypeSupport.SupportsSeriesMarkers(chartType);
@@ -368,6 +382,9 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisSeriesIndexes = snapshot.SecondaryAxisSeriesIndexes?.ToList() ?? [];
         chart.ComboLineSeriesIndexes = snapshot.ComboLineSeriesIndexes?.ToList() ?? [];
         chart.SeriesFormats = snapshot.SeriesFormats?.ToList() ?? [];
+        chart.SurfaceBandFormats = snapshot.SurfaceBandFormats?
+            .Select(band => new ChartSurfaceBandFormatModel(band.Index, ClampSurfaceFormat(band.Format)))
+            .ToList() ?? [];
         chart.SeriesDataLabelFormats = snapshot.SeriesDataLabelFormats?.ToList() ?? [];
         chart.PointDataLabelFormats = snapshot.PointDataLabelFormats?.ToList() ?? [];
         chart.UseComboLineForSecondarySeries = snapshot.UseComboLineForSecondarySeries ?? false;
