@@ -998,7 +998,7 @@ public sealed class CommandRegistryTests
     }
 
     [Fact]
-    public void Format_painter_command_stamps_run_and_paragraph_formatting()
+    public void Format_painter_text_only_command_preserves_paragraph_formatting()
     {
         var doc = TextDocument.CreateEmpty();
         doc.Blocks.Clear();
@@ -1024,6 +1024,7 @@ public sealed class CommandRegistryTests
         var view = new DocumentView();
         view.LoadDocument(doc);
         var registry = FreeWAvaloniaRibbonCommands.Build(view, NoopCallbacks());
+        var targetParagraphBefore = ((Paragraph)view.Document.Blocks[1]).Formatting;
 
         view.SetSelectionRangePublic(0, 0, 0, 6);
         Execute(registry, "freew.format-painter");
@@ -1034,9 +1035,7 @@ public sealed class CommandRegistryTests
 
         view.IsFormatPainterArmed.Should().BeFalse("single-click Format Painter should disarm after stamping");
         var target = (Paragraph)view.Document.Blocks[1];
-        target.Formatting.Alignment.Should().Be(TextAlignment.Center);
-        target.Formatting.SpaceBeforePt.Should().Be(6);
-        target.Formatting.SpaceAfterPt.Should().Be(12);
+        target.Formatting.Should().BeSameAs(targetParagraphBefore, "the word-only capture excludes the source paragraph mark");
         target.Runs.Should().ContainSingle();
         target.Runs[0].Formatting.Bold.Should().BeTrue();
         target.Runs[0].Formatting.Italic.Should().BeTrue();
