@@ -41,7 +41,7 @@ public sealed class TableCellAlignmentBoundaryTests
         var before = JsonSerializer.Serialize(table);
         using var view = Paint.Layout(document); view.ShowRuler = false;
         var paint = Paint.Capture(view.Render); paint.Text.Should().Be("HHHH"); paint.Paper.Should().NotBeNull();
-        var fill = view.BuildPdfContent().Pages.Single().Ops.OfType<PdfFillRect>()
+        var fill = view.BuildPdfContent().Pages.Single().Ops.SelectMany(Flat).OfType<PdfFillRect>()
             .Single(rect => rect.Color.R == 0xAA && rect.Color.G == 0xCC && rect.Color.B == 0xAA);
         var margins = cell.Margins ?? table.DefaultCellMargins ?? TableCellMargins.Default;
         Paint.PhysicalGlyphs(paint)[0].XDip.Should().BeApproximately(
@@ -50,4 +50,11 @@ public sealed class TableCellAlignmentBoundaryTests
         JsonSerializer.Serialize(table).Should().Be(before);
         view.CanUndo.Should().BeFalse(); view.CanRedo.Should().BeFalse();
     }, CancellationToken.None);
+    private static IEnumerable<PdfDrawOp> Flat(PdfDrawOp op) => op switch
+    {
+        PdfClipGroup clip => clip.Ops.SelectMany(Flat),
+        PdfOpacityGroup opacity => opacity.Ops.SelectMany(Flat),
+        PdfRotationGroup rotation => rotation.Ops.SelectMany(Flat),
+        _ => [op],
+    };
 }
