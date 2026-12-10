@@ -99,6 +99,23 @@ public sealed class R15_filter_a_Tests
         criterion.Matches(new TextValue("")).Should().BeFalse();
     }
 
+    [Theory]
+    [InlineData("a~b", "a~b", "ab")]
+    [InlineData("a~~b", "a~b", "a~~b")]
+    [InlineData("a~*", "a*", "abc")]
+    [InlineData("a~?", "a?", "ab")]
+    [InlineData("trail~", "trail~", "trail")]
+    public void TextEquals_TildeEscapesOnlyExcelWildcardCharacters(
+        string pattern,
+        string matchingText,
+        string nonMatchingText)
+    {
+        var criterion = new TextEqualsFilterCriterion(pattern);
+
+        criterion.Matches(new TextValue(matchingText)).Should().BeTrue();
+        criterion.Matches(new TextValue(nonMatchingText)).Should().BeFalse();
+    }
+
     private static (Workbook Wb, Sheet Sheet, ICommandContext Ctx) Setup()
     {
         var wb = new Workbook("test");
