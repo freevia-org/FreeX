@@ -2920,6 +2920,10 @@ public static partial class DocxWriter
         tbl.Add(grid);
 
         var fmt = table.Formatting;
+        // Imported style conditions belong to styles.xml. Baking legacy colors into tcPr
+        // would override those conditions (including an explicitly cleared imported fill).
+        var hasImportedTableStyle = drawings.Document is { } sourceDocument
+            && ImportedTableStyle.TryResolve(sourceDocument.Styles, table.TableStyleId) is not null;
         TableContentControl? activeRowControl = null;
         XElement? rowControlContent = null;
         for (var rowIndex = 0; rowIndex < table.Rows.Count; rowIndex++)
@@ -2972,7 +2976,7 @@ public static partial class DocxWriter
             {
                 var tc = new XElement(W + "tc");
                 // The cell's own shading wins; header/banded fills only apply to otherwise-unshaded cells.
-                var effectiveShade = cell.ShadingColorHex is { Length: > 0 }
+                var effectiveShade = hasImportedTableStyle || cell.ShadingColorHex is { Length: > 0 }
                     ? null
                     : isHeaderRow ? HeaderFill : bandedShade ? BandedFill : null;
                 var tcPr = BuildCellProperties(cell, effectiveShade);

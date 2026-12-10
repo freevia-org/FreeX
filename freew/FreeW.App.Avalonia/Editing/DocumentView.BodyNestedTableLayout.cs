@@ -36,6 +36,7 @@ public sealed partial class DocumentView
                 throw new InvalidOperationException("Nested body tables must be acyclic and at most 64 levels deep.");
             var widths = ComputeColumnWidths(block, current, Math.Max(1, TableGridProjection.TableWidth(current)), available);
             var rows = new List<BodyNestedRowMeasure>(); var style = current.TableStyleId is { } id ? DocumentTableStyle.FindById(id) : null;
+            var importedStyle = ImportedTableStyle.TryResolve(_doc.Styles, current.TableStyleId);
             for (var r = 0; r < current.Rows.Count; r++)
             {
                 var cells = new List<BodyNestedCellMeasure>(); var height = Build("Ag", _doc.DefaultRun).Height;
@@ -68,7 +69,10 @@ public sealed partial class DocumentView
                     }
                     height = Math.Max(height, top + flow.Sum(item => item.Height) + bottom);
                     cells.Add(new(cell, r, projected.StartColumn, span, cellWidth, flow, top, left, bottom,
-                        cell.ShadingColorHex ?? appearance?.FillHex, style?.Borders ?? current.Formatting.Borders));
+                        cell.ShadingColorHex ?? (importedStyle is null ? appearance?.FillHex
+                            : importedStyle.ResolveCell(current.Formatting, r, current.Rows.Count,
+                                projected.StartColumn, span, widths.Length).FillHex),
+                        style?.Borders ?? current.Formatting.Borders));
                 }
                 rows.Add(new(current.Rows[r], ApplyAuthoredTableRowHeight(current.Rows[r], height), cells));
             }

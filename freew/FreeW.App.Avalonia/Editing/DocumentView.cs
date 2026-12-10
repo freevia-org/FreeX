@@ -11017,6 +11017,7 @@ public sealed partial class DocumentView : Control
         var flowCellSpacingRowReservation = cellSpacingInset > 0 && tableLayoutPlan.Pagination.Pages.Count == 1
             ? 4 * cellSpacingInset
             : 0;
+        var importedTableStyle = ImportedTableStyle.TryResolve(_doc.Styles, table.TableStyleId);
         var cellEffectiveFills = tableLayoutPlan.Cells.ToDictionary(
             cell => (cell.RowIndex, cell.CellIndex),
             cell => cell.EffectiveFill);
@@ -11171,7 +11172,12 @@ public sealed partial class DocumentView : Control
                     span,
                     r,
                     mergedEndRow);
-                var fill = EffectiveFillBrush(EffectiveFillFor(r, cellIndex));
+                var fillPlan = EffectiveFillFor(r, cellIndex);
+                // Imported definitions are authoritative even when their conditional fill is empty.
+                IBrush? fill = importedTableStyle is null ? EffectiveFillBrush(fillPlan)
+                    : (fillPlan.ExplicitFillHex ?? importedTableStyle.ResolveCell(table.Formatting,
+                        r, table.Rows.Count, startCol, span, cols).FillHex) is { } importedFill
+                        ? BrushFor(importedFill) : null;
                 var cellBorderPlan = TableCellBorderVisualPlanner.Build(cellModel.Borders, PxPerPoint);
                 var paragraphDecorationSurface = _rects.Count;
                 tableBorderSources.Add(new(paragraphDecorationSurface, cellModel.Borders));
