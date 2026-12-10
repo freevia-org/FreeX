@@ -62,6 +62,7 @@ public static class ChartElementMapPlanner
             AddAxisTitles(regions, chart, layout, plot, width, height, measurer, frame);
             AddAxes(regions, chart, layout, plot, measurer, frame);
             AddOverlays(regions, layout);
+            AddSurfaceBands(regions, layout);
             AddSeries(regions, layout);
             AddGridlines(regions, chart, layout);
             regions.Add(Region(ChartElementKind.PlotArea, new RectHitShape(plot)));
@@ -73,7 +74,8 @@ public static class ChartElementMapPlanner
 
         var nested = new List<ChartElementRegion>();
         var legendLabels = new Dictionary<int, string?>();
-        AddNestedLegendEntries(nested, legendLabels, chart, layout, width, height, frame);
+        var surfaceBandLabels = new Dictionary<int, string?>();
+        AddNestedLegendEntries(nested, legendLabels, surfaceBandLabels, chart, layout, width, height, frame);
         AddNestedDataPoints(nested, layout);
 
         return new ChartElementMap(width, height, regions)
@@ -81,6 +83,7 @@ public static class ChartElementMapPlanner
             SeriesNames = CollectSeriesNames(layout),
             NestedRegions = nested,
             LegendEntryLabels = legendLabels,
+            SurfaceBandLabels = surfaceBandLabels,
             DataLabelBoxes = layout?.DataLabels ?? [],
         };
     }
@@ -414,6 +417,7 @@ public static class ChartElementMapPlanner
     private static void AddNestedLegendEntries(
         List<ChartElementRegion> nested,
         Dictionary<int, string?> labels,
+        Dictionary<int, string?> surfaceBandLabels,
         ChartModel chart,
         ChartLayout? layout,
         double width,
@@ -470,11 +474,44 @@ public static class ChartElementMapPlanner
             var entry = legend.Entries[i];
             if (entry.IsTrendline)
                 continue;
+            if (entry.IsSurfaceBand)
+            {
+                surfaceBandLabels[entry.SeriesIndex] = entry.Label;
+                nested.Add(new ChartElementRegion(
+                    ChartElementRef.ForSurfaceBand(entry.SeriesIndex),
+                    [new RectHitShape(rects[i], 1)]));
+                continue;
+            }
             labels[entry.SeriesIndex] = entry.Label;
             nested.Add(new ChartElementRegion(
                 ChartElementRef.ForLegendEntry(entry.SeriesIndex),
                 [new RectHitShape(rects[i], 1)]));
         }
+    }
+
+    private static void AddSurfaceBands(List<ChartElementRegion> regions, ChartLayout layout)
+    {
+        var byBand = new SortedDictionary<int, List<ChartHitShape>>();
+        foreach (var primitive in layout.Series.SelectMany(series => series.SurfacePrimitives))
+        {
+            if (primitive.BandIndex < 0)
+                continue;
+
+            ChartHitShape? shape = primitive.Role switch
+            {
+                SurfacePrimitiveRole.BandFill when primitive.Points.Count >= 3 => new PolygonHitShape(primitive.Points),
+                SurfacePrimitiveRole.BandLine when primitive.Points.Count >= 2 => new SegmentsHitShape([(primitive.Points[0], primitive.Points[^1])], 4),
+                _ => null,
+            };
+            if (shape is null)
+                continue;
+            if (!byBand.TryGetValue(primitive.BandIndex, out var shapes))
+                byBand[primitive.BandIndex] = shapes = [];
+            shapes.Add(shape);
+        }
+
+        foreach (var (bandIndex, shapes) in byBand.Reverse())
+            regions.Add(new ChartElementRegion(ChartElementRef.ForSurfaceBand(bandIndex), shapes));
     }
 
     private static void AddNestedDataPoints(List<ChartElementRegion> nested, ChartLayout? layout)

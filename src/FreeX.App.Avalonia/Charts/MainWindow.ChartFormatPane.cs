@@ -116,14 +116,17 @@ public sealed partial class MainWindow
         foreach (var row in model.Rows)
             _chartFormatPaneBody.Children.Add(CreateChartFormatPaneRow(chart, model, row));
 
-        var more = new Button
+        if (model.Element.Kind != ChartElementKind.SurfaceBand)
         {
-            Content = UiText.Get(ChartFormatPanePlanner.MoreOptionsResourceKey),
-            Margin = new Thickness(0, 12, 0, 0),
-            HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
-        };
-        more.Click += (_, _) => RunGuarded(() => OpenChartElementFormatDialogAsync(chart, model.Element));
-        _chartFormatPaneBody.Children.Add(more);
+            var more = new Button
+            {
+                Content = UiText.Get(ChartFormatPanePlanner.MoreOptionsResourceKey),
+                Margin = new Thickness(0, 12, 0, 0),
+                HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+            };
+            more.Click += (_, _) => RunGuarded(() => OpenChartElementFormatDialogAsync(chart, model.Element));
+            _chartFormatPaneBody.Children.Add(more);
+        }
     }
 
     private Control CreateChartFormatPaneRow(ChartModel chart, ChartFormatPaneModel model, ChartFormatPaneRow row)

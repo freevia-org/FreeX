@@ -87,6 +87,10 @@ public static class ChartFormatPanePlanner
     public const string RowSeriesDashStyle = "seriesDashStyle";
     public const string RowSeriesMarkerStyle = "seriesMarkerStyle";
     public const string RowSeriesMarkerSize = "seriesMarkerSize";
+    public const string RowSurfaceBandFillColor = "surfaceBandFillColor";
+    public const string RowSurfaceBandNoFill = "surfaceBandNoFill";
+    public const string RowSurfaceBandBorderColor = "surfaceBandBorderColor";
+    public const string RowSurfaceBandBorderWidth = "surfaceBandBorderWidth";
 
     /// <summary>The pane's content for <paramref name="element"/> of <paramref name="chart"/>.</summary>
     public static ChartFormatPaneModel Build(ChartModel chart, ChartElementRef element, string? seriesName = null)
@@ -147,6 +151,9 @@ public static class ChartFormatPanePlanner
                 break;
             case ChartElementKind.Series:
                 AddSeriesRows(rows, chart, element);
+                break;
+            case ChartElementKind.SurfaceBand:
+                AddSurfaceBandRows(rows, chart, element);
                 break;
             case ChartElementKind.Trendline:
             {
@@ -283,6 +290,11 @@ public static class ChartFormatPanePlanner
             case RowSeriesMarkerStyle:
             case RowSeriesMarkerSize:
                 return PlanSeriesFormat(chart, element, rowId, value);
+            case RowSurfaceBandFillColor:
+            case RowSurfaceBandNoFill:
+            case RowSurfaceBandBorderColor:
+            case RowSurfaceBandBorderWidth:
+                return PlanSurfaceBandFormat(chart, element, rowId, value);
             case RowShowErrorBars:
                 return new ChartLayoutOptions(ShowErrorBars: on) { ErrorBarTargetSeriesIndex = TargetSeries(element) };
             case RowErrorBarCaps:
@@ -295,6 +307,96 @@ public static class ChartFormatPanePlanner
     // Excel's Format Data Series pane: fill and line colour, line width, dash, marker and the
     // trendline / error-bar toggles of the series. Edits reuse the Format Series dialog's planner so one
     // pane edit and one dialog edit produce the same SeriesFormats change.
+    private static void AddSurfaceBandRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
+    {
+        if (element.BandIndex < 0)
+            return;
+        var format = chart.SurfaceBandFormats.FirstOrDefault(band => band.Index == element.BandIndex)?.Format;
+        rows.Add(Text(RowSurfaceBandFillColor, "ChartFormatPane_SeriesFillColor", FormatHex(format?.FillColor)));
+        rows.Add(Toggle(RowSurfaceBandNoFill, "ChartFormatPane_SurfaceBandNoFill", format?.NoFill == true));
+        rows.Add(Text(RowSurfaceBandBorderColor, "ChartFormatPane_SurfaceBandBorderColor", FormatHex(format?.BorderColor)));
+        rows.Add(Number(RowSurfaceBandBorderWidth, "ChartFormatPane_SurfaceBandBorderWidth", format?.BorderThickness));
+    }
+
+    private static ChartLayoutOptions? PlanSurfaceBandFormat(ChartModel chart, ChartElementRef element, string rowId, string value)
+    {
+        if (element.Kind != ChartElementKind.SurfaceBand || element.BandIndex is < 0 or >= 48)
+            return null;
+
+        value = value.Trim();
+        var original = chart.SurfaceBandFormats.FirstOrDefault(band => band.Index == element.BandIndex)?.Format;
+        var format = new ChartSurfaceFormatModel
+        {
+            NoFill = original?.NoFill == true,
+            FillColor = original?.FillColor,
+            FillThemeColor = original?.FillThemeColor,
+            BorderColor = original?.BorderColor,
+            BorderThemeColor = original?.BorderThemeColor,
+            BorderThickness = original?.BorderThickness,
+        };
+
+        switch (rowId)
+        {
+            case RowSurfaceBandFillColor:
+                CellColor? fill = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out fill))
+                    return null;
+                format.FillColor = fill;
+                format.FillThemeColor = null;
+                if (fill is not null)
+                    format.NoFill = false;
+                break;
+            case RowSurfaceBandNoFill:
+                format.NoFill = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+                if (format.NoFill)
+                {
+                    format.FillColor = null;
+                    format.FillThemeColor = null;
+                }
+                break;
+            case RowSurfaceBandBorderColor:
+                CellColor? border = null;
+                if (value.Length > 0 && !ColorInputParser.TryParseOptionalHexColor(value, out border))
+                    return null;
+                format.BorderColor = border;
+                format.BorderThemeColor = null;
+                break;
+            case RowSurfaceBandBorderWidth:
+                if (value.Length == 0)
+                    format.BorderThickness = null;
+                else if (TryNumber(value, 0, 10, out var width))
+                    format.BorderThickness = width;
+                else
+                    return null;
+                break;
+            default:
+                return null;
+        }
+
+        if (original is not null &&
+            original.NoFill == format.NoFill &&
+            original.FillColor == format.FillColor &&
+            original.FillThemeColor == format.FillThemeColor &&
+            original.BorderColor == format.BorderColor &&
+            original.BorderThemeColor == format.BorderThemeColor &&
+            original.BorderThickness == format.BorderThickness)
+        {
+            return null;
+        }
+        if (original is null && !format.NoFill && format.FillColor is null && format.FillThemeColor is null &&
+            format.BorderColor is null && format.BorderThemeColor is null && format.BorderThickness is null)
+        {
+            return null;
+        }
+
+        var formats = chart.SurfaceBandFormats.Where(band => band.Index != element.BandIndex).ToList();
+        if (format.NoFill || format.FillColor is not null || format.FillThemeColor is not null ||
+            format.BorderColor is not null || format.BorderThemeColor is not null || format.BorderThickness is not null)
+            formats.Add(new ChartSurfaceBandFormatModel(element.BandIndex, format));
+
+        return new ChartLayoutOptions { SurfaceBandFormats = formats.OrderBy(band => band.Index).ToArray() };
+    }
+
     private static void AddSeriesRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
     {
         if (element.SeriesIndex < 0)

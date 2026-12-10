@@ -400,6 +400,49 @@ public sealed partial class ChartCommandTests
     }
 
     [Fact]
+    public void SetChartLayoutCommand_SurfaceBandFormatChangeUndoAndRedoRestoresAllBands()
+    {
+        var wb = new Workbook("test");
+        var sheet = wb.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(wb);
+        var chart = new ChartModel
+        {
+            Type = ChartType.ThreeDSurface,
+            DataRange = CreateChartRange(sheet),
+            SurfaceBandFormats =
+            [
+                new ChartSurfaceBandFormatModel(1, new ChartSurfaceFormatModel
+                {
+                    FillThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1),
+                    BorderThickness = 2,
+                }),
+                new ChartSurfaceBandFormatModel(3, new ChartSurfaceFormatModel { NoFill = true }),
+            ],
+        };
+        sheet.Charts.Add(chart);
+        var before = chart.SurfaceBandFormats.Select(band => new ChartSurfaceBandFormatModel(band.Index, band.Format)).ToArray();
+        var replacement = new[]
+        {
+            new ChartSurfaceBandFormatModel(1, new ChartSurfaceFormatModel
+            {
+                FillColor = new CellColor(0x12, 0x34, 0x56),
+                BorderThickness = 2,
+            }),
+            before[1],
+        };
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions { SurfaceBandFormats = replacement });
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        chart.SurfaceBandFormats[0].Format.FillColor.Should().Be(new CellColor(0x12, 0x34, 0x56));
+        chart.SurfaceBandFormats[1].Format.NoFill.Should().BeTrue();
+
+        command.Revert(ctx);
+        chart.SurfaceBandFormats[0].Format.FillThemeColor.Should().Be(new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1));
+        chart.SurfaceBandFormats[0].Format.FillColor.Should().BeNull();
+        chart.SurfaceBandFormats[1].Format.NoFill.Should().BeTrue();
+    }
+
+    [Fact]
     public void SetChartLayoutCommand_ExplicitLegendPosition_SetsProvenanceFlagAndUndoRestores()
     {
         // io-chart-legend-6-3 (round 67): the command is the only place that can distinguish a

@@ -3257,6 +3257,15 @@
   <data name="ChartFormatPane_SeriesFillColor" xml:space="preserve">
     <value>Fill color (#RRGGBB)</value>
   </data>
+  <data name="ChartFormatPane_SurfaceBandNoFill" xml:space="preserve">
+    <value>No fill</value>
+  </data>
+  <data name="ChartFormatPane_SurfaceBandBorderColor" xml:space="preserve">
+    <value>Border color (#RRGGBB)</value>
+  </data>
+  <data name="ChartFormatPane_SurfaceBandBorderWidth" xml:space="preserve">
+    <value>Border width</value>
+  </data>
   <data name="ChartFormatPane_SeriesLineColor" xml:space="preserve">
     <value>Line color (#RRGGBB)</value>
   </data>

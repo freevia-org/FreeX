@@ -92,15 +92,18 @@ public partial class MainWindow
         foreach (var row in model.Rows)
             ChartFormatPaneBody.Children.Add(CreateChartFormatPaneRow(chart, model, row));
 
-        var more = new Button
+        if (model.Element.Kind != ChartElementKind.SurfaceBand)
         {
-            Content = UiText.Get(ChartFormatPanePlanner.MoreOptionsResourceKey),
-            Margin = new Thickness(0, 12, 0, 0),
-            Padding = new Thickness(8, 4, 8, 4),
-            HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
-        };
-        more.Click += (_, _) => OpenChartElementFormatDialog(chart, model.Element);
-        ChartFormatPaneBody.Children.Add(more);
+            var more = new Button
+            {
+                Content = UiText.Get(ChartFormatPanePlanner.MoreOptionsResourceKey),
+                Margin = new Thickness(0, 12, 0, 0),
+                Padding = new Thickness(8, 4, 8, 4),
+                HorizontalAlignment = System.Windows.HorizontalAlignment.Left,
+            };
+            more.Click += (_, _) => OpenChartElementFormatDialog(chart, model.Element);
+            ChartFormatPaneBody.Children.Add(more);
+        }
     }
 
     private FrameworkElement CreateChartFormatPaneRow(ChartModel chart, ChartFormatPaneModel model, ChartFormatPaneRow row)

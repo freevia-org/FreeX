@@ -408,6 +408,17 @@ public sealed partial class SetChartLayoutCommand
                 .OrderBy(format => format.SeriesIndex)
                 .ToList();
         }
+        if (options.SurfaceBandFormats is not null)
+        {
+            chart.SurfaceBandFormats = options.SurfaceBandFormats
+                .Where(band => band.Index is >= 0 and < 48 && band.Format is not null)
+                .GroupBy(band => band.Index)
+                .Select(group => group.Last())
+                .Select(band => new ChartSurfaceBandFormatModel(band.Index, ClampSurfaceFormat(band.Format)))
+                .Where(band => HasSurfaceFormat(band.Format))
+                .OrderBy(band => band.Index)
+                .ToList();
+        }
         if (options.SeriesDataLabelFormats is not null)
         {
             var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);

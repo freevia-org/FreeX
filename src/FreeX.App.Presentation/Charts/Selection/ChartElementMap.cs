@@ -49,6 +49,9 @@ public sealed class ChartElementMap
     /// <summary>Legend entry labels keyed by entry index (series index; point index for pie charts).</summary>
     public IReadOnlyDictionary<int, string?> LegendEntryLabels { get; init; } = new Dictionary<int, string?>();
 
+    /// <summary>Surface value-band labels keyed by band index.</summary>
+    public IReadOnlyDictionary<int, string?> SurfaceBandLabels { get; init; } = new Dictionary<int, string?>();
+
     /// <summary>Every laid-out data label with its series/point identity (drives dragging one label).</summary>
     public IReadOnlyList<DataLabelBox> DataLabelBoxes { get; init; } = [];
 
@@ -92,14 +95,16 @@ public sealed class ChartElementMap
 
         return plain == selected ||
                (selected.Kind == ChartElementKind.DataPoint && plain.Kind == ChartElementKind.Series && plain.SeriesIndex == selected.SeriesIndex) ||
-               (selected.Kind == ChartElementKind.LegendEntry && plain.Kind == ChartElementKind.Legend);
+               (selected.Kind is ChartElementKind.LegendEntry or ChartElementKind.SurfaceBand && plain.Kind == ChartElementKind.Legend);
     }
 
     /// <summary>The series name (or legend-entry label) to show in status text for <paramref name="element"/>.</summary>
     public string? GetDisplayName(ChartElementRef element)
     {
         string? name = null;
-        if (element.Kind == ChartElementKind.LegendEntry)
+        if (element.Kind == ChartElementKind.SurfaceBand)
+            SurfaceBandLabels.TryGetValue(element.BandIndex, out name);
+        else if (element.Kind == ChartElementKind.LegendEntry)
             LegendEntryLabels.TryGetValue(element.SeriesIndex, out name);
         else if (element.SeriesIndex >= 0)
             SeriesNames.TryGetValue(element.SeriesIndex, out name);
@@ -129,9 +134,11 @@ public sealed class ChartElementMap
             nestedKind = ChartElementKind.DataPoint;
         }
         else if (element.Kind == ChartElementKind.Legend &&
-                 selected.Kind is ChartElementKind.Legend or ChartElementKind.LegendEntry)
+                 selected.Kind is ChartElementKind.Legend or ChartElementKind.LegendEntry or ChartElementKind.SurfaceBand)
         {
-            nestedKind = ChartElementKind.LegendEntry;
+            nestedKind = selected.Kind == ChartElementKind.SurfaceBand || NestedRegions.Any(region => region.Element.Kind == ChartElementKind.SurfaceBand)
+                ? ChartElementKind.SurfaceBand
+                : ChartElementKind.LegendEntry;
         }
 
         if (nestedKind is { } kind)
@@ -139,7 +146,7 @@ public sealed class ChartElementMap
             foreach (var region in NestedRegions)
             {
                 if (region.Element.Kind == kind &&
-                    (kind == ChartElementKind.LegendEntry || region.Element.SeriesIndex == element.SeriesIndex) &&
+                    (kind is ChartElementKind.LegendEntry or ChartElementKind.SurfaceBand || region.Element.SeriesIndex == element.SeriesIndex) &&
                     region.Contains(point))
                 {
                     return region.Element;
@@ -164,7 +171,11 @@ public sealed class ChartElementMap
             ChartElementKind? kind = current.Kind switch
             {
                 ChartElementKind.Series or ChartElementKind.DataPoint => ChartElementKind.DataPoint,
-                ChartElementKind.Legend or ChartElementKind.LegendEntry => ChartElementKind.LegendEntry,
+                ChartElementKind.Legend => NestedRegions.Any(region => region.Element.Kind == ChartElementKind.SurfaceBand)
+                    ? ChartElementKind.SurfaceBand
+                    : ChartElementKind.LegendEntry,
+                ChartElementKind.LegendEntry => ChartElementKind.LegendEntry,
+                ChartElementKind.SurfaceBand => ChartElementKind.SurfaceBand,
                 _ => null,
             };
             if (kind is not { } nested)
@@ -172,8 +183,8 @@ public sealed class ChartElementMap
 
             var siblings = NestedRegions
                 .Select(r => r.Element)
-                .Where(e => e.Kind == nested && (nested == ChartElementKind.LegendEntry || e.SeriesIndex == current.SeriesIndex))
-                .OrderBy(e => nested == ChartElementKind.LegendEntry ? e.SeriesIndex : e.PointIndex)
+                .Where(e => e.Kind == nested && (nested == ChartElementKind.LegendEntry ? true : nested == ChartElementKind.SurfaceBand ? true : e.SeriesIndex == current.SeriesIndex))
+                .OrderBy(e => nested == ChartElementKind.LegendEntry ? e.SeriesIndex : nested == ChartElementKind.SurfaceBand ? e.BandIndex : e.PointIndex)
                 .ToList();
             if (siblings.Count == 0)
                 return current;
@@ -189,6 +200,7 @@ public sealed class ChartElementMap
         {
             ChartElementKind.DataPoint => ChartElementRef.ForSeries(current.SeriesIndex),
             ChartElementKind.LegendEntry => new ChartElementRef(ChartElementKind.Legend),
+            ChartElementKind.SurfaceBand => new ChartElementRef(ChartElementKind.Legend),
             _ => current,
         };
         var order = new List<ChartElementRef> { ChartElementRef.ChartArea };

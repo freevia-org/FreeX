@@ -164,6 +164,29 @@ public sealed class ChartElementSelectionExtendedTests
     }
 
     [Fact]
+    public void Surface_band_regions_and_legend_entries_select_the_value_band()
+    {
+        var (_, layout, map) = Build(ChartType.ThreeDSurface);
+        var band = layout.Series.SelectMany(series => series.SurfacePrimitives)
+            .First(primitive => primitive.Role == SurfacePrimitiveRole.BandFill && primitive.Points.Count >= 3);
+        var center = new LayoutPoint(band.Points.Average(point => point.X), band.Points.Average(point => point.Y));
+        var selected = ChartElementRef.ForSurfaceBand(band.BandIndex);
+
+        map.HitTest(center).Should().Be(selected);
+        map.GetHighlightBounds(selected).Should().ContainSingle();
+        ChartElementCommandPlanner.GetFormatTarget(Chart(ChartType.ThreeDSurface), selected)
+            .Should().Be(ChartElementFormatTarget.SurfaceBand);
+
+        var legendEntry = layout.Legend.Entries.First(entry => entry.IsSurfaceBand);
+        var legend = new ChartElementRef(ChartElementKind.Legend);
+        map.ResolveClick(legendEntry.LabelRect.Center, legend)
+            .Should().Be(ChartElementRef.ForSurfaceBand(legendEntry.SeriesIndex));
+        map.GetDisplayName(ChartElementRef.ForSurfaceBand(legendEntry.SeriesIndex)).Should().Be(legendEntry.Label);
+        map.Navigate(ChartElementRef.ForSurfaceBand(0), ChartNavigationKey.Right)
+            .Should().Be(ChartElementRef.ForSurfaceBand(1));
+    }
+
+    [Fact]
     public void Delete_legend_entry_marks_only_that_entry_deleted_in_plot_order()
     {
         var chart = Chart(ChartType.Column, c =>

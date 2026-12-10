@@ -31,6 +31,8 @@ public enum ChartElementKind
     /// <summary>One legend entry (series, or category for pie charts); reached by a second click on the selected legend.</summary>
     LegendEntry,
     SecondaryAxisTitle,
+    /// <summary>A value interval in a surface chart, addressed by its band index.</summary>
+    SurfaceBand,
 }
 
 /// <summary>A selected chart element: its kind plus the series it belongs to (-1 when not series-scoped).</summary>
@@ -38,6 +40,9 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
 {
     /// <summary>The data point for <see cref="ChartElementKind.DataPoint"/> (-1 otherwise).</summary>
     public int PointIndex { get; init; } = -1;
+
+    /// <summary>The value interval for <see cref="ChartElementKind.SurfaceBand"/> (-1 otherwise).</summary>
+    public int BandIndex { get; init; } = -1;
 
     public static ChartElementRef ChartArea => new(ChartElementKind.ChartArea);
 
@@ -54,6 +59,9 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
 
     /// <summary>A legend entry; <paramref name="entryIndex"/> is the series index (the point index for pie charts).</summary>
     public static ChartElementRef ForLegendEntry(int entryIndex) => new(ChartElementKind.LegendEntry, entryIndex);
+
+    public static ChartElementRef ForSurfaceBand(int bandIndex) =>
+        new(ChartElementKind.SurfaceBand) { BandIndex = bandIndex };
 
     /// <summary>True for the whole-chart selection (no inner element picked).</summary>
     public bool IsChartArea => Kind == ChartElementKind.ChartArea;
