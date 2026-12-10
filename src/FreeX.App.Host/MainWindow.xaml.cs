@@ -611,6 +611,15 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
     {
         try
         {
+            // Keep the stack: the dialog only shows the message, which is not enough to find the fault.
+            Serilog.Log.Error(exception, "Command {Command} failed", command);
+        }
+        catch
+        {
+        }
+
+        try
+        {
             RecordDiagnosticEvent("command_invoked", new Dictionary<string, string?>
             {
                 ["command"] = command,
