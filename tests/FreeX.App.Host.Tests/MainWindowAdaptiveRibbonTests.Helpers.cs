@@ -465,6 +465,20 @@ public sealed partial class MainWindowAdaptiveRibbonTests
                     .Where(label => !string.IsNullOrWhiteSpace(label)))
             .ToList();
 
+        // Command names of the visible ribbon buttons, so icon-only compact buttons (Excel's narrow
+        // Clipboard shows Cut/Copy without captions) still count as on-screen commands.
+        public IReadOnlyList<string> VisibleRibbonCommandNames =>
+            (SelectedRibbonTab is null
+                ? []
+                : WpfTestTree.FindVisualSelfAndDescendants<DependencyObject>(SelectedRibbonContentRoot)
+                    .Concat(WpfTestTree.FindLogicalDescendants<DependencyObject>(SelectedRibbonContentRoot))
+                    .OfType<ButtonBase>()
+                    .Distinct()
+                    .Where(IsEffectivelyVisible)
+                    .Select(button => RibbonMetadata.TryGetCommandName(button, out var name) ? name : null)
+                    .OfType<string>())
+            .ToList();
+
         public IReadOnlyList<string> TallLargeRibbonCommandLabels =>
             (SelectedRibbonTab is null
                 ? []

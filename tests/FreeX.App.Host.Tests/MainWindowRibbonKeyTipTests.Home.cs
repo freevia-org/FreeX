@@ -202,13 +202,13 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.H);
-            harness.HandleKeyTip(Key.E);
+            harness.HandleKeyTip(Key.Z);
 
             harness.SelectedRibbonTabHeader.Should().Be("Home");
-            harness.KeyTipScope.Should().Be("Commands", "E should be treated as the first character of the visible Editing group keytip ED");
+            harness.KeyTipScope.Should().Be("Commands", "Z starts Excel's collapsed-group keytips (ZE opens Editing)");
             harness.ActiveMenuIsOpen.Should().BeFalse();
 
-            harness.HandleKeyTip(Key.D);
+            harness.HandleKeyTip(Key.E);
 
             harness.KeyTipScope.Should().Be("Menu");
             harness.ActiveMenuIsOpen.Should().BeTrue();
