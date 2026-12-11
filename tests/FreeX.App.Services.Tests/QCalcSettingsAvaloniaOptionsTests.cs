@@ -78,15 +78,16 @@ public sealed class QCalcSettingsAvaloniaOptionsTests
     }
 
     [Fact]
-    public void AvaloniaOptions_UsesWpfFormulaRuleSurfaceWithoutExtraMasterRow()
+    public void AvaloniaOptions_UsesWpfFormulaRuleSurfaceWithMasterSwitch()
     {
         var source = ReadAvaloniaOptionsSource();
 
-        // WPF's authoritative Formulas page exposes the individual rule switches, not an
-        // additional master switch. Keep the persisted legacy field unchanged while removing
-        // its non-authoritative row from the height-constrained paired surface.
-        source.Should().NotContain("OptionsEnableErrorCheckingCheckBox");
-        source.Should().Contain("current.ErrorCheckingEnabled,");
+        // Excel's Formulas page has an Error Checking section whose "Enable background error
+        // checking" master switch sits above the individual rules; both hosts show it and save it
+        // to AppOptions.ErrorCheckingEnabled, which hides every indicator when off.
+        source.Should().Contain("OptionsEnableErrorCheckingCheckBox");
+        source.Should().Contain("IsChecked = current.ErrorCheckingEnabled,");
+        source.Should().Contain("enableErrorCheckingBox.IsChecked == true,");
         source.Should().Contain("FormulaErrorCheckingRuleCatalog.SupportedRules");
         source.Should().Contain("CalculationWorkflow.ChangeFormulaErrorRules(");
         source.Should().NotContain("CalculationCommandPolicy.PlanFormulaErrorRuleChanges(");

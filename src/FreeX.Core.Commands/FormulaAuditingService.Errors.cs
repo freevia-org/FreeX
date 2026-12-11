@@ -780,8 +780,7 @@ public static partial class FormulaAuditingService
         // own cell never counts either.
         bool HasNeighbourValue(CellAddress neighbour) =>
             neighbour != self &&
-            HasValueAt(workbook, neighbour) &&
-            workbook.GetSheet(neighbour.Sheet)?.GetCell(neighbour)?.Value is not TextValue;
+            HasNumberAt(workbook, neighbour);
 
         if (!cell.HasFormula || string.IsNullOrWhiteSpace(cell.FormulaText))
             return false;
@@ -893,7 +892,7 @@ public static partial class FormulaAuditingService
             if (ranges.Any(range => startSelector(range) <= index && index <= endSelector(range)))
                 continue;
 
-            if (HasValueAt(workbook, valueSelector(index)))
+            if (HasNumberAt(workbook, valueSelector(index)))
                 return true;
         }
 
@@ -1196,6 +1195,16 @@ public static partial class FormulaAuditingService
         var sheet = workbook.GetSheet(address.Sheet);
         var cell = sheet?.GetCell(address);
         return cell is not null && !cell.HasFormula && cell.Value is not BlankValue;
+    }
+
+    // Excel's "formula omits adjacent cells" rule only looks at neighbouring
+    // numeric constants: a text header above a column total or a row label to
+    // the left of a row total never counts as an omitted value.
+    private static bool HasNumberAt(Workbook workbook, CellAddress address)
+    {
+        var sheet = workbook.GetSheet(address.Sheet);
+        var cell = sheet?.GetCell(address);
+        return cell is not null && !cell.HasFormula && cell.Value is NumberValue;
     }
 
     private static CellAddress ParseLocalAddress(SheetId sheetId, string token)

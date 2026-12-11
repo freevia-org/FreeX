@@ -333,33 +333,38 @@ public static class CellEntryParser
     }
 
     // A date typed without a year ("4-Jul", "Jul 4", "3/4") shows as d-mmm, and one with a month
-    // name and a year ("4-Jul-2026") as d-mmm-yy; other dates keep the default short date.
+    // name and a year ("4-Jul-2026") as d-mmm-yy. A month and a full year with no day ("Dec 2026",
+    // "December 2026", "2026 Dec", "12/2026") is the 1st of that month and shows as mmm-yy, as in
+    // Excel. Other dates keep the default short date.
     private static string? InferDateNumberFormat(string text)
     {
         if (text.Contains(':'))
             return null;
 
         var digitGroups = 0;
-        var inDigits = false;
+        var hasYearGroup = false;
+        var groupLength = 0;
         foreach (var c in text)
         {
             if (char.IsDigit(c))
             {
-                if (!inDigits)
+                if (groupLength == 0)
                     digitGroups++;
-                inDigits = true;
+                groupLength++;
+                if (groupLength >= 3)
+                    hasYearGroup = true;
             }
             else
             {
-                inDigits = false;
+                groupLength = 0;
             }
         }
 
         var hasMonthName = text.Any(char.IsLetter);
         if (hasMonthName)
-            return digitGroups == 1 ? "d-mmm" : digitGroups == 2 ? "d-mmm-yy" : null;
+            return digitGroups == 1 ? (hasYearGroup ? "mmm-yy" : "d-mmm") : digitGroups == 2 ? "d-mmm-yy" : null;
 
-        return digitGroups == 2 ? "d-mmm" : null;
+        return digitGroups == 2 ? (hasYearGroup ? "mmm-yy" : "d-mmm") : null;
     }
 
     private static string? InferPlainNumberFormat(string text)

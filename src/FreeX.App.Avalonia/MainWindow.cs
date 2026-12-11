@@ -7284,6 +7284,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var textTop = top + gridlineInset + textSlotOffset;
 
             var cellRight = left + colWidth;
+            var spillLeft = textLeft;
+            var spillRight = textLeft + overflowExtentWidth;
             if (effectiveAlignment is CellHAlign.Left or CellHAlign.General or CellHAlign.Center)
             {
                 var rightLimit = ResolveOverflowRightLimit(
@@ -7294,6 +7296,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                spillRight = Math.Min(rightLimit, spillRight);
+                AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, Math.Max(cellRight, textLeft), spillRight, cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
                     layer,
                     cell,
@@ -7323,6 +7327,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                spillLeft = Math.Max(leftLimit, spillLeft);
+                AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, spillLeft, Math.Min(left, textLeft + overflowExtentWidth), cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
                     layer,
                     cell,
@@ -7351,6 +7357,65 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AvaloniaGrid.SetColumn(layer, 0);
         AvaloniaGrid.SetColumnSpan(layer, grid.ColumnDefinitions.Count);
         grid.Children.Add(layer);
+    }
+
+    // Excel hides the vertical gridlines that text spilling into blank neighbours crosses. Each
+    // Avalonia cell paints its own right gridline inside its box, so cover the crossed edges in the
+    // overflow layer (below the selection overlay, above the cells) before the spilled text is
+    // added. Edges beside a fill, an authored border or a comment marker are left alone; the WPF
+    // grid does the same in GridView.HideGridlinesUnderSpilledText.
+    private void AddSpilledTextGridlineErasers(
+        Canvas layer,
+        uint row,
+        IReadOnlyList<ColMetric> colMetrics,
+        IReadOnlyDictionary<uint, double> colLeftByCol,
+        double rowTop,
+        double rowHeight,
+        double textLeft,
+        double textRight,
+        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellsByAddress,
+        double zoomFactor)
+    {
+        if (!_session.IsShowingGridlines || _activeSheetHasBackgroundImage || textRight - textLeft <= 1)
+            return;
+
+        var thickness = Math.Max(1, zoomFactor);
+        var theme = _session.Workbook.Theme;
+        for (var index = 0; index < colMetrics.Count - 1; index++)
+        {
+            var column = colMetrics[index];
+            if (!colLeftByCol.TryGetValue(column.Col, out var columnLeft))
+                continue;
+
+            var edgeX = columnLeft + GetDisplayedColumnWidth(column, zoomFactor);
+            if (edgeX >= textRight)
+                break;
+            if (!CellSurfaceGridlinePlanner.IsEdgeCrossedBySpilledText(edgeX, textLeft, textRight))
+                continue;
+
+            var hasLeftCell = cellsByAddress.TryGetValue((row, column.Col), out var leftCell);
+            var hasRightCell = cellsByAddress.TryGetValue((row, colMetrics[index + 1].Col), out var rightCell);
+            if ((hasLeftCell && leftCell.HasComment) ||
+                (hasRightCell && rightCell.HasComment) ||
+                !CellSurfaceGridlinePlanner.CanHideGridlineUnderSpilledText(
+                    hasLeftCell ? leftCell.Style : null,
+                    hasRightCell ? rightCell.Style : null,
+                    theme))
+            {
+                continue;
+            }
+
+            var eraser = new AvaloniaRectangle
+            {
+                Width = thickness,
+                Height = Math.Max(0, rowHeight - thickness),
+                Fill = Brushes.White,
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(eraser, edgeX - thickness);
+            Canvas.SetTop(eraser, rowTop);
+            layer.Children.Add(eraser);
+        }
     }
 
     private double ResolveOverflowRightLimit(
