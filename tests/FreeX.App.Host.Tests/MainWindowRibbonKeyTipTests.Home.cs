@@ -146,10 +146,12 @@ public sealed partial class MainWindowRibbonKeyTipTests
     [InlineData(2400, new[] { Key.F, Key.Q }, "Angle Counterclockwise", "O")]
     [InlineData(2400, new[] { Key.O, Key.U }, "Hide Rows", "R")]
     [InlineData(1067, new[] { Key.O, Key.U }, "Unhide Columns", "L")]
+    [InlineData(2400, new[] { Key.S }, "Sort Z to A", "O")]
+    [InlineData(2400, new[] { Key.S }, "Custom Sort...", "U")]
     public void HomeMenuKeyTips_OpenExcelsMenus(int windowWidth, Key[] commandKeyTips, string item, string gesture)
     {
         // Excel: Alt, H, 3 opens Underline / Double Underline, Alt, H, F, Q opens Orientation and
-        // Alt, H, O, U opens Format > Hide & Unhide.
+        // Alt, H, O, U opens Format > Hide & Unhide. In Sort & Filter, S sorts A to Z and O Z to A.
         RunSta(() =>
         {
             using var harness = MainWindowHarness.Create();
