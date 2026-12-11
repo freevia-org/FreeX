@@ -110,6 +110,34 @@ public sealed class R71_RichTextCellOverflowOverlayTests
         }, CancellationToken.None);
     }
 
+    // Excel hides the vertical gridlines under spilled text; the overflow layer paints white over
+    // each crossed cell edge before the text (and leaves edges beside a filled cell alone).
+    [Fact]
+    public async Task PlainTextCell_Overflow_HidesCrossedGridlinesExceptBesideFilledCells()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateCleanWindow(out var sheet);
+            var address = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(address, new TextValue(BoldRunText + PlainRunText));
+            RefreshViewport(window);
+
+            var overlay = FindByAutomationId<Canvas>(window.RebuildSheetGridForTest(), "WorksheetCellTextOverflowOverlay");
+            var erasers = overlay.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>().ToList();
+            erasers.Should().NotBeEmpty("the spilled text crosses at least the A|B gridline");
+            erasers.Should().OnlyContain(rectangle => ReferenceEquals(rectangle.Fill, Brushes.White));
+            var erasedCount = erasers.Count;
+
+            window.Session.SelectCell(new CellAddress(sheet.Id, 1, 2));
+            window.Session.SetSelectedRangeFillColor(new CellColor(255, 255, 0)).Success.Should().BeTrue();
+            RefreshViewport(window);
+
+            overlay = FindByAutomationId<Canvas>(window.RebuildSheetGridForTest(), "WorksheetCellTextOverflowOverlay");
+            overlay.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>().Count()
+                .Should().BeLessThan(erasedCount, "the edges on both sides of the filled B1 keep their own look");
+        }, CancellationToken.None);
+    }
+
     // ── Helpers (mirrors LinuxWorksheetEditingParityTests' private fixture helpers) ──────────────────
 
     private static MainWindow CreateCleanWindow(out Sheet sheet)

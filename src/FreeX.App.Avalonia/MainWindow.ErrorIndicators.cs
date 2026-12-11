@@ -24,8 +24,12 @@ public partial class MainWindow
 
     private bool HasErrorIndicatorAt(CellAddress address) => GetErrorIndicatorCode(address) is not null;
 
+    // Options > Formulas > "Enable background error checking" off hides every triangle and the
+    // smart tag, as in Excel.
     internal string? GetErrorIndicatorCode(CellAddress address) =>
-        _errorIndicatorCache.GetErrorCode(_session.Workbook, address);
+        _optionsRuntimeSession.LiveOptions.ErrorCheckingEnabled
+            ? _errorIndicatorCache.GetErrorCode(_session.Workbook, address)
+            : null;
 
     private void AddErrorSmartTagOverlay(Canvas overlay, ViewportModel viewport, bool showHeadings, double zoomFactor)
     {
@@ -79,7 +83,7 @@ public partial class MainWindow
                 continue;
             }
 
-            var menuItem = new MenuItem
+            var menuItem = new AccessibleMenuItem
             {
                 Header = item.Header,
                 IsEnabled = !item.IsTitle,

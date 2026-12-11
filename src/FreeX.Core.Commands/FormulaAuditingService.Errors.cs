@@ -765,19 +765,19 @@ public static partial class FormulaAuditingService
                 if (IsVerticalRange(range) && HasIncludedValues(workbook, range))
                 {
                     if (range.Start.Row > 1 &&
-                        HasValueAt(workbook, new CellAddress(range.Start.Sheet, range.Start.Row - 1, range.Start.Col)))
+                        HasNumberAt(workbook, new CellAddress(range.Start.Sheet, range.Start.Row - 1, range.Start.Col)))
                         return true;
 
-                    if (HasValueAt(workbook, new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col)))
+                    if (HasNumberAt(workbook, new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col)))
                         return true;
                 }
 
                 if (IsHorizontalRange(range) && HasIncludedValues(workbook, range))
                 {
-                    if (range.Start.Col > 1 && HasValueAt(workbook, new CellAddress(range.Start.Sheet, range.Start.Row, range.Start.Col - 1)))
+                    if (range.Start.Col > 1 && HasNumberAt(workbook, new CellAddress(range.Start.Sheet, range.Start.Row, range.Start.Col - 1)))
                         return true;
 
-                    if (HasValueAt(workbook, new CellAddress(range.End.Sheet, range.End.Row, range.End.Col + 1)))
+                    if (HasNumberAt(workbook, new CellAddress(range.End.Sheet, range.End.Row, range.End.Col + 1)))
                         return true;
                 }
             }
@@ -858,7 +858,7 @@ public static partial class FormulaAuditingService
             if (ranges.Any(range => startSelector(range) <= index && index <= endSelector(range)))
                 continue;
 
-            if (HasValueAt(workbook, valueSelector(index)))
+            if (HasNumberAt(workbook, valueSelector(index)))
                 return true;
         }
 
@@ -1161,6 +1161,16 @@ public static partial class FormulaAuditingService
         var sheet = workbook.GetSheet(address.Sheet);
         var cell = sheet?.GetCell(address);
         return cell is not null && !cell.HasFormula && cell.Value is not BlankValue;
+    }
+
+    // Excel's "formula omits adjacent cells" rule only looks at neighbouring
+    // numeric constants: a text header above a column total or a row label to
+    // the left of a row total never counts as an omitted value.
+    private static bool HasNumberAt(Workbook workbook, CellAddress address)
+    {
+        var sheet = workbook.GetSheet(address.Sheet);
+        var cell = sheet?.GetCell(address);
+        return cell is not null && !cell.HasFormula && cell.Value is NumberValue;
     }
 
     private static CellAddress ParseLocalAddress(SheetId sheetId, string token)

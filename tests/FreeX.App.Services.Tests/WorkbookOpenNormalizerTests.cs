@@ -33,4 +33,23 @@ public sealed class WorkbookOpenNormalizerTests
 
         workbook.Sheets.Single().Name.Should().Be("Sheet1");
     }
+
+    [Fact]
+    public void ApplyAutoRowHeightsForLargerFonts_GrowsRowsWithoutStoredHeight()
+    {
+        var workbook = new Workbook("Loaded");
+        var sheet = workbook.AddSheet("Sheet1");
+        var title = workbook.RegisterStyle(new CellStyle { FontSize = 16, Bold = true });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new Cell { Value = new TextValue("Quarterly sales"), StyleId = title });
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Region"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new Cell { Value = new TextValue("Kept"), StyleId = title });
+        sheet.RowHeights[3] = 18;
+
+        WorkbookOpenNormalizer.ApplyAutoRowHeightsForLargerFonts(workbook);
+
+        sheet.RowHeights.Should().ContainKey(1u);
+        sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight);
+        sheet.RowHeights.Should().NotContainKey(2u, "a default-font row keeps the default height");
+        sheet.RowHeights[3].Should().Be(18, "a stored row height wins, as in Excel");
+    }
 }
