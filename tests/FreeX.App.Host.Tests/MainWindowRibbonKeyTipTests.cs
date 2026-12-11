@@ -767,7 +767,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             MenuOpenedTrackingRegistered = true;
         }
 
-        private ContextMenu? ActiveMenu =>
+        public ContextMenu? ActiveMenu =>
             _window.ActiveRibbonKeyTipMenuForTest ?? MenuOpenedBySequence;
 
         private IEnumerable<ButtonBase> SelectedRibbonCommandButtons()
@@ -948,6 +948,15 @@ public sealed partial class MainWindowRibbonKeyTipTests
         {
             var value = Enum.Parse<FreeXRibbonKeyTipInputScope>(scope);
             _window.EnterRibbonKeyTipModeForTest(value);
+            PumpDispatcher();
+        }
+
+        public void SetWindowWidth(double width)
+        {
+            _window.Width = width;
+            if (_window.FindName("RibbonTabs") is TabControl ribbonTabs)
+                ribbonTabs.Width = double.NaN;
+            _window.UpdateLayout();
             PumpDispatcher();
         }
 

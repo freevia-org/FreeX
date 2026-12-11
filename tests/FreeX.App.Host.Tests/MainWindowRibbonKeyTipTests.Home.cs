@@ -92,6 +92,31 @@ public sealed partial class MainWindowRibbonKeyTipTests
         });
     }
 
+    [Theory]
+    [InlineData(2400, Key.O)]
+    [InlineData(2400, Key.T)]
+    [InlineData(2400, Key.D)]
+    [InlineData(1067, Key.O)]
+    public void BordersMenuKeyTips_ResolveAgainstTheOpenMenuLevelFirst(int windowWidth, Key keyTip)
+    {
+        // The Line Style submenu has Thin (T), Dashed (D) and Dotted (O). Matching those as well
+        // made O, T and D ambiguous, so Alt, H, B, O left the Borders menu open (Excel applies
+        // Bottom Border). Also covers the compact Font group at the Excel e2e harness width.
+        RunSta(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetWindowWidth(windowWidth);
+
+            harness.OpenRibbonMenu(Key.H, Key.B);
+            var menu = harness.ActiveMenu;
+            menu.Should().NotBeNull();
+            harness.HandleKeyTip(keyTip);
+
+            menu!.IsOpen.Should().BeFalse();
+            harness.KeyTipScope.Should().Be("None");
+        });
+    }
+
     [Fact]
     public void HomeFormatKeyTip_OpensRowAndColumnSizingMenu()
     {
