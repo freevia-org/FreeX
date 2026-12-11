@@ -106,7 +106,12 @@ public static class QuickSortRangePlanner
             return null;
         }
 
-        return region;
+        // A top-to-bottom sort only breaks records when columns beside the selection are left
+        // out. Excel sorts a selection that spans every column of its block (say A2:D4 between a
+        // header row and a totals row) without asking, which is how people keep those rows in place.
+        return region.Start.Col < comparisonRange.Start.Col || region.End.Col > comparisonRange.End.Col
+            ? region
+            : null;
     }
 
     /// <summary>

@@ -117,22 +117,44 @@ public sealed class R141_SortAdjacentDataWarningTests
     }
 
     [Fact]
-    public void SortSelectedRange_SingleCellSelection_PreExistingRejectionIsUnaffectedByTheNewPrompt()
+    public void SortSelectedRange_SingleCellSelection_SortsTheBlockAroundItWithoutAsking()
     {
-        // No-regression sibling: WorkbookSession.CanSortSelectedRange (RowCount > 1) already
-        // rejects a literal single-cell selection before SortSelectedRange builds a sort plan at
-        // all ("Select at least two rows to sort.") -- that pre-existing policy is untouched by
-        // this fix, and the new prompt must not fire on a path that never reaches it.
+        // Excel's Sort A to Z on one cell sorts the whole block by that cell's column, keeping the
+        // header row, and never shows the Sort Warning.
         var (session, sheet) = CreateSessionWithSalesTable();
-        session.SelectCell(Address(sheet, 3, 2)); // a single cell inside the table body
+        session.SelectCell(Address(sheet, 3, 2)); // a single cell inside the Score column
         var promptInvoked = false;
         session.SortAdjacentDataPromptResolver = _ => { promptInvoked = true; return UserMessageResult.No; };
 
         var result = session.SortSelectedRange(ascending: true);
 
-        result.Success.Should().BeFalse();
-        result.ErrorMessage.Should().Be("Select at least two rows to sort.");
-        promptInvoked.Should().BeFalse("this selection is rejected before the adjacent-data prompt is ever consulted");
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        promptInvoked.Should().BeFalse();
+        sheet.GetValue(1, 1).Should().Be(new TextValue("Name"));
+        sheet.GetValue(2, 1).Should().Be(new TextValue("Deb"));
+        sheet.GetValue(2, 3).Should().Be(new TextValue("South"));
+        sheet.GetValue(6, 1).Should().Be(new TextValue("Eve"));
+    }
+
+    [Fact]
+    public void SortSelectedRange_SelectionSpanningEveryColumn_DoesNotAskAboutRowsAboveOrBelow()
+    {
+        // Selecting A3:C5 between the header and the last record and sorting it is how people keep
+        // rows in place; Excel sorts just those rows without the Sort Warning.
+        var (session, sheet) = CreateSessionWithSalesTable();
+        session.SelectRange(new GridRange(Address(sheet, 3, 1), Address(sheet, 5, 3)));
+        var promptInvoked = false;
+        session.SortAdjacentDataPromptResolver = _ => { promptInvoked = true; return UserMessageResult.Yes; };
+
+        var result = session.SortSelectedRange(ascending: true);
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        promptInvoked.Should().BeFalse();
+        sheet.GetValue(2, 1).Should().Be(new TextValue("Beth"));
+        sheet.GetValue(3, 1).Should().Be(new TextValue("Ada"));
+        sheet.GetValue(4, 1).Should().Be(new TextValue("Cy"));
+        sheet.GetValue(5, 1).Should().Be(new TextValue("Deb"));
+        sheet.GetValue(6, 1).Should().Be(new TextValue("Eve"));
     }
 
     [Fact]
