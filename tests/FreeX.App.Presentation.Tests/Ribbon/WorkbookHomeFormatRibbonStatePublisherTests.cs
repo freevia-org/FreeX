@@ -86,6 +86,26 @@ public sealed class WorkbookHomeFormatRibbonStatePublisherTests
         wpf.Should().NotContain("_ribbonState.SetChecked(\"Top Align\"");
     }
 
+    [Theory]
+    [InlineData("_(\"$\"* #,##0.00_);_(\"$\"* \\(#,##0.00\\);_(\"$\"* \"-\"??_);_(@_)", "_($* #,##0.00_);_($* (#,##0.00);_($* \"-\"??_);_(@_)")]
+    [InlineData("\"$\"#,##0.00", "$#,##0.00")]
+    [InlineData("0.00\" kg\"", "0.00\" kg\"")]
+    [InlineData("General", "General")]
+    public void NormalizeNumberFormatForDisplay_UnquotesOnlyCurrencySymbols(string stored, string expected)
+    {
+        // Excel stores the formats it applies with the currency symbol quoted; the Number Format box
+        // matches its choices (Accounting, Currency) by code.
+        WorkbookHomeFormatRibbonStatePublisher.NormalizeNumberFormatForDisplay(stored).Should().Be(expected);
+    }
+
+    [Fact]
+    public void NormalizeNumberFormatForDisplay_MapsExcelsAccountingCodeToTheAccountingChoice()
+    {
+        WorkbookHomeFormatRibbonStatePublisher
+            .NormalizeNumberFormatForDisplay("_(\"$\"* #,##0.00_);_(\"$\"* \\(#,##0.00\\);_(\"$\"* \"-\"??_);_(@_)")
+            .Should().Be(FreeX.App.Services.HomeNumberFormatDropdownPlanner.AccountingNumberFormatCode);
+    }
+
     private static bool Checked(IRibbonStateStore store, string id) =>
         store.GetState(id).IsChecked;
 }
