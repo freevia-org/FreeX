@@ -117,6 +117,51 @@ public sealed partial class MainWindowRibbonKeyTipTests
         });
     }
 
+    [Theory]
+    [InlineData(2400, Key.D5)]
+    [InlineData(2400, Key.D6)]
+    [InlineData(2400, Key.D9)]
+    [InlineData(2400, Key.D0)]
+    [InlineData(1067, Key.D6)]
+    [InlineData(1067, Key.D0)]
+    public void HomeIndentAndDecimalKeyTips_UseExcelsDigits(int windowWidth, Key keyTip)
+    {
+        // Excel: Alt, H, 5 / 6 decrease / increase the indent and Alt, H, 9 / 0 the decimals.
+        RunSta(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetWindowWidth(windowWidth);
+
+            harness.EnterKeyTipScope("TopLevel");
+            harness.HandleKeyTip(Key.H);
+            harness.HandleKeyTip(keyTip);
+
+            harness.KeyTipScope.Should().Be("None");
+        });
+    }
+
+    [Theory]
+    [InlineData(2400, new[] { Key.D3 }, "Double underline", "D")]
+    [InlineData(1067, new[] { Key.D3 }, "Underline", "U")]
+    [InlineData(2400, new[] { Key.F, Key.Q }, "Angle Counterclockwise", "O")]
+    [InlineData(2400, new[] { Key.O, Key.U }, "Hide Rows", "R")]
+    [InlineData(1067, new[] { Key.O, Key.U }, "Unhide Columns", "L")]
+    public void HomeMenuKeyTips_OpenExcelsMenus(int windowWidth, Key[] commandKeyTips, string item, string gesture)
+    {
+        // Excel: Alt, H, 3 opens Underline / Double Underline, Alt, H, F, Q opens Orientation and
+        // Alt, H, O, U opens Format > Hide & Unhide.
+        RunSta(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetWindowWidth(windowWidth);
+
+            harness.OpenRibbonMenu(Key.H, commandKeyTips);
+
+            harness.KeyTipScope.Should().Be("Menu");
+            harness.ActiveMenuItemGestureText(item).Should().Be(gesture);
+        });
+    }
+
     [Fact]
     public void HomeFormatKeyTip_OpensRowAndColumnSizingMenu()
     {
@@ -128,10 +173,10 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.SelectedRibbonTabHeader.Should().Be("Home");
             harness.KeyTipScope.Should().Be("Menu");
-            harness.ActiveMenuItemGestureText("Row Height...").Should().Be("R");
+            harness.ActiveMenuItemGestureText("Row Height...").Should().Be("H");
             harness.ActiveMenuItemGestureText("AutoFit Row Height").Should().Be("A");
-            harness.ActiveMenuItemGestureText("Column Width...").Should().Be("C");
-            harness.ActiveMenuItemGestureText("AutoFit Column Width").Should().Be("W");
+            harness.ActiveMenuItemGestureText("Column Width...").Should().Be("W");
+            harness.ActiveMenuItemGestureText("AutoFit Column Width").Should().Be("I");
         });
     }
 

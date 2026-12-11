@@ -415,6 +415,7 @@ internal static class AvaloniaRibbonComposition
         Register(registry, "Bold", WorkbookFormatRibbonCommands.Bold(session, ApplyStatus(setStatus, "Bold")));
         Register(registry, "Italic", WorkbookFormatRibbonCommands.Italic(session, ApplyStatus(setStatus, "Italic")));
         Register(registry, "Underline", WorkbookFormatRibbonCommands.Underline(session, ApplyStatus(setStatus, "Underline")));
+        Register(registry, "Double Underline", WorkbookFormatRibbonCommands.DoubleUnderline(session, ApplyStatus(setStatus, "Double Underline")));
 
         // Register the Insert ▸ Charts controls with a real insert action: each canonical id the factory maps
         // to a ChartType gets an InsertChartRibbonCommand; unmapped ids remain unregistered and disabled.

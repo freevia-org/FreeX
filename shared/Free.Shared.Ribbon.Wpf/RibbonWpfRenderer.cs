@@ -743,7 +743,7 @@ public static class RibbonWpfRenderer
         IRibbonStateStore? stateStore,
         RibbonWpfRendererOptions options)
     {
-        var primary = NewButton(control, resourceHost, "RibbonIconButton");
+        var primary = NewButton(control, resourceHost, control.IsToggle ? "RibbonIconToggleButton" : "RibbonIconButton");
         primary.Width = 30;
         primary.Height = RibbonVisualMetrics.SmallRowHeight;
         primary.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -930,7 +930,8 @@ public static class RibbonWpfRenderer
             return galleryButton;
         }
 
-        if (control is RibbonToggleButton or RibbonCheckBox)
+        if (control is RibbonToggleButton or RibbonCheckBox
+            || (control is RibbonSplitButton { IsToggle: true } && styleKey.Contains("Toggle")))
         {
             var toggle = new ToggleButton();
             ApplyStyle(toggle, resourceHost, styleKey.Contains("Toggle") ? styleKey : "RibbonToggleBtn");

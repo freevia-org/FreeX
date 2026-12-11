@@ -2443,17 +2443,14 @@ public static partial class AvaloniaRibbonRenderer
         AvaloniaRibbonPalette palette,
         IRibbonStateStore? stateStore = null)
     {
-        var primary = new Button
-        {
-            Content = NewIcon(control, RibbonVisualMetrics.SmallIconSize, HorizontalAlignment.Center),
-            Tag = control.CommandId.Value,
-            Width = 30,
-            Height = RibbonVisualMetrics.SmallRowHeight,
-            Padding = new Thickness(1, 0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        WireControl(primary, control, registry, afterExecute, palette, attachMenu: false);
+        var primary = control.IsToggle ? NewToggleLike(control, palette) : new Button { Tag = control.CommandId.Value };
+        primary.Content = NewIcon(control, RibbonVisualMetrics.SmallIconSize, HorizontalAlignment.Center);
+        primary.Width = 30;
+        primary.Height = RibbonVisualMetrics.SmallRowHeight;
+        primary.Padding = new Thickness(1, 0);
+        primary.HorizontalContentAlignment = HorizontalAlignment.Center;
+        primary.VerticalContentAlignment = VerticalAlignment.Center;
+        WireControl(primary, control, registry, afterExecute, palette, attachMenu: false, stateStore: control.IsToggle ? stateStore : null);
 
         var dropdown = new Button
         {
@@ -2719,25 +2716,25 @@ public static partial class AvaloniaRibbonRenderer
         };
     }
 
-    private static ContentControl NewButtonLike(RibbonControl control, AvaloniaRibbonPalette palette)
-    {
-        if (control is RibbonToggleButton or RibbonCheckBox)
-        {
-            var toggle = new ToggleButton
-            {
-                Tag = control.CommandId.Value,
-                Template = RibbonToggleButtonTemplate,
-            };
-            toggle.PropertyChanged += (_, args) =>
-            {
-                if (args.Property == ToggleButton.IsCheckedProperty)
-                    ApplyToggleCheckedChrome(toggle, palette);
-            };
-            ApplyToggleCheckedChrome(toggle, palette);
-            return toggle;
-        }
+    private static ContentControl NewButtonLike(RibbonControl control, AvaloniaRibbonPalette palette) =>
+        control is RibbonToggleButton or RibbonCheckBox
+            ? NewToggleLike(control, palette)
+            : new Button { Tag = control.CommandId.Value };
 
-        return new Button { Tag = control.CommandId.Value };
+    private static ToggleButton NewToggleLike(RibbonControl control, AvaloniaRibbonPalette palette)
+    {
+        var toggle = new ToggleButton
+        {
+            Tag = control.CommandId.Value,
+            Template = RibbonToggleButtonTemplate,
+        };
+        toggle.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == ToggleButton.IsCheckedProperty)
+                ApplyToggleCheckedChrome(toggle, palette);
+        };
+        ApplyToggleCheckedChrome(toggle, palette);
+        return toggle;
     }
 
     private static void ApplyToggleCheckedChrome(ToggleButton toggle, AvaloniaRibbonPalette palette)

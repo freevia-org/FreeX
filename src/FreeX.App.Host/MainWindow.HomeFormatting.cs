@@ -59,8 +59,9 @@ public partial class MainWindow
     private void UnderlineButton_Click(object sender, RoutedEventArgs e)
     {
         if (_suppressToolbarSync) return;
-        var enabled = IsRibbonCommandChecked("Underline");
-        SetToolbarToggleStates(strike: enabled ? false : null);
+        // The split button's toggle part has already flipped the state; its menu item has not.
+        var enabled = sender is MenuItem ? !IsRibbonCommandChecked("Underline") : IsRibbonCommandChecked("Underline");
+        SetToolbarToggleStates(underline: enabled, strike: enabled ? false : null);
         ApplyStyleDiff(CellStyleDiffPlanner.UnderlineDiff(enabled));
     }
 
