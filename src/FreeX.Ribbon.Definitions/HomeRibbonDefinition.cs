@@ -26,6 +26,18 @@ public static class HomeRibbonDefinition
         KeepLargeControlsWhenCompact = true
     };
 
+    // Alignment has Excel's two reduced forms: icons on two rows (~204 DIP), then three rows (~141 DIP).
+    private static readonly RibbonGroupSizing AlignmentSizing = RibbonGroupSizing.OfficeIconAdaptive with
+    {
+        SupportedVariants = new[]
+        {
+            RibbonAdaptiveGroupState.Full,
+            RibbonAdaptiveGroupState.SmallWithLabels,
+            RibbonAdaptiveGroupState.IconOnly,
+            RibbonAdaptiveGroupState.Collapsed
+        }
+    };
+
     public static RibbonTab HomeTab() => new RibbonDefinitionBuilder()
         .Tab("HomeTab", "Home", "H", tab => tab
             .Group("HomeClipboardGroup", "Clipboard", "C", priority: 95, g => g
@@ -49,6 +61,12 @@ public static class HomeRibbonDefinition
             .Group("HomeFontGroup", "Font", "F", priority: 90, g => g
                 .CollapsedKeyTip("ZF")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
+                // Excel's compact Font (~161 DIP): the two combos, then the toggles and font-size
+                // buttons, then the color and border dropdowns on a third row.
+                .Arrange(RibbonAdaptiveGroupState.SmallWithLabels,
+                    ["Font", "Font Size"],
+                    ["Bold", "Italic", "Underline", "Increase Font Size", "Decrease Font Size"],
+                    ["Strikethrough", "Borders", "Fill Color", "Font Color"])
                 .DialogLauncher("Format Cells Font", "Font dialog", "Open Format Cells on the Font tab.")
                 .ComboBox("Font", "Font", c => c with
                 {
@@ -74,7 +92,12 @@ public static class HomeRibbonDefinition
 
             .Group("HomeAlignmentGroup", "Alignment", "A", priority: 80, g => g
                 .CollapsedKeyTip("ZA")
-                .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
+                .Sizing(AlignmentSizing)
+                // Excel's narrowest Alignment (~141 DIP) reflows onto three rows.
+                .Arrange(RibbonAdaptiveGroupState.IconOnly,
+                    ["Top Align", "Middle Align", "Bottom Align", "Wrap Text"],
+                    ["Align Left", "Center", "Align Right", "Merge & Center"],
+                    ["Decrease Indent", "Increase Indent", "Orientation"])
                 .DialogLauncher("Format Cells Alignment", "Alignment dialog", "Open Format Cells on the Alignment tab.")
                 .IconToggle("Top Align", "Top Align", Ico.Align, "AT")
                 .IconToggle("Middle Align", "Middle Align", Ico.Align, "AM")
@@ -94,6 +117,11 @@ public static class HomeRibbonDefinition
             .Group("HomeNumberGroup", "Number", "N", priority: 70, g => g
                 .CollapsedKeyTip("ZN")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
+                // Excel's compact Number (~107 DIP): the format box, the style buttons, then the decimals.
+                .Arrange(RibbonAdaptiveGroupState.SmallWithLabels,
+                    ["Number Format"],
+                    ["Accounting Number Format", "Percent Style", "Comma Style"],
+                    ["Increase Decimal Places", "Decrease Decimal Places"])
                 .DialogLauncher("Format Cells Number", "Number dialog", "Open Format Cells on the Number tab.")
                 .ComboBox("Number Format", "Number Format", c => c with
                 {

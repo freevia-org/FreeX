@@ -359,7 +359,14 @@ public sealed class RibbonAdaptivePanel : Panel
             {
                 child.Measure(infinite);
                 if (child is RibbonGroupHost expandedHost)
+                {
                     expandedHost.LayoutWidth = expandedHost.MeasureWidth(expandedHost.LayoutState, infinite, fitAvailable);
+                    // Measuring the presentation directly can leave the host's own DesiredSize at the
+                    // width of the presentation it showed before; WPF then arranges the host at that
+                    // stale, wider size (and overlaps its neighbours). Measure the host at its layout
+                    // width so its DesiredSize matches the slot ArrangeOverride gives it.
+                    expandedHost.Measure(new Size(expandedHost.LayoutWidth, availableSize.Height));
+                }
             }
         }
 

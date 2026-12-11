@@ -275,7 +275,7 @@ public static class RibbonWpfRenderer
             Margin = new Thickness(2, 2, 2, 0)
         };
 
-        var controls = group.Controls
+        var controls = RibbonGroupArrangementPlanner.ControlsFor(group, state)
             .Select(control => AdaptControlForGroupState(group, control, state))
             .ToList();
         var index = 0;
