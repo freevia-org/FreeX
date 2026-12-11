@@ -618,6 +618,9 @@ public static class RibbonWpfRenderer
             _ => BuildMediumSplitControl(control, resourceHost, registry, stateStore, options)
         };
 
+    private const double LargeSplitHeight = 76;
+    private const double LargeSplitDropDownHeight = 20;
+
     private static FrameworkElement BuildLargeSplitControl(
         RibbonSplitButton control,
         FrameworkElement resourceHost,
@@ -638,7 +641,7 @@ public static class RibbonWpfRenderer
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 2, 0, 0),
+            Margin = new Thickness(0),
             MaxWidth = LargeCaptionWidth(options, fallback: 74)
         };
         EnsureNaturalLargeLabelWidth(caption, options);
@@ -649,6 +652,9 @@ public static class RibbonWpfRenderer
         var primary = NewButton(control, resourceHost, "RibbonLargeButton");
         var largeButtonWidth = options.LargeButtonWidth ?? 80;
         primary.Width = largeButtonWidth;
+        // RibbonLargeButton is 76 tall, but here it only gets the row above the 20 DIP drop-down part.
+        // At that height WPF clipped the centred caption to its top pixels ("Paste" read as "P...").
+        primary.Height = LargeSplitHeight - LargeSplitDropDownHeight;
         primary.HorizontalContentAlignment = HorizontalAlignment.Center;
         primary.VerticalContentAlignment = VerticalAlignment.Center;
         ((ContentControl)primary).Content = primaryContent;
@@ -662,16 +668,16 @@ public static class RibbonWpfRenderer
             options,
             RibbonCommandContentLayout.Large,
             width: largeButtonWidth,
-            height: 20);
+            height: LargeSplitDropDownHeight);
 
         var split = new Grid
         {
             Width = largeButtonWidth,
-            Height = 76,
+            Height = LargeSplitHeight,
             RowDefinitions =
             {
                 new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
-                new RowDefinition { Height = new GridLength(20) }
+                new RowDefinition { Height = new GridLength(LargeSplitDropDownHeight) }
             }
         };
         Grid.SetRow(primary, 0);
