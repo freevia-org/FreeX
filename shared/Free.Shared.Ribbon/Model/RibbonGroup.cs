@@ -73,7 +73,23 @@ public sealed record RibbonGroup(
     /// the header.
     /// </summary>
     public string? CollapsedKeyTip { get; init; }
+
+    /// <summary>
+    /// Optional reflowed layouts for reduced states. Office does not only shrink a group's commands; it
+    /// also rearranges them, e.g. Excel's compact Font group moves Borders, Fill Color and Font Color to
+    /// a third row and its compact Number group splits the decimal buttons onto their own row. A state
+    /// without an arrangement keeps the authored <see cref="Controls"/> order.
+    /// </summary>
+    public IReadOnlyList<RibbonGroupArrangement>? Arrangements { get; init; }
 }
+
+/// <summary>
+/// The rows a group shows in one adaptive state, each row listing command ids
+/// (<see cref="RibbonControl.CommandId"/>) left to right.
+/// </summary>
+public sealed record RibbonGroupArrangement(
+    RibbonAdaptiveGroupState State,
+    IReadOnlyList<IReadOnlyList<string>> Rows);
 
 /// <summary>Command and accessible tooltip metadata for a ribbon group's dialog launcher.</summary>
 public sealed record RibbonGroupLauncher(

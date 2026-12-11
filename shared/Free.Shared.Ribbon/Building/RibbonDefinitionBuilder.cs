@@ -70,6 +70,7 @@ public sealed class RibbonGroupBuilder
     private RibbonGroupSizing _sizing = RibbonGroupSizing.Default;
     private RibbonGroupLauncher? _launcher;
     private string? _collapsedKeyTip;
+    private List<RibbonGroupArrangement>? _arrangements;
 
     internal RibbonGroupBuilder(string id, string header, string? keyTip, int priority)
     {
@@ -217,10 +218,21 @@ public sealed class RibbonGroupBuilder
         return this;
     }
 
+    /// <summary>
+    /// Reflows the group's commands into these rows (command ids, left to right) in the given reduced
+    /// state, as Office does when it compacts a group onto three rows.
+    /// </summary>
+    public RibbonGroupBuilder Arrange(RibbonAdaptiveGroupState state, params string[][] rows)
+    {
+        (_arrangements ??= []).Add(new RibbonGroupArrangement(state, rows.Select(row => (IReadOnlyList<string>)row).ToArray()));
+        return this;
+    }
+
     internal RibbonGroup Build() => new(_id, _header, _keyTip, _priority, _controls.ToArray(), _sizing)
     {
         Launcher = _launcher,
-        CollapsedKeyTip = _collapsedKeyTip
+        CollapsedKeyTip = _collapsedKeyTip,
+        Arrangements = _arrangements?.ToArray()
     };
 }
 

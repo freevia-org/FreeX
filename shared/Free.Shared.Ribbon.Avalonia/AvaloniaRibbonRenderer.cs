@@ -42,8 +42,27 @@ public sealed record AvaloniaRibbonRendererOptions(
 /// accent underline on the selected tab, and <see cref="RibbonCheckBox"/> renders as a real check box.
 /// Behavior is resolved through an <see cref="IRibbonCommandRegistry"/> keyed by command id.
 /// </summary>
+/// <summary>Raised (bubbling) when a ribbon group swaps in a freshly built compact presentation.</summary>
+public sealed class RibbonGroupPresentationShownEventArgs(RoutedEvent routedEvent, Control presentation)
+    : RoutedEventArgs(routedEvent)
+{
+    /// <summary>The newly shown compact presentation; host wiring done on the full controls must be repeated on it.</summary>
+    public Control Presentation { get; } = presentation;
+}
+
 public static partial class AvaloniaRibbonRenderer
 {
+    /// <summary>
+    /// Bubbles from a group when it shows a compact presentation. The renderer builds each compact
+    /// presentation fresh, so hosts that attach behaviour to rendered controls after
+    /// <see cref="BuildRibbon"/> (flyouts, focus handlers) handle this to wire the new controls too.
+    /// </summary>
+    public static readonly RoutedEvent<RibbonGroupPresentationShownEventArgs> GroupPresentationShownEvent =
+        RoutedEvent.Register<RibbonGroupPresentationShownEventArgs>(
+            "GroupPresentationShown",
+            RoutingStrategies.Bubble,
+            typeof(AvaloniaRibbonRenderer));
+
     private const string FileRibbonTabId = "FileTab";
     private const string KeyTipBadgeTag = "RibbonKeyTipBadge";
     private const string SelectedTabUnderlineTag = "Free.Ribbon.SelectedTabUnderline";
@@ -1788,7 +1807,7 @@ public static partial class AvaloniaRibbonRenderer
             Margin = new Thickness(2, 2, 2, 0),
         };
 
-        var controls = group.Controls
+        var controls = RibbonGroupArrangementPlanner.ControlsFor(group, state)
             .Select(control => AdaptControlForGroupState(group, control, state))
             .ToList();
         var index = 0;
@@ -2424,17 +2443,14 @@ public static partial class AvaloniaRibbonRenderer
         AvaloniaRibbonPalette palette,
         IRibbonStateStore? stateStore = null)
     {
-        var primary = new Button
-        {
-            Content = NewIcon(control, RibbonVisualMetrics.SmallIconSize, HorizontalAlignment.Center),
-            Tag = control.CommandId.Value,
-            Width = 30,
-            Height = RibbonVisualMetrics.SmallRowHeight,
-            Padding = new Thickness(1, 0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        WireControl(primary, control, registry, afterExecute, palette, attachMenu: false);
+        var primary = control.IsToggle ? NewToggleLike(control, palette) : new Button { Tag = control.CommandId.Value };
+        primary.Content = NewIcon(control, RibbonVisualMetrics.SmallIconSize, HorizontalAlignment.Center);
+        primary.Width = 30;
+        primary.Height = RibbonVisualMetrics.SmallRowHeight;
+        primary.Padding = new Thickness(1, 0);
+        primary.HorizontalContentAlignment = HorizontalAlignment.Center;
+        primary.VerticalContentAlignment = VerticalAlignment.Center;
+        WireControl(primary, control, registry, afterExecute, palette, attachMenu: false, stateStore: control.IsToggle ? stateStore : null);
 
         var dropdown = new Button
         {
@@ -2700,25 +2716,25 @@ public static partial class AvaloniaRibbonRenderer
         };
     }
 
-    private static ContentControl NewButtonLike(RibbonControl control, AvaloniaRibbonPalette palette)
-    {
-        if (control is RibbonToggleButton or RibbonCheckBox)
-        {
-            var toggle = new ToggleButton
-            {
-                Tag = control.CommandId.Value,
-                Template = RibbonToggleButtonTemplate,
-            };
-            toggle.PropertyChanged += (_, args) =>
-            {
-                if (args.Property == ToggleButton.IsCheckedProperty)
-                    ApplyToggleCheckedChrome(toggle, palette);
-            };
-            ApplyToggleCheckedChrome(toggle, palette);
-            return toggle;
-        }
+    private static ContentControl NewButtonLike(RibbonControl control, AvaloniaRibbonPalette palette) =>
+        control is RibbonToggleButton or RibbonCheckBox
+            ? NewToggleLike(control, palette)
+            : new Button { Tag = control.CommandId.Value };
 
-        return new Button { Tag = control.CommandId.Value };
+    private static ToggleButton NewToggleLike(RibbonControl control, AvaloniaRibbonPalette palette)
+    {
+        var toggle = new ToggleButton
+        {
+            Tag = control.CommandId.Value,
+            Template = RibbonToggleButtonTemplate,
+        };
+        toggle.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == ToggleButton.IsCheckedProperty)
+                ApplyToggleCheckedChrome(toggle, palette);
+        };
+        ApplyToggleCheckedChrome(toggle, palette);
+        return toggle;
     }
 
     private static void ApplyToggleCheckedChrome(ToggleButton toggle, AvaloniaRibbonPalette palette)
@@ -3375,9 +3391,23 @@ public static partial class AvaloniaRibbonRenderer
                     return;
 
                 _layoutState = value;
-                Content = value == RibbonAdaptiveGroupState.Collapsed
-                    ? (_collapsedButton ??= BuildCollapsedButton())
-                    : GetPresentation(value);
+                if (value == RibbonAdaptiveGroupState.Collapsed)
+                {
+                    Content = _collapsedButton ??= BuildCollapsedButton();
+                    return;
+                }
+
+                var presentation = GetPresentation(value);
+                Content = presentation;
+                if (ReferenceEquals(presentation, _full))
+                    return;
+
+                // The ribbon root's state-store binding only saw the controls present when it attached;
+                // give the fresh presentation its own so it starts from (and follows) the current
+                // command states, e.g. the selected font name.
+                if (_stateStore is not null && _registry is not null)
+                    BindStateStore(presentation, _stateStore, _registry, _palette);
+                RaiseEvent(new RibbonGroupPresentationShownEventArgs(GroupPresentationShownEvent, presentation));
             }
         }
 

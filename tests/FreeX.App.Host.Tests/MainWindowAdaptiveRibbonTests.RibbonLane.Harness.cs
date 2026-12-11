@@ -1,4 +1,4 @@
-using System.Diagnostics;
+﻿using System.Diagnostics;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -159,6 +159,12 @@ public sealed partial class MainWindowAdaptiveRibbonTests
         public double SelectedTabAdaptivePanelWidth =>
             WpfTestTree.FindVisualSelfAndDescendants<RibbonAdaptivePanel>(SelectedRibbonContentRoot)
                 .FirstOrDefault()?.ActualWidth ?? 0;
+
+        // Laid-out width of each group on the selected tab, as arranged on screen.
+        public IReadOnlyDictionary<string, double> SelectedTabGroupWidths =>
+            WpfTestTree.FindVisualSelfAndDescendants<RibbonGroupHost>(SelectedRibbonContentRoot)
+                .GroupBy(host => host.GroupName)
+                .ToDictionary(group => group.Key, group => group.First().ActualWidth);
 
         public string DescribeSelectedTabGroupStates() =>
             $"panel {SelectedTabAdaptivePanelWidth:0}: " + string.Join(", ",

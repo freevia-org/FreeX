@@ -26,6 +26,18 @@ public static class HomeRibbonDefinition
         KeepLargeControlsWhenCompact = true
     };
 
+    // Alignment has Excel's two reduced forms: icons on two rows (~204 DIP), then three rows (~141 DIP).
+    private static readonly RibbonGroupSizing AlignmentSizing = RibbonGroupSizing.OfficeIconAdaptive with
+    {
+        SupportedVariants = new[]
+        {
+            RibbonAdaptiveGroupState.Full,
+            RibbonAdaptiveGroupState.SmallWithLabels,
+            RibbonAdaptiveGroupState.IconOnly,
+            RibbonAdaptiveGroupState.Collapsed
+        }
+    };
+
     public static RibbonTab HomeTab() => new RibbonDefinitionBuilder()
         .Tab("HomeTab", "Home", "H", tab => tab
             .Group("HomeClipboardGroup", "Clipboard", "C", priority: 95, g => g
@@ -49,6 +61,12 @@ public static class HomeRibbonDefinition
             .Group("HomeFontGroup", "Font", "F", priority: 90, g => g
                 .CollapsedKeyTip("ZF")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
+                // Excel's compact Font (~161 DIP): the two combos, then the toggles and font-size
+                // buttons, then the color and border dropdowns on a third row.
+                .Arrange(RibbonAdaptiveGroupState.SmallWithLabels,
+                    ["Font", "Font Size"],
+                    ["Bold", "Italic", "Underline", "Increase Font Size", "Decrease Font Size"],
+                    ["Strikethrough", "Borders", "Fill Color", "Font Color"])
                 .DialogLauncher("Format Cells Font", "Font dialog", "Open Format Cells on the Font tab.")
                 .ComboBox("Font", "Font", c => c with
                 {
@@ -65,7 +83,14 @@ public static class HomeRibbonDefinition
                 .RowBreak()
                 .IconToggle("Bold", "Bold", Ico.Bold, "1")
                 .IconToggle("Italic", "Italic", Ico.Italic, "2")
-                .IconToggle("Underline", "Underline", Ico.Underline, "3")
+                // Excel's Underline is a split button: Alt, H, 3 opens Underline / Double Underline.
+                .SplitButton("Underline", "Underline", HomeRibbonMenus.Underline, control => control with
+                {
+                    PreferredLayout = RibbonCommandLayoutKind.Small,
+                    Icon = new RibbonCommandIcon(Ico.Underline),
+                    KeyTip = "3",
+                    IsToggle = true
+                })
                 .IconToggle("Strikethrough", "Strikethrough", Ico.Strikethrough, "4")
                 .Separator()
                 .Icon("Borders", "Borders", Ico.Border, "B", menu: HomeRibbonMenus.Borders)
@@ -74,26 +99,36 @@ public static class HomeRibbonDefinition
 
             .Group("HomeAlignmentGroup", "Alignment", "A", priority: 80, g => g
                 .CollapsedKeyTip("ZA")
-                .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
+                .Sizing(AlignmentSizing)
+                // Excel's narrowest Alignment (~141 DIP) reflows onto three rows.
+                .Arrange(RibbonAdaptiveGroupState.IconOnly,
+                    ["Top Align", "Middle Align", "Bottom Align", "Wrap Text"],
+                    ["Align Left", "Center", "Align Right", "Merge & Center"],
+                    ["Decrease Indent", "Increase Indent", "Orientation"])
                 .DialogLauncher("Format Cells Alignment", "Alignment dialog", "Open Format Cells on the Alignment tab.")
                 .IconToggle("Top Align", "Top Align", Ico.Align, "AT")
                 .IconToggle("Middle Align", "Middle Align", Ico.Align, "AM")
                 .IconToggle("Bottom Align", "Bottom Align", Ico.Align, "AB")
                 .Separator()
-                .Icon("Orientation", "Orientation", Ico.Orientation, "RO", menu: HomeRibbonMenus.Orientation)
+                .Icon("Orientation", "Orientation", Ico.Orientation, "FQ", menu: HomeRibbonMenus.Orientation)
                 .MediumToggle("Wrap Text", "Wrap Text", Ico.Wrap, "W")
                 .RowBreak()
                 .IconToggle("Align Left", "Align Left", Ico.Align, "AL")
                 .IconToggle("Center", "Center", Ico.Align, "AC")
                 .IconToggle("Align Right", "Align Right", Ico.Align, "AR")
                 .Separator()
-                .Icon("Decrease Indent", "Decrease Indent", Ico.Align, "AO")
-                .Icon("Increase Indent", "Increase Indent", Ico.Align, "AI")
+                .Icon("Decrease Indent", "Decrease Indent", Ico.Align, "5")
+                .Icon("Increase Indent", "Increase Indent", Ico.Align, "6")
                 .Medium("Merge & Center", "Merge & Center", Ico.Merge, "M", menu: HomeRibbonMenus.MergeCenter))
 
             .Group("HomeNumberGroup", "Number", "N", priority: 70, g => g
                 .CollapsedKeyTip("ZN")
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)
+                // Excel's compact Number (~107 DIP): the format box, the style buttons, then the decimals.
+                .Arrange(RibbonAdaptiveGroupState.SmallWithLabels,
+                    ["Number Format"],
+                    ["Accounting Number Format", "Percent Style", "Comma Style"],
+                    ["Increase Decimal Places", "Decrease Decimal Places"])
                 .DialogLauncher("Format Cells Number", "Number dialog", "Open Format Cells on the Number tab.")
                 .ComboBox("Number Format", "Number Format", c => c with
                 {
@@ -107,8 +142,8 @@ public static class HomeRibbonDefinition
                 .Icon("Percent Style", "Percent Style", Ico.Percent, "P")
                 .Icon("Comma Style", "Comma Style", Ico.Comma, "K")
                 .Separator()
-                .Icon("Increase Decimal Places", "Increase Decimal", Ico.Decimal, "QI")
-                .Icon("Decrease Decimal Places", "Decrease Decimal", Ico.Decimal, "QD"))
+                .Icon("Increase Decimal Places", "Increase Decimal", Ico.Decimal, "0")
+                .Icon("Decrease Decimal Places", "Decrease Decimal", Ico.Decimal, "9"))
 
             .Group("HomeStylesGroup", "Styles", "Y", priority: 100, g => g
                 .Sizing(RibbonGroupSizing.OfficeAdaptive)

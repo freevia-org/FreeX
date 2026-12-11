@@ -1746,6 +1746,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _ribbonControl = ribbon;
         ConfigureWorksheetRibbonFlyouts(ribbon);
         ribbon.Loaded += (_, _) => ConfigureWorksheetRibbonFlyouts(ribbon);
+        // Narrow windows show groups in compact forms built after this point; give them the same
+        // color flyouts and combo focus handling.
+        ribbon.AddHandler(
+            AvaloniaRibbonRenderer.GroupPresentationShownEvent,
+            (_, args) => ConfigureWorksheetRibbonFlyouts(args.Presentation));
 
         var formulaBar = BuildToolbar();
 

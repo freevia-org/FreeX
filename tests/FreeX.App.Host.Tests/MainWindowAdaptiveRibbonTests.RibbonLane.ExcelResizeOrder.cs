@@ -53,7 +53,7 @@ public sealed partial class MainWindowAdaptiveRibbonTests
 
     [Fact]
     [Trait("Category", "RibbonUiLane")]
-    public void RibbonLane_HomeTab_AtHarnessWidthCollapsesEditingFirstLikeExcel()
+    public void RibbonLane_HomeTab_AtHarnessWidthUsesExcelsCompactGroups()
     {
         StaTestRunner.Run(() =>
         {
@@ -62,14 +62,20 @@ public sealed partial class MainWindowAdaptiveRibbonTests
             if (!WindowReached(harness, 1067))
                 return;
 
-            // Excel at this width collapses only Editing and shows Number and Cells in their compact
-            // forms. FreeX's compact Font, Alignment and Number are still wider than Excel's, so Cells
-            // and Number may also collapse here; everything Excel ranks later must stay open.
+            // Excel at this width collapses only Editing (it also shows Sensitivity and Add-ins groups
+            // FreeX does not have) and shows Font, Alignment and Number in their three-row compact
+            // forms. FreeX must collapse nothing else, and must use the same compact forms.
             var states = harness.SelectedTabGroupStates;
             var description = harness.DescribeSelectedTabGroupStates();
-            states["Editing"].Should().Be(RibbonAdaptiveGroupState.Collapsed, description);
-            foreach (var group in new[] { "Clipboard", "Font", "Alignment", "Styles" })
-                states[group].Should().NotBe(RibbonAdaptiveGroupState.Collapsed, $"{group} stays open at 1067 DIP; {description}");
+            states.Where(entry => entry.Value == RibbonAdaptiveGroupState.Collapsed)
+                .Select(entry => entry.Key)
+                .Should().BeSubsetOf(["Editing"], description);
+            states["Font"].Should().Be(RibbonAdaptiveGroupState.SmallWithLabels, description);
+            states["Alignment"].Should().Be(RibbonAdaptiveGroupState.IconOnly, description);
+            states["Number"].Should().Be(RibbonAdaptiveGroupState.SmallWithLabels, description);
+            harness.SelectedTabGroupWidths["Font"].Should().BeLessThanOrEqualTo(165, description);
+            harness.SelectedTabGroupWidths["Alignment"].Should().BeLessThanOrEqualTo(145, description);
+            harness.SelectedTabGroupWidths["Number"].Should().BeLessThanOrEqualTo(110, description);
             harness.SelectedTabRibbonRightOverflowPx.Should().BeLessThanOrEqualTo(0.5, description);
         });
     }

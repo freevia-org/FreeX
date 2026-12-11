@@ -59,7 +59,14 @@ internal static class Win32
             SetWindowPos(handle, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             SetWindowPos(handle, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_SHOWWINDOW);
             BringWindowToTop(handle);
-            SetForegroundWindow(handle);
+            if (!SetForegroundWindow(handle) || GetForegroundWindow() != handle)
+            {
+                // Windows only lets the process that received the last input event take the foreground.
+                // When another app (e.g. a browser) holds it, a synthesized zero-distance mouse move makes
+                // this process the last-input owner without sending either app a key.
+                mouse_event(MOUSEEVENTF_MOVE, 0, 0, 0, UIntPtr.Zero);
+                SetForegroundWindow(handle);
+            }
         }
         finally
         {
@@ -197,6 +204,8 @@ internal static class Win32
         public int Left, Top, Right, Bottom;
     }
 
+    private const uint MOUSEEVENTF_MOVE = 0x0001;
+    [DllImport("user32.dll")] private static extern void mouse_event(uint flags, int dx, int dy, uint data, UIntPtr extraInfo);
     [DllImport("user32.dll")] private static extern IntPtr SetProcessDpiAwarenessContext(IntPtr value);
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumWindowsProc cb, IntPtr lParam);
     [DllImport("user32.dll")] private static extern bool EnumChildWindows(IntPtr parent, EnumWindowsProc cb, IntPtr lParam);

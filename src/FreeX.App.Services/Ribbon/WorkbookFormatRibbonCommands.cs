@@ -82,4 +82,12 @@ public static class WorkbookFormatRibbonCommands
             s => s.IsSelectedRangeStartUnderline,
             (s, on) => s.SetSelectedRangeUnderline(on),
             onApplied);
+
+    public static WorkbookToggleFormatCommand DoubleUnderline(
+        Func<WorkbookSession?> session,
+        Action<WorkbookCellEditResult, bool>? onApplied = null) =>
+        new(session,
+            s => s.IsSelectedRangeStartDoubleUnderline,
+            (s, on) => s.SetSelectedRangeDoubleUnderline(on),
+            onApplied);
 }

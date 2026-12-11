@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -525,10 +525,21 @@ public partial class MainWindow
             return false;
 
         var scopePrefix = RibbonMenuKeyTipScopePlanner.GetScopePrefix(_activeRibbonKeyTipItemsControl);
-        var match = RibbonKeyTipRouting.ResolveMenuItem(
-            GetEnabledActiveMenuItems(_activeRibbonKeyTipItemsControl),
-            keyTip,
-            scopePrefix);
+        // Key tips are scoped to the open menu level, as in Excel: in the Borders menu O is Bottom
+        // Border even though the Line Style submenu has a Dotted item keyed O. Only fall back to
+        // submenu items when no item of the open level answers to the key.
+        var directItems = GetDirectMenuItems(_activeRibbonKeyTipItemsControl)
+            .Where(item => item.IsEnabled)
+            .ToList();
+        var match = RibbonKeyTipRouting.ResolveMenuItem(directItems, keyTip, scopePrefix, includeSubmenus: false);
+        if (match is null &&
+            !RibbonKeyTipRouting.HasMenuItemKeyTipPrefix(directItems, keyTip, scopePrefix, includeSubmenus: false))
+        {
+            match = RibbonKeyTipRouting.ResolveMenuItem(
+                GetEnabledActiveMenuItems(_activeRibbonKeyTipItemsControl),
+                keyTip,
+                scopePrefix);
+        }
         if (match is null)
             return false;
 

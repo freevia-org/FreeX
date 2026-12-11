@@ -321,7 +321,7 @@ public static partial class FormulaAuditingService
             (!disabledCodes.Contains(InconsistentFormulaErrorCode) &&
                 IsInconsistentFormula(workbook, sheetId, address)) ||
             (!disabledCodes.Contains(FormulaOmitsAdjacentCellsErrorCode) &&
-                FormulaOmitsAdjacentCells(workbook, sheetId, cell)) ||
+                FormulaOmitsAdjacentCells(workbook, sheetId, address, cell)) ||
             (!disabledCodes.Contains(UnlockedFormulaCellsErrorCode) &&
                 IsUnlockedFormulaCell(workbook, cell)) ||
             IsInvalidDataValidationEntry(workbook, sheetId, address, cell);
@@ -428,7 +428,7 @@ public static partial class FormulaAuditingService
                     formulas.Add(new FormulaPattern(address, cell.FormulaText!, NormalizeFormulaPattern(address, cell.FormulaText!)));
                 }
 
-                if (checkOmittedAdjacentCells && FormulaOmitsAdjacentCells(workbook, sheet.Id, cell))
+                if (checkOmittedAdjacentCells && FormulaOmitsAdjacentCells(workbook, sheet.Id, address, cell))
                 {
                     yield return new FormulaErrorIssue(
                         sheet.Id,
@@ -501,6 +501,10 @@ public static partial class FormulaAuditingService
         if (formulas.Count < 3)
             yield break;
 
+        var patternsByAddress = new Dictionary<CellAddress, string>(formulas.Count);
+        foreach (var formula in formulas)
+            patternsByAddress[formula.Address] = formula.Pattern;
+
         formulas.Sort(groupByRow ? CompareFormulaPatternByRowThenColumn : CompareFormulaPatternByColumnThenRow);
 
         var runStart = 0;
@@ -516,7 +520,7 @@ public static partial class FormulaAuditingService
             var runCount = index - runStart;
             if (runCount >= 3)
             {
-                foreach (var issue in FindInconsistentFormulaRunIssues(sheet, formulas, runStart, runCount, flagged))
+                foreach (var issue in FindInconsistentFormulaRunIssues(sheet, formulas, runStart, runCount, flagged, patternsByAddress))
                     yield return issue;
             }
 
@@ -529,7 +533,8 @@ public static partial class FormulaAuditingService
         IReadOnlyList<FormulaPattern> formulas,
         int start,
         int count,
-        HashSet<CellAddress> flagged)
+        HashSet<CellAddress> flagged,
+        IReadOnlyDictionary<CellAddress, string> patternsByAddress)
     {
         var patternCounts = new Dictionary<string, int>(StringComparer.Ordinal);
         var majorityCount = 0;
@@ -552,6 +557,12 @@ public static partial class FormulaAuditingService
             if (patternCounts[outlier.Pattern] != 1)
                 continue;
 
+            // A formula that differs from its column but continues the pattern of a neighbour (a
+            // totals row under per-row totals, F7 = SUM(F2:F6) beside E7 = SUM(E2:E6)) is not
+            // inconsistent: Excel flags neither of the two directions there.
+            if (SharesPatternWithNeighbour(outlier, patternsByAddress))
+                continue;
+
             if (!flagged.Add(outlier.Address))
                 continue;
 
@@ -564,6 +575,22 @@ public static partial class FormulaAuditingService
                 "=" + outlier.FormulaText,
                 "The formula is inconsistent with nearby formulas.");
         }
+    }
+
+    private static bool SharesPatternWithNeighbour(
+        FormulaPattern formula,
+        IReadOnlyDictionary<CellAddress, string> patternsByAddress)
+    {
+        var address = formula.Address;
+        return Matches((int)address.Row - 1, (int)address.Col) ||
+               Matches((int)address.Row + 1, (int)address.Col) ||
+               Matches((int)address.Row, (int)address.Col - 1) ||
+               Matches((int)address.Row, (int)address.Col + 1);
+
+        bool Matches(int row, int col) =>
+            row >= 1 && col >= 1 &&
+            patternsByAddress.TryGetValue(new CellAddress(address.Sheet, (uint)row, (uint)col), out var pattern) &&
+            string.Equals(pattern, formula.Pattern, StringComparison.Ordinal);
     }
 
     private static int CompareFormulaPatternByRowThenColumn(FormulaPattern left, FormulaPattern right)
@@ -695,7 +722,7 @@ public static partial class FormulaAuditingService
 
             foreach (var (address, cell) in EnumerateFormulaIssueCandidates(sheet))
             {
-                if (cell.IgnoreFormulaError || !FormulaOmitsAdjacentCells(workbook, sheet.Id, cell))
+                if (cell.IgnoreFormulaError || !FormulaOmitsAdjacentCells(workbook, sheet.Id, address, cell))
                     continue;
 
                 yield return new FormulaErrorIssue(
@@ -746,8 +773,15 @@ public static partial class FormulaAuditingService
     private static bool IsUnlockedFormulaCell(Workbook workbook, Cell cell) =>
         cell.HasFormula && !workbook.GetStyle(cell.StyleId).Locked;
 
-    private static bool FormulaOmitsAdjacentCells(Workbook workbook, SheetId sheetId, Cell cell)
+    private static bool FormulaOmitsAdjacentCells(Workbook workbook, SheetId sheetId, CellAddress self, Cell cell)
     {
+        // Only a number next to the range counts as omitted, as in Excel: the row label left of
+        // =SUM(B2:E2) or the header above =SUM(B2:B6) is not data the formula left out. The formula's
+        // own cell never counts either.
+        bool HasNeighbourValue(CellAddress neighbour) =>
+            neighbour != self &&
+            HasNumberAt(workbook, neighbour);
+
         if (!cell.HasFormula || string.IsNullOrWhiteSpace(cell.FormulaText))
             return false;
 
@@ -765,19 +799,19 @@ public static partial class FormulaAuditingService
                 if (IsVerticalRange(range) && HasIncludedValues(workbook, range))
                 {
                     if (range.Start.Row > 1 &&
-                        HasNumberAt(workbook, new CellAddress(range.Start.Sheet, range.Start.Row - 1, range.Start.Col)))
+                        HasNeighbourValue(new CellAddress(range.Start.Sheet, range.Start.Row - 1, range.Start.Col)))
                         return true;
 
-                    if (HasNumberAt(workbook, new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col)))
+                    if (HasNeighbourValue(new CellAddress(range.End.Sheet, range.End.Row + 1, range.End.Col)))
                         return true;
                 }
 
                 if (IsHorizontalRange(range) && HasIncludedValues(workbook, range))
                 {
-                    if (range.Start.Col > 1 && HasNumberAt(workbook, new CellAddress(range.Start.Sheet, range.Start.Row, range.Start.Col - 1)))
+                    if (range.Start.Col > 1 && HasNeighbourValue(new CellAddress(range.Start.Sheet, range.Start.Row, range.Start.Col - 1)))
                         return true;
 
-                    if (HasNumberAt(workbook, new CellAddress(range.End.Sheet, range.End.Row, range.End.Col + 1)))
+                    if (HasNeighbourValue(new CellAddress(range.End.Sheet, range.End.Row, range.End.Col + 1)))
                         return true;
                 }
             }
