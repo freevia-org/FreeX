@@ -148,6 +148,23 @@ public sealed partial class MainWindowAdaptiveRibbonTests
 
         public bool CanUseRequestedWidth(double width) => _window.ActualWidth >= width - 1;
 
+        public double WindowActualWidth => _window.ActualWidth;
+
+        // Adaptive state of every group host in the selected tab, keyed by group header.
+        public IReadOnlyDictionary<string, RibbonAdaptiveGroupState> SelectedTabGroupStates =>
+            WpfTestTree.FindVisualSelfAndDescendants<RibbonGroupHost>(SelectedRibbonContentRoot)
+                .GroupBy(host => host.GroupName)
+                .ToDictionary(group => group.Key, group => group.First().LayoutState);
+
+        public double SelectedTabAdaptivePanelWidth =>
+            WpfTestTree.FindVisualSelfAndDescendants<RibbonAdaptivePanel>(SelectedRibbonContentRoot)
+                .FirstOrDefault()?.ActualWidth ?? 0;
+
+        public string DescribeSelectedTabGroupStates() =>
+            $"panel {SelectedTabAdaptivePanelWidth:0}: " + string.Join(", ",
+                WpfTestTree.FindVisualSelfAndDescendants<RibbonGroupHost>(SelectedRibbonContentRoot)
+                    .Select(host => $"{host.GroupName}={host.LayoutState}/{host.ActualWidth:0}"));
+
         // Drives the window across widths through the real resize path, as a live drag would, letting the
         // shared adaptive panel remeasure exactly as it does in production.
         public void ResizeThroughResizePath(IReadOnlyList<double> widths)

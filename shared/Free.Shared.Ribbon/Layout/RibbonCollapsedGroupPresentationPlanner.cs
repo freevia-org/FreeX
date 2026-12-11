@@ -16,7 +16,7 @@ public static class RibbonCollapsedGroupPresentationPlanner
         return new RibbonCollapsedGroupPresentation(
             group.Id,
             group.Header,
-            DeriveGroupKeyTip(group.Header, usedKeyTips),
+            ResolveGroupKeyTip(group, usedKeyTips),
             GetRepresentativeIcon(group),
             GetOverflowControls(group, includeOverflowSeparators));
     }
@@ -58,6 +58,19 @@ public static class RibbonCollapsedGroupPresentationPlanner
         }
 
         return controls;
+    }
+
+    /// <summary>The group's authored <see cref="RibbonGroup.CollapsedKeyTip"/> when it is free, else a derived one.</summary>
+    public static string ResolveGroupKeyTip(RibbonGroup group, ISet<string>? usedKeyTips = null)
+    {
+        ArgumentNullException.ThrowIfNull(group);
+        if (group.CollapsedKeyTip is { Length: > 0 } authored &&
+            (usedKeyTips is null || usedKeyTips.Add(authored)))
+        {
+            return authored;
+        }
+
+        return DeriveGroupKeyTip(group.Header, usedKeyTips);
     }
 
     public static string DeriveGroupKeyTip(string groupName, ISet<string>? usedKeyTips = null)

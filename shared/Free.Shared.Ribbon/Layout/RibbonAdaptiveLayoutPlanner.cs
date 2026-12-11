@@ -9,7 +9,19 @@ public static class RibbonAdaptiveLayoutPlanner
     public static RibbonAdaptiveGroupState[] Plan(
         double availableWidth,
         IReadOnlyList<RibbonAdaptiveGroup> groups,
-        double fixedChromeWidth = 0)
+        double fixedChromeWidth = 0) =>
+        Plan(availableWidth, groups, fixedChromeWidth, scalingPolicy: null);
+
+    /// <summary>
+    /// Plans group states, applying <paramref name="scalingPolicy"/> (matched against
+    /// <see cref="RibbonAdaptiveGroup.CatalogId"/>, else <see cref="RibbonAdaptiveGroup.Name"/>) before
+    /// the generic right-to-left fallback.
+    /// </summary>
+    public static RibbonAdaptiveGroupState[] Plan(
+        double availableWidth,
+        IReadOnlyList<RibbonAdaptiveGroup> groups,
+        double fixedChromeWidth,
+        IReadOnlyList<RibbonScalingStep>? scalingPolicy)
     {
         availableWidth = Math.Max(0, availableWidth - Math.Max(0, fixedChromeWidth));
         var states = new RibbonAdaptiveGroupState[groups.Count];
@@ -24,6 +36,31 @@ public static class RibbonAdaptiveLayoutPlanner
 
         if (width <= availableWidth)
             return states;
+
+        // An authored scaling policy reproduces the host application's own reduction sequence. Each
+        // step only applies when it moves the group to a smaller state that the group supports (its
+        // measured width shrinks); groups the policy does not mention fall through to the generic
+        // fallback below once the policy is exhausted.
+        if (scalingPolicy is { Count: > 0 })
+        {
+            foreach (var step in scalingPolicy)
+            {
+                if (width <= availableWidth)
+                    return states;
+
+                var index = IndexOf(groups, step.GroupId);
+                if (index < 0 || (int)states[index] >= (int)step.State)
+                    continue;
+
+                var currentWidth = WidthFor(groups[index], states[index]);
+                var targetWidth = WidthFor(groups[index], step.State);
+                if (targetWidth >= currentWidth - MinimumUsefulWidthDelta)
+                    continue;
+
+                states[index] = step.State;
+                width = width - currentWidth + targetWidth;
+            }
+        }
 
         while (width > availableWidth &&
                RibbonAdaptiveStateTransitions.TryFindNextFallback(
@@ -42,6 +79,19 @@ public static class RibbonAdaptiveLayoutPlanner
         }
 
         return states;
+    }
+
+    private const double MinimumUsefulWidthDelta = 0.5;
+
+    private static int IndexOf(IReadOnlyList<RibbonAdaptiveGroup> groups, string groupId)
+    {
+        for (var index = 0; index < groups.Count; index++)
+        {
+            if (string.Equals(groups[index].CatalogId ?? groups[index].Name, groupId, StringComparison.Ordinal))
+                return index;
+        }
+
+        return -1;
     }
 
     private static double WidthFor(RibbonAdaptiveGroup group, RibbonAdaptiveGroupState state) =>

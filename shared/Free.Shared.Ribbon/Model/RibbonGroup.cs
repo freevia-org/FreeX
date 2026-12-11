@@ -16,6 +16,14 @@ public sealed record RibbonGroupSizing(
     double? CompactPresentationMinimumWidth = null,
     int? MaximumRowsPerColumn = null)
 {
+    /// <summary>
+    /// Office keeps a group's large buttons (Paste, Sort &amp; Filter, Find &amp; Select) large while it
+    /// reduces the group's smaller commands to icons. When set, the icon-compact
+    /// <see cref="RibbonAdaptiveGroupState.SmallWithLabels"/> form and <see cref="RibbonAdaptiveGroupState.IconOnly"/>
+    /// keep <see cref="RibbonCommandLayoutKind.Large"/> controls large.
+    /// </summary>
+    public bool KeepLargeControlsWhenCompact { get; init; }
+
     /// <summary>Opt-in Office-style command compaction before a group becomes overflow-only.</summary>
     public static readonly RibbonGroupSizing OfficeAdaptive = new(new[]
     {
@@ -57,6 +65,14 @@ public sealed record RibbonGroup(
     /// continue to expose only the group's primary commands.
     /// </summary>
     public RibbonGroupLauncher? Launcher { get; init; }
+
+    /// <summary>
+    /// Optional authored key tip for the group's collapsed overflow button. Office uses a Z prefix
+    /// (Excel Home: ZL Clipboard, ZF Font, ZA Alignment, ZN Number, ZC Cells, ZE Editing) so it never
+    /// shadows the key tips of the commands inside the group. When absent, renderers derive one from
+    /// the header.
+    /// </summary>
+    public string? CollapsedKeyTip { get; init; }
 }
 
 /// <summary>Command and accessible tooltip metadata for a ribbon group's dialog launcher.</summary>

@@ -547,6 +547,7 @@ public static partial class AvaloniaRibbonRenderer
         {
             MinHeight = RibbonVisualMetrics.TabContentMinHeight,
             EnableIntermediateGroupPresentations = options.EnableIntermediateGroupPresentations,
+            ScalingPolicy = tab.ScalingPolicy,
         };
 
         var first = true;
@@ -555,8 +556,8 @@ public static partial class AvaloniaRibbonRenderer
         {
             if (!first)
                 panel.Children.Add(BuildGroupDivider(resolvedPalette));
-            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.DeriveGroupKeyTip(
-                group.Header,
+            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(
+                group,
                 usedGroupKeyTips);
             panel.Children.Add(new AvaloniaRibbonGroupHost(
                 group,
@@ -1824,6 +1825,14 @@ public static partial class AvaloniaRibbonRenderer
     {
         if (control is RibbonSeparator or RibbonRowBreak or RibbonComboBox or RibbonCheckBox)
             return control;
+
+        if (group.Sizing.KeepLargeControlsWhenCompact &&
+            control.PreferredLayout == RibbonCommandLayoutKind.Large &&
+            (state == RibbonAdaptiveGroupState.IconOnly ||
+             state == RibbonAdaptiveGroupState.SmallWithLabels && group.Sizing.CompactControlsAsIcons))
+        {
+            return control;
+        }
 
         return state switch
         {
@@ -3783,6 +3792,8 @@ public static partial class AvaloniaRibbonRenderer
 
         public bool EnableIntermediateGroupPresentations { get; init; }
 
+        public IReadOnlyList<RibbonScalingStep>? ScalingPolicy { get; init; }
+
         protected override Size MeasureOverride(Size availableSize)
         {
             var children = Children.ToList();
@@ -3791,7 +3802,7 @@ public static partial class AvaloniaRibbonRenderer
             var spacing = GroupSpacing * Math.Max(0, children.Count - 1);
 
             if (EnableIntermediateGroupPresentations)
-                return MeasureWithIntermediatePresentations(children, hosts, infinite, availableSize, spacing);
+                return MeasureWithIntermediatePresentations(children, hosts, infinite, availableSize, spacing, ScalingPolicy);
 
             foreach (var child in children)
                 child.Measure(infinite);
@@ -3835,7 +3846,8 @@ public static partial class AvaloniaRibbonRenderer
             IReadOnlyList<AvaloniaRibbonGroupHost> hosts,
             Size infinite,
             Size availableSize,
-            double spacing)
+            double spacing,
+            IReadOnlyList<RibbonScalingStep>? scalingPolicy)
         {
             var available = double.IsInfinity(availableSize.Width) ? double.MaxValue : availableSize.Width;
             foreach (var host in hosts)
@@ -3864,7 +3876,8 @@ public static partial class AvaloniaRibbonRenderer
                         AvaloniaRibbonGroupHost.CollapsedWidth,
                         entry.Host.GroupId))
                     .ToList(),
-                fixedChromeWidth: nonHostWidth + spacing);
+                fixedChromeWidth: nonHostWidth + spacing,
+                scalingPolicy: scalingPolicy);
             for (var index = 0; index < orderedHosts.Count; index++)
                 orderedHosts[index].Host.LayoutState = states[index];
 

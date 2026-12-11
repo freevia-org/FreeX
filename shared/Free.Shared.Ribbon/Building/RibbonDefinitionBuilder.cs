@@ -29,6 +29,7 @@ public sealed class RibbonTabBuilder
     private readonly string? _keyTip;
     private readonly RibbonTabContext? _context;
     private readonly List<RibbonGroup> _groups = new();
+    private readonly List<RibbonScalingStep> _scalingPolicy = new();
 
     internal RibbonTabBuilder(string id, string header, string? keyTip, RibbonTabContext? context)
     {
@@ -46,7 +47,17 @@ public sealed class RibbonTabBuilder
         return this;
     }
 
-    internal RibbonTab Build() => new(_id, _header, _keyTip, _context, _groups.ToArray());
+    /// <summary>Appends the next size reduction of this tab's scaling policy (applied in call order).</summary>
+    public RibbonTabBuilder Scale(string groupId, RibbonAdaptiveGroupState state)
+    {
+        _scalingPolicy.Add(new RibbonScalingStep(groupId, state));
+        return this;
+    }
+
+    internal RibbonTab Build() => new(_id, _header, _keyTip, _context, _groups.ToArray())
+    {
+        ScalingPolicy = _scalingPolicy.Count > 0 ? _scalingPolicy.ToArray() : null
+    };
 }
 
 public sealed class RibbonGroupBuilder
@@ -58,6 +69,7 @@ public sealed class RibbonGroupBuilder
     private readonly List<RibbonControl> _controls = new();
     private RibbonGroupSizing _sizing = RibbonGroupSizing.Default;
     private RibbonGroupLauncher? _launcher;
+    private string? _collapsedKeyTip;
 
     internal RibbonGroupBuilder(string id, string header, string? keyTip, int priority)
     {
@@ -198,9 +210,17 @@ public sealed class RibbonGroupBuilder
         return this;
     }
 
+    /// <summary>The key tip the group's collapsed overflow button shows (Excel uses Z + a letter, e.g. ZN).</summary>
+    public RibbonGroupBuilder CollapsedKeyTip(string keyTip)
+    {
+        _collapsedKeyTip = keyTip;
+        return this;
+    }
+
     internal RibbonGroup Build() => new(_id, _header, _keyTip, _priority, _controls.ToArray(), _sizing)
     {
-        Launcher = _launcher
+        Launcher = _launcher,
+        CollapsedKeyTip = _collapsedKeyTip
     };
 }
 
