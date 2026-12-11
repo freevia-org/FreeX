@@ -280,6 +280,17 @@ public sealed partial class MainWindow
         ApplyOptionsCheckBoxChrome(formulaAutoCompleteBox);
         AutomationProperties.SetAutomationId(formulaAutoCompleteBox, "OptionsFormulaAutoCompleteCheckBox");
 
+        // Excel's Formulas > Error Checking > "Enable background error checking": off hides every
+        // green triangle and smart tag while leaving the individual rules (and Formulas > Error
+        // Checking) untouched.
+        var enableErrorCheckingBox = new CheckBox
+        {
+            Content = StripDisplayMnemonic(UiText.Get("Options_EnableErrorChecking")),
+            IsChecked = current.ErrorCheckingEnabled,
+        };
+        ApplyOptionsCheckBoxChrome(enableErrorCheckingBox);
+        AutomationProperties.SetAutomationId(enableErrorCheckingBox, "OptionsEnableErrorCheckingCheckBox");
+
         var errorRuleBoxes = new Dictionary<string, CheckBox>(StringComparer.OrdinalIgnoreCase);
         var errorRulesPanel = new StackPanel { Spacing = 0 };
         foreach (var rule in FormulaErrorCheckingRuleCatalog.SupportedRules)
@@ -349,6 +360,8 @@ public sealed partial class MainWindow
             OptionsSectionHeader(OptionsText("Options_WorkingWithFormulas"), topMargin: 18),
             OptionsToggleRow(r1c1Box, new Thickness(0, 0, 0, 6)),
             OptionsToggleRow(formulaAutoCompleteBox, new Thickness(0, 0, 0, 4)),
+            OptionsSectionHeader(OptionsText("Options_ErrorCheckingHeader"), topMargin: 18),
+            OptionsToggleRow(enableErrorCheckingBox, new Thickness(0, 0, 0, 4)),
             OptionsSectionHeader(OptionsText("Options_ErrorCheckingRules"), topMargin: 18),
             OptionsDescription(OptionsText("Options_EnableBackgroundErrorChecksFor"), bottomMargin: 8),
             errorRulesPanel);
@@ -361,7 +374,9 @@ public sealed partial class MainWindow
         // lower under its heading in WPF, gain the most.
         // The four multi-threaded calculation rows (after the iteration row) take a 1 px lead like
         // the iterative checkbox row; they were added after the WPF capture was measured.
-        double[] formulasWpfRowLead = [2, 2, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 3, 1];
+        // The Error Checking header and its "Enable background error checking" row (indexes 14-15)
+        // follow the other section header/toggle row leads.
+        double[] formulasWpfRowLead = [2, 2, 1, 0, 1, 1, 0, 1, 1, 1, 0, 1, 1, 0, 1, 1, 1, 3, 1];
         for (var index = 0; index < formulasPanel.Children.Count && index < formulasWpfRowLead.Length; index++)
         {
             var row = formulasPanel.Children[index];
@@ -1390,7 +1405,7 @@ public sealed partial class MainWindow
                     userNameBox.Text,
                     calcAutoButton.IsChecked == true,
                     r1c1Box.IsChecked == true,
-                    current.ErrorCheckingEnabled,
+                    enableErrorCheckingBox.IsChecked == true,
                     current.ProofingIgnoreUppercase,
                     ignoreNumbersBox.IsChecked == true,
                     showFormulaBarBox.IsChecked == true,
