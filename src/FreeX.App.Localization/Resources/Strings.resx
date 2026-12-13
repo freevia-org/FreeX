@@ -15291,7 +15291,7 @@ A new blank workbook was opened instead.</value>
     <value>Blank Workbook</value>
   </data>
   <data name="CellShift_ShiftCellsRight" xml:space="preserve">
-    <value>Shift cells _right</value>
+    <value>Shift cells r_ight</value>
   </data>
   <data name="HeaderFooterPicture_ResetSizeAutomationName" xml:space="preserve">
     <value>Reset picture size</value>

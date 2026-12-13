@@ -296,6 +296,16 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
         public int RowCountWithValues => _workbook.Sheets[0].GetOccupiedCellMap().Count();
 
+        public void SetText(uint row, uint col, string value)
+        {
+            var sheet = _workbook.Sheets[0];
+            sheet.SetCell(new CellAddress(sheet.Id, row, col), new TextValue(value));
+            PumpDispatcher();
+        }
+
+        public double? RowHeight(uint row) =>
+            _workbook.Sheets[0].RowHeights.TryGetValue(row, out var height) ? height : null;
+
         public void SetNumber(uint row, uint col, double value)
         {
             var sheet = _workbook.Sheets[0];

@@ -39,4 +39,25 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.CellStyleAt(1, 1).NumberFormat.Should().Be("0%");
         });
     }
+
+    [Fact]
+    public void HomeAngleCounterclockwiseKeyTip_RotatesAndGrowsTheRowLikeExcel()
+    {
+        RunSta(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetText(1, 1, "Item");
+            harness.SelectRange(1, 1, 1, 1);
+
+            harness.EnterKeyTipScope("TopLevel");
+            harness.HandleKeyTip(Key.H);
+            harness.HandleKeyTip(Key.F);
+            harness.HandleKeyTip(Key.Q);
+            harness.HandleKeyTip(Key.O);
+
+            harness.CellStyleAt(1, 1).TextRotation.Should().Be(45);
+            // Excel grows row 1 from 15pt to 29pt here.
+            harness.RowHeight(1).Should().BeGreaterThan(20);
+        });
+    }
 }

@@ -63,7 +63,12 @@ public sealed class CellShiftDialog : Window
         if (_buttons.Count > 0)
             _buttons[0].IsChecked = true;
 
+        // Excel's Insert/Delete dialog has plain OK/Cancel, so Alt+C reaches "Entire column" alone
+        // (a shared access key only moves focus between its targets instead of choosing one).
         var buttons = DialogButtonRowFactory.Create(Accept, buttonWidth: 72);
+        foreach (var dialogButton in buttons.Children.OfType<Button>())
+            if (dialogButton.Content is string label)
+                dialogButton.Content = label.Replace("_", "", StringComparison.Ordinal);
         DockPanel.SetDock(buttons, Dock.Bottom);
         root.Children.Add(buttons);
 

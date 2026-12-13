@@ -93,4 +93,22 @@ public class AutoFitSizingServiceRotationTests
         height.Should().BeLessThanOrEqualTo(AutoFitSizingService.MaximumRowHeight);
         height.Should().BeGreaterThanOrEqualTo(AutoFitSizingService.MinimumRowHeight);
     }
+
+    [Theory]
+    // Excel 365 AutoFit for Calibri 11 in a 14.5pt-default sheet, in points.
+    [InlineData("Price", 45, 29)]
+    [InlineData("Quantity", 45, 39.5)]
+    [InlineData("A longer header text", 45, 74.5)]
+    [InlineData("Quantity", 90, 42.5)]
+    [InlineData("A longer header text", 90, 92.5)]
+    [InlineData("A longer header text", 30, 59)]
+    public void EstimateRowHeight_TurnedText_IsCloseToExcelsAutoFit(string text, int rotation, double excelPoints)
+    {
+        const double pixelsPerPoint = 96.0 / 72.0;
+        var pixels = AutoFitSizingService.EstimateRowHeight(
+            [new AutoFitCellText(text, TextRotation: rotation)],
+            defaultHeight: 14.5 * pixelsPerPoint);
+
+        (pixels / pixelsPerPoint).Should().BeApproximately(excelPoints, 3.5);
+    }
 }
