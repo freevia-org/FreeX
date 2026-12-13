@@ -456,7 +456,7 @@ public static class WorkbookExportPrintPlanner
             return true;
         }
 
-        if (sheet.GetUsedRange() is { } usedRange)
+        if (PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange()) is { } usedRange)
         {
             printRange = usedRange;
             rangeSource = WorkbookExportPrintRangeSource.UsedRange;
@@ -498,7 +498,7 @@ public static class WorkbookExportPrintPlanner
                 return areas;
         }
 
-        if (sheet.GetUsedRange() is { } usedRange)
+        if (PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange()) is { } usedRange)
             return [new SheetRangeRequest(sheet, usedRange, WorkbookExportPrintRangeSource.UsedRange)];
 
         return [];

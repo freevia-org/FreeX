@@ -725,8 +725,10 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         // wrapped rows need a different normalization to match the visible autofit.
         if (xlsxHeight <= 20.0)
         {
+            // A whole-point cached height (Excel for Mac writes these, e.g. ht="20" for a row
+            // auto-fitted to a 16pt font) is the height Excel shows, so it is kept as is.
             var normalizedPoints = Math.Floor(xlsxHeight);
-            if (normalizedPoints <= 0 || Math.Abs(normalizedPoints - xlsxHeight) < 0.001)
+            if (normalizedPoints <= 0)
                 return false;
 
             height = RowHeightPointsToPixels(normalizedPoints);

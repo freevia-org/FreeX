@@ -31,7 +31,7 @@ namespace FreeX.App.Services;
 /// so existing tests and usages that supply fixed geometry are unaffected.
 /// </para>
 /// </summary>
-public static class WorkbookPdfContentBuilder
+public static partial class WorkbookPdfContentBuilder
 {
     private static readonly PdfColor GridStrokeColor  = new(196, 202, 210);
     private static readonly PdfColor TitleFillColor   = new(238, 242, 247);
@@ -242,6 +242,11 @@ public static class WorkbookPdfContentBuilder
 
         // ── Draw cell fills and text ───────────────────────────────────────────
         var validationCircleCellBounds = new List<LayoutRect>();
+        // Excel paints every cell's fill and border before any text, so text that overflows into an
+        // empty neighbor stays visible over that neighbor's fill. Text ops are collected here and
+        // appended after the cell pass.
+        var textOps = new List<PdfDrawOp>();
+        var pageGrid = new PdfPageCellGrid(contentPlan, sheet, colXs, colWidths, rowYs, rowHeights);
         foreach (var cell in contentPlan.Cells)
         {
             var rowIndex = FindRowIndex(contentPlan.Rows, cell.Row);
@@ -260,6 +265,20 @@ public static class WorkbookPdfContentBuilder
                 validationCircleCellBounds.Add(new LayoutRect(x, y, w, h));
 
             var style = workbook.GetStyle(cell.StyleId);
+
+            // A merged area prints as one cell: the top-left cell's fill covers the whole area, its
+            // text is laid out across it, and only the area's outer border edges print. The other
+            // cells of the area contribute only the outer edges of their own borders.
+            var merge = pageGrid.GetMerge(cell.Row, cell.Column);
+            if (merge is { } mergeArea)
+            {
+                DrawCellBorders(ops, PdfPageCellGrid.OuterEdgesOnly(style, mergeArea, cell.Row, cell.Column),
+                    cell.ConditionalStyle, x, y, w, h, sheet.PrintBlackAndWhite, workbook.Theme);
+                if (mergeArea.Start.Row != cell.Row || mergeArea.Start.Col != cell.Column)
+                    continue;
+                if (pageGrid.TryGetMergeBounds(mergeArea, out var mx, out var my, out var mw, out var mh))
+                    (x, y, w, h) = (mx, my, mw, mh);
+            }
             // R72-render-cf-visual-4-1: a conditional-format fill (color scale or a matched
             // highlight/AboveAverage rule) overrides the cell's raw style fill, matching the WPF PDF
             // path (which reads DisplayCell.Style already merged with CF by the viewport) and the
@@ -290,7 +309,8 @@ public static class WorkbookPdfContentBuilder
             // overrides the raw style's border on that edge, matching the CF fill override immediately
             // above -- previously an Excel-authored dxf border (e.g. a CF-highlighted totals row) never
             // drew here even though the raw R127 fix above already drew a plain, non-CF border.
-            DrawCellBorders(ops, style, cell.ConditionalStyle, x, y, w, h, bw, workbook.Theme);
+            if (merge is null)
+                DrawCellBorders(ops, style, cell.ConditionalStyle, x, y, w, h, bw, workbook.Theme);
 
             var isEffectivelyRightToLeft = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
                 style.ReadingOrder, sheet.IsRightToLeft);
@@ -321,97 +341,12 @@ public static class WorkbookPdfContentBuilder
 
             if (!string.IsNullOrEmpty(cell.DisplayText))
             {
-                // Font size honors the sheet's Scale%/Fit-to-pages ratio in both directions (shrink AND
-                // grow, matching the grid geometry above) -- Excel's Page Setup scaling shrinks/grows
-                // printed text along with everything else, matching the WPF print path's single
-                // ScaleTransform over the whole content area (which also rescales text overlay font
-                // sizes uncapped -- see RescaleTextOverlays). Preserve the authored point size
-                // before scaling; only unset/non-finite values use the workbook's default size.
-                // Thus 50% and 200% scales on an 18pt cell yield 9pt and 36pt, respectively.
-                //
-                // Use effectiveScaleRatio (scaleRatio further adjusted by ComputeActualGridSizes'
-                // defensive fit-to-page correction), not the raw scaleRatio -- otherwise a fit-to-N-pages
-                // sheet whose already-resolved page count matches its target (so CalculateEffectiveScalePercent
-                // reports ~100%) shrinks the cell grid geometry via the defensive correction but leaves
-                // text rendered at the unscaled size, producing oversized text that overflows its
-                // now-smaller cell.
-                // freex-conditional-format-F1: a matched CF rule's Bold/Italic/FontColor override the
-                // cell's raw style the same way the on-screen grid does (ViewportConditionalFormatEvaluator.
-                // MergeStyles). An explicit CF Bold/Italic decision wins, including false; an
-                // unspecified attribute preserves the base style. The bool fallback retains the
-                // legacy positive-delta convention for plans without explicit decision metadata.
-                // FontColor replaces the resolved base color when the CF rule sets one.
-                var cfStyle = cell.ConditionalStyle;
-                var effectiveBold = cell.IsTitle ||
-                    (cfStyle?.BoldOverride ?? (style.Bold || (cfStyle?.Bold ?? false)));
-                var effectiveItalic = cfStyle?.ItalicOverride ??
-                    (style.Italic || (cfStyle?.Italic ?? false));
-                var textScale = effectiveScaleRatio;
-                var fontSize  = (double.IsFinite(style.FontSize) && style.FontSize > 0
-                    ? style.FontSize : CellStyle.Default.FontSize) * textScale;
-                var fontFace  = ToPdfFontFace(effectiveBold, effectiveItalic);
-                // B&W mode: force font colour to black regardless of style.
-                var fontColor = bw
-                    ? PdfColor.Black
-                    : ToPdfColor(cfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme));
-                var displayText = PdfWinAnsiTextCapability.Truncate(cell.DisplayText, 64);
-
-                // Resolve the cell's effective horizontal alignment the same way the on-screen
-                // GridView viewport does (GridView.Rendering.cs + CellTextOrientationLayoutPlanner):
-                // General resolves to Right for numeric/date content (left in a right-to-left
-                // context) and Left otherwise; explicit Left/Center/Right/Justify/Distributed/Fill
-                // are honored as authored. Without this, every cell -- including right-aligned
-                // numbers and centered titles -- rendered flush-left in the exported PDF (R53
-                // fix-one-path-miss-twin-sweep-4).
-                var rawCell = sheet.GetCell(cell.Row, cell.Column);
-                var isNumeric = rawCell?.Value is NumberValue or DateTimeValue;
-                var effectiveAlign = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
-                    style.HorizontalAlignment, isNumeric, isEffectivelyRightToLeft);
-
-                // Format Cells > Alignment > Indent, converted from the same 8px-per-level unit the
-                // GridView viewport uses (GridView.Rendering.cs) into PDF points and scaled with the
-                // sheet's Scale%/Fit-to-pages ratio like everything else in this cell rect.
-                var indentPt = style.IndentLevel * 8.0 * (SheetPdfPageSetupResolver.PdfPointsPerInch / 96.0) * textScale;
-
-                var textWidth = measurer.Measure(
-                    displayText, null, fontSize, effectiveBold, effectiveItalic).Width;
-
-                var textX = effectiveAlign switch
-                {
-                    // Right: anchor the text's right edge inside the cell (minus a matching pad and
-                    // the indent). Deliberately not clamped to the cell's left edge -- a too-wide
-                    // right-aligned value should overflow leftward, exactly like Excel and the
-                    // viewport (see CalculateLayout's identical comment).
-                    HorizontalAlignment.Right => x + w - textWidth - (2.0 * textScale) - indentPt,
-                    HorizontalAlignment.Center
-                        or HorizontalAlignment.Justify
-                        or HorizontalAlignment.Distributed => x + ((w - textWidth) / 2.0),
-                    // Fill: matches the on-screen GridView (DoesHorizontalAlignmentConsumeIndent excludes
-                    // Fill) and the canonical CellTextOrientationLayoutPlanner (Fill => cellRect.Left + 2,
-                    // no indent term) -- Excel's Format Cells indent stepper is disabled for Fill, so any
-                    // leftover nonzero IndentLevel on a Fill-aligned cell must not shift the text.
-                    HorizontalAlignment.Fill => x + (2.0 * textScale),
-                    // R96-render-cf-databar-iconset-1: an icon-set glyph with ShowValue reserves a
-                    // left gutter the same way the on-screen grid does (ConditionalIconCellLayoutPlanner),
-                    // so left-anchored text doesn't overlap the glyph. Scoped to the common default/Left
-                    // case rather than every alignment -- Center/Right/Justify/Distributed text sharing a
-                    // cell with an icon set is a rarer combination left for a follow-up.
-                    _ => x + (2.0 * textScale) + indentPt + iconGutterPt
-                };
-
-                // Text inset/baseline scale with the grid so text stays proportionally placed
-                // within its (now possibly shrunk) cell rect.
-                var baseline = y + (3.0 * textScale);
-                ops.Add(new PdfText(
-                    textX,
-                    baseline,
-                    fontSize,
-                    fontFace,
-                    fontColor,
-                    displayText,
-                    style.ResolveEffectiveFontName(workbook.Theme)));
+                AddCellTextOps(textOps, workbook, sheet, cell, style, pageGrid, merge is not null,
+                    x, y, w, h, effectiveScaleRatio, iconGutterPt, isEffectivelyRightToLeft, measurer);
             }
         }
+
+        ops.AddRange(textOps);
 
         // ── Gridlines ─────────────────────────────────────────────────────────
         if (sheet.PrintGridlines)

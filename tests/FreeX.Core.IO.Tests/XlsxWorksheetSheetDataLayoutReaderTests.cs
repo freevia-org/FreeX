@@ -197,6 +197,25 @@ public sealed class XlsxWorksheetSheetDataLayoutReaderTests
     }
 
     [Fact]
+    public void ReadSheetDataLayout_KeepsWholePointCachedHeightWithoutCustomFlag()
+    {
+        // Excel for Mac saves auto-fitted rows as whole points without customHeight (a row sized
+        // for a 16pt font is ht="20"); Excel shows them at that height, so they must not fall back
+        // to the sheet's default height.
+        var worksheet = new XDocument(
+            new XElement(WorksheetNs + "worksheet",
+                new XElement(WorksheetNs + "sheetData",
+                    new XElement(
+                        WorksheetNs + "row",
+                        new XAttribute("r", "1"),
+                        new XAttribute("ht", "20")))));
+
+        var layout = XlsxWorksheetRowColumnLayoutReader.ReadSheetDataLayout(worksheet, WorksheetNs);
+
+        layout.RowColumnLayout.RowHeights[1].Should().BeApproximately(27, 0.0001);
+    }
+
+    [Fact]
     public void LoadSheetDataLayout_UsesDirectSheetDataAndColumnScans()
     {
         var rowColumnSource = Source("XlsxWorksheetRowColumnLayoutReader.cs");

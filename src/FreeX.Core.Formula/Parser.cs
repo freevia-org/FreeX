@@ -1177,6 +1177,9 @@ public sealed class Parser
                 $"Expected a defined name after '{bracketIndexText}!' at position {Current.Position}");
 
         var nameToken = Advance();
+        // External reference [0] is the workbook itself: Excel's [0]!Name is the local Name.
+        if (bracketIndexText == "[0]")
+            return new NamedRangeNode(nameToken.Value);
         return new NamedRangeNode(bracketIndexText + "!" + nameToken.Value);
     }
 
