@@ -256,11 +256,14 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
     {
         var element = new XElement(worksheetNs + "iconFilter");
         if (!string.IsNullOrWhiteSpace(iconFilter.IconSet))
-            element.SetAttributeValue("iconSet", iconFilter.IconSet);
-        if (iconFilter.IconIdRaw is not null)
-            element.SetAttributeValue("iconId", iconFilter.IconIdRaw);
-        else if (iconFilter.IconId is not null)
-            element.SetAttributeValue("iconId", iconFilter.IconId.Value.ToString(CultureInfo.InvariantCulture));
+            element.SetAttributeValue("iconSet", XlsxAutoFilterXmlCodec.IsNoIconFilter(iconFilter) ? "3Arrows" : iconFilter.IconSet);
+        if (!XlsxAutoFilterXmlCodec.IsNoIconFilter(iconFilter))
+        {
+            if (iconFilter.IconIdRaw is not null)
+                element.SetAttributeValue("iconId", iconFilter.IconIdRaw);
+            else if (iconFilter.IconId is not null)
+                element.SetAttributeValue("iconId", iconFilter.IconId.Value.ToString(CultureInfo.InvariantCulture));
+        }
 
         XlsxWorksheetNativeMetadataHelpers.ApplyNativeAttributesIfMissing(element, iconFilter.NativeAttributes);
 
@@ -440,19 +443,7 @@ internal static class XlsxWorksheetAutoFilterXmlMapper
 
     private static WorksheetAutoFilterIconFilterModel? ReadIconFilter(XElement? iconFilter)
     {
-        if (iconFilter is null)
-            return null;
-
-        var nativeAttributes = iconFilter.Attributes()
-            .Where(attribute =>
-                !IsWorksheetAutoFilterModeledAttribute(attribute, "iconSet") &&
-                !IsWorksheetAutoFilterModeledAttribute(attribute, "iconId"))
-            .ToDictionary(attribute => attribute.Name.ToString(), attribute => attribute.Value, StringComparer.Ordinal);
-        return new WorksheetAutoFilterIconFilterModel(
-            IconSet: iconFilter.Attribute("iconSet")?.Value,
-            IconId: XlsxXmlAttributeReader.ReadIntAttribute(iconFilter, "iconId"),
-            IconIdRaw: iconFilter.Attribute("iconId")?.Value,
-            NativeAttributes: nativeAttributes.Count == 0 ? null : nativeAttributes);
+        return XlsxAutoFilterXmlCodec.ReadIconFilter(iconFilter);
     }
 
     private static WorksheetAutoFilterDynamicFilterModel? ReadDynamicFilter(XElement? dynamicFilter)

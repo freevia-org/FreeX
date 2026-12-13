@@ -68,7 +68,6 @@ public sealed partial class XlsxFileAdapter
         sheet.EvenPageFooterPictures = layout.HeaderFooterPictures.EvenPageFooter;
         sheet.CodeName = layout.CodeName;
         sheet.AutoFilter = layout.AutoFilter;
-        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet);
         sheet.UsePrinterDefaults = layout.UsePrinterDefaults;
         sheet.PrintCopies = layout.PrintCopies;
         sheet.FitToPage = layout.FitToPage;
@@ -428,6 +427,10 @@ public sealed partial class XlsxFileAdapter
         sheet.OleObjects.AddRange(layout.OleObjects);
         foreach (var conditionalFormat in layout.AdvancedConditionalFormats)
             sheet.ConditionalFormats.Add(RemapConditionalFormat(conditionalFormat, sheet.Id));
+        // Icon AutoFilter criteria need the fully loaded conditional-format rules. Apply them
+        // before generic AutoFilter materialization reclassifies persisted hidden rows.
+        XlsxWorksheetAutoFilterMapper.MaterializeIconFilters(sheet, workbook);
+        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet, workbook);
         foreach (var ignoredErrorAddress in layout.IgnoredErrors.ExpandedCells)
         {
             var address = new CellAddress(sheet.Id, ignoredErrorAddress.Row, ignoredErrorAddress.Col);

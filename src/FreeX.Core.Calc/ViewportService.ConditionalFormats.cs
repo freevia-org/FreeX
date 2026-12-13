@@ -66,6 +66,31 @@ public sealed partial class ViewportService
         return context;
     }
 
+    /// <summary>
+    /// Returns the icon that the viewport renderer would display for a cell, including conditional
+    /// format priority, Stop If True suppression, formula thresholds, reverse order, and per-bucket
+    /// icon overrides. AutoFilter's icon criteria use this same result so filtering and display do
+    /// not maintain separate interpretations of an icon set.
+    /// </summary>
+    public ConditionalFormatIcon? GetEffectiveConditionalIcon(
+        Workbook workbook,
+        CellAddress address,
+        ScalarValue? effectiveValue = null)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        var sheet = workbook.GetSheet(address.Sheet);
+        if (sheet is null)
+            return null;
+
+        var value = effectiveValue ?? sheet.GetValue(address);
+        return EvaluateConditionalIcon(
+            sheet,
+            address,
+            value,
+            workbook,
+            BuildConditionalFormatContext(sheet, workbook));
+    }
+
     private static CfStyleResult? EvaluateConditionalFormats(
         Sheet sheet,
         CellAddress addr,

@@ -1,6 +1,8 @@
 using FreeX.Core.Commands;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
+using FreeX.Core.Calc;
+using FreeX.App.Presentation.ConditionalFormatting;
 
 namespace FreeX.App.Presentation.Filtering;
 
@@ -64,6 +66,7 @@ public static class AutoFilterDropdownMenuPlanner
         var sortLabels = GetSortLabels(filterKind, textProvider);
         var filterEntry = AutoFilterMenuCatalog.CreateFilterFamilyEntry(filterKind, textProvider);
         var colorOptions = CollectColorOptions(workbook, sheet, plan, textProvider);
+        var iconOptions = CollectIconOptions(workbook, sheet, plan, textProvider);
 
         // R87-commands-autofilter-sort-5-2: "Clear Filter From <Column>" must reflect whether THIS
         // column carries an active filter criterion, not whether ANY column in the AutoFilter range
@@ -86,6 +89,8 @@ public static class AutoFilterDropdownMenuPlanner
         entries.Add(new(textProvider.Format("AutoFilter_ClearFilterFrom", headerText), AutoFilterMenuEntryKind.ClearFilter, isEnabled: hasActiveFilter));
         if (colorOptions.Count > 0)
             entries.Add(new AutoFilterMenuEntry(textProvider.Get("AutoFilter_FilterByColor"), AutoFilterMenuEntryKind.FilterByColor));
+        if (iconOptions.Count > 0)
+            entries.Add(new AutoFilterMenuEntry(textProvider.Get("AutoFilter_FilterByIcon"), AutoFilterMenuEntryKind.FilterByIcon));
         entries.Add(filterEntry);
         entries.Add(CreateSeparator());
         entries.Add(new AutoFilterMenuEntry(textProvider.Get("AutoFilter_Search"), AutoFilterMenuEntryKind.Search));
@@ -103,7 +108,8 @@ public static class AutoFilterDropdownMenuPlanner
             filterKind,
             entries,
             colorOptions,
-            AutoFilterMenuCatalog.CreateSections(entries, textProvider));
+            AutoFilterMenuCatalog.CreateSections(entries, textProvider),
+            iconOptions);
     }
 
     private static AutoFilterMenuEntry CreateSeparator() =>
@@ -273,6 +279,66 @@ public static class AutoFilterDropdownMenuPlanner
         return options;
     }
 
+    private static IReadOnlyList<AutoFilterIconOption> CollectIconOptions(
+        Workbook? workbook,
+        Sheet sheet,
+        AutoFilterDropdownPlan plan,
+        IAutoFilterMenuTextProvider textProvider)
+    {
+        if (workbook is null)
+            return [];
+
+        var filterColumn = plan.Range.Start.Col + plan.FilterColumnOffset;
+        var viewport = new ViewportService();
+        var icons = new HashSet<(string Style, int Id)>(new IconKeyComparer());
+        var hasNoIcon = false;
+        var firstRow = AutoFilterRangeResolver.GetFilterableFirstRow(sheet, plan.Range);
+        var lastRow = AutoFilterRangeResolver.GetFilterableLastRow(sheet, plan.Range);
+        for (var row = firstRow; row <= lastRow; row++)
+        {
+            var address = new CellAddress(sheet.Id, row, filterColumn);
+            var icon = viewport.GetEffectiveConditionalIcon(workbook, address, sheet.GetValue(address));
+            if (icon is { } value)
+                icons.Add((value.Style, value.IconIndex));
+            else
+                hasNoIcon = true;
+        }
+
+        var styleOrder = ConditionalFormatIconSetCatalog.GalleryOptions
+            .Select((option, index) => (option.Style, index))
+            .ToDictionary(item => item.Style, item => item.index, StringComparer.OrdinalIgnoreCase);
+        var options = icons
+            .OrderBy(item => styleOrder.TryGetValue(item.Style, out var index) ? index : int.MaxValue)
+            .ThenBy(item => item.Style, StringComparer.OrdinalIgnoreCase)
+            .ThenBy(item => item.Id)
+            .Select(item => new AutoFilterIconOption(
+                FormatIconLabel(item.Style, item.Id, textProvider), item.Style, item.Id))
+            .ToList();
+        if (hasNoIcon)
+            options.Add(new AutoFilterIconOption(textProvider.Get("AutoFilter_NoCellIcon"), "NoIcons", 0, IsNoIcon: true));
+        return options;
+    }
+
+    private static string FormatIconLabel(
+        string style,
+        int iconId,
+        IAutoFilterMenuTextProvider textProvider)
+    {
+        var option = ConditionalFormatIconSetCatalog.GalleryOptions
+            .FirstOrDefault(candidate => string.Equals(candidate.Style, style, StringComparison.OrdinalIgnoreCase));
+        var family = option is null ? style : textProvider.Get(option.LabelKey);
+        return $"{family} — {iconId + 1}";
+    }
+
+    private sealed class IconKeyComparer : IEqualityComparer<(string Style, int Id)>
+    {
+        public bool Equals((string Style, int Id) x, (string Style, int Id) y) =>
+            x.Id == y.Id && string.Equals(x.Style, y.Style, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string Style, int Id) obj) =>
+            HashCode.Combine(StringComparer.OrdinalIgnoreCase.GetHashCode(obj.Style), obj.Id);
+    }
+
     /// <summary>
     /// Builds the <see cref="SortCommand"/> a shell runs when the user picks one of the
     /// <see cref="AutoFilterMenuPlan.ColorOptions"/> swatches under the Sort-by-Color entry: rows
@@ -309,8 +375,38 @@ public static class AutoFilterDropdownMenuPlanner
     public static bool HasActiveFilterOnColumn(Sheet sheet, uint filterCol)
     {
         ArgumentNullException.ThrowIfNull(sheet);
-        return sheet.ActiveValueFilterColumns.ContainsKey(filterCol) ||
-            (sheet.ColumnFilterOwnedRows.TryGetValue(filterCol, out var owned) && owned.Count > 0);
+        if (sheet.ActiveValueFilterColumns.ContainsKey(filterCol) ||
+            (sheet.ColumnFilterOwnedRows.TryGetValue(filterCol, out var owned) && owned.Count > 0))
+        {
+            return true;
+        }
+
+        // An icon criterion can legitimately match every row, leaving no owned hidden rows.
+        // Its typed metadata is still an active criterion, so keep Clear Filter enabled.
+        if (sheet.AutoFilter is { } autoFilter && !string.IsNullOrWhiteSpace(autoFilter.Reference))
+        {
+            try
+            {
+                var range = GridRange.Parse(autoFilter.Reference, sheet.Id);
+                if (autoFilter.FilterColumns.Any(column =>
+                        column.IconFilter is not null &&
+                        column.ColumnId >= 0 &&
+                        range.Start.Col + (uint)column.ColumnId == filterCol))
+                {
+                    return true;
+                }
+            }
+            catch
+            {
+                // Ignore malformed retained metadata; it cannot safely identify a column.
+            }
+        }
+
+        return sheet.StructuredTables.Any(table => table.FilterColumns.Any(column =>
+            column.IconFilter is not null &&
+            column.ColumnId >= 0 &&
+            column.ColumnId < table.Columns.Count &&
+            table.Range.Start.Col + (uint)column.ColumnId == filterCol));
     }
 
     public static bool HasActiveFilter(Sheet sheet, GridRange range)

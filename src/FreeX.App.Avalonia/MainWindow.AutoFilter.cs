@@ -448,6 +448,21 @@ public sealed partial class MainWindow
                                 addSelectionBox.IsChecked == true));
                     }));
                     break;
+                case AutoFilterMenuItemKind.FilterByIcon when model.IconOptions is { Count: > 0 }:
+                    panel.Children.Add(CreateAutoFilterIconPanel(model.IconOptions, option =>
+                    {
+                        flyout.Hide();
+                        RunAutoFilterResult(
+                            range,
+                            columnOffset,
+                            AutoFilterMenuPlanner.BuildResult(
+                                allItems,
+                                searchBox.Text,
+                                criteriaBox.Text,
+                                addCurrentSelectionToFilter: addSelectionBox.IsChecked == true,
+                                iconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)));
+                    }));
+                    break;
                 // R76-render-autofilter-dropdown-4-2: "No Fill" has no single color to sort toward
                 // (see AutoFilterDropdownMenuPlanner.CreateSortByColorCommand), so only options with
                 // an actual color are offered here -- unlike the Filter-by-Color panel above, which
@@ -1017,6 +1032,42 @@ public sealed partial class MainWindow
 
             root.Children.Add(swatches);
         }
+        return root;
+    }
+
+    private Control CreateAutoFilterIconPanel(
+        IReadOnlyList<AutoFilterIconOption> options,
+        Action<AutoFilterIconOption> apply)
+    {
+        var root = new StackPanel { Spacing = 4 };
+        root.Children.Add(new TextBlock
+        {
+            Text = UiText.Get("AutoFilter_FilterByIcon"),
+            FontSize = 12,
+            FontFamily = FormulaBarFontFamily,
+            Foreground = HeaderForeground,
+        });
+
+        foreach (var option in options)
+        {
+            var button = new Button
+            {
+                HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
+                MinHeight = 26,
+                Padding = new Thickness(8, 2),
+                Content = new TextBlock
+                {
+                    Text = option.Label,
+                    FontSize = 12,
+                    FontFamily = FormulaBarFontFamily,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                },
+            };
+            AutomationProperties.SetName(button, option.Label);
+            button.Click += (_, _) => apply(option);
+            root.Children.Add(button);
+        }
+
         return root;
     }
 

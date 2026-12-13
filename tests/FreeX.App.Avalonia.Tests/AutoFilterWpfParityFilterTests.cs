@@ -19,6 +19,18 @@ public sealed class AutoFilterWpfParityFilterTests
     }
 
     [Fact]
+    public void AutoFilterFlyout_OffersCellIconFilteringFromPlannedOptions()
+    {
+        var source = TestWorkspaceFileLocator.ReadAllTextFromWorkspaceRoot(
+            "src", "FreeX.App.Avalonia", "MainWindow.AutoFilter.cs");
+
+        source.Should().Contain("case AutoFilterMenuItemKind.FilterByIcon when model.IconOptions is { Count: > 0 }:");
+        source.Should().Contain("CreateAutoFilterIconPanel(model.IconOptions, option =>");
+        source.Should().Contain("iconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)");
+        source.Should().Contain("Text = UiText.Get(\"AutoFilter_FilterByIcon\")");
+    }
+
+    [Fact]
     public void PivotHeaderDropdownFromCell_UsesTheSameFieldMenuAsWpf()
     {
         var source = TestWorkspaceFileLocator.ReadAllTextFromWorkspaceRoot(

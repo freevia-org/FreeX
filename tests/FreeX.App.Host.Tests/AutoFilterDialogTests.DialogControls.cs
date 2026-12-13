@@ -106,6 +106,45 @@ public sealed partial class AutoFilterDialogTests
     }
 
     [Fact]
+    public void DialogControls_IconChoiceCommitsTheSelectedIconFilter()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var menu = new AutoFilterMenuPlan(
+                "Score",
+                AutoFilterMenuFilterKind.Number,
+                [],
+                IconOptions:
+                [
+                    new AutoFilterIconOption("3 Arrows — 1", "3Arrows", 0),
+                    new AutoFilterIconOption("No Cell Icon", "NoIcons", 0, IsNoIcon: true)
+                ]);
+            var dialog = new AutoFilterDialog(menu);
+            dialog.ConfigureAsModelessFlyout();
+            AutoFilterDialogResult? committed = null;
+            dialog.ResultCommitted += (_, result) => committed = result;
+            dialog.Show();
+            try
+            {
+                dialog.UpdateLayout();
+                var button = WpfTestTree.FindVisualDescendants<Button>(dialog)
+                    .Single(candidate => AutomationProperties.GetName(candidate) == "No Cell Icon");
+
+                button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+
+                committed.Should().NotBeNull();
+                committed!.IconFilter.Should().Be(new AutoFilterIconFilter("NoIcons", 0));
+                dialog.IsVisible.Should().BeFalse("choosing an icon closes the dropdown");
+            }
+            finally
+            {
+                if (dialog.IsVisible)
+                    dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
     public void DialogControls_MenuCommandRowsUseSharedIconColumn()
     {
         var source = ReadAutoFilterDialogSources();

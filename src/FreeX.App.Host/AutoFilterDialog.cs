@@ -88,6 +88,8 @@ public sealed partial class AutoFilterDialog : Window
     private readonly GroupBox _filterByColorGroup = new() { Header = UiText.Get("AutoFilter_FilterByColor2"), Visibility = Visibility.Collapsed };
     private readonly StackPanel _filterByColorPanel = new();
     private readonly List<Button> _colorChoiceButtons = [];
+    private readonly GroupBox _filterByIconGroup = new() { Header = UiText.Get("AutoFilter_FilterByIcon"), Visibility = Visibility.Collapsed };
+    private readonly StackPanel _filterByIconPanel = new();
     private readonly GroupBox _sortByColorGroup = new() { Header = UiText.Get("AutoFilter_SortByColor"), Visibility = Visibility.Collapsed };
     private readonly StackPanel _sortByColorPanel = new();
     private readonly List<Button> _sortByColorButtons = [];
@@ -110,6 +112,7 @@ public sealed partial class AutoFilterDialog : Window
         Visibility = Visibility.Collapsed
     };
     private AutoFilterColorFilter? _selectedColorFilter;
+    private AutoFilterIconFilter? _selectedIconFilter;
     private bool _updatingSelectAllBox;
     private bool _useModelessFlyoutCommit;
 
@@ -175,6 +178,9 @@ public sealed partial class AutoFilterDialog : Window
         var sortColorOptions = colorOptions.Where(option => option.Color is not null).ToList();
         if (sortColorOptions.Count > 0 && AutoFilterDialogCriteriaPlanner.HasSortByColorEntry(menuPlan))
             PopulateSortByColorChoices(sortColorOptions);
+
+        if (menuPlan.IconOptions is { Count: > 0 } iconOptions)
+            PopulateIconChoices(iconOptions);
     }
 
     private static AutoFilterMenuEntry? FindClearFilterEntry(AutoFilterMenuPlan menuPlan)
@@ -226,7 +232,8 @@ public sealed partial class AutoFilterDialog : Window
                 _searchBox.Text,
                 GetCommittedCriteriaText(),
                 _selectedColorFilter,
-                _addCurrentSelectionToFilterBox.IsChecked == true));
+                _addCurrentSelectionToFilterBox.IsChecked == true,
+                _selectedIconFilter));
         };
         _cancelButton.Click += (_, _) => CancelResult();
         buttons.Children.Add(_okButton);
@@ -254,6 +261,7 @@ public sealed partial class AutoFilterDialog : Window
         _clearFilterButton.Click += (_, _) =>
         {
             _selectedColorFilter = null;
+            _selectedIconFilter = null;
             _criteriaBox.Clear();
             _criteriaValueBox.Clear();
             _searchBox.Clear();
@@ -265,6 +273,9 @@ public sealed partial class AutoFilterDialog : Window
         _filterByColorGroup.Content = _filterByColorPanel;
         _filterByColorGroup.Margin = new Thickness(0, 4, 0, 0);
         stack.Children.Add(_filterByColorGroup);
+        _filterByIconGroup.Content = _filterByIconPanel;
+        _filterByIconGroup.Margin = new Thickness(0, 4, 0, 0);
+        stack.Children.Add(_filterByIconGroup);
         foreach (var filterButton in new[] { _textFiltersButton, _numberFiltersButton, _dateFiltersButton })
         {
             filterButton.Margin = new Thickness(0, 4, 0, 0);
