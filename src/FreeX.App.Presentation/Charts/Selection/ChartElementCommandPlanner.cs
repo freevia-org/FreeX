@@ -16,6 +16,8 @@ public enum ChartElementFormatTarget
     XAxis,
     /// <summary>Format Axis dialog for the vertical (Y) axis, including its gridlines.</summary>
     YAxis,
+    /// <summary>Format Axis dialog for the secondary value axis (scale only).</summary>
+    SecondaryAxis,
     DataSeries,
     SurfaceBand,
     DataLabels,
@@ -85,8 +87,7 @@ public static class ChartElementCommandPlanner
                 or ChartElementKind.ValueGridlines => IsHorizontalAxis(chart, element.Kind)
                     ? ChartElementFormatTarget.XAxis
                     : ChartElementFormatTarget.YAxis,
-            // The secondary value axis has no dialog of its own; it shares the vertical axis dialog.
-            ChartElementKind.SecondaryValueAxis => ChartElementFormatTarget.YAxis,
+            ChartElementKind.SecondaryValueAxis => ChartElementFormatTarget.SecondaryAxis,
             ChartElementKind.Series or ChartElementKind.DataPoint => ChartElementFormatTarget.DataSeries,
             ChartElementKind.SurfaceBand => ChartElementFormatTarget.SurfaceBand,
             ChartElementKind.Trendline => ChartElementFormatTarget.Trendline,

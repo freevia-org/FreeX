@@ -77,7 +77,8 @@ public readonly record struct ChartAxisInput(
     double? LabelFontSize = null,
     double? LabelAngle = null,
     CellColor? LineColor = null,
-    double? LineThickness = null);
+    double? LineThickness = null,
+    bool UseSecondaryAxis = false);
 
 /// <summary>A semantic validation failure for the "Format Axis" dialog input.</summary>
 public enum ChartAxisValidationIssue
@@ -257,7 +258,19 @@ public static class ChartAxisPlanner
     public static bool SupportsAxes(ChartType type) => ChartTypeSupport.SupportsAxes(type);
 
     /// <summary>Reads the chart's current state for the chosen axis into the dialog input shape.</summary>
-    public static ChartAxisInput Read(ChartModel chart, bool useXAxis) => Normalize(useXAxis
+    public static ChartAxisInput Read(ChartModel chart, bool useXAxis, bool useSecondaryAxis = false) => Normalize(useSecondaryAxis
+        ? new ChartAxisInput(
+            UseXAxis: false,
+            Minimum: chart.SecondaryAxisMinimum,
+            Maximum: chart.SecondaryAxisMaximum,
+            MajorUnit: chart.SecondaryAxisMajorUnit,
+            LogScale: chart.SecondaryAxisLogScale ?? false,
+            NumberFormat: chart.SecondaryAxisNumberFormat,
+            ShowMajorGridlines: false,
+            ShowMinorGridlines: false,
+            MinorUnit: chart.SecondaryAxisMinorUnit,
+            UseSecondaryAxis: true)
+        : useXAxis
         ? new ChartAxisInput(
             UseXAxis: true,
             Minimum: chart.XAxisMinimum,
@@ -382,6 +395,18 @@ public static class ChartAxisPlanner
     {
         var normalized = Normalize(input);
         var clearBounds = normalized.Minimum is null && normalized.Maximum is null;
+
+        if (normalized.UseSecondaryAxis)
+            return new ChartLayoutOptions
+            {
+                SecondaryAxisMinimum = normalized.Minimum,
+                SecondaryAxisMaximum = normalized.Maximum,
+                SecondaryAxisMajorUnit = normalized.MajorUnit,
+                SecondaryAxisMinorUnit = normalized.MinorUnit,
+                SecondaryAxisLogScale = normalized.LogScale,
+                SecondaryAxisNumberFormat = normalized.NumberFormat,
+                ClearSecondaryAxisBounds = clearBounds,
+            };
 
         return normalized.UseXAxis
             ? new ChartLayoutOptions(

@@ -46,6 +46,15 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisLogScale = false;
     }
 
+    private static void ClearSecondaryAxisBounds(ChartModel chart)
+    {
+        chart.SecondaryAxisMinimum = null;
+        chart.SecondaryAxisMaximum = null;
+        chart.SecondaryAxisMajorUnit = null;
+        chart.SecondaryAxisMinorUnit = null;
+        chart.SecondaryAxisLogScale = false;
+    }
+
     private static void EnforceAxisVisualSupport(ChartModel chart)
     {
         if (ChartTypeSupport.SupportsAxes(chart.Type))
@@ -307,6 +316,12 @@ public sealed partial class SetChartLayoutCommand
         chart.YAxisLabelAngle = snapshot.YAxisLabelAngle ?? 0;
         chart.YAxisLineColor = snapshot.YAxisLineColor;
         chart.YAxisLineThickness = snapshot.YAxisLineThickness ?? 1;
+        chart.SecondaryAxisMinimum = snapshot.SecondaryAxisMinimum;
+        chart.SecondaryAxisMaximum = snapshot.SecondaryAxisMaximum;
+        chart.SecondaryAxisMajorUnit = snapshot.SecondaryAxisMajorUnit;
+        chart.SecondaryAxisMinorUnit = snapshot.SecondaryAxisMinorUnit;
+        chart.SecondaryAxisLogScale = snapshot.SecondaryAxisLogScale;
+        chart.SecondaryAxisNumberFormat = snapshot.SecondaryAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
         chart.LegendPosition = snapshot.LegendPosition ?? ChartLegendPosition.Right;
         // io-chart-legend-6-3 (round 67): restore the provenance flag captured in Capture() too, or
         // an undo would leave a freshly-explicit chart's legend position looking like it was never

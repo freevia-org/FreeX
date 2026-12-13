@@ -12,6 +12,7 @@ namespace FreeX.App.Host;
 public sealed class ChartAxisFormatDialog : Window
 {
     private readonly bool _useXAxis;
+    private readonly bool _useSecondaryAxis;
     private readonly TextBox _minimumBox = new();
     private readonly TextBox _maximumBox = new();
     private readonly TextBox _majorUnitBox = new();
@@ -34,13 +35,16 @@ public sealed class ChartAxisFormatDialog : Window
 
     public ChartAxisInput Result { get; private set; }
 
-    public ChartAxisFormatDialog(ChartModel chart, bool useXAxis)
+    public ChartAxisFormatDialog(ChartModel chart, bool useXAxis, bool useSecondaryAxis = false)
     {
         _useXAxis = useXAxis;
-        Result = ChartAxisPlanner.Read(chart, useXAxis);
-        Title = useXAxis ? UiText.Get("ChartAxisFormat_XAxisTitle") : UiText.Get("ChartAxisFormat_YAxisTitle");
+        _useSecondaryAxis = useSecondaryAxis;
+        Result = ChartAxisPlanner.Read(chart, useXAxis, useSecondaryAxis);
+        Title = useSecondaryAxis
+            ? UiText.Get("ChartAxisFormat_SecondaryYAxisTitle")
+            : useXAxis ? UiText.Get("ChartAxisFormat_XAxisTitle") : UiText.Get("ChartAxisFormat_YAxisTitle");
         Width = 430;
-        Height = 660;
+        Height = useSecondaryAxis ? 360 : 660;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
@@ -66,6 +70,7 @@ public sealed class ChartAxisFormatDialog : Window
             ChartDialogHelpers.AddCombo(stack, LabelText(ChartAxisDialogFieldId.NumberFormat), _numberFormatBox, ChartAxisPlanner.GetNumberFormatChoices().Select(choice => choice.NumberFormat));
             root.Children.Add(CreateGroupBox(UiText.Get(section.HeaderResourceKey), stack));
         }
+        if (!_useSecondaryAxis)
         {
             var section = ChartAxisPlanner.GetGridlinesSection();
             var stack = new StackPanel();
@@ -76,6 +81,7 @@ public sealed class ChartAxisFormatDialog : Window
             ChartDialogHelpers.AddNumericText(stack, LabelText(ChartAxisDialogFieldId.GridlineThickness), _gridlineThicknessBox, HelpText(ChartAxisDialogFieldId.GridlineThickness));
             root.Children.Add(CreateGroupBox(UiText.Get(section.HeaderResourceKey), stack));
         }
+        if (!_useSecondaryAxis)
         {
             var section = ChartAxisPlanner.GetTickMarksSection();
             var stack = new StackPanel();
@@ -153,7 +159,7 @@ public sealed class ChartAxisFormatDialog : Window
             return;
         }
 
-        Result = input;
+        Result = input with { UseSecondaryAxis = _useSecondaryAxis };
         DialogResult = true;
     }
 
