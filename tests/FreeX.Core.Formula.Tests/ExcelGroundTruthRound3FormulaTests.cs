@@ -160,4 +160,86 @@ public sealed class ExcelGroundTruthRound3FormulaTests
         _eval.Evaluate("=[1]!NR_Global_B2", sheet, workbook).Should().Be(new NumberValue(142));
         _eval.Evaluate("=[1]Defines!NR_To_A1", sheet, workbook).Should().Be(new TextValue("Test A1"));
     }
+
+    [Theory]
+    [InlineData("=#REF!A2", "#REF!")]
+    [InlineData("=SUM(#REF!$E15:$E20)", "#REF!")]
+    [InlineData("=IF(#REF!$E15=\"\",\"\",#REF!$E15)", "#REF!")]
+    [InlineData("=Sheet1!#REF!", "#REF!")]
+    public void DeletedSheetReference_EvaluatesToRef(string formula, string expected) =>
+        Eval(formula).Should().Be(new ErrorValue(expected));
+
+    private (Workbook Workbook, Sheet Sheet) BuildCriteriaSheet()
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        ScalarValue[] values = [new NumberValue(1), new BoolValue(true), new BoolValue(false), new TextValue("TRUE"),
+            new TextValue("FALSE"), new BoolValue(true), new NumberValue(0)];
+        for (var i = 0; i < values.Length; i++)
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(i + 1), 1), values[i]);
+        return (workbook, sheet);
+    }
+
+    [Theory]
+    [InlineData("=COUNTIF(A1:A7,\"<>TRUE\")", 5)]
+    [InlineData("=COUNTIF(A1:A7,\"<>FALSE\")", 6)]
+    [InlineData("=COUNTIF(A1:A7,\"<TRUE\")", 1)]
+    [InlineData("=COUNTIF(A1:A7,\">FALSE\")", 2)]
+    [InlineData("=COUNTIF(A1:A7,\"TRUE\")", 2)]
+    [InlineData("=COUNTIF(A1:A7,TRUE)", 2)]
+    public void Countif_LogicalCriteria_ComparesLogicalsOnly(string formula, double expected)
+    {
+        var (workbook, sheet) = BuildCriteriaSheet();
+        _eval.Evaluate(formula, sheet, workbook).Should().Be(new NumberValue(expected));
+    }
+
+    [Fact]
+    public void Trend_OneVariableInMatchingBlocks_PairsCellsInOrder()
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        // y = 2x + 1 laid out in two 2x2 blocks.
+        double[] xs = [1, 2, 3, 4];
+        for (var i = 0; i < 4; i++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(1 + i / 2), (uint)(1 + i % 2)), new NumberValue(2 * xs[i] + 1));
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(1 + i / 2), (uint)(3 + i % 2)), new NumberValue(xs[i]));
+        }
+
+        var result = _eval.Evaluate("=INDEX(TREND(A1:B2,C1:D2,10),1,1)", sheet, workbook);
+        result.Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(21, 1e-9);
+    }
+
+    [Theory]
+    [InlineData("=MAX(INDEX(($B$1:$B$4=\"x\")*$A$1:$A$4,0))", 30)]
+    [InlineData("=INDEX(A1:A4+A1:A4,3,1)", 40)]
+    public void LegacyFormula_IndexOfExpression_EvaluatesWholeArray(string formula, double expected)
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        double[] numbers = [10, 30, 20, 5];
+        string[] keys = ["x", "x", "y", "x"];
+        for (var i = 0; i < 4; i++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(i + 1), 1), new NumberValue(numbers[i]));
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(i + 1), 2), new TextValue(keys[i]));
+        }
+
+        var legacy = LegacyImplicitIntersectionRewriter.Rewrite(new Parser(new Lexer(formula[1..]).Tokenize()).Parse());
+        _eval.Evaluate(legacy, sheet, workbook, new CellAddress(sheet.Id, 9, 6)).Should().Be(new NumberValue(expected));
+    }
+
+    [Fact]
+    public void Offset_DefinedNameArguments_ReadTheNamedCell()
+    {
+        var workbook = new Workbook("t");
+        var sheet = workbook.AddSheet("Sheet1");
+        for (uint r = 1; r <= 6; r++)
+            sheet.SetCell(new CellAddress(sheet.Id, r, 1), new NumberValue(r));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new NumberValue(2));
+        workbook.DefineNamedRange("Lag", new GridRange(new CellAddress(sheet.Id, 1, 3), new CellAddress(sheet.Id, 1, 3)));
+
+        _eval.Evaluate("=SUM(OFFSET(A6,-Lag-1,0,Lag,1))", sheet, workbook).Should().Be(new NumberValue(7));
+        _eval.Evaluate("=SUM(OFFSET(A1,Lag,0,2,1))", sheet, workbook).Should().Be(new NumberValue(7));
+    }
 }

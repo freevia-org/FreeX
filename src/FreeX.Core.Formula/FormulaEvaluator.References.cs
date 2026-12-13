@@ -2266,6 +2266,11 @@ public sealed partial class FormulaEvaluator
         return range;
     }
 
+    // A defined name (or arithmetic on one) such as OFFSET(F45,MRO-4,0,4,1) arrives as a one-cell
+    // range; Excel reads its value, as it does for a plain cell reference.
+    private static ScalarValue UnwrapSingleCellOffsetArgument(ScalarValue value) =>
+        value is RangeValue { RowCount: 1, ColCount: 1 } single ? single.Cells[0, 0] : value;
+
     private ScalarValue EvaluateOffsetReference(FunctionCallNode node, IEvalContext context)
     {
         if (node.Arguments.Count is < 3 or > 5) return ErrorValue.Value;
@@ -2366,9 +2371,9 @@ public sealed partial class FormulaEvaluator
                 return ErrorValue.Value;
         }
 
-        var rowsArg = EvaluateNode(node.Arguments[1], context);
+        var rowsArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[1], context));
         if (rowsArg is ErrorValue er) return er;
-        var colsArg = EvaluateNode(node.Arguments[2], context);
+        var colsArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[2], context));
         if (colsArg is ErrorValue ec) return ec;
         var rowsCoerced = CoerceToNumber(rowsArg);
         if (rowsCoerced is ErrorValue erc) return erc;
@@ -2384,7 +2389,7 @@ public sealed partial class FormulaEvaluator
         int width = baseWidth;
         if (node.Arguments.Count >= 4 && node.Arguments[3] is not OmittedArgumentNode)
         {
-            var hArg = EvaluateNode(node.Arguments[3], context);
+            var hArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[3], context));
             if (hArg is ErrorValue eh) return eh;
             if (hArg is not BlankValue)
             {
@@ -2397,7 +2402,7 @@ public sealed partial class FormulaEvaluator
         }
         if (node.Arguments.Count == 5 && node.Arguments[4] is not OmittedArgumentNode)
         {
-            var wArg = EvaluateNode(node.Arguments[4], context);
+            var wArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[4], context));
             if (wArg is ErrorValue ew) return ew;
             if (wArg is not BlankValue)
             {

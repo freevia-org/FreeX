@@ -276,8 +276,13 @@ public sealed class FreeXCleanupB5Tests
 
         // Confirm this defined name is indeed invisible to the model, matching the finding's
         // premise (it was never loaded in the first place).
+        // A broken (#REF!) name is now loaded as an opaque named formula so references to it
+        // evaluate to #REF! as in Excel; it must still survive the save.
         workbook.NamedRanges.Should().NotContainKey(name);
-        workbook.NamedFormulas.Should().NotContainKey(name);
+        if (refersToBody.Contains("#REF!", StringComparison.Ordinal))
+            workbook.NamedFormulas.Should().ContainKey(name);
+        else
+            workbook.NamedFormulas.Should().NotContainKey(name);
 
         var sheet = workbook.GetSheetAt(0);
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("patched value"));

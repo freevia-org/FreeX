@@ -141,9 +141,12 @@ internal static class XlsxNamedRangeMapper
                 // Strip the leading '=' if present.
                 var refersToBody = refersTo.StartsWith('=') ? refersTo[1..].Trim() : refersTo;
 
+                // A name whose target was deleted (Sheet1!#REF!) still exists in Excel and
+                // evaluates to #REF!; keep it as an opaque formula instead of dropping it (#NAME?).
                 if (IsFormulaExpression(refersToBody) || IsSheetSpanRefersTo(refersToBody) ||
                     IsBareDefinedNameAliasRefersTo(workbook, refersToBody) ||
-                    IsConstantLiteralRefersTo(refersToBody))
+                    IsConstantLiteralRefersTo(refersToBody) ||
+                    refersToBody.Contains("#REF!", StringComparison.OrdinalIgnoreCase))
                 {
                     // Named formula, a 3-D sheet-span reference (e.g. Sheet1:Sheet3!$A$1), a bare
                     // alias to another defined name (e.g. RefersTo="Name1"), or a constant literal

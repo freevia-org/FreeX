@@ -583,6 +583,10 @@ public sealed class Lexer
         throw new FormulaParseException($"Unterminated quoted sheet name starting at position {start}");
     }
 
+    private static readonly System.Text.RegularExpressions.Regex DeletedSheetReferenceTailRegex = new(
+        @"\G(?:\$?[A-Za-z]{1,3}\$?[0-9]+(?::\$?[A-Za-z]{1,3}\$?[0-9]+)?|\$?[A-Za-z]{1,3}:\$?[A-Za-z]{1,3}|\$?[0-9]+:\$?[0-9]+)(?![A-Za-z0-9_.(])",
+        System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+
     private Token ReadErrorLiteral()
     {
         var start = _pos;
@@ -592,6 +596,11 @@ public sealed class Lexer
             if (_text.AsSpan(_pos).StartsWith(error, StringComparison.OrdinalIgnoreCase))
             {
                 _pos += error.Length;
+                // A reference into a deleted sheet reads #REF!A2 (or #REF!$E15, #REF!A1:B2) in
+                // Excel, and evaluates to #REF!: the trailing cell part belongs to the error.
+                if (error == "#REF!" && _pos < _text.Length &&
+                    DeletedSheetReferenceTailRegex.Match(_text, _pos) is { Success: true } tail && tail.Index == _pos)
+                    _pos += tail.Length;
                 return new Token(TokenType.Error, error, start);
             }
         }
