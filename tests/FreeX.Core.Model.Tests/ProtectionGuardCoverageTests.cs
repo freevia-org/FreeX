@@ -352,6 +352,7 @@ public class ProtectionGuardCoverageTests
 
         // Filter commands — UseAutoFilter permission; auto-guarded in FilterCommand
         ["FilterCommand"] = "AutoFilter state; UseAutoFilter-guarded in its own Apply.",
+        ["IconFilterCommand"] = "AutoFilter icon criterion; UseAutoFilter-guarded in its own Apply.",
         ["FilterConditionCommand"] = "AutoFilter condition; UseAutoFilter-guarded.",
         ["AverageFilterCommand"] = "AutoFilter by average; UseAutoFilter-guarded.",
         ["TopBottomFilterCommand"] = "AutoFilter top/bottom; UseAutoFilter-guarded.",
