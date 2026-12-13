@@ -1357,6 +1357,25 @@ public sealed partial class FormulaEvaluator
         if (node.Arguments.Count != 1 || functionName is not ("ROWS" or "COLUMNS" or "AREAS" or "ROW" or "COLUMN"))
             return false;
 
+        if (TryResolveStructuredArgumentRange(node.Arguments[0], context, out var structuredRange))
+        {
+            // A structured reference is a reference, even when it names one cell: Excel's
+            // ROW(Table1[[#This Row],[Value]]) and ROW(Table1[@Value]) give the row number,
+            // where reading the cell's value first would leave ROW nothing but a scalar (#VALUE!).
+            var structuredSheet = context.TryGetSheetName(structuredRange.Start.Sheet);
+            if (functionName == "AREAS")
+                result = new NumberValue(1);
+            else if (functionName == "ROW")
+                result = BuildPositionalNumbers(structuredRange.Start.Row, structuredRange.End.Row, structuredRange.Start.Col, structuredSheet, isRow: true);
+            else if (functionName == "COLUMN")
+                result = BuildPositionalNumbers(structuredRange.Start.Col, structuredRange.End.Col, structuredRange.Start.Row, structuredSheet, isRow: false);
+            else
+                result = functionName == "ROWS"
+                    ? new NumberValue(structuredRange.End.Row - structuredRange.Start.Row + 1)
+                    : new NumberValue(structuredRange.End.Col - structuredRange.Start.Col + 1);
+            return true;
+        }
+
         if (!TryAsRangeRef(node.Arguments[0], out var range))
         {
             // R74-formula-reference-fns-4-2: ROW/COLUMN additionally accept a NamedRangeNode
@@ -1623,6 +1642,43 @@ public sealed partial class FormulaEvaluator
         result = range.SheetName is not null
             ? context.GetCellValue(range.SheetName, row, col)
             : context.GetCellValue(row, col);
+        return true;
+    }
+
+    // Resolves a structured reference argument (Table1[Col], Table1[[#This Row],[Col]], Table1[@Col],
+    // Table1[@]) to the cells it names, for functions that read a reference's position, not its values.
+    private static bool TryResolveStructuredArgumentRange(FormulaNode node, IEvalContext context, out FreeX.Core.Model.GridRange range)
+    {
+        range = default;
+        FreeX.Core.Model.GridRange? resolved = null;
+        if (node is StructuredReferenceNode structured)
+        {
+            resolved = TryResolveStructuredReferenceRange(structured, context);
+        }
+        else if (node is StructuredCurrentRowReferenceNode currentRow)
+        {
+            if (string.IsNullOrWhiteSpace(currentRow.ColumnName))
+            {
+                resolved = StructuredReferenceResolver.Resolve(
+                    context.CurrentWorkbook, context.CurrentSheet, currentRow.TableName ?? "", "#This Row", context.CurrentCellAddress);
+            }
+            else if (StructuredReferenceResolver.ResolveCurrentRowColumn(
+                         context.CurrentWorkbook, context.CurrentSheet, context.CurrentCellAddress,
+                         currentRow.TableName, currentRow.ColumnName) is { } cell)
+            {
+                resolved = new FreeX.Core.Model.GridRange(cell, cell);
+            }
+            else
+            {
+                resolved = StructuredReferenceResolver.ResolveCurrentRowColumnRange(
+                    context.CurrentWorkbook, context.CurrentSheet, context.CurrentCellAddress,
+                    currentRow.TableName, currentRow.ColumnName);
+            }
+        }
+
+        if (resolved is not { } value)
+            return false;
+        range = value;
         return true;
     }
 
@@ -1979,7 +2035,16 @@ public sealed partial class FormulaEvaluator
         {
             if (range.SheetName is not null && !context.SheetExists(range.SheetName))
                 return ErrorValue.Ref;
-            return BuildRangeValueOrError(range, context);
+            // CELL only ever reads the reference's top-left cell. Reading just that cell keeps a
+            // whole column or row (CELL("width",A:A)) from being clamped to the used range, which
+            // for an empty column left no cell at all.
+            var topLeft = CreateRangeRef(
+                Math.Min(range.Start.Row, range.End.Row),
+                Math.Min(range.Start.ColumnNumber, range.End.ColumnNumber),
+                Math.Min(range.Start.Row, range.End.Row),
+                Math.Min(range.Start.ColumnNumber, range.End.ColumnNumber),
+                range.SheetName ?? range.Start.SheetName);
+            return BuildRangeValueOrError(topLeft, context);
         }
 
         if (node is CellRefNode cellRef)

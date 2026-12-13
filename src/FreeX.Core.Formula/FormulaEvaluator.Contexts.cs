@@ -192,6 +192,13 @@ internal static class ExternalSheetReferenceResolver
             return false;
         }
 
+        // Excel writes an external name's refersTo with its leading '=' ("='Defines'!$B$2").
+        refersTo = refersTo.TrimStart();
+        if (refersTo.StartsWith('='))
+            refersTo = refersTo[1..].TrimStart();
+        if (refersTo.Length == 0)
+            return false;
+
         if (!TrySplitSheetQualifiedRefersTo(refersTo, out var sheetPart, out var cellPart))
         {
             // The cached RefersTo isn't a "Sheet!Ref" shape at all -- e.g. a workbook-scoped

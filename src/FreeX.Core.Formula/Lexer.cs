@@ -107,8 +107,9 @@ public sealed class Lexer
         for (var i = tokens.Count - 1; i >= 1; i--)
         {
             if (precededByWhitespace[i] &&
-                IsIntersectionOperandToken(tokens[i - 1].Type) &&
-                IsIntersectionOperandToken(tokens[i].Type))
+                (IsIntersectionOperandToken(tokens[i - 1].Type) || IsRowRangeEnd(tokens, i - 1)) &&
+                (IsIntersectionOperandToken(tokens[i].Type) || tokens[i].Type == TokenType.SheetQualifier ||
+                 IsRowRangeStart(tokens, i)))
             {
                 tokens.Insert(i, new Token(TokenType.Intersection, " ", tokens[i].Position));
             }
@@ -122,6 +123,17 @@ public sealed class Lexer
     /// later), so this correctly fires on the C3 in "A1:C3 B2:D4" without needing to know the
     /// range was there at all.
     /// </summary>
+    // A whole-row range such as 11:11 lexes as Number Colon Number, so its end (left of the
+    // space) is a number right after a colon and its start (right of the space) is a number
+    // right before one: Excel's Sheet2!E:E Sheet2!11:11 intersects a column with a row.
+    private static bool IsRowRangeEnd(List<Token> tokens, int index) =>
+        tokens[index].Type == TokenType.Number && index >= 1 && tokens[index - 1].Type == TokenType.Colon &&
+        index >= 2 && tokens[index - 2].Type == TokenType.Number;
+
+    private static bool IsRowRangeStart(List<Token> tokens, int index) =>
+        tokens[index].Type == TokenType.Number && index + 2 < tokens.Count &&
+        tokens[index + 1].Type == TokenType.Colon && tokens[index + 2].Type == TokenType.Number;
+
     private static bool IsIntersectionOperandToken(TokenType type) =>
         type is TokenType.CellRef or TokenType.NamedRange;
 
@@ -186,7 +198,9 @@ public sealed class Lexer
             // a second hand-written char.IsLetter(c) copy) is what keeps this dispatch and
             // SheetNameFormatter.NeedsQuoting from silently drifting apart on which characters an
             // unquoted sheet-qualified reference may start with.
-            _ when SheetNameFormatter.IsUnquotedSheetNameChar(c) || c == '$' => ReadIdentifierOrRef(),
+            // Excel defined names and table names may also start with, and contain, a backslash
+            // (a table named \_Prime.1, a name HSI\10_1).
+            _ when SheetNameFormatter.IsUnquotedSheetNameChar(c) || c == '$' || c == '\\' => ReadIdentifierOrRef(),
             _ => throw new FormulaParseException($"Unexpected character '{c}' at position {_pos}")
         };
     }
@@ -476,7 +490,7 @@ public sealed class Lexer
         while (_pos < _text.Length)
         {
             var c = _text[_pos];
-            if (SheetNameFormatter.IsUnquotedSheetNameChar(c) || c == '$')
+            if (SheetNameFormatter.IsUnquotedSheetNameChar(c) || c == '$' || c == '\\')
             {
                 _pos++;
             }
