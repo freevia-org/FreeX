@@ -2315,7 +2315,7 @@ function Test-SourceWiring {
         @{
             Path = "src/FreeX.App.Services/WorkbookPdfContentBuilder.cs"
             Markers = @(
-                "public static class WorkbookPdfContentBuilder",
+                "public static partial class WorkbookPdfContentBuilder",
                 "PortablePdfPageContentPlanner.CreatePlan(workbook, request)",
                 "PdfWinAnsiTextCapability.Truncate(cell.DisplayText, options.MaximumCellTextLength)"
             )
