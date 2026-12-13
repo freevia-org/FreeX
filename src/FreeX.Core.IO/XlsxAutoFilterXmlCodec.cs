@@ -130,7 +130,8 @@ internal static class XlsxAutoFilterXmlCodec
     }
 
     public static bool IsNoIconFilter(WorksheetAutoFilterIconFilterModel filter) =>
-        filter.IconId is null || string.Equals(filter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase);
+        (filter.IconId is null && filter.IconIdRaw is null) ||
+        string.Equals(filter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase);
 
     public static XElement WriteDateGroupItem(
         WorksheetAutoFilterDateGroupItemModel dateGroup,

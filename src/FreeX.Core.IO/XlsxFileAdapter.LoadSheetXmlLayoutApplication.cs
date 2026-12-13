@@ -68,6 +68,25 @@ public sealed partial class XlsxFileAdapter
         sheet.EvenPageFooterPictures = layout.HeaderFooterPictures.EvenPageFooter;
         sheet.CodeName = layout.CodeName;
         sheet.AutoFilter = layout.AutoFilter;
+        // Keep ordinary filter materialization at its original layout boundary. Structured-table
+        // filters are loaded later by XlsxFileAdapter and depend on raw row visibility still being
+        // available to their own ownership pass.
+        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet);
+        var worksheetFilterHadPersistedVisibility = false;
+        if (layout.AutoFilter is { Reference: { Length: > 0 } autoFilterReference })
+        {
+            try
+            {
+                var filterRange = GridRange.Parse(autoFilterReference, sheet.Id);
+                worksheetFilterHadPersistedVisibility =
+                    layout.HiddenRows.Any(row => row > filterRange.Start.Row && row <= filterRange.End.Row) ||
+                    layout.GroupHiddenRows.Any(row => row > filterRange.Start.Row && row <= filterRange.End.Row);
+            }
+            catch
+            {
+                // Invalid references are ignored by the normal materializer too.
+            }
+        }
         sheet.UsePrinterDefaults = layout.UsePrinterDefaults;
         sheet.PrintCopies = layout.PrintCopies;
         sheet.FitToPage = layout.FitToPage;
@@ -427,10 +446,12 @@ public sealed partial class XlsxFileAdapter
         sheet.OleObjects.AddRange(layout.OleObjects);
         foreach (var conditionalFormat in layout.AdvancedConditionalFormats)
             sheet.ConditionalFormats.Add(RemapConditionalFormat(conditionalFormat, sheet.Id));
-        // Icon AutoFilter criteria need the fully loaded conditional-format rules. Apply them
-        // before generic AutoFilter materialization reclassifies persisted hidden rows.
-        XlsxWorksheetAutoFilterMapper.MaterializeIconFilters(sheet, workbook);
-        XlsxWorksheetAutoFilterMapper.MaterializeFilters(sheet, workbook);
+        // Icon AutoFilter criteria need the fully loaded conditional-format rules. Generic filter
+        // materialization already ran above, before table metadata is loaded.
+        XlsxWorksheetAutoFilterMapper.MaterializeIconFilters(
+            sheet,
+            workbook,
+            worksheetFilterHadPersistedVisibility);
         foreach (var ignoredErrorAddress in layout.IgnoredErrors.ExpandedCells)
         {
             var address = new CellAddress(sheet.Id, ignoredErrorAddress.Row, ignoredErrorAddress.Col);

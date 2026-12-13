@@ -24,6 +24,12 @@ internal static class XlsxIconFilterMaterializer
                 (filter.IconId is null && !string.Equals(filter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase)))
                 continue;
 
+            // Keep native filter criteria round-trippable when the icon-set rules themselves are
+            // unavailable. Without those rules the viewport cannot determine which rows Excel hid;
+            // treating every missing icon as a mismatch would invent row visibility on load.
+            if (!HasIconRuleForColumn(sheet, column, firstDataRow, lastDataRow))
+                continue;
+
             if (!sheet.ColumnFilterOwnedRows.TryGetValue(column, out var ownedRows))
             {
                 ownedRows = [];
@@ -53,6 +59,21 @@ internal static class XlsxIconFilterMaterializer
             if (ownedRows.Count == 0)
                 sheet.ColumnFilterOwnedRows.Remove(column);
         }
+    }
+
+    private static bool HasIconRuleForColumn(Sheet sheet, uint column, uint firstDataRow, uint lastDataRow)
+    {
+        foreach (var rule in sheet.ConditionalFormats)
+        {
+            if (rule.RuleType != CfRuleType.IconSet || rule.AppliesTo.Start.Sheet != sheet.Id)
+                continue;
+
+            if (rule.AppliesTo.Start.Col <= column && rule.AppliesTo.End.Col >= column &&
+                rule.AppliesTo.Start.Row <= lastDataRow && rule.AppliesTo.End.Row >= firstDataRow)
+                return true;
+        }
+
+        return false;
     }
 
     private static bool IsOwnedByOtherColumn(Sheet sheet, uint excludedColumn, uint row)

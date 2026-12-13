@@ -10,11 +10,11 @@ internal static class XlsxWorksheetAutoFilterMapper
         IReadOnlyList<CellStyle>? differentialStyles = null) =>
         XlsxWorksheetAutoFilterXmlMapper.Read(autoFilter, differentialStyles);
 
-    public static void MaterializeFilters(Sheet sheet, Workbook? workbook = null) =>
-        XlsxWorksheetAutoFilterMaterializer.MaterializeFilters(sheet, workbook);
+    public static void MaterializeFilters(Sheet sheet) =>
+        XlsxWorksheetAutoFilterMaterializer.MaterializeFilters(sheet);
 
-    public static void MaterializeIconFilters(Sheet sheet, Workbook workbook) =>
-        XlsxWorksheetAutoFilterMaterializer.MaterializeIconFilters(sheet, workbook);
+    public static void MaterializeIconFilters(Sheet sheet, Workbook workbook, bool persistedVisibilityWasPresent) =>
+        XlsxWorksheetAutoFilterMaterializer.MaterializeIconFilters(sheet, workbook, persistedVisibilityWasPresent);
 
     public static void Save(Stream xlsxStream, Workbook workbook, XlsxWorkbookWorksheetPathMap? worksheetPathMap) =>
         XlsxWorksheetAutoFilterXmlMapper.Save(xlsxStream, workbook, worksheetPathMap);
