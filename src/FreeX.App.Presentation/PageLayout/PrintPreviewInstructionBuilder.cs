@@ -78,6 +78,19 @@ public readonly record struct PrintPreviewPaintInstruction(
 {
     public PageShapeBlock? ShapeBlock { get; init; }
     public LayoutRect ShapeClip { get; init; }
+
+    /// <summary>
+    /// For a printed cell-text line: the baseline's y. A renderer places the run so its font's
+    /// baseline lands here (the PDF export draws the same line at the same baseline), rather than
+    /// using <see cref="Top"/>, which is only the approximate top of the line box.
+    /// </summary>
+    public double? Baseline { get; init; }
+
+    /// <summary>
+    /// When set, the text run or line is clipped to this rectangle (cell text that would otherwise
+    /// cross its cell, or the empty neighbors it spills into).
+    /// </summary>
+    public LayoutRect? Clip { get; init; }
     /// <summary>
     /// R168-presentation-preview-headerfooter-picture-1: an encoded raster image painted into
     /// <paramref name="bounds"/>. The bytes are passed through untouched (no platform image type
@@ -301,8 +314,9 @@ public static class PrintPreviewInstructionBuilder
         }
 
         // 4. Gridlines.
+        var gridLineColor = layout.PrintBlackAndWhite ? HeadingTextColor : GridLineColor;
         foreach (var line in layout.GridLines)
-            instructions.Add(PrintPreviewPaintInstruction.Line(line.Start, line.End, GridLineColor, 1));
+            instructions.Add(PrintPreviewPaintInstruction.Line(line.Start, line.End, gridLineColor, 1));
 
         // 5. Cell border edges (each visible edge as its own line so clipped edges are skipped).
         foreach (var cell in layout.Cells)
@@ -320,7 +334,9 @@ public static class PrintPreviewInstructionBuilder
         // so preview instructions normalize cell runs to that renderer-compatible alignment.
         foreach (var cell in layout.Cells)
         {
-            if (!string.IsNullOrEmpty(cell.Text))
+            if (cell.TextLayout is { } textLayout)
+                AddCellTextLayout(instructions, cell, textLayout);
+            else if (!string.IsNullOrEmpty(cell.Text))
                 instructions.Add(PrintPreviewPaintInstruction.TextRun(
                     cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left));
         }
@@ -402,6 +418,44 @@ public static class PrintPreviewInstructionBuilder
     /// with (R96-render-cf-databar-iconset-1) so the preview bar matches the PDF bar exactly. Does
     /// nothing if the bar would be empty.
     /// </summary>
+    /// <summary>
+    /// Emits a cell's printed text the way the PDF export draws it: one run per wrapped line at its
+    /// planned baseline, the underline/strikethrough strokes, and the clip when the text would
+    /// otherwise cross its cell.
+    /// </summary>
+    private static void AddCellTextLayout(
+        List<PrintPreviewPaintInstruction> instructions,
+        PageCellBlock cell,
+        PrintedCellTextLayout textLayout)
+    {
+        var font = cell.Font with { FontSize = textLayout.FontSize };
+        foreach (var line in textLayout.Lines)
+        {
+            instructions.Add(PrintPreviewPaintInstruction.TextRun(
+                    new LayoutPoint(line.X, line.Baseline - (textLayout.FontSize * PrintedCellTextLayoutPlanner.AscentRatio)),
+                    line.Width,
+                    line.Text,
+                    font,
+                    PageTextAlignment.Left) with
+            {
+                Baseline = line.Baseline,
+                Clip = textLayout.Clip,
+            });
+        }
+
+        foreach (var decoration in textLayout.Decorations)
+        {
+            instructions.Add(PrintPreviewPaintInstruction.Line(
+                    new LayoutPoint(decoration.X1, decoration.Y),
+                    new LayoutPoint(decoration.X2, decoration.Y),
+                    cell.Font.Color,
+                    decoration.Thickness) with
+            {
+                Clip = textLayout.Clip,
+            });
+        }
+    }
+
     private static void AddDataBar(List<PrintPreviewPaintInstruction> instructions, DataBarLayout dataBar, LayoutRect bounds)
     {
         if (ConditionalDataBarLayoutPlanner.Plan(dataBar.StartFraction, dataBar.EndFraction) is not { } bar)

@@ -161,6 +161,36 @@ public sealed class PdfCellTextExcelParityTests
     }
 
     [Fact]
+    public void Gridlines_SkipMergedAreasAndSpilledText_AndPrintUnderTheText()
+    {
+        var workbook = new Workbook("Grid");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintGridlines = true;
+        const string longText = "A long label that needs several columns of room";
+        Set(workbook, sheet, 1, 1, new TextValue(longText));
+        Set(workbook, sheet, 1, 4, new TextValue("stop"));
+        Set(workbook, sheet, 2, 1, new TextValue("Merged"));
+        sheet.AddMergedRegion(new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 2, 2)));
+        Set(workbook, sheet, 3, 1, new TextValue("short"));
+
+        var ops = BuildOps(workbook).ToList();
+        var flat = Flatten(ops).ToList();
+        var label = flat.OfType<PdfText>().Single(t => t.Text == longText);
+        var merged = flat.OfType<PdfText>().Single(t => t.Text == "Merged");
+        var shortText = flat.OfType<PdfText>().Single(t => t.Text == "short");
+        var gridlines = ops.OfType<PdfLine>().Where(l => l.X1 == l.X2 && Math.Abs(l.LineWidth - 0.4) < 0.001).ToList();
+        var columnB = gridlines.Select(l => l.X1).Where(x => x > label.X).Min();
+        bool CrossesBaseline(PdfText text) => gridlines.Any(l =>
+            l.X1 == columnB && Math.Min(l.Y1, l.Y2) < text.Y && Math.Max(l.Y1, l.Y2) > text.Y);
+
+        CrossesBaseline(label).Should().BeFalse("the spilled label covers the A|B gridline");
+        CrossesBaseline(merged).Should().BeFalse("no gridline is printed inside a merged area");
+        CrossesBaseline(shortText).Should().BeTrue("a cell whose text fits keeps its gridline");
+        ops.FindIndex(op => op is PdfLine line && line.LineWidth == 0.4)
+            .Should().BeLessThan(ops.FindIndex(op => op is PdfText or PdfClipGroup), "text prints over the gridlines");
+    }
+
+    [Fact]
     public void ShapeOnlySheet_ExtendsTheDefaultPrintRangeToTheShape()
     {
         var workbook = new Workbook("Shape");

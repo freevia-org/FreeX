@@ -1,3 +1,5 @@
+using FreeX.App.Presentation;
+using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Presentation.Text;
 using FreeX.Core.Calc;
 using FreeX.Core.Formula;
@@ -15,13 +17,7 @@ namespace FreeX.App.Services;
 /// </summary>
 public static partial class WorkbookPdfContentBuilder
 {
-    // Line metrics as fractions of the font size: ascent + descent = line height. These match the
-    // usual Office fonts (Calibri, Arial, Verdana) closely enough for line placement.
-    private const double CellTextAscentRatio = 0.95;
-    private const double CellTextDescentRatio = 0.25;
-    private const double CellTextLineHeightRatio = CellTextAscentRatio + CellTextDescentRatio;
-
-    private static void AddCellTextOps(
+    private static PrintedCellTextLayout? AddCellTextOps(
         List<PdfDrawOp> ops,
         Workbook workbook,
         Sheet sheet,
@@ -64,251 +60,49 @@ public static partial class WorkbookPdfContentBuilder
                 : ToPdfColor(cfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme));
 
         var rawValue = sheet.GetCell(cell.Row, cell.Column)?.Value;
-        var isNumeric = rawValue is NumberValue or DateTimeValue;
-        var text = cell.DisplayText;
-        var align = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
-            style.HorizontalAlignment, isNumeric, isEffectivelyRightToLeft);
 
-        double Measure(string value, double size) => measurer.Measure(value, fontName, size, bold, italic).Width;
-
-        var pad = 2.0 * textScale;
-        // Format Cells > Alignment > Indent: 8 px per level (the on-screen grid's unit) in points.
-        var indentPt = align is HorizontalAlignment.Fill or HorizontalAlignment.Center
-            ? 0
-            : style.IndentLevel * 8.0 * (SheetPdfPageSetupResolver.PdfPointsPerInch / 96.0) * textScale;
-        var available = Math.Max(1, w - (2 * pad) - indentPt - iconGutterPt);
-
-        if (style.ShrinkToFit && !style.WrapText)
-        {
-            var width = Measure(text, fontSize);
-            if (width > available && width > 0)
-                fontSize = Math.Max(1, fontSize * available / width);
-        }
-
-        // Fill repeats the text across the cell width.
-        if (align == HorizontalAlignment.Fill && !isNumeric && text.Length > 0)
-        {
-            var unit = Measure(text, fontSize);
-            if (unit > 0)
-            {
-                var repeats = Math.Max(1, (int)Math.Floor(available / unit));
-                text = string.Concat(Enumerable.Repeat(text, repeats));
-            }
-        }
-
-        // A number or date never spills into its neighbors: when it doesn't fit, Excel shows a run
-        // of '#' that fills the cell. General numbers first drop digits to fit (as the width-aware
-        // formatter already does for the estimated character budget).
-        if (isNumeric && !style.ShrinkToFit && !style.WrapText)
-            // A number may run right up to the cell's far edge (only the alignment-side inset
-            // applies), so it is tested against the width less one inset.
-            text = FitNumericText(text, rawValue!, cell, style, workbook,
-                Math.Max(1, w - pad - indentPt - iconGutterPt), value => Measure(value, fontSize));
-
-        var lines = style.WrapText
-            ? WrapCellText(text, available, value => Measure(value, fontSize))
-            : [text.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\n', ' ').Replace('\r', ' ')];
-        if (lines.Count == 0)
-            return;
-
-        // Clip region: the cell itself, widened over empty neighbors for spilling text.
-        var clipLeft = x;
-        var clipRight = x + w;
-        var singleLineWidth = lines.Count == 1 ? Measure(lines[0], fontSize) : 0;
-        var canOverflow = !isMerged && !style.WrapText && !isNumeric && !style.ShrinkToFit &&
-            style.TextRotation == 0 &&
-            align is HorizontalAlignment.General or HorizontalAlignment.Left or
-                HorizontalAlignment.Right or HorizontalAlignment.Center;
-        if (canOverflow && singleLineWidth > available)
-        {
-            var spillRight = align is HorizontalAlignment.Center ||
-                (align is HorizontalAlignment.General or HorizontalAlignment.Left) != isEffectivelyRightToLeft;
-            var spillLeft = align is HorizontalAlignment.Center ||
-                (align is HorizontalAlignment.Right) != isEffectivelyRightToLeft && align != HorizontalAlignment.Center;
-            if (spillRight)
-                clipRight = pageGrid.ExtendOverEmptyCells(cell.Row, cell.Column, toRight: true, x + w);
-            if (spillLeft)
-                clipLeft = pageGrid.ExtendOverEmptyCells(cell.Row, cell.Column, toRight: false, x);
-        }
-
-        // Spilling text that reaches the edge of the printed range itself (not a page break inside
-        // it) prints in full, the way Excel's default print range takes in overflowing text.
-        var textLeft = double.PositiveInfinity;
-        var textRight = double.NegativeInfinity;
-
-        var lineHeight = fontSize * CellTextLineHeightRatio;
-        var blockHeight = lines.Count * lineHeight;
-        var top = y + h;
-        double firstBaseline;
-        switch (style.VerticalAlignment)
-        {
-            case VerticalAlignment.Top:
-            case VerticalAlignment.Justify:
-            case VerticalAlignment.Distributed:
-                firstBaseline = top - (1.0 * textScale) - (fontSize * CellTextAscentRatio);
-                break;
-            case VerticalAlignment.Center:
-                firstBaseline = y + (h / 2) + (blockHeight / 2) - (fontSize * CellTextAscentRatio);
-                break;
-            default:
-                // Bottom (Excel's default): the last line's baseline sits just above the cell's
-                // bottom edge, as the single-line layout has always placed it.
-                firstBaseline = y + (3.0 * textScale) + ((lines.Count - 1) * lineHeight);
-                break;
-        }
+        // The layout itself is shared with the macOS/Linux print preview
+        // (PrintedCellTextLayoutPlanner), so the preview shows exactly what the PDF prints. It works
+        // y-down; the PDF page is y-up, so the cell is passed with its y negated and every planned
+        // y is negated back.
+        var layout = PrintedCellTextLayoutPlanner.Plan(
+            cell.DisplayText,
+            style,
+            rawValue,
+            cfStyle?.NumberFormat ?? style.NumberFormat,
+            workbook,
+            new PrintedCellTextFont(fontName, fontSize, bold, italic, underline, doubleUnderline, strikethrough),
+            new LayoutRect(x, -(y + h), w, h),
+            textScale,
+            unitsPerPoint: 1.0,
+            iconGutterPt,
+            isMerged,
+            isEffectivelyRightToLeft,
+            (toRight, edge) => pageGrid.ExtendOverEmptyCells(cell.Row, cell.Column, toRight, edge),
+            measurer);
+        if (layout is null)
+            return null;
 
         var lineOps = new List<PdfDrawOp>();
-        var needsClip = false;
-        for (var index = 0; index < lines.Count; index++)
-        {
-            var line = lines[index];
-            if (line.Length == 0)
-                continue;
-            var lineWidth = lines.Count == 1 ? singleLineWidth : Measure(line, fontSize);
-            var lineX = align switch
-            {
-                // Right: the text's right edge sits inside the cell (minus pad and indent); a
-                // too-wide right-aligned value spills leftward, exactly like Excel.
-                HorizontalAlignment.Right => x + w - lineWidth - pad - indentPt,
-                HorizontalAlignment.Center
-                    or HorizontalAlignment.Justify
-                    or HorizontalAlignment.Distributed => x + ((w - lineWidth) / 2.0),
-                HorizontalAlignment.Fill => x + pad,
-                // An icon-set glyph with ShowValue reserves a left gutter so text doesn't overlap it.
-                _ => x + pad + indentPt + iconGutterPt
-            };
-            var baseline = firstBaseline - (index * lineHeight);
-            textLeft = Math.Min(textLeft, lineX);
-            textRight = Math.Max(textRight, lineX + lineWidth);
-            const double tolerance = 0.5;
-            if ((double.IsFinite(clipLeft) && lineX < clipLeft - tolerance) ||
-                (double.IsFinite(clipRight) && lineX + lineWidth > clipRight + tolerance) ||
-                baseline + (fontSize * CellTextAscentRatio) > top + tolerance ||
-                baseline < y - tolerance)
-                needsClip = true;
-            lineOps.Add(new PdfText(lineX, baseline, fontSize, face, color, line, fontName));
-            AddTextDecorationOps(lineOps, lineX, baseline, lineWidth, fontSize, color,
-                underline, doubleUnderline, strikethrough);
-        }
+        foreach (var line in layout.Lines)
+            lineOps.Add(new PdfText(line.X, -line.Baseline, layout.FontSize, face, color, line.Text, fontName));
+        foreach (var decoration in layout.Decorations)
+            lineOps.Add(new PdfLine(decoration.X1, -decoration.Y, decoration.X2, -decoration.Y, color, decoration.Thickness));
 
         // Text stays inside its (possibly widened) cell, and inside the row: Excel never lets
-        // text bleed into the row above or below.
-        // Text that already fits is emitted as is; only text that would cross the boundary gets
-        // a clip.
-        if (needsClip)
-        {
-            if (!double.IsFinite(clipLeft))
-                clipLeft = Math.Min(x, textLeft);
-            if (!double.IsFinite(clipRight))
-                clipRight = Math.Max(x + w, textRight);
-            ops.Add(new PdfClipGroup(clipLeft, y, Math.Max(0, clipRight - clipLeft), h, lineOps));
-        }
+        // text bleed into the row above or below. Only text that would cross the boundary is clipped.
+        if (layout.Clip is { } clip)
+            ops.Add(new PdfClipGroup(clip.Left, -clip.Bottom, clip.Width, clip.Height, lineOps));
         else
             ops.AddRange(lineOps);
-    }
-
-    private static string FitNumericText(
-        string text,
-        ScalarValue rawValue,
-        PortablePdfPageCell cell,
-        CellStyle style,
-        Workbook workbook,
-        double available,
-        Func<string, double> measure)
-    {
-        if (measure(text) <= available)
-            return text;
-
-        var format = cell.ConditionalStyle?.NumberFormat ?? style.NumberFormat;
-        if (rawValue is NumberValue && (string.IsNullOrEmpty(format) ||
-                string.Equals(format, "General", StringComparison.OrdinalIgnoreCase)))
-        {
-            for (var budget = Math.Max(1, text.Length - 1); budget >= 1; budget--)
-            {
-                var candidate = NumberFormatter.FormatWithColor(rawValue, "General", budget,
-                    workbook.IndexedColors, workbook.Theme).Text;
-                if (candidate.Length > 0 && candidate[0] != '#' && measure(candidate) <= available)
-                    return candidate;
-            }
-        }
-
-        var hashWidth = measure("#");
-        var count = hashWidth > 0 ? (int)Math.Floor(available / hashWidth) : 1;
-        return new string('#', Math.Max(1, count));
+        return layout;
     }
 
     /// <summary>
-    /// Greedy word wrap the way Excel wraps cell text: hard line breaks always break, lines break
-    /// at spaces, and a single word wider than the cell is broken between characters.
+    /// Greedy word wrap the way Excel wraps cell text (shared with the print preview).
     /// </summary>
-    internal static IReadOnlyList<string> WrapCellText(string text, double maxWidth, Func<string, double> measure)
-    {
-        var lines = new List<string>();
-        var width = Math.Max(1, maxWidth);
-        foreach (var hardLine in text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n').Split('\n'))
-        {
-            var words = hardLine.Split(' ');
-            var current = "";
-            foreach (var word in words)
-            {
-                var candidate = current.Length == 0 ? word : current + " " + word;
-                if (measure(candidate) <= width || candidate.Length == 0)
-                {
-                    current = candidate;
-                    continue;
-                }
-
-                if (current.Length > 0)
-                    lines.Add(current);
-                current = word;
-                while (current.Length > 1 && measure(current) > width)
-                {
-                    var take = current.Length - 1;
-                    while (take > 1 && measure(current[..take]) > width)
-                        take--;
-                    lines.Add(current[..take]);
-                    current = current[take..];
-                }
-            }
-
-            lines.Add(current);
-        }
-
-        return lines;
-    }
-
-    private static void AddTextDecorationOps(
-        List<PdfDrawOp> ops,
-        double x,
-        double baseline,
-        double width,
-        double fontSize,
-        PdfColor color,
-        bool underline,
-        bool doubleUnderline,
-        bool strikethrough)
-    {
-        if (width <= 0)
-            return;
-        var thickness = Math.Max(0.5, fontSize / 16.0);
-        if (doubleUnderline)
-        {
-            var first = baseline - (fontSize * 0.10);
-            ops.Add(new PdfLine(x, first, x + width, first, color, thickness));
-            ops.Add(new PdfLine(x, first - (thickness * 2.5), x + width, first - (thickness * 2.5), color, thickness));
-        }
-        else if (underline)
-        {
-            var underlineY = baseline - (fontSize * 0.12);
-            ops.Add(new PdfLine(x, underlineY, x + width, underlineY, color, thickness));
-        }
-
-        if (strikethrough)
-        {
-            var strikeY = baseline + (fontSize * 0.30);
-            ops.Add(new PdfLine(x, strikeY, x + width, strikeY, color, thickness));
-        }
-    }
+    internal static IReadOnlyList<string> WrapCellText(string text, double maxWidth, Func<string, double> measure) =>
+        PrintedCellTextLayoutPlanner.WrapCellText(text, maxWidth, measure);
 
     /// <summary>
     /// Page-local lookup of the printed cells: which cells are occupied (for text spill), which

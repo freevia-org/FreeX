@@ -247,6 +247,7 @@ public static partial class WorkbookPdfContentBuilder
         // appended after the cell pass.
         var textOps = new List<PdfDrawOp>();
         var pageGrid = new PdfPageCellGrid(contentPlan, sheet, colXs, colWidths, rowYs, rowHeights);
+        var spillBoundaries = new HashSet<(int Row, int Boundary)>();
         foreach (var cell in contentPlan.Cells)
         {
             var rowIndex = FindRowIndex(contentPlan.Rows, cell.Row);
@@ -341,55 +342,54 @@ public static partial class WorkbookPdfContentBuilder
 
             if (!string.IsNullOrEmpty(cell.DisplayText))
             {
-                AddCellTextOps(textOps, workbook, sheet, cell, style, pageGrid, merge is not null,
+                var textLayout = AddCellTextOps(textOps, workbook, sheet, cell, style, pageGrid, merge is not null,
                     x, y, w, h, effectiveScaleRatio, iconGutterPt, isEffectivelyRightToLeft, measurer);
+                if (textLayout is not null && merge is null)
+                {
+                    PrintedGridlinePlanner.AddSpillBoundaries(spillBoundaries, rowIndex, textLayout,
+                        boundary => boundary < colXs.Length ? colXs[boundary] : colXs[^1] + colWidths[^1],
+                        Math.Min(colXs.Length, colWidths.Length));
+                }
+            }
+        }
+
+        // ── Gridlines ─────────────────────────────────────────────────────────
+        // Gridlines print under the cell text, and never inside a merged area or under text that
+        // spills across empty neighbors (PrintedGridlinePlanner, shared with the print preview).
+        if (sheet.PrintGridlines)
+        {
+            var gridLineColor = sheet.PrintBlackAndWhite ? PdfColor.Black : GridLineColor;
+            var gridRows = Math.Min(rowYs.Length, rowHeights.Length);
+            var gridColumns = Math.Min(colXs.Length, colWidths.Length);
+            double ColumnEdge(int boundary) =>
+                boundary < gridColumns ? colXs[boundary] : colXs[gridColumns - 1] + colWidths[gridColumns - 1];
+            double RowEdge(int boundary) =>
+                boundary == 0 ? gridTop : rowYs[boundary - 1];
+            if (gridRows > 0 && gridColumns > 0)
+            {
+                var runs = PrintedGridlinePlanner.Plan(
+                    gridRows,
+                    gridColumns,
+                    (rowIndex, columnIndex) => pageGrid.GetMerge(contentPlan.Rows[rowIndex].Row, contentPlan.Columns[columnIndex].Column),
+                    spillBoundaries);
+                foreach (var run in runs)
+                {
+                    if (run.Vertical)
+                    {
+                        var lineX = ColumnEdge(run.Line);
+                        ops.Add(new PdfLine(lineX, RowEdge(run.From), lineX, RowEdge(run.To), gridLineColor, 0.4));
+                    }
+                    else
+                    {
+                        var lineY = RowEdge(run.Line);
+                        ops.Add(new PdfLine(ColumnEdge(run.From), lineY, ColumnEdge(run.To), lineY, gridLineColor, 0.4));
+                    }
+                }
             }
         }
 
         ops.AddRange(textOps);
 
-        // ── Gridlines ─────────────────────────────────────────────────────────
-        if (sheet.PrintGridlines)
-        {
-            // freex-print-page-setup-F1: Page Setup > Sheet > "Black and white" forces every printed
-            // fill/font/border to solid black (Excel's grayscale-print behavior) -- gridlines must
-            // follow the same rule, matching the WPF native print path's BlackAndWhiteGridlinePen
-            // (PrintRenderer.GridCells.cs). Previously this used the fixed light-gray GridLineColor
-            // unconditionally, so this shared PDF-export path (and the Avalonia print preview, which
-            // has the identical gap) disagreed with what WPF actually prints.
-            var gridLineColor = sheet.PrintBlackAndWhite ? PdfColor.Black : GridLineColor;
-
-            var gridBottom = rowYs.Length > 0 ? rowYs[rowCount - 1] : contentBottom;
-            var gridRight  = colXs.Length > 0 ? colXs[columnCount - 1] + colWidths[columnCount - 1] : contentRight;
-
-            // Horizontal lines (one per row boundary + bottom).
-            for (var ri = 0; ri <= rowCount; ri++)
-            {
-                double lineY;
-                if (ri == 0)
-                    lineY = gridTop;
-                else if (ri <= rowYs.Length)
-                    lineY = rowYs[ri - 1];  // bottom of row ri-1
-                else
-                    break;
-
-                ops.Add(new PdfLine(gridLeft, lineY, gridRight, lineY, gridLineColor, 0.4));
-            }
-
-            // Vertical lines (one per column boundary + right).
-            for (var ci = 0; ci <= columnCount; ci++)
-            {
-                double lineX;
-                if (ci < colXs.Length)
-                    lineX = colXs[ci];
-                else if (ci == columnCount && colXs.Length > 0)
-                    lineX = colXs[columnCount - 1] + colWidths[columnCount - 1];
-                else
-                    break;
-
-                ops.Add(new PdfLine(lineX, gridTop, lineX, gridBottom, gridLineColor, 0.4));
-            }
-        }
 
         // ── Row/column headings ──────────────────────────────────────────────
         // R79-services-pagesetup-print-5-2: draw the A/B/C.../1/2/3... heading gutter when the sheet's

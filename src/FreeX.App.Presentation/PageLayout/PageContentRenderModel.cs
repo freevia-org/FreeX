@@ -80,7 +80,15 @@ public sealed record PageCellBlock(
     LayoutPoint TextOrigin,
     DataBarLayout? DataBar = null,
     IconSetResult? IconSet = null,
-    bool HasValidationCircle = false);
+    bool HasValidationCircle = false)
+{
+    /// <summary>
+    /// The printed layout of <see cref="Text"/> (lines, baselines, decorations, clip), planned by
+    /// <see cref="PrintedCellTextLayoutPlanner"/> -- the same planner the PDF export uses -- in page
+    /// pixels. Null when the cell has no text.
+    /// </summary>
+    public PrintedCellTextLayout? TextLayout { get; init; }
+}
 
 /// <summary>A single straight gridline segment between two pixel-space endpoints.</summary>
 public readonly record struct PageGridLine(LayoutPoint Start, LayoutPoint End);
@@ -229,6 +237,9 @@ public sealed record PageContentLayout(
     public IReadOnlyList<PageShapeBlock> Shapes { get; init; } = [];
     /// <summary>Back-to-front worksheet object order for the drawing layer.</summary>
     public IReadOnlyList<DrawingObjectZOrderEntry> DrawingOrder { get; init; } = [];
+
+    /// <summary>Page Setup > Sheet > Black and white: gridlines print black, like the PDF export.</summary>
+    public bool PrintBlackAndWhite { get; init; }
 
     /// <summary>Returns the visible page objects in worksheet order, adding unspecified objects deterministically.</summary>
     public IReadOnlyList<DrawingObjectZOrderEntry> GetDrawingOrder()
