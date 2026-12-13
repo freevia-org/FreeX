@@ -180,6 +180,16 @@ internal static class Win32
         bmp.Save(path, ImageFormat.Png);
     }
 
+    /// <summary>
+    /// The widest monitor's work area. Both apps get the same roomy frame so ribbon groups stay
+    /// expanded and key-tip routes do not depend on how either app collapses its chrome.
+    /// </summary>
+    public static Rectangle WidestWorkArea() =>
+        System.Windows.Forms.Screen.AllScreens
+            .Select(screen => screen.WorkingArea)
+            .OrderByDescending(area => area.Width)
+            .FirstOrDefault(PrimaryWorkArea());
+
     public static Rectangle PrimaryWorkArea() => System.Windows.Forms.Screen.PrimaryScreen?.WorkingArea ?? new Rectangle(0, 0, 1600, 1000);
 
     public static void WaitUntil(Func<bool> condition, TimeSpan timeout, int pollMs = 100)

@@ -92,7 +92,12 @@ internal sealed class Runner(RunOptions options)
             Win32.CaptureScreen(freex.GridBounds(), Path.Combine(dir, "freex-live.png"));
             if (!options.ScreenshotsOnly)
             {
-                freex.Save();
+                if (!freex.Save())
+                {
+                    // FreeX, like Excel, skips writing a workbook with no unsaved changes. The file on
+                    // disk is then still the seed, which is what FreeX holds, so compare that.
+                    result.Notes.Add("FreeX had no unsaved changes after the steps; comparing the unchanged seed.");
+                }
             }
         }
         catch (Exception ex)
@@ -415,8 +420,8 @@ internal sealed class Runner(RunOptions options)
 
     private static Rectangle WindowBounds()
     {
-        var wa = Win32.PrimaryWorkArea();
-        return new Rectangle(wa.X, wa.Y, Math.Min(1600, wa.Width), Math.Min(1000, wa.Height));
+        var wa = Win32.WidestWorkArea();
+        return new Rectangle(wa.X, wa.Y, Math.Min(2560, wa.Width), Math.Min(1400, wa.Height));
     }
 
     public static string Sanitize(string name) =>

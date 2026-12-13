@@ -12,7 +12,8 @@ internal interface IAppDriver : IDisposable
     int ProcessId { get; }
     IntPtr MainWindow { get; }
     void Open(string path, Rectangle bounds);
-    void Save();
+    /// <summary>Saves the open workbook; false when the app wrote nothing because nothing changed.</summary>
+    bool Save();
     Rectangle GridBounds();
     /// <summary>Closes the open document; returns a description of any prompt that had to be dismissed.</summary>
     string? CloseDocument();
@@ -127,7 +128,7 @@ internal sealed class ExcelDriver : IAppDriver
         }
     }
 
-    public void Save()
+    public bool Save()
     {
         var wb = _workbook ?? throw new InvalidOperationException("No workbook");
         ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
@@ -135,6 +136,7 @@ internal sealed class ExcelDriver : IAppDriver
             wb.Save();
             return null;
         }, "save");
+        return true;
     }
 
     public Rectangle GridBounds()
@@ -335,18 +337,22 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
 
     public static int SettleMs { get; set; } = 1500;
 
-    public void Save()
+    // A real save of these small workbooks finishes in well under a second.
+    public static int NoChangeSaveTimeoutSeconds { get; set; } = 10;
+
+    /// <summary>Ctrl+S; returns false when FreeX wrote nothing because the workbook had no changes.</summary>
+    public bool Save()
     {
         var before = File.GetLastWriteTimeUtc(_path!);
         Input.Send(this, "^s");
         var sw = Stopwatch.StartNew();
-        while (sw.Elapsed < TimeSpan.FromSeconds(45))
+        while (sw.Elapsed < TimeSpan.FromSeconds(NoChangeSaveTimeoutSeconds))
         {
             var now = File.GetLastWriteTimeUtc(_path!);
             if (now > before && FileIsReadable(_path!))
             {
                 Thread.Sleep(300);
-                return;
+                return true;
             }
 
             var prompt = Win32.VisibleTopWindows(ProcessId).FirstOrDefault(w => w.Handle != MainWindow && !w.IsPopup && w.Title.Length > 0);
@@ -358,7 +364,7 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
             Thread.Sleep(200);
         }
 
-        throw new InvalidOperationException("FreeX did not write the file within 45 s of Ctrl+S.");
+        return false;
     }
 
     public Rectangle GridBounds()
