@@ -149,6 +149,22 @@ public sealed class ChartSecondaryAxisFormatTests
         chart.YAxisMaximum.Should().Be(10);
     }
 
+    [Fact]
+    public void Undo_preserves_an_unspecified_secondary_log_scale()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.SecondaryAxisLogScale = null;
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, new ChartLayoutOptions
+        {
+            SecondaryAxisMinimum = 2,
+        });
+
+        command.Apply(context).Success.Should().BeTrue();
+        command.Revert(context);
+
+        chart.SecondaryAxisLogScale.Should().BeNull();
+    }
+
     private static ChartModel ComboChart() => new()
     {
         Type = ChartType.Column,

@@ -320,7 +320,7 @@ public sealed partial class SetChartLayoutCommand
         chart.SecondaryAxisMaximum = snapshot.SecondaryAxisMaximum;
         chart.SecondaryAxisMajorUnit = snapshot.SecondaryAxisMajorUnit;
         chart.SecondaryAxisMinorUnit = snapshot.SecondaryAxisMinorUnit;
-        chart.SecondaryAxisLogScale = snapshot.SecondaryAxisLogScale ?? false;
+        chart.SecondaryAxisLogScale = snapshot.SecondaryAxisLogScale;
         chart.SecondaryAxisNumberFormat = snapshot.SecondaryAxisNumberFormat ?? ChartDataLabelNumberFormat.General;
         chart.LegendPosition = snapshot.LegendPosition ?? ChartLegendPosition.Right;
         // io-chart-legend-6-3 (round 67): restore the provenance flag captured in Capture() too, or
