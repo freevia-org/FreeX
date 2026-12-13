@@ -236,7 +236,7 @@ public static class WorksheetPrintRenderPlanner
     /// </summary>
     private static IReadOnlyList<GridRange> ResolveUsedRange(Sheet sheet)
     {
-        if (sheet.GetUsedRange() is { } usedRange)
+        if (PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange()) is { } usedRange)
             return [usedRange];
 
         var blankAnchor = new CellAddress(sheet.Id, 1, 1);

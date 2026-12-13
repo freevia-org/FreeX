@@ -96,6 +96,11 @@ public static class LegacyImplicitIntersectionRewriter
         {
             var argument = call.Arguments[i];
             var argumentContext = ArgumentContext(info, i, context, passesReferenceThrough);
+            // INDEX's first argument takes an array when it is not a reference: the well-known
+            // non-CSE =MAX(INDEX((B2:B11=F2)*A2:A11,0)) and =INDEX(A+B,1,2) evaluate the whole
+            // expression in legacy Excel instead of intersecting its operands.
+            if (i == 0 && call.FunctionName == "INDEX" && argumentContext == Context.Reference && !IsReferenceShaped(argument))
+                argumentContext = Context.Array;
             var newArgument = Rewrite(argument, argumentContext);
             if (!ReferenceEquals(newArgument, argument))
             {
@@ -123,6 +128,11 @@ public static class LegacyImplicitIntersectionRewriter
             _ => Context.Value,
         };
     }
+
+    private static bool IsReferenceShaped(FormulaNode node) => node is CellRefNode or RangeRefNode
+        or FullColumnRangeRefNode or FullRowRangeRefNode or NamedRangeNode or StructuredReferenceNode
+        or StructuredCurrentRowReferenceNode or IntersectionNode or NamedRangeEndpointNode or UnionNode
+        or FunctionCallNode { FunctionName: "OFFSET" or "INDIRECT" or "INDEX" or "CHOOSE" or "IF" or "ANCHORARRAY" };
 
     private static UnaryOpNode Intersect(FormulaNode node) => new(UnaryOperator.ImplicitIntersection, node);
 }

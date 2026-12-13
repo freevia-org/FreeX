@@ -45,7 +45,10 @@ public sealed record PortablePdfPageCell(
     // back to the raw unconditional style for every other attribute (font/bold/italic/border), and
     // this planner's own GetDisplayText fell back to the raw NumberFormat too. Mirrors how
     // ConditionalFillColor/DataBar/IconSet above are already threaded from the same evaluator result.
-    ConditionalFormatStylePlan? ConditionalStyle = null)
+    ConditionalFormatStylePlan? ConditionalStyle = null,
+    // The number format's own color section ("[Red]", "[Color10]"), as #RRGGBB, so a negative
+    // value formatted 0.00;[Red]-0.00 prints red the way Excel prints it.
+    string? NumberFormatColorHex = null)
 {
     public bool IsTitle => IsTitleRow || IsTitleColumn;
     public bool IsBody => !IsTitle;
@@ -177,10 +180,11 @@ public static class PortablePdfPageContentPlanner
                     ? conditionalFormats.Evaluate(address, cell?.Value ?? BlankValue.Instance)
                     : default;
 
+                var formatted = GetDisplayText(workbook, sheet, cell, styleId, columnWidthChars[column.Column], cfResult.Style?.NumberFormat);
                 cells.Add(new PortablePdfPageCell(
                     row.Row,
                     column.Column,
-                    GetDisplayText(workbook, sheet, cell, styleId, columnWidthChars[column.Column], cfResult.Style?.NumberFormat),
+                    formatted.Text,
                     styleId,
                     row.Role == PortablePdfPageAxisRole.Title,
                     column.Role == PortablePdfPageAxisRole.Title,
@@ -188,14 +192,15 @@ public static class PortablePdfPageContentPlanner
                     cfResult.DataBar,
                     cfResult.IconSet,
                     validationCircleCells.Contains(address),
-                    cfResult.Style));
+                    cfResult.Style,
+                    formatted.ColorHex));
             }
         }
 
         return cells;
     }
 
-    private static string GetDisplayText(
+    private static NumberFormatter.FormatResult GetDisplayText(
         Workbook workbook,
         Sheet sheet,
         Cell? cell,
@@ -204,10 +209,10 @@ public static class PortablePdfPageContentPlanner
         string? conditionalNumberFormat)
     {
         if (cell is null)
-            return "";
+            return new NumberFormatter.FormatResult("");
 
         if (sheet.ShowFormulas && cell.FormulaText is not null)
-            return "=" + cell.FormulaText;
+            return new NumberFormatter.FormatResult("=" + cell.FormulaText);
 
         var style = workbook.GetStyle(styleId);
         // R112-pdf-width-overflow-1: pass the page column's character-width budget (and honor
@@ -221,19 +226,19 @@ public static class PortablePdfPageContentPlanner
         // ViewportConditionalFormatEvaluator.MergeStyles/StackDifferentialStyle (the on-screen grid) --
         // previously this always read style.NumberFormat unconditionally, so a CF-driven format never
         // affected the exported PDF's displayed digits even though the grid showed it correctly.
-        var displayText = NumberFormatter.FormatWithColor(
+        var formatted = NumberFormatter.FormatWithColor(
             cell.Value,
             conditionalNumberFormat ?? style.NumberFormat,
             targetWidthCharacters,
             workbook.IndexedColors,
             workbook.Theme,
             workbook.Uses1904DateSystem,
-            suppressWidthOverflowIndicator: style.ShrinkToFit).Text;
+            suppressWidthOverflowIndicator: style.ShrinkToFit);
 
         // N47: honor Page Setup > Sheet > "Cell errors as" (blank/dashes/#N/A) the same way the WPF
         // PrintRenderer path does via PagePrintTextPlanner.FormatPrintedCellText, so error cells print
         // consistently substituted on the Avalonia/portable PDF path too.
-        return PagePrintTextPlanner.FormatPrintedCellText(displayText, sheet.PrintErrorValue);
+        return formatted with { Text = PagePrintTextPlanner.FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue) };
     }
 
     /// <summary>

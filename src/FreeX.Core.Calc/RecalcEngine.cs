@@ -3315,6 +3315,12 @@ public sealed class RecalcEngine
                         arguments[0] is CellRefNode or RangeRefNode or FullColumnRangeRefNode or FullRowRangeRefNode)
                         continue;
 
+                    // CELL("width"/"col"/"address"/..., ref) reads the reference's position or
+                    // layout, not its value, so =CELL("width",A:A) in A2 is not circular in Excel.
+                    if (i == 1 && CellInfoTypeIsAddressOnly(func) &&
+                        arguments[1] is CellRefNode or RangeRefNode or FullColumnRangeRefNode or FullRowRangeRefNode)
+                        continue;
+
                     if (CollectReferences(arguments[i], defaultSheetId, formulaCell, workbook, refs, ref cacheableForDependencyPlan, namedFormulaStack, localScopeNames))
                         containsVolatileFunction = true;
                 }
@@ -3351,6 +3357,12 @@ public sealed class RecalcEngine
                 return false;
         }
     }
+
+    private static bool CellInfoTypeIsAddressOnly(FunctionCallNode func) =>
+        func.FunctionName.Equals("CELL", StringComparison.OrdinalIgnoreCase) &&
+        func.Arguments.Count == 2 &&
+        func.Arguments[0] is StringNode { Value: var infoType } &&
+        infoType.Trim().ToLowerInvariant() is "address" or "col" or "row" or "width" or "filename";
 
     private static bool FirstArgumentIsAddressOnly(FunctionCallNode func) =>
         func.FunctionName.ToUpperInvariant() is "ROW" or "COLUMN" or "ROWS" or "COLUMNS" or "OFFSET";

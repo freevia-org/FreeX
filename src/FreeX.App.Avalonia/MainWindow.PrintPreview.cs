@@ -54,7 +54,12 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
-    private static readonly ITextMeasurer PrintPreviewTextMeasurer = new AvaloniaTextMeasurer();
+    // The preview measures with the same Skia typeface resolution the PDF export measures and draws
+    // with (SkiaPdfTextMeasurer), and paints each run in the family that resolution lands on
+    // (ResolvePreviewFontFamily), so wrapping, '#' fill, spill and glyphs match the exported PDF
+    // even where the workbook's font (e.g. Calibri) is not installed and a substitute is used.
+    private static readonly ITextMeasurer PrintPreviewTextMeasurer = new FreeX.App.Avalonia.Pdf.SkiaPdfTextMeasurer();
+    private static readonly Dictionary<(string Family, bool Bold, bool Italic), string> PreviewFontFamilies = new();
     // WPF DocumentViewer uses its light neutral control surface around the white paper.
     private static readonly IBrush PrintPreviewSurfaceBackground = Brush(240, 240, 240);
     private static readonly IBrush PrintPreviewChromeBackground = Brush(238, 245, 253);
@@ -2214,6 +2219,8 @@ public sealed partial class MainWindow
             Stroke = PreviewBrush(stroke),
             StrokeThickness = instruction.StrokeThickness,
         };
+        if (instruction.Clip is { } clip)
+            line.Clip = new RectangleGeometry(new Rect(clip.Left, clip.Top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
         canvas.Children.Add(line);
     }
 
@@ -2226,23 +2233,86 @@ public sealed partial class MainWindow
         var text = new SelectableTextBlock
         {
             Text = instruction.Text,
-            FontFamily = new FontFamily(string.IsNullOrWhiteSpace(font.FontFamily)
-                ? AvaloniaTextMeasurer.DefaultFontFamily
-                : font.FontFamily),
+            FontFamily = new FontFamily(ResolvePreviewFontFamily(font.FontFamily, font.Bold, font.Italic)),
             FontSize = font.FontSize > 0 ? font.FontSize : 9,
             FontWeight = font.Bold ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = font.Italic ? FontStyle.Italic : FontStyle.Normal,
             Foreground = PreviewBrush(font.Color),
-            Width = Math.Max(0, instruction.Width),
             TextAlignment = ToTextAlignment(instruction.Alignment),
             TextTrimming = TextTrimming.None,
             TextWrapping = TextWrapping.NoWrap,
         };
 
-        Canvas.SetLeft(text, instruction.Left);
-        Canvas.SetTop(text, instruction.Top);
+        var left = instruction.Left;
+        var top = instruction.Top;
+        if (instruction.Baseline is { } baseline)
+        {
+            // A printed cell line: put the font's own baseline where the shared layout (and the PDF
+            // export) puts it. The run is left-positioned at its planned x and keeps its natural
+            // width, so a slightly different glyph advance never re-aligns or trims it.
+            top = baseline - MeasurePreviewTextBaseline(text);
+        }
+        else
+        {
+            text.Width = Math.Max(0, instruction.Width);
+        }
+
+        if (instruction.Clip is { } clip)
+        {
+            text.Clip = new RectangleGeometry(new Rect(
+                clip.Left - left, clip.Top - top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
+        }
+
+        Canvas.SetLeft(text, left);
+        Canvas.SetTop(text, top);
         canvas.RegisterText(instructionIndex, text);
         canvas.Children.Add(text);
+    }
+
+    /// <summary>
+    /// The installed family the PDF export draws <paramref name="family"/> with (Skia's typeface
+    /// match, e.g. Carlito for Calibri on Linux), so the preview shows the same glyphs.
+    /// </summary>
+    private static string ResolvePreviewFontFamily(string? family, bool bold, bool italic)
+    {
+        var requested = string.IsNullOrWhiteSpace(family) ? AvaloniaTextMeasurer.DefaultFontFamily : family.Trim();
+        var key = (requested, bold, italic);
+        lock (PreviewFontFamilies)
+        {
+            if (PreviewFontFamilies.TryGetValue(key, out var resolved))
+                return resolved;
+            try
+            {
+                var typeface = Free.Shared.Pdf.Skia.SkiaTypefaceResolver.Resolve(
+                    requested,
+                    bold ? SkiaSharp.SKFontStyleWeight.Bold : SkiaSharp.SKFontStyleWeight.Normal,
+                    italic ? SkiaSharp.SKFontStyleSlant.Italic : SkiaSharp.SKFontStyleSlant.Upright);
+                resolved = string.IsNullOrWhiteSpace(typeface.FamilyName) ? requested : typeface.FamilyName;
+                if (!ReferenceEquals(typeface, SkiaSharp.SKTypeface.Default))
+                    typeface.Dispose();
+            }
+            catch (Exception ex) when (ex is TypeInitializationException or DllNotFoundException or InvalidOperationException)
+            {
+                resolved = requested;
+            }
+
+            PreviewFontFamilies[key] = resolved;
+            return resolved;
+        }
+    }
+
+    /// <summary>Distance from a text block's top to its first line's baseline, in DIPs.</summary>
+    private static double MeasurePreviewTextBaseline(TextBlock text)
+    {
+        var typeface = new Typeface(text.FontFamily, text.FontStyle, text.FontWeight);
+        if (FontManager.Current.TryGetGlyphTypeface(typeface, out var glyphTypeface) &&
+            glyphTypeface.Metrics.DesignEmHeight > 0)
+        {
+            var metrics = glyphTypeface.Metrics;
+            return -metrics.Ascent * text.FontSize / metrics.DesignEmHeight;
+        }
+
+        return text.FontSize * PrintedCellTextLayoutPlanner.AscentRatio;
     }
 
     private static TextAlignment ToTextAlignment(PageTextAlignment alignment) =>

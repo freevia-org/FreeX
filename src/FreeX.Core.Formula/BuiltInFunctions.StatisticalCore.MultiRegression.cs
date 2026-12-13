@@ -60,6 +60,31 @@ public static partial class BuiltInFunctions
     {
         data = null!;
         if (!TryReadNumericMatrix(yArg, out var y, out error)) return false;
+
+        // One variable may come in any shape, as long as known_y's and known_x's have the same
+        // dimensions (Excel's TREND(F2:G10,H2:I10) on two 9x2 blocks): pair the cells up in order.
+        if (y.GetLength(0) > 1 && y.GetLength(1) > 1 && xArg is not (BlankValue or OmittedLambdaArgumentValue))
+        {
+            if (!TryReadNumericMatrix(xArg, out var sameShapeX, out error)) return false;
+            if (sameShapeX.GetLength(0) != y.GetLength(0) || sameShapeX.GetLength(1) != y.GetLength(1))
+            {
+                error = ErrorValue.Ref;
+                return false;
+            }
+
+            int count = y.Length, cols = y.GetLength(1);
+            var flatY = new double[count];
+            var flatX = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                flatY[i] = y[i / cols, i % cols];
+                flatX[i] = sameShapeX[i / cols, i % cols];
+            }
+
+            data = new RegressionData { Y = flatY, X = [flatX], YIsRow = false, XRows = y.GetLength(0), XCols = cols, XOmitted = false };
+            return true;
+        }
+
         bool yIsRow = y.GetLength(0) == 1 && y.GetLength(1) > 1;
         if (y.GetLength(0) != 1 && y.GetLength(1) != 1) { error = ErrorValue.Ref; return false; }
         int n = y.Length;
