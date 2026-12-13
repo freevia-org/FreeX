@@ -149,10 +149,12 @@ public static class ChartFormatPanePlanner
                 break;
             case ChartElementKind.CategoryAxis:
             case ChartElementKind.ValueAxis:
-            case ChartElementKind.SecondaryValueAxis:
             case ChartElementKind.CategoryGridlines:
             case ChartElementKind.ValueGridlines:
                 AddAxisRows(rows, chart, element);
+                break;
+            case ChartElementKind.SecondaryValueAxis:
+                AddSecondaryAxisRows(rows, chart);
                 break;
             case ChartElementKind.DataLabels:
                 AddDataLabelRows(rows, chart);
@@ -283,20 +285,30 @@ public static class ChartFormatPanePlanner
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMajorGridlines: on) : new ChartLayoutOptions(ShowYAxisMajorGridlines: on);
             case RowMinimum:
                 return TryNumber(value, double.MinValue, double.MaxValue, out var min)
-                    ? horizontal ? new ChartLayoutOptions(XAxisMinimum: min) : new ChartLayoutOptions(YAxisMinimum: min)
+                    ? element.Kind == ChartElementKind.SecondaryValueAxis
+                        ? new ChartLayoutOptions { SecondaryAxisMinimum = min }
+                        : horizontal ? new ChartLayoutOptions(XAxisMinimum: min) : new ChartLayoutOptions(YAxisMinimum: min)
                     : null;
             case RowMaximum:
                 return TryNumber(value, double.MinValue, double.MaxValue, out var max)
-                    ? horizontal ? new ChartLayoutOptions(XAxisMaximum: max) : new ChartLayoutOptions(YAxisMaximum: max)
+                    ? element.Kind == ChartElementKind.SecondaryValueAxis
+                        ? new ChartLayoutOptions { SecondaryAxisMaximum = max }
+                        : horizontal ? new ChartLayoutOptions(XAxisMaximum: max) : new ChartLayoutOptions(YAxisMaximum: max)
                     : null;
             case RowMajorUnit:
                 return TryNumber(value, double.Epsilon, double.MaxValue, out var unit)
-                    ? horizontal ? new ChartLayoutOptions(XAxisMajorUnit: unit) : new ChartLayoutOptions(YAxisMajorUnit: unit)
+                    ? element.Kind == ChartElementKind.SecondaryValueAxis
+                        ? new ChartLayoutOptions { SecondaryAxisMajorUnit = unit }
+                        : horizontal ? new ChartLayoutOptions(XAxisMajorUnit: unit) : new ChartLayoutOptions(YAxisMajorUnit: unit)
                     : null;
             case RowLogScale:
-                return horizontal ? new ChartLayoutOptions(XAxisLogScale: on) : new ChartLayoutOptions(YAxisLogScale: on);
+                return element.Kind == ChartElementKind.SecondaryValueAxis
+                    ? new ChartLayoutOptions { SecondaryAxisLogScale = on }
+                    : horizontal ? new ChartLayoutOptions(XAxisLogScale: on) : new ChartLayoutOptions(YAxisLogScale: on);
             case RowResetBounds:
-                return horizontal ? new ChartLayoutOptions(ClearXAxisBounds: true) : new ChartLayoutOptions(ClearYAxisBounds: true);
+                return element.Kind == ChartElementKind.SecondaryValueAxis
+                    ? new ChartLayoutOptions { ClearSecondaryAxisBounds = true }
+                    : horizontal ? new ChartLayoutOptions(ClearXAxisBounds: true) : new ChartLayoutOptions(ClearYAxisBounds: true);
             case RowShowTrendline:
                 return new ChartLayoutOptions(ShowLinearTrendline: on) { TrendlineTargetSeriesIndex = TargetSeries(element) };
             case RowTrendlineEquation:
@@ -572,6 +584,18 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowMaximum, "ChartFormatPane_AxisMaximum", horizontal ? chart.XAxisMaximum : chart.YAxisMaximum));
         rows.Add(Number(RowMajorUnit, "ChartFormatPane_AxisMajorUnit", horizontal ? chart.XAxisMajorUnit : chart.YAxisMajorUnit));
         rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", horizontal ? chart.XAxisLogScale : chart.YAxisLogScale));
+        rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
+    }
+
+    private static void AddSecondaryAxisRows(List<ChartFormatPaneRow> rows, ChartModel chart)
+    {
+        if (!ChartTypeSupport.SupportsSecondaryAxis(chart.Type))
+            return;
+
+        rows.Add(Number(RowMinimum, "ChartFormatPane_AxisMinimum", chart.SecondaryAxisMinimum));
+        rows.Add(Number(RowMaximum, "ChartFormatPane_AxisMaximum", chart.SecondaryAxisMaximum));
+        rows.Add(Number(RowMajorUnit, "ChartFormatPane_AxisMajorUnit", chart.SecondaryAxisMajorUnit));
+        rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", chart.SecondaryAxisLogScale == true));
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
     }
 

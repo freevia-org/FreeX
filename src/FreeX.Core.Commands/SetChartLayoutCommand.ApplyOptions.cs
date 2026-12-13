@@ -165,6 +165,8 @@ public sealed partial class SetChartLayoutCommand
             ClearXAxisBounds(chart);
         if (options.ClearYAxisBounds)
             ClearYAxisBounds(chart);
+        if (options.ClearSecondaryAxisBounds)
+            ClearSecondaryAxisBounds(chart);
         if (options.XAxisMinimum is not null)
             chart.XAxisMinimum = FiniteOrNull(options.XAxisMinimum.Value);
         if (options.XAxisMaximum is not null)
@@ -265,6 +267,18 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisLineColor = options.YAxisLineColor;
         if (options.YAxisLineThickness is not null)
             chart.YAxisLineThickness = ClampFinite(options.YAxisLineThickness.Value, 0.5, 10);
+        if (options.SecondaryAxisMinimum is not null)
+            chart.SecondaryAxisMinimum = FiniteOrNull(options.SecondaryAxisMinimum.Value);
+        if (options.SecondaryAxisMaximum is not null)
+            chart.SecondaryAxisMaximum = FiniteOrNull(options.SecondaryAxisMaximum.Value);
+        if (options.SecondaryAxisMajorUnit is not null)
+            chart.SecondaryAxisMajorUnit = PositiveFiniteOrMin(options.SecondaryAxisMajorUnit.Value, double.Epsilon);
+        if (options.SecondaryAxisMinorUnit is not null)
+            chart.SecondaryAxisMinorUnit = PositiveFiniteOrMin(options.SecondaryAxisMinorUnit.Value, double.Epsilon);
+        if (options.SecondaryAxisLogScale is not null)
+            chart.SecondaryAxisLogScale = options.SecondaryAxisLogScale.Value;
+        if (options.SecondaryAxisNumberFormat is not null)
+            chart.SecondaryAxisNumberFormat = ValidEnumOrDefault(options.SecondaryAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
         if (options.LegendPosition is not null)
         {
             chart.LegendPosition = ValidEnumOrDefault(options.LegendPosition.Value, ChartLegendPosition.Right);

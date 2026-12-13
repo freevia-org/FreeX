@@ -123,14 +123,16 @@ public partial class MainWindow
         ShowChartAxisFormatDialog(useXAxis: false);
     }
 
-    private void ShowChartAxisFormatDialog(bool useXAxis)
+    private void ShowChartAxisFormatDialog(bool useXAxis, bool useSecondaryAxis = false)
     {
         var command = ChartAxisWorkflowCommandCatalog.FormatAxis(useXAxis);
-        var caption = useXAxis ? UiText.Get("ChartAxisFormat_XAxisTitle") : UiText.Get("ChartAxisFormat_YAxisTitle");
+        var caption = useSecondaryAxis
+            ? UiText.Get("ChartAxisFormat_SecondaryYAxisTitle")
+            : useXAxis ? UiText.Get("ChartAxisFormat_XAxisTitle") : UiText.Get("ChartAxisFormat_YAxisTitle");
         if (!TryGetFirstChartForDialog(caption, UiText.Get(command.HostMissingSelectionMessageResourceKey), out var chart))
             return;
 
-        var dialog = new ChartAxisFormatDialog(chart, useXAxis) { Owner = this };
+        var dialog = new ChartAxisFormatDialog(chart, useXAxis, useSecondaryAxis) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
