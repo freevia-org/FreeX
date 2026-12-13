@@ -27,6 +27,55 @@ public enum CellBorderPreset
 
 public static class CellBorderPresetPlanner
 {
+    /// <summary>
+    /// Excel's No Border also removes the matching edge from the cells just outside the selection
+    /// (checked through COM: No Border on B2:C4 of a fully bordered A1:D5 clears A2's right, B1's
+    /// bottom, B5's top and D3's left edges), because a shared edge shows either cell's border.
+    /// Only neighbours that actually have that edge are returned, so blank cells stay unstyled.
+    /// </summary>
+    public static IReadOnlyList<(CellAddress Address, StyleDiff Diff)> PlanNoBorderNeighborClears(
+        Workbook workbook,
+        Sheet sheet,
+        GridRange range)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+
+        var clears = new List<(CellAddress, StyleDiff)>();
+        void Check(uint row, uint col, Func<CellStyle, CellBorder> edge, StyleDiff diff)
+        {
+            if (sheet.GetCell(row, col) is not { } cell)
+                return;
+
+            if (edge(workbook.GetStyle(cell.StyleId)).Style != BorderStyle.None)
+                clears.Add((new CellAddress(sheet.Id, row, col), diff));
+        }
+
+        var start = range.Start;
+        var end = range.End;
+        for (var col = start.Col; col <= end.Col && col <= CellAddress.MaxCol; col++)
+        {
+            if (start.Row > 1)
+                Check(start.Row - 1, col, style => style.BorderBottom, new StyleDiff(BorderBottom: NoBorder));
+            if (end.Row < CellAddress.MaxRow)
+                Check(end.Row + 1, col, style => style.BorderTop, new StyleDiff(BorderTop: NoBorder));
+        }
+
+        // Whole-column selections have no row neighbours worth scanning beyond the used area.
+        var lastRow = Math.Min(end.Row, Math.Max(start.Row, sheet.GetUsedRange()?.End.Row ?? start.Row));
+        for (var row = start.Row; row <= lastRow; row++)
+        {
+            if (start.Col > 1)
+                Check(row, start.Col - 1, style => style.BorderRight, new StyleDiff(BorderRight: NoBorder));
+            if (end.Col < CellAddress.MaxCol)
+                Check(row, end.Col + 1, style => style.BorderLeft, new StyleDiff(BorderLeft: NoBorder));
+        }
+
+        return clears;
+    }
+
+    private static readonly CellBorder NoBorder = new(BorderStyle.None);
+
     public static StyleDiff Plan(
         CellBorderPreset preset,
         GridRange range,

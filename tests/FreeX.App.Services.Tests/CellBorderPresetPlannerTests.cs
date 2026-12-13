@@ -187,6 +187,40 @@ public sealed class CellBorderPresetPlannerTests
         bottomRow.BorderBottom.Should().Be(new CellBorder(BorderStyle.Medium, Accent));
     }
 
+    [Fact]
+    public void PlanNoBorderNeighborClears_ClearsOnlyTheSharedEdgesThatNeighboursHave()
+    {
+        // Excel (COM, No Border on B2:C4 of a fully bordered A1:D5) also clears the facing edge
+        // of the cells just outside the selection.
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        var boxed = workbook.RegisterStyle(new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Thin),
+            BorderRight = new CellBorder(BorderStyle.Thin),
+            BorderBottom = new CellBorder(BorderStyle.Thin),
+            BorderLeft = new CellBorder(BorderStyle.Thin),
+        });
+        for (uint row = 1; row <= 5; row++)
+        for (uint col = 1; col <= 3; col++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(1));
+            sheet.GetCell(new CellAddress(sheet.Id, row, col))!.StyleId = boxed;
+        }
+
+        var range = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 4, 3));
+        var clears = CellBorderPresetPlanner.PlanNoBorderNeighborClears(workbook, sheet, range)
+            .ToDictionary(clear => (clear.Address.Row, clear.Address.Col), clear => clear.Diff);
+
+        clears[(1u, 2u)].BorderBottom.Should().Be(new CellBorder(BorderStyle.None));
+        clears[(5u, 3u)].BorderTop.Should().Be(new CellBorder(BorderStyle.None));
+        clears[(3u, 1u)].BorderRight.Should().Be(new CellBorder(BorderStyle.None));
+        clears[(1u, 2u)].BorderTop.Should().BeNull();
+        // Column D is blank, so nothing is styled there.
+        clears.Keys.Should().NotContain(key => key.Col == 4u);
+        clears.Should().HaveCount(2 + 2 + 3);
+    }
+
     private static GridRange Range(uint startRow, uint startCol, uint endRow, uint endCol)
     {
         var sheetId = SheetId.New();

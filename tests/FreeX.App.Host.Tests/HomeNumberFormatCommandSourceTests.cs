@@ -120,8 +120,8 @@ public sealed class HomeNumberFormatCommandSourceTests
         var formattingSource = DialogSourceTestSupport.ReadHostSources("MainWindow.HomeFormatting.cs");
         var workbookUiStateSource = DialogSourceTestSupport.ReadHostSources("MainWindow.WorkbookUiState.cs");
 
-        formattingSource.Should().Contain("NumberFormatDecimalAdjuster.AddDecimalPlace(style.NumberFormat)");
-        formattingSource.Should().Contain("NumberFormatDecimalAdjuster.RemoveDecimalPlace(style.NumberFormat)");
+        formattingSource.Should().Contain("ApplyDecimalPlaceStep(NumberFormatDecimalAdjuster.AddDecimalPlace)");
+        formattingSource.Should().Contain("ApplyDecimalPlaceStep(NumberFormatDecimalAdjuster.RemoveDecimalPlace)");
         formattingSource.Should().Contain("ApplyStyleDiff(new StyleDiff(NumberFormat:");
         workbookUiStateSource.Should().Contain("private void ApplyStyleDiff(StyleDiff diff)");
         workbookUiStateSource.Should().Contain("TryExecuteRepeatableApplyStyle(diff, \"Apply Style\")");

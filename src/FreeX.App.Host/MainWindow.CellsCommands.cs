@@ -89,7 +89,9 @@ public partial class MainWindow
         UpdateViewport();
     }
 
-    private void InsertSheetMenuItem_Click(object sender, RoutedEventArgs e)   { AddSheetButton_Click(sender, e); }
+    // Home > Insert > Insert Sheet works like Shift+F11: the new sheet goes before the active one
+    // (the tab-strip "+" button is the one that appends).
+    private void InsertSheetMenuItem_Click(object sender, RoutedEventArgs e) => InsertNewSheet(_session.ActiveSheet.Id);
     private void DeleteCellsMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (SheetGrid.SelectedRange is not { } range) return;
@@ -232,6 +234,33 @@ public partial class MainWindow
             .ToList();
     }
 
+    /// <summary>
+    /// Row growth for a pending text rotation, computed like <see cref="PlanWrapTextRowGrowth"/>:
+    /// the display-text lookup reports the new rotation for cells in <paramref name="range"/>, and
+    /// a row only ever grows, and never one a user sized by hand.
+    /// </summary>
+    private IReadOnlyList<(uint Row, double Height)> PlanTextRotationRowGrowth(SheetId sheetId, GridRange range, int rotation)
+    {
+        var sheet = _workbook.GetSheet(sheetId);
+        if (sheet is null)
+            return [];
+
+        var sheetRange = GroupedSheetRangePlanner.RemapRangeToSheet(range, sheetId);
+        var plans = RowColumnSizingPlanner.PlanAutoFitRowHeights(
+            sheet,
+            sheetRange,
+            sheet.GetUsedRange(),
+            (row, col) => GetAutoFitCellText(sheet, row, col) is { } cellText && sheetRange.Contains(new CellAddress(sheet.Id, row, col))
+                ? cellText with { TextRotation = rotation }
+                : GetAutoFitCellText(sheet, row, col),
+            sheet.DefaultRowHeight);
+
+        return plans
+            .Where(plan => !sheet.RowHeights.ContainsKey(plan.Index) && plan.Size > sheet.DefaultRowHeight)
+            .Select(plan => (plan.Index, plan.Size))
+            .ToList();
+    }
+
     private static IReadOnlyList<IWorkbookCommand> ToRowHeightCommands(
         SheetId sheetId,
         IReadOnlyList<(uint Row, double Height)> plans) =>
@@ -266,6 +295,11 @@ public partial class MainWindow
 
         if (diff.FontSize is { } fontSize)
             Merge(PlanFontSizeRowGrowth(sheetId, range, GetFontSizeFittingRowHeight(fontSize)));
+
+        // Excel auto-fits a row's height when its text is rotated (Orientation > Angle Counterclockwise
+        // on "Item" grows row 1 from 15 to 29 points), unless the row was sized by hand.
+        if (diff.TextRotation is { } rotation && rotation != 0)
+            Merge(PlanTextRotationRowGrowth(sheetId, range, rotation));
 
         return ToRowHeightCommands(
             sheetId,

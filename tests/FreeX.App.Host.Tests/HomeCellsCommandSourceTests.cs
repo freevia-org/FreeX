@@ -18,7 +18,7 @@ public sealed class HomeCellsCommandSourceTests
         source.Should().Contain("_session.InsertSelectedCells(InsertCellsShiftDirection.Right)");
         source.Should().Contain("_session.InsertSelectedRows()");
         source.Should().Contain("_session.InsertSelectedColumns()");
-        source.Should().Contain("private void InsertSheetMenuItem_Click(object sender, RoutedEventArgs e)   { AddSheetButton_Click(sender, e); }");
+        source.Should().Contain("private void InsertSheetMenuItem_Click(object sender, RoutedEventArgs e) => InsertNewSheet(_session.ActiveSheet.Id);");
         source.Should().Contain("_session.DeleteSelectedCells(DeleteCellsShiftDirection.Up)");
         source.Should().Contain("_session.DeleteSelectedCells(DeleteCellsShiftDirection.Left)");
         source.Should().Contain("_session.DeleteSelectedRows()");

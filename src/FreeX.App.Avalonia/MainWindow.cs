@@ -1295,7 +1295,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // (canonical ids from HomeRibbonMenus.Insert/Delete/Format). The lock-cell item stays NoOp
                     // until that operation exists in the shell.
                     ["Insert Cells"] = () => RunGuarded(ShowInsertCellsDialogAsync),
-                    ["Insert Sheet"] = AddNewSheet,
+                    ["Insert Sheet"] = () => AddNewSheet(_session.ActiveSheet.Id), // before the active sheet, like Excel
                     ["Delete Cells"] = () => RunGuarded(ShowDeleteCellsDialogAsync),
                     ["Format Cells"] = () => RunGuarded(() => ShowFormatCellsDialogAsync()),
                     ["Format Cells Number"] = () => RunGuarded(() => ShowFormatCellsDialogAsync(FormatCellsEntryPoint.NumberGroupLauncher)),

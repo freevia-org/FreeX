@@ -631,6 +631,46 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         RefreshStatusBar();
     }
 
+    // No Border clears the selection and, like Excel, the shared edge on the cells just outside it
+    // (CellBorderPresetPlanner.PlanNoBorderNeighborClears), as one undoable edit.
+    private void ApplyNoBorderPreset()
+    {
+        if (SheetGrid.SelectedRange is null) return;
+
+        IWorkbookCommand CreateCommand()
+        {
+            var fallbackRange = new GridRange(
+                new CellAddress(_currentSheetId, 1, 1),
+                new CellAddress(_currentSheetId, 1, 1));
+            var ranges = GetCurrentSelectionRanges(fallbackRange);
+            var groupedSheetIds = CurrentGroupedEditSheetIds();
+            var commands = new List<IWorkbookCommand>
+            {
+                SelectionStyleCommandPlanner.CreateApplyStyleCommand(groupedSheetIds, ranges, BorderShortcutService.GetClearBorderDiff(), "No Border")
+            };
+
+            foreach (var sheetId in groupedSheetIds)
+            {
+                if (_workbook.GetSheet(sheetId) is not { } sheet)
+                    continue;
+
+                foreach (var range in ranges)
+                foreach (var (address, diff) in CellBorderPresetPlanner.PlanNoBorderNeighborClears(
+                             _workbook, sheet, GroupedSheetRangePlanner.RemapRangeToSheet(range, sheetId)))
+                    commands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
+            }
+
+            return commands.Count == 1 ? commands[0] : new CompositeWorkbookCommand("No Border", commands);
+        }
+
+        if (!TryExecuteRepeatableCommand(CreateCommand, "No Border", out _))
+            return;
+
+        UpdateViewport();
+        RefreshToolbar();
+        RefreshStatusBar();
+    }
+
     // Preset geometry and weights follow desktop Excel (checked through COM ExecuteMso): single-edge
     // presets touch only the selection's outer edge, and the "Thick" presets use the medium line.
     private void ApplySelectedBorderPreset()
@@ -654,7 +694,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
                 break;
 
             case RibbonBorderPreset.None:
-                ApplyStyleDiff(BorderShortcutService.GetClearBorderDiff());
+                ApplyNoBorderPreset();
                 break;
 
             case RibbonBorderPreset.Bottom:
@@ -937,11 +977,11 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
             OpenRibbonContextMenu(btn, cm);
     }
     private void OrientHorizMenuItem_Click(object sender, RoutedEventArgs e)    => ApplyStyleDiff(new StyleDiff(TextRotation: 0));
-    private void OrientAngleCCWMenuItem_Click(object sender, RoutedEventArgs e) => ApplyStyleDiff(new StyleDiff(TextRotation: 45));
-    private void OrientAngleCWMenuItem_Click(object sender, RoutedEventArgs e)  => ApplyStyleDiff(new StyleDiff(TextRotation: -45));
-    private void OrientVertMenuItem_Click(object sender, RoutedEventArgs e)     => ApplyStyleDiff(new StyleDiff(TextRotation: 255));
-    private void OrientRotateUpMenuItem_Click(object sender, RoutedEventArgs e)  => ApplyStyleDiff(new StyleDiff(TextRotation: 90));
-    private void OrientRotateDownMenuItem_Click(object sender, RoutedEventArgs e) => ApplyStyleDiff(new StyleDiff(TextRotation: -90));
+    private void OrientAngleCCWMenuItem_Click(object sender, RoutedEventArgs e) => ApplyStyleDiffWithRowGrowth(new StyleDiff(TextRotation: 45));
+    private void OrientAngleCWMenuItem_Click(object sender, RoutedEventArgs e)  => ApplyStyleDiffWithRowGrowth(new StyleDiff(TextRotation: -45));
+    private void OrientVertMenuItem_Click(object sender, RoutedEventArgs e)     => ApplyStyleDiffWithRowGrowth(new StyleDiff(TextRotation: 255));
+    private void OrientRotateUpMenuItem_Click(object sender, RoutedEventArgs e)  => ApplyStyleDiffWithRowGrowth(new StyleDiff(TextRotation: 90));
+    private void OrientRotateDownMenuItem_Click(object sender, RoutedEventArgs e) => ApplyStyleDiffWithRowGrowth(new StyleDiff(TextRotation: -90));
 
     // ── Number group additions ───────────────────────────────────────────────
 
@@ -969,17 +1009,20 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     /// R128B-homeformatting-activecell-1 sibling pickup: see the note on
     /// <see cref="IncreaseFontSizeBtn_Click"/> -- applies identically to the decimal-place steppers.
     /// </summary>
-    private void IncDecimalBtn_Click(object sender, RoutedEventArgs e)
+    private void IncDecimalBtn_Click(object sender, RoutedEventArgs e) =>
+        ApplyDecimalPlaceStep(NumberFormatDecimalAdjuster.AddDecimalPlace);
+
+    private void DecDecimalBtn_Click(object sender, RoutedEventArgs e) =>
+        ApplyDecimalPlaceStep(NumberFormatDecimalAdjuster.RemoveDecimalPlace);
+
+    // Excel steps a General cell from the decimals the active cell shows, so pass its shown text.
+    private void ApplyDecimalPlaceStep(Func<string?, string?, string> adjust)
     {
+        var seed = ResolveFormatCellsSeedCell(SheetGrid.SelectedRange ?? default);
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var style = _workbook.GetStyle(sheet?.GetCell(ResolveFormatCellsSeedCell(SheetGrid.SelectedRange ?? default))?.StyleId ?? StyleId.Default);
-        ApplyStyleDiff(new StyleDiff(NumberFormat: NumberFormatDecimalAdjuster.AddDecimalPlace(style.NumberFormat)));
-    }
-    private void DecDecimalBtn_Click(object sender, RoutedEventArgs e)
-    {
-        var sheet = _workbook.GetSheet(_currentSheetId);
-        var style = _workbook.GetStyle(sheet?.GetCell(ResolveFormatCellsSeedCell(SheetGrid.SelectedRange ?? default))?.StyleId ?? StyleId.Default);
-        ApplyStyleDiff(new StyleDiff(NumberFormat: NumberFormatDecimalAdjuster.RemoveDecimalPlace(style.NumberFormat)));
+        var style = _workbook.GetStyle(sheet?.GetCell(seed)?.StyleId ?? StyleId.Default);
+        var shown = _viewportService?.ResolveDisplayCell(_workbook, seed)?.DisplayText;
+        ApplyStyleDiff(new StyleDiff(NumberFormat: adjust(style.NumberFormat, shown)));
     }
 
     // ── Styles group ─────────────────────────────────────────────────────────

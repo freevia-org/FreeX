@@ -34,7 +34,8 @@ public partial class MainWindow
         RefreshStatusBar();
     }
 
-    private void TableBtn_Click(object sender, RoutedEventArgs e) => ApplyTableFormat(0);
+    private void TableBtn_Click(object sender, RoutedEventArgs e) =>
+        ApplyTableFormat(TableStyleGalleryPlanner.GetDefaultOption(_workbook.Theme));
 
     private void PicturesBtn_Click(object sender, RoutedEventArgs e) => InsertPictureBtn_Click(sender, e);
 

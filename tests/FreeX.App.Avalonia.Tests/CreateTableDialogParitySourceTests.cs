@@ -41,7 +41,7 @@ public sealed class CreateTableDialogParitySourceTests
     {
         var source = ReadSource("src", "FreeX.App.Avalonia", "MainWindow.InsertObjects.cs");
 
-        source.Should().Contain("TableStyleGalleryPlanner.GetOption(0, _session.Workbook.Theme)");
+        source.Should().Contain("TableStyleGalleryPlanner.GetDefaultOption(_session.Workbook.Theme)");
         source.Should().Contain("TableCreationPlanner.BuildStyledCommand(");
         source.Should().Contain("defaultStyle.Banding");
     }

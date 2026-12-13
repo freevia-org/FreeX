@@ -2905,7 +2905,7 @@ public sealed class AvaloniaShellSourceTests
         parityCaptureSource.Should().Contain("ShowCreateTableDialogAsync(\"Sheet1!$A$1:$D$5\", \"TableStyleMedium2\")");
         insertObjectsSource.Should().Contain("private async Task InsertTableFromSelectionAsync()");
         insertObjectsSource.Should().Contain("TableCreationPlanner.PlanSourceRange(_session.ActiveSheet, _session.SelectedRange)");
-        insertObjectsSource.Should().Contain("var defaultStyle = TableStyleGalleryPlanner.GetOption(0, _session.Workbook.Theme)");
+        insertObjectsSource.Should().Contain("var defaultStyle = TableStyleGalleryPlanner.GetDefaultOption(_session.Workbook.Theme)");
         insertObjectsSource.Should().Contain("await ShowCreateTableDialogAsync(defaultRangeText, defaultStyle.StyleName)");
         insertObjectsSource.Should().Contain("TableCreationPlanner.BuildStyledCommand(");
         insertObjectsSource.Should().Contain("CreateTableDialogPlanner.TryParse(");
