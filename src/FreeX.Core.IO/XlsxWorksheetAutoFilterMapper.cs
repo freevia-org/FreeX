@@ -13,6 +13,9 @@ internal static class XlsxWorksheetAutoFilterMapper
     public static void MaterializeFilters(Sheet sheet) =>
         XlsxWorksheetAutoFilterMaterializer.MaterializeFilters(sheet);
 
+    public static void MaterializeIconFilters(Sheet sheet, Workbook workbook, bool persistedVisibilityWasPresent) =>
+        XlsxWorksheetAutoFilterMaterializer.MaterializeIconFilters(sheet, workbook, persistedVisibilityWasPresent);
+
     public static void Save(Stream xlsxStream, Workbook workbook, XlsxWorkbookWorksheetPathMap? worksheetPathMap) =>
         XlsxWorksheetAutoFilterXmlMapper.Save(xlsxStream, workbook, worksheetPathMap);
 

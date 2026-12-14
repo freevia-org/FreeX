@@ -43,7 +43,8 @@ internal static class ConditionalFormatIconGlyphFactory
             0,
             0,
             size,
-            size);
+            size,
+            icon.IsAlternateGlyphVariant);
 
         foreach (var op in ops)
             canvas.Children.Add(BuildShape(op, fill));

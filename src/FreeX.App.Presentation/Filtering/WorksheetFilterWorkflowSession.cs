@@ -17,7 +17,8 @@ public enum WorksheetFilterMutationError
     None,
     InvalidCriteria,
     SelectionRequired,
-    UnsupportedColor
+    UnsupportedColor,
+    UnsupportedIcon
 }
 
 public sealed class WorksheetFilterMutationPlan
@@ -160,7 +161,7 @@ public sealed class WorksheetFilterWorkflowSession
         if (result.SortByColorFilter is { } sortByColor)
         {
             if (sortByColor.Color is not { } color)
-                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedColor);
+                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedIcon);
 
             return CreatePlan(
                 sheetId,
@@ -194,6 +195,24 @@ public sealed class WorksheetFilterWorkflowSession
                 WorksheetFilterMutationKind.ApplyFilter,
                 label,
                 factory);
+        }
+
+        if (result.IconFilter is { } iconFilter)
+        {
+            if (string.IsNullOrWhiteSpace(iconFilter.IconSet) ||
+                (!string.Equals(iconFilter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase) && iconFilter.IconId < 0))
+                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedIcon);
+
+            var persistedFilter = new WorksheetAutoFilterIconFilterModel(
+                iconFilter.IconSet,
+                string.Equals(iconFilter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase) ? null : iconFilter.IconId);
+            return CreatePlan(
+                sheetId,
+                range,
+                columnOffset,
+                WorksheetFilterMutationKind.ApplyFilter,
+                "Filter by Cell Icon",
+                currentRange => new IconFilterCommand(sheetId, currentRange, columnOffset, persistedFilter));
         }
 
         if (!string.IsNullOrWhiteSpace(result.CriteriaText))
@@ -508,6 +527,12 @@ public sealed class WorksheetFilterWorkflowSession
         if (column.ColorFilter is { } colorFilter)
             return TryCreatePersistedColorCommand(sheetId, range, columnOffset, colorFilter);
 
+        if (column.IconFilter is { } iconFilter)
+            return iconFilter.IconSet is not null &&
+                   (iconFilter.IconId is not null || string.Equals(iconFilter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase))
+                ? new IconFilterCommand(sheetId, range, columnOffset, iconFilter)
+                : null;
+
         if (CustomFilterModelReconstructor.Reconstruct(column.CustomFilters, column.CustomFiltersAnd) is { } criterion)
             return new FilterConditionCommand(sheetId, range, columnOffset, criterion);
 
@@ -539,6 +564,12 @@ public sealed class WorksheetFilterWorkflowSession
 
         if (column.ColorFilter is { } colorFilter)
             return TryCreatePersistedColorCommand(sheetId, range, columnOffset, colorFilter);
+
+        if (column.IconFilter is { } iconFilter)
+            return iconFilter.IconSet is not null &&
+                   (iconFilter.IconId is not null || string.Equals(iconFilter.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase))
+                ? new IconFilterCommand(sheetId, range, columnOffset, iconFilter)
+                : null;
 
         var worksheetFilters = column.CustomFilters
             .Select(filter => new WorksheetAutoFilterCustomFilterModel(
