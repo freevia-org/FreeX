@@ -129,6 +129,12 @@ public sealed partial class AutoFilterDialogTests
                 dialog.UpdateLayout();
                 var button = WpfTestTree.FindVisualDescendants<Button>(dialog)
                     .Single(candidate => AutomationProperties.GetName(candidate) == "No Cell Icon");
+                var iconButton = WpfTestTree.FindVisualDescendants<Button>(dialog)
+                    .Single(candidate => AutomationProperties.GetName(candidate) == "3 Arrows — 1");
+                var iconContent = iconButton.Content.Should().BeOfType<StackPanel>().Subject;
+                iconContent.Children[0].Should().BeOfType<Canvas>();
+                ((Canvas)iconContent.Children[0]).Children.Count.Should().BeGreaterThan(0);
+                AutomationProperties.GetName(iconButton).Should().Be("3 Arrows — 1");
 
                 button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 

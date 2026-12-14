@@ -406,9 +406,17 @@ public sealed partial class AutoFilterDialog
         _filterByIconPanel.Children.Clear();
         foreach (var option in iconOptions)
         {
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(AutoFilterIconGlyphFactory.Create(option));
+            content.Children.Add(new TextBlock
+            {
+                Text = option.Label,
+                Margin = new Thickness(7, 0, 0, 0),
+                VerticalAlignment = System.Windows.VerticalAlignment.Center
+            });
             var button = new Button
             {
-                Content = option.Label,
+                Content = content,
                 HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
                 MinHeight = 26,
                 Margin = new Thickness(0, 0, 0, 4),

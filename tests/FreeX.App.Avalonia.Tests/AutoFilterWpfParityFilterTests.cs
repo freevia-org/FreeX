@@ -27,6 +27,8 @@ public sealed class AutoFilterWpfParityFilterTests
         source.Should().Contain("case AutoFilterMenuItemKind.FilterByIcon when model.IconOptions is { Count: > 0 }:");
         source.Should().Contain("CreateAutoFilterIconPanel(model.IconOptions, option =>");
         source.Should().Contain("iconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)");
+        source.Should().Contain("ConditionalFormatIconGlyphFactory.Create(instruction, 18)");
+        source.Should().Contain("AutomationProperties.SetName(button, option.Label)");
         source.Should().Contain("Text = UiText.Get(\"AutoFilter_FilterByIcon\")");
     }
 

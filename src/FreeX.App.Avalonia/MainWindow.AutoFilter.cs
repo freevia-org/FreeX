@@ -12,6 +12,7 @@ using Free.Shared.Ribbon;
 using Free.Shared.Shell.Avalonia;
 using Free.Shared.Ribbon.Avalonia;
 using FreeX.App.Presentation;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Filtering;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -1050,18 +1051,45 @@ public sealed partial class MainWindow
 
         foreach (var option in options)
         {
+            var content = new AvaloniaGrid
+            {
+                ColumnDefinitions = new ColumnDefinitions("Auto,*"),
+            };
+            Control glyph = new Border
+            {
+                Width = 18,
+                Height = 18,
+                Margin = new Thickness(0, 0, 7, 0),
+                IsHitTestVisible = false,
+            };
+            if (!option.IsNoIcon)
+            {
+                var iconCount = ConditionalFormatIconSetCatalog.GetIconCount(option.IconSet);
+                var icon = ConditionalFormatCellRenderPlanner.PlanIcon(
+                    new ConditionalFormatIcon(option.IconSet, option.IconId, iconCount, ShowValue: false));
+                if (icon is { } instruction)
+                    glyph = ConditionalFormatIconGlyphFactory.Create(instruction, 18);
+                glyph.Margin = new Thickness(0, 0, 7, 0);
+            }
+            AvaloniaGrid.SetColumn(glyph, 0);
+            content.Children.Add(glyph);
+
+            var label = new TextBlock
+            {
+                Text = option.Label,
+                FontSize = 12,
+                FontFamily = FormulaBarFontFamily,
+                VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            };
+            AvaloniaGrid.SetColumn(label, 1);
+            content.Children.Add(label);
+
             var button = new Button
             {
                 HorizontalContentAlignment = AvaloniaHorizontalAlignment.Left,
                 MinHeight = 26,
                 Padding = new Thickness(8, 2),
-                Content = new TextBlock
-                {
-                    Text = option.Label,
-                    FontSize = 12,
-                    FontFamily = FormulaBarFontFamily,
-                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                },
+                Content = content,
             };
             AutomationProperties.SetName(button, option.Label);
             button.Click += (_, _) => apply(option);
