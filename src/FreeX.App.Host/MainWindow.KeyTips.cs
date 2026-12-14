@@ -29,6 +29,7 @@ public partial class MainWindow
 
     private void EnterRibbonKeyTipMode(RibbonKeyTipScope scope)
     {
+        _returnGridFocusAfterKeyTipUntil = 0;
         _ribbonKeyTipSession.Enter(scope);
         PrepareRibbonKeyTipScope(scope);
     }
@@ -84,7 +85,7 @@ public partial class MainWindow
                 return;
             }
 
-            if (ReferenceEquals(focused, RibbonTabs) || RibbonTabs.IsAncestorOf(focused) || focused is MenuItem)
+            if (focused is MenuItem || (focused is ButtonBase && RibbonTabs.IsAncestorOf(focused)))
                 SheetGrid.Focus();
         });
     }
@@ -97,7 +98,7 @@ public partial class MainWindow
         if (Environment.TickCount64 > _returnGridFocusAfterKeyTipUntil ||
             _ribbonKeyTipSession.IsActive ||
             OwnedWindows.Count > 0 ||
-            e.NewFocus is TextBoxBase or ComboBox ||
+            e.NewFocus is not ButtonBase ||
             (e.NewFocus is DependencyObject target && FindAncestor<ComboBox>(target) is not null))
         {
             return;
