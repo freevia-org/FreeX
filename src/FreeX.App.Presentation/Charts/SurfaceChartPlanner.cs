@@ -161,7 +161,11 @@ public static class SurfaceChartPlanner
 
         var minimum = bands[0].Lower;
         var maximum = bands[^1].Upper;
-        var builder = new Builder(chart, bands, minimum, maximum, chart.Type == ChartType.ThreeDSurface);
+        // OOXML defines an omitted c:hPercent as automatic scaling: the 3-D plot height
+        // follows the plot-area height/width ratio. An authored hPercent is an explicit
+        // scale and must remain independent of the plot rectangle.
+        var automaticHeightScale = plot.Height / plot.Width;
+        var builder = new Builder(chart, bands, minimum, maximum, chart.Type == ChartType.ThreeDSurface, automaticHeightScale);
         builder.AddWalls();
         builder.AddSurface(series, categoryCount);
         builder.AddLabels(series, categories, categoryCount);
@@ -235,7 +239,7 @@ public static class SurfaceChartPlanner
         private readonly List<SurfacePrimitive> _primitives = [];
         private readonly List<PendingLabel> _labels = [];
 
-        public Builder(ChartModel chart, IReadOnlyList<SurfaceBand> bands, double minimum, double maximum, bool threeD)
+        public Builder(ChartModel chart, IReadOnlyList<SurfaceBand> bands, double minimum, double maximum, bool threeD, double automaticHeightScale)
         {
             _chart = chart;
             _bands = bands;
@@ -251,7 +255,9 @@ public static class SurfaceChartPlanner
             _cosX = Math.Cos(rotX);
             _sinX = Math.Sin(rotX);
             _depth = Math.Clamp((view?.DepthPercent ?? 100) / 100.0, 0.2, 20);
-            _height = BoxHeight * Math.Clamp((view?.HeightPercent ?? 100) / 100.0, 0.05, 5);
+            _height = BoxHeight * (view?.HeightPercent is { } heightPercent
+                ? Math.Clamp(heightPercent / 100.0, 0.05, 5)
+                : automaticHeightScale);
             _cameraDistance = ResolvePerspectiveCameraDistance(chart, _threeD, _depth, _height, _cosY, _sinY, _cosX, _sinX);
         }
 
