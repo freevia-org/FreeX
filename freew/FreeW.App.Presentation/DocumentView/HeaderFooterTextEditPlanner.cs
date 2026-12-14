@@ -32,7 +32,6 @@ public static class HeaderFooterTextEditPlanner
         if (story.HasOrderedBlocks && !story.CanSpliceParagraphs(selection.Start.ParagraphIndex,
                 selection.End.ParagraphIndex - selection.Start.ParagraphIndex + 1)) return null;
         var startParagraph = story.Paragraphs[selection.Start.ParagraphIndex];
-        var endParagraph = story.Paragraphs[selection.End.ParagraphIndex];
         if (selection.Start.ParagraphIndex == selection.End.ParagraphIndex)
         {
             // Selection deletion has always expanded partial fields to their whole atomic run.
@@ -47,24 +46,7 @@ public static class HeaderFooterTextEditPlanner
             return Attach(new HeaderFooterTextDeletePlan(selection.Start.ParagraphIndex, 1, [paragraph],
                 new HeaderFooterTextPosition(selection.Start.ParagraphIndex, edit.CaretOffset)), story, selection);
         }
-        if (story.HasOrderedBlocks) return PlanOrderedDelete(story, selection);
-        var startAtoms = ToAtoms(startParagraph);
-        var endAtoms = ReferenceEquals(startParagraph, endParagraph) ? startAtoms : ToAtoms(endParagraph);
-        var startAtomIndex = AtomIndexForStart(startAtoms, selection.Start.Offset);
-        var endAtomIndex = AtomIndexForEnd(endAtoms, selection.End.Offset);
-        var caretOffset = startAtoms.Take(startAtomIndex).Sum(atom => atom.ModelLength);
-
-        var replacement = (Paragraph)DocumentMerge.CloneBlock(startParagraph);
-        var replacementAtoms = startAtoms.Take(startAtomIndex)
-            .Concat(endAtoms.Skip(endAtomIndex))
-            .ToList();
-        SetAtoms(replacement, replacementAtoms);
-
-        return new HeaderFooterTextDeletePlan(
-            selection.Start.ParagraphIndex,
-            selection.End.ParagraphIndex - selection.Start.ParagraphIndex + 1,
-            [replacement],
-            new HeaderFooterTextPosition(selection.Start.ParagraphIndex, caretOffset));
+        return PlanCrossParagraphDelete(story, selection);
     }
 
     private static HeaderFooterTextDeletePlan Attach(HeaderFooterTextDeletePlan plan, HeaderFooter story, HeaderFooterTextRange range) =>
@@ -74,7 +56,7 @@ public static class HeaderFooterTextEditPlanner
             Source = HeaderFooterDeleteSource.Capture(story, range)
         };
 
-    private static HeaderFooterTextDeletePlan PlanOrderedDelete(HeaderFooter story, HeaderFooterTextRange range)
+    private static HeaderFooterTextDeletePlan PlanCrossParagraphDelete(HeaderFooter story, HeaderFooterTextRange range)
     {
         Paragraph? merged = null; var caret = range.Start.Offset;
         for (var index = range.Start.ParagraphIndex; index <= range.End.ParagraphIndex; index++)
@@ -83,9 +65,8 @@ public static class HeaderFooterTextEditPlanner
             var start = index == range.Start.ParagraphIndex ? range.Start.Offset : 0;
             var end = index == range.End.ParagraphIndex ? range.End.Offset : source.PlainText.Length;
             var fragment = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
-            var runEdit = index < range.End.ParagraphIndex && start == 0 && end == source.PlainText.Length && source.Runs.Count > 0
-                ? StoryParagraphRunEditPlanner.PlanReplaceRuns(source, 0, source.Runs.Count, [])
-                : StoryParagraphRunEditPlanner.PlanReplace(source, start, end, [], StoryParagraphAtomicEditPolicy.ExpandSelection);
+            var runEdit = StoryParagraphRunEditPlanner.PlanReplace(source, start, end, [],
+                StoryParagraphAtomicEditPolicy.ExpandSelection);
             if (runEdit is { } edit)
             {
                 edit.ApplyTo(fragment);
@@ -100,99 +81,6 @@ public static class HeaderFooterTextEditPlanner
         }
         return Attach(new(range.Start.ParagraphIndex, range.End.ParagraphIndex - range.Start.ParagraphIndex + 1,
             [merged!], new(range.Start.ParagraphIndex, caret)), story, range);
-    }
-
-    private static List<Atom> ToAtoms(Paragraph paragraph)
-    {
-        var atoms = new List<Atom>();
-        foreach (var run in paragraph.Runs)
-        {
-            if (IsAtomic(run))
-            {
-                atoms.Add(new Atom(run, run.Text, Atomic: true));
-                continue;
-            }
-
-            foreach (var character in run.Text)
-                atoms.Add(new Atom(run, character.ToString(), Atomic: false));
-        }
-        return atoms;
-    }
-
-    private static bool IsAtomic(Run run) =>
-        run.FieldKind != RunFieldKind.None
-        || run.ComplexField is not null
-        || run.Image is not null
-        || run.Equation is not null
-        || run.Shape is not null
-        || run.WordArt is not null
-        || run.Chart is not null
-        || run.EmbeddedObject is not null
-        || run.SmartArt is not null
-        || run.PreservedDrawing is not null
-        || run.DrawingGroup is not null;
-
-    private static int AtomIndexForStart(IReadOnlyList<Atom> atoms, int modelOffset)
-    {
-        var position = 0;
-        for (var index = 0; index < atoms.Count; index++)
-        {
-            if (modelOffset <= position)
-                return index;
-            var next = position + atoms[index].ModelLength;
-            if (modelOffset < next)
-                return index;
-            position = next;
-        }
-        return atoms.Count;
-    }
-
-    private static int AtomIndexForEnd(IReadOnlyList<Atom> atoms, int modelOffset)
-    {
-        var position = 0;
-        for (var index = 0; index < atoms.Count; index++)
-        {
-            if (modelOffset <= position)
-                return index;
-            var next = position + atoms[index].ModelLength;
-            if (modelOffset < next)
-                return atoms[index].Atomic ? index + 1 : index;
-            position = next;
-        }
-        return atoms.Count;
-    }
-
-    private static void SetAtoms(Paragraph paragraph, IReadOnlyList<Atom> atoms)
-    {
-        paragraph.Runs.Clear();
-        for (var index = 0; index < atoms.Count;)
-        {
-            var atom = atoms[index];
-            if (atom.Atomic)
-            {
-                paragraph.Runs.Add(RevisionEditPlanner.CloneRunWithText(atom.Source, atom.Text));
-                index++;
-                continue;
-            }
-
-            var source = atom.Source;
-            var start = index;
-            while (index < atoms.Count
-                   && !atoms[index].Atomic
-                   && ReferenceEquals(atoms[index].Source, source))
-            {
-                index++;
-            }
-
-            paragraph.Runs.Add(RevisionEditPlanner.CloneRunWithText(
-                source,
-                string.Concat(atoms.Skip(start).Take(index - start).Select(item => item.Text))));
-        }
-    }
-
-    private readonly record struct Atom(Run Source, string Text, bool Atomic)
-    {
-        public int ModelLength => Atomic ? Source.Text.Length : 1;
     }
 }
 

@@ -158,16 +158,15 @@ public sealed partial class DocumentView
             || HeaderFooterDialogPlanner.GetSlot(store, caret.Target.Slot) is not { } story)
             return false;
         if (story.HasOrderedBlocks) return true;
+        if (caret.Target.ParaIdx < 0 || caret.Target.ParaIdx >= story.Paragraphs.Count)
+            return false;
+        // HeaderFooterTextEditPlanner now rebuilds every paragraph span through the shared
+        // source-run planner, which retains positional bookmark boundaries, paragraph bookmark
+        // names and zero-width source anchors while merging the selected text.
         var selection = NormalizedHfSelection();
-        if (selection is null)
-            return true;
-        // The legacy cross-paragraph planner already preserves run payloads and atomic expansion.
-        // It does not yet merge positional bookmarks or preserve empty source anchors.
-        return story.Paragraphs.Skip(selection.Value.Start.ParagraphIndex)
-            .Take(selection.Value.End.ParagraphIndex - selection.Value.Start.ParagraphIndex + 1)
-            .All(paragraph => paragraph.BookmarkBoundaries.Count == 0 && paragraph.BookmarkNames.Count == 0
-                && paragraph.Runs.All(run => run.Text.Length > 0
-                    || !HfRunHasSourceMetadata(run) && run.Formatting == RunFormatting.Default));
+        return selection is null || selection.Value.Start.ParagraphIndex >= 0
+            && selection.Value.Start.ParagraphIndex <= selection.Value.End.ParagraphIndex
+            && selection.Value.End.ParagraphIndex < story.Paragraphs.Count;
     }
 
     private bool HfCanUseLegacyStructuralEdit()
