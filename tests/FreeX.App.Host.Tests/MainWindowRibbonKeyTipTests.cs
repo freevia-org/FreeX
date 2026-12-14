@@ -296,6 +296,17 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
         public int RowCountWithValues => _workbook.Sheets[0].GetOccupiedCellMap().Count();
 
+        public string FocusedElementDescription
+        {
+            get
+            {
+                PumpDispatcherIdle();
+                return Keyboard.FocusedElement is FrameworkElement element
+                    ? $"{element.GetType().Name}:{element.Name}"
+                    : Keyboard.FocusedElement?.GetType().Name ?? "(none)";
+            }
+        }
+
         public void SetText(uint row, uint col, string value)
         {
             var sheet = _workbook.Sheets[0];

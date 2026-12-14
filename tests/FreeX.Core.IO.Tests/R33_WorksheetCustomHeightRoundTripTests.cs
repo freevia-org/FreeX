@@ -136,4 +136,36 @@ public sealed class R33_WorksheetCustomHeightRoundTripTests
         sheetFormat.Should().NotBeNull();
         sheetFormat!.Attribute("customHeight")!.Value.Should().Be("1");
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Save_ExcelsNaturalFourteenAndAHalfPointDefault_StaysNaturalNotCustom(bool editFirst)
+    {
+        // Excel's own files carry defaultRowHeight="14.5" with no customHeight. FreeX snaps it to
+        // 19px on load; saving that as a custom 14.25pt shrank every row in Excel and stopped them
+        // auto-fitting.
+        var adapter = new XlsxFileAdapter();
+        var source = CreateBaselinePackage();
+        SetSourceSheetFormatPr(source, "14.5", null!);
+
+        source.Position = 0;
+        var loaded = adapter.Load(source);
+        var loadedSheet = loaded.GetSheetAt(0);
+        loadedSheet.DefaultRowHeight.Should().Be(19);
+        if (editFirst)
+        {
+            PrepareLoadedWorkbookForEdit(loaded);
+            loadedSheet.SetCell(new CellAddress(loadedSheet.Id, 2, 1), new TextValue("edited"));
+        }
+
+        var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+        saved.Position = 0;
+
+        using var archive = new ZipArchive(saved, ZipArchiveMode.Read, leaveOpen: false);
+        var sheetFormat = LoadPackageXml(archive, "xl/worksheets/sheet1.xml").Root!.Element(WorksheetNs + "sheetFormatPr")!;
+        sheetFormat.Attribute("defaultRowHeight")!.Value.Should().Be("14.5");
+        sheetFormat.Attribute("customHeight").Should().BeNull();
+    }
 }

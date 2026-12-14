@@ -242,6 +242,7 @@ internal sealed class Runner(RunOptions options)
         if (step.Shot is not null && _currentDir is not null)
         {
             Win32.CaptureScreen(Win32.GetBounds(app.MainWindow), Path.Combine(_currentDir, $"{app.Name.ToLowerInvariant()}-{step.Shot}.png"));
+            File.AppendAllText(Path.Combine(_currentDir, "focus.log"), $"{app.Name} {step.Shot}: {DescribeFocus()}{Environment.NewLine}");
         }
 
         switch (step.Dialog?.ToLowerInvariant())
@@ -265,6 +266,23 @@ internal sealed class Runner(RunOptions options)
     }
 
     /// <summary>Titled, non-popup top-level windows other than the main window: dialogs and task panes.</summary>
+    // Which element has keyboard focus when a step's screenshot is taken: a key that lands on a
+    // ribbon button instead of the grid explains many "the next key did nothing" diffs.
+    private static string DescribeFocus()
+    {
+        try
+        {
+            var focused = System.Windows.Automation.AutomationElement.FocusedElement;
+            return focused is null
+                ? "(none)"
+                : $"{focused.Current.ControlType.ProgrammaticName} '{focused.Current.Name}' id={focused.Current.AutomationId} class={focused.Current.ClassName}";
+        }
+        catch (Exception ex)
+        {
+            return "(unavailable: " + ex.Message + ")";
+        }
+    }
+
     private static List<string> OpenWindows(IAppDriver app) =>
         Win32.VisibleTopWindows(app.ProcessId)
             .Where(w => w.Handle != app.MainWindow && !w.IsPopup && w.Title.Length > 0)
