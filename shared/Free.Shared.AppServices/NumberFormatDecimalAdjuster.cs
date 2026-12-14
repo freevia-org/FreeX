@@ -17,6 +17,52 @@ public static partial class NumberFormatDecimalAdjuster
         "000-00-0000"
     ];
 
+    /// <summary>
+    /// Increase Decimal as Excel does it: on a General cell the step starts from the decimals the
+    /// active cell currently shows (1.25 becomes 0.000, 3 becomes 0.0), and a blank or non-number
+    /// active cell leaves General alone. Checked against desktop Excel through COM.
+    /// </summary>
+    /// <param name="activeCellGeneralText">
+    /// What the active cell shows under General, or null when it is blank.
+    /// </param>
+    public static string AddDecimalPlace(string? format, string? activeCellGeneralText) =>
+        IsGeneral(format)
+            ? AdjustGeneral(format, activeCellGeneralText, +1)
+            : AddDecimalPlace(format);
+
+    /// <summary>Decrease Decimal counterpart of <see cref="AddDecimalPlace(string?, string?)"/>.</summary>
+    public static string RemoveDecimalPlace(string? format, string? activeCellGeneralText) =>
+        IsGeneral(format)
+            ? AdjustGeneral(format, activeCellGeneralText, -1)
+            : RemoveDecimalPlace(format);
+
+    private static bool IsGeneral(string? format) =>
+        string.IsNullOrEmpty(format) || string.Equals(format, "General", StringComparison.OrdinalIgnoreCase);
+
+    private static string AdjustGeneral(string? format, string? shownText, int step)
+    {
+        var unchanged = string.IsNullOrEmpty(format) ? "General" : format;
+        var text = shownText?.Trim();
+        if (string.IsNullOrEmpty(text) || !double.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out _))
+            return unchanged;
+
+        // General switches to scientific for very large or small numbers; Excel then steps from
+        // its two-decimal scientific form (1E+20: increase gives 0.000E+00, decrease 0.0E+00).
+        var exponent = text.IndexOfAny(['E', 'e']);
+        if (exponent >= 0)
+            return ZeroFormat(Math.Max(0, 2 + step)) + "E+00";
+
+        var dot = text.IndexOf('.');
+        var shown = dot < 0 ? 0 : text.Length - dot - 1;
+        if (step < 0 && shown == 0)
+            return unchanged;
+
+        return ZeroFormat(Math.Max(0, shown + step));
+    }
+
+    private static string ZeroFormat(int decimals) =>
+        decimals == 0 ? "0" : "0." + new string('0', decimals);
+
     public static string AddDecimalPlace(string? format)
     {
         if (string.IsNullOrEmpty(format) || format == "General")

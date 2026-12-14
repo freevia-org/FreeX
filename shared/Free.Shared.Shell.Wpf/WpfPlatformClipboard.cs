@@ -258,18 +258,23 @@ public sealed class WpfPlatformClipboard : IPlatformClipboard
             try
             {
                 var data = BuildDataObject(content);
+                // copy: true already flushes the data to the OS clipboard.
                 Clipboard.SetDataObject(data, copy: true);
-                if (_options.FlushAfterWrite)
-                    Clipboard.Flush();
+                // The write has landed. Reading it back can still fail while a clipboard listener
+                // (Excel and Office's clipboard do this on every change) holds the clipboard open,
+                // and treating that as a failed write rewrote the clipboard, woke the listener
+                // again and kept the UI thread busy for many seconds after Ctrl+C / Ctrl+X. Only
+                // a read that succeeds and shows different content counts as a failed write.
                 if (_options.VerifyTextAfterWrite
                     && content.Text is not null
-                    && !string.Equals(Clipboard.GetText(), content.Text, StringComparison.Ordinal))
+                    && TryReadBack(Clipboard.GetText) is { } readText
+                    && !string.Equals(readText, content.Text, StringComparison.Ordinal))
                 {
                     throw new ExternalException("Clipboard text verification failed.");
                 }
                 if (_options.VerifyImageAfterWrite
                     && content.Image is not null
-                    && Clipboard.GetImage() is null)
+                    && TryReadBack(() => Clipboard.ContainsImage() ? "image" : "") is "")
                 {
                     throw new ExternalException("Clipboard image verification failed.");
                 }
@@ -296,7 +301,9 @@ public sealed class WpfPlatformClipboard : IPlatformClipboard
             }
         }
 
-        if (_options.FallBackToText && content.Text is not null)
+        // Falling back to plain text helps when a rich format was refused, not when another app
+        // holds the clipboard open: that would only spend the same retries again on the UI thread.
+        if (_options.FallBackToText && content.Text is not null && !IsClipboardLocked(lastError))
         {
             for (var attempt = 0; attempt < _options.MaxWriteAttempts; attempt++)
             {
@@ -333,6 +340,21 @@ public sealed class WpfPlatformClipboard : IPlatformClipboard
         }
 
         return PlatformClipboardWriteResult.Failed(lastError?.Message);
+
+        static bool IsClipboardLocked(Exception? error) =>
+            error is ExternalException { ErrorCode: unchecked((int)0x800401D0) }; // CLIPBRD_E_CANT_OPEN
+
+        static string? TryReadBack(Func<string> read)
+        {
+            try
+            {
+                return read();
+            }
+            catch (ExternalException)
+            {
+                return null;
+            }
+        }
 
         bool ShouldRetry(Exception exception, int attempt) =>
             attempt + 1 < _options.MaxWriteAttempts

@@ -411,7 +411,7 @@ public sealed partial class MainWindow
             sourceRange,
             DialogRangeSelectionFormat.AbsoluteRange,
             new DialogRangeSelectionFormatContext(null, null, UseR1C1ReferenceStyle: false));
-        var defaultStyle = TableStyleGalleryPlanner.GetOption(0, _session.Workbook.Theme);
+        var defaultStyle = TableStyleGalleryPlanner.GetDefaultOption(_session.Workbook.Theme);
         var plan = await ShowCreateTableDialogAsync(defaultRangeText, defaultStyle.StyleName);
         if (plan is null)
             return;

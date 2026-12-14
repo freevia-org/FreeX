@@ -26,6 +26,11 @@ public static class WorkbookOpenNormalizer
             if (sheet.IsChartsheet)
                 continue;
 
+            // Only a font larger than the sheet's default font grows a row. A default 11 pt row in
+            // a file whose default height is 14.5 pt (Excel's own files) must stay at that height,
+            // not become a hand-sized 15 pt row that no longer auto-fits when its text later wraps
+            // or turns.
+            var defaultFontSize = workbook.GetStyle(StyleId.Default).FontSize;
             Dictionary<uint, double>? tallestFontByRow = null;
             foreach (var (address, cell) in sheet.EnumerateCells())
             {
@@ -33,7 +38,7 @@ public static class WorkbookOpenNormalizer
                     continue;
 
                 var fontSize = workbook.GetStyle(cell.StyleId).FontSize;
-                if (fontSize <= 0 || sheet.IsMerged(address))
+                if (fontSize <= 0 || fontSize <= defaultFontSize || sheet.IsMerged(address))
                     continue;
 
                 tallestFontByRow ??= [];

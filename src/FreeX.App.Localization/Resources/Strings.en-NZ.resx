@@ -1351,7 +1351,7 @@
     <value>Shift cells _left</value>
   </data>
   <data name="CellShift_ShiftCellsRight" xml:space="preserve">
-    <value>Shift cells _right</value>
+    <value>Shift cells r_ight</value>
   </data>
   <data name="CellShift_ShiftCellsUp" xml:space="preserve">
     <value>Shift cells _up</value>

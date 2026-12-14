@@ -353,7 +353,10 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         _platformClipboard = platformClipboard ?? new WpfPlatformClipboard(
             Dispatcher,
             new WpfPlatformClipboardOptions(
-                MaxWriteAttempts: 20,
+                // Each attempt already retries inside WPF for about a second while another app holds the
+                // clipboard, so a few attempts bound a Copy/Cut to a couple of seconds instead of the
+                // 20+ second UI freeze 20 attempts allowed (seen with Excel open beside FreeX).
+                MaxWriteAttempts: 3,
                 WriteRetryDelay: TimeSpan.FromMilliseconds(50),
                 FlushAfterWrite: true,
                 VerifyTextAfterWrite: true,

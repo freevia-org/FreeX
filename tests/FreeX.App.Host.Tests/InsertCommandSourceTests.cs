@@ -13,7 +13,7 @@ public sealed class InsertCommandSourceTests
         var homeFormattingSource = DialogSourceTestSupport.ReadHostSources("MainWindow.HomeFormatting.cs");
         var pivotSource = DialogSourceTestSupport.ReadHostSources("MainWindow.PivotCommands.cs");
 
-        insertSource.Should().Contain("private void TableBtn_Click(object sender, RoutedEventArgs e) => ApplyTableFormat(0);");
+        insertSource.Should().Contain("ApplyTableFormat(TableStyleGalleryPlanner.GetDefaultOption(_workbook.Theme));");
         insertSource.Should().NotContain("RecommendedPivotTablesMenuItem_Click");
         homeFormattingSource.Should().Contain("TableCreationPlanner.PlanSourceRange(sheet, range)");
         insertSource.Should().Contain("private void SparklineLineBtn_Click(object sender, RoutedEventArgs e) => InsertSparkline(\"line\");");

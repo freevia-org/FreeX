@@ -5610,7 +5610,60 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     public WorkbookCellEditResult SetSelectedRangeTextRotation(int textRotation)
-        => ApplySelectedRangeStyle(new StyleDiff(TextRotation: textRotation));
+    {
+        if (textRotation == 0)
+            return ApplySelectedRangeStyle(new StyleDiff(TextRotation: textRotation));
+
+        // Excel auto-fits the row when text turns (Angle Counterclockwise on "Item" grows the row
+        // from 15 to 29 points), so fold that growth into the same undoable edit, as Wrap Text does.
+        var preservedRange = SelectedRange;
+        var preservedRanges = SelectedRanges;
+        var preservedActiveCell = ActiveCell;
+        var result = _cellEditService.ExecuteRepeatableEditCommand(
+            Workbook,
+            () =>
+            {
+                var ranges = GetSelectionSizingRanges();
+                var commands = new List<IWorkbookCommand>
+                {
+                    SelectionStyleCommandPlanner.CreateApplyStyleCommand(
+                        CurrentGroupedEditSheetIds(),
+                        ranges,
+                        new StyleDiff(TextRotation: textRotation),
+                        "Orientation"),
+                };
+                foreach (var range in ranges)
+                    commands.AddRange(CreatePendingStyleRowGrowthCommands(range, text => text with { TextRotation = textRotation }));
+                return ToCommand("Orientation", commands);
+            });
+        if (!result.Success)
+            return result;
+
+        ApplySuccessfulRangeEditResult(result, SelectedRange);
+        if (preservedRanges.Count > 1)
+            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        return result;
+    }
+
+    // Grows (never shrinks) rows whose content will need more height once the pending style is
+    // applied; rows a user sized by hand keep their height.
+    private IReadOnlyList<IWorkbookCommand> CreatePendingStyleRowGrowthCommands(GridRange range, Func<AutoFitCellText, AutoFitCellText> pending)
+    {
+        var sheet = ActiveSheet;
+        var plans = Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
+            sheet,
+            range,
+            sheet.GetUsedRange(),
+            (row, col) => GetAutoFitDisplayText(sheet, row, col) is { } cellText && range.Contains(new CellAddress(sheet.Id, row, col))
+                ? pending(cellText)
+                : GetAutoFitDisplayText(sheet, row, col),
+            sheet.DefaultRowHeight);
+
+        return plans
+            .Where(plan => !sheet.RowHeights.ContainsKey(plan.Index) && plan.Size > sheet.DefaultRowHeight)
+            .Select(plan => (IWorkbookCommand)new SetRowHeightCommand(sheet.Id, plan.Index, plan.Index, plan.Size))
+            .ToList();
+    }
 
     public WorkbookCellEditResult SetSelectedRangeCellStylePreset(CellStylePreset preset)
     {
@@ -5868,10 +5921,13 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     public WorkbookCellEditResult IncreaseSelectedRangeDecimalPlaces() =>
-        SetSelectedRangeNumberFormat(NumberFormatDecimalAdjuster.AddDecimalPlace(SelectedRangeStartNumberFormat));
+        SetSelectedRangeNumberFormat(NumberFormatDecimalAdjuster.AddDecimalPlace(SelectedRangeStartNumberFormat, ActiveCellShownText));
 
     public WorkbookCellEditResult DecreaseSelectedRangeDecimalPlaces() =>
-        SetSelectedRangeNumberFormat(NumberFormatDecimalAdjuster.RemoveDecimalPlace(SelectedRangeStartNumberFormat));
+        SetSelectedRangeNumberFormat(NumberFormatDecimalAdjuster.RemoveDecimalPlace(SelectedRangeStartNumberFormat, ActiveCellShownText));
+
+    // Excel steps a General cell from the decimals the active cell shows.
+    private string? ActiveCellShownText => ResolveDisplayCell(ActiveCell)?.DisplayText;
 
     public WorkbookCellEditResult IncreaseSelectedRangeFontSize() =>
         SetSelectedRangeFontSize(FontSizePlanner.Increase(SelectedRangeStartFontSize));
@@ -6500,6 +6556,24 @@ public sealed partial class WorkbookSession : IDisposable
         BorderStyle borderStyle = BorderStyle.Thin,
         CellColor? borderColor = null)
     {
+        if (preset == CellBorderPreset.NoBorder)
+        {
+            var noBorderCommands = new List<IWorkbookCommand>
+            {
+                CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)),
+            };
+            foreach (var sheetId in CurrentGroupedEditSheetIds())
+            {
+                if (Workbook.GetSheet(sheetId) is not { } targetSheet)
+                    continue;
+
+                foreach (var (address, diff) in CellBorderPresetPlanner.PlanNoBorderNeighborClears(Workbook, targetSheet, RemapRangeToSheet(range, sheetId)))
+                    noBorderCommands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
+            }
+
+            return ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), noBorderCommands);
+        }
+
         if (!CellBorderPresetPlanner.RequiresPerCellPlanning(preset))
             return CreateApplyStyleCommand(range, CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor));
 

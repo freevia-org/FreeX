@@ -6679,6 +6679,75 @@ public sealed class WorkbookSessionTests
         session.SelectedRangeStartNumberFormat.Should().Be("0%");
     }
 
+    [Theory]
+    [InlineData(1.25, "0.000", "0.0")]
+    [InlineData(0.5, "0.00", "0")]
+    [InlineData(3d, "0.0", "General")]
+    [InlineData(-2.125, "0.0000", "0.00")]
+    public void DecimalPlaceSteps_OnGeneralStartFromTheActiveCellsShownDecimalsLikeExcel(double value, string increased, string decreased)
+    {
+        // Expected formats were read from desktop Excel (Increase/Decrease Decimal via COM).
+        foreach (var (increase, expected) in new[] { (true, increased), (false, decreased) })
+        {
+            var workbook = CreateWorkbook();
+            var sheet = workbook.Sheets.Single();
+            var c2 = new CellAddress(sheet.Id, 2, 3);
+            sheet.SetCell(c2, new NumberValue(value));
+            var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+            session.SelectCell(c2);
+
+            if (increase)
+                session.IncreaseSelectedRangeDecimalPlaces();
+            else
+                session.DecreaseSelectedRangeDecimalPlaces();
+
+            session.SelectedRangeStartNumberFormat.Should().Be(expected);
+        }
+    }
+
+    [Fact]
+    public void DecimalPlaceSteps_LeaveGeneralAloneOnBlankOrTextActiveCell()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        sheet.SetCell(a1, new TextValue("hello"));
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+
+        session.SelectCell(a1);
+        session.IncreaseSelectedRangeDecimalPlaces();
+        session.SelectedRangeStartNumberFormat.Should().Be("General");
+
+        session.SelectCell(b1);
+        session.IncreaseSelectedRangeDecimalPlaces();
+        session.SelectedRangeStartNumberFormat.Should().Be("General");
+    }
+
+    [Fact]
+    public void SetSelectedRangeTextRotation_GrowsTheRowLikeExcelButNotAHandSizedRow()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var a2 = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(a1, new TextValue("Item"));
+        sheet.SetCell(a2, new TextValue("Item"));
+        sheet.RowHeights[2] = 18;
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+
+        session.SelectCell(a1);
+        session.SetSelectedRangeTextRotation(45).Success.Should().BeTrue();
+        session.SelectCell(a2);
+        session.SetSelectedRangeTextRotation(45).Success.Should().BeTrue();
+
+        // Excel grows row 1 to 29 points for "Item" at 45 degrees; a hand-sized row keeps its height.
+        sheet.RowHeights.Should().ContainKey(1u);
+        sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight);
+        sheet.RowHeights[2].Should().Be(18);
+        workbook.GetStyle(sheet.GetCell(a1)!.StyleId).TextRotation.Should().Be(45);
+    }
+
     [Fact]
     public void IncreaseSelectedRangeDecimalPlaces_UsesSelectedRangeStartFormatAndRefreshesViewportText()
     {

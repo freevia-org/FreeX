@@ -46,6 +46,9 @@ public static class AutoFitSizingService
     /// </summary>
     private const double CharacterWidthToLineHeightRatio = 0.6;
 
+    /// <summary>Average Calibri character width as a fraction of its line height, as Excel's AutoFit measures turned text.</summary>
+    private const double RotatedCharacterWidthToLineHeightRatio = 0.28;
+
     /// <summary>
     /// Estimates AutoFit column width from each cell's display text, narrowing the estimate for
     /// cells with a non-zero <see cref="AutoFitCellText.TextRotation"/> (255 for stacked/vertical
@@ -186,9 +189,18 @@ public static class AutoFitSizingService
         // rotated bounding box, the same trig used by CellTextOrientationLayoutPlanner.CalculateLayout
         // for rendering. Character width is approximated as a fraction of line height
         // (CharacterWidthToLineHeightRatio) since this service has no real font metrics.
-        var radians = Math.Abs(textRotation) * Math.PI / 180.0;
-        var runWidthUnits = longestLine * CharacterWidthToLineHeightRatio;
-        var projectedHeightUnits = runWidthUnits * Math.Sin(radians) + Math.Cos(radians);
+        //
+        // Fitted to Excel's own AutoFit for Calibri 11 (row heights in points, 14.5pt line):
+        //   45 deg: "Item" 27, "Price" 29, "Quantity" 39.5, "A longer header text" 74.5
+        //   90 deg: "Item" 24.5, "Quantity" 42.5, "A longer header text" 92.5
+        //   30 deg: "Quantity" 34, "A longer header text" 59
+        // An average character is about 0.28 of a line height wide, and Excel adds a margin that
+        // grows with the angle (about a third of a line at 30 deg, two thirds at 90 deg).
+        var degrees = Math.Abs(textRotation);
+        var radians = degrees * Math.PI / 180.0;
+        var runWidthUnits = longestLine * RotatedCharacterWidthToLineHeightRatio;
+        var marginUnits = 0.17 + 0.005 * degrees;
+        var projectedHeightUnits = runWidthUnits * Math.Sin(radians) + Math.Cos(radians) + marginUnits;
         return Math.Max(1, projectedHeightUnits);
     }
 

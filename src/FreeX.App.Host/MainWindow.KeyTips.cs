@@ -29,6 +29,7 @@ public partial class MainWindow
 
     private void EnterRibbonKeyTipMode(RibbonKeyTipScope scope)
     {
+        _returnGridFocusAfterKeyTipUntil = 0;
         _ribbonKeyTipSession.Enter(scope);
         PrepareRibbonKeyTipScope(scope);
     }
@@ -43,14 +44,83 @@ public partial class MainWindow
 
     private void ExitRibbonKeyTipMode()
     {
-        if (_activeRibbonKeyTipMenu is not null)
-            _activeRibbonKeyTipMenu.IsOpen = false;
+        if (_activeRibbonKeyTipMenu is { } closingMenu)
+        {
+            closingMenu.IsOpen = false;
+        }
 
         _ribbonKeyTipSession.Cancel();
         _activeRibbonKeyTipMenu = null;
         _activeRibbonKeyTipItemsControl = null;
         InvalidateKeyTipCandidateCaches();
         ClearKeyTipOverlay();
+    }
+
+    /// <summary>
+    /// Excel returns to the sheet once a key tip has run a command: after Alt, H, U, S the next
+    /// Enter moves down. Opening a ribbon menu or pressing Alt leaves keyboard focus on a ribbon
+    /// button, so the next Enter pressed AutoSum again and reopened its menu. A key tip that
+    /// deliberately focuses a box (font name, size, number format) keeps its focus.
+    /// </summary>
+    private void ReturnFocusToGridAfterKeyTipCommand()
+    {
+        // The closing menu hands focus back to its button only after the popup has gone, which
+        // can be later than the next idle moment, so also catch that late focus move.
+        _returnGridFocusAfterKeyTipUntil = Environment.TickCount64 + 1500;
+        if (RibbonTabs is not null && !_keyTipFocusReturnHooked)
+        {
+            _keyTipFocusReturnHooked = true;
+            RibbonTabs.PreviewGotKeyboardFocus += RibbonTabs_PreviewGotKeyboardFocusAfterKeyTip;
+        }
+
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, () =>
+        {
+            if (_ribbonKeyTipSession.IsActive || OwnedWindows.Count > 0 || RibbonTabs is null)
+                return;
+
+            if (Keyboard.FocusedElement is not DependencyObject focused ||
+                focused is TextBoxBase or ComboBox ||
+                FindAncestor<ComboBox>(focused) is not null)
+            {
+                return;
+            }
+
+            if (focused is MenuItem || (focused is ButtonBase && RibbonTabs.IsAncestorOf(focused)))
+                SheetGrid.Focus();
+        });
+    }
+
+    private long _returnGridFocusAfterKeyTipUntil;
+    private bool _keyTipFocusReturnHooked;
+
+    private void RibbonTabs_PreviewGotKeyboardFocusAfterKeyTip(object sender, KeyboardFocusChangedEventArgs e)
+    {
+        if (Environment.TickCount64 > _returnGridFocusAfterKeyTipUntil ||
+            _ribbonKeyTipSession.IsActive ||
+            OwnedWindows.Count > 0 ||
+            e.NewFocus is not ButtonBase ||
+            (e.NewFocus is DependencyObject target && FindAncestor<ComboBox>(target) is not null))
+        {
+            return;
+        }
+
+        _returnGridFocusAfterKeyTipUntil = 0;
+        e.Handled = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => SheetGrid.Focus());
+    }
+
+    private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject
+    {
+        while (element is not null)
+        {
+            if (element is T match)
+                return match;
+            element = element is Visual or System.Windows.Media.Media3D.Visual3D
+                ? VisualTreeHelper.GetParent(element)
+                : LogicalTreeHelper.GetParent(element);
+        }
+
+        return null;
     }
 
     private void HandleActiveRibbonKeyTip(Key key)
@@ -116,7 +186,10 @@ public partial class MainWindow
             if (TryOpenActiveMenuItemSubmenuKeyTip(step.Input))
                 return;
             if (TryInvokeActiveMenuItemKeyTip(step.Input))
+            {
                 ExitRibbonKeyTipMode();
+                ReturnFocusToGridAfterKeyTipCommand();
+            }
             else if (!HasActiveMenuItemKeyTipPrefix(step.Input))
                 ExitRibbonKeyTipMode();
             return;
@@ -125,6 +198,7 @@ public partial class MainWindow
         if (TryInvokeVisibleCommandKeyTip(step.Input))
         {
             ExitRibbonKeyTipMode();
+            ReturnFocusToGridAfterKeyTipCommand();
             return;
         }
 
@@ -134,6 +208,7 @@ public partial class MainWindow
             {
                 case CollapsedGroupKeyTipRoute.Invoked:
                     ExitRibbonKeyTipMode();
+                    ReturnFocusToGridAfterKeyTipCommand();
                     return;
                 case CollapsedGroupKeyTipRoute.OpenedMenu:
                     return;

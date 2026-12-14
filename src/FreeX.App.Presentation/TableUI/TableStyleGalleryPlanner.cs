@@ -155,6 +155,13 @@ public static class TableStyleGalleryPlanner
         return surface.Items[Math.Clamp(index, 0, surface.Items.Count - 1)];
     }
 
+    /// <summary>
+    /// The style Insert > Table and Ctrl+T use: Excel's workbook default, TableStyleMedium2 (the
+    /// gallery's first item is TableStyleLight1, which is only a gallery position).
+    /// </summary>
+    public static TableStyleGalleryOption GetDefaultOption(WorkbookTheme theme) =>
+        TryGetOption(DefaultStyleName, theme, out var option) ? option : GetOption(0, theme);
+
     /// <summary>Finds the option for <paramref name="styleName"/> (false when it is blank or not built-in).</summary>
     public static bool TryGetOption(string? styleName, out TableStyleGalleryOption option) =>
         TryGetOption(styleName, WorkbookTheme.Office, out option);
