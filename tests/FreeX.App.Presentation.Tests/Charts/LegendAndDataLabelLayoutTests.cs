@@ -132,6 +132,83 @@ public sealed class LegendAndDataLabelLayoutTests
     }
 
     [Fact]
+    public void Data_labels_outside_a_two_dimensional_value_axis_range_follow_the_chart_flag()
+    {
+        ChartLayout Build(bool showOutside) => ChartLayoutEngine.Layout(Request(Chart(ChartType.Column, chart =>
+        {
+            chart.ShowDataLabels = true;
+            chart.ShowDataLabelValue = true;
+            chart.ShowDataLabelsOverMaximum = showOutside;
+            chart.YAxisMinimum = 0;
+            chart.YAxisMaximum = 10;
+        }), ["Below", "Inside", "Above"], [Series(0, "S1", -5, 5, 15)]));
+
+        Build(showOutside: false).DataLabels.Select(label => label.Text).Should().Equal("5");
+        Build(showOutside: true).DataLabels.Select(label => label.Text).Should().Equal("-5", "5", "15");
+    }
+
+    [Fact]
+    public void Horizontal_bar_data_labels_use_the_horizontal_value_axis_bounds()
+    {
+        var request = Request(Chart(ChartType.Bar, chart =>
+        {
+            chart.ShowDataLabels = true;
+            chart.ShowDataLabelValue = true;
+            chart.XAxisMinimum = 0;
+            chart.XAxisMaximum = 10;
+        }), ["Below", "Inside", "Above"], [Series(0, "S1", -5, 5, 15)]);
+
+        ChartLayoutEngine.Layout(request).DataLabels.Select(label => label.Text).Should().Equal("5");
+    }
+
+    [Fact]
+    public void Stacked_data_labels_use_their_plotted_segment_position_for_axis_bounds()
+    {
+        var request = Request(Chart(ChartType.StackedColumn, chart =>
+        {
+            chart.ShowDataLabels = true;
+            chart.ShowDataLabelValue = true;
+            chart.YAxisMinimum = 0;
+            chart.YAxisMaximum = 10;
+        }), ["A"], [Series(0, "First", 8), Series(1, "Second", 8)]);
+
+        ChartLayoutEngine.Layout(request).DataLabels.Select(label => label.SeriesIndex).Should().Equal(0);
+    }
+
+    [Fact]
+    public void Combo_data_labels_use_their_assigned_value_axis_bounds()
+    {
+        var request = Request(Chart(ChartType.Line, chart =>
+        {
+            chart.ShowDataLabels = true;
+            chart.ShowDataLabelValue = true;
+            chart.YAxisMinimum = 0;
+            chart.YAxisMaximum = 10;
+            chart.SecondaryAxisMinimum = 0;
+            chart.SecondaryAxisMaximum = 20;
+            chart.SecondaryAxisSeriesIndexes = [1];
+            chart.ShowSecondaryAxis = true;
+        }), ["Primary", "Secondary"], [Series(0, "Primary", 15, 5), Series(1, "Secondary", 15, 15)]);
+
+        ChartLayoutEngine.Layout(request).DataLabels.Select(label => (label.SeriesIndex, label.Text))
+            .Should().Equal((0, "5"), (1, "15"), (1, "15"));
+    }
+
+    [Fact]
+    public void Three_dimensional_chart_data_labels_ignore_the_two_dimensional_flag()
+    {
+        var request = Request(Chart(ChartType.ThreeDColumn, chart =>
+        {
+            chart.ShowDataLabels = true;
+            chart.ShowDataLabelValue = true;
+            chart.YAxisMinimum = 0;
+            chart.YAxisMaximum = 10;
+        }), ["Below", "Inside", "Above"], [Series(0, "S1", -5, 5, 15)]);
+
+        ChartLayoutEngine.Layout(request).DataLabels.Select(label => label.Text).Should().Equal("-5", "5", "15");
+    }
+
+    [Fact]
     public void Category_name_data_labels_use_the_category_text()
     {
         var request = Request(Chart(ChartType.Column, c =>
