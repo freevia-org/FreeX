@@ -8,10 +8,10 @@ public sealed class ExcelTextEditorPlannerTests
     [Fact]
     public void InsertLineBreak_ReplacesSelectionAndMovesCaretAfterNewLine()
     {
-        var edit = ExcelTextEditorPlanner.InsertLineBreak("abXYcd", selectionStart: 2, selectionLength: 2, "\r\n");
+        var edit = ExcelTextEditorPlanner.InsertLineBreak("abXYcd", selectionStart: 2, selectionLength: 2);
 
-        edit.Text.Should().Be("ab\r\ncd");
-        edit.SelectionStart.Should().Be(4);
+        edit.Text.Should().Be("ab\ncd");
+        edit.SelectionStart.Should().Be(3);
         edit.SelectionLength.Should().Be(0);
     }
 

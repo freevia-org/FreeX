@@ -10154,8 +10154,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ExcelTextEditorPlanner.InsertLineBreak(
                     editor.Text ?? "",
                     Math.Min(editor.SelectionStart, editor.SelectionEnd),
-                    Math.Abs(editor.SelectionEnd - editor.SelectionStart),
-                    Environment.NewLine));
+                    Math.Abs(editor.SelectionEnd - editor.SelectionStart)));
             SynchronizeFormulaEditors(editor);
             args.Handled = true;
         }
@@ -20556,8 +20555,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ExcelTextEditorPlanner.InsertLineBreak(
                     text,
                     Math.Min(_formulaBox.SelectionStart, _formulaBox.SelectionEnd),
-                    Math.Abs(_formulaBox.SelectionEnd - _formulaBox.SelectionStart),
-                    Environment.NewLine));
+                    Math.Abs(_formulaBox.SelectionEnd - _formulaBox.SelectionStart)));
             e.Handled = true;
         }
         else if (intent.Action == ExcelEditKeyAction.CommitAndMove && intent.Target is { } target)

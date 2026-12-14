@@ -7,16 +7,18 @@ public sealed record ExcelTextEdit(string Text, int SelectionStart, int Selectio
 
 public static class ExcelTextEditorPlanner
 {
+    // Excel stores an in-cell Alt+Enter line break as LF (U+000A), independent of the host OS.
+    public const string CellLineBreak = "\n";
+
     public static ExcelTextEdit InsertLineBreak(
         string text,
         int selectionStart,
-        int selectionLength,
-        string newLine)
+        int selectionLength)
     {
         var safeStart = Math.Clamp(selectionStart, 0, text.Length);
         var safeLength = Math.Clamp(selectionLength, 0, text.Length - safeStart);
-        var updated = text.Remove(safeStart, safeLength).Insert(safeStart, newLine);
-        return new ExcelTextEdit(updated, safeStart + newLine.Length, 0);
+        var updated = text.Remove(safeStart, safeLength).Insert(safeStart, CellLineBreak);
+        return new ExcelTextEdit(updated, safeStart + CellLineBreak.Length, 0);
     }
 
     public static bool TryCycleFormulaReference(string text, int caretIndex, out ExcelTextEdit edit)

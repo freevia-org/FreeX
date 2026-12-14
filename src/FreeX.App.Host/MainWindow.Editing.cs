@@ -879,7 +879,7 @@ public partial class MainWindow
 
     /// <summary>
     /// Counts the number of display lines in inline-editor text, i.e. one more than the number of
-    /// line breaks (Alt+Enter inserts <see cref="Environment.NewLine"/>, but a cell value loaded
+    /// line breaks (Alt+Enter inserts Excel's LF cell separator, but a value loaded
     /// from a file may carry a bare "\n"; both are counted the same way as a line separator).
     /// </summary>
     private static int CountInlineEditorLines(string? text)
@@ -1211,8 +1211,7 @@ public partial class MainWindow
         var edit = ExcelTextEditorPlanner.InsertLineBreak(
             editor.Text,
             editor.SelectionStart,
-            editor.SelectionLength,
-            Environment.NewLine);
+            editor.SelectionLength);
         ApplyTextEdit(editor, edit);
     }
 
