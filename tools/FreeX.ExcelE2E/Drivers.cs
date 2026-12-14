@@ -23,6 +23,8 @@ internal static class Input
 {
     public static int StepDelayMs { get; set; } = 350;
 
+    public static TimeSpan ForegroundPatience { get; set; } = TimeSpan.FromMinutes(15);
+
     public static void Send(IAppDriver app, string sendKeys)
     {
         EnsureForeground(app);
@@ -41,9 +43,21 @@ internal static class Input
 
         Win32.ForceForeground(app.MainWindow);
         Win32.WaitUntil(() => Win32.IsForegroundProcess(app.ProcessId), TimeSpan.FromSeconds(3), 50);
+
+        // Someone using the PC (a Remote Desktop window, say) keeps the foreground: pause and
+        // retry for up to ForegroundPatience instead of failing every later scenario.
+        var deadline = DateTime.UtcNow + ForegroundPatience;
+        while (!Win32.IsForegroundProcess(app.ProcessId) && DateTime.UtcNow < deadline)
+        {
+            Console.Error.WriteLine($"{DateTime.Now:HH:mm:ss} {app.Name} cannot take the foreground (the PC is in use); retrying in 60 s.");
+            Thread.Sleep(TimeSpan.FromSeconds(60));
+            Win32.ForceForeground(app.MainWindow);
+            Win32.WaitUntil(() => Win32.IsForegroundProcess(app.ProcessId), TimeSpan.FromSeconds(3), 50);
+        }
+
         if (!Win32.IsForegroundProcess(app.ProcessId))
         {
-            throw new InvalidOperationException($"{app.Name} could not be brought to the foreground (is the desktop locked?).");
+            throw new InvalidOperationException($"{app.Name} could not be brought to the foreground for {ForegroundPatience.TotalMinutes:0} minutes (another window keeps it).");
         }
     }
 }
