@@ -516,6 +516,8 @@ public sealed partial class DocumentView
     private sealed record TrackedBodyRun(int Start, string Text, GlyphTypeface Typeface, double Size,
         sbyte BidiLevel, TextRunProperties Properties, GlyphInfo[] Glyphs);
 
+    private readonly record struct TrackedBodySpacingSpan(int Start, int End, double Advance);
+
     private sealed class TrackedBodyTextSource(ITextSource original, IReadOnlyList<TrackedBodyRun> runs) : ITextSource
     {
         public TextRun? GetTextRun(int textSourceIndex)
@@ -538,6 +540,12 @@ public sealed partial class DocumentView
     // complete text element; it never asks the shaper to shape isolated characters/graphemes.
     private bool TryCreateTrackedBodySource(string text,
         List<(int Start, int End, TextRunProperties Properties)> spans, double tracking, out ITextSource source)
+        => TryCreateTrackedBodySource(text, spans,
+            [new TrackedBodySpacingSpan(0, text.Length, tracking)], out source);
+
+    private bool TryCreateTrackedBodySource(string text,
+        List<(int Start, int End, TextRunProperties Properties)> spans,
+        IReadOnlyList<TrackedBodySpacingSpan> trackingSpans, out ITextSource source)
     {
         var original = new HeaderFooterTextSource(text, spans);
         source = original;
@@ -567,19 +575,39 @@ public sealed partial class DocumentView
                 position += run.Length;
             }
         }
+        var orderedTrackingSpans = trackingSpans.Where(span => span.End > span.Start)
+            .OrderBy(span => span.Start).ToArray();
+        var trackingSpanIndex = 0;
         for (var element = 0; element + 1 < stops.Length; element++)
         {
             var start = stops[element]; var end = stops[element + 1];
+            while (trackingSpanIndex < orderedTrackingSpans.Length
+                && orderedTrackingSpans[trackingSpanIndex].End <= start)
+                trackingSpanIndex++;
             if (!RunCharacterSpacingPlanner.IsSpacedElement(text[start..end])) continue;
+            if (trackingSpanIndex >= orderedTrackingSpans.Length
+                || orderedTrackingSpans[trackingSpanIndex].Start >= end) return false;
+            var elementTracking = orderedTrackingSpans[trackingSpanIndex].Advance;
+            var coveredTo = start;
+            for (var index = trackingSpanIndex; index < orderedTrackingSpans.Length
+                && orderedTrackingSpans[index].Start < end; index++)
+            {
+                var span = orderedTrackingSpans[index];
+                if (span.End <= start) continue;
+                if (span.Advance != elementTracking || span.Start > coveredTo) return false;
+                coveredTo = Math.Max(coveredTo, Math.Min(end, span.End));
+            }
+            if (coveredTo < end) return false;
+            if (elementTracking == 0) continue;
             var glyphs = runs.SelectMany(run => run.Glyphs.Select((glyph, index) => (Run: run, Index: index, Source: run.Start + glyph.GlyphCluster)))
                 .Where(glyph => glyph.Source >= start && glyph.Source < end).ToArray();
             if (glyphs.Length == 0) continue;
             var before = glyphs.Select(glyph => glyph.Run.Glyphs[glyph.Index]).ToArray();
             var advances = before.Select(glyph => glyph.GlyphAdvance).ToArray();
-            if (tracking >= 0) advances[^1] += tracking;
+            if (elementTracking >= 0) advances[^1] += elementTracking;
             else
             {
-                var remaining = Math.Min(-tracking, advances.Sum());
+                var remaining = Math.Min(-elementTracking, advances.Sum());
                 for (var index = advances.Length - 1; index >= 0 && remaining > 0; index--)
                 {
                     var removed = Math.Min(remaining, advances[index]);

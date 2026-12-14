@@ -239,14 +239,13 @@ public sealed partial class DocumentView
         spans = paragraph.Styles.Select(style => (style.Start, style.End,
             (TextRunProperties)NoteTextProperties(style.Formatting))).ToList();
         ITextSource source = new HeaderFooterTextSource(paragraph.Text, spans);
-        var tracking = paragraph.Styles.Select(style => RunCharacterSpacingPlanner.ResolveAdvanceDip(style.Formatting, PxPerPoint)).Distinct().ToArray();
-        if (tracking.Length == 1 && tracking[0] != 0)
+        var trackingSpans = paragraph.Styles.Select(style => new TrackedBodySpacingSpan(style.Start, style.End,
+            RunCharacterSpacingPlanner.ResolveAdvanceDip(style.Formatting, PxPerPoint))).ToArray();
+        if (paragraph.Text.Length > 0 && trackingSpans.Any(span => span.Advance != 0))
         {
-            if (!TryCreateTrackedBodySource(paragraph.Text, spans, tracking[0], out source))
+            if (!TryCreateTrackedBodySource(paragraph.Text, spans, trackingSpans, out source))
                 NoteTextDiagnostic("A note's character spacing cannot be represented by the current retained text layout.");
         }
-        else if (tracking.Any(value => value != 0))
-            NoteTextDiagnostic("Mixed character spacing in one note paragraph is not yet supported by the retained text layout.");
         if (paragraph.Styles.Any(style => RunBaselinePositionPlanner.ResolveOffsetDip(style.Formatting, PxPerPoint) != 0
             || style.Formatting.CharacterScalePercent is not (0 or 100)))
             NoteTextDiagnostic("A note uses baseline positioning or character scaling not yet supported by the retained text layout.");
