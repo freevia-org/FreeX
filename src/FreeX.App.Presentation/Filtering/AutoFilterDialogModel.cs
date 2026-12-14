@@ -57,8 +57,11 @@ public sealed record AutoFilterDialogResult(
     // R76-render-autofilter-dropdown-4-2: distinct from ColorFilter (which FILTERS the column to
     // that color) -- this SORTS the column, moving rows matching this color to the top, mirroring
     // Excel's "Sort by Color" swatch picker sitting alongside Filter by Color.
-    AutoFilterColorFilter? SortByColorFilter = null);
+    AutoFilterColorFilter? SortByColorFilter = null,
+    AutoFilterIconFilter? IconFilter = null);
 
 public sealed record AutoFilterColorFilter(AutoFilterColorFilterKind Kind, CellColor? Color);
+
+public sealed record AutoFilterIconFilter(string IconSet, int IconId);
 
 public sealed record AutoFilterCriteriaOption(string Label, string CriteriaPrefix, bool RequiresValue = true);

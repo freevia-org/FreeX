@@ -14744,6 +14744,12 @@ A new blank workbook was opened instead.</value>
   <data name="AutoFilter_FilterByColor" xml:space="preserve">
     <value>Filter by Color</value>
   </data>
+  <data name="AutoFilter_FilterByIcon" xml:space="preserve">
+    <value>Filter by Cell Icon</value>
+  </data>
+  <data name="AutoFilter_NoCellIcon" xml:space="preserve">
+    <value>No Cell Icon</value>
+  </data>
   <data name="AutoFilter_SortByColor" xml:space="preserve">
     <value>Sort by Color</value>
   </data>

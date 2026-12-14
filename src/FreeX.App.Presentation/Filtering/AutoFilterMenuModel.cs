@@ -17,7 +17,8 @@ public sealed record AutoFilterMenuPlan(
     AutoFilterMenuFilterKind FilterKind,
     IReadOnlyList<AutoFilterMenuEntry> Entries,
     IReadOnlyList<AutoFilterColorOption>? ColorOptions = null,
-    IReadOnlyList<AutoFilterMenuSection>? Sections = null)
+    IReadOnlyList<AutoFilterMenuSection>? Sections = null,
+    IReadOnlyList<AutoFilterIconOption>? IconOptions = null)
 {
     public IReadOnlyList<AutoFilterMenuSection> Sections { get; init; } = Sections ?? [];
 }
@@ -47,6 +48,8 @@ public sealed record AutoFilterColorOption(
     string Label,
     AutoFilterColorFilterKind Kind,
     CellColor? Color);
+
+public sealed record AutoFilterIconOption(string Label, string IconSet, int IconId, bool IsNoIcon = false);
 
 public sealed record AutoFilterMenuEntry(
     string Header,
@@ -132,6 +135,7 @@ public enum AutoFilterMenuEntryKind
     Separator,
     ClearFilter,
     FilterByColor,
+    FilterByIcon,
     SortByColor,
     FilterFamily,
     FilterFamilyCommand,
@@ -160,6 +164,10 @@ public sealed record AutoFilterMenuEntryPresentation(
                 AutoFilterMenuEntryFocusRole.Command),
             AutoFilterMenuEntryKind.FilterByColor => new(
                 RibbonCommandIconKind.Color,
+                AutoFilterMenuEntryFocusRole.Command,
+                ShowsContinuation: true),
+            AutoFilterMenuEntryKind.FilterByIcon => new(
+                RibbonCommandIconKind.Filter,
                 AutoFilterMenuEntryFocusRole.Command,
                 ShowsContinuation: true),
             AutoFilterMenuEntryKind.SortByColor => new(
