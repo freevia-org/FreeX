@@ -54,7 +54,7 @@ public sealed class UserMessageServiceAdapterTests
             UserMessageIcon.Error,
             UserMessageOwner.FromNative(new object()));
 
-        var act = () => service.ShowMessageAsync(request);
+        Action act = () => _ = service.ShowMessageAsync(request);
 
         act.Should().Throw<ArgumentException>()
             .WithMessage("*WPF Window*");

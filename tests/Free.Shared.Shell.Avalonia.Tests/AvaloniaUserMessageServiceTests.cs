@@ -62,7 +62,7 @@ public sealed class AvaloniaUserMessageServiceTests
                 UserMessageIcon.Error,
                 UserMessageOwner.FromNative(new object()));
 
-            var act = () => service.ShowMessageAsync(request);
+            Action act = () => _ = service.ShowMessageAsync(request);
 
             act.Should().Throw<ArgumentException>()
                 .WithMessage("*Avalonia Window*");
