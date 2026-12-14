@@ -14233,7 +14233,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
 
         ClearSelectedDrawingObject();
-        var result = _session.DeleteSelectedSheets();
+        var result = _session.DeleteActiveSheet();
         if (!result.Success)
         {
             ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForDeleteSheetBlocked(
