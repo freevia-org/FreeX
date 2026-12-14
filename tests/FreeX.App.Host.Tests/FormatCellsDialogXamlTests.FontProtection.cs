@@ -130,50 +130,41 @@ public sealed partial class FormatCellsDialogXamlTests
     [Fact]
     public void FormatCellsDialog_FontColorGallery_RemembersSelectedColorsAndShowsRecentSwatches()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"freex-recent-font-colors-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        var store = new RecentColorsStore(Path.Combine(root, "recent-colors.json"));
+        using var temporaryDirectory = new TestTemporaryDirectory("freex-recent-font-colors-");
+        var store = new RecentColorsStore(Path.Combine(temporaryDirectory.Path, "recent-colors.json"));
 
-        try
+        StaTestRunner.Run(() =>
         {
-            StaTestRunner.Run(() =>
+            var dialog = new FormatCellsDialog(
+                new CellStyle(),
+                WorkbookTheme.Office,
+                FormatCellsDialogTab.Font,
+                recentColors: store);
+            dialog.Show();
+            PumpDispatcher();
+            try
             {
-                var dialog = new FormatCellsDialog(
-                    new CellStyle(),
-                    WorkbookTheme.Office,
-                    FormatCellsDialogTab.Font,
-                    recentColors: store);
-                dialog.Show();
-                PumpDispatcher();
-                try
-                {
-                    var recentSection = GetControl<StackPanel>(dialog, "DlgFontColorRecentPaletteSection");
-                    var recentPanel = GetControl<UniformGrid>(dialog, "DlgFontColorRecentPalettePanel");
-                    recentSection.Visibility.Should().Be(Visibility.Collapsed);
+                var recentSection = GetControl<StackPanel>(dialog, "DlgFontColorRecentPaletteSection");
+                var recentPanel = GetControl<UniformGrid>(dialog, "DlgFontColorRecentPalettePanel");
+                recentSection.Visibility.Should().Be(Visibility.Collapsed);
 
-                    var selected = new CellColor(12, 34, 56);
-                    InvokeDialogHandler(dialog, "DlgFontColorSwatchButton_Click", new Button
-                    {
-                        Tag = new CellColorSwatch(CellColorPalettePlanner.FormatHexColor(selected), selected)
-                    });
-
-                    store.Colors.Should().ContainSingle().Which.Should().Be(selected);
-                    recentSection.Visibility.Should().Be(Visibility.Visible);
-                    recentPanel.Children.Count.Should().Be(1);
-                    ((Button)recentPanel.Children[0]).Tag.Should().BeOfType<CellColorSwatch>()
-                        .Which.Color.Should().Be(selected);
-                }
-                finally
+                var selected = new CellColor(12, 34, 56);
+                InvokeDialogHandler(dialog, "DlgFontColorSwatchButton_Click", new Button
                 {
-                    dialog.Close();
-                }
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
+                    Tag = new CellColorSwatch(CellColorPalettePlanner.FormatHexColor(selected), selected)
+                });
+
+                store.Colors.Should().ContainSingle().Which.Should().Be(selected);
+                recentSection.Visibility.Should().Be(Visibility.Visible);
+                recentPanel.Children.Count.Should().Be(1);
+                ((Button)recentPanel.Children[0]).Tag.Should().BeOfType<CellColorSwatch>()
+                    .Which.Color.Should().Be(selected);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
     }
 
     [Fact]

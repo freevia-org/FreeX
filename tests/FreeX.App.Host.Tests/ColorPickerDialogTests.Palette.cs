@@ -110,44 +110,36 @@ public sealed partial class ColorPickerDialogTests
     [Fact]
     public void RecentPalette_ShowsStoredColorsAndRemembersConfirmedSelection()
     {
-        var root = Path.Combine(Path.GetTempPath(), $"freex-color-picker-recent-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        try
-        {
-            var store = new RecentColorsStore(Path.Combine(root, "recent-colors.json"));
-            var recent = new CellColor(18, 52, 86);
-            store.Remember(recent);
+        using var temporaryDirectory = new TestTemporaryDirectory("freex-color-picker-recent-");
+        var store = new RecentColorsStore(Path.Combine(temporaryDirectory.Path, "recent-colors.json"));
+        var recent = new CellColor(18, 52, 86);
 
-            StaTestRunner.Run(() =>
+        store.Remember(recent);
+
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new ColorPickerDialog(recentColors: store);
+            try
             {
-                var dialog = new ColorPickerDialog(recentColors: store);
-                try
-                {
-                    var section = (StackPanel)dialog.FindName("RecentColorsSection");
-                    var panel = (Panel)dialog.FindName("RecentColorsPanel");
-                    section.Visibility.Should().Be(System.Windows.Visibility.Visible);
-                    panel.Children.Count.Should().Be(1);
+                var section = (StackPanel)dialog.FindName("RecentColorsSection");
+                var panel = (Panel)dialog.FindName("RecentColorsPanel");
+                section.Visibility.Should().Be(System.Windows.Visibility.Visible);
+                panel.Children.Count.Should().Be(1);
 
-                    DialogSourceTestSupport.ClickButton((Button)panel.Children[0]);
-                    dialog.SelectedColor.Should().Be(recent);
+                DialogSourceTestSupport.ClickButton((Button)panel.Children[0]);
+                dialog.SelectedColor.Should().Be(recent);
 
-                    var standardPanel = (Panel)dialog.FindName("StandardColorsPanel");
-                    DialogSourceTestSupport.ClickButton(FindSwatchButton(standardPanel, CellColorPalettePlanner.BuildStandardSwatches()[0].Color));
-                    DialogSourceTestSupport.InvokePrivateHandlerAllowingNonModalDialogResult(dialog, "OkButton_Click");
+                var standardPanel = (Panel)dialog.FindName("StandardColorsPanel");
+                DialogSourceTestSupport.ClickButton(FindSwatchButton(standardPanel, CellColorPalettePlanner.BuildStandardSwatches()[0].Color));
+                DialogSourceTestSupport.InvokePrivateHandlerAllowingNonModalDialogResult(dialog, "OkButton_Click");
 
-                    store.Colors[0].Should().Be(CellColorPalettePlanner.BuildStandardSwatches()[0].Color);
-                    store.Colors.Should().Contain(recent);
-                }
-                finally
-                {
-                    dialog.Close();
-                }
-            });
-        }
-        finally
-        {
-            if (Directory.Exists(root))
-                Directory.Delete(root, recursive: true);
-        }
+                store.Colors[0].Should().Be(CellColorPalettePlanner.BuildStandardSwatches()[0].Color);
+                store.Colors.Should().Contain(recent);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
     }
 }
