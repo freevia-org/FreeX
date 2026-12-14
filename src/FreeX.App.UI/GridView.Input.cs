@@ -371,8 +371,8 @@ public partial class GridView
 
         var marginGuide = HitTestPageMarginGuide(pos);
         var pageBreakLine = HitTestPageBreakLine(pos);
-        Cursor = marginGuide is WorksheetPageMarginEdge.Left or WorksheetPageMarginEdge.Right ? Cursors.SizeWE
-               : marginGuide is WorksheetPageMarginEdge.Top or WorksheetPageMarginEdge.Bottom ? Cursors.SizeNS
+        Cursor = marginGuide?.Edge is WorksheetPageMarginEdge.Left or WorksheetPageMarginEdge.Right ? Cursors.SizeWE
+               : marginGuide?.Edge is WorksheetPageMarginEdge.Top or WorksheetPageMarginEdge.Bottom ? Cursors.SizeNS
                : pageBreakLine?.Orientation == PageBreakLineOrientation.Row ? Cursors.SizeNS
                : pageBreakLine?.Orientation == PageBreakLineOrientation.Column ? Cursors.SizeWE
                : IsOnAutofillHandle(pos) ? Cursors.Cross
@@ -579,6 +579,7 @@ public partial class GridView
         if (_marginDragEdge.HasValue)
         {
             _marginDragEdge = null;
+            _marginDragPrintArea = null;
             Cursor = null;
             InvalidateVisual();
         }
@@ -872,10 +873,11 @@ public partial class GridView
             return;
         }
 
-        if (HitTestPageMarginGuide(pos) is { } marginEdge)
+        if (HitTestPageMarginGuide(pos) is { } marginGuide)
         {
-            _marginDragEdge = marginEdge;
-            Cursor = marginEdge is WorksheetPageMarginEdge.Left or WorksheetPageMarginEdge.Right
+            _marginDragEdge = marginGuide.Edge;
+            _marginDragPrintArea = marginGuide.Range;
+            Cursor = marginGuide.Edge is WorksheetPageMarginEdge.Left or WorksheetPageMarginEdge.Right
                 ? Cursors.SizeWE
                 : Cursors.SizeNS;
             CaptureMouse();
@@ -1233,6 +1235,7 @@ public partial class GridView
             }
 
             _marginDragEdge = null;
+            _marginDragPrintArea = null;
             Cursor = null;
             ReleaseMouseCapture();
             InvalidateVisual();

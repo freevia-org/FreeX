@@ -69,7 +69,7 @@ public static class PageBreakPreviewInstructionBuilder
             return true;
         }
 
-        if (sheet.GetUsedRange() is { } usedRange)
+        if (PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange()) is { } usedRange)
         {
             printRange = usedRange;
             return true;
@@ -100,7 +100,7 @@ public static class PageBreakPreviewInstructionBuilder
             return true;
         }
 
-        if (sheet.GetUsedRange() is { } usedRange)
+        if (PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange()) is { } usedRange)
         {
             printRanges = [usedRange];
             return true;

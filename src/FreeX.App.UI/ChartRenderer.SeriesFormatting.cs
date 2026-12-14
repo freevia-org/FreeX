@@ -579,6 +579,9 @@ public static partial class ChartRenderer
         double value,
         OxyPlot.VerticalAlignment? verticalAlignmentOverride = null)
     {
+        if (!IsDataLabelWithinExplicitAxisBounds(chart, seriesIndex, x, y))
+            return;
+
         var pointFormat = pointDataLabelFormats.Get(seriesIndex, pointIndex);
         var textColor = pointFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme);
         var borderColor = pointFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme);
@@ -591,6 +594,10 @@ public static partial class ChartRenderer
             Text = ChartDataLabelTextPlanner.FormatDataLabel(chart, seriesName, categoryName, value),
             TextPosition = new DataPoint(x, y),
             TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
+            // OxyPlot clips annotations to the plot rectangle by default. Excel's explicit
+            // showDLblsOverMax option allows 2-D Cartesian labels past either value-axis end.
+            ClipByXAxis = !(chart.ShowDataLabelsOverMaximum && ChartDataLabelFormatter.SupportsAxisBoundedLabels(chart.Type)),
+            ClipByYAxis = !(chart.ShowDataLabelsOverMaximum && ChartDataLabelFormatter.SupportsAxisBoundedLabels(chart.Type)),
             // Outside/above labels sit beyond the end of the value: above a positive point, below a negative one.
             TextVerticalAlignment = verticalAlignmentOverride
                 ?? ((chart.DataLabelPosition == ChartDataLabelPosition.InsideEnd) == (value >= 0 || chart.Type != ChartType.Column)
@@ -606,6 +613,32 @@ public static partial class ChartRenderer
             TextRotation = chart.DataLabelAngle,
             Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 2)
         });
+    }
+
+    private static bool IsDataLabelWithinExplicitAxisBounds(ChartModel chart, int seriesIndex, double x, double y)
+    {
+        if (chart.ShowDataLabelsOverMaximum)
+            return true;
+
+        if (!ChartDataLabelFormatter.RequiresAxisBoundedAnnotations(chart))
+            return true;
+
+        // Bar charts put the value axis on the horizontal X coordinate; all other supported
+        // Cartesian families put it on Y. A stacked label's coordinate is its plotted segment
+        // position, which may differ from the source value displayed in the label text.
+        var horizontalValueAxis = chart.Type is ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar;
+        var plottedValue = horizontalValueAxis ? x : y;
+        var secondary = UsesSecondaryAxis(chart, seriesIndex);
+        var minimum = secondary
+            ? chart.SecondaryAxisMinimum
+            : horizontalValueAxis ? chart.XAxisMinimum : chart.YAxisMinimum;
+        var maximum = secondary
+            ? chart.SecondaryAxisMaximum
+            : horizontalValueAxis ? chart.XAxisMaximum : chart.YAxisMaximum;
+
+        return double.IsFinite(plottedValue)
+            && (minimum is null || plottedValue >= minimum.Value)
+            && (maximum is null || plottedValue <= maximum.Value);
     }
 
     private static OxyColor? ToOxyColor(CellColor? color) =>

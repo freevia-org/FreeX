@@ -12,7 +12,7 @@ public static partial class NumberFormatter
         RegexOptions.IgnoreCase);
     private static readonly Regex FractionalSecondPrecisionRegex = new(@"(?<=[sS])\.(0+)");
     private static readonly Regex QuotedNumberFormatTextRegex = new("\"[^\"]*\"");
-    private static readonly Regex ElapsedTimeFractionalSecondRegex = new(@"(?:s|\[[sS]\])\.(0+)");
+    private static readonly Regex ElapsedTimeFractionalSecondRegex = new(@"(?:s|\[[sS]+\])\.(0+)");
 
     private const int SimpleDateTimeFormatCacheSize = 1024;
     private static readonly SimpleDateTimeFormatCacheEntry?[] SimpleDateTimeFormatCache =
@@ -530,27 +530,29 @@ public static partial class NumberFormatter
                 int close = format.IndexOf(']', i + 1);
                 i = close >= 0 ? close + 1 : format.Length;
             }
-            else if (i + 1 < format.Length &&
-                     format[i] == 'm' && format[i + 1] == 'm' &&
-                     elapsedMatch.Groups[1].Success) // mm after [h]
+            else if (format[i] is 'h' or 'H' or 'm' or 'M' or 's' or 'S')
             {
-                sb.Append(remMinutes.ToString("D2"));
-                i += 2;
-            }
-            else if (i + 1 < format.Length && format[i] == 's' && format[i + 1] == 's')
-            {
-                sb.Append(remSeconds.ToString("D2"));
-                i += 2;
-            }
-            else if (format[i] == 'm' && elapsedMatch.Groups[1].Success) // single m after [h]
-            {
-                sb.Append(remMinutes);
-                i += 1;
-            }
-            else if (format[i] == 's') // single s (remainder seconds after [h] or [m] lead)
-            {
-                sb.Append(remSeconds);
-                i += 1;
+                // A run of the same unit letter outside the lead bracket. Excel keeps treating a
+                // repeat of the lead unit as elapsed (after [h], a later "h" is total hours again;
+                // after [s], "ss" is total seconds), while smaller units show their remainder.
+                char unit = char.ToLowerInvariant(format[i]);
+                int run = 1;
+                while (i + run < format.Length && char.ToLowerInvariant(format[i + run]) == unit)
+                    run++;
+                char leadUnit = elapsedMatch.Groups[1].Success ? 'h' : elapsedMatch.Groups[2].Success ? 'm' : 's';
+                string? text = null;
+                if (unit == leadUnit)
+                    text = leadValue.ToString("D" + run.ToString(CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
+                else if (unit == 'm' && leadUnit == 'h')
+                    text = run >= 2 ? remMinutes.ToString("D2", CultureInfo.InvariantCulture) : remMinutes.ToString(CultureInfo.InvariantCulture);
+                else if (unit == 's')
+                    text = run >= 2 ? remSeconds.ToString("D2", CultureInfo.InvariantCulture) : remSeconds.ToString(CultureInfo.InvariantCulture);
+
+                if (text is null)
+                    sb.Append(format, i, run);
+                else
+                    sb.Append(text);
+                i += run;
             }
             else if (i == fractionalDotIndex)
             {

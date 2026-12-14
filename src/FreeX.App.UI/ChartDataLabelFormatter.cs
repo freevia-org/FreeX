@@ -74,6 +74,10 @@ public static class ChartDataLabelFormatter
             && !ShouldRenderPercentageLabels(chart)
             && !IsPercentStackedChart(chart)
             && !ChartTypeSupport.IsStackedLine(chart)
+            // The native OxyPlot label format is series-wide. Excel's showDLblsOverMax=false
+            // suppresses individual 2-D points outside explicitly bounded value axes, so route
+            // these labels through the per-point annotation path instead.
+            && !RequiresAxisBoundedAnnotations(chart)
             && !RequiresDataLabelAnnotationFormatting(chart);
 
     public static bool ShouldUseAnnotationLabels(ChartModel chart) =>
@@ -85,7 +89,27 @@ public static class ChartDataLabelFormatter
                 || IsPercentStackedChart(chart)
                 // A stacked line's OxyPlot Y is the running total; Excel labels the series' own value.
                 || ChartTypeSupport.IsStackedLine(chart)
+                || RequiresAxisBoundedAnnotations(chart)
                 || RequiresDataLabelAnnotationFormatting(chart));
+
+    public static bool RequiresAxisBoundedAnnotations(ChartModel chart)
+    {
+        if (!SupportsAxisBoundedLabels(chart.Type))
+            return false;
+
+        var horizontalBar = chart.Type is ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar;
+        var primaryBounds = horizontalBar
+            ? chart.XAxisMinimum is not null || chart.XAxisMaximum is not null
+            : chart.YAxisMinimum is not null || chart.YAxisMaximum is not null;
+        var secondaryBounds = chart.SecondaryAxisMinimum is not null || chart.SecondaryAxisMaximum is not null;
+        return primaryBounds || (chart.ShowSecondaryAxis && secondaryBounds);
+    }
+
+    public static bool SupportsAxisBoundedLabels(ChartType type) =>
+        type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
+            or ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar
+            or ChartType.Line or ChartType.Area or ChartType.StackedArea or ChartType.PercentStackedArea
+            or ChartType.Scatter or ChartType.Bubble;
 
     public static string FormatLabelValue(ChartModel chart, double value) =>
         ChartDataLabelTextPlanner.FormatLabelValue(chart, value);

@@ -11,7 +11,7 @@ namespace FreeX.App.Services.Tests;
 ///     present/true = hide — but the model already normalises this on load).
 /// (2) GetInputMessagePrompt — delegates to DataValidationService.GetInputPrompt and returns a
 ///     non-null value only when ShowInputMessage is true and at least one of title/message is non-empty.
-/// (3) GetArrowButtonRect — returns a 16 px wide rect flush with the cell's right edge.
+/// (3) GetArrowButtonRect — returns a zoom-scaled, cell-clamped rect flush with the right edge.
 /// </summary>
 public sealed class DataValidationAffordancePlannerTests
 {
@@ -230,6 +230,49 @@ public sealed class DataValidationAffordancePlannerTests
         rect.Width.Should().Be(8,
             "the button width is clamped to the cell width when the cell is narrower than ArrowButtonWidth");
         rect.Left.Should().Be(50, "left edge matches cell left when button fills the whole cell");
+    }
+
+    [Theory]
+    [InlineData(0.5, 120, 8)]
+    [InlineData(1.0, 120, 16)]
+    [InlineData(1.5, 120, 24)]
+    public void GetArrowButtonRect_ScalesLogicalWidthWithZoom(double zoomFactor, double cellWidth, double expectedWidth)
+    {
+        var rect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            cellLeft: 10,
+            cellTop: 20,
+            cellWidth: cellWidth,
+            cellHeight: 18,
+            zoomFactor: zoomFactor);
+
+        rect.Width.Should().Be(expectedWidth);
+        rect.Left.Should().Be(10 + cellWidth - expectedWidth);
+        rect.Top.Should().Be(20);
+        rect.Height.Should().Be(18);
+    }
+
+    [Theory]
+    [InlineData(0.5, 6, 6)]
+    [InlineData(1.0, 8, 8)]
+    [InlineData(1.5, 12, 12)]
+    public void GetArrowButtonRect_ClampsZoomScaledWidthToDisplayedCellWidth(
+        double zoomFactor,
+        double cellWidth,
+        double expectedWidth)
+    {
+        const double cellLeft = 42;
+
+        var rect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            cellLeft: cellLeft,
+            cellTop: 7,
+            cellWidth: cellWidth,
+            cellHeight: 16,
+            zoomFactor: zoomFactor);
+
+        rect.Width.Should().Be(expectedWidth);
+        rect.Left.Should().Be(cellLeft, "the arrow must not extend past a narrow cell's left edge");
+        (rect.Left + rect.Width).Should().Be(cellLeft + cellWidth,
+            "the arrow remains flush with the cell's right edge after clamping");
     }
 
     // ─── Helpers ────────────────────────────────────────────────────────────

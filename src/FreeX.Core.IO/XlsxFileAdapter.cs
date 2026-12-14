@@ -988,7 +988,7 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     {
                         var table = XlsxStructuredTableModelMapper.ToModel(structuredTable, sheet.Id);
                         sheet.StructuredTables.Add(table);
-                        XlsxStructuredTableModelMapper.MaterializeFilters(sheet, table);
+                        XlsxStructuredTableModelMapper.MaterializeFilters(sheet, table, workbook);
                         XlsxStructuredTableModelMapper.MaterializeStyle(workbook, sheet, table);
                     }
                     catch (Exception ex) { warnings.Add($"[structured-table] Sheet '{xlSheet.Name}': {ex.Message}"); }

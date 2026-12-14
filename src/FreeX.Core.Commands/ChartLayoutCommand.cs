@@ -169,6 +169,13 @@ public sealed record ChartLayoutOptions(
     public int? ThreeDPerspective { get; init; }
     /// <summary>The secondary value axis title (null leaves it unchanged; empty clears it). Init-only so the positional constructor stays binary-compatible.</summary>
     public string? SecondaryAxisTitle { get; init; }
+    public double? SecondaryAxisMinimum { get; init; }
+    public double? SecondaryAxisMaximum { get; init; }
+    public double? SecondaryAxisMajorUnit { get; init; }
+    public double? SecondaryAxisMinorUnit { get; init; }
+    public bool? SecondaryAxisLogScale { get; init; }
+    public ChartDataLabelNumberFormat? SecondaryAxisNumberFormat { get; init; }
+    public bool ClearSecondaryAxisBounds { get; init; }
 
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>
     public ChartManualLayoutModel? TitleLayout { get; init; }
@@ -453,6 +460,12 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             LegendPositionExplicit: chart.LegendPositionExplicit)
         {
             SecondaryAxisTitle = chart.SecondaryAxisTitle,
+            SecondaryAxisMinimum = chart.SecondaryAxisMinimum,
+            SecondaryAxisMaximum = chart.SecondaryAxisMaximum,
+            SecondaryAxisMajorUnit = chart.SecondaryAxisMajorUnit,
+            SecondaryAxisMinorUnit = chart.SecondaryAxisMinorUnit,
+            SecondaryAxisLogScale = chart.SecondaryAxisLogScale,
+            SecondaryAxisNumberFormat = chart.SecondaryAxisNumberFormat,
             TitleLayout = chart.TitleLayout,
             LegendLayout = chart.LegendLayout,
             PlotAreaLayout = chart.PlotAreaLayout,

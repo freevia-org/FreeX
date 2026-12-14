@@ -191,7 +191,7 @@ public static partial class NumberFormatter
         // means ShouldAttemptSimpleDateTimeFormat already confirmed formatString has date/time
         // tokens and no numeric placeholder, so a negative oaDate must show the invalid-value
         // indicator instead of silently formatting a bogus (or sign-dropped) calendar date.
-        if (oaDate < 0)
+        if (oaDate < 0 && !FindUnquotedElapsedTimeToken(formatString).Success)
         {
             result = new FormatResult(BuildInvalidDateTimeIndicator(formatString, targetWidthCharacters));
             return true;
@@ -416,7 +416,11 @@ public static partial class NumberFormatter
             var dateTimeCheckFormat = effectiveFormat.Contains("[$", StringComparison.Ordinal)
                 ? PreserveLocaleCurrencyTokens(effectiveFormat, out _, out _)
                 : effectiveFormat;
-            if (value < 0 && dateTimeCheckFormat.Length > 0 && IsDateTimeFormat(dateTimeCheckFormat))
+            // An elapsed-time token ([h], [mm], [ss]...) anywhere in the section makes a negative
+            // value valid: Excel shows it with a leading '-' (TEXT(-0.0854,"s:m [hh]") = "-4:3 02"),
+            // even when the token is not the first thing in the section.
+            if (value < 0 && dateTimeCheckFormat.Length > 0 && IsDateTimeFormat(dateTimeCheckFormat) &&
+                !FindUnquotedElapsedTimeToken(dateTimeCheckFormat).Success)
                 return new FormatResult(BuildInvalidDateTimeIndicator(dateTimeCheckFormat, targetWidthCharacters), colorHex);
 
             // A simple fraction format (e.g. "?/2", "# ?/?") implements Excel's negative-rounds-

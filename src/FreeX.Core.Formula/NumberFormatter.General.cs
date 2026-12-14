@@ -101,4 +101,43 @@ public static partial class NumberFormatter
         // which would otherwise just get clipped by the grid's cell clip geometry.
         return new string('#', Math.Max(width, 1));
     }
+
+    /// <summary>
+    /// Excel's General rendering for TEXT(x,"General"): at most 11 characters (the sign is not
+    /// counted). Numbers from 1E-9 up to (but not reaching) 1E+11 are written out in decimals,
+    /// rounded to fit; anything outside that span uses scientific notation with up to five
+    /// decimals ("1.12346E+11", "1E-10").
+    /// </summary>
+    public static string FormatTextFunctionGeneral(double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value))
+            return value.ToString(CultureInfo.InvariantCulture);
+        if (value == 0)
+            return "0";
+
+        const int Budget = 11;
+        var sign = value < 0 ? "-" : "";
+        var magnitude = Math.Abs(value);
+        var exponent = (int)Math.Floor(Math.Log10(magnitude));
+        if (exponent is < 11 and > -10)
+        {
+            var decimals = exponent >= 0 ? Math.Max(0, Budget - (exponent + 1) - 1) : Budget - 2;
+            var rounded = Math.Round(magnitude, Math.Min(decimals, 15), MidpointRounding.AwayFromZero);
+            var text = rounded.ToString("0." + new string('#', Math.Min(decimals, 15)), CultureInfo.InvariantCulture);
+            if (text.Length <= Budget && rounded != 0)
+                return sign + text;
+        }
+
+        var mantissaExponent = exponent;
+        var mantissa = Math.Round(magnitude / Math.Pow(10, mantissaExponent), 5, MidpointRounding.AwayFromZero);
+        if (mantissa >= 10)
+        {
+            mantissaExponent++;
+            mantissa = Math.Round(magnitude / Math.Pow(10, mantissaExponent), 5, MidpointRounding.AwayFromZero);
+        }
+
+        var exponentText = Math.Abs(mantissaExponent).ToString("00", CultureInfo.InvariantCulture);
+        return sign + mantissa.ToString("0.#####", CultureInfo.InvariantCulture) +
+            (mantissaExponent < 0 ? "E-" : "E+") + exponentText;
+    }
 }

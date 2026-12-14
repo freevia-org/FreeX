@@ -64,7 +64,7 @@ internal static class XlsxStructuredTableModelMapper
         return table;
     }
 
-    public static void MaterializeFilters(Sheet sheet, StructuredTableModel table)
+    public static void MaterializeFilters(Sheet sheet, StructuredTableModel table, Workbook? workbook = null)
     {
         if (table.FilterColumns.Count == 0)
             return;
@@ -78,8 +78,16 @@ internal static class XlsxStructuredTableModelMapper
         var rowCount = checked((int)table.Range.RowCount);
         var headerRows = Math.Clamp(table.HeaderRowCount ?? 1, 0, rowCount);
         var firstDataRow = table.Range.Start.Row + (uint)headerRows;
+        var trustPersistedVisibility = HasPersistedHiddenRows(sheet, firstDataRow, lastDataRow);
 
         var filters = BuildFilters(table, out var singleUnsupportedColumn);
+        foreach (var filter in filters)
+        {
+            sheet.ActiveValueFilterColumns[filter.Column] = filter.IncludeBlank && !filter.AllowedValues.Contains("")
+                ? [.. filter.AllowedValues, ""]
+                : [.. filter.AllowedValues];
+        }
+
         if (filters.Count == table.FilterColumns.Count)
         {
             // R118-io-table-autofilter-activevaluefilter-1: mirrors
@@ -93,26 +101,9 @@ internal static class XlsxStructuredTableModelMapper
             // table's column as having "no active value filter" and any subsequent interactive
             // filter action on it (Clear Filter From <Column>, re-checking Select All) permanently
             // no-ops instead of restoring the rows.
-            foreach (var filter in filters)
-            {
-                sheet.ActiveValueFilterColumns[filter.Column] = filter.IncludeBlank && !filter.AllowedValues.Contains("")
-                    ? [.. filter.AllowedValues, ""]
-                    : [.. filter.AllowedValues];
-            }
-
             // Excel never re-evaluates a filter on open: persisted row hidden bits are the filtered
             // state. When the file persists any hidden data row, a visible row stays visible even if
             // FreeX's own value-text matching disagrees (see XlsxWorksheetAutoFilterMaterializer).
-            var trustPersistedVisibility = false;
-            for (var row = firstDataRow; row <= lastDataRow; row++)
-            {
-                if (sheet.HiddenRows.Contains(row) || sheet.GroupHiddenRows.Contains(row))
-                {
-                    trustPersistedVisibility = true;
-                    break;
-                }
-            }
-
             for (var row = firstDataRow; row <= lastDataRow; row++)
             {
                 if (trustPersistedVisibility && !sheet.HiddenRows.Contains(row) && !sheet.GroupHiddenRows.Contains(row))
@@ -145,6 +136,8 @@ internal static class XlsxStructuredTableModelMapper
             if (sheet.HiddenRows.Contains(row))
             {
                 sheet.FilterHiddenRows.Add(row);
+                if (RowFailsValueListFilters(sheet, row, filters))
+                    sheet.ValueFilterHiddenRows.Add(row);
                 // R95-io-autofilter-load-hiddenrows-1: "reclassify" means MOVE, not duplicate --
                 // without removing the row from HiddenRows here it stays double-classified forever
                 // (see the sibling fix above), since no filter-clearing path ever mutates HiddenRows.
@@ -164,7 +157,7 @@ internal static class XlsxStructuredTableModelMapper
                 // (FilterCommand.ClearColumnOwnedRange) would find nothing owned and leave the row
                 // hidden forever. Left null (no registration) when a second, different unsupported
                 // column also exists, since which one actually hid any given row is then ambiguous.
-                if (singleUnsupportedColumn is { } ownerColumn)
+                if (singleUnsupportedColumn is { } ownerColumn && RowMatchesAllFilters(sheet, row, filters))
                 {
                     if (!sheet.ColumnFilterOwnedRows.TryGetValue(ownerColumn, out var owned))
                     {
@@ -176,6 +169,41 @@ internal static class XlsxStructuredTableModelMapper
                 }
             }
         }
+
+        if (!trustPersistedVisibility)
+        {
+            for (var row = firstDataRow; row <= lastDataRow; row++)
+            {
+                if (RowMatchesAllFilters(sheet, row, filters))
+                    continue;
+
+                sheet.FilterHiddenRows.Add(row);
+                if (RowFailsValueListFilters(sheet, row, filters))
+                    sheet.ValueFilterHiddenRows.Add(row);
+            }
+        }
+
+        // As for worksheet AutoFilters, persisted row visibility remains authoritative. For
+        // hand-authored files without saved hidden rows, resolve icon criteria with the same
+        // conditional-format evaluator used by the viewport.
+        if (workbook is { } currentWorkbook && !trustPersistedVisibility)
+        {
+            var iconFilters = table.FilterColumns
+                .Where(column => column.ColumnId >= 0 && column.ColumnId < table.Columns.Count && column.IconFilter is not null)
+                .Select(column => (table.Range.Start.Col + (uint)column.ColumnId, column.IconFilter!));
+            XlsxIconFilterMaterializer.Apply(currentWorkbook, sheet, firstDataRow, lastDataRow, iconFilters);
+        }
+    }
+
+    private static bool HasPersistedHiddenRows(Sheet sheet, uint firstDataRow, uint lastDataRow)
+    {
+        for (var row = firstDataRow; row <= lastDataRow; row++)
+        {
+            if (sheet.HiddenRows.Contains(row) || sheet.GroupHiddenRows.Contains(row))
+                return true;
+        }
+
+        return false;
     }
 
     public static void MaterializeStyle(Workbook workbook, Sheet sheet, StructuredTableModel table)
@@ -292,6 +320,8 @@ internal static class XlsxStructuredTableModelMapper
             if (filterColumn.CustomFilters.Count > 0 ||
                 filterColumn.CustomFiltersAndRaw is not null ||
                 filterColumn.NativeCustomFiltersAttributes?.Count > 0 ||
+                filterColumn.ColorFilter is not null ||
+                filterColumn.IconFilter is not null ||
                 filterColumn.DynamicFilter is not null ||
                 filterColumn.NativeFilterXmls.Count > 0)
             {
@@ -326,6 +356,23 @@ internal static class XlsxStructuredTableModelMapper
         }
 
         return true;
+    }
+
+    private static bool RowFailsValueListFilters(
+        Sheet sheet,
+        uint row,
+        IReadOnlyList<StructuredTableFilterState> filters)
+    {
+        foreach (var filter in filters)
+        {
+            var text = XlsxFilterValueTextFormatter.ToFilterText(sheet.GetValue(row, filter.Column));
+            if (text.Length == 0 && filter.IncludeBlank)
+                continue;
+            if (!filter.AllowedValues.Contains(text))
+                return true;
+        }
+
+        return false;
     }
 
     private sealed record StructuredTableFilterState(

@@ -102,7 +102,8 @@ public static class AutoFilterDialogCriteriaPlanner
         string? searchText,
         string? criteriaText,
         AutoFilterColorFilter? colorFilter = null,
-        bool addCurrentSelectionToFilter = false)
+        bool addCurrentSelectionToFilter = false,
+        AutoFilterIconFilter? iconFilter = null)
     {
         var resultItems = GetResultItemsForSearchMode(items, searchText, addCurrentSelectionToFilter);
         var selectedValues = new List<string>(resultItems.Count);
@@ -119,7 +120,8 @@ public static class AutoFilterDialogCriteriaPlanner
             selectedValues,
             searchText?.Trim() ?? string.Empty,
             normalizedCriteria,
-            colorFilter);
+            colorFilter,
+            IconFilter: iconFilter);
     }
 
     /// <summary>

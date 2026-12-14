@@ -387,7 +387,8 @@ public sealed class PageContentRenderModelBuilderTests
         var nonPrinting = CreatePrintedChart(sheet, "Non-printing chart", left: 24, top: 24);
         nonPrinting.PrintObject = false;
         var offPage = CreatePrintedChart(sheet, "Off-page chart", left: 10000, top: 10000);
-        var clipped = CreatePrintedChart(sheet, "Clipped chart", left: 650, top: 24);
+        // Straddles the right edge of A:H (8 default 64 px columns = 512 px).
+        var clipped = CreatePrintedChart(sheet, "Clipped chart", left: 400, top: 24);
         sheet.Charts.Add(visible);
         sheet.Charts.Add(hidden);
         sheet.Charts.Add(nonPrinting);

@@ -21,18 +21,18 @@
     <PackageVersion Include="Avalonia.Fonts.Inter" Version="12.0.5-freex.grid.8" />
     <PackageVersion Include="Avalonia.Themes.Fluent" Version="12.0.5-freex.grid.8" />
     <!-- VideoLAN's maintained cross-platform media engine and native desktop views. -->
-    <PackageVersion Include="LibVLCSharp" Version="3.10.0" />
-    <PackageVersion Include="LibVLCSharp.Avalonia" Version="3.10.0" />
+    <PackageVersion Include="LibVLCSharp" Version="3.10.2" />
+    <PackageVersion Include="LibVLCSharp.Avalonia" Version="3.10.2" />
     <PackageVersion Include="LibVLCSharp.WPF" Version="3.10.0" />
     <PackageVersion Include="VideoLAN.LibVLC.Windows" Version="3.0.24" />
     <!-- Spreadsheet / XML -->
     <PackageVersion Include="ClosedXML" Version="0.105.1" />
     <PackageVersion Include="DocumentFormat.OpenXml" Version="3.5.1" />
-    <PackageVersion Include="ExcelDataReader" Version="3.8.0" />
+    <PackageVersion Include="ExcelDataReader" Version="3.9.0" />
     <!-- Runtime dependencies for the Apache-2.0 NPOI.Core source build under third_party/npoi. -->
     <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageVersion Include="Enums.NET" Version="5.0.0" />
-    <PackageVersion Include="ExtendedNumerics.BigDecimal" Version="2025.1001.2.129" />
+    <PackageVersion Include="ExtendedNumerics.BigDecimal" Version="3004.0.1.330" />
     <PackageVersion Include="MathNet.Numerics.Signed" Version="5.0.0" />
     <PackageVersion Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
     <PackageVersion Include="SharpZipLib" Version="1.4.2" />
@@ -45,9 +45,9 @@
          Wrapped in try/catch so the renderer degrades gracefully when GDI+ is absent. -->
     <PackageVersion Include="System.Drawing.Common" Version="10.0.0" />
     <!-- Microsoft extensions -->
-    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="10.0.7" />
-    <PackageVersion Include="Microsoft.Extensions.Logging" Version="10.0.7" />
-    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="10.0.7" />
+    <PackageVersion Include="Microsoft.Extensions.DependencyInjection" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging" Version="11.0.1" />
+    <PackageVersion Include="Microsoft.Extensions.Logging.Abstractions" Version="11.0.1" />
     <!-- Charting / rendering -->
     <PackageVersion Include="OxyPlot.Wpf" Version="2.2.0" />
     <PackageVersion Include="PDFsharp-WPF" Version="6.2.4" />
@@ -69,7 +69,7 @@
     <PackageVersion Include="Serilog.Sinks.File" Version="7.0.0" />
     <!-- Test infrastructure -->
     <PackageVersion Include="coverlet.collector" Version="10.1.1" />
-    <PackageVersion Include="FluentAssertions" Version="8.9.0" />
+    <PackageVersion Include="FluentAssertions" Version="8.11.0" />
     <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
     <PackageVersion Include="xunit" Version="2.9.3" />
     <PackageVersion Include="xunit.runner.visualstudio" Version="3.1.4" />

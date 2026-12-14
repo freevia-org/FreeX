@@ -1357,6 +1357,25 @@ public sealed partial class FormulaEvaluator
         if (node.Arguments.Count != 1 || functionName is not ("ROWS" or "COLUMNS" or "AREAS" or "ROW" or "COLUMN"))
             return false;
 
+        if (TryResolveStructuredArgumentRange(node.Arguments[0], context, out var structuredRange))
+        {
+            // A structured reference is a reference, even when it names one cell: Excel's
+            // ROW(Table1[[#This Row],[Value]]) and ROW(Table1[@Value]) give the row number,
+            // where reading the cell's value first would leave ROW nothing but a scalar (#VALUE!).
+            var structuredSheet = context.TryGetSheetName(structuredRange.Start.Sheet);
+            if (functionName == "AREAS")
+                result = new NumberValue(1);
+            else if (functionName == "ROW")
+                result = BuildPositionalNumbers(structuredRange.Start.Row, structuredRange.End.Row, structuredRange.Start.Col, structuredSheet, isRow: true);
+            else if (functionName == "COLUMN")
+                result = BuildPositionalNumbers(structuredRange.Start.Col, structuredRange.End.Col, structuredRange.Start.Row, structuredSheet, isRow: false);
+            else
+                result = functionName == "ROWS"
+                    ? new NumberValue(structuredRange.End.Row - structuredRange.Start.Row + 1)
+                    : new NumberValue(structuredRange.End.Col - structuredRange.Start.Col + 1);
+            return true;
+        }
+
         if (!TryAsRangeRef(node.Arguments[0], out var range))
         {
             // R74-formula-reference-fns-4-2: ROW/COLUMN additionally accept a NamedRangeNode
@@ -1623,6 +1642,43 @@ public sealed partial class FormulaEvaluator
         result = range.SheetName is not null
             ? context.GetCellValue(range.SheetName, row, col)
             : context.GetCellValue(row, col);
+        return true;
+    }
+
+    // Resolves a structured reference argument (Table1[Col], Table1[[#This Row],[Col]], Table1[@Col],
+    // Table1[@]) to the cells it names, for functions that read a reference's position, not its values.
+    private static bool TryResolveStructuredArgumentRange(FormulaNode node, IEvalContext context, out FreeX.Core.Model.GridRange range)
+    {
+        range = default;
+        FreeX.Core.Model.GridRange? resolved = null;
+        if (node is StructuredReferenceNode structured)
+        {
+            resolved = TryResolveStructuredReferenceRange(structured, context);
+        }
+        else if (node is StructuredCurrentRowReferenceNode currentRow)
+        {
+            if (string.IsNullOrWhiteSpace(currentRow.ColumnName))
+            {
+                resolved = StructuredReferenceResolver.Resolve(
+                    context.CurrentWorkbook, context.CurrentSheet, currentRow.TableName ?? "", "#This Row", context.CurrentCellAddress);
+            }
+            else if (StructuredReferenceResolver.ResolveCurrentRowColumn(
+                         context.CurrentWorkbook, context.CurrentSheet, context.CurrentCellAddress,
+                         currentRow.TableName, currentRow.ColumnName) is { } cell)
+            {
+                resolved = new FreeX.Core.Model.GridRange(cell, cell);
+            }
+            else
+            {
+                resolved = StructuredReferenceResolver.ResolveCurrentRowColumnRange(
+                    context.CurrentWorkbook, context.CurrentSheet, context.CurrentCellAddress,
+                    currentRow.TableName, currentRow.ColumnName);
+            }
+        }
+
+        if (resolved is not { } value)
+            return false;
+        range = value;
         return true;
     }
 
@@ -1979,7 +2035,16 @@ public sealed partial class FormulaEvaluator
         {
             if (range.SheetName is not null && !context.SheetExists(range.SheetName))
                 return ErrorValue.Ref;
-            return BuildRangeValueOrError(range, context);
+            // CELL only ever reads the reference's top-left cell. Reading just that cell keeps a
+            // whole column or row (CELL("width",A:A)) from being clamped to the used range, which
+            // for an empty column left no cell at all.
+            var topLeft = CreateRangeRef(
+                Math.Min(range.Start.Row, range.End.Row),
+                Math.Min(range.Start.ColumnNumber, range.End.ColumnNumber),
+                Math.Min(range.Start.Row, range.End.Row),
+                Math.Min(range.Start.ColumnNumber, range.End.ColumnNumber),
+                range.SheetName ?? range.Start.SheetName);
+            return BuildRangeValueOrError(topLeft, context);
         }
 
         if (node is CellRefNode cellRef)
@@ -2201,6 +2266,11 @@ public sealed partial class FormulaEvaluator
         return range;
     }
 
+    // A defined name (or arithmetic on one) such as OFFSET(F45,MRO-4,0,4,1) arrives as a one-cell
+    // range; Excel reads its value, as it does for a plain cell reference.
+    private static ScalarValue UnwrapSingleCellOffsetArgument(ScalarValue value) =>
+        value is RangeValue { RowCount: 1, ColCount: 1 } single ? single.Cells[0, 0] : value;
+
     private ScalarValue EvaluateOffsetReference(FunctionCallNode node, IEvalContext context)
     {
         if (node.Arguments.Count is < 3 or > 5) return ErrorValue.Value;
@@ -2301,9 +2371,9 @@ public sealed partial class FormulaEvaluator
                 return ErrorValue.Value;
         }
 
-        var rowsArg = EvaluateNode(node.Arguments[1], context);
+        var rowsArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[1], context));
         if (rowsArg is ErrorValue er) return er;
-        var colsArg = EvaluateNode(node.Arguments[2], context);
+        var colsArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[2], context));
         if (colsArg is ErrorValue ec) return ec;
         var rowsCoerced = CoerceToNumber(rowsArg);
         if (rowsCoerced is ErrorValue erc) return erc;
@@ -2319,7 +2389,7 @@ public sealed partial class FormulaEvaluator
         int width = baseWidth;
         if (node.Arguments.Count >= 4 && node.Arguments[3] is not OmittedArgumentNode)
         {
-            var hArg = EvaluateNode(node.Arguments[3], context);
+            var hArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[3], context));
             if (hArg is ErrorValue eh) return eh;
             if (hArg is not BlankValue)
             {
@@ -2332,7 +2402,7 @@ public sealed partial class FormulaEvaluator
         }
         if (node.Arguments.Count == 5 && node.Arguments[4] is not OmittedArgumentNode)
         {
-            var wArg = EvaluateNode(node.Arguments[4], context);
+            var wArg = UnwrapSingleCellOffsetArgument(EvaluateNode(node.Arguments[4], context));
             if (wArg is ErrorValue ew) return ew;
             if (wArg is not BlankValue)
             {

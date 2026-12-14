@@ -208,6 +208,12 @@ public sealed partial class MainWindow
             case ChartElementFormatTarget.YAxis:
                 await ShowChartYAxisFormatDialog();
                 break;
+            case ChartElementFormatTarget.SecondaryAxis:
+                await ShowChartAxisFormatDialog(
+                    useXAxis: false,
+                    commandLabel: UiText.Get("ChartAxisFormat_SecondaryYAxisTitle"),
+                    useSecondaryAxis: true);
+                break;
             case ChartElementFormatTarget.DataSeries:
                 await ShowChartSeriesFormatDialog();
                 break;

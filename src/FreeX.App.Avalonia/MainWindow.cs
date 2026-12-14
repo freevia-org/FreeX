@@ -5916,16 +5916,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        // Size the ComboBox to exactly ArrowButtonWidth so it looks like Excel's in-cell
-        // dropdown-arrow button (a narrow button with a chevron, flush with the cell's right edge).
-        var btnWidth = Math.Max(DataValidationDropdownPlanner.MinimumWidth,
-            DataValidationAffordancePlanner.ArrowButtonWidth * zoomFactor);
-        var btnHeight = Math.Max(DataValidationDropdownPlanner.MinimumHeight, plan.Bounds.Height);
-        var btnLeft = left + width - btnWidth;
+        // Use the shared zoom-aware geometry so the button matches WPF and stays within narrow cells.
+        var arrowRect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            left, top, width, height, zoomFactor);
+        var btnWidth = arrowRect.Width;
+        var btnHeight = Math.Max(DataValidationDropdownPlanner.MinimumHeight, arrowRect.Height);
 
         var dropdown = CreateDataValidationDropdown(plan, btnWidth, btnHeight);
-        Canvas.SetLeft(dropdown, btnLeft);
-        Canvas.SetTop(dropdown, plan.Bounds.Top);
+        Canvas.SetLeft(dropdown, arrowRect.Left);
+        Canvas.SetTop(dropdown, arrowRect.Top);
         overlay.Children.Add(dropdown);
         _activeDataValidationDropdown = dropdown;
     }
@@ -6002,7 +6001,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             SelectedItem = plan.SelectedItem,
             Width = width,
             Height = height,
-            MinWidth = DataValidationDropdownPlanner.MinimumWidth,
+            MinWidth = Math.Min(DataValidationDropdownPlanner.MinimumWidth, width),
             MinHeight = DataValidationDropdownPlanner.MinimumHeight,
             MaxDropDownHeight = 220,
             Padding = new Thickness(0),
@@ -29066,14 +29065,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return false;
         }
 
-        var btnWidth = Math.Max(
-            DataValidationDropdownPlanner.MinimumWidth,
-            DataValidationAffordancePlanner.ArrowButtonWidth * GetActiveZoomFactor());
+        var zoomFactor = GetActiveZoomFactor();
+        var arrowRect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            left, top, width, height, zoomFactor);
+        var btnWidth = arrowRect.Width;
         var btnHeight = Math.Max(DataValidationDropdownPlanner.MinimumHeight, height);
         var plan = new DataValidationDropdownPlan(
             items,
             SelectedItem: null,
-            new DataValidationDropdownBounds(left + width - btnWidth, top, btnWidth, btnHeight));
+            new DataValidationDropdownBounds(arrowRect.Left, arrowRect.Top, btnWidth, btnHeight));
         var dropdown = CreateDataValidationDropdown(plan, btnWidth, btnHeight);
         Canvas.SetLeft(dropdown, plan.Bounds.Left);
         Canvas.SetTop(dropdown, plan.Bounds.Top);

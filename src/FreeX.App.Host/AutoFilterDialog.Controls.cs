@@ -401,6 +401,35 @@ public sealed partial class AutoFilterDialog
         _filterByColorGroup.Visibility = Visibility.Visible;
     }
 
+    private void PopulateIconChoices(IReadOnlyList<AutoFilterIconOption> iconOptions)
+    {
+        _filterByIconPanel.Children.Clear();
+        foreach (var option in iconOptions)
+        {
+            var content = new StackPanel { Orientation = Orientation.Horizontal };
+            content.Children.Add(AutoFilterIconGlyphFactory.Create(option));
+            content.Children.Add(new TextBlock
+            {
+                Text = option.Label,
+                Margin = new Thickness(7, 0, 0, 0),
+                VerticalAlignment = System.Windows.VerticalAlignment.Center
+            });
+            var button = new Button
+            {
+                Content = content,
+                HorizontalContentAlignment = System.Windows.HorizontalAlignment.Left,
+                MinHeight = 26,
+                Margin = new Thickness(0, 0, 0, 4),
+                ToolTip = option.Label
+            };
+            AutomationProperties.SetName(button, option.Label);
+            button.Click += (_, _) => ApplyIconChoice(option);
+            _filterByIconPanel.Children.Add(button);
+        }
+
+        _filterByIconGroup.Visibility = Visibility.Visible;
+    }
+
     private Button CreateColorChoiceButton(AutoFilterColorOption option)
     {
         var colorFilter = new AutoFilterColorFilter(option.Kind, option.Color);
@@ -593,6 +622,7 @@ public sealed partial class AutoFilterDialog
     private void ApplyColorChoice(AutoFilterColorFilter colorFilter)
     {
         _selectedColorFilter = colorFilter;
+        _selectedIconFilter = null;
         CommitResult(AutoFilterDialogCriteriaPlanner.BuildResult(
             AutoFilterSortDirection.None,
             _allItems,
@@ -600,6 +630,19 @@ public sealed partial class AutoFilterDialog
             GetCommittedCriteriaText(),
             colorFilter,
             _addCurrentSelectionToFilterBox.IsChecked == true));
+    }
+
+    private void ApplyIconChoice(AutoFilterIconOption option)
+    {
+        _selectedColorFilter = null;
+        _selectedIconFilter = new AutoFilterIconFilter(option.IconSet, option.IconId);
+        CommitResult(AutoFilterDialogCriteriaPlanner.BuildResult(
+            AutoFilterSortDirection.None,
+            _allItems,
+            _searchBox.Text,
+            GetCommittedCriteriaText(),
+            addCurrentSelectionToFilter: _addCurrentSelectionToFilterBox.IsChecked == true,
+            iconFilter: _selectedIconFilter));
     }
 
     // R76-render-autofilter-dropdown-4-2: Sort by Color mirrors Excel's swatch picker next to

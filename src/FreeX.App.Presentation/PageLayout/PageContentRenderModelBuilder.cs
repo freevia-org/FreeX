@@ -123,15 +123,7 @@ public static class PageContentRenderModelBuilder
         var bodyBottom = PageGeometryRules.ResolveBodyEdge(marginBottom, footerMarginPx);
         var bodyHeight = Math.Max(0.0, pageH - bodyTop - bodyBottom);
 
-        var columnWidthsPixels = WorksheetPrintPageContentPlanner.BuildColumnWidthsPixels(sheet);
-        var measurement = PrintLayoutPlanner.MeasurePrintableGrid(
-            printableW,
-            bodyHeight,
-            pageRows,
-            pageColumns,
-            sheet.RowHeights,
-            columnWidthsPixels,
-            sheet.PrintHeadings);
+        var measurement = MeasurePageGrid(sheet, pageRows, pageColumns);
 
         // Excel's Page Setup > Scaling ('Adjust to N% normal size' or 'Fit to W pages wide by H
         // tall') shrinks/grows every printed element -- gridlines, cell text, headings, charts, text
@@ -181,6 +173,10 @@ public static class PageContentRenderModelBuilder
         var pageNumber = overridePageNumber ?? (sheet.FirstPageNumber ?? 1) + pageIndex;
         var totalPages = overrideTotalPages ?? pagePlan.PageCount;
 
+        // Text spilling past the printed range's own left/right edge prints in full when the range
+        // is the default used range (an explicit print area is a hard edge), as in the PDF export.
+        var usesDefaultRange = sheet.PrintAreas.Count == 0;
+        var spillBoundaries = new HashSet<(int Row, int Boundary)>();
         var cells = BuildCells(
             workbook,
             sheet,
@@ -190,10 +186,13 @@ public static class PageContentRenderModelBuilder
             gridTop,
             measurement,
             scaleRatio,
-            textMeasurer);
+            textMeasurer,
+            leftIsRangeEdge: usesDefaultRange && colSegment.Start == pagePlan.ColumnSegments[0].Start,
+            rightIsRangeEdge: usesDefaultRange && colSegment.Start == pagePlan.ColumnSegments[^1].Start,
+            spillBoundaries: spillBoundaries);
 
         var gridLines = sheet.PrintGridlines
-            ? BuildGridLines(gridBounds, pageRows.Count, pageColumns.Count, measurement)
+            ? BuildGridLines(sheet, pageRows, pageColumns, gridBounds, measurement, spillBoundaries)
             : [];
 
         var (columnHeadings, rowHeadings) = sheet.PrintHeadings
@@ -288,8 +287,54 @@ public static class PageContentRenderModelBuilder
         {
             Shapes = sheet.PrintDraftQuality ? [] : PageShapeLayoutPlanner.Build(sheet.DrawingShapes, sheet, workbook.Theme, pageRows, pageColumns,
                 gridLeft, gridTop, measurement, scaleRatio, BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
-            DrawingOrder = DrawingObjectZOrder.GetNormalizedOrder(sheet)
+            DrawingOrder = DrawingObjectZOrder.GetNormalizedOrder(sheet),
+            PrintBlackAndWhite = sheet.PrintBlackAndWhite,
         };
+    }
+
+    /// <summary>
+    /// Measures the page's grid from the sheet's real column widths and row heights -- a column or
+    /// row with no explicit size takes the sheet's default width/height -- the same geometry the PDF
+    /// export prints (WorkbookPdfContentBuilder.ComputeActualGridSizes). The preview used to stretch
+    /// default-width columns across the whole printable width and floor every column at 40 px, so it
+    /// showed a different grid (and so different wrapping, spill and '#' fill) than the PDF.
+    /// </summary>
+    private static PrintGridMeasurement MeasurePageGrid(
+        Sheet sheet,
+        IReadOnlyList<uint> pageRows,
+        IReadOnlyList<uint> pageColumns)
+    {
+        const double headingWidth = 40.0;
+        const double headingHeight = 20.0;
+        const double minimumColumnWidth = 4.0;
+        const double minimumRowHeight = 96.0 / 72.0;
+
+        var columnOffsets = new double[pageColumns.Count + 1];
+        for (var index = 0; index < pageColumns.Count; index++)
+        {
+            var characters = sheet.ColumnWidths.TryGetValue(pageColumns[index], out var width) && width > 0
+                ? width
+                : sheet.DefaultColumnWidth;
+            columnOffsets[index + 1] = columnOffsets[index] +
+                Math.Max(minimumColumnWidth, ColumnWidthPixelMapper.ColumnWidthToPixels(characters));
+        }
+
+        var rowOffsets = new double[pageRows.Count + 1];
+        for (var index = 0; index < pageRows.Count; index++)
+        {
+            var height = sheet.RowHeights.TryGetValue(pageRows[index], out var rowHeight) && rowHeight > 0
+                ? rowHeight
+                : sheet.DefaultRowHeight;
+            rowOffsets[index + 1] = rowOffsets[index] + Math.Max(minimumRowHeight, height);
+        }
+
+        return new PrintGridMeasurement(
+            sheet.PrintHeadings ? headingWidth : 0,
+            sheet.PrintHeadings ? headingHeight : 0,
+            pageColumns.Count > 0 ? columnOffsets[^1] / pageColumns.Count : 0,
+            pageRows.Count > 0 ? rowOffsets[^1] / pageRows.Count : 0,
+            columnOffsets,
+            rowOffsets);
     }
 
     /// <summary>Scales a resolved cell font's size by the page's Scale%/Fit-to-pages ratio.</summary>
@@ -347,10 +392,16 @@ public static class PageContentRenderModelBuilder
         double gridTop,
         PrintGridMeasurement measurement,
         double scaleRatio,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        bool leftIsRangeEdge = false,
+        bool rightIsRangeEdge = false,
+        ISet<(int Row, int Boundary)>? spillBoundaries = null)
     {
         var theme = workbook.Theme;
         var cells = new List<PageCellBlock>();
+        var columnIndexes = new Dictionary<uint, int>(pageColumns.Count);
+        for (var index = 0; index < pageColumns.Count; index++)
+            columnIndexes.TryAdd(pageColumns[index], index);
 
         var conditionalFormats = new ConditionalFormatRenderEvaluator(sheet, workbook);
         var validationCircleCells = sheet.ValidationCircleCells is { Count: > 0 } circled
@@ -412,10 +463,24 @@ public static class PageContentRenderModelBuilder
                 // than an unscaled page, when Excel's proportional scaling never changes how much text
                 // visually fits.
                 var targetWidthCharacters = EstimateCharacterWidth(scaleRatio > 0 ? width / scaleRatio : width);
-                var text = cell is not null
-                    ? FormatCellText(workbook, sheet, cell, style, targetWidthCharacters, cfResult.Style)
-                    : "";
+                var formatted = cell is not null
+                    ? FormatCellTextWithColor(workbook, sheet, cell, style, targetWidthCharacters, cfResult.Style)
+                    : default;
+                var text = formatted.Text ?? "";
                 var borders = ApplyConditionalBorderDelta(ResolveBorders(style, theme), cfResult.Style, theme);
+                if (merge is { } outline)
+                {
+                    // A merged area prints only its outline: the right edge comes from the area's
+                    // right column and the bottom edge from its bottom row, as Excel draws them.
+                    CellStyle EdgeStyle(uint edgeRow, uint edgeCol) =>
+                        workbook.GetStyle(sheet.GetCell(new CellAddress(sheet.Id, edgeRow, edgeCol))?.StyleId ??
+                            sheet.GetStyleOnly(edgeRow, edgeCol) ?? StyleId.Default);
+                    borders = borders with
+                    {
+                        Right = ResolveEdge(EdgeStyle(row, outline.End.Col).BorderRight, theme),
+                        Bottom = ResolveEdge(EdgeStyle(outline.End.Row, col).BorderBottom, theme),
+                    };
+                }
                 var hasValidationCircle = validationCircleCells.Contains(address);
                 if (string.IsNullOrEmpty(text) && fill is null && !borders.HasAny &&
                     cfResult.DataBar is null && cfResult.IconSet is null && !hasValidationCircle)
@@ -428,6 +493,42 @@ public static class PageContentRenderModelBuilder
                     textMeasurer, text, PrintFontFamily, PrintFontSize, bold: false, italic: false,
                     x + 2, y, height);
 
+                // The number format's color section ("[Red]") wins over the font color, as on paper.
+                if (formatted.ColorHex is { Length: > 0 } formatColor &&
+                    TryParseHexColor(formatColor, out var numberFormatColor))
+                    font = font with { Color = numberFormatColor };
+
+                // Page Setup > Sheet > Black and white: no fills or CF overlays, black text and
+                // borders -- what the PDF export prints for the same setting.
+                var dataBar = cfResult.DataBar;
+                var iconSet = cfResult.IconSet;
+                if (sheet.PrintBlackAndWhite)
+                {
+                    fill = null;
+                    dataBar = null;
+                    iconSet = null;
+                    font = font with { Color = new PresentationRgb(0, 0, 0) };
+                    borders = ToBlack(borders);
+                }
+
+                var textLayout = string.IsNullOrEmpty(text)
+                    ? null
+                    : PlanCellTextLayout(
+                        workbook, sheet, cell, style, cfResult.Style, text, font, bounds, scaleRatio,
+                        isMerged: merge is not null,
+                        iconSet is { ShowValue: true } ? ConditionalIconCellLayoutPlanner.GutterWidth : 0,
+                        (toRight, edge) => ExtendOverEmptyCells(
+                            sheet, pageColumns, columnIndexes, row, col, toRight, edge, gridLeft, measurement,
+                            leftIsRangeEdge, rightIsRangeEdge),
+                        textMeasurer);
+
+                if (textLayout is not null && spillBoundaries is not null && merge is null)
+                {
+                    PrintedGridlinePlanner.AddSpillBoundaries(
+                        spillBoundaries, rowIndex, textLayout,
+                        boundary => gridLeft + measurement.ColumnOffset(boundary), pageColumns.Count);
+                }
+
                 cells.Add(new PageCellBlock(
                     bounds,
                     row,
@@ -438,32 +539,54 @@ public static class PageContentRenderModelBuilder
                     ResolveAlignment(style, cell),
                     borders,
                     textOrigin,
-                    cfResult.DataBar,
-                    cfResult.IconSet,
-                    hasValidationCircle));
+                    dataBar,
+                    iconSet,
+                    hasValidationCircle)
+                {
+                    TextLayout = textLayout,
+                });
             }
         }
 
         return cells;
     }
 
+    /// <summary>
+    /// Printed gridlines as Excel prints them (and as the PDF export draws them): no line inside a
+    /// merged area or under text spilling across empty neighbors.
+    /// </summary>
     private static IReadOnlyList<PageGridLine> BuildGridLines(
+        Sheet sheet,
+        IReadOnlyList<uint> pageRows,
+        IReadOnlyList<uint> pageColumns,
         LayoutRect gridBounds,
-        int rowCount,
-        int columnCount,
-        PrintGridMeasurement measurement)
+        PrintGridMeasurement measurement,
+        IReadOnlySet<(int Row, int Boundary)> spillBoundaries)
     {
-        var lines = new List<PageGridLine>(rowCount + columnCount + 2);
-        for (var colIndex = 0; colIndex <= columnCount; colIndex++)
+        var runs = PrintedGridlinePlanner.Plan(
+            pageRows.Count,
+            pageColumns.Count,
+            (rowIndex, columnIndex) => sheet.MergedRegions.Count == 0
+                ? null
+                : sheet.GetMergeRegion(new CellAddress(sheet.Id, pageRows[rowIndex], pageColumns[columnIndex])),
+            spillBoundaries);
+        var lines = new List<PageGridLine>(runs.Count);
+        foreach (var run in runs)
         {
-            var x = gridBounds.Left + measurement.ColumnOffset(colIndex);
-            lines.Add(new PageGridLine(new LayoutPoint(x, gridBounds.Top), new LayoutPoint(x, gridBounds.Bottom)));
-        }
-
-        for (var rowIndex = 0; rowIndex <= rowCount; rowIndex++)
-        {
-            var y = gridBounds.Top + measurement.RowOffset(rowIndex);
-            lines.Add(new PageGridLine(new LayoutPoint(gridBounds.Left, y), new LayoutPoint(gridBounds.Right, y)));
+            if (run.Vertical)
+            {
+                var x = gridBounds.Left + measurement.ColumnOffset(run.Line);
+                lines.Add(new PageGridLine(
+                    new LayoutPoint(x, gridBounds.Top + measurement.RowOffset(run.From)),
+                    new LayoutPoint(x, gridBounds.Top + measurement.RowOffset(run.To))));
+            }
+            else
+            {
+                var y = gridBounds.Top + measurement.RowOffset(run.Line);
+                lines.Add(new PageGridLine(
+                    new LayoutPoint(gridBounds.Left + measurement.ColumnOffset(run.From), y),
+                    new LayoutPoint(gridBounds.Left + measurement.ColumnOffset(run.To), y)));
+            }
         }
 
         return lines;
@@ -952,7 +1075,136 @@ public static class PageContentRenderModelBuilder
             sheetName,
             now);
 
+    /// <summary>Pixels per point on the 96-dpi preview page.</summary>
+    private const double PixelsPerPoint = Dpi / 72.0;
+
+    private static PageCellBorders ToBlack(PageCellBorders borders)
+    {
+        static PageBorderEdge Black(PageBorderEdge edge) =>
+            edge.IsVisible ? edge with { Color = new PresentationRgb(0, 0, 0) } : edge;
+        return new PageCellBorders(Black(borders.Top), Black(borders.Right), Black(borders.Bottom), Black(borders.Left));
+    }
+
+    /// <summary>Parses a number-format color section's "#RRGGBB".</summary>
+    private static bool TryParseHexColor(string hex, out PresentationRgb color)
+    {
+        color = default;
+        var value = hex.TrimStart('#');
+        if (value.Length != 6 || !uint.TryParse(value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var rgb))
+            return false;
+        color = new PresentationRgb((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+        return true;
+    }
+
+    /// <summary>
+    /// Lays out a printed cell's text with the same planner the PDF export uses, in preview pixels:
+    /// wrap, vertical alignment, spill/clip, '#' fill for numbers that don't fit, Fill, Shrink to fit,
+    /// indent and underline/strikethrough.
+    /// </summary>
+    private static PrintedCellTextLayout? PlanCellTextLayout(
+        Workbook workbook,
+        Sheet sheet,
+        Cell? cell,
+        CellStyle style,
+        ConditionalFormatStylePlan? cfStyle,
+        string text,
+        PageTextFont font,
+        LayoutRect bounds,
+        double scaleRatio,
+        bool isMerged,
+        double iconGutter,
+        Func<bool, double, double> extendOverEmptyCells,
+        ITextMeasurer textMeasurer)
+    {
+        var points = double.IsFinite(font.FontSize) && font.FontSize > 0
+            ? font.FontSize
+            : CellStyle.Default.FontSize * scaleRatio;
+        var isRightToLeft = CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(
+            style.ReadingOrder, sheet.IsRightToLeft);
+        return PrintedCellTextLayoutPlanner.Plan(
+            text,
+            style,
+            sheet.ShowFormulas && cell?.FormulaText is not null ? null : cell?.Value,
+            cfStyle?.NumberFormat ?? style.NumberFormat,
+            workbook,
+            new PrintedCellTextFont(
+                font.FontFamily,
+                points * PixelsPerPoint,
+                font.Bold,
+                font.Italic,
+                style.Underline || (cfStyle?.Underline ?? false),
+                style.DoubleUnderline,
+                style.Strikethrough),
+            bounds,
+            scaleRatio,
+            PixelsPerPoint,
+            iconGutter,
+            isMerged,
+            isRightToLeft,
+            extendOverEmptyCells,
+            textMeasurer);
+    }
+
+    /// <summary>
+    /// Walks from a cell across neighboring page columns that hold nothing, returning the far edge
+    /// the cell's text may spill to; infinite when it runs off the printed range's own edge.
+    /// </summary>
+    private static double ExtendOverEmptyCells(
+        Sheet sheet,
+        IReadOnlyList<uint> pageColumns,
+        IReadOnlyDictionary<uint, int> columnIndexes,
+        uint row,
+        uint column,
+        bool toRight,
+        double edge,
+        double gridLeft,
+        PrintGridMeasurement measurement,
+        bool leftIsRangeEdge,
+        bool rightIsRangeEdge)
+    {
+        if (!columnIndexes.TryGetValue(column, out var index))
+            return edge;
+        var step = toRight ? 1 : -1;
+        for (var next = index + step; next >= 0 && next < pageColumns.Count; next += step)
+        {
+            var neighbor = pageColumns[next];
+            // Title columns repeat at the page's left edge; spilling stops where the sequence jumps.
+            if (toRight ? neighbor <= column : neighbor >= column)
+                break;
+            if (IsPrintedCellOccupied(sheet, row, neighbor))
+                break;
+            edge = toRight
+                ? gridLeft + measurement.ColumnOffset(next) + measurement.ColumnWidthAt(next)
+                : gridLeft + measurement.ColumnOffset(next);
+            index = next;
+        }
+
+        if (toRight && rightIsRangeEdge && index == pageColumns.Count - 1)
+            return double.PositiveInfinity;
+        if (!toRight && leftIsRangeEdge && index == 0)
+            return double.NegativeInfinity;
+        return edge;
+    }
+
+    private static bool IsPrintedCellOccupied(Sheet sheet, uint row, uint column)
+    {
+        var address = new CellAddress(sheet.Id, row, column);
+        if (sheet.GetMergeRegion(address) is not null)
+            return true;
+        var raw = sheet.GetCell(address);
+        return raw is not null && (raw.FormulaText is not null || raw.Value is not null and not BlankValue);
+    }
+
     private static string FormatCellText(
+        Workbook workbook,
+        Sheet sheet,
+        Cell cell,
+        CellStyle style,
+        int? targetWidthCharacters = null,
+        ConditionalFormatStylePlan? cfStyle = null) =>
+        FormatCellTextWithColor(workbook, sheet, cell, style, targetWidthCharacters, cfStyle).Text;
+
+    private static NumberFormatter.FormatResult FormatCellTextWithColor(
         Workbook workbook,
         Sheet sheet,
         Cell cell,
@@ -978,10 +1230,10 @@ public static class PageContentRenderModelBuilder
         // screen/print parity).
         if (!sheet.ShowFormulas && !sheet.ShowZeros && cell.Value is NumberValue { Value: 0 } &&
             !NumberFormatHasExplicitZeroSection(numberFormat))
-            return string.Empty;
+            return new NumberFormatter.FormatResult(string.Empty);
 
-        var raw = sheet.ShowFormulas && cell.FormulaText is not null
-            ? "=" + cell.FormulaText
+        var formatted = sheet.ShowFormulas && cell.FormulaText is not null
+            ? new NumberFormatter.FormatResult("=" + cell.FormulaText)
             : targetWidthCharacters is { } width
                 ? NumberFormatter.FormatWithColor(
                     cell.Value,
@@ -990,15 +1242,15 @@ public static class PageContentRenderModelBuilder
                     workbook.IndexedColors,
                     workbook.Theme,
                     workbook.Uses1904DateSystem,
-                    suppressWidthOverflowIndicator: style.ShrinkToFit).Text
+                    suppressWidthOverflowIndicator: style.ShrinkToFit)
                 : NumberFormatter.FormatWithColor(
                     cell.Value,
                     numberFormat,
                     workbook.IndexedColors,
                     workbook.Theme,
-                    workbook.Uses1904DateSystem).Text;
+                    workbook.Uses1904DateSystem);
 
-        return FormatPrintedCellText(raw, sheet.PrintErrorValue);
+        return formatted with { Text = FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue) };
     }
 
     private static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue)
