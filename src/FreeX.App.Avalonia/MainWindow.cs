@@ -14215,12 +14215,29 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
+        var workbook = _session.Workbook;
+        var selectedSheetIds = _session.GetCurrentGroupedStructureSheetIds();
+        var visibleSheetCount = workbook.Sheets.Count(sheet => !sheet.IsHidden);
+        var visibleSelectedCount = workbook.Sheets.Count(
+            sheet => !sheet.IsHidden && selectedSheetIds.Contains(sheet.Id));
+        if (visibleSheetCount - visibleSelectedCount < 1)
+        {
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForDeleteSheetBlocked());
+            return;
+        }
+
         var sheetName = _session.ActiveSheet.Name;
+        var confirmation = ShowSynchronousPrompt(
+            FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
+        if (confirmation != UserMessageResult.Yes)
+            return;
+
         ClearSelectedDrawingObject();
-        var result = _session.DeleteActiveSheet();
+        var result = _session.DeleteSelectedSheets();
         if (!result.Success)
         {
-            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_DeleteSheetFailed"));
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForDeleteSheetBlocked(
+                result.ErrorMessage ?? UiText.Get("MainWindowMessage_DeleteOnlyVisibleSheet")));
             return;
         }
 

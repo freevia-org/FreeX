@@ -16,6 +16,8 @@ public enum FreeXSynchronousPromptKind
     UpdateApplyFailed,
     SortAdjacentData,
     ConvertTableToRange,
+    DeleteSheet,
+    DeleteSheetBlocked,
 }
 
 /// <summary>Renderer-neutral text, buttons, severity, and dismissal policy for a synchronous prompt.</summary>
@@ -143,6 +145,30 @@ public static class FreeXSynchronousPromptCatalog
             UserMessageButtons.YesNo,
             UserMessageIcon.Question,
             UserMessageResult.No);
+
+    /// <summary>Excel-style confirmation shown before deleting the active sheet selection.</summary>
+    public static FreeXSynchronousPromptDescriptor ForDeleteSheet(string sheetName, int selectedSheetCount) =>
+        new(
+            FreeXSynchronousPromptKind.DeleteSheet,
+            LocalizedTextDescriptor.Resource("MainWindowMessage_DeleteSheetTitle"),
+            selectedSheetCount > 1
+                ? LocalizedTextDescriptor.Resource("MainWindowMessage_DeleteSheetsPrompt", selectedSheetCount)
+                : LocalizedTextDescriptor.Resource("MainWindowMessage_DeleteSheetPrompt", sheetName),
+            UserMessageButtons.YesNo,
+            UserMessageIcon.Question,
+            UserMessageResult.No);
+
+    /// <summary>A blocking warning for a sheet deletion that cannot leave a visible worksheet.</summary>
+    public static FreeXSynchronousPromptDescriptor ForDeleteSheetBlocked(string? message = null) =>
+        new(
+            FreeXSynchronousPromptKind.DeleteSheetBlocked,
+            LocalizedTextDescriptor.Resource("MainWindowMessage_DeleteSheetTitle"),
+            message is null
+                ? LocalizedTextDescriptor.Resource("MainWindowMessage_DeleteOnlyVisibleSheet")
+                : LocalizedTextDescriptor.Literal(message),
+            UserMessageButtons.Ok,
+            UserMessageIcon.Warning,
+            UserMessageResult.Ok);
 
     public static UpdateReadyConfirmationPlan ForUpdateReady(string? version)
     {
