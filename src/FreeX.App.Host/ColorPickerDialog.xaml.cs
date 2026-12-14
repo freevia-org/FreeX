@@ -15,6 +15,7 @@ public partial class ColorPickerDialog : Window
     private bool _updatingSlider;
     private readonly CellColor? _currentColor;
     private readonly WorkbookTheme? _theme;
+    private readonly RecentColorsStore _recentColors;
     private CellColor? _customSpectrumBaseColor;
     private Button? _initialFocusButton;
     private Button? _selectedSwatchButton;
@@ -31,13 +32,15 @@ public partial class ColorPickerDialog : Window
         CellColor? initialColor = null,
         bool allowNoColor = false,
         string? noColorButtonText = null,
-        WorkbookTheme? theme = null)
+        WorkbookTheme? theme = null,
+        RecentColorsStore? recentColors = null)
     {
         InitializeComponent();
 
         AllowNoColor = allowNoColor;
         _currentColor = initialColor;
         _theme = theme;
+        _recentColors = recentColors ?? new RecentColorsStore();
         SelectedColor = initialColor;
         NoColorButton.Visibility = allowNoColor ? Visibility.Visible : Visibility.Collapsed;
         if (!string.IsNullOrWhiteSpace(noColorButtonText))
@@ -115,6 +118,7 @@ public partial class ColorPickerDialog : Window
         }
 
         SelectedColor = color;
+        _recentColors.Remember(color);
         // Finalize the theme link SelectColor has been tracking as the user made their choice (the
         // color just re-parsed above from CustomColorTextBox.Text is the same one SelectColor kept
         // that textbox in sync with -- see its remarks).
@@ -151,8 +155,19 @@ public partial class ColorPickerDialog : Window
         foreach (var swatch in CellColorPalettePlanner.BuildStandardSwatches())
             StandardColorsPanel.Children.Add(CreateSwatchButton(swatch, UiText.Get("ColorPicker_StandardColorGroup")));
 
+        PopulateRecentColors();
+
         foreach (var swatch in CellColorPalettePlanner.BuildCustomSpectrumSwatches())
             CustomSpectrumPanel.Children.Add(CreateSwatchButton(swatch, UiText.Get("ColorPicker_CustomSpectrumColorGroup")));
+    }
+
+    private void PopulateRecentColors()
+    {
+        RecentColorsPanel.Children.Clear();
+        var swatches = _recentColors.Swatches;
+        RecentColorsSection.Visibility = swatches.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        foreach (var swatch in swatches)
+            RecentColorsPanel.Children.Add(CreateSwatchButton(swatch, UiText.Get("ColorPicker_RecentColors")));
     }
 
     private Button CreateSwatchButton(CellColorSwatch swatch, string? groupName = null)
@@ -285,6 +300,12 @@ public partial class ColorPickerDialog : Window
         }
 
         foreach (var child in StandardColorsPanel.Children)
+        {
+            if (child is Button button && button.Tag is CellColorSwatch swatch && swatch.Color == color)
+                return button;
+        }
+
+        foreach (var child in RecentColorsPanel.Children)
         {
             if (child is Button button && button.Tag is CellColorSwatch swatch && swatch.Color == color)
                 return button;

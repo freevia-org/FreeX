@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Media;
 using FreeX.App.Services;
 using FreeX.Core.Model;
@@ -65,8 +66,9 @@ public partial class FormatCellsDialog
     {
         var normal = CellStyle.Default;
         EnsureFontNameAvailable(normal.FontName);
-        DlgFontNameBox.SelectedItem = FindFontNameItem(normal.FontName);
+        DlgFontNameList.SelectedItem = FindFontNameItem(normal.FontName);
         DlgFontNameBox.Text = normal.FontName;
+        DlgFontSizeList.SelectedItem = normal.FontSize.ToString("0.#");
         DlgFontSizeBox.Text = normal.FontSize.ToString("0.#");
         DlgFontStyleList.SelectedItem = FontStyleLabel(normal.Bold, normal.Italic);
         DlgUnderlineStyleBox.SelectedItem = FontLabels().UnderlineNone;
@@ -75,12 +77,13 @@ public partial class FormatCellsDialog
         DlgSuperscriptCheck.IsChecked = normal.Superscript;
         DlgSubscriptCheck.IsChecked = normal.Subscript;
         DlgFontColorBox.Text = ColorInputParser.FormatRgbColor(normal.FontColor);
+        _selectedFontThemeColor = null;
         UpdateFontPreview();
     }
 
     private string? FindFontNameItem(string fontName)
     {
-        foreach (var item in DlgFontNameBox.Items)
+        foreach (var item in DlgFontNameList.Items)
         {
             if (item is string font && string.Equals(font, fontName, StringComparison.CurrentCultureIgnoreCase))
                 return font;
@@ -103,10 +106,23 @@ public partial class FormatCellsDialog
 
     private void EnsureFontNameAvailable(string fontName)
     {
-        if (DlgFontNameBox.Items.OfType<string>().Contains(fontName, StringComparer.CurrentCultureIgnoreCase))
+        if (DlgFontNameList.Items.OfType<string>().Contains(fontName, StringComparer.CurrentCultureIgnoreCase))
             return;
 
-        DlgFontNameBox.ItemsSource = FontNamesWithFallback(fontName);
+        DlgFontNameList.ItemsSource = FontNamesWithFallback(fontName);
+        DlgFontNameList.SelectedItem = fontName;
+    }
+
+    private void FontNameList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DlgFontNameList.SelectedItem is string fontName)
+            DlgFontNameBox.Text = fontName;
+    }
+
+    private void FontSizeList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    {
+        if (DlgFontSizeList.SelectedItem is string fontSize)
+            DlgFontSizeBox.Text = fontSize;
     }
 
     private static string[] FontNamesWithFallback(string fontName)

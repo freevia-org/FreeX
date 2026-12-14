@@ -25,8 +25,8 @@ public sealed partial class FormatCellsDialogXamlTests
             var dialog = ShowDialogForTest(new CellStyle());
             try
             {
-                GetControl<ComboBox>(dialog, "DlgFontNameBox").SelectedItem = "Verdana";
-                GetControl<ComboBox>(dialog, "DlgFontSizeBox").Text = "13.5";
+                GetControl<ListBox>(dialog, "DlgFontNameList").SelectedItem = "Verdana";
+                GetControl<TextBox>(dialog, "DlgFontSizeBox").Text = "13.5";
                 GetControl<ListBox>(dialog, "DlgFontStyleList").SelectedItem = "Bold Italic";
                 GetControl<ComboBox>(dialog, "DlgUnderlineStyleBox").SelectedItem = "Double";
                 GetControl<CheckBox>(dialog, "DlgStrikeCheck").IsChecked = true;

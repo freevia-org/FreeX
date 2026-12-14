@@ -1,3 +1,4 @@
+using System.IO;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 using FluentAssertions;
@@ -98,6 +99,42 @@ public sealed partial class ColorPickerDialogTests
                 firstRow.Should().Equal(
                     CellColorPalettePlanner.BuildThemePalette()
                         .Select(column => column.Shades[0].Color));
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void RecentPalette_ShowsStoredColorsAndRemembersConfirmedSelection()
+    {
+        using var temporaryDirectory = new TestTemporaryDirectory("freex-color-picker-recent-");
+        var store = new RecentColorsStore(Path.Combine(temporaryDirectory.Path, "recent-colors.json"));
+        var recent = new CellColor(18, 52, 86);
+
+        store.Remember(recent);
+
+        StaTestRunner.Run(() =>
+        {
+            var dialog = new ColorPickerDialog(recentColors: store);
+            try
+            {
+                var section = (StackPanel)dialog.FindName("RecentColorsSection");
+                var panel = (Panel)dialog.FindName("RecentColorsPanel");
+                section.Visibility.Should().Be(System.Windows.Visibility.Visible);
+                panel.Children.Count.Should().Be(1);
+
+                DialogSourceTestSupport.ClickButton((Button)panel.Children[0]);
+                dialog.SelectedColor.Should().Be(recent);
+
+                var standardPanel = (Panel)dialog.FindName("StandardColorsPanel");
+                DialogSourceTestSupport.ClickButton(FindSwatchButton(standardPanel, CellColorPalettePlanner.BuildStandardSwatches()[0].Color));
+                DialogSourceTestSupport.InvokePrivateHandlerAllowingNonModalDialogResult(dialog, "OkButton_Click");
+
+                store.Colors[0].Should().Be(CellColorPalettePlanner.BuildStandardSwatches()[0].Color);
+                store.Colors.Should().Contain(recent);
             }
             finally
             {
