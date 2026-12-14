@@ -18575,7 +18575,7 @@ public sealed partial class DocumentView : Control
 
     private void OpenEditorContextMenu()
     {
-        var spellingDiagnostic = CurrentProofingDiagnostic;
+        var spellingDiagnostic = CurrentVisibleProofingDiagnosticAtCaret();
         var grammarIssue = spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling }
             ? null
             : CurrentVisibleGrammarIssueAtCaret();
@@ -22458,6 +22458,21 @@ public sealed partial class DocumentView : Control
                 && caretOffset >= d.ParagraphOffset
                 && caretOffset <= d.ParagraphOffset + d.Length)
             .OrderBy(d => d.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
+            .FirstOrDefault();
+    }
+
+    private ProofingDiagnostic? CurrentVisibleProofingDiagnosticAtCaret()
+    {
+        if (!SpellCheckEnabled || _cellCaret is not null || _hfCaret is not null)
+            return null;
+
+        var caretOffset = Math.Clamp(_caret.Offset, 0, BlockLength(_caret.Block));
+        return BuildVisibleProofingDiagnostics()
+            .Where(diagnostic =>
+                diagnostic.BlockIndex == _caret.Block
+                && caretOffset >= diagnostic.ParagraphOffset
+                && caretOffset <= diagnostic.ParagraphOffset + diagnostic.Length)
+            .OrderBy(diagnostic => diagnostic.Kind == ProofingDiagnosticKind.Spelling ? 0 : 1)
             .FirstOrDefault();
     }
 

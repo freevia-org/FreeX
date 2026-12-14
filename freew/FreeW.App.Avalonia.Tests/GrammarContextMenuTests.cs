@@ -106,6 +106,27 @@ public sealed class GrammarContextMenuTests
                 && tag.StartsWith(ProofingContextMenuPlanner.GrammarReplacementPrefix, StringComparison.Ordinal));
     }, CancellationToken.None);
 
+    [Fact]
+    public Task HiddenSpellingUnderlineDoesNotSuppressAnOverlappingVisibleGrammarMenu() => Session.Dispatch(() =>
+    {
+        var fixture = View("teh teh");
+        using var view = fixture.View;
+        fixture.Document.HideSpellingErrors = true;
+        view.MoveCaretToBlockForTest(0, 5);
+        view.CurrentProofingDiagnostic.Should().Match<ProofingDiagnostic>(item =>
+            item.Kind == ProofingDiagnosticKind.Spelling);
+
+        view.OpenEditorContextMenuForTests();
+
+        var tags = view.ActiveContextMenuForTests!.Items.OfType<MenuItem>()
+            .Select(item => item.Tag as string)
+            .ToArray();
+        tags[0].Should().Be(ProofingContextMenuPlanner.GrammarRuleHeader);
+        tags.Should().Contain(ProofingContextMenuPlanner.GrammarIgnoreOnce);
+        tags.Should().NotContain(tag => tag != null
+            && tag.StartsWith(FreeWContextMenuPlanner.EditorSpellingReplacementPrefix, StringComparison.Ordinal));
+    }, CancellationToken.None);
+
     private static (DocumentView View, TextDocument Document) View(string text)
     {
         var document = TextDocument.CreateEmpty();
