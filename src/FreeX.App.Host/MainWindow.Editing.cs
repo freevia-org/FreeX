@@ -1334,6 +1334,14 @@ public partial class MainWindow
 
     internal void FormulaBar_KeyDown(object sender, System.Windows.Input.KeyEventArgs e)
     {
+        // Match the inline editor and Avalonia formula box: when the function suggestion popup is
+        // open, its navigation/commit keys take precedence over normal formula-bar handling.
+        if (HandleFunctionAutocompleteKeyDown(FormulaBar, e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
+
         // R154-M3-formula-bar-escape-local-first: mirrors the window-level guard added for the
         // same defect (ShouldHandleEscapeLocallyBeforeFormulaPointMode, applied to
         // MainWindow_KeyDown in MainWindow.Selection.cs) -- Escape must be offered to THIS

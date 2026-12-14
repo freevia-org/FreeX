@@ -47,6 +47,34 @@ public sealed partial class MainWindowFormulaBarSyncTests
     }
 
     [Fact]
+    public void FormulaBar_EnterWhileFunctionAutocompleteIsOpen_CompletesFunctionWithoutCommittingCell()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.SetCellText(1, 1, "original");
+            harness.SelectActiveCell(1, 1);
+            harness.EditActiveCellInFormulaBar();
+            harness.FocusFormulaBar();
+            harness.SetFormulaBarText("=XNP");
+            harness.SetFormulaBarCaretIndex("=XNP".Length);
+            harness.RefreshFormulaFunctionAutocomplete();
+
+            harness.FunctionAutocompleteOpen.Should().BeTrue();
+            harness.FunctionAutocompleteCandidates.Should().Contain("XNPV");
+            harness.PressFormulaBarKey(Key.Enter).Should().BeTrue();
+
+            harness.FormulaBarText.Should().Be("=XNPV(");
+            harness.FunctionAutocompleteOpen.Should().BeFalse();
+            harness.CellText(1, 1).Should().Be("original");
+            harness.CellFormula(1, 1).Should().BeNull();
+            harness.SelectedRange.Should().Be(new GridRange(
+                new CellAddress(harness.CurrentSheetId, 1, 1),
+                new CellAddress(harness.CurrentSheetId, 1, 1)));
+        });
+    }
+
+    [Fact]
     public void FunctionMenuInsertion_SeedsFormulaBarWithoutInlineEditorOverwrite()
     {
         StaTestRunner.Run(() =>
