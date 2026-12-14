@@ -806,7 +806,7 @@ public static class ChartLayoutEngine
             var rect = LayoutRect.FromCorners(x0, yLow, x1, yHigh);
             bars.Add(new SeriesBar(i, v, rect));
 
-            AddCartesianDataLabel(request, dataLabels, series, i, v, new LayoutPoint(rect.Center.X, valueScale.Transform(v)), outsideDirection: v >= 0 ? -1 : 1);
+            AddCartesianDataLabel(request, dataLabels, series, i, v, new LayoutPoint(rect.Center.X, valueScale.Transform(v)), valueScale, outsideDirection: v >= 0 ? -1 : 1);
         }
 
         return new SeriesLayout
@@ -869,7 +869,15 @@ public static class ChartLayoutEngine
                 bars.Add(new SeriesBar(i, raw, segment));
                 // Excel labels a stacked segment at its centre (the default, and the only position besides
                 // inside end/base) -- the segment, not the running total, owns the label.
-                AddCartesianDataLabel(request, dataLabels, series, i, raw, segment.Center);
+                AddCartesianDataLabel(
+                    request,
+                    dataLabels,
+                    series,
+                    i,
+                    raw,
+                    segment.Center,
+                    valueScale,
+                    valueAxisPosition: (start + end) / 2);
 
                 if (v >= 0) posBases[i] = end; else negBases[i] = end;
             }
@@ -1020,7 +1028,7 @@ public static class ChartLayoutEngine
 
                 var pos = new LayoutPoint(x, valueScale.Transform(stacked));
                 points.Add(new SeriesPoint(i, i, stacked, pos));
-                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos);
+                AddCartesianDataLabel(request, dataLabels, series, i, raw, pos, valueScale, valueAxisPosition: stacked);
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -1083,7 +1091,7 @@ public static class ChartLayoutEngine
 
             var pos = new LayoutPoint(categoryScale.Transform(x), valueScale.Transform(v));
             points.Add(new SeriesPoint(i, i, v, pos));
-            AddCartesianDataLabel(request, dataLabels, series, i, v, pos);
+            AddCartesianDataLabel(request, dataLabels, series, i, v, pos, valueScale);
         }
 
         return new SeriesLayout
@@ -1207,6 +1215,7 @@ public static class ChartLayoutEngine
 
                 double x0;
                 double x1;
+                double valueAxisPosition;
                 if (isStacked)
                 {
                     var v = isPercent ? NormalizePercent(raw, i, posTotals, negTotals) : raw;
@@ -1214,12 +1223,14 @@ public static class ChartLayoutEngine
                     var end = start + v;
                     x0 = valueScale.Transform(start);
                     x1 = valueScale.Transform(end);
+                    valueAxisPosition = (start + end) / 2;
                     if (v >= 0) posBases[i] = end; else negBases[i] = end;
                 }
                 else
                 {
                     x0 = valueScale.Transform(Math.Min(0, raw));
                     x1 = valueScale.Transform(Math.Max(0, raw));
+                    valueAxisPosition = raw;
                 }
 
                 var y0 = categoryScale.Transform(i + ySlotLeft);
@@ -1233,7 +1244,9 @@ public static class ChartLayoutEngine
                     series,
                     i,
                     raw,
-                    isStacked ? rect.Center : new LayoutPoint(valueScale.Transform(raw), rect.Center.Y));
+                    isStacked ? rect.Center : new LayoutPoint(valueScale.Transform(raw), rect.Center.Y),
+                    valueScale,
+                    valueAxisPosition: valueAxisPosition);
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -1299,7 +1312,7 @@ public static class ChartLayoutEngine
                 var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
                 var pos = new LayoutPoint(xScale.Transform(x), yScale.Transform(y));
                 points.Add(new SeriesPoint(i, x, y, pos));
-                AddCartesianDataLabel(request, dataLabels, series, i, y, pos);
+                AddCartesianDataLabel(request, dataLabels, series, i, y, pos, yScale);
             }
 
             var connect = ChartStylePlanner.ScatterConnectsPoints(chart, series.SeriesIndex);
@@ -1377,7 +1390,7 @@ public static class ChartLayoutEngine
                     maxSize,
                     chart.BubbleSizeRepresents) * scale;
                 bubbles.Add(new SeriesBubble(i, x, y, rawSize, center, radius));
-                AddCartesianDataLabel(request, dataLabels, series, i, y, center);
+                AddCartesianDataLabel(request, dataLabels, series, i, y, center, yScale);
             }
 
             seriesLayouts.Add(new SeriesLayout
@@ -2587,10 +2600,22 @@ public static class ChartLayoutEngine
         int pointIndex,
         double value,
         LayoutPoint anchor,
+        AxisScale valueAxisScale,
+        double? valueAxisPosition = null,
         double outsideDirection = 0)
     {
         var chart = request.Chart;
         if (!chart.ShowDataLabels)
+            return;
+
+        // Excel only applies showDLblsOverMax to 2-D charts. In Office, labels below an
+        // explicitly bounded axis minimum are governed by the same setting as labels above
+        // the maximum, even though the OOXML element name mentions only the maximum.
+        var isThreeDimensional = chart.Type is ChartType.ThreeDColumn or ChartType.ThreeDBar or
+            ChartType.ThreeDLine or ChartType.ThreeDArea or ChartType.ThreeDPie or ChartType.ThreeDSurface;
+        if (!chart.ShowDataLabelsOverMaximum && !isThreeDimensional &&
+            ((valueAxisPosition ?? value) < valueAxisScale.Minimum ||
+             (valueAxisPosition ?? value) > valueAxisScale.Maximum))
             return;
 
         var category = pointIndex < request.Categories.Count ? request.Categories[pointIndex] : "";
