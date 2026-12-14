@@ -142,31 +142,44 @@ public partial class GridView
         return closestCol;
     }
 
-    private WorksheetPageMarginEdge? HitTestPageMarginGuide(Point pos)
+    internal (GridRange Range, WorksheetPageMarginEdge Edge)? HitTestPageMarginGuide(Point pos)
     {
-        if (!ShowRulers || WorksheetViewMode != WorksheetViewMode.PageLayout || PrintArea is not { } printArea)
+        if (!ShowRulers || WorksheetViewMode != WorksheetViewMode.PageLayout)
             return null;
 
-        var guide = GetPageMarginGuidePixels(printArea);
-        if (guide is null) return null;
-        var pageBounds = new LayoutRect(
-            guide.Value.Left,
-            guide.Value.Top,
-            Math.Max(0, guide.Value.Right - guide.Value.Left),
-            Math.Max(0, guide.Value.Bottom - guide.Value.Top));
-        var handles = FreeX.App.Presentation.PageLayout.PageMarginRulerLayoutPlanner.CalculateHandles(
-            pageBounds, PaperSize, PageOrientation, PageMargins);
-        return FreeX.App.Presentation.PageLayout.PageMarginGuideLayoutPlanner.HitTestGuide(
-            guide.Value,
-            ToLayoutPoint(pos),
-            handles,
-            ShowRulers,
-            PageMarginGuideHitZone);
+        var ranges = ResolvePageBreakPreviewRanges(PrintAreas, PrintArea, PagePreviewRange);
+        if (ranges is null) return null;
+
+        // Search in reverse paint order so an overlap selects the guide that is visually on top.
+        for (var index = ranges.Count - 1; index >= 0; index--)
+        {
+            var printArea = ranges[index];
+            var guide = GetPageMarginGuidePixels(printArea);
+            if (guide is null) continue;
+
+            var pageBounds = new LayoutRect(
+                guide.Value.Left,
+                guide.Value.Top,
+                Math.Max(0, guide.Value.Right - guide.Value.Left),
+                Math.Max(0, guide.Value.Bottom - guide.Value.Top));
+            var handles = FreeX.App.Presentation.PageLayout.PageMarginRulerLayoutPlanner.CalculateHandles(
+                pageBounds, PaperSize, PageOrientation, PageMargins);
+            var edge = FreeX.App.Presentation.PageLayout.PageMarginGuideLayoutPlanner.HitTestGuide(
+                guide.Value,
+                ToLayoutPoint(pos),
+                handles,
+                ShowRulers,
+                PageMarginGuideHitZone);
+            if (edge is { } hit)
+                return (printArea, hit);
+        }
+
+        return null;
     }
 
     private WorksheetPageMargins? GetPageMarginsForDraggedGuide(Point pos)
     {
-        if (_marginDragEdge is not { } edge || PrintArea is not { } printArea)
+        if (_marginDragEdge is not { } edge || _marginDragPrintArea is not { } printArea)
             return null;
 
         var guide = GetPageMarginGuidePixels(printArea);

@@ -1,6 +1,9 @@
 using FluentAssertions;
 using FreeX.App.UI;
 using FreeX.Core.Model;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace FreeX.App.UI.Tests;
 
@@ -21,6 +24,108 @@ public sealed class R91_PageBreakPreviewMultiAreaTests
     {
         var sheetId = SheetId.New();
         return new GridRange(new CellAddress(sheetId, fromRow, fromCol), new CellAddress(sheetId, toRow, toCol));
+    }
+
+    private static GridView CreateMultiAreaGrid(WorksheetViewMode viewMode, out GridRange areaA, out GridRange areaB)
+    {
+        areaA = Range(1, 1, 3, 2);
+        areaB = Range(1, 5, 3, 6);
+        var viewport = new ViewportModel(
+            [],
+            [new RowMetric(1, 50, 0), new RowMetric(2, 50, 50), new RowMetric(3, 50, 100)],
+            Enumerable.Range(0, 8).Select(index => new ColMetric((uint)index + 1, 50, index * 50)).ToArray());
+        var grid = new GridView
+        {
+            Width = 400,
+            Height = 160,
+            ShowHeaders = false,
+            ShowGridLines = false,
+            ShowRulers = true,
+            WorksheetViewMode = viewMode,
+            PrintArea = areaA,
+            PrintAreas = [areaA, areaB],
+            PaperSize = WorksheetPaperSize.Letter,
+            PageOrientation = WorksheetPageOrientation.Portrait,
+            PageMargins = WorksheetPageMargins.Normal,
+            Viewport = viewport
+        };
+        grid.Measure(new Size(400, 160));
+        grid.Arrange(new Rect(0, 0, 400, 160));
+        grid.UpdateLayout();
+        return grid;
+    }
+
+    [Fact]
+    public void PageBreakPreview_DrawsBoundaryForEveryConfiguredPrintArea()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var grid = CreateMultiAreaGrid(WorksheetViewMode.PageBreakPreview, out _, out _);
+            var bitmap = new RenderTargetBitmap(400, 160, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(grid);
+
+            var foundBlueBoundary = false;
+            for (var y = 20; y < 130 && !foundBlueBoundary; y++)
+            for (var x = 299; x <= 301; x++)
+            {
+                var pixel = new byte[4];
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                var blue = pixel[0];
+                var green = pixel[1];
+                var red = pixel[2];
+                if (pixel[3] > 128 && blue > green + 30 && blue > red + 50)
+                {
+                    foundBlueBoundary = true;
+                    break;
+                }
+            }
+
+            foundBlueBoundary.Should().BeTrue("the later configured print area needs the same visible boundary as the first");
+        });
+    }
+
+    [Fact]
+    public void PageLayout_HitTestsMarginGuideOnSecondConfiguredPrintArea()
+    {
+        WpfTestThread.Run(() =>
+        {
+            var grid = CreateMultiAreaGrid(WorksheetViewMode.PageLayout, out _, out var areaB);
+            var guide = FreeX.App.Presentation.PageLayout.PageMarginGuideLayoutPlanner.CalculateGuide(
+                grid.Viewport!,
+                areaB,
+                grid.ActualRowHeaderWidth,
+                grid.EffectiveColHeaderHeight,
+                grid.PaperSize,
+                grid.PageOrientation,
+                grid.PageMargins);
+
+            guide.Should().NotBeNull();
+            var point = new Point(guide!.Value.MarginLeft, (guide.Value.Top + guide.Value.Bottom) / 2);
+
+            var bitmap = new RenderTargetBitmap(400, 160, 96, 96, PixelFormats.Pbgra32);
+            bitmap.Render(grid);
+            var foundBlueGuide = false;
+            var guideX = (int)Math.Round(guide.Value.MarginLeft);
+            for (var y = (int)guide.Value.Top; y < (int)guide.Value.Bottom && !foundBlueGuide; y++)
+            for (var x = guideX - 1; x <= guideX + 1; x++)
+            {
+                var pixel = new byte[4];
+                bitmap.CopyPixels(new Int32Rect(x, y, 1, 1), pixel, 4, 0);
+                if (pixel[3] > 128 && pixel[0] > pixel[1] + 30 && pixel[0] > pixel[2] + 50)
+                {
+                    foundBlueGuide = true;
+                    break;
+                }
+            }
+
+            foundBlueGuide.Should().BeTrue("the later configured print area needs visible margin guides");
+
+            var hit = grid.HitTestPageMarginGuide(point);
+
+            hit.Should().NotBeNull();
+            hit!.Value.Range.Should().Be(areaB);
+            hit.Value.Edge.Should().Be(WorksheetPageMarginEdge.Left);
+        });
     }
 
     [Fact]

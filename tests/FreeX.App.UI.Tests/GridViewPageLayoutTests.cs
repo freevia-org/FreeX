@@ -102,6 +102,8 @@ public sealed class GridViewPageLayoutTests
         source.Should().Contain("page.VisibleEdges.Top");
         source.Should().Contain("page.VisibleEdges.Bottom");
         source.Should().NotContain("dc.DrawRectangle(PageLayoutPageSurfaceBrush, PageLayoutPen, page.Bounds)");
+        source.Should().Contain("foreach (var pageRange in previewRanges)");
+        source.Should().Contain("RenderPrintAreaBoundary(dc, pageRange");
         source.Should().Contain("RenderPageMarginGuides(dc, pageRange)");
     }
 

@@ -404,11 +404,6 @@ public partial class GridView
         var logicalWidth = GetLogicalViewportWidth();
         var logicalHeight = GetLogicalViewportHeight();
         IReadOnlyList<GridRange>? previewRanges = ResolvePageBreakPreviewRanges(PrintAreas, PrintArea, PagePreviewRange);
-        // The print-area boundary rectangle/margin guides below still only ever draw the FIRST area
-        // (RenderPrintAreaBoundary/RenderPageMarginGuides are single-range helpers) -- a narrower,
-        // purely cosmetic remnant of the same gap, left for a follow-up since widening those two
-        // helpers to a per-area loop is separate scope from the masking/pagination fixed here.
-        var previewRange = previewRanges is { Count: > 0 } ? previewRanges[0] : (GridRange?)null;
         var layout = previewRanges is { Count: > 0 }
             ? ToWpfLayout(PageBreakPreviewLayoutPlanner.Calculate(
                 Viewport,
@@ -456,13 +451,16 @@ public partial class GridView
             RenderPageLayoutPages(dc, layout);
         }
 
-        if (previewRange is { } pageRange)
+        if (previewRanges is { Count: > 0 })
         {
-            RenderPrintAreaBoundary(dc, pageRange,
-                WorksheetViewMode == WorksheetViewMode.PageLayout ? PageLayoutPen : PageBreakPreviewPagePen,
-                drawClippedEdges: WorksheetViewMode != WorksheetViewMode.PageLayout);
-            if (WorksheetViewMode == WorksheetViewMode.PageLayout)
-                RenderPageMarginGuides(dc, pageRange);
+            foreach (var pageRange in previewRanges)
+            {
+                RenderPrintAreaBoundary(dc, pageRange,
+                    WorksheetViewMode == WorksheetViewMode.PageLayout ? PageLayoutPen : PageBreakPreviewPagePen,
+                    drawClippedEdges: WorksheetViewMode != WorksheetViewMode.PageLayout);
+                if (WorksheetViewMode == WorksheetViewMode.PageLayout)
+                    RenderPageMarginGuides(dc, pageRange);
+            }
         }
 
         RenderManualPageBreaks(dc);
