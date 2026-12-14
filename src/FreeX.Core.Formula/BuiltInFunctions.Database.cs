@@ -356,7 +356,8 @@ public static partial class BuiltInFunctions
         var (matches, _, _) = DatabaseExtract(db, f, cr, ctx, fieldCol);
         int count = 0;
         foreach (var v in matches)
-            if (v is not BlankValue && !(v is TextValue tv && tv.Value.Length == 0)) count++;
+            // A formula result of "" is still a present value, as with COUNTA.
+            if (v is not BlankValue) count++;
         return new NumberValue(count);
     }
 
