@@ -45,6 +45,9 @@ public sealed class CellEntryExcelEntryCorrectionsTests
     [InlineData("10.5%", 0.105d, "0.00%")]
     [InlineData("$5", 5d, "$#,##0_);[Red]($#,##0)")]
     [InlineData("$5.50", 5.5d, "$#,##0.00_);[Red]($#,##0.00)")]
+    [InlineData("€5", 5d, "[$€-2] #,##0;[Red]-[$€-2] #,##0")]
+    [InlineData("€5.50", 5.5d, "[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00")]
+    [InlineData("-€1,234", -1234d, "[$€-2] #,##0;[Red]-[$€-2] #,##0")]
     [InlineData("1E3", 1000d, "0.00E+00")]
     public void CreateCell_InfersTheNumberFormatExcelUsesForTheTypedShape(string typed, double value, string format)
     {
