@@ -32,7 +32,7 @@
     <!-- Runtime dependencies for the Apache-2.0 NPOI.Core source build under third_party/npoi. -->
     <PackageVersion Include="BouncyCastle.Cryptography" Version="2.7.0" />
     <PackageVersion Include="Enums.NET" Version="5.0.0" />
-    <PackageVersion Include="ExtendedNumerics.BigDecimal" Version="2025.1001.2.129" />
+    <PackageVersion Include="ExtendedNumerics.BigDecimal" Version="3004.0.1.330" />
     <PackageVersion Include="MathNet.Numerics.Signed" Version="5.0.0" />
     <PackageVersion Include="Microsoft.IO.RecyclableMemoryStream" Version="4.0.1" />
     <PackageVersion Include="SharpZipLib" Version="1.4.2" />
