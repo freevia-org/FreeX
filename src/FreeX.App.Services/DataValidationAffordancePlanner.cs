@@ -25,13 +25,18 @@ public static class DataValidationAffordancePlanner
         HasListDropdownRule(DataValidationService.GetApplicable(sheet, activeCell));
 
     /// <summary>
-    /// Returns the pixel rect of the arrow button given the cell's bounding box.
-    /// The button is 16 px wide and flush with the cell's right edge.
+    /// Returns the displayed-pixel rect of the arrow button given the cell's displayed bounds.
+    /// The button targets 16 logical pixels at <paramref name="zoomFactor">zoom</paramref>,
+    /// is clamped to the cell width, and remains flush with the cell's right edge.
     /// </summary>
     public static DvArrowButtonRect GetArrowButtonRect(
-        double cellLeft, double cellTop, double cellWidth, double cellHeight)
+        double cellLeft,
+        double cellTop,
+        double cellWidth,
+        double cellHeight,
+        double zoomFactor = 1.0)
     {
-        var btnWidth = Math.Min(ArrowButtonWidth, cellWidth);
+        var btnWidth = Math.Min(ArrowButtonWidth * zoomFactor, cellWidth);
         var left = cellLeft + cellWidth - btnWidth;
         return new DvArrowButtonRect(left, cellTop, btnWidth, cellHeight);
     }

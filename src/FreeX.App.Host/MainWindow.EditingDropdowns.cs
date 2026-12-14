@@ -57,18 +57,20 @@ public partial class MainWindow
         _validationDropdown.SelectedItem = plan.SelectedItem;
         _suppressValidationDropdownCommit = false;
 
-        // Anchor to the RIGHT edge of the cell at exactly ArrowButtonWidth px wide —
-        // this makes the ComboBox appear as Excel's in-cell dropdown-arrow button.
+        // Use the shared zoom-aware geometry so the arrow cannot intrude into a neighbouring
+        // cell when the selected column is narrower than its nominal 16 logical pixels.
         var zoom = _zoomLevel;
-        var btnWidth = DataValidationAffordancePlanner.ArrowButtonWidth * zoom;
-        var btnLeft = (rect.Left + rect.Width) * zoom - btnWidth;
-        var btnTop = rect.Top * zoom;
-        var btnHeight = rect.Height * zoom;
+        var arrowRect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            rect.Left * zoom,
+            rect.Top * zoom,
+            rect.Width * zoom,
+            rect.Height * zoom,
+            zoom);
 
-        System.Windows.Controls.Canvas.SetLeft(_validationDropdown, btnLeft);
-        System.Windows.Controls.Canvas.SetTop(_validationDropdown, btnTop);
-        _validationDropdown.Width = btnWidth;
-        _validationDropdown.Height = Math.Max(DataValidationDropdownPlanner.MinimumHeight, btnHeight);
+        System.Windows.Controls.Canvas.SetLeft(_validationDropdown, arrowRect.Left);
+        System.Windows.Controls.Canvas.SetTop(_validationDropdown, arrowRect.Top);
+        _validationDropdown.Width = arrowRect.Width;
+        _validationDropdown.Height = Math.Max(DataValidationDropdownPlanner.MinimumHeight, arrowRect.Height);
         _validationDropdown.Visibility = Visibility.Visible;
         EditOverlay.IsHitTestVisible = true;
     }
@@ -293,17 +295,19 @@ public partial class MainWindow
         _validationDropdown.SelectedItem = null;
         _suppressValidationDropdownCommit = false;
 
-        // Anchored/sized exactly like RefreshValidationDropdown's in-cell dropdown-arrow button.
+        // Match the in-cell dropdown geometry, including narrow columns and non-default zoom.
         var zoom = _zoomLevel;
-        var btnWidth = DataValidationAffordancePlanner.ArrowButtonWidth * zoom;
-        var btnLeft = (rect.Left + rect.Width) * zoom - btnWidth;
-        var btnTop = rect.Top * zoom;
-        var btnHeight = rect.Height * zoom;
+        var arrowRect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            rect.Left * zoom,
+            rect.Top * zoom,
+            rect.Width * zoom,
+            rect.Height * zoom,
+            zoom);
 
-        System.Windows.Controls.Canvas.SetLeft(_validationDropdown, btnLeft);
-        System.Windows.Controls.Canvas.SetTop(_validationDropdown, btnTop);
-        _validationDropdown.Width = btnWidth;
-        _validationDropdown.Height = Math.Max(DataValidationDropdownPlanner.MinimumHeight, btnHeight);
+        System.Windows.Controls.Canvas.SetLeft(_validationDropdown, arrowRect.Left);
+        System.Windows.Controls.Canvas.SetTop(_validationDropdown, arrowRect.Top);
+        _validationDropdown.Width = arrowRect.Width;
+        _validationDropdown.Height = Math.Max(DataValidationDropdownPlanner.MinimumHeight, arrowRect.Height);
         _validationDropdown.Visibility = Visibility.Visible;
         EditOverlay.IsHitTestVisible = true;
 
