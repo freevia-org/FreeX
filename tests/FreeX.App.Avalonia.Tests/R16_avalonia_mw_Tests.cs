@@ -1,7 +1,13 @@
 using System.Threading;
+using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
+using Avalonia.VisualTree;
 using FluentAssertions;
 
+using Free.Shared.AppServices;
+using Free.Shared.Shell.Avalonia;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -45,6 +51,14 @@ public sealed class R16_avalonia_mw_Tests
             SeedStaleCrossSheetFormula(window, refSheet, formSheet);
 
             window.Session.SelectSheet(deleteMeSheet.Id);
+            window.Show();
+            Dispatcher.UIThread.Post(() =>
+            {
+                var dialog = window.OwnedWindows.OfType<AvaloniaSynchronousUserMessageDialog>().Single();
+                dialog.MessageButtons.Should().Be(UserMessageButtons.YesNo);
+                dialog.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }, DispatcherPriority.Background);
             window.DeleteActiveSheetForTest();
 
             formSheet.GetValue(new CellAddress(formSheet.Id, 1, 1)).Should().Be(new NumberValue(200),
