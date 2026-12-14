@@ -21,8 +21,8 @@ public static class CellEntryParser
     /// </summary>
     public static Cell CreateCell(string text, CellAddress address, bool useR1C1ReferenceStyle, Workbook? workbook = null)
     {
-        // Alt+Enter line breaks are stored as a bare LF, the way Excel stores them; the editors
-        // insert Environment.NewLine, which was saved as "_x000D_" plus LF.
+        // Excel stores Alt+Enter line breaks as a bare LF. Normalize legacy or externally supplied
+        // CRLF text so committed cell values keep that representation across hosts and XLSX saves.
         if (text.Contains('\r'))
             text = text.Replace("\r\n", "\n", StringComparison.Ordinal);
 

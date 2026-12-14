@@ -44,7 +44,7 @@ public sealed class R78_InlineEditorGrowAndAlignTests
                 // editor's own TextChanged handler synchronously, which is what must now recompute Height.
                 InvokeInsertLineBreak(inlineEditor);
 
-                inlineEditor.Text.Should().Contain(Environment.NewLine);
+                inlineEditor.Text.Should().Contain("\n").And.NotContain("\r\n");
                 inlineEditor.Height.Should().BeGreaterThan(
                     singleLineHeight,
                     "Alt+Enter inserts a second line, so the editor box must grow downward to show " +

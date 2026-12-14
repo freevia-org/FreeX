@@ -10154,8 +10154,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ExcelTextEditorPlanner.InsertLineBreak(
                     editor.Text ?? "",
                     Math.Min(editor.SelectionStart, editor.SelectionEnd),
-                    Math.Abs(editor.SelectionEnd - editor.SelectionStart),
-                    Environment.NewLine));
+                    Math.Abs(editor.SelectionEnd - editor.SelectionStart)));
             SynchronizeFormulaEditors(editor);
             args.Handled = true;
         }
@@ -14216,12 +14215,29 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
+        var workbook = _session.Workbook;
+        var selectedSheetIds = _session.GetCurrentGroupedStructureSheetIds();
+        var visibleSheetCount = workbook.Sheets.Count(sheet => !sheet.IsHidden);
+        var visibleSelectedCount = workbook.Sheets.Count(
+            sheet => !sheet.IsHidden && selectedSheetIds.Contains(sheet.Id));
+        if (visibleSheetCount - visibleSelectedCount < 1)
+        {
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForDeleteSheetBlocked());
+            return;
+        }
+
         var sheetName = _session.ActiveSheet.Name;
+        var confirmation = ShowSynchronousPrompt(
+            FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
+        if (confirmation != UserMessageResult.Yes)
+            return;
+
         ClearSelectedDrawingObject();
         var result = _session.DeleteActiveSheet();
         if (!result.Success)
         {
-            ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_DeleteSheetFailed"));
+            ShowSynchronousPrompt(FreeXSynchronousPromptCatalog.ForDeleteSheetBlocked(
+                result.ErrorMessage ?? UiText.Get("MainWindowMessage_DeleteOnlyVisibleSheet")));
             return;
         }
 
@@ -20556,8 +20572,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 ExcelTextEditorPlanner.InsertLineBreak(
                     text,
                     Math.Min(_formulaBox.SelectionStart, _formulaBox.SelectionEnd),
-                    Math.Abs(_formulaBox.SelectionEnd - _formulaBox.SelectionStart),
-                    Environment.NewLine));
+                    Math.Abs(_formulaBox.SelectionEnd - _formulaBox.SelectionStart)));
             e.Handled = true;
         }
         else if (intent.Action == ExcelEditKeyAction.CommitAndMove && intent.Target is { } target)
