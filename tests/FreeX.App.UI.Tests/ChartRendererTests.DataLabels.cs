@@ -555,4 +555,136 @@ public sealed partial class ChartRendererTests
         series.TextColor.Should().Be(OxyColor.FromRgb(112, 48, 160));
         series.FontSize.Should().Be(14);
     }
+
+    [Fact]
+    public void ColumnRenderer_SuppressesLabelsOutsideExplicitValueAxisBounds()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 2)),
+            ShowDataLabels = true,
+            YAxisMinimum = 0,
+            YAxisMaximum = 10
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "Revenue"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "8"),
+                Cell(3, 1, "Q2"),
+                Cell(3, 2, "12")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text)
+            .Should().Equal("8");
+        model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>()
+            .Which.LabelFormatString.Should().BeNull();
+    }
+
+    [Fact]
+    public void ColumnRenderer_ShowsOutsideLabelsWhenOverMaximumIsEnabled()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 2)),
+            ShowDataLabels = true,
+            ShowDataLabelsOverMaximum = true,
+            YAxisMaximum = 10
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "Revenue"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "12")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text)
+            .Should().Equal("12");
+        var annotation = model.Annotations.OfType<TextAnnotation>().Should().ContainSingle().Which;
+        annotation.ClipByXAxis.Should().BeFalse();
+        annotation.ClipByYAxis.Should().BeFalse();
+        model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>()
+            .Which.LabelFormatString.Should().BeNull();
+    }
+
+    [Fact]
+    public void BarRenderer_SuppressesLabelsOutsideHorizontalValueAxisBounds()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Bar,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 2)),
+            ShowDataLabels = true,
+            XAxisMinimum = 0,
+            XAxisMaximum = 10
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "Revenue"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "8"),
+                Cell(3, 1, "Q2"),
+                Cell(3, 2, "12")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text)
+            .Should().Equal("8");
+        model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>()
+            .Which.LabelFormatString.Should().BeNull();
+    }
+
+    [Fact]
+    public void ComboLineRenderer_UsesItsSecondaryValueAxisForLabelBounds()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 3)),
+            ShowDataLabels = true,
+            UseComboLineForSecondarySeries = true,
+            ComboLineSeriesIndexes = [1],
+            ShowSecondaryAxis = true,
+            SecondaryAxisSeriesIndexes = [1],
+            YAxisMinimum = 0,
+            YAxisMaximum = 20,
+            SecondaryAxisMinimum = 0,
+            SecondaryAxisMaximum = 10
+        };
+
+        var model = BuildPlotModel(chart, new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "Revenue"),
+                Cell(1, 3, "Margin"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "12"),
+                Cell(2, 3, "12")
+            ],
+            [],
+            []));
+
+        model.Annotations.OfType<TextAnnotation>().Select(annotation => annotation.Text)
+            .Should().Equal("12");
+        model.Series.Should().HaveCount(2);
+        model.Series[1].Should().BeAssignableTo<LineSeries>().Which.YAxisKey
+            .Should().Be("SecondaryY");
+    }
 }
