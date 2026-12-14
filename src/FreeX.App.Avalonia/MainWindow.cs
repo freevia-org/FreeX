@@ -18189,7 +18189,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 fontNameBox.Text = name;
         };
 
-        var fontSizeChoices = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36", "48", "72" };
+        var fontSizeChoices = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "22", "24", "26", "28", "36", "48", "72" };
         var fontSizeList = new ListBox
         {
             ItemsSource = fontSizeChoices,
@@ -19204,8 +19204,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // under their own labels, and below them the swatch row, the normal-font check box and the
         // effects group on the left with the bordered sample on the right. The font and size text
         // boxes are the value the result reads; their pick lists drop down from the field.
-        // WPF edits both in an editable drop-down (DlgFontNameBox / DlgFontSizeBox): a single 24px
-        // field at the top of the row whose pick list opens beneath it.
+        // WPF keeps the editable fields and their font/size pick lists visible in the same row.
         var fontNameColumn = CreateFormatCellsEditableDropDown(fontNameBox, fontNameList);
         fontNameColumn.Margin = new Thickness(0, 0, 8, 0);
         var fontSizeColumn = CreateFormatCellsEditableDropDown(fontSizeBox, fontSizeList);

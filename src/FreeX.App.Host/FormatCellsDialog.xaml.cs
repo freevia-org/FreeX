@@ -23,10 +23,12 @@ public partial class FormatCellsDialog : Window
 
     private readonly CellStyle _current;
     private readonly WorkbookTheme _theme;
+    private readonly RecentColorsStore _recentColors;
     private readonly bool _initialMergeCells;
     private readonly string? _numberPreviewText;
     private bool _syncingNumberControls;
     private bool _syncingRotationControls;
+    private WorkbookThemeColorReference? _selectedFontThemeColor;
     private bool _borderPresetClearRequested;
     private CellBorder? _borderPresetOutline;
     private CellBorder? _borderPresetInside;
@@ -44,10 +46,12 @@ public partial class FormatCellsDialog : Window
         WorkbookTheme theme,
         FormatCellsDialogTab? initialTab = null,
         bool mergeCells = false,
-        string? numberPreviewText = null)
+        string? numberPreviewText = null,
+        RecentColorsStore? recentColors = null)
     {
         _current = current.Clone();
         _theme = theme;
+        _recentColors = recentColors ?? new RecentColorsStore();
         _initialMergeCells = mergeCells;
         _numberPreviewText = numberPreviewText;
         // Excel: only the generic Format Cells command (initialTab null) reopens on the last-used tab;
@@ -101,6 +105,7 @@ public partial class FormatCellsDialog : Window
     private void Populate(CellStyle s)
     {
         PopulateFillPalettes();
+        PopulateFontColorPalette();
         NumberCategoryList.ItemsSource = FormatCellsNumberFormatPlanner.Categories;
         NumberSymbolCombo.ItemsSource = FormatCellsNumberFormatPlanner.Symbols;
         NumberSymbolCombo.SelectedIndex = 0;
@@ -121,10 +126,13 @@ public partial class FormatCellsDialog : Window
         UpdateNumberControlAvailability();
         UpdateNumberPreview();
 
-        DlgFontNameBox.ItemsSource  = FontNamesWithFallback(s.FontName);
-        DlgFontNameBox.SelectedItem = s.FontName;
-        DlgFontSizeBox.ItemsSource  = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36" };
-        DlgFontSizeBox.Text         = s.FontSize.ToString("0.#");
+        var fontNames = FontNamesWithFallback(s.FontName);
+        DlgFontNameList.ItemsSource = fontNames;
+        DlgFontNameList.SelectedItem = FindFontNameItem(s.FontName);
+        DlgFontNameBox.Text = s.FontName;
+        DlgFontSizeList.ItemsSource = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "22", "24", "26", "28", "36", "48", "72" };
+        DlgFontSizeList.SelectedItem = s.FontSize.ToString("0.#");
+        DlgFontSizeBox.Text = s.FontSize.ToString("0.#");
         DlgFontStyleList.ItemsSource = new[]
         {
             FormatCellsDialogPlanner.FontStyleLabel(false, false, FontLabels()),
@@ -154,6 +162,7 @@ public partial class FormatCellsDialog : Window
         // tab does: the box must show the colour the grid is actually painting, not the RGB baked in at
         // load time. Safe to show the resolved value because FormatCellsDialogPlanner re-emits the
         // original theme link when the box comes back unchanged, so OK no longer unlinks the cell.
+        _selectedFontThemeColor = null;
         DlgFontColorBox.Text        = ColorInputParser.FormatRgbColor(s.ResolveFontColor(_theme));
 
         DlgFillColorBox.Text = s.ResolveFillColor(_theme) is { } resolvedFill
@@ -276,6 +285,9 @@ public partial class FormatCellsDialog : Window
 
     private void FontPreviewInput_Changed(object sender, RoutedEventArgs e)
     {
+        if (ReferenceEquals(sender, DlgFontColorBox))
+            _selectedFontThemeColor = null;
+
         if (DlgFontSamplePreview is null)
             return;
 
@@ -336,7 +348,7 @@ public partial class FormatCellsDialog : Window
             Font: new FormatCellsDialogFontInput(
                 FontLabels(),
                 DlgFontNameBox.Text,
-                DlgFontNameBox.SelectedItem as string,
+                DlgFontNameList.SelectedItem as string,
                 DlgFontSizeBox.Text,
                 DlgFontStyleList.SelectedItem as string,
                 DlgUnderlineStyleBox.SelectedItem as string,
@@ -344,7 +356,8 @@ public partial class FormatCellsDialog : Window
                 DlgStrikeCheck.IsChecked,
                 DlgSuperscriptCheck.IsChecked,
                 DlgSubscriptCheck.IsChecked,
-                DlgFontColorBox.Text),
+                DlgFontColorBox.Text,
+                _selectedFontThemeColor),
             Fill: new FormatCellsDialogFillInput(
                 DlgFillColorBox.Text,
                 DlgFillPatternColorBox.Text,

@@ -44,6 +44,11 @@
                                      Columns="10"
                                      Rows="1"
                                      Margin="0,0,0,12"/>
+
+                        <StackPanel x:Name="RecentColorsSection" Visibility="Collapsed">
+                            <TextBlock Text="{local:Loc Key=ColorPicker_RecentColors}" FontWeight="SemiBold" Margin="0,0,0,6"/>
+                            <UniformGrid x:Name="RecentColorsPanel" Columns="10" Rows="1"/>
+                        </StackPanel>
                     </StackPanel>
                 </TabItem>
 

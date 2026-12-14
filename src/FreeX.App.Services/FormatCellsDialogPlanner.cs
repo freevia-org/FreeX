@@ -69,7 +69,8 @@ public sealed record FormatCellsDialogFontInput(
     bool? Strikethrough,
     bool? Superscript,
     bool? Subscript,
-    string? FontColorText);
+    string? FontColorText,
+    WorkbookThemeColorReference? SelectedFontThemeColor = null);
 
 public sealed record FormatCellsDialogFillInput(
     string? FillColorText,
@@ -366,7 +367,7 @@ public static class FormatCellsDialogPlanner
                 FontName: ResolveSelectedFontName(input.Font.FontNameText, input.Font.SelectedFontName),
                 FontSize: fontSize,
                 FontColor: fontColor,
-                FontThemeColor: PreservedThemeLink(
+                FontThemeColor: input.Font.SelectedFontThemeColor ?? PreservedThemeLink(
                     current.FontThemeColor, current.ResolveFontColor(theme), fontColor),
                 FillColor: input.Fill.ClearFill ? null : fillColor,
                 FillThemeColor: input.Fill.ClearFill

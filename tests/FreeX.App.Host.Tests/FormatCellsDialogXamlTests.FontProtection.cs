@@ -1,10 +1,13 @@
 using System.IO;
 using System.Reflection;
+using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Globalization;
 using FreeX.App.Host;
+using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using FluentAssertions;
@@ -84,6 +87,96 @@ public sealed partial class FormatCellsDialogXamlTests
     }
 
     [Fact]
+    public void FormatCellsDialog_FontColorGallery_UsesWorkbookThemeAndPreservesThemeSelection()
+    {
+        var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
+        xaml.Should().Contain("x:Name=\"DlgFontColorPopup\"")
+            .And.Contain("x:Name=\"DlgFontColorThemePalettePanel\"")
+            .And.Contain("x:Name=\"DlgFontColorStandardPalettePanel\"")
+            .And.Contain("Click=\"DlgFontColorPaletteButton_Click\"");
+
+        StaTestRunner.Run(() =>
+        {
+            var theme = WorkbookTheme.Office;
+            var dialog = ShowDialogForTest(new CellStyle(), theme: theme);
+            try
+            {
+                var themePanel = GetControl<UniformGrid>(dialog, "DlgFontColorThemePalettePanel");
+                var standardPanel = GetControl<UniformGrid>(dialog, "DlgFontColorStandardPalettePanel");
+                var expectedThemeSwatches = CellColorPalettePlanner.BuildThemePalette(theme)
+                    .SelectMany(column => column.Shades)
+                    .ToArray();
+                themePanel.Children.Count.Should().Be(expectedThemeSwatches.Length);
+                standardPanel.Children.Count.Should().Be(CellColorPalettePlanner.BuildStandardSwatches().Count);
+
+                var expected = expectedThemeSwatches.First(swatch => swatch.ThemeColor is not null);
+                var button = themePanel.Children.OfType<Button>()
+                    .First(candidate => candidate.Tag is CellColorSwatch swatch && swatch == expected);
+                InvokeDialogHandler(dialog, "DlgFontColorSwatchButton_Click", button);
+                GetControl<TextBox>(dialog, "DlgFontColorBox").Text.Should()
+                    .Be(ColorInputParser.FormatRgbColor(expected.Color));
+
+                ClickOkForTest(dialog);
+                dialog.ResultDiff!.FontColor.Should().Be(expected.Color);
+                dialog.ResultDiff.FontThemeColor.Should().Be(expected.ThemeColor);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
+    [Fact]
+    public void FormatCellsDialog_FontColorGallery_RemembersSelectedColorsAndShowsRecentSwatches()
+    {
+        var root = Path.Combine(Path.GetTempPath(), $"freex-recent-font-colors-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(root);
+        var store = new RecentColorsStore(Path.Combine(root, "recent-colors.json"));
+
+        try
+        {
+            StaTestRunner.Run(() =>
+            {
+                var dialog = new FormatCellsDialog(
+                    new CellStyle(),
+                    WorkbookTheme.Office,
+                    FormatCellsDialogTab.Font,
+                    recentColors: store);
+                dialog.Show();
+                PumpDispatcher();
+                try
+                {
+                    var recentSection = GetControl<StackPanel>(dialog, "DlgFontColorRecentPaletteSection");
+                    var recentPanel = GetControl<UniformGrid>(dialog, "DlgFontColorRecentPalettePanel");
+                    recentSection.Visibility.Should().Be(Visibility.Collapsed);
+
+                    var selected = new CellColor(12, 34, 56);
+                    InvokeDialogHandler(dialog, "DlgFontColorSwatchButton_Click", new Button
+                    {
+                        Tag = new CellColorSwatch(CellColorPalettePlanner.FormatHexColor(selected), selected)
+                    });
+
+                    store.Colors.Should().ContainSingle().Which.Should().Be(selected);
+                    recentSection.Visibility.Should().Be(Visibility.Visible);
+                    recentPanel.Children.Count.Should().Be(1);
+                    ((Button)recentPanel.Children[0]).Tag.Should().BeOfType<CellColorSwatch>()
+                        .Which.Color.Should().Be(selected);
+                }
+                finally
+                {
+                    dialog.Close();
+                }
+            });
+        }
+        finally
+        {
+            if (Directory.Exists(root))
+                Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [Fact]
     public void FormatCellsDialog_FontTab_NormalFontResetsModeledFontFields()
     {
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
@@ -109,8 +202,8 @@ public sealed partial class FormatCellsDialogXamlTests
             {
                 InvokeDialogHandler(dialog, "DlgNormalFontCheck_Checked", GetControl<CheckBox>(dialog, "DlgNormalFontCheck"));
 
-                GetControl<ComboBox>(dialog, "DlgFontNameBox").Text.Should().Be(CellStyle.Default.FontName);
-                GetControl<ComboBox>(dialog, "DlgFontSizeBox").Text.Should().Be("11");
+                GetControl<TextBox>(dialog, "DlgFontNameBox").Text.Should().Be(CellStyle.Default.FontName);
+                GetControl<TextBox>(dialog, "DlgFontSizeBox").Text.Should().Be("11");
                 GetControl<ListBox>(dialog, "DlgFontStyleList").SelectedItem.Should().Be("Regular");
                 GetControl<ComboBox>(dialog, "DlgUnderlineStyleBox").SelectedItem.Should().Be("None");
                 GetControl<CheckBox>(dialog, "DlgDoubleUnderlineCheck").IsChecked.Should().BeFalse();
@@ -182,13 +275,14 @@ public sealed partial class FormatCellsDialogXamlTests
     }
 
     [Fact]
-    public void FormatCellsDialog_FontTab_UsesEditableFontNameCombo()
+    public void FormatCellsDialog_FontTab_UsesEditableFontAndSizeFieldsWithBrowseLists()
     {
         var xaml = XamlLocalizationTestHelper.ReadLocalizedXaml("FormatCellsDialog.xaml");
 
         xaml.Should().Contain("x:Name=\"DlgFontNameBox\"");
-        xaml.Should().Contain("IsEditable=\"True\"");
-        xaml.Should().Contain("TextBoxBase.TextChanged=\"FontPreviewInput_Changed\"");
+        xaml.Should().Contain("x:Name=\"DlgFontNameList\"");
+        xaml.Should().Contain("x:Name=\"DlgFontSizeList\"");
+        xaml.Should().Contain("TextChanged=\"FontPreviewInput_Changed\"");
     }
 
     [Fact]
@@ -200,11 +294,13 @@ public sealed partial class FormatCellsDialogXamlTests
             var dialog = ShowDialogForTest(new CellStyle { FontName = customFont });
             try
             {
-                var fontBox = GetControl<ComboBox>(dialog, "DlgFontNameBox");
-                var availableFonts = fontBox.Items.Cast<string>().ToArray();
+                var fontBox = GetControl<TextBox>(dialog, "DlgFontNameBox");
+                var fontList = GetControl<ListBox>(dialog, "DlgFontNameList");
+                var availableFonts = fontList.Items.Cast<string>().ToArray();
 
                 availableFonts.Should().Contain(customFont);
-                fontBox.SelectedItem.Should().Be(customFont);
+                fontBox.Text.Should().Be(customFont);
+                fontList.SelectedItem.Should().Be(customFont);
                 availableFonts.Should().Contain(Fonts.SystemFontFamilies.Select(f => f.Source));
                 availableFonts.Should().HaveCountGreaterThan(6);
             }
@@ -224,8 +320,7 @@ public sealed partial class FormatCellsDialogXamlTests
             var dialog = ShowDialogForTest(new CellStyle());
             try
             {
-                var fontBox = GetControl<ComboBox>(dialog, "DlgFontNameBox");
-                fontBox.SelectedItem = null;
+                var fontBox = GetControl<TextBox>(dialog, "DlgFontNameBox");
                 fontBox.Text = $"  {typedFont}  ";
 
                 ClickOkForTest(dialog);
