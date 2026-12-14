@@ -201,13 +201,10 @@ public sealed partial class XlsxNonChartSchemaValidationTests
     /// attribute is a whole-column reference (e.g. <c>A:A</c>) or whole-row reference
     /// (e.g. <c>3:3</c>) must survive a round-trip without being silently removed.
     /// </summary>
-    // Skipped: whole-column/row hyperlink refs (A:A, 3:3) cannot survive a load->save round-trip
-    // yet. The FreeX model is CellAddress-keyed and cannot represent them, and the full-save path
-    // regenerates <hyperlinks> from the model, so the refs are dropped. The load-time hang they used
-    // to cause is fixed (XlsxClosedXmlLoadPackageSanitizer strips them before ClosedXML expands them
-    // across ~1M cells); they now degrade gracefully instead of timing out. Re-enable once the
-    // save path can re-emit model-unrepresentable source hyperlinks verbatim. See follow-up task.
-    [Fact(Skip = "Whole-column/row hyperlink round-trip preservation not yet implemented; load-time hang is fixed (refs are dropped, not preserved).")]
+    // The CellAddress-keyed model cannot represent whole-column/row references. The XLSX adapter
+    // therefore strips them only from the ClosedXML input and preserves their source XML separately
+    // so an unrelated workbook edit can still round-trip these valid references.
+    [Fact]
     public void HyperlinkNormalizer_PreservesWholeColumnAndRowRefs()
     {
         // Build a workbook and inject raw hyperlink elements with column/row-wide refs.
@@ -278,13 +275,26 @@ public sealed partial class XlsxNonChartSchemaValidationTests
         var savedHyperlinks = savedWorksheetXml.Root!
             .Element(worksheetNs + "hyperlinks")?
             .Elements(worksheetNs + "hyperlink")
-            .Select(e => e.Attribute("ref")?.Value)
-            .ToList()
-            ?? [];
+            .ToDictionary(
+                e => e.Attribute("ref")?.Value ?? string.Empty,
+                e => e.Attribute(relNs + "id")?.Value ?? string.Empty,
+                StringComparer.OrdinalIgnoreCase)
+            ?? new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
-        savedHyperlinks.Should().Contain("A:A",
+        savedHyperlinks.Keys.Should().Contain("A:A",
             "a whole-column hyperlink ref must survive normalization");
-        savedHyperlinks.Should().Contain("3:3",
+        savedHyperlinks.Keys.Should().Contain("3:3",
             "a whole-row hyperlink ref must survive normalization");
+
+        var savedRelationships = LoadPackageXml(resultArchive, "xl/worksheets/_rels/sheet1.xml.rels");
+        var relationshipTargets = savedRelationships.Root!
+            .Elements(packageRelNs + "Relationship")
+            .ToDictionary(
+                relationship => relationship.Attribute("Id")?.Value ?? string.Empty,
+                relationship => relationship.Attribute("Target")?.Value ?? string.Empty,
+                StringComparer.Ordinal);
+
+        relationshipTargets[savedHyperlinks["A:A"]].Should().Be("https://example.com/col");
+        relationshipTargets[savedHyperlinks["3:3"]].Should().Be("https://example.com/row");
     }
 }
