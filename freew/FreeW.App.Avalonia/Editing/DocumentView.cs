@@ -18576,6 +18576,9 @@ public sealed partial class DocumentView : Control
     private void OpenEditorContextMenu()
     {
         var spellingDiagnostic = CurrentProofingDiagnostic;
+        var grammarIssue = spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling }
+            ? null
+            : CurrentVisibleGrammarIssueAtCaret();
         var selectionStamp = CaptureClipboardSelectionStamp();
         var state = ContextMenuStateProvider?.Invoke() ?? new FreeWEditorContextMenuState(
             CanUndo,
@@ -18583,18 +18586,25 @@ public sealed partial class DocumentView : Control
             HasSelection: HasSelection,
             CanPaste: CanPasteProvider?.Invoke() == true,
             CanEdit: !IsEditingLocked);
+        var editorMenu = FreeWContextMenuPlanner.BuildEditor(state,
+            spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } spelling
+                ? new FreeWSpellingContextMenuState(
+                    spelling,
+                    CanEdit: state.CanEdit,
+                    CanIgnore: true,
+                    CanAddToDictionary: true)
+                : null);
+        var grammarMenu = grammarIssue is { } issue
+            ? ProofingContextMenuPlanner.BuildGrammar(issue, state.CanEdit && !IsEditingLocked, UiText.Get)
+            : RibbonMenu.Empty;
         var menu = AvaloniaContextMenuRenderer.BuildContextMenu(
-            FreeWContextMenuPlanner.BuildEditor(state,
-                spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } diagnostic
-                    ? new FreeWSpellingContextMenuState(
-                        diagnostic,
-                        CanEdit: state.CanEdit,
-                        CanIgnore: true,
-                        CanAddToDictionary: true)
-                    : null),
+            new RibbonMenu(grammarMenu.Items.Concat(editorMenu.Items).ToArray()),
             commandId =>
             {
                 if (!MatchesClipboardSelectionStamp(selectionStamp))
+                    return;
+                if (grammarIssue is { } issue
+                    && HandleGrammarContextMenuCommand(issue, commandId, state.CanEdit))
                     return;
                 if (spellingDiagnostic is { Kind: ProofingDiagnosticKind.Spelling } diagnostic)
                 {
@@ -18628,6 +18638,49 @@ public sealed partial class DocumentView : Control
             });
         OpenContextMenu(menu);
     }
+
+    private bool HandleGrammarContextMenuCommand(ProofingReviewIssue issue, RibbonCommandId commandId, bool canEdit)
+    {
+        if (ProofingContextMenuPlanner.TryParseReplacement(commandId, out var index))
+        {
+            if (canEdit && !IsEditingLocked && IsCurrentVisibleGrammarIssue(issue)
+                && index < issue.Suggestions.Count)
+            {
+                var suggestion = issue.Suggestions[index];
+                ApplyProofingReviewReplacements(
+                [
+                    new ProofingReviewReplacement(issue.BlockIndex, suggestion.Offset, suggestion.Length,
+                        suggestion.Replacement),
+                ]);
+            }
+            return true;
+        }
+
+        if (commandId.Value == ProofingContextMenuPlanner.GrammarIgnoreOnce)
+        {
+            if (IsCurrentVisibleGrammarIssue(issue))
+                IgnoreProofingReviewOnce(issue);
+            return true;
+        }
+
+        if (commandId.Value == ProofingContextMenuPlanner.GrammarIgnoreRule)
+        {
+            if (issue.RuleId is { } ruleId && IsCurrentVisibleGrammarIssue(issue))
+                IgnoreProofingReviewRule(ruleId);
+            return true;
+        }
+
+        return false;
+    }
+
+    private bool IsCurrentVisibleGrammarIssue(ProofingReviewIssue issue) =>
+        CurrentVisibleGrammarIssueAtCaret() is { } current
+        && current.Kind == issue.Kind
+        && current.BlockIndex == issue.BlockIndex
+        && current.Offset == issue.Offset
+        && current.Length == issue.Length
+        && string.Equals(current.RuleId, issue.RuleId, StringComparison.Ordinal)
+        && string.Equals(current.Text, issue.Text, StringComparison.Ordinal);
 
     private void OpenContextMenu(ContextMenu menu)
     {
@@ -22363,14 +22416,16 @@ public sealed partial class DocumentView : Control
 
     public ProofingDiagnostic? CurrentProofingDiagnostic => CurrentProofingDiagnosticAtCaret();
 
-    private IReadOnlyList<ProofingDiagnostic> BuildProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.Build(_doc, SpellCheckEnabled, _customDictionary.Words)
+    private IReadOnlyList<ProofingDiagnostic> BuildProofingDiagnostics(bool? spellCheckEnabled = null) =>
+        ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled ?? SpellCheckEnabled, _customDictionary.Words, ActiveGrammarOptions)
             .Where(diagnostic => !_ignoredProofingWords.Contains(diagnostic.NormalizedWord))
+            .Where(diagnostic => !IsIgnoredGrammarOccurrence(diagnostic))
             .ToArray();
 
     private IReadOnlyList<ProofingDiagnostic> BuildVisibleProofingDiagnostics() =>
-        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words)
+        ProofingDiagnosticPlanner.BuildVisibleIndicators(_doc, SpellCheckEnabled, _customDictionary.Words, ActiveGrammarOptions)
             .Where(diagnostic => !_ignoredProofingWords.Contains(diagnostic.NormalizedWord))
+            .Where(diagnostic => !IsIgnoredGrammarOccurrence(diagnostic))
             .ToArray();
 
     // Each flagged character and the indicator it gets. A misspelling inside a grammar range keeps its

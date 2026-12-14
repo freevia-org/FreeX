@@ -37,19 +37,35 @@ public sealed partial class DocumentView
 
     private IReadOnlyList<ProofingReviewIssue> CollectProofingReviewIssues()
     {
-        var options = _proofingReviewIgnoredRules.Count == 0
-            ? GrammarCheckOptions.Default
-            : new GrammarCheckOptions(_proofingReviewIgnoredRules);
-        return ProofingDiagnosticPlanner.Build(_doc, spellCheckEnabled: true, _customDictionary.Words, options)
-            .Where(diagnostic => !_ignoredProofingWords.Contains(diagnostic.NormalizedWord))
-            .Where(diagnostic => diagnostic.Kind != ProofingDiagnosticKind.Grammar
-                || diagnostic.RuleId is not { } ruleId
-                || diagnostic.BlockIndex < 0
-                || diagnostic.BlockIndex >= _doc.Blocks.Count
-                || _doc.Blocks[diagnostic.BlockIndex] is not Paragraph paragraph
-                || !_proofingReviewIgnoredOccurrences.Contains((ruleId, paragraph.PlainText, diagnostic.ParagraphOffset)))
+        return BuildProofingDiagnostics(spellCheckEnabled: true)
             .Select(ProofingReviewIssue.FromDiagnostic)
             .ToArray();
+    }
+
+    private GrammarCheckOptions ActiveGrammarOptions => _proofingReviewIgnoredRules.Count == 0
+        ? GrammarCheckOptions.Default
+        : new GrammarCheckOptions(_proofingReviewIgnoredRules);
+
+    private bool IsIgnoredGrammarOccurrence(ProofingDiagnostic diagnostic) =>
+        diagnostic is { Kind: ProofingDiagnosticKind.Grammar, RuleId: { } ruleId }
+        && diagnostic.BlockIndex >= 0
+        && diagnostic.BlockIndex < _doc.Blocks.Count
+        && _doc.Blocks[diagnostic.BlockIndex] is Paragraph paragraph
+        && _proofingReviewIgnoredOccurrences.Contains((ruleId, paragraph.PlainText, diagnostic.ParagraphOffset));
+
+    private ProofingReviewIssue? CurrentVisibleGrammarIssueAtCaret()
+    {
+        if (_cellCaret is not null || _hfCaret is not null)
+            return null;
+
+        var caretOffset = Math.Clamp(_caret.Offset, 0, BlockLength(_caret.Block));
+        var diagnostic = BuildVisibleProofingDiagnostics()
+            .Where(item => item.Kind == ProofingDiagnosticKind.Grammar
+                && item.BlockIndex == _caret.Block
+                && caretOffset >= item.ParagraphOffset
+                && caretOffset <= item.ParagraphOffset + item.Length)
+            .FirstOrDefault();
+        return diagnostic is null ? null : ProofingReviewIssue.FromDiagnostic(diagnostic);
     }
 
     private void SelectProofingReviewIssue(ProofingReviewIssue issue)
@@ -139,6 +155,7 @@ public sealed partial class DocumentView
             || _doc.Blocks[issue.BlockIndex] is not Paragraph paragraph)
             return;
         _proofingReviewIgnoredOccurrences.Add((ruleId, paragraph.PlainText, issue.Offset));
+        InvalidateVisual();
     }
 
     private void IgnoreProofingReviewSpelling(ProofingReviewIssue issue)
