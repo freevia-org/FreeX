@@ -5061,6 +5061,11 @@ public sealed partial class WorkbookSession : IDisposable
 
     public bool CanSortSelectedRange => SelectedRange.RowCount > 1;
 
+    private bool IsSingleCellInsideSortableBlock() =>
+        SelectedRange is { RowCount: 1, ColCount: 1 }
+        && GetCurrentSelectedRanges().Count <= 1
+        && QuickSortRangePlanner.ResolveCandidateRange(ActiveSheet, SelectedRange, ActiveCell).RowCount > 1;
+
     /// <summary>
     /// Returns the renderer-neutral reason the current selection cannot be sorted. Renderers use
     /// this before opening a modal Custom Sort dialog; execution methods enforce the same policy.
@@ -5125,7 +5130,8 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult SortSelectedRange(bool ascending)
     {
-        if (TryCreateSortRejection(out var rejection))
+        // Excel's Sort A to Z / Z to A on a single cell sorts the data block around it.
+        if (!IsSingleCellInsideSortableBlock() && TryCreateSortRejection(out var rejection))
             return rejection;
 
         var initialRange = SelectedRange;

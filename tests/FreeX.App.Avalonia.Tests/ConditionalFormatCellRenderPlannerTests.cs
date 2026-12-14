@@ -122,6 +122,20 @@ public sealed class ConditionalFormatCellRenderPlannerTests
         plan!.Value.IconIndex.Should().Be(2);
     }
 
+    [Theory]
+    [InlineData("3TrafficLights1", false)]
+    [InlineData("3TrafficLights2", true)]
+    [InlineData("3Symbols", false)]
+    [InlineData("3Symbols2", true)]
+    public void PlanIcon_PreservesVisuallyDistinctStyleVariants(string style, bool isAlternate)
+    {
+        var plan = ConditionalFormatCellRenderPlanner.PlanIcon(
+            new ConditionalFormatIcon(style, IconIndex: 1, IconCount: 3, ShowValue: false));
+
+        plan.Should().NotBeNull();
+        plan!.Value.IsAlternateGlyphVariant.Should().Be(isAlternate);
+    }
+
     // ── Glyph-kind resolution ────────────────────────────────────────────────
 
     [Theory]

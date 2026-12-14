@@ -221,7 +221,7 @@ public sealed class FilterCommand : IWorkbookCommand
         return ([.. allowedValues.Where(value => value.Length != 0)], true);
     }
 
-    private static void RecomputeHiddenRows(Sheet sheet, GridRange range)
+    internal static void RecomputeHiddenRows(Sheet sheet, GridRange range)
     {
         // table-semantics-F1: mirrors GetFilterableLastRow's header/totals-aware end bound below --
         // when range is a structured table's own Range loaded with headerRowCount="0" (a genuine,

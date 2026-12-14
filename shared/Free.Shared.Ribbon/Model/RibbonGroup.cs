@@ -16,6 +16,14 @@ public sealed record RibbonGroupSizing(
     double? CompactPresentationMinimumWidth = null,
     int? MaximumRowsPerColumn = null)
 {
+    /// <summary>
+    /// Office keeps a group's large buttons (Paste, Sort &amp; Filter, Find &amp; Select) large while it
+    /// reduces the group's smaller commands to icons. When set, the icon-compact
+    /// <see cref="RibbonAdaptiveGroupState.SmallWithLabels"/> form and <see cref="RibbonAdaptiveGroupState.IconOnly"/>
+    /// keep <see cref="RibbonCommandLayoutKind.Large"/> controls large.
+    /// </summary>
+    public bool KeepLargeControlsWhenCompact { get; init; }
+
     /// <summary>Opt-in Office-style command compaction before a group becomes overflow-only.</summary>
     public static readonly RibbonGroupSizing OfficeAdaptive = new(new[]
     {
@@ -57,7 +65,31 @@ public sealed record RibbonGroup(
     /// collapsed overflow projects it as a final command when that command is not already present.
     /// </summary>
     public RibbonGroupLauncher? Launcher { get; init; }
+
+    /// <summary>
+    /// Optional authored key tip for the group's collapsed overflow button. Office uses a Z prefix
+    /// (Excel Home: ZL Clipboard, ZF Font, ZA Alignment, ZN Number, ZC Cells, ZE Editing) so it never
+    /// shadows the key tips of the commands inside the group. When absent, renderers derive one from
+    /// the header.
+    /// </summary>
+    public string? CollapsedKeyTip { get; init; }
+
+    /// <summary>
+    /// Optional reflowed layouts for reduced states. Office does not only shrink a group's commands; it
+    /// also rearranges them, e.g. Excel's compact Font group moves Borders, Fill Color and Font Color to
+    /// a third row and its compact Number group splits the decimal buttons onto their own row. A state
+    /// without an arrangement keeps the authored <see cref="Controls"/> order.
+    /// </summary>
+    public IReadOnlyList<RibbonGroupArrangement>? Arrangements { get; init; }
 }
+
+/// <summary>
+/// The rows a group shows in one adaptive state, each row listing command ids
+/// (<see cref="RibbonControl.CommandId"/>) left to right.
+/// </summary>
+public sealed record RibbonGroupArrangement(
+    RibbonAdaptiveGroupState State,
+    IReadOnlyList<IReadOnlyList<string>> Rows);
 
 /// <summary>Command and accessible tooltip metadata for a ribbon group's dialog launcher.</summary>
 public sealed record RibbonGroupLauncher(

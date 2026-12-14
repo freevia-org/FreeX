@@ -268,6 +268,7 @@ internal static class XlsxStructuredTableMetadataReader
                 var customFilters = column.Element(workbookNs + "customFilters");
                 var dynamicFilterElement = column.Element(workbookNs + "dynamicFilter");
                 var colorFilterElement = column.Element(workbookNs + "colorFilter");
+                var iconFilterElement = column.Element(workbookNs + "iconFilter");
                 var nativeFilters = XlsxStructuredTableNativeMetadataReader.ReadFilterXmls(column, workbookNs);
                 var nativeCustomFiltersAttributes = customFilters?
                     .Attributes()
@@ -320,6 +321,7 @@ internal static class XlsxStructuredTableMetadataReader
                     // convenience (the writer only ever emits dxfId/cellColor), so leaving it null
                     // here does not affect round-trip fidelity.
                     ColorFilter = XlsxAutoFilterXmlCodec.ReadColorFilter(colorFilterElement),
+                    IconFilter = XlsxAutoFilterXmlCodec.ReadIconFilter(iconFilterElement),
                     // R111-io-structured-table-dategroup-roundtrip-1: parse <filters>/<dateGroupItem>
                     // children (Excel's built-in Year/Quarter/Month/Day date-checklist filter) the same
                     // way XlsxAutoFilterXmlCodec does for the sheet-level
@@ -342,6 +344,7 @@ internal static class XlsxStructuredTableMetadataReader
                  column.NativeCustomFiltersAttributes?.Count > 0 ||
                  column.DynamicFilter is not null ||
                  column.ColorFilter is not null ||
+                 column.IconFilter is not null ||
                  column.NativeFilterXmls.Count > 0 ||
                  column.NativeAttributes?.Count > 0))
             .ToList();

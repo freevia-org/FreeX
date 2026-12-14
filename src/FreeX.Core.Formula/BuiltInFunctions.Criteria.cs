@@ -85,7 +85,8 @@ public static partial class BuiltInFunctions
         NumericComparison,
         TextComparison,
         WildcardComparison,
-        ErrorEquals
+        ErrorEquals,
+        BoolComparison
     }
 
     private enum CriteriaComparisonOp : byte
@@ -155,6 +156,16 @@ public static partial class BuiltInFunctions
                 return new CriteriaMatcher(CriteriaMatcherKind.AlwaysFalse);
 
             var crit = ct.Value;
+            // "TRUE"/"FALSE" criteria name the logical values, with or without an operator:
+            // COUNTIF(r,"<>TRUE") skips TRUE cells, "<TRUE" counts FALSE cells, and "TRUE" does not
+            // match the text "TRUE" (Excel-saved POI 51498.xls and countifExamples.xls).
+            if (TryParseLogicalCriteria(crit, out var logicalOp, out var logicalValue))
+            {
+                return logicalOp == CriteriaComparisonOp.None
+                    ? new CriteriaMatcher(CriteriaMatcherKind.BoolEquals, boolean: logicalValue)
+                    : new CriteriaMatcher(CriteriaMatcherKind.BoolComparison, logicalOp, boolean: logicalValue);
+            }
+
             if (TrySplitCriteriaComparison(crit, out var op, out var rhs))
             {
                 if (TryParseCriteriaNumber(rhs, out var rhsNum))
@@ -214,6 +225,9 @@ public static partial class BuiltInFunctions
 
             CriteriaMatcherKind.WildcardComparison =>
                 MatchesWildcardComparison(cellValue),
+
+            CriteriaMatcherKind.BoolComparison =>
+                MatchesBoolComparison(cellValue),
 
             _ => false
         };
@@ -283,11 +297,55 @@ public static partial class BuiltInFunctions
             };
         }
 
+        private bool MatchesBoolComparison(ScalarValue cellValue)
+        {
+            if (cellValue is not BoolValue logical)
+                return _op == CriteriaComparisonOp.NotEqual;
+
+            int cmp = logical.Value.CompareTo(_bool);
+            return _op switch
+            {
+                CriteriaComparisonOp.GreaterThan => cmp > 0,
+                CriteriaComparisonOp.GreaterThanOrEqual => cmp >= 0,
+                CriteriaComparisonOp.LessThan => cmp < 0,
+                CriteriaComparisonOp.LessThanOrEqual => cmp <= 0,
+                CriteriaComparisonOp.Equal => cmp == 0,
+                CriteriaComparisonOp.NotEqual => cmp != 0,
+                _ => false
+            };
+        }
+
         private bool MatchesWildcardComparison(ScalarValue cellValue)
         {
             bool matches = cellValue is TextValue textValue && WildcardMatch(textValue.Value, _text, ignoreCase: true);
             return _op == CriteriaComparisonOp.Equal ? matches : !matches;
         }
+    }
+
+    private static bool TryParseLogicalCriteria(string criteria, out CriteriaComparisonOp op, out bool value)
+    {
+        var rhs = criteria;
+        op = CriteriaComparisonOp.None;
+        if (TrySplitCriteriaComparison(criteria, out var splitOp, out var splitRhs))
+        {
+            op = splitOp;
+            rhs = splitRhs;
+        }
+
+        if (string.Equals(rhs, "TRUE", StringComparison.OrdinalIgnoreCase))
+        {
+            value = true;
+            return true;
+        }
+
+        if (string.Equals(rhs, "FALSE", StringComparison.OrdinalIgnoreCase))
+        {
+            value = false;
+            return true;
+        }
+
+        value = false;
+        return false;
     }
 
     private static bool TrySplitCriteriaComparison(string criteria, out CriteriaComparisonOp op, out string rhs)

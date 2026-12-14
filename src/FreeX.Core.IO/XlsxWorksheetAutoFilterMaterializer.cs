@@ -160,6 +160,46 @@ internal static class XlsxWorksheetAutoFilterMaterializer
                 }
             }
         }
+
+    }
+
+    /// <summary>
+    /// Icon criteria depend on conditional-format rules. Sheet layout is applied before those rules
+    /// are fully loaded, so this pass must run after conditional-format mapping has completed.
+    /// </summary>
+    public static void MaterializeIconFilters(
+        Sheet sheet,
+        Workbook workbook,
+        bool persistedVisibilityWasPresent)
+    {
+        var autoFilter = sheet.AutoFilter;
+        if (autoFilter is null || autoFilter.FilterColumns.Count == 0 || string.IsNullOrWhiteSpace(autoFilter.Reference))
+            return;
+
+        GridRange range;
+        try
+        {
+            range = GridRange.Parse(autoFilter.Reference, sheet.Id);
+        }
+        catch
+        {
+            return;
+        }
+
+        // Excel's saved row visibility remains authoritative. Capture this before generic filter
+        // materialization can reclassify raw hidden rows into filter-owned visibility.
+        if (persistedVisibilityWasPresent)
+            return;
+
+        var iconFilters = autoFilter.FilterColumns
+            .Where(column => column.ColumnId >= 0 && column.IconFilter is not null)
+            .Select(column => (range.Start.Col + (uint)column.ColumnId, column.IconFilter!));
+        XlsxIconFilterMaterializer.Apply(
+            workbook,
+            sheet,
+            range.Start.Row + 1,
+            range.End.Row,
+            iconFilters);
     }
 
     /// <summary>

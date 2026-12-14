@@ -42,8 +42,27 @@ public sealed record AvaloniaRibbonRendererOptions(
 /// accent underline on the selected tab, and <see cref="RibbonCheckBox"/> renders as a real check box.
 /// Behavior is resolved through an <see cref="IRibbonCommandRegistry"/> keyed by command id.
 /// </summary>
+/// <summary>Raised (bubbling) when a ribbon group swaps in a freshly built compact presentation.</summary>
+public sealed class RibbonGroupPresentationShownEventArgs(RoutedEvent routedEvent, Control presentation)
+    : RoutedEventArgs(routedEvent)
+{
+    /// <summary>The newly shown compact presentation; host wiring done on the full controls must be repeated on it.</summary>
+    public Control Presentation { get; } = presentation;
+}
+
 public static partial class AvaloniaRibbonRenderer
 {
+    /// <summary>
+    /// Bubbles from a group when it shows a compact presentation. The renderer builds each compact
+    /// presentation fresh, so hosts that attach behaviour to rendered controls after
+    /// <see cref="BuildRibbon"/> (flyouts, focus handlers) handle this to wire the new controls too.
+    /// </summary>
+    public static readonly RoutedEvent<RibbonGroupPresentationShownEventArgs> GroupPresentationShownEvent =
+        RoutedEvent.Register<RibbonGroupPresentationShownEventArgs>(
+            "GroupPresentationShown",
+            RoutingStrategies.Bubble,
+            typeof(AvaloniaRibbonRenderer));
+
     private const string FileRibbonTabId = "FileTab";
     private const string KeyTipBadgeTag = "RibbonKeyTipBadge";
     private const string SelectedTabUnderlineTag = "Free.Ribbon.SelectedTabUnderline";
@@ -597,6 +616,7 @@ public static partial class AvaloniaRibbonRenderer
         {
             MinHeight = RibbonVisualMetrics.TabContentMinHeight,
             EnableIntermediateGroupPresentations = options.EnableIntermediateGroupPresentations,
+            ScalingPolicy = tab.ScalingPolicy,
         };
 
         var first = true;
@@ -605,8 +625,8 @@ public static partial class AvaloniaRibbonRenderer
         {
             if (!first)
                 panel.Children.Add(BuildGroupDivider(resolvedPalette));
-            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.DeriveGroupKeyTip(
-                group.Header,
+            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(
+                group,
                 usedGroupKeyTips);
             panel.Children.Add(new AvaloniaRibbonGroupHost(
                 group,
@@ -1837,7 +1857,7 @@ public static partial class AvaloniaRibbonRenderer
             Margin = new Thickness(2, 2, 2, 0),
         };
 
-        var controls = group.Controls
+        var controls = RibbonGroupArrangementPlanner.ControlsFor(group, state)
             .Select(control => AdaptControlForGroupState(group, control, state))
             .ToList();
         var index = 0;
@@ -1874,6 +1894,14 @@ public static partial class AvaloniaRibbonRenderer
     {
         if (control is RibbonSeparator or RibbonRowBreak or RibbonComboBox or RibbonCheckBox)
             return control;
+
+        if (group.Sizing.KeepLargeControlsWhenCompact &&
+            control.PreferredLayout == RibbonCommandLayoutKind.Large &&
+            (state == RibbonAdaptiveGroupState.IconOnly ||
+             state == RibbonAdaptiveGroupState.SmallWithLabels && group.Sizing.CompactControlsAsIcons))
+        {
+            return control;
+        }
 
         return state switch
         {
@@ -2465,17 +2493,14 @@ public static partial class AvaloniaRibbonRenderer
         AvaloniaRibbonPalette palette,
         IRibbonStateStore? stateStore = null)
     {
-        var primary = new Button
-        {
-            Content = NewIcon(control, RibbonVisualMetrics.SmallIconSize, HorizontalAlignment.Center),
-            Tag = control.CommandId.Value,
-            Width = 30,
-            Height = RibbonVisualMetrics.SmallRowHeight,
-            Padding = new Thickness(1, 0),
-            HorizontalContentAlignment = HorizontalAlignment.Center,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        WireControl(primary, control, registry, afterExecute, palette, attachMenu: false);
+        var primary = control.IsToggle ? NewToggleLike(control, palette) : new Button { Tag = control.CommandId.Value };
+        primary.Content = NewIcon(control, RibbonVisualMetrics.SmallIconSize, HorizontalAlignment.Center);
+        primary.Width = 30;
+        primary.Height = RibbonVisualMetrics.SmallRowHeight;
+        primary.Padding = new Thickness(1, 0);
+        primary.HorizontalContentAlignment = HorizontalAlignment.Center;
+        primary.VerticalContentAlignment = VerticalAlignment.Center;
+        WireControl(primary, control, registry, afterExecute, palette, attachMenu: false, stateStore: control.IsToggle ? stateStore : null);
 
         var dropdown = new Button
         {
@@ -2795,25 +2820,25 @@ public static partial class AvaloniaRibbonRenderer
         };
     }
 
-    private static ContentControl NewButtonLike(RibbonControl control, AvaloniaRibbonPalette palette)
-    {
-        if (control is RibbonToggleButton or RibbonCheckBox)
-        {
-            var toggle = new ToggleButton
-            {
-                Tag = control.CommandId.Value,
-                Template = RibbonToggleButtonTemplate,
-            };
-            toggle.PropertyChanged += (_, args) =>
-            {
-                if (args.Property == ToggleButton.IsCheckedProperty)
-                    ApplyToggleCheckedChrome(toggle, palette);
-            };
-            ApplyToggleCheckedChrome(toggle, palette);
-            return toggle;
-        }
+    private static ContentControl NewButtonLike(RibbonControl control, AvaloniaRibbonPalette palette) =>
+        control is RibbonToggleButton or RibbonCheckBox
+            ? NewToggleLike(control, palette)
+            : new Button { Tag = control.CommandId.Value };
 
-        return new Button { Tag = control.CommandId.Value };
+    private static ToggleButton NewToggleLike(RibbonControl control, AvaloniaRibbonPalette palette)
+    {
+        var toggle = new ToggleButton
+        {
+            Tag = control.CommandId.Value,
+            Template = RibbonToggleButtonTemplate,
+        };
+        toggle.PropertyChanged += (_, args) =>
+        {
+            if (args.Property == ToggleButton.IsCheckedProperty)
+                ApplyToggleCheckedChrome(toggle, palette);
+        };
+        ApplyToggleCheckedChrome(toggle, palette);
+        return toggle;
     }
 
     private static void ApplyToggleCheckedChrome(ToggleButton toggle, AvaloniaRibbonPalette palette)
@@ -3471,9 +3496,23 @@ public static partial class AvaloniaRibbonRenderer
                     return;
 
                 _layoutState = value;
-                Content = value == RibbonAdaptiveGroupState.Collapsed
-                    ? (_collapsedButton ??= BuildCollapsedButton())
-                    : GetPresentation(value);
+                if (value == RibbonAdaptiveGroupState.Collapsed)
+                {
+                    Content = _collapsedButton ??= BuildCollapsedButton();
+                    return;
+                }
+
+                var presentation = GetPresentation(value);
+                Content = presentation;
+                if (ReferenceEquals(presentation, _full))
+                    return;
+
+                // The ribbon root's state-store binding only saw the controls present when it attached;
+                // give the fresh presentation its own so it starts from (and follows) the current
+                // command states, e.g. the selected font name.
+                if (_stateStore is not null && _registry is not null)
+                    BindStateStore(presentation, _stateStore, _registry, _palette);
+                RaiseEvent(new RibbonGroupPresentationShownEventArgs(GroupPresentationShownEvent, presentation));
             }
         }
 
@@ -3899,6 +3938,8 @@ public static partial class AvaloniaRibbonRenderer
 
         public bool EnableIntermediateGroupPresentations { get; init; }
 
+        public IReadOnlyList<RibbonScalingStep>? ScalingPolicy { get; init; }
+
         protected override Size MeasureOverride(Size availableSize)
         {
             var children = Children.ToList();
@@ -3907,7 +3948,7 @@ public static partial class AvaloniaRibbonRenderer
             var spacing = GroupSpacing * Math.Max(0, children.Count - 1);
 
             if (EnableIntermediateGroupPresentations)
-                return MeasureWithIntermediatePresentations(children, hosts, infinite, availableSize, spacing);
+                return MeasureWithIntermediatePresentations(children, hosts, infinite, availableSize, spacing, ScalingPolicy);
 
             foreach (var child in children)
                 child.Measure(infinite);
@@ -3951,7 +3992,8 @@ public static partial class AvaloniaRibbonRenderer
             IReadOnlyList<AvaloniaRibbonGroupHost> hosts,
             Size infinite,
             Size availableSize,
-            double spacing)
+            double spacing,
+            IReadOnlyList<RibbonScalingStep>? scalingPolicy)
         {
             var available = double.IsInfinity(availableSize.Width) ? double.MaxValue : availableSize.Width;
             foreach (var host in hosts)
@@ -3980,7 +4022,8 @@ public static partial class AvaloniaRibbonRenderer
                         AvaloniaRibbonGroupHost.CollapsedWidth,
                         entry.Host.GroupId))
                     .ToList(),
-                fixedChromeWidth: nonHostWidth + spacing);
+                fixedChromeWidth: nonHostWidth + spacing,
+                scalingPolicy: scalingPolicy);
             for (var index = 0; index < orderedHosts.Count; index++)
                 orderedHosts[index].Host.LayoutState = states[index];
 

@@ -37,11 +37,11 @@ $allowedActionPins = @{
     "actions/cache/restore" = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
     "actions/cache/save" = "55cc8345863c7cc4c66a329aec7e433d2d1c52a9"
     "actions/download-artifact" = "3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c"
-    "actions/setup-dotnet" = "a98b56852c35b8e3190ac28c8c2271da59106c68"
+    "actions/setup-dotnet" = "0f4a354dd5547a28c70b7853dbd95d5b67886e73"
     "actions/upload-artifact" = "cf430e030ddbb5b0abf93d22962f4752f3646cd9"
     "azure/login" = "a641126d1b8aa4d1fa005f4f92df94a3a4c4c906"
-    "github/codeql-action/init" = "33d7b85da1a04171e211befe2c739303b9a4c066"
-    "github/codeql-action/analyze" = "33d7b85da1a04171e211befe2c739303b9a4c066"
+    "github/codeql-action/init" = "819595899d1cfe1cc8699600736abce75d59edb3"
+    "github/codeql-action/analyze" = "819595899d1cfe1cc8699600736abce75d59edb3"
 }
 
 function Get-IndentedYamlBlock {

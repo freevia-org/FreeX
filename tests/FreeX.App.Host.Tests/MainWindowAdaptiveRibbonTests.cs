@@ -41,9 +41,10 @@ public sealed partial class MainWindowAdaptiveRibbonTests
             harness.SetRibbonWidth(900);
 
             harness.CollapsedRibbonGroupNames.Should().NotContain("Clipboard", harness.DebugRibbonChildren);
-            harness.VisibleRibbonCommandLabels.Should().Contain(
-                ["Paste", "Cut", "Copy"],
-                "Excel keeps the primary Clipboard commands expanded at normal narrow window widths and collapses lower-priority groups first");
+            harness.VisibleRibbonCommandLabels.Should().Contain("Paste");
+            harness.VisibleRibbonCommandNames.Should().Contain(
+                ["Cut", "Copy", "Format Painter"],
+                "Excel keeps the Clipboard commands on screen at normal narrow window widths (Cut, Copy and Format Painter as icons beside the large Paste) and collapses lower-priority groups first");
         });
     }
 
@@ -58,17 +59,18 @@ public sealed partial class MainWindowAdaptiveRibbonTests
             if (!harness.CanUseRequestedRibbonWidth(1465))
                 return;
 
-            // At this wide width the higher-priority Home groups stay fully expanded with their real
-            // commands visible; lower-priority groups can compact before any group has to overflow.
+            // At this wide width every Home group stays open; Excel compacts groups (Clipboard to icons,
+            // Alignment, Cells, Editing to small buttons) before any group has to collapse.
             harness.CollapsedRibbonGroupNames.Should().NotContain(
-                ["Clipboard", "Font", "Alignment", "Number", "Styles", "Cells"],
+                ["Clipboard", "Font", "Alignment", "Number", "Styles", "Cells", "Editing"],
                 harness.DebugRibbonChildren);
             harness.VisibleRibbonCommandLabels.Should().Contain(
-                ["Paste", "Cut", "Copy", "Insert", "Delete", "Format"],
-                "Excel spends available wide Home ribbon space on the higher-priority groups, collapsing only the lowest-priority Editing group");
+                ["Paste", "Insert", "Delete", "Format", "Sort & Filter", "Find & Select"],
+                "at this width Excel compacts Clipboard, Alignment, Cells and Editing but keeps every Home group open");
+            harness.VisibleRibbonCommandNames.Should().Contain(["Cut", "Copy", "AutoSum", "Fill", "Clear"]);
             harness.ActiveRibbonPanelOverflow.Should().BeLessThanOrEqualTo(
                 0.5,
-                $"the wide Home ribbon must collapse Editing rather than clip its right edge; {harness.DebugActiveRibbonChildren}");
+                $"the wide Home ribbon must compact groups rather than clip its right edge; {harness.DebugActiveRibbonChildren}");
         });
     }
 

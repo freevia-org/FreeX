@@ -25,4 +25,23 @@ public sealed class CellSurfaceGridlinePlannerTests
         CellSurfaceGridlinePlanner.HasVisibleFill(
             new CellStyle { FillPatternStyle = CellFillPatternStyle.Gray125 }, WorkbookTheme.Office).Should().BeTrue();
     }
+
+    [Theory]
+    [InlineData(100, 50, 150, true)]
+    [InlineData(100, 100, 150, false)]
+    [InlineData(150, 50, 150, false)]
+    [InlineData(200, 50, 150, false)]
+    public void IsEdgeCrossedBySpilledText_OnlyCountsEdgesInsideTheText(double edge, double left, double right, bool expected) =>
+        CellSurfaceGridlinePlanner.IsEdgeCrossedBySpilledText(edge, left, right).Should().Be(expected);
+
+    [Fact]
+    public void CanHideGridlineUnderSpilledText_KeepsFilledAndBorderedEdges()
+    {
+        var theme = WorkbookTheme.Office;
+        CellSurfaceGridlinePlanner.CanHideGridlineUnderSpilledText(null, null, theme).Should().BeTrue();
+        CellSurfaceGridlinePlanner.CanHideGridlineUnderSpilledText(
+            new CellStyle { FillColor = new CellColor(1, 2, 3) }, null, theme).Should().BeFalse();
+        CellSurfaceGridlinePlanner.CanHideGridlineUnderSpilledText(
+            null, new CellStyle { BorderLeft = new CellBorder(BorderStyle.Thin) }, theme).Should().BeFalse();
+    }
 }

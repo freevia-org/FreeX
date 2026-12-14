@@ -19080,6 +19080,24 @@ and {0} more.</value>
   <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
     <value>Äärise paksus</value>
   </data>
+  <data name="ChartFormatPane_3DRotationX" xml:space="preserve">
+    <value>Tõusunurk</value>
+  </data>
+  <data name="ChartFormatPane_3DHeightPercent" xml:space="preserve">
+    <value>Kõrgus (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRotationY" xml:space="preserve">
+    <value>Pööramine (°)</value>
+  </data>
+  <data name="ChartFormatPane_3DDepthPercent" xml:space="preserve">
+    <value>Sügavus (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRightAngleAxes" xml:space="preserve">
+    <value>Täisnurksed teljed</value>
+  </data>
+  <data name="ChartFormatPane_3DPerspective" xml:space="preserve">
+    <value>Perspektiiv</value>
+  </data>
   <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
     <value>Kuva teljesildid</value>
   </data>

@@ -18211,6 +18211,24 @@ and {0} more.</value>
   <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
     <value>Kenarlık kalınlığı</value>
   </data>
+  <data name="ChartFormatPane_3DRotationX" xml:space="preserve">
+    <value>Yükselme</value>
+  </data>
+  <data name="ChartFormatPane_3DHeightPercent" xml:space="preserve">
+    <value>Yükseklik (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRotationY" xml:space="preserve">
+    <value>Döndürme (°)</value>
+  </data>
+  <data name="ChartFormatPane_3DDepthPercent" xml:space="preserve">
+    <value>Derinlik (%)</value>
+  </data>
+  <data name="ChartFormatPane_3DRightAngleAxes" xml:space="preserve">
+    <value>Dik açılı eksenler</value>
+  </data>
+  <data name="ChartFormatPane_3DPerspective" xml:space="preserve">
+    <value>Perspektif</value>
+  </data>
   <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
     <value>Eksen etiketlerini göster</value>
   </data>

@@ -72,6 +72,14 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.FormulaBarIsVisible.Should().Be(!initialFormulaBarVisibility);
             harness.KeyTipScope.Should().Be("None");
             harness.OverlayBadgeTexts.Should().BeEmpty();
+
+            // Formula Bar is a saved option: toggle it back so later windows in this test run do not
+            // start without a formula bar.
+            harness.EnterKeyTipScope("TopLevel");
+            harness.HandleKeyTip(Key.W);
+            harness.HandleKeyTip(Key.V);
+            harness.HandleKeyTip(Key.F);
+            harness.FormulaBarIsVisible.Should().Be(initialFormulaBarVisibility);
         });
     }
 

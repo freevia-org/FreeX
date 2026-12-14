@@ -19,9 +19,13 @@ public static class RibbonKeyTipRouting
     public static MenuItem? ResolveMenuItem(IEnumerable<MenuItem> menuItems, string keyTip) =>
         ResolveMenuItem(menuItems, keyTip, scopePrefix: null);
 
-    public static MenuItem? ResolveMenuItem(IEnumerable<MenuItem> menuItems, string keyTip, string? scopePrefix) =>
+    public static MenuItem? ResolveMenuItem(
+        IEnumerable<MenuItem> menuItems,
+        string keyTip,
+        string? scopePrefix,
+        bool includeSubmenus = true) =>
         ResolveSingle(
-            FlattenMenuItems(menuItems),
+            includeSubmenus ? FlattenMenuItems(menuItems) : menuItems,
             keyTip,
             preferLongerPrefix: true,
             item => RibbonMenuKeyTipScopePlanner.GetScopedKeyTip(item, scopePrefix));
@@ -29,9 +33,13 @@ public static class RibbonKeyTipRouting
     public static bool HasMenuItemKeyTipPrefix(IEnumerable<MenuItem> menuItems, string keyTipPrefix) =>
         HasMenuItemKeyTipPrefix(menuItems, keyTipPrefix, scopePrefix: null);
 
-    public static bool HasMenuItemKeyTipPrefix(IEnumerable<MenuItem> menuItems, string keyTipPrefix, string? scopePrefix) =>
+    public static bool HasMenuItemKeyTipPrefix(
+        IEnumerable<MenuItem> menuItems,
+        string keyTipPrefix,
+        string? scopePrefix,
+        bool includeSubmenus = true) =>
         HasPrefix(
-            FlattenMenuItems(menuItems),
+            includeSubmenus ? FlattenMenuItems(menuItems) : menuItems,
             keyTipPrefix,
             item => RibbonMenuKeyTipScopePlanner.GetScopedKeyTip(item, scopePrefix));
 

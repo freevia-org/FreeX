@@ -21,6 +21,8 @@ public sealed class InvariantAutoFilterMenuTextProvider : IAutoFilterMenuTextPro
         "AutoFilter_SortOldestToNewest" => "Sort Oldest to Newest",
         "AutoFilter_SortNewestToOldest" => "Sort Newest to Oldest",
         "AutoFilter_FilterByColor" => "Filter by Color",
+        "AutoFilter_FilterByIcon" => "Filter by Cell Icon",
+        "AutoFilter_NoCellIcon" => "No Cell Icon",
         "AutoFilter_SortByColor" => "Sort by Color",
         "AutoFilter_Search" => "Search",
         "AutoFilter_SelectAll" => "(Select All)",

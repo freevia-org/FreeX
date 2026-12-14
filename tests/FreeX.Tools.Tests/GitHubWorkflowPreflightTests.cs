@@ -33,7 +33,7 @@ public sealed class GitHubWorkflowPreflightTests
         workflow.Should().Contain("actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1");
         workflow.Should().Contain("persist-credentials: false");
         workflow.Should().Contain("fetch-depth: ${{ matrix.fetchDepth }}");
-        workflow.Should().Contain("actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68");
+        workflow.Should().Contain("actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73");
         workflow.Should().Contain("dotnet-version: 10.0.400");
         workflow.Should().Contain("pwsh -NoProfile -File tools/Test-RepositoryPreflight.ps1");
         workflow.Should().Contain("concurrency:");
@@ -1340,7 +1340,7 @@ public sealed class GitHubWorkflowPreflightTests
                       persist-credentials: false
 
                   - name: Setup .NET
-                    uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68
+                    uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
                     with:
                       dotnet-version: 10.0.400
 

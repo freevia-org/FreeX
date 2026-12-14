@@ -111,6 +111,8 @@ public partial class MainWindow
             PopulateAndWireRenderedHomeCombos(renderedByName);
             PopulateAndWireRenderedPageLayoutCombos(renderedByName);
             ApplyRenderedHomeBorderMenuIcons(renderedByName);
+            _fullRenderedRibbonControls = renderedByName;
+            HookRibbonGroupPresentationChanges();
         }
         catch (Exception ex)
         {
@@ -160,9 +162,12 @@ public partial class MainWindow
     private TabItem? FindRibbonTabByCatalogId(string catalogId) =>
         _ribbonTabsByCatalogId.GetValueOrDefault(catalogId);
 
-    private void ApplyRenderedHomeBorderMenuIcons(IReadOnlyDictionary<string, Control> renderedByName)
+    private void ApplyRenderedHomeBorderMenuIcons(
+        IReadOnlyDictionary<string, Control> renderedByName,
+        bool replaceExisting = true)
     {
-        _homeBorderMenuIcons.Clear();
+        if (replaceExisting)
+            _homeBorderMenuIcons.Clear();
         if (!renderedByName.TryGetValue("Borders", out var borders) || borders.ContextMenu is not { } menu)
             return;
 
@@ -352,8 +357,8 @@ public partial class MainWindow
         }
     }
 
-    /// <summary>Guards against re-wiring the rendered Format Painter double-click handler.</summary>
-    private bool _renderedFormatPainterDoubleClickWired;
+    /// <summary>Rendered Format Painter buttons (full and compact presentations) whose double-click handler is attached.</summary>
+    private readonly HashSet<ButtonBase> _wiredRenderedFormatPainterButtons = [];
 
     /// <summary>
     /// Attaches the persistent (double-click) capture handler to the *rendered* Format Painter button.
@@ -365,18 +370,17 @@ public partial class MainWindow
     /// </summary>
     private void WireRenderedFormatPainterDoubleClick(IReadOnlyDictionary<string, Control> rendered)
     {
-        if (_renderedFormatPainterDoubleClickWired)
-            return;
-
-        if (rendered.TryGetValue("Format Painter", out var control) && control is ButtonBase formatPainterButton)
+        if (rendered.TryGetValue("Format Painter", out var control) &&
+            control is ButtonBase formatPainterButton &&
+            _wiredRenderedFormatPainterButtons.Add(formatPainterButton))
         {
             formatPainterButton.PreviewMouseLeftButtonDown += FormatPainterBtn_PreviewMouseLeftButtonDown;
-            _renderedFormatPainterDoubleClickWired = true;
         }
     }
 
-    /// <summary>Guards against re-wiring the rendered combos if the ribbon is rebuilt.</summary>
-    private bool _renderedHomeCombosWired;
+    /// <summary>Rendered combos whose host commit handlers are attached. Tracked per control because a
+    /// group's compact presentation renders its own copy of each combo.</summary>
+    private readonly HashSet<ComboBox> _wiredRenderedRibbonCombos = [];
 
     /// <summary>
     /// Populates the three editable Home combos (Font, Font Size, Number Format) on the *rendered*
@@ -391,7 +395,7 @@ public partial class MainWindow
             PopulateRenderedComboItems(fontBox, HomeFontFamilyNames);
             SetRenderedComboInitialSelection(fontBox,
                 HomeFontFamilyNames.Contains("Calibri") ? "Calibri" : HomeFontFamilyNames.FirstOrDefault());
-            if (!_renderedHomeCombosWired)
+            if (_wiredRenderedRibbonCombos.Add(fontBox))
             {
                 fontBox.SelectionChanged += FontNameBox_SelectionChanged;
                 fontBox.KeyDown += FontNameBox_KeyDown;
@@ -403,7 +407,7 @@ public partial class MainWindow
         {
             PopulateRenderedComboItems(sizeBox, HomeFontSizeOptions);
             SetRenderedComboInitialSelection(sizeBox, "11");
-            if (!_renderedHomeCombosWired)
+            if (_wiredRenderedRibbonCombos.Add(sizeBox))
             {
                 sizeBox.SelectionChanged += FontSizeBox_SelectionChanged;
                 sizeBox.KeyDown += FontSizeBox_KeyDown;
@@ -422,15 +426,11 @@ public partial class MainWindow
             {
                 _suppressToolbarSync = false;
             }
-            if (!_renderedHomeCombosWired)
+            if (_wiredRenderedRibbonCombos.Add(numberBox))
                 numberBox.SelectionChanged += NumberFormatBox_SelectionChanged;
         }
 
-        _renderedHomeCombosWired = true;
     }
-
-    /// <summary>Guards against re-wiring the rendered Page Layout combos if the ribbon is rebuilt.</summary>
-    private bool _renderedPageLayoutCombosWired;
 
     /// <summary>
     /// Populates the three editable Page Layout Scale-to-Fit combos (Scale Width, Scale Height,
@@ -444,7 +444,7 @@ public partial class MainWindow
     {
         if (rendered.TryGetValue("Scale Width", out var widthControl) && widthControl is ComboBox widthBox)
         {
-            if (!_renderedPageLayoutCombosWired)
+            if (_wiredRenderedRibbonCombos.Add(widthBox))
             {
                 widthBox.SelectionChanged += PageLayoutScaleWidthBox_SelectionChanged;
                 widthBox.AddHandler(
@@ -457,7 +457,7 @@ public partial class MainWindow
 
         if (rendered.TryGetValue("Scale Height", out var heightControl) && heightControl is ComboBox heightBox)
         {
-            if (!_renderedPageLayoutCombosWired)
+            if (_wiredRenderedRibbonCombos.Add(heightBox))
             {
                 heightBox.SelectionChanged += PageLayoutScaleHeightBox_SelectionChanged;
                 heightBox.AddHandler(
@@ -470,7 +470,7 @@ public partial class MainWindow
 
         if (rendered.TryGetValue("Scale Percent", out var percentControl) && percentControl is ComboBox percentBox)
         {
-            if (!_renderedPageLayoutCombosWired)
+            if (_wiredRenderedRibbonCombos.Add(percentBox))
             {
                 percentBox.SelectionChanged += PageLayoutScalePercentBox_SelectionChanged;
                 percentBox.AddHandler(
@@ -480,8 +480,6 @@ public partial class MainWindow
                 percentBox.LostKeyboardFocus += PageLayoutScalePercentBox_LostKeyboardFocus;
             }
         }
-
-        _renderedPageLayoutCombosWired = true;
 
         // The rendered combos now exist; push the current sheet's scale values into them for display.
         SyncPageLayoutScaleToFitControls(_workbook.GetSheet(_currentSheetId));
@@ -547,6 +545,122 @@ public partial class MainWindow
             try { RegisterName(xName, target); }
             catch (System.ArgumentException) { /* already registered to this target — fine */ }
         }
+    }
+
+    /// <summary>Rendered controls of every group's full presentation, keyed by command name.</summary>
+    private IReadOnlyDictionary<string, Control> _fullRenderedRibbonControls =
+        new Dictionary<string, Control>(StringComparer.Ordinal);
+
+    /// <summary>Compact group presentations that already received the host wiring.</summary>
+    private readonly HashSet<FrameworkElement> _wiredRibbonGroupPresentations = [];
+
+    private bool _ribbonPresentationToolbarRefreshQueued;
+
+    /// <summary>
+    /// As the window narrows, a ribbon group swaps its full presentation for a compact one (Excel's
+    /// icon-only Clipboard, the narrower Font combos, Editing's small buttons). The shared renderer
+    /// builds that presentation fresh, so it carries none of the host wiring the full controls got at
+    /// materialization: dropdown chevrons and split zones, the Font/Number combos' items and commit
+    /// handlers, the imperatively-built gallery menus. Wire each compact presentation the first time
+    /// it appears and point the name lookups at whichever presentation is on screen.
+    /// </summary>
+    private void HookRibbonGroupPresentationChanges()
+    {
+        foreach (var item in RibbonTabs!.Items)
+        {
+            if (item is not TabItem { Content: DependencyObject content })
+                continue;
+
+            foreach (var host in EnumerateLogicalTree(content).OfType<RibbonGroupHost>().ToList())
+            {
+                host.PresentationChanged -= RibbonGroupHost_PresentationChanged;
+                host.PresentationChanged += RibbonGroupHost_PresentationChanged;
+                if (host.LayoutState is not RibbonAdaptiveGroupState.Full)
+                    RibbonGroupHost_PresentationChanged(host, EventArgs.Empty);
+            }
+        }
+    }
+
+    private void RibbonGroupHost_PresentationChanged(object? sender, EventArgs e)
+    {
+        if (sender is not RibbonGroupHost { Content: FrameworkElement presentation } host ||
+            host.LayoutState == RibbonAdaptiveGroupState.Collapsed)
+        {
+            return;
+        }
+
+        var rendered = CollectControlsByName(presentation);
+        if (host.LayoutState != RibbonAdaptiveGroupState.Full &&
+            _wiredRibbonGroupPresentations.Add(presentation))
+        {
+            WireCompactRibbonGroupPresentation(presentation, rendered);
+        }
+
+        if (rendered.Count == 0)
+            return;
+
+        var current = new Dictionary<string, Control>(_renderedRibbonControls, StringComparer.Ordinal);
+        foreach (var (name, control) in rendered)
+            current[name] = control;
+        _renderedRibbonControls = current;
+        RepointBackplaneNamesToRenderedControls(rendered);
+        QueueRibbonPresentationToolbarRefresh();
+    }
+
+    private void WireCompactRibbonGroupPresentation(
+        FrameworkElement presentation,
+        IReadOnlyDictionary<string, Control> rendered)
+    {
+        // Menus the host builds imperatively (Shapes, Format as Table, Table Styles galleries) live on
+        // the full presentation's buttons; share them with the compact copies.
+        foreach (var (name, control) in rendered)
+        {
+            if (control is ButtonBase { ContextMenu: null } button &&
+                _fullRenderedRibbonControls.TryGetValue(name, out var full) &&
+                full is ButtonBase { ContextMenu: { } fullMenu })
+            {
+                button.ContextMenu = fullMenu;
+            }
+        }
+
+        WireDeclarativeDropdownZones(presentation);
+        WireRenderedMenuOpenedHandlers(rendered);
+        WireRenderedFormatPainterDoubleClick(rendered);
+        PopulateAndWireRenderedHomeCombos(rendered);
+        PopulateAndWireRenderedPageLayoutCombos(rendered);
+        ApplyRenderedHomeBorderMenuIcons(rendered, replaceExisting: false);
+    }
+
+    // The swap happens during the ribbon panel's layout pass; re-sync the newly visible controls
+    // (font name, size, number format) with the selection once that pass is done.
+    private void QueueRibbonPresentationToolbarRefresh()
+    {
+        if (_ribbonPresentationToolbarRefreshQueued)
+            return;
+
+        _ribbonPresentationToolbarRefreshQueued = true;
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Loaded, () =>
+        {
+            _ribbonPresentationToolbarRefreshQueued = false;
+            InvalidateToolbarVisualState();
+            RefreshToolbarVisualState();
+        });
+    }
+
+    private static Dictionary<string, Control> CollectControlsByName(DependencyObject root)
+    {
+        var map = new Dictionary<string, Control>(StringComparer.Ordinal);
+        foreach (var element in EnumerateLogicalTree(root))
+        {
+            if (element is Control control &&
+                RibbonMetadata.TryGetCommandName(control, out var name) &&
+                !map.ContainsKey(name))
+            {
+                map[name] = control;
+            }
+        }
+
+        return map;
     }
 
     private static IEnumerable<DependencyObject> EnumerateLogicalTree(DependencyObject root)

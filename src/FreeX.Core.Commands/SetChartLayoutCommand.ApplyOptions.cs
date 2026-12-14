@@ -4,6 +4,9 @@ namespace FreeX.Core.Commands;
 
 public sealed partial class SetChartLayoutCommand
 {
+    private Chart3DViewModel? _previousThreeDView;
+    private bool _previousThreeDViewCaptured;
+
     private static void ApplyManualLayouts(ChartModel chart, ChartLayoutOptions options)
     {
         var clear = options.ClearManualLayouts;
@@ -30,6 +33,24 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisTitleLayout = options.YAxisTitleLayout;
     }
 
+    private static void ApplyThreeDViewOptions(ChartModel chart, ChartLayoutOptions options)
+    {
+        if (chart.Type != ChartType.ThreeDSurface ||
+            (options.ThreeDRotationX is null && options.ThreeDHeightPercent is null &&
+             options.ThreeDRotationY is null && options.ThreeDDepthPercent is null &&
+             options.ThreeDRightAngleAxes is null && options.ThreeDPerspective is null))
+            return;
+
+        var view = chart.ThreeDView ?? new Chart3DViewModel();
+        if (options.ThreeDRotationX is { } rotationX) view.RotationX = Math.Clamp(rotationX, -90, 90);
+        if (options.ThreeDHeightPercent is { } heightPercent) view.HeightPercent = Math.Clamp(heightPercent, 5, 500);
+        if (options.ThreeDRotationY is { } rotationY) view.RotationY = Math.Clamp(rotationY, 0, 360);
+        if (options.ThreeDDepthPercent is { } depthPercent) view.DepthPercent = Math.Clamp(depthPercent, 20, 2000);
+        if (options.ThreeDRightAngleAxes is { } rightAngleAxes) view.RightAngleAxes = rightAngleAxes;
+        if (options.ThreeDPerspective is { } perspective) view.Perspective = Math.Clamp(perspective, 0, 240);
+        chart.ThreeDView = view;
+    }
+
     private static void ApplyOptions(ChartModel chart, ChartLayoutOptions options)
     {
         if (options.Title is not null)
@@ -41,6 +62,7 @@ public sealed partial class SetChartLayoutCommand
         if (options.SecondaryAxisTitle is not null)
             chart.SecondaryAxisTitle = options.SecondaryAxisTitle;
         ApplyManualLayouts(chart, options);
+        ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
             chart.LegendEntries = options.LegendEntries.ToList();
         if (options.ChartTitleTextColor is not null)
@@ -143,6 +165,8 @@ public sealed partial class SetChartLayoutCommand
             ClearXAxisBounds(chart);
         if (options.ClearYAxisBounds)
             ClearYAxisBounds(chart);
+        if (options.ClearSecondaryAxisBounds)
+            ClearSecondaryAxisBounds(chart);
         if (options.XAxisMinimum is not null)
             chart.XAxisMinimum = FiniteOrNull(options.XAxisMinimum.Value);
         if (options.XAxisMaximum is not null)
@@ -243,6 +267,18 @@ public sealed partial class SetChartLayoutCommand
             chart.YAxisLineColor = options.YAxisLineColor;
         if (options.YAxisLineThickness is not null)
             chart.YAxisLineThickness = ClampFinite(options.YAxisLineThickness.Value, 0.5, 10);
+        if (options.SecondaryAxisMinimum is not null)
+            chart.SecondaryAxisMinimum = FiniteOrNull(options.SecondaryAxisMinimum.Value);
+        if (options.SecondaryAxisMaximum is not null)
+            chart.SecondaryAxisMaximum = FiniteOrNull(options.SecondaryAxisMaximum.Value);
+        if (options.SecondaryAxisMajorUnit is not null)
+            chart.SecondaryAxisMajorUnit = PositiveFiniteOrMin(options.SecondaryAxisMajorUnit.Value, double.Epsilon);
+        if (options.SecondaryAxisMinorUnit is not null)
+            chart.SecondaryAxisMinorUnit = PositiveFiniteOrMin(options.SecondaryAxisMinorUnit.Value, double.Epsilon);
+        if (options.SecondaryAxisLogScale is not null)
+            chart.SecondaryAxisLogScale = options.SecondaryAxisLogScale.Value;
+        if (options.SecondaryAxisNumberFormat is not null)
+            chart.SecondaryAxisNumberFormat = ValidEnumOrDefault(options.SecondaryAxisNumberFormat.Value, ChartDataLabelNumberFormat.General);
         if (options.LegendPosition is not null)
         {
             chart.LegendPosition = ValidEnumOrDefault(options.LegendPosition.Value, ChartLegendPosition.Right);

@@ -58,6 +58,13 @@ public static class StructuredReferenceResolver
             ? workbook.Sheets
             : currentSheet is not null ? [currentSheet] : [];
 
+        // Table1[[Field 4 ]] is the same column as Table1[Field 4 ]: Excel writes the inner
+        // bracket pair when a name has edge spaces or special characters, so one whole-selector
+        // bracket group is just an escaped single column name.
+        if (IsSingleBracketGroup(selector) && selector.Trim()[1..^1] is var inner &&
+            inner.IndexOf('[') < 0 && !inner.TrimStart().StartsWith('#'))
+            selector = inner;
+
         foreach (var sheet in sheets)
         {
             foreach (var table in sheet.StructuredTables)
@@ -613,6 +620,22 @@ public static class StructuredReferenceResolver
             {
                 liveMatch = index;
                 break;
+            }
+        }
+
+        // Excel keeps leading/trailing spaces in a column name ("Field 4 " is written
+        // Table1[[#This Row],[Field 4 ]]), but selector parsing trims the specifier, so a name
+        // that only differs by edge spaces still names that column when nothing matches exactly.
+        if (liveMatch < 0 && columnName.Length > 0)
+        {
+            var trimmedName = columnName.Trim();
+            for (var index = 0; index < table.Columns.Count; index++)
+            {
+                if (string.Equals(ColumnHeaderText(sheet, table, index).Trim(), trimmedName, StringComparison.OrdinalIgnoreCase))
+                {
+                    liveMatch = index;
+                    break;
+                }
             }
         }
 

@@ -476,9 +476,15 @@ internal static class XlsxStructuredTableWriter
         if (!hasCustomFilters && filterColumn.ColorFilter is { } colorFilter)
             element.Add(XlsxAutoFilterXmlCodec.WriteColorFilter(colorFilter, workbookNs, allocatedColorFilterDxfId));
 
+        if (!hasCustomFilters && filterColumn.IconFilter is { } iconFilter)
+            element.Add(XlsxAutoFilterXmlCodec.WriteIconFilter(iconFilter, workbookNs));
+
+        string[] excludedNativeFilterElements = filterColumn.IconFilter is null
+            ? ["filters", "customFilters", "dynamicFilter", "colorFilter"]
+            : ["filters", "customFilters", "dynamicFilter", "colorFilter", "iconFilter"];
         foreach (var nativeFilterXml in filterColumn.NativeFilterXmls)
         {
-            TryAddNativeTableElement(element, nativeFilterXml, workbookNs, "filters", "customFilters", "dynamicFilter", "colorFilter");
+            TryAddNativeTableElement(element, nativeFilterXml, workbookNs, excludedNativeFilterElements);
         }
 
         return element;

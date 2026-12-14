@@ -57,9 +57,11 @@ public static class SpreadsheetDisplayFormatter
             if (sheet is { IsProtected: true } && workbook is not null && IsHidden(cell, address, sheet, workbook))
                 return FormatFormulaBarValue(cell.Value, cell, address, sheet, workbook);
 
+            // Excel stores LET and LAMBDA parameters as "_xlpm.name" in the file but shows them bare.
+            var formulaText = cell.FormulaText.Replace("_xlpm.", "", StringComparison.OrdinalIgnoreCase);
             var formula = useR1C1ReferenceStyle
-                ? FormulaReferenceStyleService.ToR1C1(cell.FormulaText, address)
-                : cell.FormulaText;
+                ? FormulaReferenceStyleService.ToR1C1(formulaText, address)
+                : formulaText;
             return "=" + FormulaTextCultureAdapter.ToRegionalFormulaText(formula, culture ?? CultureInfo.CurrentCulture);
         }
 

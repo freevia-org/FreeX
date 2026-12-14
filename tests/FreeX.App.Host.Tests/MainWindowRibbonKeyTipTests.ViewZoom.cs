@@ -62,7 +62,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.OverlayBadgeTexts.Should().BeEmpty();
 
             harness.OpenRibbonMenu(Key.H, Key.B);
-            harness.HandleKeyTip(Key.S);
+            harness.HandleKeyTip(Key.Y);
 
             harness.KeyTipScope.Should().Be("Menu");
             harness.ActiveMenuItemSubmenuIsOpen("Line Style").Should().BeTrue();

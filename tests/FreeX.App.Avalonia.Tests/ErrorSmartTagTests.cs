@@ -1,7 +1,10 @@
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 
 using Avalonia;
+using Avalonia.Automation.Peers;
+using Avalonia.Automation.Provider;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Threading;
@@ -61,6 +64,68 @@ public sealed class ErrorSmartTagTests
                 window.Close();
             }
 
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BackgroundErrorCheckingOff_HidesIndicatorsAndSmartTag()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            var options = ((FreeXOptionsRuntimeSession)typeof(MainWindow)
+                .GetField("_optionsRuntimeSession", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!).LiveOptions;
+            var original = options.ErrorCheckingEnabled;
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var a1 = new CellAddress(sheet.Id, 1, 1);
+                sheet.SetCell(a1, new TextValue("123"));
+                window.Session.SelectCell(a1);
+
+                options.ErrorCheckingEnabled = false;
+                window.RefreshShellForTest();
+                await DrainAsync();
+                window.GetErrorIndicatorCode(a1).Should().BeNull("Enable background error checking is off");
+                window.ErrorSmartTagButtonForTest.Should().BeNull();
+
+                options.ErrorCheckingEnabled = true;
+                window.RefreshShellForTest();
+                await DrainAsync();
+                window.GetErrorIndicatorCode(a1).Should().NotBeNull();
+            }
+            finally
+            {
+                options.ErrorCheckingEnabled = original;
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SmartTagMenuItems_CanBeInvokedThroughAutomation()
+    {
+        await Session.Dispatch(() =>
+        {
+            var clicks = 0;
+            var item = new AccessibleMenuItem { Header = "Ignore Error" };
+            item.Click += (_, _) => clicks++;
+            var peer = ControlAutomationPeer.CreatePeerForElement(item);
+
+            peer.Should().BeAssignableTo<IInvokeProvider>("VoiceOver/AXPress needs the Invoke pattern");
+            ((IInvokeProvider)peer).Invoke();
+            clicks.Should().Be(1);
+
+            item.IsEnabled = false;
+            ((IInvokeProvider)peer).Invoke();
+            clicks.Should().Be(1, "a disabled item ignores automation presses");
             return true;
         }, CancellationToken.None);
     }

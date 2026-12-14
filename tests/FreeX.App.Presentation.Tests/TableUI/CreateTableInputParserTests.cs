@@ -27,6 +27,24 @@ public sealed class CreateTableInputParserTests
     }
 
     [Theory]
+    [InlineData("$A$1:$D$5")]
+    [InlineData("=$A$1:$D$5")]
+    [InlineData("A$1:$D5")]
+    public void TryParse_AcceptsAbsoluteReferencesLikeExcel(string rangeText)
+    {
+        CreateTableInputParser.TryParse(
+                SheetId,
+                rangeText,
+                firstRowHasHeaders: true,
+                tableStyleName: "TableStyleMedium2",
+                out var result,
+                out var issue)
+            .Should().BeTrue(issue.ToString());
+
+        result.Range.Should().Be(new GridRange(new CellAddress(SheetId, 1, 1), new CellAddress(SheetId, 5, 4)));
+    }
+
+    [Theory]
     [InlineData("", CreateTableInputParseIssue.MissingRange)]
     [InlineData("A1", CreateTableInputParseIssue.MinimumRows)]
     [InlineData("A1:C1", CreateTableInputParseIssue.MinimumRows)]

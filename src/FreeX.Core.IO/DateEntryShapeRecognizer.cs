@@ -73,6 +73,13 @@ public static class DateEntryShapeRecognizer
             hasColon |= c == ':';
         }
 
+        // One number next to a month name ("4-Jul", "Jul 4", "May 5") is a year-less date in
+        // Excel; the caller's DateTime parse rejects anything that is not really a month.
+        if (digitGroups == 1 && hasLetter && !hasColon && LooksLikeDayAndMonthName(field))
+        {
+            return true;
+        }
+
         if (digitGroups < 2)
         {
             return false;
@@ -102,5 +109,33 @@ public static class DateEntryShapeRecognizer
         // two-digit-group decimal like "3.14" or "1.5" would otherwise be misparsed as a date
         // instead of a number.
         return hasSlashOrDashSeparator;
+    }
+
+    private static bool LooksLikeDayAndMonthName(ReadOnlySpan<char> field)
+    {
+        // Exactly one run of letters (the month) and one run of digits, joined by '-', '/' or a
+        // space: "4-Jul", "Jul 4", "4 July". Rules out "Item-5"-style text only via the caller's
+        // month-name parse, but keeps codes such as "A1" or "Q1" (no separator) out entirely.
+        var letterRuns = 0;
+        var inLetters = false;
+        var hasSeparator = false;
+        foreach (var c in field.Trim())
+        {
+            if (char.IsLetter(c))
+            {
+                if (!inLetters)
+                    letterRuns++;
+                inLetters = true;
+                continue;
+            }
+
+            inLetters = false;
+            if (c is '-' or '/' or ' ')
+                hasSeparator = true;
+            else if (!char.IsDigit(c) && c != '.')
+                return false;
+        }
+
+        return letterRuns == 1 && hasSeparator;
     }
 }

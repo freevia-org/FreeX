@@ -1,0 +1,629 @@
+[
+ {
+  "name": "grid-number-format-shortcuts",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2"
+   },
+   {
+    "keys": "^+4"
+   },
+   {
+    "select": "B3"
+   },
+   {
+    "keys": "^+5"
+   },
+   {
+    "select": "B4"
+   },
+   {
+    "keys": "^+1"
+   },
+   {
+    "select": "C2"
+   },
+   {
+    "keys": "^+3"
+   },
+   {
+    "select": "C3"
+   },
+   {
+    "keys": "^+2"
+   },
+   {
+    "select": "C4"
+   },
+   {
+    "keys": "^+6"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-general-shortcut",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2:C4"
+   },
+   {
+    "keys": "^+4"
+   },
+   {
+    "keys": "^+`"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-outline-border-shortcut",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keys": "^+7"
+   },
+   {
+    "select": "B2:B3"
+   },
+   {
+    "keys": "^+-"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-fill-down-right-shortcuts",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "D2:D6"
+   },
+   {
+    "keys": "^d"
+   },
+   {
+    "select": "A5:C5"
+   },
+   {
+    "keys": "^r"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-ctrl-enter-fill-selection",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F2:G4"
+   },
+   {
+    "type": "7"
+   },
+   {
+    "keys": "^{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-alt-enter-newline",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F2"
+   },
+   {
+    "type": "line1"
+   },
+   {
+    "keys": "%{ENTER}"
+   },
+   {
+    "type": "line2"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-copy-paste",
+  "area": "Grid/Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "F10"
+   },
+   {
+    "keys": "^v"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-cut-paste",
+  "area": "Grid/Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:D2"
+   },
+   {
+    "keys": "^x"
+   },
+   {
+    "select": "A9"
+   },
+   {
+    "keys": "^v"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-paste-values",
+  "area": "Grid/Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "D2:D4"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "F2"
+   },
+   {
+    "keyTips": "H V V"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-undo-redo",
+  "area": "Grid/Undo",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "select": "B2"
+   },
+   {
+    "type": "99",
+    "keys": "{ENTER}"
+   },
+   {
+    "keys": "^z"
+   },
+   {
+    "keys": "^z"
+   },
+   {
+    "keys": "^y"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-hide-rows-cols-shortcuts",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A3"
+   },
+   {
+    "keys": "^9"
+   },
+   {
+    "select": "C1"
+   },
+   {
+    "keys": "^0"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-delete-row-dialog",
+  "area": "Grid/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A3"
+   },
+   {
+    "keys": "^-"
+   },
+   {
+    "wait": 400,
+    "keys": "%r{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-insert-column-dialog",
+  "area": "Grid/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keys": "^+="
+   },
+   {
+    "wait": 400,
+    "keys": "%c{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-filter-shortcut",
+  "area": "Grid/Data",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2"
+   },
+   {
+    "keys": "^+l"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-create-table",
+  "area": "Grid/Data",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2"
+   },
+   {
+    "keys": "^t"
+   },
+   {
+    "wait": 600,
+    "dialog": "accept"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-autosum-shortcut",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C5"
+   },
+   {
+    "keys": "%="
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-copy-formula-above",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "D6"
+   },
+   {
+    "keys": "^'"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-repeat-last-action",
+  "area": "Grid/Undo",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "select": "B1"
+   },
+   {
+    "keys": "{F4}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-entry-parsing",
+  "area": "Grid/Entry",
+  "seed": {
+   "Sheet1": {}
+  },
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "1/2/2026",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "50%",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "$1,234.50",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1e5",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "007",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "'007",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1 1/2",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "TRUE",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "3:45 PM",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1,000",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "(5)",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "-5%",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "12:30:45",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "2026-03-04",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "4-Jul",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1.5E-3",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "\u20ac5",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "0 3/4",
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-formula-entry",
+  "area": "Grid/Formulas",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=SUM(B2:B4)",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=AVERAGE(C2:C4)",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=D2/B2",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=IF(B2>5,\"big\",\"small\")",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=TEXT(C2,\"0.0%\")",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=B2&A2",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=1/0",
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=sum(b2:b4)*2",
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-edit-f2-append",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keys": "{F2}"
+   },
+   {
+    "type": " juice"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-escape-cancels-entry",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "type": "zzz"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "grid-tab-enter-navigation",
+  "area": "Grid/Entry",
+  "seed": {
+   "Sheet1": {}
+  },
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "a"
+   },
+   {
+    "keys": "{TAB}"
+   },
+   {
+    "type": "b"
+   },
+   {
+    "keys": "{TAB}"
+   },
+   {
+    "type": "c"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "d"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ }
+]

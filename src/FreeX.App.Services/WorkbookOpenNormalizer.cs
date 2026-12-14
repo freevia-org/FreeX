@@ -1,3 +1,4 @@
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
@@ -10,6 +11,48 @@ public static class WorkbookOpenNormalizer
             return;
 
         workbook.Sheets[0].Name = CreateExcelCompatibleSheetName(displayName);
+    }
+
+    /// <summary>
+    /// Excel sizes every row that has no stored height (no <c>ht</c> in the file) to the tallest
+    /// font in it when the file opens, so a 16 pt title row written by a script or another app
+    /// comes up tall enough for its text. Rows with a stored height keep it, and only cells with a
+    /// value count (merged cells are ignored, as in Excel's AutoFit).
+    /// </summary>
+    public static void ApplyAutoRowHeightsForLargerFonts(Workbook workbook)
+    {
+        foreach (var sheet in workbook.Sheets)
+        {
+            if (sheet.IsChartsheet)
+                continue;
+
+            Dictionary<uint, double>? tallestFontByRow = null;
+            foreach (var (address, cell) in sheet.EnumerateCells())
+            {
+                if (cell.Value is BlankValue || sheet.RowHeights.ContainsKey(address.Row))
+                    continue;
+
+                var fontSize = workbook.GetStyle(cell.StyleId).FontSize;
+                if (fontSize <= 0 || sheet.IsMerged(address))
+                    continue;
+
+                tallestFontByRow ??= [];
+                if (!tallestFontByRow.TryGetValue(address.Row, out var tallest) || fontSize > tallest)
+                    tallestFontByRow[address.Row] = fontSize;
+            }
+
+            if (tallestFontByRow is null)
+                continue;
+
+            foreach (var (row, fontSize) in tallestFontByRow)
+            {
+                var height = Math.Min(
+                    AutoFitSizingService.MaximumRowHeight,
+                    Free.Shared.AppServices.FontSizePlanner.EstimateFittingRowHeight(fontSize));
+                if (height > sheet.DefaultRowHeight)
+                    sheet.RowHeights[row] = height;
+            }
+        }
     }
 
     public static bool IsTextWorkbookExtension(string extension) =>

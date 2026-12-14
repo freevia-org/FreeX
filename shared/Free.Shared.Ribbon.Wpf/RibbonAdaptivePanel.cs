@@ -26,6 +26,9 @@ public sealed class RibbonGroupHost : ContentControl
     /// can identify the host without reaching into its private group model.</summary>
     public string GroupName => _group.Header;
 
+    /// <summary>The group's stable definition id (matched by a tab's scaling policy).</summary>
+    public string GroupId => _group.Id;
+
     /// <summary>
     /// Raised after the host swaps between its full, compact, or collapsed presentation.
     /// App-specific gallery surfaces use this to populate each newly materialized compact tree.
@@ -289,6 +292,9 @@ public sealed class RibbonAdaptivePanel : Panel
     // the preserved expanded group so a previously collapsed surface cannot under-plan and clip.
     public bool RefreshFullWidthsFromFullContent { get; set; }
 
+    /// <summary>The tab's authored Office reduction sequence, if any (see <see cref="RibbonTab.ScalingPolicy"/>).</summary>
+    public IReadOnlyList<RibbonScalingStep>? ScalingPolicy { get; set; }
+
     protected override Size MeasureOverride(Size availableSize)
     {
         var children = Children.Cast<UIElement>().ToList();
@@ -332,9 +338,10 @@ public sealed class RibbonAdaptivePanel : Panel
                         entry.Host.MeasureWidth(RibbonAdaptiveGroupState.SmallWithLabels, infinite, fitAvailable),
                         entry.Host.MeasureWidth(RibbonAdaptiveGroupState.IconOnly, infinite, fitAvailable),
                         RibbonGroupHost.CollapsedWidth,
-                        entry.Host.GroupName))
+                        entry.Host.GroupId))
                     .ToList(),
-                fixedChromeWidth: nonHostWidth + spacing);
+                fixedChromeWidth: nonHostWidth + spacing,
+                scalingPolicy: ScalingPolicy);
 
             for (var index = 0; index < orderedHosts.Count; index++)
                 orderedHosts[index].Host.LayoutState = orderedStates[index];
@@ -352,7 +359,14 @@ public sealed class RibbonAdaptivePanel : Panel
             {
                 child.Measure(infinite);
                 if (child is RibbonGroupHost expandedHost)
+                {
                     expandedHost.LayoutWidth = expandedHost.MeasureWidth(expandedHost.LayoutState, infinite, fitAvailable);
+                    // Measuring the presentation directly can leave the host's own DesiredSize at the
+                    // width of the presentation it showed before; WPF then arranges the host at that
+                    // stale, wider size (and overlaps its neighbours). Measure the host at its layout
+                    // width so its DesiredSize matches the slot ArrangeOverride gives it.
+                    expandedHost.Measure(new Size(expandedHost.LayoutWidth, availableSize.Height));
+                }
             }
         }
 

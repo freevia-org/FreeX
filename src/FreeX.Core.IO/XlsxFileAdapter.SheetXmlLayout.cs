@@ -424,8 +424,7 @@ public sealed partial class XlsxFileAdapter
             IsTruthy(sheetView?.Attribute("showFormulas")?.Value),
             !IsFalse(sheetView?.Attribute("showZeros")?.Value),
             IsTruthy(sheetView?.Attribute("rightToLeft")?.Value),
-            XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(
-                sheetFormatPr?.Attribute("defaultColWidth")?.Value),
+            ReadDefaultColumnWidth(sheetFormatPr),
             ReadDefaultRowHeight(sheetFormatPr, stylesXml),
             XlsxWorksheetLayoutMetadataReader.ReadWorksheetSheetFormatMetadata(sheetFormatPr),
             XlsxWorksheetLayoutMetadataReader.ReadWorksheetDimensionMetadata(dimension),
@@ -923,5 +922,18 @@ public sealed partial class XlsxFileAdapter
     private static bool IsSupportedFontSize(double fontSize) =>
         double.IsFinite(fontSize) && fontSize is >= 1 and <= 409;
 
-}
 
+    // Excel sizes unset columns from defaultColWidth, or failing that from baseColWidth: base
+    // digits plus 5 pixels of padding and gridline, rounded up to a multiple of 8 pixels
+    // (baseColWidth 8 gives the familiar 64 px / 8.43; baseColWidth 10 gives 80 px / 10.71).
+    private static double? ReadDefaultColumnWidth(System.Xml.Linq.XElement? sheetFormatPr)
+    {
+        if (XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(sheetFormatPr?.Attribute("defaultColWidth")?.Value) is { } explicitWidth)
+            return explicitWidth;
+        if (!uint.TryParse(sheetFormatPr?.Attribute("baseColWidth")?.Value, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var baseWidth) || baseWidth == 8 || baseWidth > 255)
+            return null;
+        var pixels = Math.Ceiling((baseWidth * 7.0 + 5.0) / 8.0) * 8.0;
+        return Math.Round(ExcelColumnWidthConverter.PixelsToColumnWidth(pixels), 2, MidpointRounding.AwayFromZero);
+    }
+}

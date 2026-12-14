@@ -254,7 +254,7 @@ public sealed partial class MainWindow
     private Task ShowChartYAxisFormatDialog() =>
         ShowChartAxisFormatDialog(useXAxis: false, UiText.Get("ChartAxisFormat_YAxisTitle"));
 
-    private async Task ShowChartAxisFormatDialog(bool useXAxis, string commandLabel)
+    private async Task ShowChartAxisFormatDialog(bool useXAxis, string commandLabel, bool useSecondaryAxis = false)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -267,7 +267,13 @@ public sealed partial class MainWindow
             return;
         }
 
-        var current = ChartAxisPlanner.Read(chart, useXAxis);
+        if (useSecondaryAxis && !ChartTypeSupport.SupportsSecondaryAxis(chart.Type))
+        {
+            RefreshShell(UiText.Get("ChartLoc_AxisNoAxesToFormat"));
+            return;
+        }
+
+        var current = ChartAxisPlanner.Read(chart, useXAxis, useSecondaryAxis);
         var result = await ShowChartAxisFormatDialogAsync(current, commandLabel);
         if (result is not { } edited)
             return;
@@ -408,7 +414,7 @@ public sealed partial class MainWindow
                 return;
             }
 
-            dialog.Close((ChartAxisInput?)input);
+            dialog.Close((ChartAxisInput?)(input with { UseSecondaryAxis = state.UseSecondaryAxis }));
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartAxisInput?)null);
 
@@ -471,13 +477,13 @@ public sealed partial class MainWindow
         var body = new StackPanel
         {
             Spacing = 0,
-            Children =
-            {
-                MakeAxisDescriptorGroup(axisOptionsSection, axisOptionsPanel),
-                MakeAxisDescriptorGroup(gridlinesSection, gridlinePanel),
-                MakeAxisDescriptorGroup(tickMarksSection, tickMarksPanel),
-            },
         };
+        body.Children.Add(MakeAxisDescriptorGroup(axisOptionsSection, axisOptionsPanel));
+        if (!state.UseSecondaryAxis)
+        {
+            body.Children.Add(MakeAxisDescriptorGroup(gridlinesSection, gridlinePanel));
+            body.Children.Add(MakeAxisDescriptorGroup(tickMarksSection, tickMarksPanel));
+        }
 
         // The three WPF groups are taller than the 660px window, so the body scrolls in the space above
         // the button row instead of being clipped.

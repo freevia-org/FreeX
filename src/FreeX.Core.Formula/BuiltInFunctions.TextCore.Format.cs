@@ -54,6 +54,14 @@ public static partial class BuiltInFunctions
         if (val is TextValue numericLooking && fmt.Length > 0 && !fmt.Contains('@') &&
             ExcelTextNumberParser.TryParse(numericLooking.Value, out var parsedNumber, uses1904DateSystem))
             return TextResult(NumberFormatter.Format(new NumberValue(parsedNumber), fmt, uses1904DateSystem));
+        // Excel formats a logical through the format's text section, as the text TRUE/FALSE
+        // (TEXT(TRUE,";;;\"hi\"") = "hi", TEXT(TRUE,"-@-") = "-TRUE-"); a numeric-only format leaves it as is.
+        if (val is BoolValue logical)
+            return TextFormatValue(new TextValue(logical.Value ? "TRUE" : "FALSE"), fmt, uses1904DateSystem);
+        // TEXT(x,"General") uses Excel's 11-character General rendering, with no column to widen into:
+        // TEXT(1E+11,"General") = "1E+11", TEXT(1.2345678912,"General") = "1.234567891".
+        if (val is NumberValue generalNumber && fmt.Trim().Equals("General", StringComparison.OrdinalIgnoreCase))
+            return TextResult(NumberFormatter.FormatTextFunctionGeneral(generalNumber.Value));
         if (val is NumberValue or DateTimeValue or TextValue)
         {
             var formatted = NumberFormatter.Format(val, fmt, uses1904DateSystem);

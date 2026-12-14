@@ -6303,7 +6303,7 @@ public sealed class WorkbookSessionTests
             "Opened .fxl.",
             IsFallback: false));
         session.SelectCell(a1);
-        session.SetSelectedRangeFontSize(10);
+        session.SetSelectedRangeFontSize(11);
 
         var result = session.IncreaseSelectedRangeFontSize();
 

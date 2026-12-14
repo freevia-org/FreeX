@@ -169,6 +169,27 @@ for entry in "$app/Contents/MacOS"/*; do
 done
 test -L "$dotnet_dir/libhostfxr.dylib"
 
+# A sandboxed app cannot load code from outside its bundle. A .NET SDK from Homebrew ships runtime
+# libraries linked against /opt/homebrew (for example libSystem.IO.Compression.Native against
+# brotli), which makes every .xlsx open fail in the sandbox. Refuse any such link; a library's own
+# install name (otool -D) is not a load and is ignored.
+foreign_links=""
+while IFS= read -r -d '' code; do
+  if is_macho "$code"; then
+    own_id="$(otool -D "$code" 2>/dev/null | sed -n '2p')"
+    while IFS= read -r dep; do
+      if [[ -n "$dep" && "$dep" != "$own_id" && ( "$dep" == /opt/homebrew/* || "$dep" == /usr/local/* ) ]]; then
+        foreign_links+="  ${code#"$app/"} -> $dep"$'\n'
+      fi
+    done < <(otool -L "$code" | tail -n +2 | awk '{print $1}')
+  fi
+done < <(find "$app/Contents" -type f -print0)
+if [[ -n "$foreign_links" ]]; then
+  echo "Native code links outside the bundle, which the App Sandbox blocks. Build with the official Microsoft .NET SDK, not Homebrew's:" >&2
+  printf '%s' "$foreign_links" >&2
+  exit 1
+fi
+
 entitlements="$stage_root/FreeX.entitlements"
 if [[ "$adhoc" == "true" ]]; then
   # Without a provisioning profile the identifier keys cannot be granted; drop them.

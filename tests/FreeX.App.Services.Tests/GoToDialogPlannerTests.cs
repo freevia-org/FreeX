@@ -206,4 +206,40 @@ public sealed class GoToDialogPlannerTests
 
         GoToDialogPlanner.TryParseReferenceRange(text, sheetId, null, out _).Should().BeFalse();
     }
+
+    [Fact]
+    public void ResolveAgainstLiveWorkbook_KeepsRangeOnExistingSheet()
+    {
+        var sheet = SheetId.New();
+        var range = new GridRange(new CellAddress(sheet, 2, 2), new CellAddress(sheet, 4, 3));
+
+        GoToDialogPlanner.ResolveAgainstLiveWorkbook(range, sheet, sheet, id => id.Equals(sheet))
+            .Should().Be(range);
+    }
+
+    [Fact]
+    public void ResolveAgainstLiveWorkbook_MovesUnqualifiedRangeToActiveSheetWhenWorkbookWasReplaced()
+    {
+        // Ctrl+G pressed while a startup file open was still loading: the dialog parsed "B2:C4"
+        // against the blank startup workbook's sheet, and the open finished inside the modal loop.
+        var replacedSheet = SheetId.New();
+        var liveSheet = SheetId.New();
+        var range = new GridRange(new CellAddress(replacedSheet, 2, 2), new CellAddress(replacedSheet, 4, 3));
+
+        var resolved = GoToDialogPlanner.ResolveAgainstLiveWorkbook(range, replacedSheet, liveSheet, id => id.Equals(liveSheet));
+
+        resolved.Should().Be(new GridRange(new CellAddress(liveSheet, 2, 2), new CellAddress(liveSheet, 4, 3)));
+    }
+
+    [Fact]
+    public void ResolveAgainstLiveWorkbook_DropsReferenceToAnotherSheetThatNoLongerExists()
+    {
+        var dialogSheet = SheetId.New();
+        var otherSheet = SheetId.New();
+        var liveSheet = SheetId.New();
+        var range = new GridRange(new CellAddress(otherSheet, 1, 1), new CellAddress(otherSheet, 1, 1));
+
+        GoToDialogPlanner.ResolveAgainstLiveWorkbook(range, dialogSheet, liveSheet, id => id.Equals(liveSheet))
+            .Should().BeNull();
+    }
 }

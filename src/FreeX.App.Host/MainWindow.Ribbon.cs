@@ -827,6 +827,11 @@ public partial class MainWindow
         }
     }
 
+    private static bool IsLargeSplitPrimaryPart(FrameworkElement element) =>
+        element.ReadLocalValue(FrameworkElement.HeightProperty) is double height &&
+        height is > 0 and < 76 &&
+        element.Parent is Grid { RowDefinitions.Count: 2 };
+
     private static void NormalizeRibbonButtonSizeForCommandIcons(ButtonBase button, bool tall)
     {
         if (button is not FrameworkElement element || !ContainsRibbonCommandIcon(button.Content))
@@ -836,7 +841,10 @@ public partial class MainWindow
         {
             var tallLabel = GetRibbonButtonDisplayLabel(button);
             element.Width = Math.Max(element.Width is > 0 ? element.Width : 0, GetLargeRibbonCommandWidth(tallLabel));
-            element.Height = Math.Max(element.Height is > 0 ? element.Height : 0, 76);
+            // The primary part of a large split button is rendered shorter than 76 so it fits above
+            // its drop-down part; stretching it back clipped the caption ("Paste" read as "P...").
+            if (!IsLargeSplitPrimaryPart(element))
+                element.Height = Math.Max(element.Height is > 0 ? element.Height : 0, 76);
             SetRibbonCompactWidths(button, element.Width, 38);
             return;
         }
@@ -1296,7 +1304,8 @@ public partial class MainWindow
         {
             case RibbonCommandLayoutKind.Large:
                 button.Width = Math.Max(button.Width is > 0 ? button.Width : 0, GetLargeRibbonCommandWidth(GetRibbonButtonDisplayLabel(button)));
-                button.Height = 76;
+                if (!IsLargeSplitPrimaryPart(button))
+                    button.Height = 76;
                 button.Padding = new Thickness(3, 2, 3, 2);
                 button.VerticalAlignment = System.Windows.VerticalAlignment.Center;
                 break;

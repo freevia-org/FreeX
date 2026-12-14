@@ -83,7 +83,14 @@ public sealed record RibbonComboBox(RibbonCommandId CommandId, string Label)
 }
 
 public sealed record RibbonSplitButton(RibbonCommandId CommandId, string Label, RibbonMenu Menu)
-    : RibbonControl(CommandId, Label);
+    : RibbonControl(CommandId, Label)
+{
+    /// <summary>
+    /// The main part toggles and shows its checked state, like Excel's Underline: clicking it
+    /// underlines, while its key tip opens the menu.
+    /// </summary>
+    public bool IsToggle { get; init; }
+}
 
 public enum RibbonDropdownPresentationKind
 {

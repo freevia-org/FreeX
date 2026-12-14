@@ -867,7 +867,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private CellAddress? _selectionExtensionAnchor;
     private CellAddress? _selectionExtensionCursor;
     private bool _endMode;
-    private bool _lastWorksheetNavigationWasTab;
+    private uint? _tabRunStartColumn;
     private bool _autofillDragging;
     private GridRange? _autofillSourceRange;
     private CellAddress? _autofillTarget;
@@ -1746,6 +1746,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _ribbonControl = ribbon;
         ConfigureWorksheetRibbonFlyouts(ribbon);
         ribbon.Loaded += (_, _) => ConfigureWorksheetRibbonFlyouts(ribbon);
+        // Narrow windows show groups in compact forms built after this point; give them the same
+        // color flyouts and combo focus handling.
+        ribbon.AddHandler(
+            AvaloniaRibbonRenderer.GroupPresentationShownEvent,
+            (_, args) => ConfigureWorksheetRibbonFlyouts(args.Presentation));
 
         var formulaBar = BuildToolbar();
 
@@ -5911,16 +5916,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        // Size the ComboBox to exactly ArrowButtonWidth so it looks like Excel's in-cell
-        // dropdown-arrow button (a narrow button with a chevron, flush with the cell's right edge).
-        var btnWidth = Math.Max(DataValidationDropdownPlanner.MinimumWidth,
-            DataValidationAffordancePlanner.ArrowButtonWidth * zoomFactor);
-        var btnHeight = Math.Max(DataValidationDropdownPlanner.MinimumHeight, plan.Bounds.Height);
-        var btnLeft = left + width - btnWidth;
+        // Use the shared zoom-aware geometry so the button matches WPF and stays within narrow cells.
+        var arrowRect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            left, top, width, height, zoomFactor);
+        var btnWidth = arrowRect.Width;
+        var btnHeight = Math.Max(DataValidationDropdownPlanner.MinimumHeight, arrowRect.Height);
 
         var dropdown = CreateDataValidationDropdown(plan, btnWidth, btnHeight);
-        Canvas.SetLeft(dropdown, btnLeft);
-        Canvas.SetTop(dropdown, plan.Bounds.Top);
+        Canvas.SetLeft(dropdown, arrowRect.Left);
+        Canvas.SetTop(dropdown, arrowRect.Top);
         overlay.Children.Add(dropdown);
         _activeDataValidationDropdown = dropdown;
     }
@@ -5997,7 +6001,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             SelectedItem = plan.SelectedItem,
             Width = width,
             Height = height,
-            MinWidth = DataValidationDropdownPlanner.MinimumWidth,
+            MinWidth = Math.Min(DataValidationDropdownPlanner.MinimumWidth, width),
             MinHeight = DataValidationDropdownPlanner.MinimumHeight,
             MaxDropDownHeight = 220,
             Padding = new Thickness(0),
@@ -7279,6 +7283,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var textTop = top + gridlineInset + textSlotOffset;
 
             var cellRight = left + colWidth;
+            var spillLeft = textLeft;
+            var spillRight = textLeft + overflowExtentWidth;
             if (effectiveAlignment is CellHAlign.Left or CellHAlign.General or CellHAlign.Center)
             {
                 var rightLimit = ResolveOverflowRightLimit(
@@ -7289,6 +7295,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                spillRight = Math.Min(rightLimit, spillRight);
+                AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, Math.Max(cellRight, textLeft), spillRight, cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
                     layer,
                     cell,
@@ -7318,6 +7326,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     colMetrics,
                     zoomFactor,
                     renderingViewport);
+                spillLeft = Math.Max(leftLimit, spillLeft);
+                AddSpilledTextGridlineErasers(layer, cell.Row, colMetrics, colLeftByCol, top, rowHeight, spillLeft, Math.Min(left, textLeft + overflowExtentWidth), cellsByAddress, zoomFactor);
                 AddCellTextOverflowExtension(
                     layer,
                     cell,
@@ -7346,6 +7356,65 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AvaloniaGrid.SetColumn(layer, 0);
         AvaloniaGrid.SetColumnSpan(layer, grid.ColumnDefinitions.Count);
         grid.Children.Add(layer);
+    }
+
+    // Excel hides the vertical gridlines that text spilling into blank neighbours crosses. Each
+    // Avalonia cell paints its own right gridline inside its box, so cover the crossed edges in the
+    // overflow layer (below the selection overlay, above the cells) before the spilled text is
+    // added. Edges beside a fill, an authored border or a comment marker are left alone; the WPF
+    // grid does the same in GridView.HideGridlinesUnderSpilledText.
+    private void AddSpilledTextGridlineErasers(
+        Canvas layer,
+        uint row,
+        IReadOnlyList<ColMetric> colMetrics,
+        IReadOnlyDictionary<uint, double> colLeftByCol,
+        double rowTop,
+        double rowHeight,
+        double textLeft,
+        double textRight,
+        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellsByAddress,
+        double zoomFactor)
+    {
+        if (!_session.IsShowingGridlines || _activeSheetHasBackgroundImage || textRight - textLeft <= 1)
+            return;
+
+        var thickness = Math.Max(1, zoomFactor);
+        var theme = _session.Workbook.Theme;
+        for (var index = 0; index < colMetrics.Count - 1; index++)
+        {
+            var column = colMetrics[index];
+            if (!colLeftByCol.TryGetValue(column.Col, out var columnLeft))
+                continue;
+
+            var edgeX = columnLeft + GetDisplayedColumnWidth(column, zoomFactor);
+            if (edgeX >= textRight)
+                break;
+            if (!CellSurfaceGridlinePlanner.IsEdgeCrossedBySpilledText(edgeX, textLeft, textRight))
+                continue;
+
+            var hasLeftCell = cellsByAddress.TryGetValue((row, column.Col), out var leftCell);
+            var hasRightCell = cellsByAddress.TryGetValue((row, colMetrics[index + 1].Col), out var rightCell);
+            if ((hasLeftCell && leftCell.HasComment) ||
+                (hasRightCell && rightCell.HasComment) ||
+                !CellSurfaceGridlinePlanner.CanHideGridlineUnderSpilledText(
+                    hasLeftCell ? leftCell.Style : null,
+                    hasRightCell ? rightCell.Style : null,
+                    theme))
+            {
+                continue;
+            }
+
+            var eraser = new AvaloniaRectangle
+            {
+                Width = thickness,
+                Height = Math.Max(0, rowHeight - thickness),
+                Fill = Brushes.White,
+                IsHitTestVisible = false,
+            };
+            Canvas.SetLeft(eraser, edgeX - thickness);
+            Canvas.SetTop(eraser, rowTop);
+            layer.Children.Add(eraser);
+        }
     }
 
     private double ResolveOverflowRightLimit(
@@ -10092,13 +10161,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
         else if (intent.Action == ExcelEditKeyAction.CommitAndMove && intent.Target is { } target)
         {
-            var enterAfterTab = args.Key == Key.Enter && _lastWorksheetNavigationWasTab;
-            _lastWorksheetNavigationWasTab = args.Key == Key.Tab;
+            var tabRunStart = _tabRunStartColumn;
+            _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(args.Key == Key.Tab, tabRunStart, address);
+            var enterAfterTab = args.Key == Key.Enter && tabRunStart is not null;
             var adjustedTarget = ExcelWorksheetNavigationPlanner.AdjustTargetPastMerge(
                 _session.Workbook.GetSheet(address.Sheet),
                 address,
                 enterAfterTab
-                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address)
+                    ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(address, tabRunStart!.Value)
                     : target);
             CommitInlineCellEdit(address, adjustedTarget, args.Key, args.KeyModifiers.HasFlag(KeyModifiers.Shift));
             args.Handled = true;
@@ -28995,14 +29065,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return false;
         }
 
-        var btnWidth = Math.Max(
-            DataValidationDropdownPlanner.MinimumWidth,
-            DataValidationAffordancePlanner.ArrowButtonWidth * GetActiveZoomFactor());
+        var zoomFactor = GetActiveZoomFactor();
+        var arrowRect = DataValidationAffordancePlanner.GetArrowButtonRect(
+            left, top, width, height, zoomFactor);
+        var btnWidth = arrowRect.Width;
         var btnHeight = Math.Max(DataValidationDropdownPlanner.MinimumHeight, height);
         var plan = new DataValidationDropdownPlan(
             items,
             SelectedItem: null,
-            new DataValidationDropdownBounds(left + width - btnWidth, top, btnWidth, btnHeight));
+            new DataValidationDropdownBounds(arrowRect.Left, arrowRect.Top, btnWidth, btnHeight));
         var dropdown = CreateDataValidationDropdown(plan, btnWidth, btnHeight);
         Canvas.SetLeft(dropdown, plan.Bounds.Left);
         Canvas.SetTop(dropdown, plan.Bounds.Top);
@@ -29341,8 +29412,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (resolution is not { } resolvedNavigation)
             return;
-        var enterAfterTab = navigationKey == ExcelWorksheetNavigationKey.Enter && _lastWorksheetNavigationWasTab;
-        _lastWorksheetNavigationWasTab = navigationKey == ExcelWorksheetNavigationKey.Tab;
+        var tabRunStart = _tabRunStartColumn;
+        _tabRunStartColumn = ExcelWorksheetNavigationPlanner.NextTabRunStartColumn(navigationKey == ExcelWorksheetNavigationKey.Tab, tabRunStart, current);
+        var enterAfterTab = navigationKey == ExcelWorksheetNavigationKey.Enter && tabRunStart is not null;
 
         // Presentation owns traversal order, multi-area wrapping, and merged-cell eligibility.
         // Avalonia retains native key conversion and applies only the returned active-cell target.
@@ -29365,7 +29437,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var navigationTarget = enterAfterTab
-            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current)
+            ? ExcelWorksheetNavigationPlanner.GetEnterAfterTabTarget(current, tabRunStart!.Value)
             : resolvedNavigation.Target;
 
         // Arrow/Tab/Enter navigation on a protected sheet must SKIP a locked cell it would

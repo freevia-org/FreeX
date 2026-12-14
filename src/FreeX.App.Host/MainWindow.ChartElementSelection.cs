@@ -40,6 +40,9 @@ public partial class MainWindow
             case ChartElementFormatTarget.YAxis:
                 ShowChartAxisFormatDialog(useXAxis: false);
                 break;
+            case ChartElementFormatTarget.SecondaryAxis:
+                ShowChartAxisFormatDialog(useXAxis: false, useSecondaryAxis: true);
+                break;
             case ChartElementFormatTarget.DataSeries:
                 ShowChartSeriesFormatDialog();
                 break;

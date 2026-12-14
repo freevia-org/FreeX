@@ -46,22 +46,24 @@ public sealed record HomeBorderLineStyleCatalogItem(
 /// </summary>
 public static class HomeBorderMenuCatalog
 {
+    // Key tips match desktop Excel's Borders menu (Alt, H, B, then O = Bottom, P = Top, S = Outside,
+    // T = Thick Outside, ...). Inside Borders is FreeX-only and takes an unused letter.
     public static readonly IReadOnlyList<HomeBorderMenuCatalogItem> Presets =
     [
-        Item("Bottom Border", "B", HomeBorderMenuSection.Presets),
-        Item("Top Border", "T", HomeBorderMenuSection.Presets),
+        Item("Bottom Border", "O", HomeBorderMenuSection.Presets),
+        Item("Top Border", "P", HomeBorderMenuSection.Presets),
         Item("Left Border", "L", HomeBorderMenuSection.Presets),
         Item("Right Border", "R", HomeBorderMenuSection.Presets),
         Item("No Border", "N", HomeBorderMenuSection.Presets),
         Item("All Borders", "A", HomeBorderMenuSection.Presets),
-        Item("Outside Borders", "O", HomeBorderMenuSection.Presets),
-        Item("Inside Borders", "I", HomeBorderMenuSection.Presets),
-        Item("Thick Outside Borders", "X", HomeBorderMenuSection.Presets),
-        Item("Bottom Double Border", "D", HomeBorderMenuSection.Presets),
-        Item("Thick Bottom Border", "K", HomeBorderMenuSection.Presets),
-        Item("Top and Bottom Border", "U", HomeBorderMenuSection.Presets),
-        Item("Top and Thick Bottom Border", "H", HomeBorderMenuSection.Presets),
-        Item("Top and Double Bottom Border", "J", HomeBorderMenuSection.Presets),
+        Item("Outside Borders", "S", HomeBorderMenuSection.Presets),
+        Item("Inside Borders", "J", HomeBorderMenuSection.Presets),
+        Item("Thick Outside Borders", "T", HomeBorderMenuSection.Presets),
+        Item("Bottom Double Border", "B", HomeBorderMenuSection.Presets),
+        Item("Thick Bottom Border", "H", HomeBorderMenuSection.Presets),
+        Item("Top and Bottom Border", "D", HomeBorderMenuSection.Presets),
+        Item("Top and Thick Bottom Border", "C", HomeBorderMenuSection.Presets),
+        Item("Top and Double Bottom Border", "U", HomeBorderMenuSection.Presets),
     ];
 
     public static readonly IReadOnlyList<HomeBorderMenuCatalogItem> Draw =
@@ -112,8 +114,8 @@ public static class HomeBorderMenuCatalog
         menu.Separator();
         Add(menu, Draw);
         menu.Separator();
-        menu.Submenu("Line Color", "C", submenu => Add(submenu, LineColors));
-        menu.Submenu("Line Style", "S", submenu => Add(submenu, LineStyles));
+        menu.Submenu("Line Color", "I", submenu => Add(submenu, LineColors));
+        menu.Submenu("Line Style", "Y", submenu => Add(submenu, LineStyles));
         menu.Separator();
         Add(menu, Actions);
     }

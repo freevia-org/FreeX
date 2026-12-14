@@ -187,6 +187,7 @@ public sealed class WorkbookOpenService
             observeCancellationEagerly: true).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
         WorkbookOpenNormalizer.ApplyTextWorkbookSheetName(workbook, extension, Path.GetFileNameWithoutExtension(path));
+        WorkbookOpenNormalizer.ApplyAutoRowHeightsForLargerFonts(workbook);
 
         // Excel applies pivot table AND structured table styles (PivotStyleLight16, TableStyleMedium2,
         // ...) dynamically rather than baking them into per-cell styles, so a pivot/table loaded from

@@ -87,7 +87,8 @@ internal static class AvaloniaRibbonHost
             contextSource,
             palette: palette,
             onFileTabSelected: callbacks.Backstage,
-            stateStore: stateStore);
+            stateStore: stateStore,
+            options: RendererOptions);
         return (
             ribbon,
             () => AvaloniaRibbonRenderer.SyncToggleStates(ribbon, registry, palette, stateStore),
@@ -126,8 +127,14 @@ internal static class AvaloniaRibbonHost
         return AvaloniaRibbonRenderer.BuildRibbon(
             definition,
             registry,
-            palette: ResolveRibbonPalette());
+            palette: ResolveRibbonPalette(),
+            options: RendererOptions);
     }
+
+    // Like the WPF host, FreeX steps groups through their compact presentations in the Home tab's
+    // Excel scaling order before collapsing them, instead of jumping straight from full to collapsed.
+    private static readonly AvaloniaRibbonRendererOptions RendererOptions =
+        new(EnableIntermediateGroupPresentations: true);
 }
 
 /// <summary>
@@ -408,6 +415,7 @@ internal static class AvaloniaRibbonComposition
         Register(registry, "Bold", WorkbookFormatRibbonCommands.Bold(session, ApplyStatus(setStatus, "Bold")));
         Register(registry, "Italic", WorkbookFormatRibbonCommands.Italic(session, ApplyStatus(setStatus, "Italic")));
         Register(registry, "Underline", WorkbookFormatRibbonCommands.Underline(session, ApplyStatus(setStatus, "Underline")));
+        Register(registry, "Double Underline", WorkbookFormatRibbonCommands.DoubleUnderline(session, ApplyStatus(setStatus, "Double Underline")));
 
         // Register the Insert ▸ Charts controls with a real insert action: each canonical id the factory maps
         // to a ChartType gets an InsertChartRibbonCommand; unmapped ids remain unregistered and disabled.

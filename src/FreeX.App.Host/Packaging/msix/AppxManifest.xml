@@ -2,8 +2,9 @@
 <!--
   MSIX manifest template for the Microsoft Store build of FreeX (WPF host).
   tools/New-MsixPackage.ps1 replaces the double-brace tokens; Identity values must match the app's
-  reservation in Partner Center (Product identity page), and the display name must be one of the
-  app's reserved names. See docs/release/app-store-publishing.md.
+  reservation in Partner Center (Product identity page), and the package display name
+  (Properties/DisplayName) must be one of the app's reserved names. The Start menu name
+  (VisualElements/@DisplayName) stays "FreeX". See docs/release/app-store-publishing.md.
   File associations mirror src/FreeX.App.Services/FileAssociations/FreeXFileAssociations.cs.
 -->
 <Package
@@ -36,7 +37,7 @@
   <Applications>
     <Application Id="FreeX" Executable="FreeX.App.Host.exe" EntryPoint="Windows.FullTrustApplication">
       <uap:VisualElements
-        DisplayName="{{DISPLAY_NAME}}"
+        DisplayName="FreeX"
         Description="FreeX spreadsheet editor"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"

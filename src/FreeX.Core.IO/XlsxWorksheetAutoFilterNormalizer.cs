@@ -124,7 +124,10 @@ internal static class XlsxWorksheetAutoFilterNormalizer
         "5Arrows",
         "5ArrowsGray",
         "5Rating",
-        "5Quarters"
+        "5Quarters",
+        "5Boxes",
+        "3Stars",
+        "3Triangles"
     ];
 
     public static bool NormalizeElement(XElement autoFilter)
@@ -310,8 +313,9 @@ internal static class XlsxWorksheetAutoFilterNormalizer
     private static bool NormalizeIconFilterElement(XElement iconFilter)
     {
         var normalizedIconSet = NormalizeToken(iconFilter.Attribute("iconSet")?.Value, ValidIconSets);
-        var normalizedIconId = NormalizeUnsignedIntOrNull(iconFilter.Attribute("iconId")?.Value);
-        if (normalizedIconSet is null || normalizedIconId is null)
+        var iconIdAttribute = iconFilter.Attribute("iconId");
+        var normalizedIconId = iconIdAttribute is null ? null : NormalizeUnsignedIntOrNull(iconIdAttribute.Value);
+        if (normalizedIconSet is null || (iconIdAttribute is not null && normalizedIconId is null))
         {
             iconFilter.Remove();
             return true;
@@ -320,7 +324,8 @@ internal static class XlsxWorksheetAutoFilterNormalizer
         var changed = false;
         changed |= RemoveUnknownAttributes(iconFilter, IconFilterAttributes);
         changed |= SetAttributeIfChanged(iconFilter, "iconSet", normalizedIconSet);
-        changed |= SetAttributeIfChanged(iconFilter, "iconId", normalizedIconId);
+        if (normalizedIconId is not null)
+            changed |= SetAttributeIfChanged(iconFilter, "iconId", normalizedIconId);
         return changed;
     }
 

@@ -21,8 +21,10 @@ public partial class MainWindow
     private bool HasErrorIndicatorAt(uint row, uint col) =>
         GetErrorIndicatorCode(new CellAddress(_session.ActiveSheet.Id, row, col)) is not null;
 
+    // Options > Formulas > "Enable background error checking" off hides every triangle and the
+    // smart tag, as in Excel.
     internal string? GetErrorIndicatorCode(CellAddress address) =>
-        _errorIndicatorCache.GetErrorCode(_workbook, address);
+        _options.ErrorCheckingEnabled ? _errorIndicatorCache.GetErrorCode(_workbook, address) : null;
 
     internal Button? ErrorSmartTagButtonForTest => _errorSmartTagButton;
 

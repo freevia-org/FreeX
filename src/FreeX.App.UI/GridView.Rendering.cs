@@ -1005,6 +1005,20 @@ public partial class GridView
             if (!IntersectsVisibleGrid(clipRect, visibleLeft, visibleTop, visibleRight, visibleBottom))
                 continue;
 
+            if ((overflowRight || overflowLeft) && ShowGridLines && WorksheetBackground is null)
+            {
+                HideGridlinesUnderSpilledText(
+                    dc,
+                    cell.Row,
+                    viewport.ColMetrics,
+                    rowHeaderWidth,
+                    rect,
+                    Math.Max(clipRect.Left, textLayout.Bounds.Left),
+                    Math.Min(clipRect.Right, textLayout.Bounds.Right),
+                    styleLookup,
+                    borderStyleLookup);
+            }
+
             // Fill alignment: repeat text horizontally to fill the cell width.
             if (hAlign == CellHAlign.Fill && text.Width > 0 && rect.Width > 0)
             {
@@ -1028,6 +1042,49 @@ public partial class GridView
 
             if (shouldClipText)
                 dc.Pop();
+        }
+    }
+
+    private static readonly Pen SpilledTextGridlineEraserPen = MakePen(Brushes.White, 1);
+
+    // Excel hides the vertical gridlines that text spilling into blank neighbours crosses. The
+    // gridlines are painted up front as full-height lines (RenderCellBackgroundBase), so paint
+    // over the crossed segments with the sheet background before the text is drawn, keeping the
+    // row's top and bottom gridlines intact. Edges next to a fill or an authored border are left
+    // alone (the fill already hides the gridline; a border stays visible in Excel).
+    private static void HideGridlinesUnderSpilledText(
+        DrawingContext dc,
+        uint row,
+        IReadOnlyList<ColMetric> colMetrics,
+        double rowHeaderWidth,
+        Rect rowRect,
+        double textLeft,
+        double textRight,
+        Dictionary<(uint Row, uint Col), CellStyle> surfaceStyles,
+        Dictionary<(uint Row, uint Col), CellStyle>? borderStyles)
+    {
+        if (textRight <= textLeft || rowRect.Height <= 1)
+            return;
+
+        foreach (var column in colMetrics)
+        {
+            var edgeX = rowHeaderWidth + column.LeftOffset + column.Width;
+            if (edgeX >= textRight)
+                break;
+            if (!FreeX.App.Presentation.GridInteraction.CellSurfaceGridlinePlanner.IsEdgeCrossedBySpilledText(edgeX, textLeft, textRight))
+                continue;
+            if (surfaceStyles.ContainsKey((row, column.Col)) ||
+                surfaceStyles.ContainsKey((row, column.Col + 1)) ||
+                borderStyles?.ContainsKey((row, column.Col)) == true ||
+                borderStyles?.ContainsKey((row, column.Col + 1)) == true)
+            {
+                continue;
+            }
+
+            dc.DrawLine(
+                SpilledTextGridlineEraserPen,
+                new Point(edgeX, rowRect.Top + 0.5),
+                new Point(edgeX, rowRect.Bottom - 0.5));
         }
     }
 

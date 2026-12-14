@@ -29,6 +29,21 @@ public static class WorkbookHomeFormatRibbonStatePublisher
         stateStore.SetChecked("Wrap Text", state.WrapText);
         stateStore.SetValue("Font", state.FontName);
         stateStore.SetValue("Font Size", state.FontSizeText);
-        stateStore.SetValue("Number Format", state.NumberFormatText);
+        stateStore.SetValue("Number Format", NormalizeNumberFormatForDisplay(state.NumberFormatText));
     }
+
+    /// <summary>
+    /// Excel stores the formats it applies with the currency symbol quoted and literal parentheses
+    /// escaped (<c>_("$"* \(#,##0.00\)...</c> for Accounting). The Number Format box matches its
+    /// choices by format code, so an Excel-made workbook showed the raw code instead of "Accounting".
+    /// </summary>
+    public static string NormalizeNumberFormatForDisplay(string numberFormat) =>
+        string.IsNullOrEmpty(numberFormat)
+            ? numberFormat
+            : QuotedCurrencySymbol.Replace(numberFormat, match => match.Groups[1].Value)
+                .Replace("\\(", "(", StringComparison.Ordinal)
+                .Replace("\\)", ")", StringComparison.Ordinal);
+
+    private static readonly System.Text.RegularExpressions.Regex QuotedCurrencySymbol =
+        new("\"([$\u20AC\u00A3\u00A5])\"", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
 }

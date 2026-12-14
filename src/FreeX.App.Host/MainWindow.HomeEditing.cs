@@ -255,6 +255,7 @@ public partial class MainWindow
         // the Name Box's TryParseNameBoxReferenceRange -- without these the F5 Go To dialog silently
         // rejected a valid sheet-scoped name as "Reference is not valid").
         var goToDefinedNames = GoToDialogPlanner.BuildDefinedNamesForSheet(_workbook, _currentSheetId);
+        var dialogSheetId = _currentSheetId;
         var dialog = new GoToDialog(
             _currentSheetId,
             defaultAddress,
@@ -270,7 +271,12 @@ public partial class MainWindow
             return;
         }
 
-        if (dialog.SelectedRange is { } selectedRange)
+        if (dialog.SelectedRange is { } dialogRange &&
+            GoToDialogPlanner.ResolveAgainstLiveWorkbook(
+                dialogRange,
+                dialogSheetId,
+                _currentSheetId,
+                sheetId => _workbook.GetSheet(sheetId) is not null) is { } selectedRange)
         {
             // Cross-sheet Go To (a "Sheet2!B5" reference, or a name scoped to another sheet) must
             // switch the active sheet the same way the Name Box's NavigateNameBoxTo does: update

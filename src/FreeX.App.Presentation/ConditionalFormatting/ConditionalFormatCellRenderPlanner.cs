@@ -24,7 +24,8 @@ public readonly record struct CfIconRenderInstruction(
     int IconCount,
     string ColorHex,
     bool ShowValue,
-    double TextGutter);
+    double TextGutter,
+    bool IsAlternateGlyphVariant = false);
 
 /// <summary>
 /// Maps conditional-format model results into framework-neutral cell render instructions.
@@ -93,7 +94,8 @@ public static class ConditionalFormatCellRenderPlanner
             resolved.IconCount,
             ConditionalIconGlyphResolver.ResolveIconColor(resolved.Style, index, resolved.IconCount),
             resolved.ShowValue,
-            resolved.ShowValue ? IconGutterWidth : 0d);
+            resolved.ShowValue ? IconGutterWidth : 0d,
+            ConditionalIconGlyphResolver.IsAlternateGlyphVariant(resolved.Style));
     }
 
     public static CfIconRenderInstruction? PlanIcon(

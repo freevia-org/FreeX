@@ -1,10 +1,11 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
+using Free.Shared.Ribbon.KeyTips;
 using Free.Shared.Ribbon.Wpf;
 using FreeX.App.Presentation.Ribbon;
 
@@ -127,12 +128,80 @@ public partial class MainWindow
             return;
         }
 
+        if (_ribbonKeyTipSession.Scope != RibbonKeyTipScope.Menu)
+        {
+            switch (TryRouteCollapsedGroupCommandKeyTip(step.Input))
+            {
+                case CollapsedGroupKeyTipRoute.Invoked:
+                    ExitRibbonKeyTipMode();
+                    return;
+                case CollapsedGroupKeyTipRoute.OpenedMenu:
+                    return;
+            }
+        }
+
         if (_ribbonKeyTipSession.Scope != RibbonKeyTipScope.Menu &&
-            !HasVisibleCommandKeyTipPrefix(step.Input))
+            !HasVisibleCommandKeyTipPrefix(step.Input) &&
+            !HasCollapsedGroupCommandKeyTipPrefix(step.Input))
         {
             ExitRibbonKeyTipMode();
         }
     }
+
+    private enum CollapsedGroupKeyTipRoute { None, Invoked, OpenedMenu }
+
+    // Excel keeps a command's key tip working while its group is collapsed: with Home's Number group
+    // folded into one button, Alt, H, P still applies Percent Style. Resolve the typed key tip against
+    // the direct commands of every collapsed group on the tab, open that group's menu and route the
+    // key tip inside it exactly as if the user had opened the group first.
+    private CollapsedGroupKeyTipRoute TryRouteCollapsedGroupCommandKeyTip(string keyTip)
+    {
+        var normalized = RibbonKeyTipText.Normalize(keyTip);
+        if (normalized is null)
+            return CollapsedGroupKeyTipRoute.None;
+
+        foreach (var button in GetCollapsedGroupButtonsWithMenus())
+        {
+            var menu = button.ContextMenu!;
+            if (!GetDirectMenuItems(menu).Any(item =>
+                    item.IsEnabled &&
+                    string.Equals(RibbonKeyTipText.Normalize(RibbonTooltip.GetKeyTip(item)), normalized, StringComparison.OrdinalIgnoreCase)))
+            {
+                continue;
+            }
+
+            OpenRibbonContextMenu(button, menu, enterKeyTipMenuScope: true);
+            if (TryOpenActiveMenuItemSubmenuKeyTip(normalized))
+                return CollapsedGroupKeyTipRoute.OpenedMenu;
+
+            return TryInvokeActiveMenuItemKeyTip(normalized)
+                ? CollapsedGroupKeyTipRoute.Invoked
+                : CollapsedGroupKeyTipRoute.OpenedMenu;
+        }
+
+        return CollapsedGroupKeyTipRoute.None;
+    }
+
+    private bool HasCollapsedGroupCommandKeyTipPrefix(string keyTipPrefix)
+    {
+        var normalized = RibbonKeyTipText.Normalize(keyTipPrefix);
+        return normalized is not null &&
+               GetCollapsedGroupButtonsWithMenus().Any(button => GetDirectMenuItems(button.ContextMenu!).Any(item =>
+                   item.IsEnabled &&
+                   RibbonKeyTipText.Normalize(RibbonTooltip.GetKeyTip(item)) is { } itemKeyTip &&
+                   itemKeyTip.Length > normalized.Length &&
+                   itemKeyTip.StartsWith(normalized, StringComparison.OrdinalIgnoreCase)));
+    }
+
+    private IEnumerable<ButtonBase> GetCollapsedGroupButtonsWithMenus() =>
+        GetRoutableKeyTipElements(RibbonKeyTipScope.Commands)
+            .OfType<ButtonBase>()
+            .Where(button => button.IsEnabled &&
+                             RibbonMetadata.IsCollapsedGroupButton(button) &&
+                             button.ContextMenu is not null);
+
+    private static IEnumerable<MenuItem> GetDirectMenuItems(ItemsControl itemsControl) =>
+        itemsControl.Items.OfType<MenuItem>();
 
     private bool TryHandleDirectRibbonKeyTip(Key key)
     {
@@ -392,8 +461,16 @@ public partial class MainWindow
             EnterRibbonMenuKeyTipScope(menu);
     }
 
+    private readonly HashSet<ContextMenu> _keyTipInputHookedMenus = new();
+
     private void EnterRibbonMenuKeyTipScope(ContextMenu menu)
     {
+        // An open ContextMenu owns keyboard focus, so its key presses never reach the window's
+        // KeyDown handler that drives key tips: Alt, H, B opened the Borders menu but the menu
+        // key tip (O, A, ...) did nothing and the menu stayed open. Route them from the menu.
+        if (_keyTipInputHookedMenus.Add(menu))
+            menu.PreviewKeyDown += RibbonKeyTipMenu_PreviewKeyDown;
+
         _activeRibbonKeyTipMenu = menu;
         _activeRibbonKeyTipItemsControl = menu;
         _ribbonKeyTipSession.EnterScope(RibbonKeyTipScope.Menu);
@@ -401,6 +478,26 @@ public partial class MainWindow
         InvalidateVisibleKeyTipElementCache();
         InvalidateActiveMenuKeyTipItems();
         ClearKeyTipOverlay();
+    }
+
+    private void RibbonKeyTipMenu_PreviewKeyDown(object sender, System.Windows.Input.KeyEventArgs e)
+    {
+        if (!ReferenceEquals(sender, _activeRibbonKeyTipMenu) ||
+            !_ribbonKeyTipSession.IsActive ||
+            _ribbonKeyTipSession.Scope != RibbonKeyTipScope.Menu ||
+            Keyboard.Modifiers is not (ModifierKeys.None or ModifierKeys.Shift))
+        {
+            return;
+        }
+
+        // Arrow keys, Enter and Escape keep their normal menu meaning; only key-tip characters
+        // are taken over.
+        var key = GetEffectiveKey(e);
+        if (ToWpfKeyTipToken(key) is null)
+            return;
+
+        HandleActiveRibbonKeyTip(key);
+        e.Handled = true;
     }
 
     private bool TryOpenActiveMenuItemSubmenuKeyTip(string keyTip)
@@ -428,10 +525,21 @@ public partial class MainWindow
             return false;
 
         var scopePrefix = RibbonMenuKeyTipScopePlanner.GetScopePrefix(_activeRibbonKeyTipItemsControl);
-        var match = RibbonKeyTipRouting.ResolveMenuItem(
-            GetEnabledActiveMenuItems(_activeRibbonKeyTipItemsControl),
-            keyTip,
-            scopePrefix);
+        // Key tips are scoped to the open menu level, as in Excel: in the Borders menu O is Bottom
+        // Border even though the Line Style submenu has a Dotted item keyed O. Only fall back to
+        // submenu items when no item of the open level answers to the key.
+        var directItems = GetDirectMenuItems(_activeRibbonKeyTipItemsControl)
+            .Where(item => item.IsEnabled)
+            .ToList();
+        var match = RibbonKeyTipRouting.ResolveMenuItem(directItems, keyTip, scopePrefix, includeSubmenus: false);
+        if (match is null &&
+            !RibbonKeyTipRouting.HasMenuItemKeyTipPrefix(directItems, keyTip, scopePrefix, includeSubmenus: false))
+        {
+            match = RibbonKeyTipRouting.ResolveMenuItem(
+                GetEnabledActiveMenuItems(_activeRibbonKeyTipItemsControl),
+                keyTip,
+                scopePrefix);
+        }
         if (match is null)
             return false;
 

@@ -274,9 +274,15 @@ internal static class XlsxClosedXmlCellMapper
         {
             // Mirror image of MapDateTimeValue, so the serial ClosedXML writes back is the one the
             // model holds (see that method's note on the 1900 phantom-leap-day offset).
+            // A pure time of day (serial in [0,1)) sits on OADate's 1899-12-30, but ClosedXML's
+            // 1900-system writer shifts anything before 1900-03-01 back a day, so it wrote "3:45 PM"
+            // (0.65625) as -0.34375. Hand it 1899-12-31 + time instead: ClosedXML writes that back as
+            // the same fraction, and MapDateTimeValue reads it back to the same serial.
             dateTime = uses1904DateSystem
                 ? DateTime.FromOADate(value.Value + Date1904EpochOADate)
-                : value.ToDateTime();
+                : value.Value is >= 0 and < 1
+                    ? DateTime.FromOADate(value.Value + 1)
+                    : value.ToDateTime();
             return true;
         }
         catch (ArgumentException)

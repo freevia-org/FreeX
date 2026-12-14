@@ -39,6 +39,23 @@ public static class BorderShortcutService
         };
     }
 
+    /// <summary>
+    /// Excel's Top/Bottom/Left/Right Border (and Thick/Double Bottom) put the line on the selection's
+    /// outer edge only, not on every row or column inside it.
+    /// </summary>
+    public static StyleDiff GetEdgeBorderDiff(GridRange range, CellAddress address, BorderEdge edge, BorderStyle style, CellColor color)
+    {
+        var border = CreateBorder(style, color);
+        return edge switch
+        {
+            BorderEdge.Top => new StyleDiff(BorderTop: BorderWhen(address.Row == range.Start.Row, border)),
+            BorderEdge.Right => new StyleDiff(BorderRight: BorderWhen(address.Col == range.End.Col, border)),
+            BorderEdge.Bottom => new StyleDiff(BorderBottom: BorderWhen(address.Row == range.End.Row, border)),
+            BorderEdge.Left => new StyleDiff(BorderLeft: BorderWhen(address.Col == range.Start.Col, border)),
+            _ => throw new ArgumentOutOfRangeException(nameof(edge), edge, null)
+        };
+    }
+
     public static StyleDiff GetOutlineBorderDiff(GridRange range, CellAddress address) =>
         GetOutlineBorderDiff(range, address, BorderStyle.Thin);
 

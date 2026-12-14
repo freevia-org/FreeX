@@ -17,5 +17,15 @@ internal static class AppProductTestDefaults
         // shell and resolve strings via BackstageStrings.Current; install FreeX's catalog so
         // their assertions match UiText, exactly as App.xaml.cs does at runtime.
         BackstageStrings.Current = new ResourceBackstageStrings(UiText.Get, UiText.Format);
+
+        // Windows created by these tests load and save FreeX options. Point them at a file of this
+        // test run, so a test that toggles a saved option (Formula Bar, user name) neither rewrites
+        // the developer's own %APPDATA%\FreeX\options.json nor leaks into the next run.
+        if (string.IsNullOrEmpty(Environment.GetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable)))
+        {
+            Environment.SetEnvironmentVariable(
+                AppOptionsStore.OptionsPathEnvironmentVariable,
+                System.IO.Path.Combine(System.IO.Path.GetTempPath(), "FreeX.App.Host.Tests", $"options-{Environment.ProcessId}.json"));
+        }
     }
 }

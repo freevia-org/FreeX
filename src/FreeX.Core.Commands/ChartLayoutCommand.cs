@@ -161,8 +161,21 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    public int? ThreeDRotationX { get; init; }
+    public int? ThreeDHeightPercent { get; init; }
+    public int? ThreeDRotationY { get; init; }
+    public int? ThreeDDepthPercent { get; init; }
+    public bool? ThreeDRightAngleAxes { get; init; }
+    public int? ThreeDPerspective { get; init; }
     /// <summary>The secondary value axis title (null leaves it unchanged; empty clears it). Init-only so the positional constructor stays binary-compatible.</summary>
     public string? SecondaryAxisTitle { get; init; }
+    public double? SecondaryAxisMinimum { get; init; }
+    public double? SecondaryAxisMaximum { get; init; }
+    public double? SecondaryAxisMajorUnit { get; init; }
+    public double? SecondaryAxisMinorUnit { get; init; }
+    public bool? SecondaryAxisLogScale { get; init; }
+    public ChartDataLabelNumberFormat? SecondaryAxisNumberFormat { get; init; }
+    public bool ClearSecondaryAxisBounds { get; init; }
 
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>
     public ChartManualLayoutModel? TitleLayout { get; init; }
@@ -248,6 +261,18 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             return new CommandOutcome(true, IsNoOp: true);
 
         _previous = Capture(chart);
+        _previousThreeDView = chart.ThreeDView is { } view
+            ? new Chart3DViewModel
+            {
+                RotationX = view.RotationX,
+                HeightPercent = view.HeightPercent,
+                RotationY = view.RotationY,
+                DepthPercent = view.DepthPercent,
+                RightAngleAxes = view.RightAngleAxes,
+                Perspective = view.Perspective,
+            }
+            : null;
+        _previousThreeDViewCaptured = true;
         ApplyOptions(chart, _options);
         return new CommandOutcome(true, AffectedCells: [chart.DataRange.Start]);
     }
@@ -261,6 +286,20 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             return;
 
         RestoreLayout(chart, _previous);
+        if (_previousThreeDViewCaptured)
+        {
+            chart.ThreeDView = _previousThreeDView is { } view
+                ? new Chart3DViewModel
+                {
+                    RotationX = view.RotationX,
+                    HeightPercent = view.HeightPercent,
+                    RotationY = view.RotationY,
+                    DepthPercent = view.DepthPercent,
+                    RightAngleAxes = view.RightAngleAxes,
+                    Perspective = view.Perspective,
+                }
+                : null;
+        }
     }
 
     private static ChartLayoutOptions Capture(ChartModel chart) =>
@@ -421,6 +460,12 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             LegendPositionExplicit: chart.LegendPositionExplicit)
         {
             SecondaryAxisTitle = chart.SecondaryAxisTitle,
+            SecondaryAxisMinimum = chart.SecondaryAxisMinimum,
+            SecondaryAxisMaximum = chart.SecondaryAxisMaximum,
+            SecondaryAxisMajorUnit = chart.SecondaryAxisMajorUnit,
+            SecondaryAxisMinorUnit = chart.SecondaryAxisMinorUnit,
+            SecondaryAxisLogScale = chart.SecondaryAxisLogScale,
+            SecondaryAxisNumberFormat = chart.SecondaryAxisNumberFormat,
             TitleLayout = chart.TitleLayout,
             LegendLayout = chart.LegendLayout,
             PlotAreaLayout = chart.PlotAreaLayout,

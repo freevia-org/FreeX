@@ -236,28 +236,48 @@ public class RibbonWpfRendererTests
     }
 
     [Fact]
-    public void HomeDefinition_UsesCompactIconControlsForEditing()
+    public void HomeDefinition_EditingUsesExcelsFullLayout()
     {
         var editing = HomeRibbonDefinition.Build()
             .FindTab("HomeTab")!
             .Groups.Single(group => group.Id == "HomeEditingGroup");
 
-        editing.Controls.Should().OnlyContain(control =>
-            control.PreferredLayout == RibbonCommandLayoutKind.Small);
+        // Excel's wide Editing group: AutoSum, Fill and Clear stacked as labelled rows beside the large
+        // Sort & Filter and Find & Select buttons. Narrower widths compact it before it collapses.
+        editing.Controls.ToDictionary(control => control.Label, control => control.PreferredLayout)
+            .Should().Equal(new Dictionary<string, RibbonCommandLayoutKind>
+            {
+                ["AutoSum"] = RibbonCommandLayoutKind.Medium,
+                ["Fill"] = RibbonCommandLayoutKind.Medium,
+                ["Clear"] = RibbonCommandLayoutKind.Medium,
+                ["Sort & Filter"] = RibbonCommandLayoutKind.Large,
+                ["Find & Select"] = RibbonCommandLayoutKind.Large,
+            });
+        editing.Sizing.SupportedVariants.Should().Equal(
+            RibbonAdaptiveGroupState.Full,
+            RibbonAdaptiveGroupState.SmallWithLabels,
+            RibbonAdaptiveGroupState.IconOnly,
+            RibbonAdaptiveGroupState.Collapsed);
     }
 
     [Fact]
-    public void HomeDefinition_OptInGroupsUseOfficeAdaptiveSizing()
+    public void HomeDefinition_EveryGroupCompactsBeforeItCollapses()
     {
-        var groups = HomeRibbonDefinition.Build().FindTab("HomeTab")!.Groups;
+        var tab = HomeRibbonDefinition.Build().FindTab("HomeTab")!;
 
-        groups.Where(group => group.Id != "HomeClipboardGroup")
-            .Should()
-            .OnlyContain(group => ReferenceEquals(group.Sizing, RibbonGroupSizing.OfficeAdaptive));
-        groups.Single(group => group.Id == "HomeClipboardGroup").Sizing
-            .Should()
-            .BeSameAs(RibbonGroupSizing.Default,
-                "Clipboard preserves its labeled primary commands before lower-priority groups compact");
+        tab.Groups.Should().OnlyContain(group =>
+            group.Sizing.EnableCompactPresentation &&
+            group.Sizing.SupportedVariants.Contains(RibbonAdaptiveGroupState.SmallWithLabels));
+        tab.Groups.Single(group => group.Id == "HomeClipboardGroup").Sizing.KeepLargeControlsWhenCompact
+            .Should().BeTrue("Excel keeps Paste large while Cut, Copy and Format Painter shrink to icons");
+
+        // Excel collapses Editing first and Styles last.
+        var collapseOrder = tab.ScalingPolicy!
+            .Where(step => step.State == RibbonAdaptiveGroupState.Collapsed)
+            .Select(step => step.GroupId);
+        collapseOrder.Should().Equal(
+            "HomeEditingGroup", "HomeCellsGroup", "HomeNumberGroup", "HomeAlignmentGroup",
+            "HomeFontGroup", "HomeClipboardGroup", "HomeStylesGroup");
     }
 
     [Fact]

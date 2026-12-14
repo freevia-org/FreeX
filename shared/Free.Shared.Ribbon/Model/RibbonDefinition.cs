@@ -19,6 +19,14 @@ public sealed record RibbonTab(
 {
     public bool IsContextual => Context is not null;
 
+    /// <summary>
+    /// Optional Office-style scaling policy: the ordered size reductions the tab applies as its width
+    /// shrinks (desktop Excel's Home tab, for example, compacts Clipboard first and collapses Editing
+    /// before Cells, Number, Alignment, Font, Clipboard and finally Styles). When absent, renderers use
+    /// the priority-driven fallback order.
+    /// </summary>
+    public IReadOnlyList<RibbonScalingStep>? ScalingPolicy { get; init; }
+
     public RibbonGroup? FindGroup(string id)
     {
         foreach (var group in Groups)
@@ -27,6 +35,9 @@ public sealed record RibbonTab(
         return null;
     }
 }
+
+/// <summary>One step of a tab's <see cref="RibbonTab.ScalingPolicy"/>: reduce <paramref name="GroupId"/> to <paramref name="State"/>.</summary>
+public sealed record RibbonScalingStep(string GroupId, RibbonAdaptiveGroupState State);
 
 public sealed record RibbonDefinition(IReadOnlyList<RibbonTab> Tabs)
 {

@@ -92,6 +92,31 @@ public static class GoToDialogPlanner
         WorkbookReferenceNavigator.TryParseReferenceRange(text, sheetId, resolveSheetId, definedNames, resolveScopedName, out range);
 
     /// <summary>
+    /// Maps a Go To result onto the workbook that is live when the dialog closes. The dialog is
+    /// modal, so a workbook open that was still loading when it was shown can finish inside its
+    /// message loop and replace every sheet. An unqualified reference ("B2:C4") was parsed against
+    /// the sheet that was active when the dialog opened, so it moves to the now-active sheet, as
+    /// Excel always applies Go To to the active sheet. A reference to any other sheet that no longer
+    /// exists is dropped (<c>null</c>) instead of selecting a range on a missing sheet.
+    /// </summary>
+    public static GridRange? ResolveAgainstLiveWorkbook(
+        GridRange range,
+        SheetId dialogSheetId,
+        SheetId activeSheetId,
+        Func<SheetId, bool> sheetExists)
+    {
+        ArgumentNullException.ThrowIfNull(sheetExists);
+
+        if (sheetExists(range.Start.Sheet) && sheetExists(range.End.Sheet))
+            return range;
+
+        if (!range.Start.Sheet.Equals(dialogSheetId) || !sheetExists(activeSheetId))
+            return null;
+
+        return new GridRange(range.Start with { Sheet = activeSheetId }, range.End with { Sheet = activeSheetId });
+    }
+
+    /// <summary>
     /// Builds the defined-name set the Go To dialog should offer/resolve for <paramref name="sheetId"/>:
     /// every workbook-global name plus every name scoped to <paramref name="sheetId"/> itself (a
     /// scoped name shadows a same-named global one, matching <see cref="Workbook.TryGetNamedRange(string,SheetId,out GridRange)"/>'s

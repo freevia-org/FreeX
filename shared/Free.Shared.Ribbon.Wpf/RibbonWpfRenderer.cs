@@ -67,7 +67,8 @@ public static class RibbonWpfRenderer
         var panel = new RibbonAdaptivePanel
         {
             MinHeight = RibbonVisualMetrics.TabContentMinHeight,
-            RefreshFullWidthsFromFullContent = tab.IsContextual
+            RefreshFullWidthsFromFullContent = tab.IsContextual,
+            ScalingPolicy = tab.ScalingPolicy
         };
 
         // Group keytips for the collapsed (overflow) form are derived per tab, deduped against each
@@ -82,8 +83,8 @@ public static class RibbonWpfRenderer
 
             var full = (FrameworkElement)BuildGroup(group, resourceHost, registry, stateStore, options);
             var captured = group;
-            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.DeriveGroupKeyTip(
-                group.Header,
+            var collapsedKeyTip = RibbonCollapsedGroupPresentationPlanner.ResolveGroupKeyTip(
+                group,
                 usedGroupKeyTips);
             panel.Children.Add(new RibbonGroupHost(
                 group,
@@ -274,7 +275,7 @@ public static class RibbonWpfRenderer
             Margin = new Thickness(2, 2, 2, 0)
         };
 
-        var controls = group.Controls
+        var controls = RibbonGroupArrangementPlanner.ControlsFor(group, state)
             .Select(control => AdaptControlForGroupState(group, control, state))
             .ToList();
         var index = 0;
@@ -319,6 +320,14 @@ public static class RibbonWpfRenderer
 
         if (control is RibbonSeparator or RibbonRowBreak or RibbonComboBox or RibbonCheckBox)
             return control;
+
+        if (group.Sizing.KeepLargeControlsWhenCompact &&
+            control.PreferredLayout == RibbonCommandLayoutKind.Large &&
+            (state == RibbonAdaptiveGroupState.IconOnly ||
+             state == RibbonAdaptiveGroupState.SmallWithLabels && group.Sizing.CompactControlsAsIcons))
+        {
+            return control;
+        }
 
         return state switch
         {
@@ -609,6 +618,9 @@ public static class RibbonWpfRenderer
             _ => BuildMediumSplitControl(control, resourceHost, registry, stateStore, options)
         };
 
+    private const double LargeSplitHeight = 76;
+    private const double LargeSplitDropDownHeight = 20;
+
     private static FrameworkElement BuildLargeSplitControl(
         RibbonSplitButton control,
         FrameworkElement resourceHost,
@@ -629,7 +641,7 @@ public static class RibbonWpfRenderer
             TextAlignment = TextAlignment.Center,
             TextWrapping = TextWrapping.Wrap,
             HorizontalAlignment = HorizontalAlignment.Center,
-            Margin = new Thickness(0, 2, 0, 0),
+            Margin = new Thickness(0),
             MaxWidth = LargeCaptionWidth(options, fallback: 74)
         };
         EnsureNaturalLargeLabelWidth(caption, options);
@@ -640,6 +652,9 @@ public static class RibbonWpfRenderer
         var primary = NewButton(control, resourceHost, "RibbonLargeButton");
         var largeButtonWidth = options.LargeButtonWidth ?? 80;
         primary.Width = largeButtonWidth;
+        // RibbonLargeButton is 76 tall, but here it only gets the row above the 20 DIP drop-down part.
+        // At that height WPF clipped the centred caption to its top pixels ("Paste" read as "P...").
+        primary.Height = LargeSplitHeight - LargeSplitDropDownHeight;
         primary.HorizontalContentAlignment = HorizontalAlignment.Center;
         primary.VerticalContentAlignment = VerticalAlignment.Center;
         ((ContentControl)primary).Content = primaryContent;
@@ -653,16 +668,16 @@ public static class RibbonWpfRenderer
             options,
             RibbonCommandContentLayout.Large,
             width: largeButtonWidth,
-            height: 20);
+            height: LargeSplitDropDownHeight);
 
         var split = new Grid
         {
             Width = largeButtonWidth,
-            Height = 76,
+            Height = LargeSplitHeight,
             RowDefinitions =
             {
                 new RowDefinition { Height = new GridLength(1, GridUnitType.Star) },
-                new RowDefinition { Height = new GridLength(20) }
+                new RowDefinition { Height = new GridLength(LargeSplitDropDownHeight) }
             }
         };
         Grid.SetRow(primary, 0);
@@ -728,7 +743,7 @@ public static class RibbonWpfRenderer
         IRibbonStateStore? stateStore,
         RibbonWpfRendererOptions options)
     {
-        var primary = NewButton(control, resourceHost, "RibbonIconButton");
+        var primary = NewButton(control, resourceHost, control.IsToggle ? "RibbonIconToggleButton" : "RibbonIconButton");
         primary.Width = 30;
         primary.Height = RibbonVisualMetrics.SmallRowHeight;
         primary.HorizontalContentAlignment = HorizontalAlignment.Center;
@@ -915,7 +930,8 @@ public static class RibbonWpfRenderer
             return galleryButton;
         }
 
-        if (control is RibbonToggleButton or RibbonCheckBox)
+        if (control is RibbonToggleButton or RibbonCheckBox
+            || (control is RibbonSplitButton { IsToggle: true } && styleKey.Contains("Toggle")))
         {
             var toggle = new ToggleButton();
             ApplyStyle(toggle, resourceHost, styleKey.Contains("Toggle") ? styleKey : "RibbonToggleBtn");

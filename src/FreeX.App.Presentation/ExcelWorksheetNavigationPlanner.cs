@@ -57,9 +57,19 @@ public readonly record struct ExcelWorksheetNavigationResolution(
 
 public static class ExcelWorksheetNavigationPlanner
 {
-    /// <summary>Returns the next row's first cell after a row was entered with Tab.</summary>
-    public static CellAddress GetEnterAfterTabTarget(CellAddress current) =>
-        new(current.Sheet, (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), 1);
+    /// <summary>
+    /// Enter after a run of Tab presses moves to the next row in the column where the run started,
+    /// as in Excel (typing B1 Tab C1 Tab D1 Enter lands on B2, not A2).
+    /// </summary>
+    public static CellAddress GetEnterAfterTabTarget(CellAddress current, uint tabRunStartColumn) =>
+        new(current.Sheet, (uint)Math.Min((long)CellAddress.MaxRow, (long)current.Row + 1), Math.Max(1u, tabRunStartColumn));
+
+    /// <summary>
+    /// Updates the start column of the current Tab run: a Tab keeps the run's start (or starts a run
+    /// at <paramref name="current"/>), any other navigation key ends the run.
+    /// </summary>
+    public static uint? NextTabRunStartColumn(bool isTab, uint? tabRunStartColumn, CellAddress current) =>
+        isTab ? tabRunStartColumn ?? current.Col : null;
 
     /// <summary>
     /// The single "key -> target cell" decision shared by the WPF and Avalonia shells. Returns null

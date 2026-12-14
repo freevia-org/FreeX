@@ -7,6 +7,20 @@ namespace FreeX.Core.Model.Tests;
 public sealed class BorderShortcutServiceTests
 {
     [Fact]
+    public void GetEdgeBorderDiff_TopBorderGoesOnTheFirstRowOfTheSelectionOnly()
+    {
+        var sheetId = SheetId.New();
+        var range = new GridRange(new CellAddress(sheetId, 2, 2), new CellAddress(sheetId, 4, 3));
+
+        var top = BorderShortcutService.GetEdgeBorderDiff(range, new CellAddress(sheetId, 2, 3), BorderEdge.Top, BorderStyle.Thin, CellColor.Black);
+        var middle = BorderShortcutService.GetEdgeBorderDiff(range, new CellAddress(sheetId, 3, 3), BorderEdge.Top, BorderStyle.Thin, CellColor.Black);
+
+        top.BorderTop.Should().NotBeNull();
+        middle.BorderTop.Should().BeNull();
+        BorderShortcutService.HasBorderChanges(middle).Should().BeFalse();
+    }
+
+    [Fact]
     public void GetOutlineBorderDiff_AppliesOnlyPerimeterEdgesForRange()
     {
         var sheetId = SheetId.New();

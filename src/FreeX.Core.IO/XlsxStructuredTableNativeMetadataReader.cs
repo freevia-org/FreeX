@@ -82,7 +82,8 @@ internal static class XlsxStructuredTableNativeMetadataReader
                 element.Name != workbookNs + "filters" &&
                 element.Name != workbookNs + "customFilters" &&
                 element.Name != workbookNs + "dynamicFilter" &&
-                element.Name != workbookNs + "colorFilter")
+                element.Name != workbookNs + "colorFilter" &&
+                element.Name != workbookNs + "iconFilter")
             .Select(element => element.ToString(SaveOptions.DisableFormatting))
             .ToList();
 

@@ -5074,7 +5074,7 @@ public sealed class MacOsAppReadinessPreflightTests
             """
             namespace FreeX.App.Services;
 
-            public static class WorkbookPdfContentBuilder
+            public static partial class WorkbookPdfContentBuilder
             {
                 public static object Build(object workbook, object exportPlan, object options)
                 {

@@ -2541,7 +2541,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private ComboBox CreateDataValidationDropdown(DataValidationDropdownPlan plan, double width, double height)");
         source.Should().Contain("ItemsSource = plan.Items");
         source.Should().Contain("SelectedItem = plan.SelectedItem");
-        source.Should().Contain("MinWidth = DataValidationDropdownPlanner.MinimumWidth");
+        source.Should().Contain("MinWidth = Math.Min(DataValidationDropdownPlanner.MinimumWidth, width)");
         source.Should().Contain("MinHeight = DataValidationDropdownPlanner.MinimumHeight");
         source.Should().Contain("ToolTip.SetTip(dropdown, UiText.Get(\"DataValidation_SelectAValueFromList\"));");
         source.Should().Contain("AutomationProperties.SetAutomationId(dropdown, \"WorksheetDataValidationDropdown\");");

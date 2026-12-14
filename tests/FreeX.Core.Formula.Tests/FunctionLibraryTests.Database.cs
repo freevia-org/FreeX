@@ -59,6 +59,21 @@ public partial class FunctionLibraryTests
     }
 
     [Fact]
+    public void DCountA_FormulaReturningEmptyText_CountsAsNonBlank()
+    {
+        var sheet = MakeDbSheet();
+        var nameCell = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(nameCell, new Cell
+        {
+            FormulaText = "\"\"",
+            Value = new TextValue(string.Empty)
+        });
+
+        _eval.Evaluate("=DCOUNTA(A1:C5,\"Name\",E1:E2)", sheet)
+            .Should().Be(new NumberValue(2));
+    }
+
+    [Fact]
     public void DGet_UniqueMatch_ReturnsValue()
     {
         var sheet = MakeDbSheet();

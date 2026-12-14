@@ -120,7 +120,7 @@ public sealed class AvaloniaShortcutInteractionCoverageTests
                 .Single(scenario => scenario.Id == "shortcut.ribbon.keytip-routing")
                 .Interactions;
             var topLevel = interactions.Single(interaction => interaction.DisplayText == "Alt, then H");
-            var nested = interactions.Single(interaction => interaction.DisplayText == "Alt,H,B,S,D");
+            var nested = interactions.Single(interaction => interaction.DisplayText == "Alt,H,B,Y,D");
             var window = new MainWindow([]);
             window.Show();
             try

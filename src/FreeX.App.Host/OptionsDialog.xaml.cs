@@ -154,6 +154,7 @@ public partial class OptionsDialog : Window
             .ToString(System.Globalization.CultureInfo.InvariantCulture);
         UpdateConcurrentCalculationFieldsState();
         OptR1C1.IsChecked = _opts.UseR1C1ReferenceStyle;
+        OptEnableErrorChecking.IsChecked = _opts.ErrorCheckingEnabled;
         OptFormulasAutocomplete.IsChecked = _opts.EnableFormulaAutoComplete;
         OptProofingIgnoreUppercase.IsChecked = _opts.ProofingIgnoreUppercase;
         OptProofingIgnoreNumbers.IsChecked = _opts.ProofingIgnoreNumbers;
@@ -537,7 +538,7 @@ public partial class OptionsDialog : Window
                 OptUserName.Text,
                 OptCalcAuto.IsChecked == true,
                 OptR1C1.IsChecked == true,
-                _opts.ErrorCheckingEnabled,
+                OptEnableErrorChecking.IsChecked == true,
                 OptProofingIgnoreUppercase.IsChecked == true,
                 OptProofingIgnoreNumbers.IsChecked == true,
                 OptShowFormulaBar.IsChecked == true,

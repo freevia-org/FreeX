@@ -284,6 +284,18 @@ public sealed partial class MainWindowRibbonKeyTipTests
             }
         }
 
+        public CellStyle CellStyleAt(uint row, uint col)
+        {
+            var sheet = _workbook.Sheets[0];
+            var address = new CellAddress(sheet.Id, row, col);
+            var styleId = sheet.GetCell(address)?.StyleId
+                ?? sheet.GetStyleOnly(address.Row, address.Col)
+                ?? StyleId.Default;
+            return _workbook.GetStyle(styleId);
+        }
+
+        public int RowCountWithValues => _workbook.Sheets[0].GetOccupiedCellMap().Count();
+
         public void SetNumber(uint row, uint col, double value)
         {
             var sheet = _workbook.Sheets[0];
@@ -755,7 +767,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             MenuOpenedTrackingRegistered = true;
         }
 
-        private ContextMenu? ActiveMenu =>
+        public ContextMenu? ActiveMenu =>
             _window.ActiveRibbonKeyTipMenuForTest ?? MenuOpenedBySequence;
 
         private IEnumerable<ButtonBase> SelectedRibbonCommandButtons()
@@ -936,6 +948,15 @@ public sealed partial class MainWindowRibbonKeyTipTests
         {
             var value = Enum.Parse<FreeXRibbonKeyTipInputScope>(scope);
             _window.EnterRibbonKeyTipModeForTest(value);
+            PumpDispatcher();
+        }
+
+        public void SetWindowWidth(double width)
+        {
+            _window.Width = width;
+            if (_window.FindName("RibbonTabs") is TabControl ribbonTabs)
+                ribbonTabs.Width = double.NaN;
+            _window.UpdateLayout();
             PumpDispatcher();
         }
 

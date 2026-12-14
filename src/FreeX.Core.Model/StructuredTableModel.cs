@@ -165,6 +165,12 @@ public sealed class StructuredTableModel
                 {
                     NativeAttributes = CloneDictionary(column.ColorFilter.NativeAttributes)
                 },
+            IconFilter = column.IconFilter is null
+                ? null
+                : column.IconFilter with
+                {
+                    NativeAttributes = CloneDictionary(column.IconFilter.NativeAttributes)
+                },
             DateGroups = column.DateGroups.Select(dateGroup => dateGroup with
             {
                 NativeAttributes = CloneDictionary(dateGroup.NativeAttributes)
@@ -248,6 +254,9 @@ public sealed record StructuredTableFilterColumnModel
     // producer (this field) and exactly one consumer (the writer's ColorFilter branch), so a
     // round-tripped colorFilter is never dropped nor emitted twice.
     public WorksheetAutoFilterColorFilterModel? ColorFilter { get; init; }
+
+    /// <summary>Structured-table AutoFilter icon criterion, retained as typed metadata for reapply and XLSX round-trips.</summary>
+    public WorksheetAutoFilterIconFilterModel? IconFilter { get; init; }
 
     // R111-io-structured-table-dategroup-roundtrip-1: mirrors WorksheetAutoFilterColumnModel.DateGroups
     // -- Excel's built-in Year/Quarter/Month/Day checklist filter on a date column writes a Table's

@@ -1,0 +1,892 @@
+[
+ {
+  "name": "home-font-bold-italic-underline-shortcuts",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keys": "^i"
+   },
+   {
+    "select": "B2"
+   },
+   {
+    "keys": "^u"
+   },
+   {
+    "select": "C2"
+   },
+   {
+    "keys": "^5"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-font-bold-keytip",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keyTips": "H 1"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-font-italic-keytip",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keyTips": "H 2"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-font-underline-keytip",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keyTips": "H 3 U"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-font-grow-shrink",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keyTips": "H FG"
+   },
+   {
+    "keyTips": "H FG"
+   },
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keyTips": "H FK"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-bottom",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B O"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-top",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B P"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-left",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B L"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-right",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B R"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-all",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B A"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-outside",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B S"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-thick-box",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B T"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-double-bottom",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B B"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-thick-bottom",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B H"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-top-bottom",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C4"
+   },
+   {
+    "keyTips": "H B D"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-border-none",
+  "area": "Home/Font",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D5"
+   },
+   {
+    "keyTips": "H B A"
+   },
+   {
+    "select": "B2:C3"
+   },
+   {
+    "keyTips": "H B N"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-top",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H AT"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-middle",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H AM"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-bottom",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H AB"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-left",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H AL"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-center",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H AC"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-right",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H AR"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-wrap",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H W"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-indent",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D2"
+   },
+   {
+    "keyTips": "H 6"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-align-indent-decrease",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keyTips": "H 6"
+   },
+   {
+    "keyTips": "H 6"
+   },
+   {
+    "keyTips": "H 5"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-merge-center",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keyTips": "H M C"
+   },
+   {
+    "dialog": "accept",
+    "wait": 300
+   },
+   {
+    "select": "A6"
+   }
+  ]
+ },
+ {
+  "name": "home-merge-across",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A7:C8"
+   },
+   {
+    "keyTips": "H M A"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-merge-cells-then-unmerge",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F2:G3"
+   },
+   {
+    "keyTips": "H M M"
+   },
+   {
+    "select": "F6:G7"
+   },
+   {
+    "keyTips": "H M M"
+   },
+   {
+    "select": "F6"
+   },
+   {
+    "keyTips": "H M U"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-orientation-ccw",
+  "area": "Home/Alignment",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keyTips": "H FQ O"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-number-percent",
+  "area": "Home/Number",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2:C4"
+   },
+   {
+    "keyTips": "H P"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-number-comma",
+  "area": "Home/Number",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:D5"
+   },
+   {
+    "keyTips": "H K"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-number-accounting",
+  "area": "Home/Number",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2:D5"
+   },
+   {
+    "keyTips": "H AN"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-number-increase-decimal",
+  "area": "Home/Number",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2:C4"
+   },
+   {
+    "keyTips": "H 0"
+   },
+   {
+    "keyTips": "H 0"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-number-decrease-decimal",
+  "area": "Home/Number",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2:C4"
+   },
+   {
+    "keyTips": "H 9"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-insert-rows",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keyTips": "H I R"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-insert-columns",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keyTips": "H I C"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-insert-sheet",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "keyTips": "H I S"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-delete-rows",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A3"
+   },
+   {
+    "keyTips": "H D R"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-delete-columns",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keyTips": "H D C"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-format-autofit-column",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "type": "A much longer item name",
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1:A5"
+   },
+   {
+    "keyTips": "H O I"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-format-hide-rows",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A3"
+   },
+   {
+    "keyTips": "H O U R"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-format-hide-columns",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2"
+   },
+   {
+    "keyTips": "H O U C"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-autosum",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C5"
+   },
+   {
+    "keyTips": "H U S"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-fill-down",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "D2:D7"
+   },
+   {
+    "keyTips": "H FI D"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-fill-right",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:F2"
+   },
+   {
+    "keyTips": "H FI R"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-clear-formats",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "keyTips": "H E F"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-clear-contents",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C3"
+   },
+   {
+    "keyTips": "H E C"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-clear-all",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:B2"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "keyTips": "H E A"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-sort-ascending",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:D4"
+   },
+   {
+    "keyTips": "H S S"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-sort-descending",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2"
+   },
+   {
+    "keyTips": "H S O"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "home-filter-toggle",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keyTips": "H S F"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ }
+]

@@ -248,6 +248,15 @@
                                   Content="{local:Loc Key=Options_FormulaAutoComplete}"
                                   FontSize="12" Margin="0,0,0,4"/>
 
+                        <TextBlock Text="{local:Loc Key=Options_ErrorCheckingHeader}"
+                                   FontWeight="SemiBold" FontSize="13" Margin="0,18,0,5"/>
+                        <Rectangle Height="1" Fill="#D4D4D4" Margin="0,0,0,12"/>
+
+                        <CheckBox x:Name="OptEnableErrorChecking"
+                                  Content="{local:Loc Key=Options_EnableErrorChecking}"
+                                  AutomationProperties.AutomationId="OptionsEnableErrorCheckingCheckBox"
+                                  FontSize="12" Margin="0,0,0,4"/>
+
                         <TextBlock Text="{local:Loc Key=Options_ErrorCheckingRules}"
                                    FontWeight="SemiBold" FontSize="13" Margin="0,18,0,5"/>
                         <Rectangle Height="1" Fill="#D4D4D4" Margin="0,0,0,12"/>
