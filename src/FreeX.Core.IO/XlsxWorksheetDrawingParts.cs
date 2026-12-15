@@ -250,7 +250,8 @@ internal sealed record XlsxShapePackagePart(
     bool PrintObject = true,
     DrawingShapeTextInsets? ShapeTextInsets = null,
     DrawingShapeTextDocument? ShapeTextDocument = null,
-    bool IsConnector = false)
+    bool IsConnector = false,
+    int? SourceDrawingObjectId = null)
 {
     public bool UsesThemeEffects => ThemeEffectStyleIndex > 0;
 }
@@ -986,6 +987,7 @@ internal static partial class XlsxWorksheetDrawingPartReader
         List<XlsxShapePackagePart> shapes)
     {
         var name = ReadNonVisualName(shapeElement);
+        var sourceDrawingObjectId = ReadNonVisualDrawingObjectId(shapeElement);
         var title = ReadNonVisualTitle(shapeElement);
         var altText = ReadNonVisualDescription(shapeElement);
         // R149-app-accessibility-checker-decorative-shapes: preserve Excel's "Mark as decorative"
@@ -1171,6 +1173,7 @@ internal static partial class XlsxWorksheetDrawingPartReader
             DrawingLockAttributes: ReadOtherDrawingLockAttributes(shapeElement, "spLocks", includeAspect: false),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(shapeElement, "spLocks"),
                 PrintObject: ReadPrintsWithSheet(shapeElement),
+                SourceDrawingObjectId: sourceDrawingObjectId,
                 ShapeTextInsets: ReadShapeTextInsets(txBodyElement, drawingNs),
                 ShapeTextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById)));
     }
@@ -1396,6 +1399,7 @@ internal static partial class XlsxWorksheetDrawingPartReader
         List<XlsxShapePackagePart> shapes)
     {
         var name = ReadNonVisualName(cxnSpElement);
+        var sourceDrawingObjectId = ReadNonVisualDrawingObjectId(cxnSpElement);
         var title = ReadNonVisualTitle(cxnSpElement);
         var altText = ReadNonVisualDescription(cxnSpElement);
         // R149-app-accessibility-checker-decorative-shapes: see ReadSpElement's identical read.
@@ -1494,7 +1498,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
             DrawingNoResize: ReadDrawingLockFlag(cxnSpElement, "cxnSpLocks", "noResize"),
             DrawingLockAttributes: ReadOtherDrawingLockAttributes(cxnSpElement, "cxnSpLocks", includeAspect: false),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(cxnSpElement, "cxnSpLocks"),
-                PrintObject: ReadPrintsWithSheet(cxnSpElement), IsConnector: true));
+                PrintObject: ReadPrintsWithSheet(cxnSpElement), IsConnector: true,
+                SourceDrawingObjectId: sourceDrawingObjectId));
     }
 
     private static int ReadThemeEffectStyleIndex(
@@ -1551,6 +1556,15 @@ internal static partial class XlsxWorksheetDrawingPartReader
         XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
         var name = ReadFirstNonVisualAttribute(element, spreadsheetDrawingNs, "name");
         return string.IsNullOrWhiteSpace(name) ? null : name;
+    }
+
+    private static int? ReadNonVisualDrawingObjectId(XElement element)
+    {
+        XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        var value = element.Descendants(spreadsheetDrawingNs + "cNvPr").FirstOrDefault()?.Attribute("id")?.Value;
+        return int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var id) && id > 0
+            ? id
+            : null;
     }
 
     private static (string? Name, string? Title, string? Description) ReadNonVisualProperties(XElement element)

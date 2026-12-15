@@ -341,6 +341,7 @@ public sealed partial class XlsxFileAdapter
                 HeadArrowhead = shapePart.HeadArrowhead,
                 TailArrowhead = shapePart.TailArrowhead,
                 StartConnectedShapeId = shapePart.StartConnectedShapeId,
+                SourceDrawingObjectId = shapePart.SourceDrawingObjectId,
                 StartConnectedShapeConnectionIndex = shapePart.StartConnectedShapeConnectionIndex,
                 EndConnectedShapeId = shapePart.EndConnectedShapeId,
                 EndConnectedShapeConnectionIndex = shapePart.EndConnectedShapeConnectionIndex,

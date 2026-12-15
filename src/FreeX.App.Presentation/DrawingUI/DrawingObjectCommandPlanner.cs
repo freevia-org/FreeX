@@ -49,7 +49,8 @@ public static class DrawingObjectCommandPlanner
         return kind switch
         {
             DrawingObjectTargetKind.Picture => new RepositionPictureCommand(sheetId, objectId, targetAnchor),
-            DrawingObjectTargetKind.Shape => new RepositionShapeCommand(sheetId, objectId, targetAnchor),
+            DrawingObjectTargetKind.Shape => new RerouteConnectedLineCommand(
+                sheetId, objectId, new RepositionShapeCommand(sheetId, objectId, targetAnchor)),
             DrawingObjectTargetKind.TextBox => new RepositionTextBoxCommand(sheetId, objectId, targetAnchor),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Drawing object kind is not supported.")
         };
@@ -66,7 +67,10 @@ public static class DrawingObjectCommandPlanner
         kind switch
         {
             DrawingObjectTargetKind.Picture => new ResizePictureCommand(sheetId, objectId, width, height, flipHorizontal, flipVertical),
-            DrawingObjectTargetKind.Shape => new ResizeDrawingShapeCommand(sheetId, objectId, width, height, flipHorizontal, flipVertical),
+            DrawingObjectTargetKind.Shape => new RerouteConnectedLineCommand(
+                sheetId,
+                objectId,
+                new ResizeDrawingShapeCommand(sheetId, objectId, width, height, flipHorizontal, flipVertical)),
             DrawingObjectTargetKind.TextBox => new ResizeTextBoxCommand(sheetId, objectId, width, height, flipHorizontal, flipVertical),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Drawing object kind is not supported.")
         };
@@ -116,7 +120,8 @@ public static class DrawingObjectCommandPlanner
         kind switch
         {
             SelectionPaneObjectKind.Picture => new NudgePictureCommand(sheetId, objectId, deltaX, deltaY),
-            SelectionPaneObjectKind.Shape => new NudgeDrawingShapeCommand(sheetId, objectId, deltaX, deltaY),
+            SelectionPaneObjectKind.Shape => new RerouteConnectedLineCommand(
+                sheetId, objectId, new NudgeDrawingShapeCommand(sheetId, objectId, deltaX, deltaY)),
             SelectionPaneObjectKind.TextBox => new NudgeTextBoxCommand(sheetId, objectId, deltaX, deltaY),
             SelectionPaneObjectKind.Chart => new NudgeChartCommand(sheetId, objectId, deltaX, deltaY),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Drawing object kind is not supported.")
@@ -127,7 +132,14 @@ public static class DrawingObjectCommandPlanner
         DrawingObjectTargetKind kind,
         Guid objectId,
         double degrees) =>
-        new SetDrawingObjectRotationCommand(sheetId, DrawingObjectKindMapper.ToSelectionPaneObjectKind(kind), objectId, degrees);
+        kind == DrawingObjectTargetKind.Shape
+            ? new RerouteConnectedLineCommand(
+                sheetId,
+                objectId,
+                new SetDrawingObjectRotationCommand(
+                    sheetId, DrawingObjectKindMapper.ToSelectionPaneObjectKind(kind), objectId, degrees))
+            : new SetDrawingObjectRotationCommand(
+                sheetId, DrawingObjectKindMapper.ToSelectionPaneObjectKind(kind), objectId, degrees);
 
     public static IWorkbookCommand BuildRotateCommand(
         SheetId sheetId,

@@ -429,6 +429,42 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 new XAttribute(relNs + "id", relId),
                 string.IsNullOrWhiteSpace(tooltip) ? null : new XAttribute("tooltip", tooltip));
         }
+
+        // A rebuilt shape receives a fresh cNvPr id (shapeIndex + 200). Connector references
+        // are authored against the source cNvPr id, so translate them to the IDs this save will
+        // actually emit. The order/index calculation mirrors AddTextBoxAnchor/AddShapeAnchor
+        // below, including custom drawing z-order.
+        var rebuiltShapeIdsBySourceId = new Dictionary<int, int>();
+        var nextShapeIdIndex = 1;
+        if (sheet.DrawingObjectZOrder.Count > 0)
+        {
+            var textBoxesById = CreateObjectMap(textBoxes, textBox => textBox.Id);
+            var shapesById = CreateObjectMap(shapes, shape => shape.Id);
+            foreach (var entry in DrawingObjectZOrder.GetNormalizedOrder(sheet))
+            {
+                if (entry.Kind == SelectionPaneObjectKind.TextBox && textBoxesById.ContainsKey(entry.Id))
+                {
+                    nextShapeIdIndex++;
+                }
+                else if (entry.Kind == SelectionPaneObjectKind.Shape && shapesById.TryGetValue(entry.Id, out var orderedShape))
+                {
+                    if (orderedShape.SourceDrawingObjectId is { } sourceId)
+                        rebuiltShapeIdsBySourceId.TryAdd(sourceId, nextShapeIdIndex + 200);
+                    nextShapeIdIndex++;
+                }
+            }
+        }
+        else
+        {
+            nextShapeIdIndex += textBoxes.Count;
+            foreach (var orderedShape in shapes)
+            {
+                if (orderedShape.SourceDrawingObjectId is { } sourceId)
+                    rebuiltShapeIdsBySourceId.TryAdd(sourceId, nextShapeIdIndex + 200);
+                nextShapeIdIndex++;
+            }
+        }
+
         if (sheet.DrawingObjectZOrder.Count > 0)
         {
             var picturesById = CreateObjectMap(pictures, picture => picture.Id);
@@ -593,13 +629,23 @@ internal static class XlsxWorksheetDrawingObjectWriter
 
         void AddShapeAnchor(DrawingShapeModel shape)
         {
+            var startConnectedShapeId = shape.StartConnectedShapeId is { } startSourceId &&
+                                        rebuiltShapeIdsBySourceId.TryGetValue(startSourceId, out var rebuiltStartId)
+                ? rebuiltStartId
+                : shape.StartConnectedShapeId;
+            var endConnectedShapeId = shape.EndConnectedShapeId is { } endSourceId &&
+                                      rebuiltShapeIdsBySourceId.TryGetValue(endSourceId, out var rebuiltEndId)
+                ? rebuiltEndId
+                : shape.EndConnectedShapeId;
             anchors.Add(ToOneCellDrawingShapeAnchor(
                 shape,
                 shapeIndex++,
                 BuildObjectHyperlinkElement(shape.Hyperlink, shape.Name),
                 link => BuildObjectHyperlinkElement(link, null)!.Attribute(relNs + "id")!.Value,
                 spreadsheetDrawingNs,
-                drawingNs));
+                drawingNs,
+                startConnectedShapeId,
+                endConnectedShapeId));
         }
 
         pictureIndex = nextPictureIndex;
@@ -1238,7 +1284,9 @@ internal static class XlsxWorksheetDrawingObjectWriter
         XElement? hlinkClick,
         Func<DrawingObjectHyperlink, string> bindTextRelationship,
         XNamespace spreadsheetDrawingNs,
-        XNamespace drawingNs)
+        XNamespace drawingNs,
+        int? startConnectedShapeId,
+        int? endConnectedShapeId)
     {
         // R95/R97-io-drawing-hyperlink: re-attach the object-level hyperlink (model field, or -- for
         // a plain source-loaded object -- the pre-rebuild drawing part; see
@@ -1293,8 +1341,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
                         // to (stCxn/endCxn) so a connector loaded from a source file that goes through
                         // this regenerated-element path (e.g. after any other property edit) doesn't
                         // silently lose its shape attachment on save.
-                        ToConnectionSiteElement(drawingNs, "stCxn", shape.StartConnectedShapeId, shape.StartConnectedShapeConnectionIndex),
-                        ToConnectionSiteElement(drawingNs, "endCxn", shape.EndConnectedShapeId, shape.EndConnectedShapeConnectionIndex))),
+                        ToConnectionSiteElement(drawingNs, "stCxn", startConnectedShapeId, shape.StartConnectedShapeConnectionIndex),
+                        ToConnectionSiteElement(drawingNs, "endCxn", endConnectedShapeId, shape.EndConnectedShapeConnectionIndex))),
                 shapeProperties)
             : new XElement(spreadsheetDrawingNs + "sp",
                 new XElement(spreadsheetDrawingNs + "nvSpPr",

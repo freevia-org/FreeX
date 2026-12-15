@@ -44,6 +44,60 @@ public partial class FileAdapterSmokeTests
     }
 
     [Fact]
+    public void XlsxAdapter_Load_ResolvesConnectorReferencesToSourceShapeDrawingId()
+    {
+        var workbook = new Workbook("ConnectorTargetDrawingIdLoad");
+        var sheet = workbook.AddSheet("Sheet1");
+        var source = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(workbook, source);
+        source.Position = 0;
+        AddNativeConnectorWithConnectionSites(source, startId: 5, startIdx: 2, endId: null, endIdx: null, includeTarget: true);
+
+        source.Position = 0;
+        var loadedWorkbook = adapter.Load(source);
+        var loadedSheet = loadedWorkbook.GetSheetAt(0);
+        var target = loadedSheet.DrawingShapes.Should().ContainSingle(shape => shape.Name == "Target shape").Subject;
+        var connector = loadedSheet.DrawingShapes.Should().ContainSingle(shape => shape.Kind == DrawingShapeKind.Line).Subject;
+
+        target.SourceDrawingObjectId.Should().Be(5);
+        connector.SourceDrawingObjectId.Should().Be(11);
+        connector.StartConnectedShapeId.Should().Be(target.SourceDrawingObjectId);
+
+        using var nativeJson = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(loadedWorkbook, nativeJson);
+        nativeJson.Position = 0;
+        var reloadedSheet = nativeAdapter.Load(nativeJson).GetSheetAt(0);
+        var reloadedTarget = reloadedSheet.DrawingShapes.Should().ContainSingle(shape => shape.Name == "Target shape").Subject;
+        var reloadedConnector = reloadedSheet.DrawingShapes.Should().ContainSingle(shape => shape.Kind == DrawingShapeKind.Line).Subject;
+        reloadedTarget.SourceDrawingObjectId.Should().Be(5);
+        reloadedConnector.StartConnectedShapeId.Should().Be(5);
+        reloadedConnector.StartConnectedShapeConnectionIndex.Should().Be(2);
+
+        // Force both elements through the regenerated-element writer path. Connector references
+        // must follow the target's new cNvPr id rather than retaining source package ID 5.
+        target.IsSourceLoaded = false;
+        connector.IsSourceLoaded = false;
+        using var xlsxRoundTrip = new MemoryStream();
+        adapter.Save(loadedWorkbook, xlsxRoundTrip);
+        using var roundTripArchive = new ZipArchive(xlsxRoundTrip, ZipArchiveMode.Read, leaveOpen: true);
+        var drawing = LoadPackageXml(roundTripArchive.GetEntry("xl/drawings/drawing1.xml")!);
+        XNamespace spreadsheetDrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
+        var emittedTargetId = drawing.Descendants(spreadsheetDrawingNs + "sp")
+            .Select(shape => (Name: (string?)shape.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr")?.Attribute("name"),
+                Id: (int?)shape.Element(spreadsheetDrawingNs + "nvSpPr")?.Element(spreadsheetDrawingNs + "cNvPr")?.Attribute("id")))
+            .Single(item => item.Name == "Target shape").Id;
+        var emittedConnectionId = (int?)drawing.Descendants(spreadsheetDrawingNs + "cxnSp")
+            .Single().Element(spreadsheetDrawingNs + "nvCxnSpPr")?
+            .Element(spreadsheetDrawingNs + "cNvCxnSpPr")?
+            .Element(drawingNs + "stCxn")?.Attribute("id");
+        emittedTargetId.Should().NotBeNull();
+        emittedConnectionId.Should().Be(emittedTargetId);
+    }
+
+    [Fact]
     public void XlsxAdapter_Load_ConnectorWithoutConnectionSites_LeavesConnectionFieldsNull()
     {
         var workbook = new Workbook("ConnectorNoConnectionSitesLoad");
@@ -108,7 +162,7 @@ public partial class FileAdapterSmokeTests
     /// the connection-site attachment metadata a real Excel-authored connector carries.
     /// </summary>
     private static void AddNativeConnectorWithConnectionSites(
-        MemoryStream packageStream, int? startId, int? startIdx, int? endId, int? endIdx)
+        MemoryStream packageStream, int? startId, int? startIdx, int? endId, int? endIdx, bool includeTarget = false)
     {
         using (var archive = new ZipArchive(packageStream, ZipArchiveMode.Update, leaveOpen: true))
         {
@@ -146,30 +200,38 @@ public partial class FileAdapterSmokeTests
                 ? null
                 : new XElement(drawingNs + "endCxn", new XAttribute("id", endId.Value), new XAttribute("idx", endIdx ?? 0));
 
+            var drawingAnchor = new XElement(spreadsheetDrawingNs + "twoCellAnchor",
+                new XElement(spreadsheetDrawingNs + "from",
+                    new XElement(spreadsheetDrawingNs + "col", "1"),
+                    new XElement(spreadsheetDrawingNs + "colOff", "0"),
+                    new XElement(spreadsheetDrawingNs + "row", "1"),
+                    new XElement(spreadsheetDrawingNs + "rowOff", "0")),
+                new XElement(spreadsheetDrawingNs + "to",
+                    new XElement(spreadsheetDrawingNs + "col", "3"),
+                    new XElement(spreadsheetDrawingNs + "colOff", "0"),
+                    new XElement(spreadsheetDrawingNs + "row", "3"),
+                    new XElement(spreadsheetDrawingNs + "rowOff", "0")),
+                includeTarget
+                    ? new XElement(spreadsheetDrawingNs + "sp",
+                        new XElement(spreadsheetDrawingNs + "nvSpPr",
+                            new XElement(spreadsheetDrawingNs + "cNvPr", new XAttribute("id", startId ?? 5), new XAttribute("name", "Target shape")),
+                            new XElement(spreadsheetDrawingNs + "cNvSpPr")),
+                        new XElement(spreadsheetDrawingNs + "spPr",
+                            new XElement(drawingNs + "prstGeom", new XAttribute("prst", "rect"), new XElement(drawingNs + "avLst"))))
+                    : null,
+                new XElement(spreadsheetDrawingNs + "cxnSp",
+                    new XElement(spreadsheetDrawingNs + "nvCxnSpPr",
+                        new XElement(spreadsheetDrawingNs + "cNvPr", new XAttribute("id", "11"), new XAttribute("name", "Native connector")),
+                        new XElement(spreadsheetDrawingNs + "cNvCxnSpPr", stCxn, endCxn)),
+                    new XElement(spreadsheetDrawingNs + "spPr",
+                        new XElement(drawingNs + "prstGeom", new XAttribute("prst", "line"), new XElement(drawingNs + "avLst")))),
+                new XElement(spreadsheetDrawingNs + "clientData"));
+
             var drawingXml = new XDocument(
                 new XElement(spreadsheetDrawingNs + "wsDr",
                     new XAttribute(XNamespace.Xmlns + "xdr", spreadsheetDrawingNs),
                     new XAttribute(XNamespace.Xmlns + "a", drawingNs),
-                    new XElement(spreadsheetDrawingNs + "twoCellAnchor",
-                        new XElement(spreadsheetDrawingNs + "from",
-                            new XElement(spreadsheetDrawingNs + "col", "1"),
-                            new XElement(spreadsheetDrawingNs + "colOff", "0"),
-                            new XElement(spreadsheetDrawingNs + "row", "1"),
-                            new XElement(spreadsheetDrawingNs + "rowOff", "0")),
-                        new XElement(spreadsheetDrawingNs + "to",
-                            new XElement(spreadsheetDrawingNs + "col", "3"),
-                            new XElement(spreadsheetDrawingNs + "colOff", "0"),
-                            new XElement(spreadsheetDrawingNs + "row", "3"),
-                            new XElement(spreadsheetDrawingNs + "rowOff", "0")),
-                        new XElement(spreadsheetDrawingNs + "cxnSp",
-                            new XElement(spreadsheetDrawingNs + "nvCxnSpPr",
-                                new XElement(spreadsheetDrawingNs + "cNvPr",
-                                    new XAttribute("id", "2"),
-                                    new XAttribute("name", "Native connector")),
-                                new XElement(spreadsheetDrawingNs + "cNvCxnSpPr", stCxn, endCxn)),
-                            new XElement(spreadsheetDrawingNs + "spPr",
-                                new XElement(drawingNs + "prstGeom", new XAttribute("prst", "line"), new XElement(drawingNs + "avLst")))),
-                        new XElement(spreadsheetDrawingNs + "clientData"))));
+                    drawingAnchor));
             ReplacePackageXml(archive, "xl/drawings/drawing1.xml", drawingXml);
         }
 

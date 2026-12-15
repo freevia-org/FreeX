@@ -88,6 +88,39 @@ public sealed class R79_DuplicateSheetDrawingClonerFieldsTests
         copiedShape.AdjustValues.Should().BeNull();
     }
 
+    [Fact]
+    public void DuplicateSheet_ConnectorKeepsSourceObjectIdsForReferenceRemapping()
+    {
+        var workbook = new Workbook("ConnectorCloneSourceIdentity");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Name = "Target",
+            SourceDrawingObjectId = 5,
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            Kind = DrawingShapeKind.Rectangle
+        });
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Name = "Connector",
+            SourceDrawingObjectId = 11,
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            Kind = DrawingShapeKind.Line,
+            StartConnectedShapeId = 5,
+            StartConnectedShapeConnectionIndex = 2
+        });
+
+        new DuplicateSheetCommand(sheet.Id).Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+
+        var copiedShapes = workbook.Sheets[1].DrawingShapes;
+        copiedShapes.Should().ContainSingle(shape => shape.Name == "Target")
+            .Which.SourceDrawingObjectId.Should().Be(5);
+        var copiedConnector = copiedShapes.Should().ContainSingle(shape => shape.Name == "Connector").Subject;
+        copiedConnector.SourceDrawingObjectId.Should().Be(11);
+        copiedConnector.StartConnectedShapeId.Should().Be(5);
+        copiedConnector.StartConnectedShapeConnectionIndex.Should().Be(2);
+    }
+
     // R79-selfreg-newfield-sweep-3 (the bug case): the secondary axis's own display unit and the
     // axis-title rotations must survive Duplicate Sheet, not silently revert to "none" / the
     // writer's hardcoded default orientation.

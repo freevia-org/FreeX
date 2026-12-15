@@ -48,7 +48,7 @@ internal static class DuplicateSheetDrawingCloner
 
         foreach (var shape in source.DrawingShapes)
         {
-            var cloned = CloneDrawingShape(shape, copyId);
+            var cloned = CloneDrawingShape(shape, copyId, preserveSourceDrawingObjectId: true);
             // R106-drawing-object-hyperlink-duplicate-rebase: see RewriteSameSheetHyperlinkTarget.
             cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
             if (cloned.ShapeTextDocument is { } document)
@@ -521,9 +521,13 @@ internal static class DuplicateSheetDrawingCloner
     /// floating-object carry) -- R92-cmd-paste-floating-objects. See <see cref="CloneChart"/> for why
     /// this is internal.
     /// </summary>
-    internal static DrawingShapeModel CloneDrawingShape(DrawingShapeModel shape, SheetId copyId) =>
+    internal static DrawingShapeModel CloneDrawingShape(
+        DrawingShapeModel shape,
+        SheetId copyId,
+        bool preserveSourceDrawingObjectId = false) =>
         new()
         {
+            SourceDrawingObjectId = preserveSourceDrawingObjectId ? shape.SourceDrawingObjectId : null,
             Name = shape.Name,
             Anchor = RemapAddress(shape.Anchor, copyId),
             AnchorOffsetX = shape.AnchorOffsetX,
