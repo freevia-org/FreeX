@@ -320,10 +320,10 @@ public sealed class MoveRangeCommandTests
     }
 
     [Fact]
-    public void Apply_PartiallyOverlappingDvAndCfRules_AreNotTranslated()
+    public void Apply_PartiallyOverlappingDvAndCfRules_MoveWithCutCellsAndUndoRestores()
     {
-        // Documented limitation: rules that only partially overlap the moved range are left unchanged.
-        // DV/CF covers B2:C10; move B2:B10 — partial overlap — rule stays at B2:C10.
+        // DV/CF covers B2:C10; moving B2:B10 to D2 leaves the C column at the source and
+        // carries the moved B cells' rule coverage to D.
         var workbook = new Workbook("test");
         var sheet = workbook.AddSheet("Sheet1");
         var context = new TestCommandContext(workbook);
@@ -355,11 +355,62 @@ public sealed class MoveRangeCommandTests
         var command = new MoveRangeCommand(sheet.Id, sourceRange, destination);
         command.Apply(context).Success.Should().BeTrue();
 
-        // Rule must be unchanged because it's only partially contained.
-        dvRule.AppliesTo.Start.Col.Should().Be(2, "partially-overlapping DV rule must not move");
-        dvRule.AppliesTo.End.Col.Should().Be(3);
-        cfRule.AppliesTo.Start.Col.Should().Be(2, "partially-overlapping CF rule must not move");
-        cfRule.AppliesTo.End.Col.Should().Be(3);
+        dvRule.AppliesTo.Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 2, 4), new CellAddress(sheet.Id, 10, 4)));
+        dvRule.AdditionalRanges.Should().ContainSingle().Which.Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 2, 3), new CellAddress(sheet.Id, 10, 3)));
+        cfRule.AppliesTo.Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 2, 4), new CellAddress(sheet.Id, 10, 4)));
+        cfRule.AdditionalRanges.Should().ContainSingle().Which.Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 2, 3), new CellAddress(sheet.Id, 10, 3)));
+
+        DataValidationService.GetApplicable(sheet, new CellAddress(sheet.Id, 5, 2)).Should().BeEmpty();
+        DataValidationService.GetApplicable(sheet, new CellAddress(sheet.Id, 5, 3)).Should().ContainSingle();
+        DataValidationService.GetApplicable(sheet, new CellAddress(sheet.Id, 5, 4)).Should().ContainSingle();
+        cfRule.Contains(new CellAddress(sheet.Id, 5, 2)).Should().BeFalse();
+        cfRule.Contains(new CellAddress(sheet.Id, 5, 3)).Should().BeTrue();
+        cfRule.Contains(new CellAddress(sheet.Id, 5, 4)).Should().BeTrue();
+
+        command.Revert(context);
+
+        dvRule.AppliesTo.Should().Be(new GridRange(ruleStart, ruleEnd));
+        dvRule.AdditionalRanges.Should().BeEmpty();
+        cfRule.AppliesTo.Should().Be(new GridRange(ruleStart, ruleEnd));
+        cfRule.AdditionalRanges.Should().BeNull();
+        DataValidationService.GetApplicable(sheet, new CellAddress(sheet.Id, 5, 2)).Should().ContainSingle();
+        DataValidationService.GetApplicable(sheet, new CellAddress(sheet.Id, 5, 4)).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Apply_PartialRuleMove_OverlappingDestinationDoesNotDuplicateCoverage()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var source = new GridRange(
+            new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 10, 2));
+        var appliesTo = new GridRange(
+            new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 10, 3));
+        var rule = new DataValidation
+        {
+            AppliesTo = appliesTo,
+            Type = DvType.List,
+            Formula1 = "Red,Blue"
+        };
+        sheet.DataValidations.Add(rule);
+
+        var command = new MoveRangeCommand(sheet.Id, source, new CellAddress(sheet.Id, 2, 3));
+
+        command.Apply(context).Success.Should().BeTrue();
+
+        rule.AppliesTo.Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 2, 3), new CellAddress(sheet.Id, 10, 3)));
+        rule.AdditionalRanges.Should().BeEmpty();
+
+        command.Revert(context);
+
+        rule.AppliesTo.Should().Be(appliesTo);
+        rule.AdditionalRanges.Should().BeEmpty();
     }
 
     // ── X2 regression: CF/DV FormulaText rewrite on MoveRange ────────────────

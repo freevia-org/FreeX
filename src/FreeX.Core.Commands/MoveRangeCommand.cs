@@ -351,7 +351,7 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         if (!isCrossSheet)
         {
             (_dataValidationSnapshot, _conditionalFormatSnapshot) = RowColumnShiftHelpers.CaptureRuleRanges(sourceSheet);
-            TranslateFullyContainedRules(sourceSheet, _sourceRange, _destination);
+            MoveOverlappingRules(sourceSheet, _sourceRange, _destination);
         }
 
         if (movingMerges.Count > 0)
@@ -1157,11 +1157,10 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     }
 
     /// <summary>
-    /// Translates DV and CF rule ranges that are fully contained within <paramref name="sourceRange"/>
-    /// by the move offset.  Rules that only partially overlap are left unchanged (documented limitation:
-    /// full split would match Excel behaviour but is deferred; see tests).
+    /// Moves DV and CF coverage that overlaps <paramref name="sourceRange"/> with the cells. Any
+    /// portion of a rule range outside the moved cells remains at its original address.
     /// </summary>
-    private static void TranslateFullyContainedRules(Sheet sheet, GridRange sourceRange, CellAddress destination)
+    private static void MoveOverlappingRules(Sheet sheet, GridRange sourceRange, CellAddress destination)
     {
         var rowDelta = (long)destination.Row - sourceRange.Start.Row;
         var colDelta = (long)destination.Col - sourceRange.Start.Col;
@@ -1172,20 +1171,15 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         bool dvChanged = false;
         foreach (var rule in sheet.DataValidations)
         {
-            if (IsFullyContained(rule.AppliesTo, sourceRange))
-            {
-                rule.AppliesTo = TranslateRange(rule.AppliesTo, rowDelta, colDelta);
-                dvChanged = true;
-            }
+            var originalRanges = new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges).ToList();
+            var movedRanges = MoveRuleRangeSupport.MoveCoveredParts(originalRanges, sourceRange, rowDelta, colDelta);
+            if (originalRanges.SequenceEqual(movedRanges))
+                continue;
 
-            for (var i = 0; i < rule.AdditionalRanges.Count; i++)
-            {
-                if (IsFullyContained(rule.AdditionalRanges[i], sourceRange))
-                {
-                    rule.AdditionalRanges[i] = TranslateRange(rule.AdditionalRanges[i], rowDelta, colDelta);
-                    dvChanged = true;
-                }
-            }
+            rule.AppliesTo = movedRanges[0];
+            rule.AdditionalRanges.Clear();
+            rule.AdditionalRanges.AddRange(movedRanges.Skip(1));
+            dvChanged = true;
         }
 
         if (dvChanged)
@@ -1194,45 +1188,19 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         bool cfChanged = false;
         foreach (var rule in sheet.ConditionalFormats)
         {
-            if (IsFullyContained(rule.AppliesTo, sourceRange))
-            {
-                rule.AppliesTo = TranslateRange(rule.AppliesTo, rowDelta, colDelta);
-                cfChanged = true;
-            }
+            var originalRanges = new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges ?? []).ToList();
+            var movedRanges = MoveRuleRangeSupport.MoveCoveredParts(originalRanges, sourceRange, rowDelta, colDelta);
+            if (originalRanges.SequenceEqual(movedRanges))
+                continue;
 
-            if (rule.AdditionalRanges is { Count: > 0 })
-            {
-                var result = new List<GridRange>(rule.AdditionalRanges.Count);
-                var anyChanged = false;
-                foreach (var ar in rule.AdditionalRanges)
-                {
-                    if (IsFullyContained(ar, sourceRange))
-                    {
-                        result.Add(TranslateRange(ar, rowDelta, colDelta));
-                        anyChanged = true;
-                    }
-                    else
-                    {
-                        result.Add(ar);
-                    }
-                }
-                if (anyChanged)
-                {
-                    rule.AdditionalRanges = result;
-                    cfChanged = true;
-                }
-            }
+            rule.AppliesTo = movedRanges[0];
+            rule.AdditionalRanges = movedRanges.Count > 1 ? movedRanges.Skip(1).ToList() : null;
+            cfChanged = true;
         }
 
         if (cfChanged)
             sheet.ConditionalFormats.NotifyRulesChanged();
     }
-
-    private static bool IsFullyContained(GridRange candidate, GridRange container) =>
-        candidate.Start.Row >= container.Start.Row &&
-        candidate.Start.Col >= container.Start.Col &&
-        candidate.End.Row   <= container.End.Row   &&
-        candidate.End.Col   <= container.End.Col;
 
     private static GridRange TranslateRange(GridRange range, long rowDelta, long colDelta) =>
         new GridRange(
@@ -1273,8 +1241,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     /// (<see cref="Workbook.ScopedNamedRanges"/>) defined names whose range falls entirely inside
     /// the moved <paramref name="sourceRange"/>, so the name continues to refer to the moved data at
     /// its new location instead of the now-vacated source (R16-structural-edit-shift-sweep-1).
-    /// Mirrors <see cref="TranslateFullyContainedRules"/>'s "fully contained only" convention for
-    /// DV/CF ranges; a name that only partially overlaps the moved range is left unchanged.
+    /// Unlike DV/CF rule coverage, a defined name is moved only when its entire range is contained
+    /// by the moved cells; a partially-overlapping name continues to refer to its original range.
     /// R76-commands-cut-move-4-1: <paramref name="destination"/>'s sheet may differ from
     /// <paramref name="sourceRange"/>'s (a cross-sheet Cut+Paste) -- the re-anchored name's range is
     /// re-homed onto that destination sheet via <see cref="TranslateRangeToSheet"/> (a same-sheet
