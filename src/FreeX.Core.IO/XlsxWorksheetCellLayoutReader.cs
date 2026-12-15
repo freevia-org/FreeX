@@ -15,6 +15,7 @@ internal static class XlsxWorksheetCellLayoutReader
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
+        var serial60BandValues = new Dictionary<(uint Row, uint Col), double>();
         var sharedStringValueCells = new List<(uint Row, uint Col)>();
         var populatedCellCount = 0;
         var styleOnlyStyleIndexes = new HashSet<string>(StringComparer.Ordinal);
@@ -29,10 +30,12 @@ internal static class XlsxWorksheetCellLayoutReader
             styleOnlyStyleIndexes,
             ref hasDuplicateStyleOnlyCellStyleIndexes,
             ref populatedCellCount,
-            sharedStringValueCells);
+            sharedStringValueCells,
+            serial60BandValues);
 
         return new XlsxWorksheetCellLayout(
             cachedFormulaErrors,
+            serial60BandValues,
             explicitPopulatedCellStyles,
             explicitStyleOnlyCells,
             hasStyleOnlyCells,
@@ -60,7 +63,8 @@ internal static class XlsxWorksheetCellLayoutReader
         HashSet<string> styleOnlyStyleIndexes,
         ref bool hasDuplicateStyleOnlyCellStyleIndexes,
         ref int populatedCellCount,
-        List<(uint Row, uint Col)>? sharedStringValueCells = null)
+        List<(uint Row, uint Col)>? sharedStringValueCells = null,
+        Dictionary<(uint Row, uint Col), double>? serial60BandValues = null)
     {
         if (sheetData is null)
             return false;
@@ -87,7 +91,8 @@ internal static class XlsxWorksheetCellLayoutReader
                     styleOnlyStyleIndexes,
                     ref hasDuplicateStyleOnlyCellStyleIndexes,
                     ref populatedCellCount,
-                    sharedStringValueCells);
+                    sharedStringValueCells,
+                    serial60BandValues);
             }
         }
 
@@ -103,7 +108,8 @@ internal static class XlsxWorksheetCellLayoutReader
         HashSet<string> styleOnlyStyleIndexes,
         ref bool hasDuplicateStyleOnlyCellStyleIndexes,
         ref int populatedCellCount,
-        List<(uint Row, uint Col)>? sharedStringValueCells = null)
+        List<(uint Row, uint Col)>? sharedStringValueCells = null,
+        Dictionary<(uint Row, uint Col), double>? serial60BandValues = null)
         => ReadCell(
             cell,
             worksheetNs + "f",
@@ -115,7 +121,8 @@ internal static class XlsxWorksheetCellLayoutReader
             styleOnlyStyleIndexes,
             ref hasDuplicateStyleOnlyCellStyleIndexes,
             ref populatedCellCount,
-            sharedStringValueCells);
+            sharedStringValueCells,
+            serial60BandValues);
 
     internal static bool ReadCell(
         XElement cell,
@@ -128,7 +135,8 @@ internal static class XlsxWorksheetCellLayoutReader
         HashSet<string> styleOnlyStyleIndexes,
         ref bool hasDuplicateStyleOnlyCellStyleIndexes,
         ref int populatedCellCount,
-        List<(uint Row, uint Col)>? sharedStringValueCells = null)
+        List<(uint Row, uint Col)>? sharedStringValueCells = null,
+        Dictionary<(uint Row, uint Col), double>? serial60BandValues = null)
     {
         var formula = cell.Element(formulaName);
         var value = cell.Element(valueName);
@@ -145,6 +153,18 @@ internal static class XlsxWorksheetCellLayoutReader
         var cellType = cell.Attribute("t")?.Value;
         var isErrorType = string.Equals(cellType, "e", StringComparison.OrdinalIgnoreCase);
         var isSharedStringType = string.Equals(cellType, "s", StringComparison.OrdinalIgnoreCase);
+        var rawValue = value?.Value;
+        var reference = cell.Attribute("r")?.Value;
+
+        if (serial60BandValues is not null &&
+            (cellType is null or "n") &&
+            !string.IsNullOrWhiteSpace(reference) &&
+            CellAddress.TryParse(reference, ParseOnlySheetId, out var valueAddress) &&
+            double.TryParse(rawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var serial) &&
+            serial is >= 60 and < 61)
+        {
+            serial60BandValues[(valueAddress.Row, valueAddress.Col)] = serial;
+        }
 
         // Track cells with SharedString type and a value element: ClosedXML's CellsUsed() skips
         // these when the SST entry is an empty string, so we need to handle them separately.
@@ -159,7 +179,6 @@ internal static class XlsxWorksheetCellLayoutReader
             return false;
 
         var isStyleOnly = hasStyle && formula is null && value is null && !hasInlineString;
-        var rawValue = value?.Value;
         var hasCachedFormulaError = isErrorType && formula is not null && !string.IsNullOrWhiteSpace(rawValue);
         var isExplicitlyStyledPopulatedCell = hasStyle && !isStyleOnly;
         if (!isStyleOnly && !hasCachedFormulaError && !isExplicitlyStyledPopulatedCell)
@@ -168,7 +187,6 @@ internal static class XlsxWorksheetCellLayoutReader
         if (isStyleOnly && !styleOnlyStyleIndexes.Add(rawStyleIndex!))
             hasDuplicateStyleOnlyCellStyleIndexes = true;
 
-        var reference = cell.Attribute("r")?.Value;
         if (string.IsNullOrWhiteSpace(reference) || !CellAddress.TryParse(reference, ParseOnlySheetId, out var address))
             return isStyleOnly;
 
@@ -202,6 +220,7 @@ internal static class XlsxWorksheetCellLayoutReader
 
 internal sealed record XlsxWorksheetCellLayout(
     Dictionary<(uint Row, uint Col), ErrorValue> CachedFormulaErrors,
+    Dictionary<(uint Row, uint Col), double> Serial60BandValues,
     IReadOnlyList<(uint Row, uint Col, int StyleIndex)> ExplicitPopulatedCellStyles,
     IReadOnlyList<(uint Row, uint Col, int StyleIndex)> ExplicitStyleOnlyCells,
     bool HasStyleOnlyCells,
