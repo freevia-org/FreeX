@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Free.Shared.PageSetup;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 
@@ -57,6 +58,18 @@ public sealed class StartupWorkbookLoaderTests
         result.Workbook.Sheets.Should().OnlyContain(sheet => !sheet.EnumerateCells().Any());
         result.Workbook.GetStyle(StyleId.Default).FontName.Should().Be("Arial");
         result.Workbook.GetStyle(StyleId.Default).FontSize.Should().Be(14);
+    }
+
+    [Fact]
+    public void CreateBlankWorkbook_UsesSuppliedPaperSizeWithoutAppOptions()
+    {
+        var result = StartupWorkbookLoader.CreateBlankWorkbook(
+            "Created new workbook.",
+            isFallback: false,
+            defaultPaperSize: SharedPaperSize.Letter);
+
+        result.Workbook.Sheets.Should().OnlyContain(sheet =>
+            sheet.PaperSize == WorksheetPaperSize.Letter && sheet.PaperSizeCode == 1);
     }
 
     [Fact]

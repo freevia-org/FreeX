@@ -1,4 +1,5 @@
 using Free.Shared.IO;
+using Free.Shared.PageSetup;
 using FreeX.Core.IO;
 
 namespace FreeX.App.Services;
@@ -23,11 +24,12 @@ public sealed class StartupWorkbookLoader
     public static StartupWorkbookLoadResult CreateBlankWorkbook(
         string status,
         bool isFallback,
-        AppOptions? options = null)
+        AppOptions? options = null,
+        SharedPaperSize? defaultPaperSize = null)
     {
         var workbook = options is null
-            ? WorkbookFactory.Create()
-            : WorkbookFactory.CreateFromAppOptions(options);
+            ? WorkbookFactory.Create(new WorkbookCreationOptions(DefaultPaperSize: defaultPaperSize))
+            : WorkbookFactory.CreateFromAppOptions(options, defaultPaperSize: defaultPaperSize);
         return new StartupWorkbookLoadResult(workbook, workbook.Name, status, isFallback);
     }
 

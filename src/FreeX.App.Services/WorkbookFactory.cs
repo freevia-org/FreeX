@@ -1,3 +1,4 @@
+using Free.Shared.PageSetup;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
@@ -26,8 +27,13 @@ public static class WorkbookFactory
 
         var workbook = new Workbook(NormalizeWorkbookName(options.Name), defaultStyle);
         var sheetCount = NormalizeDefaultSheetCount(options.DefaultSheetCount);
+        var defaultPaperSize = WorksheetPaperSizes.FromShared(options.DefaultPaperSize ?? SharedPaperSize.A4);
         for (var sheetIndex = 1; sheetIndex <= sheetCount; sheetIndex++)
-            workbook.AddSheet(DefaultDocumentNames.Sheet(sheetIndex));
+        {
+            var sheet = workbook.AddSheet(DefaultDocumentNames.Sheet(sheetIndex));
+            sheet.PaperSize = defaultPaperSize;
+            sheet.PaperSizeCode = PaperSizeCodes.GetCode(defaultPaperSize);
+        }
 
         if (options.UserName is not null)
         {
@@ -40,7 +46,10 @@ public static class WorkbookFactory
         return workbook;
     }
 
-    public static Workbook CreateFromAppOptions(AppOptions options, string? name = null)
+    public static Workbook CreateFromAppOptions(
+        AppOptions options,
+        string? name = null,
+        SharedPaperSize? defaultPaperSize = null)
     {
         ArgumentNullException.ThrowIfNull(options);
 
@@ -49,7 +58,8 @@ public static class WorkbookFactory
             DefaultSheetCount: options.DefaultSheetCount,
             DefaultFontName: options.DefaultFontName,
             DefaultFontSize: options.DefaultFontSize,
-            UserName: options.UserName));
+            UserName: options.UserName,
+            DefaultPaperSize: defaultPaperSize));
     }
 
     public static string NormalizeDefaultFontName(string? fontName) =>

@@ -1054,16 +1054,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // direct MainWindow construction retains the loader path used by focused tests and native
             // child-window scenarios. Keep a final guard here so construction can always fall back to a
             // usable workbook before _statusText exists.
+            var defaultPaperSize = Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve();
             try
             {
                 source = new StartupWorkbookLoader(fallbackFactory: (status, isFallback) =>
-                    StartupWorkbookLoader.CreateBlankWorkbook(status, isFallback, _optionsRuntimeSession.LiveOptions)).Load(
+                    StartupWorkbookLoader.CreateBlankWorkbook(
+                        status,
+                        isFallback,
+                        _optionsRuntimeSession.LiveOptions,
+                        defaultPaperSize)).Load(
                     deferStartupFileOpen ? [] : startupArguments);
             }
             catch (Exception ex)
             {
                 source = StartupWorkbookLoader.CreateBlankWorkbook(
-                    $"Open failed: {ex.Message}", true, _optionsRuntimeSession.LiveOptions);
+                    $"Open failed: {ex.Message}",
+                    true,
+                    _optionsRuntimeSession.LiveOptions,
+                    defaultPaperSize);
             }
 
             _session = _sessionFactory.Create(source, InitialViewportHeight, InitialViewportWidth, includeObjects: true);
@@ -13640,7 +13648,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
         var workbook = WorkbookFactory.CreateFromAppOptions(
-            _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+            _optionsRuntimeSession.LiveOptions,
+            NewWorkbookNames.Next(),
+            Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve());
         var source = new StartupWorkbookLoadResult(
             workbook, workbook.Name, "Created new workbook.", IsFallback: false);
         ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
