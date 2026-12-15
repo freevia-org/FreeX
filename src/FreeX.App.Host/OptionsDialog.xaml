@@ -101,6 +101,10 @@
                         <CheckBox x:Name="OptShowScreenTips"
                                   Content="{local:Loc Key=Options_ShowFeatureDescriptionsInScreenTips}"
                                   Margin="0,0,0,4" FontSize="12"/>
+                        <CheckBox x:Name="OptShowQuickAnalysis"
+                                  AutomationProperties.AutomationId="OptionsShowQuickAnalysisOnSelectionCheckBox"
+                                  Content="{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}"
+                                  IsChecked="True" Margin="0,0,0,6" FontSize="12"/>
 
                         <!-- When creating new workbooks -->
                         <TextBlock Text="{local:Loc Key=Options_WhenCreatingNewWorkbooks}"
@@ -413,10 +417,6 @@
                                   Content="{local:Loc Key=Options_ProvideFeedbackWithSound}"
                                   IsEnabled="False"
                                   FontSize="12" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="OptEaseQuickAnalysis"
-                                  AutomationProperties.AutomationId="OptionsShowQuickAnalysisOnSelectionCheckBox"
-                                  Content="{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}"
-                                  IsChecked="True" FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptEaseAccessibilityDisplay"
                                   Content="{local:Loc Key=Options_OptimizeDisplayForAccessibility}"
                                   IsEnabled="False"
