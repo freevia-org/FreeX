@@ -1074,6 +1074,21 @@ public class ProtectionGuardCoverageTests
                         new CellAddress(sheet.Id, 1, 1),
                         new CellAddress(sheet.Id, 1, 1))),
 
+            ["RenameDefinedNameCommand"] = (wb, sheet) =>
+            {
+                var range = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 1, 1));
+                wb.IsStructureProtected = false;
+                wb.DefineNamedRange("ToRename", range);
+                wb.IsStructureProtected = true;
+                return new RenameDefinedNameCommand(
+                    "ToRename",
+                    "Renamed",
+                    scopeSheetId: null,
+                    new DefineNamedRangeCommand("Renamed", range));
+            },
+
             ["RemoveNamedRangeCommand"] = (wb, sheet) =>
             {
                 wb.IsStructureProtected = false;
