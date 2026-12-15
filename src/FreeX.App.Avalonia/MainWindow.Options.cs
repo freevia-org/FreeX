@@ -141,6 +141,17 @@ public sealed partial class MainWindow
         screenTipsBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
         screenTipsBox.Margin = new Thickness(0, 0, 0, 4);
         AutomationProperties.SetAutomationId(screenTipsBox, "OptionsShowScreenTipsCheckBox");
+        var quickAnalysisSelectionOptionsBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
+            IsChecked = current.ShowQuickAnalysisOptionsOnSelection,
+        };
+        ApplyOptionsCheckBoxChrome(quickAnalysisSelectionOptionsBox);
+        quickAnalysisSelectionOptionsBox.Height = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        quickAnalysisSelectionOptionsBox.MinHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        quickAnalysisSelectionOptionsBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        quickAnalysisSelectionOptionsBox.Margin = new Thickness(0, 0, 0, 6);
+        AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, "OptionsShowQuickAnalysisOnSelectionCheckBox");
         var collapseRibbonBox = new CheckBox
         {
             Content = OptionsText("Options_CollapseTheRibbonAutomatically"),
@@ -158,6 +169,7 @@ public sealed partial class MainWindow
             OptionsSectionHeader(OptionsText("Options_UserInterfaceOptions"), topMargin: 0, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             collapseRibbonBox,
             screenTipsBox,
+            quickAnalysisSelectionOptionsBox,
             OptionsSectionHeader(OptionsText("Options_WhenCreatingNewWorkbooks"), topMargin: OptionsDialogPlanner.GeneralSectionTopMargin, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             OptionsLabeled(OptionsText("Options_DefaultFont"), fontBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsLabeled(OptionsText("Options_FontSize"), fontSizeBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
@@ -692,11 +704,6 @@ public sealed partial class MainWindow
                 new Thickness(0, OptionsDialogPlanner.LanguageDescriptionTopMargin, 0, 0)));
         languagePanel.Spacing = 0;
 
-        var quickAnalysisSelectionOptionsBox = OptionsCheckBox(
-            OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
-            isChecked: current.ShowQuickAnalysisOptionsOnSelection,
-            height: OptionsDialogPlanner.EaseCheckBoxHeight);
-        AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, "OptionsShowQuickAnalysisOnSelectionCheckBox");
         var easePanel = OptionsCategoryPanel(
             OptionsSectionHeader(
                 OptionsText("Options_EaseOfAccessOptions"),
@@ -706,9 +713,6 @@ public sealed partial class MainWindow
                 ruleBottomMargin: OptionsDialogPlanner.EaseSectionRuleBottomMargin),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_ProvideFeedbackWithSound"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
-                new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
-            WithMargin(
-                quickAnalysisSelectionOptionsBox,
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_OptimizeDisplayForAccessibility"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
