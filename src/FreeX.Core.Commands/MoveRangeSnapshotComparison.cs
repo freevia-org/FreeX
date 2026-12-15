@@ -54,8 +54,8 @@ internal static class MoveRangeSnapshotComparison
         && left.DateAxisRange == right.DateAxisRange;
 
     /// <summary>
-    /// A chart's verbatim formula snapshot: three list members of formula strings and raw XML plus
-    /// three error-bar fields, any of which a move can rewrite. The lists are compared element by
+    /// A chart's verbatim formula snapshot: six lists of formulas, formula-bearing records and raw
+    /// XML plus three error-bar fields, any of which a move can rewrite. The lists are compared element by
     /// element, in order -- a series' position in them IS its identity, because the snapshot is
     /// captured positionally against <c>chart.Series</c>.
     ///
@@ -74,8 +74,11 @@ internal static class MoveRangeSnapshotComparison
             return false;
 
         return SameList(left.VerbatimSeriesFormulas, right.VerbatimSeriesFormulas, static (a, b) => a == b)
+            && SameList(left.SeriesNameOverrides, right.SeriesNameOverrides, static (a, b) => a == b)
             && SameList(left.DataLabelFormulas, right.DataLabelFormulas, static (a, b) => a == b)
             && SameList(left.MultiLevelCategoryXml, right.MultiLevelCategoryXml, static (a, b) => a == b)
+            && SameList(left.SeriesErrorBars, right.SeriesErrorBars, static (a, b) => a == b)
+            && SameList(left.AdditionalSeriesErrorBarsXml, right.AdditionalSeriesErrorBarsXml, static (a, b) => a == b)
             && left.ErrorBarsCaptured == right.ErrorBarsCaptured
             && string.Equals(left.ErrorBarPlusRangeFormula, right.ErrorBarPlusRangeFormula, StringComparison.Ordinal)
             && string.Equals(left.ErrorBarMinusRangeFormula, right.ErrorBarMinusRangeFormula, StringComparison.Ordinal);

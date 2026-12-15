@@ -1,4 +1,3 @@
-using System.Xml.Linq;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
@@ -1094,18 +1093,22 @@ internal static partial class RowColumnShiftHelpers
     // with no reference strings — leave it untouched.
 
     /// <summary>
-    /// Snapshot of a single chart's verbatim formula strings for undo.
+    /// Snapshot of a chart's reference-bearing formula fields and raw category XML for undo.
     /// Keyed by chart index within <see cref="Sheet.Charts"/>.
     /// </summary>
     internal sealed class ChartVerbatimSnapshot
     {
         public List<ChartSeriesVerbatimFormulas>? VerbatimSeriesFormulas { get; init; }
+        public List<ChartSeriesNameOverride>? SeriesNameOverrides { get; init; }
         // Per-series data-label formula snapshot: (SeriesIndex, Formula?)
         public List<(int SeriesIndex, string? Formula)>? DataLabelFormulas { get; init; }
         // R100: snapshot of the verbatim multi-level category <c:cat> raw-XML entries so a
         // structural-edit undo restores the pre-edit <c:f> formula text alongside the other
-        // verbatim collections (see RewriteMultiLevelCategoryXml).
+        // verbatim collections (see ChartFormulaFieldTransformer.TransformRawFormulaXml).
         public List<ChartSeriesRawXmlEntry>? MultiLevelCategoryXml { get; init; }
+        // Per-series error-bar formulas and extra <c:errBars> XML may also contain source ranges.
+        public List<ChartSeriesErrorBars>? SeriesErrorBars { get; init; }
+        public List<ChartSeriesRawXmlEntry>? AdditionalSeriesErrorBarsXml { get; init; }
         // Custom error-bar plus/minus range-source formulas (R16-chart-datasource-editing-1).
         // ErrorBarsCaptured distinguishes "chart had error-bar formulas" from "not captured".
         public bool ErrorBarsCaptured { get; init; }
@@ -1146,6 +1149,10 @@ internal static partial class RowColumnShiftHelpers
                 verbatim.Add(f); // records are immutable — safe to share
         }
 
+        List<ChartSeriesNameOverride>? seriesNameOverrides = null;
+        if (chart.SeriesNameOverrides is { Count: > 0 } names)
+            seriesNameOverrides = new List<ChartSeriesNameOverride>(names);
+
         List<(int, string?)>? dlFormulas = null;
         if (chart.SeriesRangeDataLabels is { Count: > 0 } dl)
         {
@@ -1160,15 +1167,27 @@ internal static partial class RowColumnShiftHelpers
         if (chart.MultiLevelCategoryXml is { Count: > 0 } mlc)
             multiLevelCategory = new List<ChartSeriesRawXmlEntry>(mlc); // records are immutable — safe to share
 
-        return verbatim is not null || dlFormulas is not null || hasErrorBars || multiLevelCategory is not null
+        List<ChartSeriesErrorBars>? seriesErrorBars = null;
+        if (chart.SeriesErrorBars is { Count: > 0 } perSeriesErrorBars)
+            seriesErrorBars = new List<ChartSeriesErrorBars>(perSeriesErrorBars);
+
+        List<ChartSeriesRawXmlEntry>? additionalSeriesErrorBars = null;
+        if (chart.AdditionalSeriesErrorBarsXml is { Count: > 0 } additionalErrorBars)
+            additionalSeriesErrorBars = new List<ChartSeriesRawXmlEntry>(additionalErrorBars);
+
+        return verbatim is not null || seriesNameOverrides is not null || dlFormulas is not null || hasErrorBars ||
+               multiLevelCategory is not null || seriesErrorBars is not null || additionalSeriesErrorBars is not null
             ? new ChartVerbatimSnapshot
             {
                 VerbatimSeriesFormulas    = verbatim,
+                SeriesNameOverrides      = seriesNameOverrides,
                 DataLabelFormulas         = dlFormulas,
                 ErrorBarsCaptured         = hasErrorBars,
                 ErrorBarPlusRangeFormula  = chart.ErrorBarPlusRangeFormula,
                 ErrorBarMinusRangeFormula = chart.ErrorBarMinusRangeFormula,
-                MultiLevelCategoryXml     = multiLevelCategory
+                MultiLevelCategoryXml     = multiLevelCategory,
+                SeriesErrorBars           = seriesErrorBars,
+                AdditionalSeriesErrorBarsXml = additionalSeriesErrorBars
             }
             : null;
     }
@@ -1347,6 +1366,17 @@ internal static partial class RowColumnShiftHelpers
                 }
             }
 
+            if (chart.SeriesNameOverrides is { Count: > 0 } nameOverrides)
+            {
+                for (int i = 0; i < nameOverrides.Count; i++)
+                {
+                    var entry = nameOverrides[i];
+                    var rewritten = RewriteVerbatimFormula(entry.Formula, op, hostSheetName);
+                    if (!ReferenceEquals(rewritten, entry.Formula) && rewritten is not null)
+                        nameOverrides[i] = entry with { Formula = rewritten };
+                }
+            }
+
             if (chart.SeriesRangeDataLabels is { Count: > 0 } dl)
             {
                 for (int i = 0; i < dl.Count; i++)
@@ -1369,62 +1399,25 @@ internal static partial class RowColumnShiftHelpers
             if (!ReferenceEquals(newMinus, chart.ErrorBarMinusRangeFormula))
                 chart.ErrorBarMinusRangeFormula = newMinus;
 
-            // R100: the verbatim <c:cat><c:multiLvlStrRef> raw-XML capture carries its own
-            // <c:f> source-range formula, embedded inside the raw XML string rather than as a
-            // scalar property, so it needs its own rewrite pass alongside VerbatimSeriesFormulas
-            // above — otherwise a grouped/multi-level category axis keeps pointing at the
-            // pre-edit cells after a structural row/column insert or delete.
-            if (chart.MultiLevelCategoryXml is { Count: > 0 } mlc)
+            if (chart.SeriesErrorBars is { Count: > 0 } seriesErrorBars)
             {
-                for (int i = 0; i < mlc.Count; i++)
+                for (int i = 0; i < seriesErrorBars.Count; i++)
                 {
-                    var entry = mlc[i];
-                    var rewritten = RewriteMultiLevelCategoryXml(entry.RawXml, op, hostSheetName);
-                    if (rewritten is not null && rewritten != entry.RawXml)
-                        mlc[i] = entry with { RawXml = rewritten };
+                    var entry = seriesErrorBars[i];
+                    var plus = RewriteVerbatimFormula(entry.PlusRangeFormula, op, hostSheetName);
+                    var minus = RewriteVerbatimFormula(entry.MinusRangeFormula, op, hostSheetName);
+                    if (!ReferenceEquals(plus, entry.PlusRangeFormula) || !ReferenceEquals(minus, entry.MinusRangeFormula))
+                        seriesErrorBars[i] = entry with { PlusRangeFormula = plus, MinusRangeFormula = minus };
                 }
             }
+
+            ChartFormulaFieldTransformer.TransformRawFormulaXml(
+                chart.MultiLevelCategoryXml,
+                formula => RewriteVerbatimFormula(formula, op, hostSheetName));
+            ChartFormulaFieldTransformer.TransformRawFormulaXml(
+                chart.AdditionalSeriesErrorBarsXml,
+                formula => RewriteVerbatimFormula(formula, op, hostSheetName));
         }
-    }
-
-    private static readonly XNamespace ChartXmlNamespace = "http://schemas.openxmlformats.org/drawingml/2006/chart";
-
-    /// <summary>
-    /// Rewrites the &lt;c:f&gt; source-range formula(s) embedded inside a captured
-    /// &lt;c:cat&gt;&lt;c:multiLvlStrRef&gt; raw-XML string (see
-    /// <see cref="ChartModel.MultiLevelCategoryXml"/>), using the same
-    /// <see cref="FormulaRewriter"/> path used for every other chart formula. Returns null
-    /// (leave untouched) if the payload fails to parse or contains no &lt;c:f&gt;.
-    /// </summary>
-    private static string? RewriteMultiLevelCategoryXml(string rawXml, RewriteOperation op, string hostSheetName)
-    {
-        XElement element;
-        try
-        {
-            element = XElement.Parse(rawXml);
-        }
-        catch
-        {
-            // Malformed captured payload; leave it untouched rather than lose it.
-            return null;
-        }
-
-        bool anyChanged = false;
-        foreach (var f in element.Descendants(ChartXmlNamespace + "f").ToList())
-        {
-            var formula = f.Value;
-            if (string.IsNullOrEmpty(formula))
-                continue;
-
-            var rewritten = RewriteVerbatimFormula(formula, op, hostSheetName);
-            if (rewritten is not null && rewritten != formula)
-            {
-                f.Value = rewritten;
-                anyChanged = true;
-            }
-        }
-
-        return anyChanged ? element.ToString(SaveOptions.DisableFormatting) : null;
     }
 
     /// <summary>
@@ -1467,6 +1460,12 @@ internal static partial class RowColumnShiftHelpers
             chart.VerbatimSeriesFormulas.AddRange(snapshot.VerbatimSeriesFormulas);
         }
 
+        if (snapshot.SeriesNameOverrides is not null)
+        {
+            chart.SeriesNameOverrides.Clear();
+            chart.SeriesNameOverrides.AddRange(snapshot.SeriesNameOverrides);
+        }
+
         if (snapshot.DataLabelFormulas is not null)
         {
             // Restore only the Formula field of each snapshotted entry; leave
@@ -1497,6 +1496,18 @@ internal static partial class RowColumnShiftHelpers
         {
             chart.MultiLevelCategoryXml.Clear();
             chart.MultiLevelCategoryXml.AddRange(snapshot.MultiLevelCategoryXml);
+        }
+
+        if (snapshot.SeriesErrorBars is not null)
+        {
+            chart.SeriesErrorBars.Clear();
+            chart.SeriesErrorBars.AddRange(snapshot.SeriesErrorBars);
+        }
+
+        if (snapshot.AdditionalSeriesErrorBarsXml is not null)
+        {
+            chart.AdditionalSeriesErrorBarsXml.Clear();
+            chart.AdditionalSeriesErrorBarsXml.AddRange(snapshot.AdditionalSeriesErrorBarsXml);
         }
     }
 
