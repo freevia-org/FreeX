@@ -151,4 +151,42 @@ public sealed class R78_AutoFilterDropdownSortExcludesHeaderTests
             }
         });
     }
+
+    [Fact]
+    public void ApplyAutoFilterDialogResult_SortByNoFill_OnAllUnfilledColumnIsStable()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var (window, workbook) = R49MainWindowTestHarness.CreateWindow();
+            try
+            {
+                var sheet = workbook.GetSheetAt(0);
+                var sheetId = sheet.Id;
+                sheet.SetCell(new CellAddress(sheetId, 1, 1), new TextValue("Fruit"));
+                sheet.SetCell(new CellAddress(sheetId, 2, 1), new TextValue("Apple"));
+                sheet.SetCell(new CellAddress(sheetId, 3, 1), new TextValue("Banana"));
+
+                var range = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 1));
+                window.SheetGrid.SelectedRange = range;
+                var sortByNoFill = new AutoFilterDialogResult(
+                    AutoFilterSortDirection.None,
+                    SelectedValues: [],
+                    SearchText: "",
+                    CriteriaText: "",
+                    SortByColorFilter: new AutoFilterColorFilter(AutoFilterColorFilterKind.NoFill, null));
+
+                ((bool)R49MainWindowTestHarness.Invoke(
+                        window, "ApplyAutoFilterDialogResult", range, (uint)0, sortByNoFill, "Sort by Color")!)
+                    .Should().BeTrue();
+
+                sheet.GetValue(1, 1).Should().Be(new TextValue("Fruit"));
+                sheet.GetValue(2, 1).Should().Be(new TextValue("Apple"));
+                sheet.GetValue(3, 1).Should().Be(new TextValue("Banana"));
+            }
+            finally
+            {
+                R49MainWindowTestHarness.Close(window);
+            }
+        });
+    }
 }

@@ -299,6 +299,38 @@ public sealed partial class AutoFilterDialogTests
         });
     }
 
+    [Fact]
+    public void DialogControls_RenderSoleNoFillChoiceForBothColorMenus()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var noFill = new AutoFilterColorOption(UiText.Get("AutoFilter_NoFill"), AutoFilterColorFilterKind.NoFill, null);
+            var menuPlan = new AutoFilterMenuPlan(
+                "Score",
+                AutoFilterMenuFilterKind.Number,
+                [
+                    new AutoFilterMenuEntry("Sort Smallest to Largest", AutoFilterMenuEntryKind.SortAscending),
+                    new AutoFilterMenuEntry(UiText.Get("AutoFilter_SortByColor"), AutoFilterMenuEntryKind.SortByColor),
+                    new AutoFilterMenuEntry(UiText.Get("AutoFilter_FilterByColor"), AutoFilterMenuEntryKind.FilterByColor),
+                    new AutoFilterMenuEntry(new AutoFilterChecklistItem("1", "1"))
+                ],
+                ColorOptions: [noFill]);
+            var dialog = new AutoFilterDialog(menuPlan);
+            dialog.Show();
+            try
+            {
+                dialog.UpdateLayout();
+                WpfTestTree.FindVisualDescendants<TextBlock>(dialog)
+                    .Count(text => text.Text == UiText.Get("AutoFilter_NoFill"))
+                    .Should().Be(2);
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
     private static bool HasButtonCaption(Button button, string caption) =>
         WpfTestTree.FindVisualDescendants<AccessText>(button)
             .Any(text => text.Text.Contains(caption, StringComparison.Ordinal));
