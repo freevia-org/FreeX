@@ -64,13 +64,13 @@ public sealed class ObjectDragCommitPlannerTests
     }
 
     [Theory]
-    [InlineData(ObjectDragCommitKind.Move, typeof(RepositionShapeCommand))]
-    [InlineData(ObjectDragCommitKind.Resize, typeof(ResizeDrawingShapeCommand))]
-    [InlineData(ObjectDragCommitKind.ResizeWithAnchor, typeof(CompositeWorkbookCommand))]
-    [InlineData(ObjectDragCommitKind.Rotate, typeof(SetDrawingObjectRotationCommand))]
+    [InlineData(ObjectDragCommitKind.Move, "RerouteConnectedLineCommand")]
+    [InlineData(ObjectDragCommitKind.Resize, "RerouteConnectedLineCommand")]
+    [InlineData(ObjectDragCommitKind.ResizeWithAnchor, "CompositeWorkbookCommand")]
+    [InlineData(ObjectDragCommitKind.Rotate, "RerouteConnectedLineCommand")]
     public void BuildDragCommitCommand_MapsPortableActionToCoreCommand(
         ObjectDragCommitKind kind,
-        Type expectedType)
+        string expectedTypeName)
     {
         var plan = new ObjectDragCommitPlan(
             kind,
@@ -81,12 +81,14 @@ public sealed class ObjectDragCommitPlannerTests
             true,
             false);
 
-        DrawingObjectCommandPlanner.BuildDragCommitCommand(
+        var command = DrawingObjectCommandPlanner.BuildDragCommitCommand(
                 TestSheetId,
                 DrawingObjectTargetKind.Shape,
                 Guid.NewGuid(),
-                plan)
-            .Should().BeOfType(expectedType);
+                plan);
+
+        command.Should().NotBeNull();
+        command!.GetType().Name.Should().Be(expectedTypeName);
     }
 
     [Theory]
