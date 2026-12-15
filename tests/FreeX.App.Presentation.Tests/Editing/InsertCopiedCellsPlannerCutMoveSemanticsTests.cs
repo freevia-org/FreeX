@@ -10,7 +10,8 @@ namespace FreeX.App.Presentation.Tests.Editing;
 /// move, not a copy-paste-then-clear-source combo -- own formula references must stay literal unless
 /// their precedent was itself part of the cut, external formulas that reference a cut cell must follow
 /// it to the destination, the vacated source's merge/hyperlink must not survive alongside the
-/// destination's copy, and a CF/DV rule scoped entirely to the cut range must follow the move.
+/// destination's copy, and CF/DV coverage must follow moved cells while partially-covered source
+/// remainders stay behind.
 /// </summary>
 public sealed class InsertCopiedCellsPlannerCutMoveSemanticsTests
 {
@@ -248,6 +249,72 @@ public sealed class InsertCopiedCellsPlannerCutMoveSemanticsTests
         command.Apply(ctx).Success.Should().BeTrue();
 
         rule.AppliesTo.Should().Be(unrelatedRange);
+    }
+
+    [Fact]
+    public void CreateCommand_Cut_PartiallyOverlappingDvAndCfRangesSplitAndUndo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+
+        var sourceStart = new CellAddress(sheet.Id, 1, 2);
+        var sourceEnd = new CellAddress(sheet.Id, 3, 2);
+        var source = new GridRange(sourceStart, sourceEnd);
+        for (uint row = 1; row <= 3; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), Cell.FromValue(new NumberValue(row)));
+
+        var originalRange = new GridRange(
+            new CellAddress(sheet.Id, 1, 2),
+            new CellAddress(sheet.Id, 3, 3));
+        var dvRule = new DataValidation
+        {
+            AppliesTo = originalRange,
+            Type = DvType.List,
+            Formula1 = "Red,Blue"
+        };
+        var cfRule = new ConditionalFormat
+        {
+            AppliesTo = originalRange,
+            RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.GreaterThan,
+            Value1 = "0"
+        };
+        sheet.DataValidations.Add(dvRule);
+        sheet.ConditionalFormats.Add(cfRule);
+
+        var cells = Enumerable.Range(1, 3)
+            .Select(row =>
+            {
+                var address = new CellAddress(sheet.Id, (uint)row, 2);
+                return (address, sheet.GetCell(address)!.Clone());
+            })
+            .ToArray();
+        var destination = new GridRange(
+            new CellAddress(sheet.Id, 1, 4),
+            new CellAddress(sheet.Id, 1, 4));
+
+        var command = InsertCopiedCellsPlanner.CreateCommand(
+            workbook, sheet.Id, source, cells, destination,
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
+
+        command.Apply(ctx).Success.Should().BeTrue();
+
+        var sourceRemainder = new GridRange(
+            new CellAddress(sheet.Id, 1, 3), new CellAddress(sheet.Id, 3, 3));
+        var movedRuleRange = new GridRange(
+            new CellAddress(sheet.Id, 1, 4), new CellAddress(sheet.Id, 3, 4));
+        dvRule.AppliesTo.Should().Be(movedRuleRange);
+        dvRule.AdditionalRanges.Should().ContainSingle().Which.Should().Be(sourceRemainder);
+        cfRule.AppliesTo.Should().Be(movedRuleRange);
+        cfRule.AdditionalRanges.Should().ContainSingle().Which.Should().Be(sourceRemainder);
+
+        command.Revert(ctx);
+
+        dvRule.AppliesTo.Should().Be(originalRange);
+        dvRule.AdditionalRanges.Should().BeEmpty();
+        cfRule.AppliesTo.Should().Be(originalRange);
+        cfRule.AdditionalRanges.Should().BeNull();
     }
 
     private sealed class TestCommandContext(Workbook workbook) : ICommandContext

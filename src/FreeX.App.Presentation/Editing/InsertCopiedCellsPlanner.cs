@@ -209,8 +209,8 @@ public static class InsertCopiedCellsPlanner
     /// <item>External references: any OTHER formula anywhere in the workbook that pointed at a cut
     /// cell is repointed to follow it to the destination, mirroring
     /// <c>MoveRangeCommand</c>'s workbook-wide formula rewrite.</item>
-    /// <item>CF/DV rules whose AppliesTo/AdditionalRanges are fully contained in the cut source range
-    /// are translated to the destination, mirroring <c>MoveRangeCommand.TranslateFullyContainedRules</c>.</item>
+    /// <item>CF/DV rules overlapping the cut source range are split so their covered source remainder
+    /// stays in place and the covered moved cells follow the cut to the destination.</item>
     /// </list>
     /// </summary>
     private sealed class CutMoveFollowUpCommand : IWorkbookCommand
@@ -223,10 +223,8 @@ public static class InsertCopiedCellsPlanner
 
         private Dictionary<CellAddress, string?>? _destinationFormulaSnapshot;
         private Dictionary<CellAddress, string>? _externalFormulaSnapshot;
-        private List<(DataValidation Rule, GridRange OriginalAppliesTo)>? _dvAppliesToSnapshot;
-        private List<(DataValidation Rule, int Index, GridRange OriginalRange)>? _dvAdditionalSnapshot;
-        private List<(ConditionalFormat Rule, GridRange OriginalAppliesTo)>? _cfAppliesToSnapshot;
-        private List<(ConditionalFormat Rule, IReadOnlyList<GridRange> OriginalAdditionalRanges)>? _cfAdditionalSnapshot;
+        private List<(DataValidation Rule, GridRange AppliesTo, List<GridRange> AdditionalRanges)>? _dvRangeSnapshot;
+        private List<(ConditionalFormat Rule, GridRange AppliesTo, IReadOnlyList<GridRange>? AdditionalRanges)>? _cfRangeSnapshot;
         private List<GridRange>? _removedMergedRegions;
         private Dictionary<CellAddress, string>? _removedHyperlinks;
         private Dictionary<CellAddress, HyperlinkMetadata>? _removedHyperlinkMetadata;
@@ -347,10 +345,10 @@ public static class InsertCopiedCellsPlanner
                 }
             }
 
-            // (3) CF/DV rules scoped entirely to the cut source range follow the move. Rule ranges are
-            // CURRENT (post-insert) state too, so match against effectiveSourceRange and translate by
-            // the same external delta used for external formulas above.
-            TranslateFullyContainedRules(sheet, externalRowDelta, externalColDelta, effectiveSourceRange);
+            // (3) CF/DV rules that cover cut cells follow those cells. Rule ranges are CURRENT
+            // (post-insert) state too, so match against effectiveSourceRange and translate by the
+            // same external delta used for external formulas above.
+            MoveOverlappingRules(sheet, externalRowDelta, externalColDelta, effectiveSourceRange);
 
             // (4) Detach the vacated source's merge/hyperlink now that paste has already carried them
             // to the destination (PasteMergedRegionsCommand / the paste's hyperlink carry both re-read
@@ -440,70 +438,40 @@ public static class InsertCopiedCellsPlanner
             }
         }
 
-        private void TranslateFullyContainedRules(Sheet sheet, int rowDelta, int colDelta, GridRange sourceContainer)
+        private void MoveOverlappingRules(Sheet sheet, int rowDelta, int colDelta, GridRange sourceContainer)
         {
-            _dvAppliesToSnapshot = [];
-            _dvAdditionalSnapshot = [];
+            _dvRangeSnapshot = [];
             var dvChanged = false;
             foreach (var rule in sheet.DataValidations)
             {
-                if (IsFullyContained(rule.AppliesTo, sourceContainer))
-                {
-                    _dvAppliesToSnapshot.Add((rule, rule.AppliesTo));
-                    rule.AppliesTo = Translate(rule.AppliesTo, rowDelta, colDelta);
-                    dvChanged = true;
-                }
+                var originalRanges = new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges).ToList();
+                var movedRanges = MoveRuleRangeSupport.MoveCoveredParts(originalRanges, sourceContainer, rowDelta, colDelta);
+                if (originalRanges.SequenceEqual(movedRanges))
+                    continue;
 
-                for (var i = 0; i < rule.AdditionalRanges.Count; i++)
-                {
-                    if (IsFullyContained(rule.AdditionalRanges[i], sourceContainer))
-                    {
-                        _dvAdditionalSnapshot.Add((rule, i, rule.AdditionalRanges[i]));
-                        rule.AdditionalRanges[i] = Translate(rule.AdditionalRanges[i], rowDelta, colDelta);
-                        dvChanged = true;
-                    }
-                }
+                _dvRangeSnapshot.Add((rule, rule.AppliesTo, [.. rule.AdditionalRanges]));
+                rule.AppliesTo = movedRanges[0];
+                rule.AdditionalRanges.Clear();
+                rule.AdditionalRanges.AddRange(movedRanges.Skip(1));
+                dvChanged = true;
             }
 
             if (dvChanged)
                 sheet.DataValidations.NotifyRulesChanged();
 
-            _cfAppliesToSnapshot = [];
-            _cfAdditionalSnapshot = [];
+            _cfRangeSnapshot = [];
             var cfChanged = false;
             foreach (var rule in sheet.ConditionalFormats)
             {
-                if (IsFullyContained(rule.AppliesTo, sourceContainer))
-                {
-                    _cfAppliesToSnapshot.Add((rule, rule.AppliesTo));
-                    rule.AppliesTo = Translate(rule.AppliesTo, rowDelta, colDelta);
-                    cfChanged = true;
-                }
+                var originalRanges = new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges ?? []).ToList();
+                var movedRanges = MoveRuleRangeSupport.MoveCoveredParts(originalRanges, sourceContainer, rowDelta, colDelta);
+                if (originalRanges.SequenceEqual(movedRanges))
+                    continue;
 
-                if (rule.AdditionalRanges is { Count: > 0 } additional)
-                {
-                    var result = new List<GridRange>(additional.Count);
-                    var anyChanged = false;
-                    foreach (var ar in additional)
-                    {
-                        if (IsFullyContained(ar, sourceContainer))
-                        {
-                            result.Add(Translate(ar, rowDelta, colDelta));
-                            anyChanged = true;
-                        }
-                        else
-                        {
-                            result.Add(ar);
-                        }
-                    }
-
-                    if (anyChanged)
-                    {
-                        _cfAdditionalSnapshot.Add((rule, additional));
-                        rule.AdditionalRanges = result;
-                        cfChanged = true;
-                    }
-                }
+                _cfRangeSnapshot.Add((rule, rule.AppliesTo, rule.AdditionalRanges));
+                rule.AppliesTo = movedRanges[0];
+                rule.AdditionalRanges = movedRanges.Count > 1 ? movedRanges.Skip(1).ToList() : null;
+                cfChanged = true;
             }
 
             if (cfChanged)
@@ -512,28 +480,23 @@ public static class InsertCopiedCellsPlanner
 
         private void RestoreRules()
         {
-            if (_dvAppliesToSnapshot is not null)
+            if (_dvRangeSnapshot is not null)
             {
-                foreach (var (rule, original) in _dvAppliesToSnapshot)
-                    rule.AppliesTo = original;
+                foreach (var (rule, appliesTo, additionalRanges) in _dvRangeSnapshot)
+                {
+                    rule.AppliesTo = appliesTo;
+                    rule.AdditionalRanges.Clear();
+                    rule.AdditionalRanges.AddRange(additionalRanges);
+                }
             }
 
-            if (_dvAdditionalSnapshot is not null)
+            if (_cfRangeSnapshot is not null)
             {
-                foreach (var (rule, index, original) in _dvAdditionalSnapshot)
-                    rule.AdditionalRanges[index] = original;
-            }
-
-            if (_cfAppliesToSnapshot is not null)
-            {
-                foreach (var (rule, original) in _cfAppliesToSnapshot)
-                    rule.AppliesTo = original;
-            }
-
-            if (_cfAdditionalSnapshot is not null)
-            {
-                foreach (var (rule, original) in _cfAdditionalSnapshot)
-                    rule.AdditionalRanges = original;
+                foreach (var (rule, appliesTo, additionalRanges) in _cfRangeSnapshot)
+                {
+                    rule.AppliesTo = appliesTo;
+                    rule.AdditionalRanges = additionalRanges;
+                }
             }
         }
 
@@ -542,11 +505,6 @@ public static class InsertCopiedCellsPlanner
             candidate.Start.Col >= container.Start.Col &&
             candidate.End.Row <= container.End.Row &&
             candidate.End.Col <= container.End.Col;
-
-        private static GridRange Translate(GridRange range, int rowDelta, int colDelta) =>
-            new(
-                new CellAddress(range.Start.Sheet, (uint)(range.Start.Row + rowDelta), (uint)(range.Start.Col + colDelta)),
-                new CellAddress(range.End.Sheet, (uint)(range.End.Row + rowDelta), (uint)(range.End.Col + colDelta)));
 
         // Cell.FormulaText's setter (Cell.cs) unconditionally resets ArrayMode/LegacyArrayRows/
         // LegacyArrayCols to "freshly authored modern formula" defaults on every assignment, on the
