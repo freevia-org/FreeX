@@ -43,6 +43,11 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
     private Dictionary<CellAddress, CellPhoneticGuide>? _phoneticGuideSnapshot;
     private List<(DataValidation Rule, GridRange AppliesTo, List<GridRange> AdditionalRanges)>? _dataValidationSnapshot;
     private List<(ConditionalFormat Rule, GridRange AppliesTo, List<GridRange> AdditionalRanges)>? _conditionalFormatSnapshot;
+    private List<DataValidation>? _sourceDataValidationsSnapshot;
+    private List<DataValidation>? _destinationDataValidationsSnapshot;
+    private List<ConditionalFormat>? _sourceConditionalFormatsSnapshot;
+    private List<ConditionalFormat>? _destinationConditionalFormatsSnapshot;
+    private bool _crossSheetRulesChanged;
     private Dictionary<Guid, string?>? _cfFormulaSnapshot;
     private Dictionary<(Guid Id, int Slot), string?>? _cfThresholdSnapshot;
     private Dictionary<(Guid Id, int Slot), string?>? _dvFormulaSnapshot;
@@ -426,13 +431,6 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             // existing MoveRangeOp/FormulaRewriter machinery has no notion of "the host sheet changed"
             // (RewriteCellRefMove only ever adjusts row/col, never SheetName).
             //
-            // Residual/documented limitation: conditional-format & data-validation rule formulas AND
-            // rule ranges, plus chart verbatim series formulas, are intentionally NOT migrated to the
-            // destination sheet here (they stay behind, referencing the now-vacated source range) --
-            // matching the pre-existing copy+clear fallback path, which never migrated any of those
-            // cross-sheet either (see R76-commands-cut-move-4-1 above _dataValidationSnapshot for the
-            // rationale). Named ranges and plain chart/sparkline DataRange, by contrast, ARE migrated
-            // for a cross-sheet move too -- see the unconditional calls just below this if/else.
             var crossOp = new CrossSheetMoveOp(
                 sourceSheet.Name,
                 destSheet.Name,
@@ -446,6 +444,25 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
             _namedFormulaSnapshot = [];
             _scopedNamedFormulaSnapshot = [];
             RewriteNamedFormulasCrossSheet(ctx.Workbook, crossOp, sourceSheet.Name, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
+
+            (_dataValidationSnapshot, _conditionalFormatSnapshot) = RowColumnShiftHelpers.CaptureRuleRanges(sourceSheet);
+            _sourceDataValidationsSnapshot = sourceSheet.DataValidations.ToList();
+            _destinationDataValidationsSnapshot = destSheet.DataValidations.ToList();
+            _sourceConditionalFormatsSnapshot = sourceSheet.ConditionalFormats.ToList();
+            _destinationConditionalFormatsSnapshot = destSheet.ConditionalFormats.ToList();
+            _cfFormulaSnapshot = [];
+            _cfThresholdSnapshot = [];
+            _dvFormulaSnapshot = [];
+            _crossSheetRulesChanged = MoveOverlappingRulesAcrossSheets(
+                ctx.Workbook,
+                sourceSheet,
+                destSheet,
+                _sourceRange,
+                _destination,
+                crossOp,
+                _cfFormulaSnapshot,
+                _cfThresholdSnapshot,
+                _dvFormulaSnapshot);
         }
 
         // R76-commands-cut-move-4-1: unlike the DV/CF rules above, a plain chart/sparkline DataRange
@@ -589,6 +606,11 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 _phoneticGuideSnapshot,
                 _sparklineSnapshot)
             && RuleRangesUnchanged(_dataValidationSnapshot, _conditionalFormatSnapshot)
+            && RuleCollectionUnchanged(sourceSheet.DataValidations, _sourceDataValidationsSnapshot)
+            && RuleCollectionUnchanged(destSheet.DataValidations, _destinationDataValidationsSnapshot)
+            && RuleCollectionUnchanged(sourceSheet.ConditionalFormats, _sourceConditionalFormatsSnapshot)
+            && RuleCollectionUnchanged(destSheet.ConditionalFormats, _destinationConditionalFormatsSnapshot)
+            && !_crossSheetRulesChanged
             && SheetStructureUnchanged(
                 sourceSheet,
                 destSheet,
@@ -605,6 +627,12 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 _chartDataRangeSnapshot,
                 _sparklineDataRangeSnapshot);
     }
+
+    private static bool RuleCollectionUnchanged<T>(IReadOnlyList<T> current, List<T>? snapshot)
+        where T : class =>
+        snapshot is null
+        || current.Count == snapshot.Count
+        && current.Select((rule, index) => ReferenceEquals(rule, snapshot[index])).All(same => same);
 
     /// <summary>The nine per-address companion collections, over exactly the addresses captured.</summary>
     private bool CompanionStateUnchanged(
@@ -773,6 +801,26 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
         if (_formulaSnapshot is not null)
             RowColumnShiftHelpers.RestoreFormulas(ctx.Workbook, _formulaSnapshot);
         RowColumnShiftHelpers.RestoreNamedFormulas(ctx.Workbook, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
+        if (_sourceDataValidationsSnapshot is not null)
+        {
+            sourceSheet.DataValidations.Clear();
+            sourceSheet.DataValidations.AddRange(_sourceDataValidationsSnapshot);
+        }
+        if (_destinationDataValidationsSnapshot is not null)
+        {
+            destSheet.DataValidations.Clear();
+            destSheet.DataValidations.AddRange(_destinationDataValidationsSnapshot);
+        }
+        if (_sourceConditionalFormatsSnapshot is not null)
+        {
+            sourceSheet.ConditionalFormats.Clear();
+            sourceSheet.ConditionalFormats.AddRange(_sourceConditionalFormatsSnapshot);
+        }
+        if (_destinationConditionalFormatsSnapshot is not null)
+        {
+            destSheet.ConditionalFormats.Clear();
+            destSheet.ConditionalFormats.AddRange(_destinationConditionalFormatsSnapshot);
+        }
         if (_cfFormulaSnapshot is not null || _cfThresholdSnapshot is not null || _dvFormulaSnapshot is not null)
             RowColumnShiftHelpers.RestoreRuleFormulas(ctx.Workbook, _cfFormulaSnapshot ?? [], _cfThresholdSnapshot ?? [], _dvFormulaSnapshot ?? []);
         RowColumnShiftHelpers.RestoreChartVerbatimFormulas(ctx.Workbook, _chartVerbatimSnapshot);
@@ -1600,6 +1648,241 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 snapshot[addr] = cell.FormulaText;
                 RowColumnShiftHelpers.SetFormulaTextPreservingArrayIdentity(cell, rewritten);
             }
+        }
+    }
+
+    private static bool MoveOverlappingRulesAcrossSheets(
+        Workbook workbook,
+        Sheet sourceSheet,
+        Sheet destinationSheet,
+        GridRange sourceRange,
+        CellAddress destination,
+        CrossSheetMoveOp op,
+        Dictionary<Guid, string?> cfFormulaSnapshot,
+        Dictionary<(Guid Id, int Slot), string?> cfThresholdSnapshot,
+        Dictionary<(Guid Id, int Slot), string?> dvFormulaSnapshot)
+    {
+        var changed = false;
+        var movedConditionalFormatIds = new HashSet<Guid>();
+        var movedDataValidationIds = new HashSet<Guid>();
+        var destinationConditionalFormats = new List<ConditionalFormat>();
+        var destinationDataValidations = new List<DataValidation>();
+        var nextPriority = destinationSheet.ConditionalFormats.Count == 0
+            ? 1
+            : destinationSheet.ConditionalFormats.Max(rule => rule.Priority) + 1;
+
+        foreach (var rule in sourceSheet.DataValidations.ToList())
+        {
+            var partition = SplitRuleRangesAcrossSheets(
+                new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges),
+                sourceRange,
+                destination.Sheet,
+                op.RowDelta,
+                op.ColDelta);
+            if (partition.DestinationRanges.Count == 0)
+                continue;
+
+            changed = true;
+            if (partition.SourceRanges.Count == 0)
+            {
+                sourceSheet.DataValidations.Remove(rule);
+            }
+            else
+            {
+                rule.AppliesTo = partition.SourceRanges[0];
+                rule.AdditionalRanges.Clear();
+                rule.AdditionalRanges.AddRange(partition.SourceRanges.Skip(1));
+                sourceSheet.DataValidations.NotifyRulesChanged();
+            }
+
+            var clone = rule.CloneWithNewIdentity(
+                partition.DestinationRanges[0],
+                partition.DestinationRanges.Skip(1));
+            destinationDataValidations.Add(clone);
+            movedDataValidationIds.Add(clone.Id);
+        }
+
+        foreach (var rule in sourceSheet.ConditionalFormats.ToList())
+        {
+            var partition = SplitRuleRangesAcrossSheets(
+                new[] { rule.AppliesTo }.Concat(rule.AdditionalRanges ?? []),
+                sourceRange,
+                destination.Sheet,
+                op.RowDelta,
+                op.ColDelta);
+            if (partition.DestinationRanges.Count == 0)
+                continue;
+
+            changed = true;
+            if (partition.SourceRanges.Count == 0)
+            {
+                sourceSheet.ConditionalFormats.Remove(rule);
+            }
+            else
+            {
+                rule.AppliesTo = partition.SourceRanges[0];
+                rule.AdditionalRanges = partition.SourceRanges.Count > 1
+                    ? partition.SourceRanges.Skip(1).ToList()
+                    : null;
+                sourceSheet.ConditionalFormats.NotifyRulesChanged();
+            }
+
+            var clone = rule.Clone(Guid.NewGuid());
+            clone.AppliesTo = partition.DestinationRanges[0];
+            clone.AdditionalRanges = partition.DestinationRanges.Count > 1
+                ? partition.DestinationRanges.Skip(1).ToList()
+                : null;
+            clone.Priority = nextPriority++;
+            destinationConditionalFormats.Add(clone);
+            movedConditionalFormatIds.Add(clone.Id);
+        }
+
+        if (destinationDataValidations.Count > 0)
+        {
+            destinationSheet.DataValidations.AddRange(destinationDataValidations);
+            destinationSheet.DataValidations.NotifyRulesChanged();
+        }
+        if (destinationConditionalFormats.Count > 0)
+        {
+            destinationSheet.ConditionalFormats.AddRange(destinationConditionalFormats);
+            destinationSheet.ConditionalFormats.NotifyRulesChanged();
+        }
+
+        foreach (var sheet in workbook.Sheets)
+        {
+            var sheetChanged = false;
+            foreach (var rule in sheet.ConditionalFormats)
+            {
+                var hostIsMoving = movedConditionalFormatIds.Contains(rule.Id);
+                var formulaHostSheet = hostIsMoving ? sourceSheet.Name : sheet.Name;
+                if (rule.FormulaText is { } formula)
+                {
+                    var rewritten = RewriteFormulaCrossSheet(formula, op, formulaHostSheet, hostIsMoving);
+                    if (rewritten is not null && rewritten != formula)
+                    {
+                        cfFormulaSnapshot[rule.Id] = formula;
+                        rule.FormulaText = rewritten;
+                        sheetChanged = true;
+                        changed = true;
+                    }
+                }
+
+                RewriteRuleThreshold(1, rule.MinThresholdType, rule.MinThresholdValue);
+                RewriteRuleThreshold(2, rule.MidThresholdType, rule.MidThresholdValue);
+                RewriteRuleThreshold(3, rule.MaxThresholdType, rule.MaxThresholdValue);
+                RewriteRuleThreshold(4, rule.DataBarMinThresholdType, rule.DataBarMinThresholdValue);
+                RewriteRuleThreshold(5, rule.DataBarMaxThresholdType, rule.DataBarMaxThresholdValue);
+                for (var index = 0; index < rule.IconSetThresholds.Count; index++)
+                {
+                    var threshold = rule.IconSetThresholds[index];
+                    if (threshold.Type != CfThresholdType.Formula || threshold.Value is not { } value)
+                        continue;
+                    var rewritten = RewriteFormulaCrossSheet(value, op, formulaHostSheet, hostIsMoving);
+                    if (rewritten is null || rewritten == value)
+                        continue;
+
+                    cfThresholdSnapshot[(rule.Id, 10 + index)] = value;
+                    rule.IconSetThresholds[index] = threshold with { Value = rewritten };
+                    sheetChanged = true;
+                    changed = true;
+                }
+
+                void RewriteRuleThreshold(int slot, CfThresholdType type, string? value)
+                {
+                    if (type != CfThresholdType.Formula || value is null)
+                        return;
+                    var rewritten = RewriteFormulaCrossSheet(value, op, formulaHostSheet, hostIsMoving);
+                    if (rewritten is null || rewritten == value)
+                        return;
+
+                    cfThresholdSnapshot[(rule.Id, slot)] = value;
+                    switch (slot)
+                    {
+                        case 1: rule.MinThresholdValue = rewritten; break;
+                        case 2: rule.MidThresholdValue = rewritten; break;
+                        case 3: rule.MaxThresholdValue = rewritten; break;
+                        case 4: rule.DataBarMinThresholdValue = rewritten; break;
+                        case 5: rule.DataBarMaxThresholdValue = rewritten; break;
+                    }
+                    sheetChanged = true;
+                    changed = true;
+                }
+            }
+
+            foreach (var rule in sheet.DataValidations)
+            {
+                var hostIsMoving = movedDataValidationIds.Contains(rule.Id);
+                var formulaHostSheet = hostIsMoving ? sourceSheet.Name : sheet.Name;
+                RewriteValidationFormula(rule, slot: 1, rule.Formula1);
+                RewriteValidationFormula(rule, slot: 2, rule.Formula2);
+
+                void RewriteValidationFormula(DataValidation validation, int slot, string? formula)
+                {
+                    if (formula is null)
+                        return;
+                    var rewritten = RewriteFormulaCrossSheet(formula, op, formulaHostSheet, hostIsMoving);
+                    if (rewritten is null || rewritten == formula)
+                        return;
+
+                    dvFormulaSnapshot[(validation.Id, slot)] = formula;
+                    if (slot == 1)
+                        validation.Formula1 = rewritten;
+                    else
+                        validation.Formula2 = rewritten;
+                    sheetChanged = true;
+                    changed = true;
+                }
+            }
+
+            if (sheetChanged)
+            {
+                sheet.ConditionalFormats.NotifyRulesChanged();
+                sheet.DataValidations.NotifyRulesChanged();
+            }
+        }
+
+        return changed;
+    }
+
+    private static (List<GridRange> SourceRanges, List<GridRange> DestinationRanges) SplitRuleRangesAcrossSheets(
+        IEnumerable<GridRange> ranges,
+        GridRange sourceRange,
+        SheetId destinationSheet,
+        long rowDelta,
+        long columnDelta)
+    {
+        var sourceRanges = new List<GridRange>();
+        var destinationRanges = new List<GridRange>();
+        foreach (var range in ranges)
+        {
+            if (!range.Overlaps(sourceRange))
+            {
+                AddUncovered(sourceRanges, range);
+                continue;
+            }
+
+            foreach (var remainder in GridRangeSubtraction.Subtract(range, sourceRange))
+                AddUncovered(sourceRanges, remainder);
+
+            var top = Math.Max(range.Start.Row, sourceRange.Start.Row);
+            var bottom = Math.Min(range.End.Row, sourceRange.End.Row);
+            var left = Math.Max(range.Start.Col, sourceRange.Start.Col);
+            var right = Math.Min(range.End.Col, sourceRange.End.Col);
+            var intersection = new GridRange(
+                new CellAddress(sourceRange.Start.Sheet, top, left),
+                new CellAddress(sourceRange.Start.Sheet, bottom, right));
+            var moved = TranslateRangeToSheet(intersection, destinationSheet, rowDelta, columnDelta);
+            AddUncovered(destinationRanges, moved);
+        }
+
+        return (sourceRanges, destinationRanges);
+
+        static void AddUncovered(List<GridRange> target, GridRange candidate)
+        {
+            var uncovered = new List<GridRange> { candidate };
+            foreach (var existing in target)
+                uncovered = uncovered.SelectMany(range => GridRangeSubtraction.Subtract(range, existing)).ToList();
+            target.AddRange(uncovered);
         }
     }
 
