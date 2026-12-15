@@ -495,6 +495,41 @@ public sealed class OptionsDialogPlannerTests
     }
 
     [Fact]
+    public void Project_WorksheetContextMiniToolbarPreferenceIsPersistedAndDiffMerged()
+    {
+        var existing = new AppOptions();
+        existing.ShowWorksheetContextMiniToolbar.Should().BeTrue();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Grace",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: false,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var disabledInput, out _, showWorksheetContextMiniToolbar: false).Should().BeTrue();
+
+        var edited = OptionsDialogPlanner.Project(existing, disabledInput);
+        edited.ShowWorksheetContextMiniToolbar.Should().BeFalse();
+
+        OptionsDialogPlanner.MergeOntoFreshLoad(new AppOptions(), existing, edited)
+            .ShowWorksheetContextMiniToolbar.Should().BeFalse();
+
+        OptionsDialogPlanner.TryBuildInput(
+            "Calibri", "12", "1", "Grace",
+            autoCalculate: true, useR1C1ReferenceStyle: false, errorCheckingEnabled: true,
+            proofingIgnoreUppercase: true, proofingIgnoreNumbers: false,
+            showFormulaBar: true, showGridlines: true, showHeadings: true,
+            defaultFormat: ".xlsx", showScreenTips: true,
+            moveSelectionAfterEnter: true, afterEnterDirection: AppOptionsEnterDirection.Down,
+            out var legacyInput, out _).Should().BeTrue();
+
+        OptionsDialogPlanner.Project(
+            new AppOptions { ShowWorksheetContextMiniToolbar = false }, legacyInput)
+            .ShowWorksheetContextMiniToolbar.Should().BeFalse();
+    }
+
+    [Fact]
     public void Project_UpdatesTrustCenterConsentWithoutClearingPromptHistory()
     {
         var existing = new AppOptions

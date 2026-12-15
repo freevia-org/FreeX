@@ -20,9 +20,13 @@ public sealed class OptionsDialogGeneralParitySourceTests
         source.Should().Contain("OptionsText(\"Options_ShowQuickAnalysisOptionsOnSelection\")");
         source.Should().Contain("IsChecked = current.CollapseRibbonAutomatically");
         source.Should().Contain("IsChecked = current.ShowQuickAnalysisOptionsOnSelection");
+        source.Should().Contain("OptionsText(\"Options_ShowWorksheetContextMiniToolbar\")");
+        source.Should().Contain("IsChecked = current.ShowWorksheetContextMiniToolbar");
         var generalStart = source.IndexOf("var generalPanel = OptionsCategoryPanel(", StringComparison.Ordinal);
         var generalPanel = source[generalStart..source.IndexOf("generalPanel.MinWidth", generalStart, StringComparison.Ordinal)];
         generalPanel.Should().Contain("quickAnalysisSelectionOptionsBox,");
+        generalPanel.Should().Contain("worksheetContextMiniToolbarBox,");
+        source.Should().Contain("showWorksheetContextMiniToolbar: worksheetContextMiniToolbarBox.IsChecked == true");
         source.Should().Contain("collapseRibbonAutomatically: collapseRibbonBox.IsChecked == true");
         source.Should().Contain("ColumnDefinitions = new ColumnDefinitions($\"{OptionsDialogPlanner.CategoryColumnWidth},*\")");
         source.Should().Contain("ColumnDefinitions = new ColumnDefinitions($\"{labelWidth},*\")");
