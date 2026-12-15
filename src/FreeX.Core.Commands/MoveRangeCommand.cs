@@ -606,6 +606,10 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 _phoneticGuideSnapshot,
                 _sparklineSnapshot)
             && RuleRangesUnchanged(_dataValidationSnapshot, _conditionalFormatSnapshot)
+            && RuleCollectionUnchanged(sourceSheet.DataValidations, _sourceDataValidationsSnapshot)
+            && RuleCollectionUnchanged(destSheet.DataValidations, _destinationDataValidationsSnapshot)
+            && RuleCollectionUnchanged(sourceSheet.ConditionalFormats, _sourceConditionalFormatsSnapshot)
+            && RuleCollectionUnchanged(destSheet.ConditionalFormats, _destinationConditionalFormatsSnapshot)
             && !_crossSheetRulesChanged
             && SheetStructureUnchanged(
                 sourceSheet,
@@ -623,6 +627,12 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 _chartDataRangeSnapshot,
                 _sparklineDataRangeSnapshot);
     }
+
+    private static bool RuleCollectionUnchanged<T>(IReadOnlyList<T> current, List<T>? snapshot)
+        where T : class =>
+        snapshot is null
+        || current.Count == snapshot.Count
+        && current.Select((rule, index) => ReferenceEquals(rule, snapshot[index])).All(same => same);
 
     /// <summary>The nine per-address companion collections, over exactly the addresses captured.</summary>
     private bool CompanionStateUnchanged(
