@@ -27,6 +27,12 @@ internal static class Input
 
     public static void Send(IAppDriver app, string sendKeys)
     {
+        // A person is using the PC: stop now, the scenario is redone once it is idle.
+        if (HumanInputGuard.Current is { } guard && guard.IdleFor < TimeSpan.FromSeconds(10))
+        {
+            throw new HumanInputInterruptedException();
+        }
+
         EnsureForeground(app);
         SendKeys.SendWait(sendKeys);
         SendKeys.Flush();
