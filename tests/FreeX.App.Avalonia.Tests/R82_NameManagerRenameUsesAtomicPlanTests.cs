@@ -3,28 +3,12 @@ using FluentAssertions;
 namespace FreeX.App.Avalonia.Tests;
 
 /// <summary>
-/// Round-82 regression test for finding R82-app-dialog-parity-5-1 (HIGH): the Avalonia Name
-/// Manager's Define Name editor, when used to rename an existing name (Edit -> change the Name
-/// field -> OK), removed the old entry before
-/// defining the new one. The instant that delete commits, every formula referencing the old name
-/// by its literal text (FreeX resolves names in formulas by literal text, not by a stable identity
-/// that survives a rename) recalculates to #NAME? — nothing rewrites referencing formulas
-/// old-name -> new-name on rename. The WPF host's NamedRangeDialog.DefineOrUpdateName deliberately
-/// does NOT do this (see its comment), accepting an orphaned second name as the lesser, cosmetic
-/// bug instead of silently breaking live formulas. The fix removes the Avalonia dialog's
-/// delete-then-recreate step so a rename behaves the same way: the new name is defined, and the
-/// old one survives (orphaned but harmless) so any formula still referencing it by text keeps
-/// working.
-///
-/// The OK handler this bug lives in is a private lambda embedded in
-/// <c>MainWindow.ShowDefineNameDialogAsync</c> (constructs a real dialog Window/TextBoxes), so the
-/// decision itself is not independently extractable into a pure function. This asserts directly
-/// against the shipped source text of the OK handler's rename branch — the same technique the
-/// codebase already uses for source-hygiene regression guards (see
-/// FreeX.App.Host.Tests.MainWindowSourceHygieneTests) — so the test is tied to the exact code path
-/// that was fixed and fails on the pre-fix source.
+/// Regression tests for Name Manager rename. The Avalonia editor delegates to the shared
+/// <see cref="FreeX.App.Presentation.DefinedNames.DefinedNamesSession"/> plan, which uses an atomic
+/// <see cref="FreeX.Core.Commands.RenameDefinedNameCommand"/> to rewrite references before replacing
+/// the definition. The handler must not independently delete the old name.
 /// </summary>
-public sealed class R82_NameManagerRenamePreservesOldNameTests
+public sealed class R82_NameManagerRenameUsesAtomicPlanTests
 {
     private static string ReadDefinedNamesSource() =>
         TestWorkspaceFileLocator.ReadAllTextFromWorkspaceRoot("src", "FreeX.App.Avalonia", "MainWindow.DefinedNames.cs");
@@ -74,5 +58,15 @@ public sealed class R82_NameManagerRenamePreservesOldNameTests
 
         handlerSource.Should().Contain("definedNames.PlanSave(draft, seed?.Identity)");
         handlerSource.Should().Contain("_session.ExecuteReviewCommand(plan.Command!)");
+    }
+
+    [Fact]
+    public void SharedPlan_UsesTheAtomicRenameCommand()
+    {
+        var sessionSource = TestWorkspaceFileLocator.ReadAllTextFromWorkspaceRoot(
+            "src", "FreeX.App.Presentation", "DefinedNames", "DefinedNamesSession.cs");
+
+        sessionSource.Should().Contain("new RenameDefinedNameCommand(");
+        sessionSource.Should().Contain("original.Value.Scope.SheetId");
     }
 }

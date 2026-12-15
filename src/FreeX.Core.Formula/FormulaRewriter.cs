@@ -69,6 +69,12 @@ public sealed record MoveRangeOp(
     int RowDelta,
     int ColDelta)                                                               : RewriteOperation;
 public sealed record RenameSheetOp(string OldSheetName, string NewSheetName)    : RewriteOperation;
+/// <summary>Renames a defined name while honoring workbook and sheet-level resolution.</summary>
+public sealed record RenameDefinedNameOp(
+    string OldName,
+    string NewName,
+    string? ScopeSheetName = null,
+    IReadOnlyList<string>? ShadowedSheetNames = null) : RewriteOperation;
 // DeletedTableNames: structured tables that were hosted on the deleted sheet (and so no longer
 // exist anywhere in the workbook). Optional/defaulted so existing callers that only rewrite
 // cell/range refs keep compiling unchanged; callers that also own the deleted sheet's
@@ -173,13 +179,144 @@ public static class FormulaRewriter
             var tokens = new Lexer(formulaText).Tokenize();
             var ast    = new Parser(tokens).Parse();
             bool changed = false;
-            var rewritten = RewriteNode(ast, op, hostSheetName, ref changed);
+            var rewritten = op is RenameDefinedNameOp rename
+                ? RewriteDefinedNameReferences(ast, rename, hostSheetName, new HashSet<string>(StringComparer.OrdinalIgnoreCase), ref changed)
+                : RewriteNode(ast, op, hostSheetName, ref changed);
             return changed ? FormulaSerializer.Serialize(rewritten) : null;
         }
         catch
         {
             return null;   // malformed formula — leave untouched
         }
+    }
+
+    private static FormulaNode RewriteDefinedNameReferences(
+        FormulaNode node,
+        RenameDefinedNameOp op,
+        string hostSheetName,
+        HashSet<string> boundNames,
+        ref bool changed)
+    {
+        switch (node)
+        {
+            case NamedRangeNode named:
+                if (named.SheetQualifier is null && boundNames.Contains(named.Name))
+                    return named;
+                if (!string.Equals(named.Name, op.OldName, StringComparison.OrdinalIgnoreCase))
+                    return named;
+
+                var referenceSheet = named.SheetQualifier ?? hostSheetName;
+                if (op.ScopeSheetName is { } localScope
+                    ? !string.Equals(referenceSheet, localScope, StringComparison.OrdinalIgnoreCase)
+                    : op.ShadowedSheetNames?.Any(sheet => string.Equals(sheet, referenceSheet, StringComparison.OrdinalIgnoreCase)) == true)
+                {
+                    return named;
+                }
+
+                changed = true;
+                return named with { Name = op.NewName };
+
+            case FunctionCallNode function when string.Equals(function.FunctionName, "LET", StringComparison.OrdinalIgnoreCase):
+                return RewriteLetNameReferences(function, op, hostSheetName, boundNames, ref changed);
+            case FunctionCallNode function when string.Equals(function.FunctionName, "LAMBDA", StringComparison.OrdinalIgnoreCase):
+                return RewriteLambdaNameReferences(function, op, hostSheetName, boundNames, ref changed);
+            case BinaryOpNode binary:
+                return binary with
+                {
+                    Left = RewriteDefinedNameReferences(binary.Left, op, hostSheetName, boundNames, ref changed),
+                    Right = RewriteDefinedNameReferences(binary.Right, op, hostSheetName, boundNames, ref changed)
+                };
+            case UnaryOpNode unary:
+                return unary with { Operand = RewriteDefinedNameReferences(unary.Operand, op, hostSheetName, boundNames, ref changed) };
+            case FunctionCallNode function:
+                return function with { Arguments = RewriteDefinedNameArguments(function.Arguments, op, hostSheetName, boundNames, ref changed) };
+            case IntersectionNode intersection:
+                return intersection with
+                {
+                    Left = RewriteDefinedNameReferences(intersection.Left, op, hostSheetName, boundNames, ref changed),
+                    Right = RewriteDefinedNameReferences(intersection.Right, op, hostSheetName, boundNames, ref changed)
+                };
+            case NamedRangeEndpointNode endpoint:
+                return endpoint with
+                {
+                    Start = RewriteDefinedNameReferences(endpoint.Start, op, hostSheetName, boundNames, ref changed),
+                    End = RewriteDefinedNameReferences(endpoint.End, op, hostSheetName, boundNames, ref changed)
+                };
+            case UnionNode union:
+                return union with { Areas = RewriteDefinedNameArguments(union.Areas, op, hostSheetName, boundNames, ref changed) };
+            case ArrayConstantNode array:
+                var rows = new List<IReadOnlyList<FormulaNode>>(array.Rows.Count);
+                foreach (var row in array.Rows)
+                    rows.Add(RewriteDefinedNameArguments(row, op, hostSheetName, boundNames, ref changed));
+                return array with { Rows = rows };
+            default:
+                return node;
+        }
+    }
+
+    private static IReadOnlyList<FormulaNode> RewriteDefinedNameArguments(
+        IReadOnlyList<FormulaNode> arguments,
+        RenameDefinedNameOp op,
+        string hostSheetName,
+        HashSet<string> boundNames,
+        ref bool changed)
+    {
+        var rewritten = new FormulaNode[arguments.Count];
+        for (var i = 0; i < arguments.Count; i++)
+            rewritten[i] = RewriteDefinedNameReferences(arguments[i], op, hostSheetName, boundNames, ref changed);
+        return rewritten;
+    }
+
+    private static FormulaNode RewriteLetNameReferences(
+        FunctionCallNode function,
+        RenameDefinedNameOp op,
+        string hostSheetName,
+        HashSet<string> outerNames,
+        ref bool changed)
+    {
+        var pairCount = function.Arguments.Count >= 3 && function.Arguments.Count % 2 == 1
+            ? (function.Arguments.Count - 1) / 2
+            : 0;
+        if (pairCount == 0)
+            return function with { Arguments = RewriteDefinedNameArguments(function.Arguments, op, hostSheetName, outerNames, ref changed) };
+
+        var arguments = new FormulaNode[function.Arguments.Count];
+        var visibleNames = new HashSet<string>(outerNames, StringComparer.OrdinalIgnoreCase);
+        for (var pair = 0; pair < pairCount; pair++)
+        {
+            var nameIndex = pair * 2;
+            arguments[nameIndex] = function.Arguments[nameIndex];
+            arguments[nameIndex + 1] = RewriteDefinedNameReferences(
+                function.Arguments[nameIndex + 1], op, hostSheetName, visibleNames, ref changed);
+            if (function.Arguments[nameIndex] is NamedRangeNode binding)
+                visibleNames.Add(binding.Name);
+        }
+        arguments[^1] = RewriteDefinedNameReferences(function.Arguments[^1], op, hostSheetName, visibleNames, ref changed);
+        return function with { Arguments = arguments };
+    }
+
+    private static FormulaNode RewriteLambdaNameReferences(
+        FunctionCallNode function,
+        RenameDefinedNameOp op,
+        string hostSheetName,
+        HashSet<string> outerNames,
+        ref bool changed)
+    {
+        if (function.Arguments.Count == 0)
+            return function;
+
+        var arguments = new FormulaNode[function.Arguments.Count];
+        var visibleNames = new HashSet<string>(outerNames, StringComparer.OrdinalIgnoreCase);
+        for (var i = 0; i < function.Arguments.Count - 1; i++)
+        {
+            arguments[i] = function.Arguments[i];
+            if (function.Arguments[i] is NamedRangeNode parameter)
+                visibleNames.Add(parameter.Name);
+            else if (function.Arguments[i] is StructuredReferenceNode { TableName: "" } optionalParameter)
+                visibleNames.Add(optionalParameter.ColumnName);
+        }
+        arguments[^1] = RewriteDefinedNameReferences(function.Arguments[^1], op, hostSheetName, visibleNames, ref changed);
+        return function with { Arguments = arguments };
     }
 
     private static FormulaNode RewriteNode(

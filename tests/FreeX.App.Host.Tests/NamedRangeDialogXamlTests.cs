@@ -618,6 +618,37 @@ public sealed class NamedRangeDialogXamlTests
         sessionSource.Should().Contain("public sealed class DefinedNamesSession");
     }
 
+    [Fact]
+    public void NameManager_RenamingDefinitionRewritesCellReferences()
+    {
+        StaTestRunner.Run(() =>
+        {
+            var workbook = new Workbook("Book");
+            var sheet = workbook.AddSheet("Sheet1");
+            workbook.DefineNamedRange("Revenue", new GridRange(
+                new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1)));
+            sheet.SetFormula(new CellAddress(sheet.Id, 2, 1), "SUM(Revenue)");
+            var dialog = new NamedRangeDialog(workbook, CreateCommandBus(workbook));
+            try
+            {
+                var defineOrUpdateName = SourceTextTestSupport.GetPrivateMethod(dialog, "DefineOrUpdateName");
+                defineOrUpdateName.Invoke(dialog, [
+                    new NameDefinitionDialogResult("GrossSales", "Workbook", "", "Sheet1!$A$1"),
+                    "Revenue",
+                    "Workbook",
+                    null]);
+
+                workbook.NamedRanges.Should().NotContainKey("Revenue");
+                workbook.NamedRanges.Should().ContainKey("GrossSales");
+                sheet.GetCell(2, 1)!.FormulaText.Should().Be("SUM(GrossSales)");
+            }
+            finally
+            {
+                dialog.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData(DefinedNameError.Blank)]
     [InlineData(DefinedNameError.InvalidFirstCharacter)]

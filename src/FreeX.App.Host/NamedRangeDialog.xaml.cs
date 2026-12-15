@@ -233,17 +233,6 @@ public sealed partial class NamedRangeDialog : Window
 
         _ = originalScope;
 
-        // NOTE: renaming an existing name (or moving it to a different scope) intentionally does
-        // NOT remove the old entry first. FreeX resolves names in formulas by literal text (e.g.
-        // =SUM(Revenue)), and nothing rewrites referencing formulas old-name -> new-name on rename;
-        // removing the old entry here would turn every such formula into #NAME? the instant the
-        // rename is applied. Leaving the old entry in place means a rename creates a second,
-        // orphaned name alongside the new one (visible/deletable from Name Manager like any other
-        // name) - a lesser, cosmetic bug compared to silently breaking live formulas. The correct
-        // fix is a dedicated rename command that updates the name and rewrites every referencing
-        // formula via a FormulaRewriter (the same way a sheet rename does); that is deferred pending
-        // that plumbing.
-
         var outcome = _executeCommand(plan.Command!);
         if (!outcome.Success)
         {
