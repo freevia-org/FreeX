@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using System.Xml.Linq;
 using FluentAssertions;
+using Free.Shared.PageSetup;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
 
@@ -121,5 +122,34 @@ public sealed class WorkbookFactoryTests
         var defaultStyle = workbook.GetStyle(StyleId.Default);
         defaultStyle.FontScheme.Should().Be(CellFontScheme.None,
             "when a specific font is explicitly chosen as the default, the font scheme should be None (pinned)");
+    }
+
+    [Theory]
+    [InlineData(SharedPaperSize.Letter, WorksheetPaperSize.Letter, 1)]
+    [InlineData(SharedPaperSize.A4, WorksheetPaperSize.A4, 9)]
+    [InlineData(SharedPaperSize.Legal, WorksheetPaperSize.Legal, 5)]
+    public void Create_UsesSuppliedDefaultPaperSizeForEveryInitialSheet(
+        SharedPaperSize defaultPaperSize,
+        WorksheetPaperSize expectedPaperSize,
+        int expectedOoxmlCode)
+    {
+        var workbook = WorkbookFactory.Create(new WorkbookCreationOptions(
+            DefaultSheetCount: 3,
+            DefaultPaperSize: defaultPaperSize));
+
+        workbook.Sheets.Should().AllSatisfy(sheet =>
+        {
+            sheet.PaperSize.Should().Be(expectedPaperSize);
+            sheet.PaperSizeCode.Should().Be(expectedOoxmlCode);
+        });
+    }
+
+    [Fact]
+    public void Create_WithoutPlatformPaperSizeKeepsPortableA4Fallback()
+    {
+        var workbook = WorkbookFactory.Create(new WorkbookCreationOptions(DefaultSheetCount: 1));
+
+        workbook.Sheets.Single().PaperSize.Should().Be(WorksheetPaperSize.A4);
+        workbook.Sheets.Single().PaperSizeCode.Should().Be(9);
     }
 }

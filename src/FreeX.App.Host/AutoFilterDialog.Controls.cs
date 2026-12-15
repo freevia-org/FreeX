@@ -694,7 +694,9 @@ public sealed partial class AutoFilterDialog
         content.Children.Add(CreateColorSwatch(option));
         content.Children.Add(new TextBlock
         {
-            Text = ColorInputParser.FormatHexColor(option.Color!.Value),
+            Text = option.Kind == AutoFilterColorFilterKind.NoFill
+                ? UiText.Get("AutoFilter_NoFill")
+                : ColorInputParser.FormatHexColor(option.Color!.Value),
             Margin = new Thickness(4, 0, 0, 0),
             VerticalAlignment = System.Windows.VerticalAlignment.Center
         });

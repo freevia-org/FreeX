@@ -464,13 +464,9 @@ public sealed partial class MainWindow
                                 iconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)));
                     }));
                     break;
-                // R76-render-autofilter-dropdown-4-2: "No Fill" has no single color to sort toward
-                // (see AutoFilterDropdownMenuPlanner.CreateSortByColorCommand), so only options with
-                // an actual color are offered here -- unlike the Filter-by-Color panel above, which
-                // legitimately offers "No Fill" as a filter target.
-                case AutoFilterMenuItemKind.SortByColor when model.ColorOptions.Any(option => option.Color is not null):
+                case AutoFilterMenuItemKind.SortByColor when AutoFilterDropdownMenuPlanner.GetSortByColorOptions(model.ColorOptions).Count > 0:
                     panel.Children.Add(CreateAutoFilterColorPanel(
-                        model.ColorOptions.Where(option => option.Color is not null).ToList(),
+                        AutoFilterDropdownMenuPlanner.GetSortByColorOptions(model.ColorOptions),
                         option =>
                         {
                             flyout.Hide();

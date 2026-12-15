@@ -269,10 +269,9 @@ public static class AutoFilterDropdownMenuPlanner
         options.AddRange(fillColors.Select(color =>
             new AutoFilterColorOption(FormatHexColor(color), AutoFilterColorFilterKind.CellFillColor, color)));
         // A font-colored column can expose the Filter by Color menu even when none of its cells
-        // has a fill. In that case the unfilled cells are still a valid filter target; keep the
-        // No Fill option alongside the font-color choices. A column with no fill OR font colors
-        // still has no meaningful color menu at all.
-        if (hasNoFill && (fillColors.Count > 0 || fontColors.Count > 0))
+        // has a fill. More generally, Excel exposes the color actions for an all-unfilled column
+        // too: No Fill is itself a valid color choice, even when it matches every data row.
+        if (hasNoFill)
             options.Add(new AutoFilterColorOption(textProvider.Get("AutoFilter_NoFill"), AutoFilterColorFilterKind.NoFill, null));
         options.AddRange(fontColors.Select(color =>
             new AutoFilterColorOption(FormatHexColor(color), AutoFilterColorFilterKind.FontColor, color)));
@@ -344,9 +343,9 @@ public static class AutoFilterDropdownMenuPlanner
     /// <see cref="AutoFilterMenuPlan.ColorOptions"/> swatches under the Sort-by-Color entry: rows
     /// whose effective cell/font color matches <paramref name="option"/> move to the top (mirroring
     /// Excel's "Sort by Color"), using <see cref="SortOn.CellColor"/>/<see cref="SortOn.FontColor"/>
-    /// with that color as the <see cref="SortKey.TargetColor"/>. "No Fill" has no single target
-    /// color to sort toward, so it is not offered as a Sort-by-Color choice (only as Filter by
-    /// Color) -- callers should only invoke this for options with a non-null <see cref="AutoFilterColorOption.Color"/>.
+    /// with that color as the <see cref="SortKey.TargetColor"/>. For an all-unfilled column, the
+    /// sole "No Fill" choice uses the no-target cell-color ordering; because every data row is
+    /// unfilled, that remains a stable no-op.
     /// </summary>
     public static SortCommand CreateSortByColorCommand(
         SheetId sheetId,
@@ -355,6 +354,14 @@ public static class AutoFilterDropdownMenuPlanner
         AutoFilterColorOption option)
     {
         ArgumentNullException.ThrowIfNull(option);
+        if (option.Kind == AutoFilterColorFilterKind.NoFill)
+        {
+            // With an all-unfilled column this is the only available color sort choice. The
+            // existing no-target CellColor ordering keeps unfilled cells last and is stable when
+            // every row is unfilled.
+            return new SortCommand(sheetId, range, [new SortKey(columnOffset, Ascending: true, SortOn.CellColor)]);
+        }
+
         if (option.Color is not { } color)
             throw new ArgumentException("Sort by Color requires a specific color, not No Fill.", nameof(option));
 
@@ -363,11 +370,28 @@ public static class AutoFilterDropdownMenuPlanner
     }
 
     /// <summary>
+    /// Returns color choices that have a meaningful Sort-by-Color target. A lone No Fill choice is
+    /// retained for an all-unfilled column so Excel's enabled color action has a non-empty submenu;
+    /// when actual colors exist, No Fill remains a filter choice rather than a sort target.
+    /// </summary>
+    public static IReadOnlyList<AutoFilterColorOption> GetSortByColorOptions(
+        IReadOnlyList<AutoFilterColorOption> colorOptions)
+    {
+        ArgumentNullException.ThrowIfNull(colorOptions);
+        var coloredOptions = colorOptions.Where(option => option.Color is not null).ToArray();
+        if (coloredOptions.Length > 0)
+            return coloredOptions;
+
+        return colorOptions.Count == 1 && colorOptions[0].Kind == AutoFilterColorFilterKind.NoFill
+            ? colorOptions
+            : [];
+    }
+
+    /// <summary>
     /// True when <paramref name="filterCol"/> specifically (not some other column of the same
     /// AutoFilter range) currently carries an active filter criterion -- either a value-list filter
-    /// (<see cref="Sheet.ActiveValueFilterColumns"/>) or one of the condition/Top-10/Above-Average/
-    /// color-filter mechanisms, which record the rows they own per column in
-    /// <see cref="Sheet.ColumnFilterOwnedRows"/> (see <see cref="FilterHiddenRowUpdater.ApplyColumnOwnedVisibility"/>).
+    /// (<see cref="Sheet.ActiveValueFilterColumns"/>), a row-owning condition/Top-10/Above-Average
+    /// filter, or typed worksheet/table color and icon filter metadata.
     /// Used by <see cref="CreateMenuPlan"/> to enable/disable that column's own
     /// "Clear Filter From &lt;Column&gt;" entry, mirroring Excel (which only enables it when the
     /// column itself is filtered).
@@ -381,7 +405,7 @@ public static class AutoFilterDropdownMenuPlanner
             return true;
         }
 
-        // An icon criterion can legitimately match every row, leaving no owned hidden rows.
+        // A color or icon criterion can legitimately match every row, leaving no owned hidden rows.
         // Its typed metadata is still an active criterion, so keep Clear Filter enabled.
         if (sheet.AutoFilter is { } autoFilter && !string.IsNullOrWhiteSpace(autoFilter.Reference))
         {
@@ -389,7 +413,7 @@ public static class AutoFilterDropdownMenuPlanner
             {
                 var range = GridRange.Parse(autoFilter.Reference, sheet.Id);
                 if (autoFilter.FilterColumns.Any(column =>
-                        column.IconFilter is not null &&
+                        (column.IconFilter is not null || column.ColorFilter is not null) &&
                         column.ColumnId >= 0 &&
                         range.Start.Col + (uint)column.ColumnId == filterCol))
                 {
@@ -403,7 +427,7 @@ public static class AutoFilterDropdownMenuPlanner
         }
 
         return sheet.StructuredTables.Any(table => table.FilterColumns.Any(column =>
-            column.IconFilter is not null &&
+            (column.IconFilter is not null || column.ColorFilter is not null) &&
             column.ColumnId >= 0 &&
             column.ColumnId < table.Columns.Count &&
             table.Range.Start.Col + (uint)column.ColumnId == filterCol));

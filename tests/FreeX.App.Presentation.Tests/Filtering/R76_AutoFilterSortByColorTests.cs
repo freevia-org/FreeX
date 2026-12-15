@@ -27,7 +27,7 @@ public sealed class R76_AutoFilterSortByColorTests
     }
 
     [Fact]
-    public void CreateMenuPlan_ColumnWithNoColors_OffersNeitherSortByColorNorFilterByColor()
+    public void CreateMenuPlan_AllUnfilledColumnOffersNoFillForSortAndFilter()
     {
         var workbook = new Workbook("Book");
         var sheet = workbook.AddSheet("Sheet1");
@@ -41,8 +41,34 @@ public sealed class R76_AutoFilterSortByColorTests
 
         var menu = AutoFilterDropdownMenuPlanner.CreateMenuPlan(workbook, sheet, plan, Text, "(Blanks)");
 
-        menu.Entries.Should().NotContain(entry => entry.Kind == AutoFilterMenuEntryKind.SortByColor);
-        menu.Entries.Should().NotContain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
+        menu.ColorOptions.Should().Equal(
+            new AutoFilterColorOption("No Fill", AutoFilterColorFilterKind.NoFill, null));
+        menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.SortByColor);
+        menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
+        AutoFilterDropdownMenuPlanner.GetSortByColorOptions(menu.ColorOptions)
+            .Should().Equal(menu.ColorOptions);
+    }
+
+    [Fact]
+    public void AllUnfilledColorFilterKeepsClearFilterEnabledEvenWhenItHidesNoRows()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Fruit"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Apple"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Banana"));
+        var plan = new AutoFilterDropdownPlan(
+            new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1)),
+            FilterColumnOffset: 0);
+        var context = new TestCommandContext(workbook);
+
+        new ToggleWorksheetAutoFilterCommand(sheet.Id, plan.Range).Apply(context).Success.Should().BeTrue();
+        new CellNoFillColorFilterCommand(sheet.Id, plan.Range, plan.FilterColumnOffset).Apply(context).Success.Should().BeTrue();
+        sheet.FilterHiddenRows.Should().BeEmpty();
+
+        var menu = AutoFilterDropdownMenuPlanner.CreateMenuPlan(workbook, sheet, plan, Text, "(Blanks)");
+
+        menu.Entries.Single(entry => entry.Kind == AutoFilterMenuEntryKind.ClearFilter).IsEnabled.Should().BeTrue();
     }
 
     [Fact]
@@ -67,6 +93,8 @@ public sealed class R76_AutoFilterSortByColorTests
             option.Kind == AutoFilterColorFilterKind.FontColor &&
             option.Label == "#C00000");
         menu.ColorOptions.Should().Contain(option => option.Kind == AutoFilterColorFilterKind.NoFill);
+        AutoFilterDropdownMenuPlanner.GetSortByColorOptions(menu.ColorOptions)
+            .Should().ContainSingle(option => option.Kind == AutoFilterColorFilterKind.FontColor);
         menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
         menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.SortByColor);
     }
@@ -96,15 +124,25 @@ public sealed class R76_AutoFilterSortByColorTests
     }
 
     [Fact]
-    public void CreateSortByColorCommand_ThrowsForNoFillOption_HasNoSingleTargetColor()
+    public void CreateSortByColorCommand_AllUnfilledColumnRemainsInStableOrder()
     {
-        var (_, sheet, plan) = CreateColoredColumn();
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Fruit"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Apple"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Banana"));
+        var plan = new AutoFilterDropdownPlan(
+            new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1)),
+            FilterColumnOffset: 0);
         var noFillOption = new AutoFilterColorOption("No Fill", AutoFilterColorFilterKind.NoFill, null);
+        var dataRange = new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 3, 1));
 
-        var act = () => AutoFilterDropdownMenuPlanner.CreateSortByColorCommand(
-            sheet.Id, plan.Range, plan.FilterColumnOffset, noFillOption);
+        var command = AutoFilterDropdownMenuPlanner.CreateSortByColorCommand(
+            sheet.Id, dataRange, plan.FilterColumnOffset, noFillOption);
 
-        act.Should().Throw<ArgumentException>();
+        command.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        sheet.GetValue(2, 1).Should().Be(new TextValue("Apple"));
+        sheet.GetValue(3, 1).Should().Be(new TextValue("Banana"));
     }
 
     private static (Workbook Workbook, Sheet Sheet, AutoFilterDropdownPlan Plan) CreateColoredColumn()

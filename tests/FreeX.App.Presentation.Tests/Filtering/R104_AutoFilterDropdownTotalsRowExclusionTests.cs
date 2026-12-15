@@ -120,10 +120,9 @@ public sealed class R104_AutoFilterDropdownTotalsRowExclusionTests
 
         menu.ColorOptions.Should().NotContain(option =>
             option.Kind == AutoFilterColorFilterKind.CellFillColor && option.Label == "#FF0000");
-        // Both real data rows have no fill, so "No Fill" should NOT be offered either (there is no
-        // colored data row to contrast it against) -- confirming the totals row never entered the
-        // scan at all rather than merely being reclassified.
-        menu.ColorOptions.Should().BeEmpty();
+        // The real data rows are both unfilled, so No Fill is their sole color choice. The Totals
+        // Row's red fill stays excluded from the scan above.
+        menu.ColorOptions.Should().ContainSingle(option => option.Kind == AutoFilterColorFilterKind.NoFill);
     }
 
     [Fact]

@@ -1135,7 +1135,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private async Task CreateNewWorkbookAsync()");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_NewWorkbookTitle\"),");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_DiscardAndCreate\"))");
-        normalizedSource.Should().Contain("var workbook = WorkbookFactory.CreateFromAppOptions(\n            _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());");
+        normalizedSource.Should().Contain("var workbook = WorkbookFactory.CreateFromAppOptions(\n            _optionsRuntimeSession.LiveOptions,\n            NewWorkbookNames.Next(),\n            Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve());");
         normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(_session.StartupStatus);");
         var closeWorkflow = ExtractSourceBlock(
             normalizedSource,

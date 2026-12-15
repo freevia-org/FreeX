@@ -64,7 +64,7 @@ public sealed partial class AutoFilterDropdownMenuPlannerHostResourceTests
     }
 
     [Fact]
-    public void CreateMenuPlan_OmitsFilterByColorEntryWhenWorkbookHasNoColorChoices()
+    public void CreateMenuPlan_AllUnfilledColumnOffersNoFillColorChoices()
     {
         var workbook = new Workbook();
         var sheet = workbook.AddSheet("Sheet1");
@@ -76,10 +76,10 @@ public sealed partial class AutoFilterDropdownMenuPlannerHostResourceTests
 
         var menu = CreateMenuPlan(workbook, sheet, plan);
 
-        menu.ColorOptions.Should().BeEmpty();
-        menu.Entries.Should().NotContain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
-        menu.Sections[1].Entries.Select(entry => entry.Kind).Should().Equal(
-            AutoFilterMenuEntryKind.ClearFilter,
-            AutoFilterMenuEntryKind.FilterFamily);
+        menu.ColorOptions.Should().ContainSingle(option => option.Kind == AutoFilterColorFilterKind.NoFill);
+        menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
+        menu.Entries.Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.SortByColor);
+        menu.Sections.SelectMany(section => section.Entries)
+            .Should().Contain(entry => entry.Kind == AutoFilterMenuEntryKind.FilterByColor);
     }
 }

@@ -160,8 +160,8 @@ public sealed class WorksheetFilterWorkflowSession
 
         if (result.SortByColorFilter is { } sortByColor)
         {
-            if (sortByColor.Color is not { } color)
-                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedIcon);
+            if (sortByColor.Color is null && sortByColor.Kind != AutoFilterColorFilterKind.NoFill)
+                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedColor);
 
             return CreatePlan(
                 sheetId,
@@ -173,7 +173,7 @@ public sealed class WorksheetFilterWorkflowSession
                     sheetId,
                     ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
                     columnOffset,
-                    new AutoFilterColorOption(string.Empty, sortByColor.Kind, color)));
+                    new AutoFilterColorOption(string.Empty, sortByColor.Kind, sortByColor.Color)));
         }
 
         if (result.ColorFilter is { } colorFilter)

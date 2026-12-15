@@ -231,6 +231,7 @@ public sealed class AutoFilterMenuPlannerTests
         // A column without cell colours still lists the disabled Sort/Filter by Color cascade rows.
         source.Should().Contain("AddUnavailableColorRow(\"AutoFilter_SortByColor\")");
         source.Should().Contain("AddUnavailableColorRow(\"AutoFilter_FilterByColor\")");
+        source.Should().Contain("GetSortByColorOptions(model.ColorOptions)");
     }
 
     private static string RepoFile(params string[] parts) =>

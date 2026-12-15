@@ -103,7 +103,10 @@ public partial class MainWindow
     /// </summary>
     private void OpenDataAnalysisWorkbook(DataAnalysisPlan plan, string toolName)
     {
-        var workbook = WorkbookFactory.CreateFromAppOptions(_options, _newWorkbookNameSequence.Next());
+        var workbook = WorkbookFactory.CreateFromAppOptions(
+            _options,
+            _newWorkbookNameSequence.Next(),
+            Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve());
         if (!DataAnalysisWorkbookBuilder.Fill(plan, workbook) || App.Services is null)
         {
             _messageService.ShowWarning(plan.ErrorMessage ?? toolName, toolName);

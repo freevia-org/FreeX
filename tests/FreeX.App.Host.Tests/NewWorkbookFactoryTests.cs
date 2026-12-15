@@ -75,10 +75,12 @@ public sealed class NewWorkbookFactoryTests
         // factory call resolves AppOptions straight from the service provider at the call site
         // rather than through a locally-bound "options" variable -- but it still routes the full
         // AppOptions object into the factory, not just DefaultSheetCount.
-        appSource.Should().Contain("WorkbookFactory.CreateFromAppOptions(sp.GetRequiredService<AppOptions>())");
+        appSource.Should().Contain("WorkbookFactory.CreateFromAppOptions(")
+            .And.Contain("WindowsDefaultPaperSizeResolver.Resolve()");
         // File > New now also threads the chosen workbook name through the factory, but still routes
         // the full options object (font, sheet count, user name) rather than only DefaultSheetCount.
-        backstageSource.Should().Contain("WorkbookFactory.CreateFromAppOptions(_options, workbookName)");
+        backstageSource.Should().Contain("WorkbookFactory.CreateFromAppOptions(")
+            .And.Contain("WindowsDefaultPaperSizeResolver.Resolve()");
         File.Exists(Path.Combine(
             WorkspaceFileLocator.FindWorkspaceRoot(),
             "src",

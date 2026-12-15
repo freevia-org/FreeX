@@ -173,9 +173,7 @@ public sealed partial class AutoFilterDialog : Window
         if (colorOptions.Count > 0 && AutoFilterDialogCriteriaPlanner.HasFilterByColorEntry(menuPlan))
             PopulateColorChoices(colorOptions);
 
-        // R76-render-autofilter-dropdown-4-2: "No Fill" has no single color to sort toward (see
-        // AutoFilterDropdownMenuPlanner.CreateSortByColorCommand), so only actual colors are offered.
-        var sortColorOptions = colorOptions.Where(option => option.Color is not null).ToList();
+        var sortColorOptions = AutoFilterDropdownMenuPlanner.GetSortByColorOptions(colorOptions);
         if (sortColorOptions.Count > 0 && AutoFilterDialogCriteriaPlanner.HasSortByColorEntry(menuPlan))
             PopulateSortByColorChoices(sortColorOptions);
 

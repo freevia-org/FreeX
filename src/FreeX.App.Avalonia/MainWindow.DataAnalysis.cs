@@ -35,7 +35,10 @@ public sealed partial class MainWindow
     private void OpenDataAnalysisWorkbook(DataAnalysisPlan plan, string toolName)
     {
         var (viewportHeight, viewportWidth) = GetCurrentSheetViewportSize();
-        var workbook = WorkbookFactory.CreateFromAppOptions(_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+        var workbook = WorkbookFactory.CreateFromAppOptions(
+            _optionsRuntimeSession.LiveOptions,
+            NewWorkbookNames.Next(),
+            Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve());
         var session = DataAnalysisWorkbookBuilder.CreateSession(plan, _sessionFactory, workbook, viewportHeight, viewportWidth);
         if (session is null)
         {
