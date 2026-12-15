@@ -2025,7 +2025,8 @@ function Test-SourceWiring {
                 "private static readonly NewWorkbookNameSequence NewWorkbookNames = new();",
                 "private async Task CreateNewWorkbookAsync()",
                 "WorkbookFactory.CreateFromAppOptions(",
-                "_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());",
+                "_optionsRuntimeSession.LiveOptions,",
+                "WindowsDefaultPaperSizeResolver.Resolve());",
                 "if (!WindowRegistry.HasOtherWindowForDocument(this) &&",
                 "ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));",
                 "RefreshViewportSizeForZoom();",
@@ -2279,7 +2280,11 @@ function Test-SourceWiring {
                 },
                 @{
                     MethodName = "CreateNewWorkbookAsync"
-                    TargetCall = "_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next()"
+                    TargetCall = "NewWorkbookNames.Next()"
+                },
+                @{
+                    MethodName = "CreateNewWorkbookAsync"
+                    TargetCall = "WindowsDefaultPaperSizeResolver.Resolve()"
                 },
                 @{
                     MethodName = "CreateNewWorkbookAsync"
