@@ -100,6 +100,7 @@ public sealed partial class XlsxFileAdapter
         WorksheetPageBreaksMetadataModel? RowPageBreaksMetadata,
         WorksheetPageBreaksMetadataModel? ColumnPageBreaksMetadata,
         Dictionary<(uint Row, uint Col), ErrorValue> CachedFormulaErrors,
+        Dictionary<(uint Row, uint Col), double> Serial60BandValues,
         int PopulatedCellCount,
         bool HasStyleOnlyCells,
         IReadOnlyList<(uint Row, uint Col, int StyleIndex)> ExplicitPopulatedCellStyles,
@@ -496,6 +497,7 @@ public sealed partial class XlsxFileAdapter
             XlsxWorksheetPageBreaksMetadataReader.Read(rowBreaks, CellAddress.MaxRow),
             XlsxWorksheetPageBreaksMetadataReader.Read(colBreaks, CellAddress.MaxCol),
             cellLayout.CachedFormulaErrors,
+            cellLayout.Serial60BandValues,
             cellLayout.PopulatedCellCount,
             cellLayout.HasStyleOnlyCells,
             cellLayout.ExplicitPopulatedCellStyles,
@@ -668,7 +670,7 @@ public sealed partial class XlsxFileAdapter
     private static XlsxWorksheetSheetDataLayout CreateEmptySheetDataLayout() =>
         new(
             new XlsxWorksheetRowColumnLayout([], [], [], [], [], [], [], []),
-            new XlsxWorksheetCellLayout([], [], [], false, false, 0, []));
+            new XlsxWorksheetCellLayout([], [], [], [], false, false, 0, []));
 
     private static bool HasDynamicFilter(WorksheetAutoFilterModel? autoFilter)
     {

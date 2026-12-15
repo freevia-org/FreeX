@@ -270,6 +270,12 @@ internal static class XlsxClosedXmlCellMapper
         if (!double.IsFinite(value.Value))
             return false;
 
+        // No real DateTime represents Excel's 1900-02-29. Preserve its serials (including the
+        // time-of-day fraction) as numeric cell values; the original date number format remains
+        // attached to the cell, and the load path restores the serial after ClosedXML parsing.
+        if (!uses1904DateSystem && value.Value is >= 60 and < 61)
+            return false;
+
         try
         {
             // Mirror image of MapDateTimeValue, so the serial ClosedXML writes back is the one the

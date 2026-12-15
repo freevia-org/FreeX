@@ -55,6 +55,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
+        var serial60BandValues = new Dictionary<(uint Row, uint Col), double>();
         var sharedStringValueCells = new List<(uint Row, uint Col)>();
         var styleOnlyStyleIndexes = new HashSet<string>(StringComparer.Ordinal);
         var hasDuplicateStyleOnlyCellStyleIndexes = false;
@@ -87,7 +88,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                         styleOnlyStyleIndexes,
                         ref hasDuplicateStyleOnlyCellStyleIndexes,
                         ref populatedCellCount,
-                        sharedStringValueCells);
+                        sharedStringValueCells,
+                        serial60BandValues);
                 }
             }
 
@@ -114,6 +116,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 styledColumns),
             new XlsxWorksheetCellLayout(
                 cachedFormulaErrors,
+                serial60BandValues,
                 explicitPopulatedCellStyles,
                 explicitStyleOnlyCells,
                 hasStyleOnlyCells,
@@ -151,6 +154,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var explicitStyleOnlyCells = new List<(uint Row, uint Col, int StyleIndex)>();
         var explicitPopulatedCellStyles = new List<(uint Row, uint Col, int StyleIndex)>();
         var cachedFormulaErrors = new Dictionary<(uint Row, uint Col), ErrorValue>();
+        var serial60BandValues = new Dictionary<(uint Row, uint Col), double>();
         var sharedStringValueCells = new List<(uint Row, uint Col)>();
         var styleOnlyStyleIndexes = new HashSet<string>(StringComparer.Ordinal);
         var hasDuplicateStyleOnlyCellStyleIndexes = false;
@@ -190,6 +194,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
         var currentHasValue = false;
         var currentHasInlineString = false;
         string? currentRawValue = null;
+        var currentIsNumericValue = false;
 
         while (reader.Read())
         {
@@ -221,7 +226,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             {
                 if (valueDepth >= 0 &&
                     reader.Depth == valueDepth + 1 &&
-                    currentIsErrorType)
+                    (currentIsErrorType || currentIsNumericValue))
                 {
                     currentRawValue += reader.Value;
                 }
@@ -372,6 +377,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                     styledColumns),
                 new XlsxWorksheetCellLayout(
                     cachedFormulaErrors,
+                    serial60BandValues,
                     explicitPopulatedCellStyles,
                     explicitStyleOnlyCells,
                     hasStyleOnlyCells,
@@ -397,6 +403,7 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             currentHasValue = false;
             currentHasInlineString = false;
             currentRawValue = null;
+            currentIsNumericValue = type is null or "n";
         }
 
         void FinalizeCurrentCell()
@@ -411,6 +418,15 @@ internal static class XlsxWorksheetRowColumnLayoutReader
                 CellAddress.TryParse(currentReference, ParseOnlySheetId, out var ssAddr))
             {
                 sharedStringValueCells.Add((ssAddr.Row, ssAddr.Col));
+            }
+
+            if (currentIsNumericValue &&
+                !string.IsNullOrWhiteSpace(currentReference) &&
+                CellAddress.TryParse(currentReference, ParseOnlySheetId, out var valueAddress) &&
+                double.TryParse(currentRawValue, NumberStyles.Float, CultureInfo.InvariantCulture, out var serial) &&
+                serial is >= 60 and < 61)
+            {
+                serial60BandValues[(valueAddress.Row, valueAddress.Col)] = serial;
             }
 
             if (!currentHasStyle && !currentIsErrorType)

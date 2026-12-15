@@ -744,6 +744,16 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
                     cell = Cell.FromValue(v);
                 }
 
+                // ClosedXML cannot materialize the serial 60 band from its transient safe
+                // serial. Restore the exact source number after its original cell style has told
+                // us whether the value is date-formatted; this also covers formula cached values.
+                if (xmlLayout?.Serial60BandValues.TryGetValue((addr.Row, addr.Col), out var serial60BandValue) == true)
+                {
+                    cell.Value = cell.Value is DateTimeValue
+                        ? new DateTimeValue(serial60BandValue)
+                        : new NumberValue(serial60BandValue);
+                }
+
                 int? xlsxStyleIndex = populatedCellStyleIndexes is not null &&
                     populatedCellStyleIndexes.TryGetValue((addr.Row, addr.Col), out var parsedStyleIndex)
                         ? parsedStyleIndex
@@ -1443,6 +1453,10 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         bool? hasWorksheetSheetViewSchemaIssues = null;
         bool? hasWorksheetNativeMetadataSchemaIssues = null;
         IReadOnlySet<string>? mergeCellWorksheetPathsToStrip = null;
+        // ClosedXML rejects date-formatted 60.x even when the workbook uses the 1904 system,
+        // where those serials are valid. The transient parser copy is restored from raw XML, so
+        // sanitize the affected serial band in either date system.
+        var hasSerial60BandValues = sheetXmlLayout.Values.Any(layout => layout.Serial60BandValues.Count != 0);
         if (!sheetXmlLayoutHadWarnings && sheetXmlLayout.Count > 0)
         {
             hasConditionalFormattingBlocks = false;
@@ -1501,7 +1515,8 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             hasWorksheetRelationshipMarkerSchemaIssues,
             hasWorksheetNativeMetadataSchemaIssues,
             mergeCellWorksheetPathsToStrip,
-            packageParts.HasInspected ? packageParts.HasCalculationChainPackagePart : null);
+            packageParts.HasInspected ? packageParts.HasCalculationChainPackagePart : null,
+            hasSerial60BandValues);
     }
 
     private static IReadOnlySet<string>? GetWorksheetsWithPreservableSourceMetadata(
@@ -2892,12 +2907,28 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
         bool removeUnsupportedConditionalFormatting,
         bool removeAllConditionalFormatting = false)
     {
-        return XlsxClosedXmlLoadPackageSanitizer.Create(
+        var sanitizedPackage = XlsxClosedXmlLoadPackageSanitizer.Create(
             packageStream,
             styleOnlyWorksheetPathsToStrip,
             removeUnsupportedConditionalFormatting,
             removeAllConditionalFormatting,
             sanitizationHints);
+        if (!sanitizationHints.HasSerial60BandValues)
+            return sanitizedPackage;
+
+        try
+        {
+            var parserPackage = XlsxSerial60BandLoadSanitizer.CreateParserCopy(sanitizedPackage);
+            if (!ReferenceEquals(sanitizedPackage, packageStream))
+                sanitizedPackage.Dispose();
+            return parserPackage;
+        }
+        catch
+        {
+            if (!ReferenceEquals(sanitizedPackage, packageStream))
+                sanitizedPackage.Dispose();
+            throw;
+        }
     }
 
     private static XlsxLoadPhaseDiagnostics AddLoadPhaseDiagnostics(
