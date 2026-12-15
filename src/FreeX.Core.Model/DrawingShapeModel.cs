@@ -111,6 +111,8 @@ public sealed class DrawingShapeModel
     public static readonly CellColor DefaultOutlineColor = new(0x2F, 0x55, 0x97);
 
     public Guid Id { get; init; } = Guid.NewGuid();
+    /// <summary>Original XLSX DrawingML <c>xdr:cNvPr/@id</c>, referenced by connector endpoints.</summary>
+    public int? SourceDrawingObjectId { get; set; }
     public string? Name { get; set; }
     public CellAddress Anchor { get; set; }
 
@@ -284,7 +286,8 @@ public sealed class DrawingShapeModel
     /// to, from <c>&lt;xdr:cxnSp&gt;&lt;xdr:nvCxnSpPr&gt;&lt;xdr:cNvCxnSpPr&gt;&lt;a:stCxn id="..." idx="..."/&gt;</c>.
     /// <see langword="null"/> means the start point is a free-floating endpoint, not attached to any shape.
     /// Only meaningful when <see cref="DrawingShapeKindSupport.IsLineLike"/> is <see langword="true"/>. Preserved
-    /// for round-trip fidelity; FreeX does not yet re-route a connector when its attached shape moves.
+    /// for round-trip fidelity. Straight-line connectors attached to loaded drawing shapes are
+    /// re-routed by the shared drawing command planner; other connector kinds remain metadata-only.
     /// </summary>
     public int? StartConnectedShapeId { get; set; }
 
@@ -299,7 +302,8 @@ public sealed class DrawingShapeModel
     /// from <c>&lt;xdr:cxnSp&gt;&lt;xdr:nvCxnSpPr&gt;&lt;xdr:cNvCxnSpPr&gt;&lt;a:endCxn id="..." idx="..."/&gt;</c>.
     /// <see langword="null"/> means the end point is a free-floating endpoint, not attached to any shape.
     /// Only meaningful when <see cref="DrawingShapeKindSupport.IsLineLike"/> is <see langword="true"/>. Preserved
-    /// for round-trip fidelity; FreeX does not yet re-route a connector when its attached shape moves.
+    /// for round-trip fidelity. Straight-line connectors attached to loaded drawing shapes are
+    /// re-routed by the shared drawing command planner; other connector kinds remain metadata-only.
     /// </summary>
     public int? EndConnectedShapeId { get; set; }
 

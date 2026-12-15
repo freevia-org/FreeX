@@ -228,6 +228,11 @@ internal static class NativeJsonVisualDtoMapper
     public static DrawingShapeDto FromDrawingShape(DrawingShapeModel shape) => new()
     {
         Id = shape.Id,
+        SourceDrawingObjectId = shape.SourceDrawingObjectId,
+        StartConnectedShapeId = shape.StartConnectedShapeId,
+        StartConnectedShapeConnectionIndex = shape.StartConnectedShapeConnectionIndex,
+        EndConnectedShapeId = shape.EndConnectedShapeId,
+        EndConnectedShapeConnectionIndex = shape.EndConnectedShapeConnectionIndex,
         Name = shape.Name,
         Anchor = shape.Anchor.ToA1(),
         Kind = ValidEnumOrDefault(shape.Kind, DrawingShapeKind.Rectangle),
@@ -309,6 +314,11 @@ internal static class NativeJsonVisualDtoMapper
             return new DrawingShapeModel
             {
                 Id = ExistingOrNewId(shapeDto.Id),
+                SourceDrawingObjectId = shapeDto.SourceDrawingObjectId,
+                StartConnectedShapeId = shapeDto.StartConnectedShapeId,
+                StartConnectedShapeConnectionIndex = shapeDto.StartConnectedShapeConnectionIndex,
+                EndConnectedShapeId = shapeDto.EndConnectedShapeId,
+                EndConnectedShapeConnectionIndex = shapeDto.EndConnectedShapeConnectionIndex,
                 Anchor = CellAddress.Parse(shapeDto.Anchor, sheetId),
                 Name = shapeDto.Name,
                 SourceConnectorKind = shapeDto.SourceConnectorKind,
@@ -518,6 +528,11 @@ internal class TextBoxDto
 internal class DrawingShapeDto
 {
     public Guid? Id { get; set; }
+    public int? SourceDrawingObjectId { get; set; }
+    public int? StartConnectedShapeId { get; set; }
+    public int? StartConnectedShapeConnectionIndex { get; set; }
+    public int? EndConnectedShapeId { get; set; }
+    public int? EndConnectedShapeConnectionIndex { get; set; }
     public string? Name { get; set; }
     public string? Anchor { get; set; }
     public DrawingShapeKind Kind { get; set; } = DrawingShapeKind.Rectangle;

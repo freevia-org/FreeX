@@ -9,6 +9,7 @@ using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.App.Presentation.DrawingUI;
+using FreeX.App.Presentation.Shapes;
 using FreeX.App.Services.Ribbon;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -336,6 +337,7 @@ public sealed partial class MainWindow
         public required DrawingObjectRenderPlan RenderPlan { get; init; }
         public required Control Container { get; init; }
         public required AvaloniaGrid Surface { get; init; }
+        public required AvaloniaCanvas Overlay { get; init; }
         public required AvaloniaCanvas Adorner { get; init; }
         public required ObjectDragKind Kind { get; init; }
         public required LayoutRect StartCanvasRect { get; init; }
@@ -886,6 +888,7 @@ public sealed partial class MainWindow
             RenderPlan = renderPlan,
             Container = container,
             Surface = surface,
+            Overlay = (AvaloniaCanvas)container.Parent!,
             Adorner = adorner,
             Kind = kind,
             StartCanvasRect = canvasRect,
@@ -1023,6 +1026,118 @@ public sealed partial class MainWindow
             rect.Width,
             rect.Height,
             session.CurrentRotationDegrees);
+        UpdateConnectedLineDragPreview(session);
+    }
+
+    private void UpdateConnectedLineDragPreview(DrawingObjectDragSession session)
+    {
+        if (session.RenderPlan.Bounds.Kind != SelectionPaneObjectKind.Shape ||
+            _session.ActiveSheet.DrawingShapes.FirstOrDefault(shape => shape.Id == session.RenderPlan.Bounds.Id) is not { } target ||
+            target.SourceDrawingObjectId is not { } targetDrawingId)
+        {
+            return;
+        }
+
+        var connectorVisuals = new Dictionary<
+            Guid,
+            (AvaloniaGrid Container, AvaloniaGrid Surface, DrawingObjectRenderPlan Plan)>();
+        foreach (var visual in session.Overlay.Children.OfType<AvaloniaGrid>())
+        {
+            if (visual.Tag is DrawingObjectRenderPlan plan &&
+                visual.Children.OfType<AvaloniaGrid>().FirstOrDefault() is { } surface)
+            {
+                connectorVisuals.TryAdd(plan.Bounds.Id, (visual, surface, plan));
+            }
+        }
+
+        foreach (var connector in _session.ActiveSheet.DrawingShapes)
+        {
+            if (connector.Kind != DrawingShapeKind.Line ||
+                connector.StartConnectedShapeId != targetDrawingId &&
+                connector.EndConnectedShapeId != targetDrawingId)
+            {
+                continue;
+            }
+
+            if (!connectorVisuals.TryGetValue(connector.Id, out var visual))
+            {
+                continue;
+            }
+            var (connectorContainer, connectorSurface, connectorPlan) = visual;
+
+            var connectorLeft = AvaloniaCanvas.GetLeft(connectorContainer);
+            var connectorTop = AvaloniaCanvas.GetTop(connectorContainer);
+            if (!double.IsFinite(connectorLeft) || !double.IsFinite(connectorTop))
+                continue;
+
+            var connectorBounds = new LayoutRect(
+                connectorLeft,
+                connectorTop,
+                Math.Max(0, connectorSurface.Width),
+                Math.Max(0, connectorSurface.Height));
+            var (start, end, _) = ArrowheadGeometry.LineEndpoints(
+                connectorBounds.Left,
+                connectorBounds.Top,
+                connectorBounds.Width,
+                connectorBounds.Height,
+                connector.FlipHorizontal,
+                connector.FlipVertical,
+                connector.Kind);
+            start = DrawingObjectInteractionPlanner.RotatePointAroundCenter(
+                start, connectorBounds, connector.RotationDegrees);
+            end = DrawingObjectInteractionPlanner.RotatePointAroundCenter(
+                end, connectorBounds, connector.RotationDegrees);
+
+            if (!ConnectorPreviewPlanner.TryProject(
+                    target,
+                    connector,
+                    session.StartCanvasRect,
+                    session.StartRotationDegrees,
+                    session.StartFlipHorizontal,
+                    session.StartFlipVertical,
+                    session.CurrentCanvasRect,
+                    session.CurrentRotationDegrees,
+                    session.CurrentFlipHorizontal,
+                    session.CurrentFlipVertical,
+                    start,
+                    end,
+                    out var endpoints))
+            {
+                continue;
+            }
+
+            var left = Math.Min(endpoints.Start.X, endpoints.End.X);
+            var top = Math.Min(endpoints.Start.Y, endpoints.End.Y);
+            var width = Math.Abs(endpoints.End.X - endpoints.Start.X);
+            var height = Math.Abs(endpoints.End.Y - endpoints.Start.Y);
+            var previewPlan = connectorPlan with
+            {
+                Bounds = connectorPlan.Bounds with
+                {
+                    Left = left,
+                    Top = top,
+                    Width = width,
+                    Height = height,
+                    RotationDegrees = 0,
+                    FlipHorizontal = endpoints.Start.X > endpoints.End.X,
+                    FlipVertical = endpoints.Start.Y > endpoints.End.Y,
+                },
+            };
+
+            connectorSurface.Width = Math.Max(1, width);
+            connectorSurface.Height = Math.Max(1, height);
+            connectorSurface.Children.Clear();
+            connectorSurface.Children.Add(CreateDrawingObjectVisual(
+                previewPlan,
+                width,
+                height,
+                _session.Workbook.Theme,
+                _session.ActiveSheet.IsRightToLeft));
+            connectorContainer.Width = Math.Max(1, width);
+            connectorContainer.Height = Math.Max(1, height);
+            AvaloniaCanvas.SetLeft(connectorContainer, left);
+            AvaloniaCanvas.SetTop(connectorContainer, top);
+        }
     }
 
     private void EndDrawingObjectDrag(Control container, PointerReleasedEventArgs args)

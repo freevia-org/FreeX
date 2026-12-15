@@ -6056,6 +6056,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ClipToBounds = false,
             Cursor = selected ? Cursor.Default : new Cursor(StandardCursorType.Hand),
             Focusable = true,
+            Tag = renderPlan,
         };
         var adorner = cropMode
             ? CreatePictureCropSelectionAdorner(

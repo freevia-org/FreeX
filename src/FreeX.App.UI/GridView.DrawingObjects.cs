@@ -345,7 +345,22 @@ public partial class GridView
         var rotationDegrees = metadata.Transform.RotationDegrees;
         var flipHorizontal = metadata.Transform.FlipHorizontal;
         var flipVertical = metadata.Transform.FlipVertical;
-        if (TryResolveLiveObjectTransform(
+        if (TryResolveConnectedLinePreview(
+                metricLookups,
+                shape,
+                rect,
+                out var connectedLineRect,
+                out var connectedLineFlipHorizontal,
+                out var connectedLineFlipVertical))
+        {
+            // The connector preview is rendered at its existing drawing-object z-order. The
+            // workbook model remains committed until the mouse release command is applied.
+            rect = connectedLineRect;
+            rotationDegrees = 0;
+            flipHorizontal = connectedLineFlipHorizontal;
+            flipVertical = connectedLineFlipVertical;
+        }
+        else if (TryResolveLiveObjectTransform(
                 shape.Id,
                 ObjectKind.Shape,
                 rect,
@@ -393,6 +408,121 @@ public partial class GridView
             DrawShapeText(dc, shape, rect, pixelsPerDip);
         }
         PopDrawingObjectTransform(dc, transformState);
+    }
+
+    private bool TryResolveConnectedLinePreview(
+        RenderMetricLookupCache metricLookups,
+        DrawingShapeModel connector,
+        Rect committedConnectorRect,
+        out Rect previewRect,
+        out bool previewFlipHorizontal,
+        out bool previewFlipVertical)
+    {
+        previewRect = committedConnectorRect;
+        previewFlipHorizontal = connector.FlipHorizontal;
+        previewFlipVertical = connector.FlipVertical;
+        if (connector.Kind != DrawingShapeKind.Line ||
+            DrawingShapes is not { Count: > 0 } shapes ||
+            !HasLiveObjectTransformPreview() ||
+            _selectedObjectKind != ObjectKind.Shape)
+        {
+            return false;
+        }
+
+        var target = shapes.FirstOrDefault(shape => shape.Id == _selectedObjectId);
+        if (target is null ||
+            target.SourceDrawingObjectId is not { } targetDrawingId ||
+            connector.StartConnectedShapeId != targetDrawingId &&
+            connector.EndConnectedShapeId != targetDrawingId ||
+            !TryCreateAnchoredObjectRect(
+                metricLookups,
+                target.Anchor,
+                target.Width,
+                target.Height,
+                MinimumShapeObjectWidth,
+                MinimumShapeObjectHeight,
+                out var committedTargetRect,
+                target.AnchorOffsetX,
+                target.AnchorOffsetY))
+        {
+            return false;
+        }
+
+        var targetMetadata = ResolveDrawingShapeRenderMetadata(target, WorkbookTheme);
+        if (!TryResolveLiveObjectTransform(
+                target.Id,
+                ObjectKind.Shape,
+                committedTargetRect,
+                targetMetadata.Transform.RotationDegrees,
+                targetMetadata.Transform.FlipHorizontal,
+                targetMetadata.Transform.FlipVertical,
+                out var previewTargetRect,
+                out var previewTargetRotation,
+                out var previewTargetFlipHorizontal,
+                out var previewTargetFlipVertical))
+        {
+            return false;
+        }
+
+        var (start, end, _) = ArrowheadGeometry.LineEndpoints(
+            committedConnectorRect.Left,
+            committedConnectorRect.Top,
+            committedConnectorRect.Width,
+            committedConnectorRect.Height,
+            connector.FlipHorizontal,
+            connector.FlipVertical,
+            connector.Kind);
+        start = DrawingObjectInteractionPlanner.RotatePointAroundCenter(
+            start,
+            new LayoutRect(
+                committedConnectorRect.Left,
+                committedConnectorRect.Top,
+                committedConnectorRect.Width,
+                committedConnectorRect.Height),
+            connector.RotationDegrees);
+        end = DrawingObjectInteractionPlanner.RotatePointAroundCenter(
+            end,
+            new LayoutRect(
+                committedConnectorRect.Left,
+                committedConnectorRect.Top,
+                committedConnectorRect.Width,
+                committedConnectorRect.Height),
+            connector.RotationDegrees);
+
+        if (!ConnectorPreviewPlanner.TryProject(
+                target,
+                connector,
+                new LayoutRect(
+                    committedTargetRect.Left,
+                    committedTargetRect.Top,
+                    committedTargetRect.Width,
+                    committedTargetRect.Height),
+                targetMetadata.Transform.RotationDegrees,
+                targetMetadata.Transform.FlipHorizontal,
+                targetMetadata.Transform.FlipVertical,
+                new LayoutRect(
+                    previewTargetRect.Left,
+                    previewTargetRect.Top,
+                    previewTargetRect.Width,
+                    previewTargetRect.Height),
+                previewTargetRotation,
+                previewTargetFlipHorizontal,
+                previewTargetFlipVertical,
+                start,
+                end,
+                out var endpoints))
+        {
+            return false;
+        }
+
+        previewRect = new Rect(
+            Math.Min(endpoints.Start.X, endpoints.End.X),
+            Math.Min(endpoints.Start.Y, endpoints.End.Y),
+            Math.Abs(endpoints.End.X - endpoints.Start.X),
+            Math.Abs(endpoints.End.Y - endpoints.Start.Y));
+        previewFlipHorizontal = endpoints.Start.X > endpoints.End.X;
+        previewFlipVertical = endpoints.Start.Y > endpoints.End.Y;
+        return true;
     }
 
     private bool HasExplicitDrawingObjectZOrder() =>

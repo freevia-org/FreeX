@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.App.Presentation.DrawingUI;
+using FreeX.App.Presentation.PageLayout;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -28,6 +29,83 @@ public sealed class DrawingObjectCommandPlannerTests
         command.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
 
         GetAnchor(sheet, kind, id).Should().Be(anchor);
+    }
+
+    [Fact]
+    public void BuildMoveCommand_ReroutesAttachedStraightLineAndUndoRestoresBothObjects()
+    {
+        var workbook = new Workbook("MoveConnectedShape");
+        var sheet = workbook.AddSheet("Sheet1");
+        var target = new DrawingShapeModel
+        {
+            SourceDrawingObjectId = 5,
+            Anchor = new CellAddress(sheet.Id, 3, 3),
+            AnchorOffsetX = 10,
+            AnchorOffsetY = 20,
+            Width = 100,
+            Height = 60,
+            Kind = DrawingShapeKind.Rectangle
+        };
+        var targetLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, 2) + target.AnchorOffsetX;
+        var targetTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, 2) + target.AnchorOffsetY;
+        var connector = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            AnchorOffsetX = targetLeft + 30,
+            AnchorOffsetY = targetTop + 30,
+            Width = 80,
+            Height = 20,
+            Kind = DrawingShapeKind.Line,
+            StartConnectedShapeId = 5
+        };
+        sheet.DrawingShapes.Add(target);
+        sheet.DrawingShapes.Add(connector);
+
+        var originalLine = (connector.Anchor, connector.AnchorOffsetX, connector.AnchorOffsetY, connector.Width, connector.Height);
+        var move = DrawingObjectCommandPlanner.BuildMoveCommand(
+            sheet.Id,
+            DrawingObjectTargetKind.Shape,
+            target.Id,
+            new CellAddress(sheet.Id, 4, 4));
+        var context = new TestCommandContext(workbook);
+
+        move.Apply(context).Success.Should().BeTrue();
+        target.Anchor.Should().Be(new CellAddress(sheet.Id, 4, 4));
+        var movedTargetLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, 3);
+        var movedTargetTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, 3);
+        connector.AnchorOffsetX.Should().BeApproximately(movedTargetLeft + 30, 0.001);
+        connector.AnchorOffsetY.Should().BeApproximately(movedTargetTop + 30, 0.001);
+        (connector.AnchorOffsetX + connector.Width).Should().BeApproximately(targetLeft + 110, 0.001);
+        (connector.AnchorOffsetY + connector.Height).Should().BeApproximately(targetTop + 50, 0.001);
+
+        move.Revert(context);
+        target.Anchor.Should().Be(new CellAddress(sheet.Id, 3, 3));
+        (connector.Anchor, connector.AnchorOffsetX, connector.AnchorOffsetY, connector.Width, connector.Height)
+            .Should().Be(originalLine);
+
+        var resize = DrawingObjectCommandPlanner.BuildResizeCommand(
+            sheet.Id, DrawingObjectTargetKind.Shape, target.Id, width: 200, height: 120);
+        resize.Apply(context).Success.Should().BeTrue();
+        connector.AnchorOffsetX.Should().BeApproximately(targetLeft + 60, 0.001);
+        connector.AnchorOffsetY.Should().BeApproximately(targetTop + 50, 0.001);
+        connector.Width.Should().BeApproximately(50, 0.001);
+        connector.Height.Should().BeApproximately(10, 0.001);
+        connector.FlipVertical.Should().BeTrue();
+        resize.Revert(context);
+        (connector.Anchor, connector.AnchorOffsetX, connector.AnchorOffsetY, connector.Width, connector.Height)
+            .Should().Be(originalLine);
+
+        var rotate = DrawingObjectCommandPlanner.BuildRotateCommand(
+            sheet.Id, DrawingObjectTargetKind.Shape, target.Id, 90);
+        rotate.Apply(context).Success.Should().BeTrue();
+        connector.AnchorOffsetX.Should().BeApproximately(targetLeft + 50, 0.001);
+        connector.AnchorOffsetY.Should().BeApproximately(targetTop + 10, 0.001);
+        connector.Width.Should().BeApproximately(60, 0.001);
+        connector.Height.Should().BeApproximately(40, 0.001);
+        rotate.Revert(context);
+        target.RotationDegrees.Should().Be(0);
+        (connector.Anchor, connector.AnchorOffsetX, connector.AnchorOffsetY, connector.Width, connector.Height)
+            .Should().Be(originalLine);
     }
 
     [Theory]

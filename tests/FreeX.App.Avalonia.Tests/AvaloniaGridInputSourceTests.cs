@@ -6,6 +6,23 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class AvaloniaGridInputSourceTests
 {
     [Fact]
+    public void ConnectedLineDragPreview_ProjectsSiblingVisualsWithoutChangingModels()
+    {
+        var interaction = File.ReadAllText(RepoFile(
+            "src", "FreeX.App.Avalonia", "MainWindow.DrawingObjectInteraction.cs"));
+        var window = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
+
+        interaction.Should().Contain("UpdateConnectedLineDragPreview(session);");
+        interaction.Should().Contain("ConnectorPreviewPlanner.TryProject(");
+        interaction.Should().Contain("session.Overlay.Children");
+        interaction.Should().Contain("CreateDrawingObjectVisual(");
+        interaction.Should().Contain("RefreshShell(string.Empty);");
+        interaction.Should().NotContain("connector.Width =");
+        interaction.Should().NotContain("connector.AnchorOffsetX =");
+        window.Should().Contain("Tag = renderPlan,");
+    }
+
+    [Fact]
     public void WorksheetHeaders_ExposeResizeHandlesAndCommitThroughSessionSizing()
     {
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
