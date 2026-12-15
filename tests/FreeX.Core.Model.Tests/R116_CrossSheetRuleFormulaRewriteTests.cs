@@ -285,6 +285,146 @@ public sealed class R116_CrossSheetRuleFormulaRewriteTests
             because: "undo must restore the original cross-sheet DV Formula1");
     }
 
+    [Fact]
+    public void MoveRangeCrossSheet_MovesOnlyOverlappingDvAndCfCoverage_AndUndoRestoresCollections()
+    {
+        var workbook = new Workbook("test");
+        var source = workbook.AddSheet("Source");
+        var destination = workbook.AddSheet("Destination");
+        var context = new TestCommandContext(workbook);
+
+        var sourceRange = Range(source.Id, 2, 2, 3, 2);
+        var dvRange = Range(source.Id, 2, 2, 4, 3);
+        var dv = new DataValidation
+        {
+            AppliesTo = dvRange,
+            Type = DvType.List,
+            Formula1 = "Red,Blue"
+        };
+        dv.AdditionalRanges.Add(Range(source.Id, 1, 6, 1, 6));
+        var cf = new ConditionalFormat
+        {
+            AppliesTo = dvRange,
+            RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.GreaterThan,
+            Value1 = "0"
+        };
+        cf.AdditionalRanges = [Range(source.Id, 1, 6, 1, 6)];
+        var existingDestinationCf = new ConditionalFormat
+        {
+            AppliesTo = Range(destination.Id, 1, 1, 1, 1),
+            RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.GreaterThan,
+            Value1 = "10",
+            Priority = 1
+        };
+        source.DataValidations.Add(dv);
+        source.ConditionalFormats.Add(cf);
+        destination.ConditionalFormats.Add(existingDestinationCf);
+
+        var command = new MoveRangeCommand(
+            source.Id,
+            sourceRange,
+            new CellAddress(destination.Id, 5, 4));
+
+        command.Apply(context).Success.Should().BeTrue();
+
+        source.DataValidations.Should().ContainSingle().Which.Should().BeSameAs(dv);
+        source.ConditionalFormats.Should().ContainSingle().Which.Should().BeSameAs(cf);
+        DataValidationService.GetApplicable(source, new CellAddress(source.Id, 2, 2)).Should().BeEmpty();
+        DataValidationService.GetApplicable(source, new CellAddress(source.Id, 2, 3)).Should().ContainSingle();
+        DataValidationService.GetApplicable(source, new CellAddress(source.Id, 4, 2)).Should().ContainSingle();
+        DataValidationService.GetApplicable(source, new CellAddress(source.Id, 1, 6)).Should().ContainSingle();
+        cf.Contains(new CellAddress(source.Id, 2, 2)).Should().BeFalse();
+        cf.Contains(new CellAddress(source.Id, 2, 3)).Should().BeTrue();
+        cf.Contains(new CellAddress(source.Id, 4, 2)).Should().BeTrue();
+        cf.Contains(new CellAddress(source.Id, 1, 6)).Should().BeTrue();
+
+        var movedDv = destination.DataValidations.Should().ContainSingle().Which;
+        destination.ConditionalFormats.Should().HaveCount(2);
+        var movedCf = destination.ConditionalFormats.Single(rule => rule.AppliesTo == Range(destination.Id, 5, 4, 6, 4));
+        movedDv.Id.Should().NotBe(dv.Id);
+        movedCf.Id.Should().NotBe(cf.Id);
+        movedDv.AppliesTo.Should().Be(Range(destination.Id, 5, 4, 6, 4));
+        movedCf.AppliesTo.Should().Be(Range(destination.Id, 5, 4, 6, 4));
+        movedDv.Formula1.Should().Be(dv.Formula1);
+        movedCf.Priority.Should().BeGreaterThan(cf.Priority);
+
+        command.Revert(context);
+
+        source.DataValidations.Should().ContainSingle().Which.Should().BeSameAs(dv);
+        source.ConditionalFormats.Should().ContainSingle().Which.Should().BeSameAs(cf);
+        destination.DataValidations.Should().BeEmpty();
+        destination.ConditionalFormats.Should().ContainSingle().Which.Should().BeSameAs(existingDestinationCf);
+        dv.AppliesTo.Should().Be(dvRange);
+        dv.AdditionalRanges.Should().ContainSingle().Which.Should().Be(Range(source.Id, 1, 6, 1, 6));
+        cf.AppliesTo.Should().Be(dvRange);
+        cf.AdditionalRanges.Should().ContainSingle().Which.Should().Be(Range(source.Id, 1, 6, 1, 6));
+    }
+
+    [Fact]
+    public void MoveRangeCrossSheet_RewritesMovedRuleFormulasAndRulesOnOtherSheets_AndUndoRestores()
+    {
+        var workbook = new Workbook("test");
+        var source = workbook.AddSheet("Source");
+        var destination = workbook.AddSheet("Destination Sheet");
+        var other = workbook.AddSheet("Other");
+        var context = new TestCommandContext(workbook);
+
+        var movedDv = new DataValidation
+        {
+            AppliesTo = Range(source.Id, 2, 2, 2, 2),
+            Type = DvType.Custom,
+            Formula1 = "B2"
+        };
+        var movedCf = new ConditionalFormat
+        {
+            AppliesTo = Range(source.Id, 2, 2, 2, 2),
+            RuleType = CfRuleType.Formula,
+            FormulaText = "B2>0"
+        };
+        var externalDv = new DataValidation
+        {
+            AppliesTo = Range(other.Id, 1, 1, 2, 1),
+            Type = DvType.List,
+            Formula1 = "Source!$B$2"
+        };
+        var externalCf = new ConditionalFormat
+        {
+            AppliesTo = Range(other.Id, 1, 2, 2, 2),
+            RuleType = CfRuleType.Formula,
+            FormulaText = "Source!$B$2>0"
+        };
+        source.DataValidations.Add(movedDv);
+        source.ConditionalFormats.Add(movedCf);
+        other.DataValidations.Add(externalDv);
+        other.ConditionalFormats.Add(externalCf);
+
+        var command = new MoveRangeCommand(
+            source.Id,
+            Range(source.Id, 2, 2, 2, 2),
+            new CellAddress(destination.Id, 5, 4));
+        command.Apply(context).Success.Should().BeTrue();
+
+        source.DataValidations.Should().BeEmpty();
+        source.ConditionalFormats.Should().BeEmpty();
+        destination.DataValidations.Should().ContainSingle().Which.Formula1.Should().Be("D5");
+        destination.ConditionalFormats.Should().ContainSingle().Which.FormulaText.Should().Be("D5>0");
+        externalDv.Formula1.Should().Be("'Destination Sheet'!$D$5");
+        externalCf.FormulaText.Should().Be("'Destination Sheet'!$D$5>0");
+
+        command.Revert(context);
+
+        source.DataValidations.Should().ContainSingle().Which.Should().BeSameAs(movedDv);
+        source.ConditionalFormats.Should().ContainSingle().Which.Should().BeSameAs(movedCf);
+        destination.DataValidations.Should().BeEmpty();
+        destination.ConditionalFormats.Should().BeEmpty();
+        movedDv.Formula1.Should().Be("B2");
+        movedCf.FormulaText.Should().Be("B2>0");
+        externalDv.Formula1.Should().Be("Source!$B$2");
+        externalCf.FormulaText.Should().Be("Source!$B$2>0");
+    }
+
     // ══════════════════════════════════════════════════════════════════════════
     // No-regression guard: the pre-existing same-sheet-hosted rewrite path must still work
     // (i.e. this fix must not have broken the ordinary case where the rule lives ON the
