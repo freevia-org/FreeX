@@ -36,6 +36,11 @@ internal static class XlsxSerial60BandLoadSanitizer
                         if (type is not null and not "n")
                             continue;
 
+                        // Only cells the layout reader recorded (by their r reference) get their
+                        // serial restored after parsing; shifting any other cell would lose a day.
+                        if (string.IsNullOrWhiteSpace(cell.Attribute("r")?.Value))
+                            continue;
+
                         var value = cell.Element(SpreadsheetNs + "v");
                         if (!double.TryParse(
                                 value?.Value,
