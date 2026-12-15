@@ -12,6 +12,25 @@ namespace FreeX.App.UI.Tests;
 public sealed partial class GridViewDrawingObjectThemeTests
 {
     [Fact]
+    public void ConnectedLineDragPreview_UsesProjectedEndpointsAtTheConnectorRenderPosition()
+    {
+        var source = AppUiSourceTestSupport.ReadAppUiSources("GridView.DrawingObjects.cs");
+        var renderShape = source[
+            source.IndexOf("private void RenderDrawingShape(", StringComparison.Ordinal)..
+            source.IndexOf("private bool TryResolveConnectedLinePreview(", StringComparison.Ordinal)];
+        var preview = source[
+            source.IndexOf("private bool TryResolveConnectedLinePreview(", StringComparison.Ordinal)..
+            source.IndexOf("private bool HasExplicitDrawingObjectZOrder(", StringComparison.Ordinal)];
+
+        renderShape.Should().Contain("if (TryResolveConnectedLinePreview(");
+        renderShape.IndexOf("TryResolveConnectedLinePreview(", StringComparison.Ordinal).Should()
+            .BeLessThan(renderShape.IndexOf("else if (TryResolveLiveObjectTransform(", StringComparison.Ordinal));
+        preview.Should().Contain("ConnectorPreviewPlanner.TryProject(");
+        preview.Should().Contain("connector.StartConnectedShapeId");
+        preview.Should().Contain("connector.EndConnectedShapeId");
+    }
+
+    [Fact]
     public void DrawingObjectRendering_ReusesThemeEffectWithinRenderPass()
     {
         var source = AppUiSourceTestSupport.ReadAppUiSources("GridView.DrawingObjects.cs");
