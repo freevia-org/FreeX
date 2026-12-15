@@ -176,7 +176,8 @@ public static class OptionsDialogPlanner
         bool? ProofingFlagRepeatedWords = null,
         bool? ShowQuickAnalysisOptionsOnSelection = null,
         PivotReportLayout? NewPivotTableReportLayout = null,
-        bool? NewPivotTableAutofitColumnsOnUpdate = null);
+        bool? NewPivotTableAutofitColumnsOnUpdate = null,
+        bool? ShowWorksheetContextMiniToolbar = null);
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -257,7 +258,8 @@ public static class OptionsDialogPlanner
         bool? proofingFlagRepeatedWords = null,
         bool? showQuickAnalysisOptionsOnSelection = null,
         PivotReportLayout? newPivotTableReportLayout = null,
-        bool? newPivotTableAutofitColumnsOnUpdate = null)
+        bool? newPivotTableAutofitColumnsOnUpdate = null,
+        bool? showWorksheetContextMiniToolbar = null)
     {
         input = null!;
 
@@ -299,7 +301,8 @@ public static class OptionsDialogPlanner
             proofingFlagRepeatedWords,
             showQuickAnalysisOptionsOnSelection,
             newPivotTableReportLayout,
-            newPivotTableAutofitColumnsOnUpdate);
+            newPivotTableAutofitColumnsOnUpdate,
+            showWorksheetContextMiniToolbar);
         return true;
     }
 
@@ -331,6 +334,7 @@ public static class OptionsDialogPlanner
             ProofingIgnoreNumbers = input.ProofingIgnoreNumbers,
             ProofingFlagRepeatedWords = input.ProofingFlagRepeatedWords ?? existing.ProofingFlagRepeatedWords,
             ShowQuickAnalysisOptionsOnSelection = input.ShowQuickAnalysisOptionsOnSelection ?? existing.ShowQuickAnalysisOptionsOnSelection,
+            ShowWorksheetContextMiniToolbar = input.ShowWorksheetContextMiniToolbar ?? existing.ShowWorksheetContextMiniToolbar,
             ShowFormulaBar = input.ShowFormulaBar,
             // These controls edit the current worksheet's persisted view state, not AppOptions.
             // Keep the legacy fields unchanged so committing an Options dialog cannot turn a
@@ -443,6 +447,7 @@ public static class OptionsDialogPlanner
         if (edited.ProofingIgnoreNumbers != openTimeSnapshot.ProofingIgnoreNumbers) merged.ProofingIgnoreNumbers = edited.ProofingIgnoreNumbers;
         if (edited.ProofingFlagRepeatedWords != openTimeSnapshot.ProofingFlagRepeatedWords) merged.ProofingFlagRepeatedWords = edited.ProofingFlagRepeatedWords;
         if (edited.ShowQuickAnalysisOptionsOnSelection != openTimeSnapshot.ShowQuickAnalysisOptionsOnSelection) merged.ShowQuickAnalysisOptionsOnSelection = edited.ShowQuickAnalysisOptionsOnSelection;
+        if (edited.ShowWorksheetContextMiniToolbar != openTimeSnapshot.ShowWorksheetContextMiniToolbar) merged.ShowWorksheetContextMiniToolbar = edited.ShowWorksheetContextMiniToolbar;
         if (edited.ShowFormulaBar != openTimeSnapshot.ShowFormulaBar) merged.ShowFormulaBar = edited.ShowFormulaBar;
         if (edited.FormulaBarExpanded != openTimeSnapshot.FormulaBarExpanded) merged.FormulaBarExpanded = edited.FormulaBarExpanded;
         if (edited.MoveSelectionAfterEnter != openTimeSnapshot.MoveSelectionAfterEnter) merged.MoveSelectionAfterEnter = edited.MoveSelectionAfterEnter;

@@ -136,6 +136,7 @@ public partial class OptionsDialog : Window
         OptCollapseRibbon.IsChecked = _opts.CollapseRibbonAutomatically;
         OptShowScreenTips.IsChecked = _opts.ShowScreenTips;
         OptShowQuickAnalysis.IsChecked = _opts.ShowQuickAnalysisOptionsOnSelection;
+        OptShowWorksheetContextMiniToolbar.IsChecked = _opts.ShowWorksheetContextMiniToolbar;
 
         // Formulas — seeded from the live workbook's calculation settings, not the persisted
         // app-wide default, so the dialog reflects whatever the ribbon's Calculation Options
@@ -557,6 +558,7 @@ public partial class OptionsDialog : Window
                 formulaAutoComplete: OptFormulasAutocomplete.IsChecked == true,
                 proofingFlagRepeatedWords: OptProofingFlagRepeatedWords.IsChecked == true,
                 showQuickAnalysisOptionsOnSelection: OptShowQuickAnalysis.IsChecked == true,
+                showWorksheetContextMiniToolbar: OptShowWorksheetContextMiniToolbar.IsChecked == true,
                 newPivotTableReportLayout: PivotOptionsPlanner.ReportLayouts[
                     Math.Clamp(OptNewPivotReportLayout.SelectedIndex, 0, PivotOptionsPlanner.ReportLayouts.Count - 1)].Value,
                 newPivotTableAutofitColumnsOnUpdate: OptNewPivotAutofitColumnsOnUpdate.IsChecked == true))

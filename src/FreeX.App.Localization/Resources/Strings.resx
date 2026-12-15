@@ -12988,6 +12988,9 @@ Saved PDF file:&#xD;
   <data name="Options_ShowQuickAnalysisOptionsOnSelection" xml:space="preserve">
     <value>Show _Quick Analysis options on selection</value>
   </data>
+  <data name="Options_ShowWorksheetContextMiniToolbar" xml:space="preserve">
+    <value>Show the Mini Toolbar in worksheet context menus</value>
+  </data>
   <data name="MainWindow_TooltipTitle_ColumnSparkline" xml:space="preserve">
     <value>Column Sparkline</value>
   </data>

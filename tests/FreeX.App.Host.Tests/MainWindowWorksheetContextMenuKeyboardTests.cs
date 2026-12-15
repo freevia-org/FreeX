@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using FluentAssertions;
+using FreeX.App.Services;
 using FreeX.App.Presentation.Filtering;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
@@ -53,6 +55,19 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 "New Co_mment",
                 "Clear C_ontents"
             ]);
+        });
+    }
+
+    [Fact]
+    public void MouseWorksheetContextMenu_RespectsMiniToolbarPreference()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MainWindowHarness.Create(new AppOptions { ShowWorksheetContextMiniToolbar = false });
+
+            harness.OpenMouseContextMenu(1, 1);
+
+            harness.IsWorksheetContextMiniToolbarOpen.Should().BeFalse();
         });
     }
 
@@ -507,6 +522,10 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
 
         public IReadOnlyCollection<uint> FilterHiddenRows => CurrentSheet.FilterHiddenRows;
 
+        public bool IsWorksheetContextMiniToolbarOpen =>
+            typeof(MainWindow).GetField("_worksheetContextMiniToolbar", BindingFlags.Instance | BindingFlags.NonPublic)
+                ?.GetValue(_window) is Popup { IsOpen: true };
+
         public (string Title, string Message)? LastInfo => _messageService.LastInfo;
 
         public SheetId CurrentSheetId => CurrentSheet.Id;
@@ -689,7 +708,7 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 .ToString();
         }
 
-        public static MainWindowHarness Create()
+        public static MainWindowHarness Create(AppOptions? options = null)
         {
             var workbook = new Workbook("Book1");
             workbook.AddSheet("Sheet1");
@@ -706,7 +725,8 @@ public sealed class MainWindowWorksheetContextMenuKeyboardTests
                 workbookRef,
                 workbook,
                 messageService,
-                platformClipboard: new InMemoryPlatformClipboard())
+                platformClipboard: new InMemoryPlatformClipboard(),
+                options: options)
             {
                 WindowState = WindowState.Normal,
                 Width = 1280,

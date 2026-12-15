@@ -105,6 +105,10 @@
                                   AutomationProperties.AutomationId="OptionsShowQuickAnalysisOnSelectionCheckBox"
                                   Content="{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}"
                                   IsChecked="True" Margin="0,0,0,6" FontSize="12"/>
+                        <CheckBox x:Name="OptShowWorksheetContextMiniToolbar"
+                                  AutomationProperties.AutomationId="OptionsShowWorksheetContextMiniToolbarCheckBox"
+                                  Content="{local:Loc Key=Options_ShowWorksheetContextMiniToolbar}"
+                                  IsChecked="True" Margin="0,0,0,6" FontSize="12"/>
 
                         <!-- When creating new workbooks -->
                         <TextBlock Text="{local:Loc Key=Options_WhenCreatingNewWorkbooks}"

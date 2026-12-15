@@ -22,6 +22,7 @@ public sealed partial class OptionsDialogSourceTests
                 CollapseRibbonAutomatically = true,
                 ShowScreenTips = false,
                 ShowQuickAnalysisOptionsOnSelection = true,
+                ShowWorksheetContextMiniToolbar = true,
                 SpellCheckCustomDictionaryWords = ["  TeH  ", "adn", "teh"]
             };
             AppOptionsStore.SaveToPath(initial, path).Should().BeTrue();
@@ -32,20 +33,24 @@ public sealed partial class OptionsDialogSourceTests
                 var collapseRibbon = GetControl<CheckBox>(dialog, "OptCollapseRibbon");
                 var showScreenTips = GetControl<CheckBox>(dialog, "OptShowScreenTips");
                 var showQuickAnalysis = GetControl<CheckBox>(dialog, "OptShowQuickAnalysis");
+                var showWorksheetMiniToolbar = GetControl<CheckBox>(dialog, "OptShowWorksheetContextMiniToolbar");
 
                 collapseRibbon.IsChecked.Should().BeTrue();
                 showScreenTips.IsChecked.Should().BeFalse();
                 showQuickAnalysis.IsChecked.Should().BeTrue();
+                showWorksheetMiniToolbar.IsChecked.Should().BeTrue();
 
                 collapseRibbon.IsChecked = false;
                 showScreenTips.IsChecked = true;
                 showQuickAnalysis.IsChecked = false;
+                showWorksheetMiniToolbar.IsChecked = false;
 
                 ClickOkAllowingNonModalDialogResult(dialog);
 
                 dialog.Result.CollapseRibbonAutomatically.Should().BeFalse();
                 dialog.Result.ShowScreenTips.Should().BeTrue();
                 dialog.Result.ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+                dialog.Result.ShowWorksheetContextMiniToolbar.Should().BeFalse();
                 dialog.Result.SpellCheckCustomDictionaryWords.Should().Equal("adn", "TeH");
             }
             finally
@@ -58,6 +63,7 @@ public sealed partial class OptionsDialogSourceTests
         reloaded.CollapseRibbonAutomatically.Should().BeFalse();
         reloaded.ShowScreenTips.Should().BeTrue();
         reloaded.ShowQuickAnalysisOptionsOnSelection.Should().BeFalse();
+        reloaded.ShowWorksheetContextMiniToolbar.Should().BeFalse();
         reloaded.SpellCheckCustomDictionaryWords.Should().Equal("adn", "TeH");
     }
 
@@ -149,6 +155,8 @@ public sealed partial class OptionsDialogSourceTests
         var source = DialogSourceTestSupport.ReadHostSources("OptionsDialog.xaml.cs");
         source.Should().Contain("OptShowQuickAnalysis.IsChecked = _opts.ShowQuickAnalysisOptionsOnSelection;");
         source.Should().Contain("showQuickAnalysisOptionsOnSelection: OptShowQuickAnalysis.IsChecked == true");
+        source.Should().Contain("OptShowWorksheetContextMiniToolbar.IsChecked = _opts.ShowWorksheetContextMiniToolbar;");
+        source.Should().Contain("showWorksheetContextMiniToolbar: OptShowWorksheetContextMiniToolbar.IsChecked == true");
     }
 
     [Fact]

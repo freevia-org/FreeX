@@ -152,6 +152,17 @@ public sealed partial class MainWindow
         quickAnalysisSelectionOptionsBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
         quickAnalysisSelectionOptionsBox.Margin = new Thickness(0, 0, 0, 6);
         AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, "OptionsShowQuickAnalysisOnSelectionCheckBox");
+        var worksheetContextMiniToolbarBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowWorksheetContextMiniToolbar"),
+            IsChecked = current.ShowWorksheetContextMiniToolbar,
+        };
+        ApplyOptionsCheckBoxChrome(worksheetContextMiniToolbarBox);
+        worksheetContextMiniToolbarBox.Height = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        worksheetContextMiniToolbarBox.MinHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        worksheetContextMiniToolbarBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        worksheetContextMiniToolbarBox.Margin = new Thickness(0, 0, 0, 6);
+        AutomationProperties.SetAutomationId(worksheetContextMiniToolbarBox, "OptionsShowWorksheetContextMiniToolbarCheckBox");
         var collapseRibbonBox = new CheckBox
         {
             Content = OptionsText("Options_CollapseTheRibbonAutomatically"),
@@ -170,6 +181,7 @@ public sealed partial class MainWindow
             collapseRibbonBox,
             screenTipsBox,
             quickAnalysisSelectionOptionsBox,
+            worksheetContextMiniToolbarBox,
             OptionsSectionHeader(OptionsText("Options_WhenCreatingNewWorkbooks"), topMargin: OptionsDialogPlanner.GeneralSectionTopMargin, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             OptionsLabeled(OptionsText("Options_DefaultFont"), fontBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsLabeled(OptionsText("Options_FontSize"), fontSizeBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
@@ -1430,6 +1442,7 @@ public sealed partial class MainWindow
                     formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true,
                     proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true,
                     showQuickAnalysisOptionsOnSelection: quickAnalysisSelectionOptionsBox.IsChecked == true,
+                    showWorksheetContextMiniToolbar: worksheetContextMiniToolbarBox.IsChecked == true,
                     newPivotTableReportLayout: PivotOptionsPlanner.ReportLayouts[
                         Math.Clamp(newPivotReportLayoutBox.SelectedIndex, 0, PivotOptionsPlanner.ReportLayouts.Count - 1)].Value,
                     newPivotTableAutofitColumnsOnUpdate: newPivotAutofitColumnsBox.IsChecked == true))

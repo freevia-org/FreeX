@@ -45,6 +45,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
     public int DefaultSheetCount { get; set; } = 1;
     public string UserName { get; set; } = Environment.UserName;
     public bool CollapseRibbonAutomatically { get; set; }
+    public bool ShowWorksheetContextMiniToolbar { get; set; } = true;
     public bool ShowScreenTips { get; set; } = true;
 
     public string AppLanguage { get; set; } = SystemDefaultCultureName;
@@ -148,6 +149,7 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         DefaultSheetCount = source.DefaultSheetCount;
         UserName = source.UserName;
         CollapseRibbonAutomatically = source.CollapseRibbonAutomatically;
+        ShowWorksheetContextMiniToolbar = source.ShowWorksheetContextMiniToolbar;
         ShowScreenTips = source.ShowScreenTips;
         AppLanguage = source.AppLanguage;
         SpellCheckCustomDictionaryWords = source.SpellCheckCustomDictionaryWords.ToList();
