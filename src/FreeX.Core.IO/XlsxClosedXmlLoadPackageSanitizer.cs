@@ -33,7 +33,8 @@ internal readonly record struct XlsxClosedXmlLoadSanitizationHints(
     bool? HasWorksheetRelationshipMarkerSchemaIssues,
     bool? HasWorksheetNativeMetadataSchemaIssues,
     IReadOnlySet<string>? MergeCellWorksheetPathsToStrip,
-    bool? HasCalculationChainPackagePart = null);
+    bool? HasCalculationChainPackagePart = null,
+    bool HasSerial60BandValues = false);
 
 internal static class XlsxClosedXmlLoadPackageSanitizer
 {
