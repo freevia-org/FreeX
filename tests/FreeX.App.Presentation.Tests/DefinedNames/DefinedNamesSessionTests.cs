@@ -161,6 +161,76 @@ public sealed class DefinedNamesSessionTests
         session.BuildRows().Single(row => row.Name == "Rate").Comment.Should().Be("Standard rate");
     }
 
+    [Fact]
+    public void PlanSave_RenameRewritesDependentsAndUndoRestoresTheOriginalName()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.DefineNamedRange("Revenue", Cell(sheet, 1, 1));
+        sheet.SetFormula(new CellAddress(sheet.Id, 2, 1), "SUM(Revenue)");
+        workbook.NamedFormulas["Tax"] = "Revenue*0.1";
+        var session = new DefinedNamesSession(workbook, sheet.Id);
+        var original = session.BuildRows().Single(row => row.Name == "Revenue").Identity;
+
+        var plan = session.PlanSave(new DefinedNameDraft("GrossSales", DefinedNameScope.Workbook, "Sheet1!$A$1"), original);
+
+        plan.Command.Should().BeOfType<RenameDefinedNameCommand>();
+        Run(workbook, plan.Command!).Success.Should().BeTrue();
+        workbook.NamedRanges.Should().NotContainKey("Revenue");
+        workbook.NamedRanges.Should().ContainKey("GrossSales");
+        sheet.GetCell(2, 1)!.FormulaText.Should().Be("SUM(GrossSales)");
+        workbook.NamedFormulas["Tax"].Should().Be("GrossSales*0.1");
+
+        plan.Command.Revert(new TestContext(workbook));
+        workbook.NamedRanges.Should().ContainKey("Revenue");
+        workbook.NamedRanges.Should().NotContainKey("GrossSales");
+        sheet.GetCell(2, 1)!.FormulaText.Should().Be("SUM(Revenue)");
+        workbook.NamedFormulas["Tax"].Should().Be("Revenue*0.1");
+    }
+
+    [Fact]
+    public void PlanSave_RenamingWorkbookNamePreservesSheetScopedShadowReferences()
+    {
+        var workbook = new Workbook("Book");
+        var localSheet = workbook.AddSheet("Local");
+        var otherSheet = workbook.AddSheet("Other");
+        workbook.DefineNamedRange("Revenue", Cell(localSheet, 1, 1));
+        workbook.DefineNamedRange("Revenue", Cell(localSheet, 2, 1), new NamedRangeMetadata("Local", "local"), localSheet.Id);
+        localSheet.SetFormula(new CellAddress(localSheet.Id, 3, 1), "Revenue+Other!Revenue");
+        otherSheet.SetFormula(new CellAddress(otherSheet.Id, 1, 1), "Revenue");
+        var session = new DefinedNamesSession(workbook, localSheet.Id);
+        var original = session.BuildRows().Single(row => row.Name == "Revenue" && row.Scope.IsWorkbook).Identity;
+
+        var plan = session.PlanSave(new DefinedNameDraft("GrossSales", DefinedNameScope.Workbook, "Local!$A$1"), original);
+        Run(workbook, plan.Command!).Success.Should().BeTrue();
+
+        localSheet.GetCell(3, 1)!.FormulaText.Should().Be("REVENUE+Other!GrossSales");
+        otherSheet.GetCell(1, 1)!.FormulaText.Should().Be("GrossSales");
+        workbook.ScopedNamedRanges.Should().ContainKey(("Revenue", localSheet.Id));
+    }
+
+    [Fact]
+    public void PlanSave_RenamingSheetScopedNameRewritesOnlyThatScope()
+    {
+        var workbook = new Workbook("Book");
+        var localSheet = workbook.AddSheet("Local");
+        var otherSheet = workbook.AddSheet("Other");
+        workbook.DefineNamedRange("Revenue", Cell(localSheet, 1, 1));
+        workbook.DefineNamedRange("Revenue", Cell(localSheet, 2, 1), new NamedRangeMetadata("Local", "local"), localSheet.Id);
+        localSheet.SetFormula(new CellAddress(localSheet.Id, 3, 1), "Revenue+Local!Revenue+Other!Revenue");
+        otherSheet.SetFormula(new CellAddress(otherSheet.Id, 1, 1), "Revenue");
+        var session = new DefinedNamesSession(workbook, localSheet.Id);
+        var original = session.BuildRows().Single(row => row.Name == "Revenue" && !row.Scope.IsWorkbook).Identity;
+
+        var plan = session.PlanSave(new DefinedNameDraft("LocalRevenue", session.GetScope(localSheet.Id), "Local!$A$2"), original);
+        Run(workbook, plan.Command!).Success.Should().BeTrue();
+
+        localSheet.GetCell(3, 1)!.FormulaText.Should().Be("LocalRevenue+Local!LocalRevenue+Other!REVENUE");
+        otherSheet.GetCell(1, 1)!.FormulaText.Should().Be("Revenue");
+        workbook.NamedRanges.Should().ContainKey("Revenue");
+        workbook.ScopedNamedRanges.Should().NotContainKey(("Revenue", localSheet.Id));
+    }
+
     [Theory]
     [InlineData("=Sheet1!B1", true)]
     [InlineData("=Sheet1!$B1", true)]
