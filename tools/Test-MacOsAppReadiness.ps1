@@ -2026,7 +2026,6 @@ function Test-SourceWiring {
                 "private async Task CreateNewWorkbookAsync()",
                 "WorkbookFactory.CreateFromAppOptions(",
                 "_optionsRuntimeSession.LiveOptions,",
-                "WindowsDefaultPaperSizeResolver.Resolve());",
                 "if (!WindowRegistry.HasOtherWindowForDocument(this) &&",
                 "ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));",
                 "RefreshViewportSizeForZoom();",

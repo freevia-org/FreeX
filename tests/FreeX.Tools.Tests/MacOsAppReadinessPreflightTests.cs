@@ -815,7 +815,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("_closeWorkbookMenuItem.Click += (_, _) => RunGuarded(() => ExecuteBackstageCommandWorkflowAsync(FreeXBackstageCommandId.Close));");
         script.Should().Contain("private static readonly NewWorkbookNameSequence NewWorkbookNames = new();");
         script.Should().Contain("WorkbookFactory.CreateFromAppOptions(");
-        script.Should().Contain("_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next()");
+        script.Should().Contain("WindowsDefaultPaperSizeResolver.Resolve()");
         script.Should().Contain("if (!WindowRegistry.HasOtherWindowForDocument(this) &&");
         script.Should().Contain("ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true))");
         script.Should().Contain("private Task CloseWorkbookAsync()");
@@ -972,7 +972,7 @@ public sealed class MacOsAppReadinessPreflightTests
     }
 
     [Theory]
-    [InlineData("CreateNewWorkbookAsync", "_optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next()")]
+    [InlineData("CreateNewWorkbookAsync", "WindowsDefaultPaperSizeResolver.Resolve()")]
     [InlineData("CreateNewWorkbookAsync", "if (!WindowRegistry.HasOtherWindowForDocument(this) &&")]
     [InlineData("CloseWorkbookAsync", "Close();")]
     public void MacOsAppReadinessPreflight_FailsWhenDocumentLifecycleConsumerIsDisconnected(
@@ -3016,7 +3016,9 @@ public sealed class MacOsAppReadinessPreflightTests
                     NativeFileMenuItemId.NewWorkbook => _newWorkbookMenuItem,
                     NativeFileMenuItemId.CloseWorkbook => _closeWorkbookMenuItem,
                     WorkbookFactory.CreateFromAppOptions(
-                    _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+                        _optionsRuntimeSession.LiveOptions,
+                        NewWorkbookNames.Next(),
+                        WindowsDefaultPaperSizeResolver.Resolve());
                     if (!WindowRegistry.HasOtherWindowForDocument(this) &&
                     ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
                     RefreshViewportSizeForZoom();
@@ -3463,7 +3465,9 @@ public sealed class MacOsAppReadinessPreflightTests
                             UiText.Get("DirtyWorkbook_DiscardAndCreate")))
                         return;
                     var workbook = WorkbookFactory.CreateFromAppOptions(
-                        _optionsRuntimeSession.LiveOptions, NewWorkbookNames.Next());
+                        _optionsRuntimeSession.LiveOptions,
+                        NewWorkbookNames.Next(),
+                        WindowsDefaultPaperSizeResolver.Resolve());
                     var source = new StartupWorkbookLoadResult(
                         workbook, workbook.Name, "Created new workbook.", IsFallback: false);
                     ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
