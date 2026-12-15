@@ -441,6 +441,8 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 rowDelta,
                 colDelta);
             RewriteAllFormulasCrossSheet(ctx.Workbook, crossOp, _formulaSnapshot);
+            _chartVerbatimSnapshot = RowColumnShiftHelpers.CaptureChartVerbatimFormulas(ctx.Workbook);
+            RewriteChartFormulasCrossSheet(ctx.Workbook, crossOp);
             _namedFormulaSnapshot = [];
             _scopedNamedFormulaSnapshot = [];
             RewriteNamedFormulasCrossSheet(ctx.Workbook, crossOp, sourceSheet.Name, _namedFormulaSnapshot, _scopedNamedFormulaSnapshot);
@@ -1649,6 +1651,83 @@ public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, 
                 RowColumnShiftHelpers.SetFormulaTextPreservingArrayIdentity(cell, rewritten);
             }
         }
+    }
+
+    /// <summary>
+    /// Rewrites every modeled chart source formula after a cross-sheet cell move. Charts remain
+    /// anchored to their original worksheet, so unqualified references continue to resolve there;
+    /// references to moved cells become explicitly qualified to the destination worksheet.
+    /// The caller captures the shared chart-formula snapshot first so undo and the command no-op
+    /// contract see the same workbook-wide fields.
+    /// </summary>
+    private static void RewriteChartFormulasCrossSheet(Workbook workbook, CrossSheetMoveOp op)
+    {
+        foreach (var sheet in workbook.Sheets)
+        {
+            foreach (var chart in sheet.Charts)
+            {
+                ChartFormulaFieldTransformer.Transform(
+                    chart,
+                    formula => RewriteChartReferenceFormulaCrossSheet(formula, op, sheet.Name));
+            }
+        }
+    }
+
+    private static string? RewriteChartReferenceFormulaCrossSheet(
+        string? formula, CrossSheetMoveOp op, string hostSheetName)
+    {
+        if (formula is null)
+            return null;
+
+        var hasPrefix = formula.StartsWith('=');
+        var body = hasPrefix ? formula[1..] : formula;
+        var hasParenthesizedUnion = body.Length >= 2 && body[0] == '(' && body[^1] == ')';
+        var inner = hasParenthesizedUnion ? body[1..^1] : body;
+        var areas = hasParenthesizedUnion ? SplitOnUnquotedCommas(inner) : [inner];
+        var changed = false;
+        for (var i = 0; i < areas.Length; i++)
+        {
+            var rewritten = RewriteFormulaCrossSheet(areas[i], op, hostSheetName, hostIsMoving: false);
+            if (rewritten is null || rewritten == areas[i])
+                continue;
+
+            areas[i] = rewritten;
+            changed = true;
+        }
+
+        if (!changed)
+            return null;
+
+        var rewrittenBody = string.Join(',', areas);
+        if (hasParenthesizedUnion)
+            rewrittenBody = "(" + rewrittenBody + ")";
+        return hasPrefix ? "=" + rewrittenBody : rewrittenBody;
+    }
+
+    private static string[] SplitOnUnquotedCommas(string text)
+    {
+        var parts = new List<string>();
+        var start = 0;
+        var inQuote = false;
+        for (var index = 0; index < text.Length; index++)
+        {
+            var character = text[index];
+            if (character == '\'')
+            {
+                if (inQuote && index + 1 < text.Length && text[index + 1] == '\'')
+                    index++;
+                else
+                    inQuote = !inQuote;
+            }
+            else if (character == ',' && !inQuote)
+            {
+                parts.Add(text[start..index]);
+                start = index + 1;
+            }
+        }
+
+        parts.Add(text[start..]);
+        return parts.ToArray();
     }
 
     private static bool MoveOverlappingRulesAcrossSheets(
