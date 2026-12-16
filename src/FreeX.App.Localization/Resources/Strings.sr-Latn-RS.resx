@@ -12784,7 +12784,7 @@
     <value>Nalepite vrednosti i formate brojeva.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Vrednosti i formatiranje izvora</value>
+    <value>Vrednosti i formatiranje izvora</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Nalepite vrednosti i izvorno oblikovanje</value>
@@ -12793,7 +12793,7 @@
     <value>Nalepite vrednosti s kopiranim izvornim oblikovanjem.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Nalepi tekst</value>
@@ -12802,7 +12802,7 @@
     <value>Nalepi tekst ostave.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode tekst</value>
+    <value>Unicode tekst</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Nalepi Unicode tekst</value>
@@ -12811,7 +12811,7 @@
     <value>Nalepi Unicode tekst ostave.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Slika</value>
+    <value>Slika</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Nalepi sliku</value>
@@ -12820,7 +12820,7 @@
     <value>Nalepite kopirane ćelije kao sliku.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Povezana slika</value>
+    <value>Povezana slika</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Nalepi povezanu sliku</value>
@@ -12856,7 +12856,7 @@
     <value>Mijenjajte kopirane redove i kolone tokom lepljenja.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Zadržite širine izvornih kolona</value>
+    <value>Zadržite širine izvornih kolona</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Zadržite širine izvornih kolona</value>

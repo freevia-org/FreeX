@@ -12772,7 +12772,7 @@ Pokračovať v ukladaní?</value>
     <value>Prilepte hodnoty a číselné formáty.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Hodnoty a formátovanie zdroja</value>
+    <value>Hodnoty a formátovanie zdroja</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Prilepte hodnoty a formátovanie zdroja</value>
@@ -12781,7 +12781,7 @@ Pokračovať v ukladaní?</value>
     <value>Prilepte hodnoty so skopírovaným formátovaním zdroja.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Prilepte text</value>
@@ -12790,7 +12790,7 @@ Pokračovať v ukladaní?</value>
     <value>Prilepte text schránky.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Text Unicode</value>
+    <value>Text Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Prilepte text Unicode</value>
@@ -12799,7 +12799,7 @@ Pokračovať v ukladaní?</value>
     <value>Vložiť text Unicode do schránky.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Obrázok</value>
+    <value>Obrázok</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Prilepte obrázok</value>
@@ -12808,7 +12808,7 @@ Pokračovať v ukladaní?</value>
     <value>Prilepte skopírované bunky ako obrázok.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Prepojený obrázok</value>
+    <value>Prepojený obrázok</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Prilepte prepojený obrázok</value>
@@ -12844,7 +12844,7 @@ Pokračovať v ukladaní?</value>
     <value>Prepínajte skopírované riadky a stĺpce pri vkladaní.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Ponechajte šírky zdrojových stĺpcov</value>
+    <value>Ponechajte šírky zdrojových stĺpcov</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Zachovajte šírky zdrojových stĺpcov</value>

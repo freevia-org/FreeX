@@ -12756,7 +12756,7 @@
     <value>Plak waarden en getalnotaties.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Waarden en bronopmaak</value>
+    <value>Waarden en bronopmaak</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Plak waarden en bronopmaak</value>
@@ -12765,7 +12765,7 @@
     <value>Plak waarden met gekopieerde bronopmaak.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Tekst plakken</value>
@@ -12774,7 +12774,7 @@
     <value>Klembordtekst plakken.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode-tekst</value>
+    <value>Unicode-tekst</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Unicode-tekst plakken</value>
@@ -12783,7 +12783,7 @@
     <value>Plak Unicode-tekst op het klembord.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Beeld</value>
+    <value>Beeld</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Afbeelding plakken</value>
@@ -12792,7 +12792,7 @@
     <value>Plak gekopieerde cellen als afbeelding.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Gekoppelde afbeelding</value>
+    <value>Gekoppelde afbeelding</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Gekoppelde afbeelding plakken</value>
@@ -12828,7 +12828,7 @@
     <value>Wissel tijdens het plakken tussen gekopieerde rijen en kolommen.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Houd de bronkolombreedtes behouden</value>
+    <value>Houd de bronkolombreedtes behouden</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Houd de bronkolombreedtes behouden</value>
