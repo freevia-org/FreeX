@@ -32,6 +32,7 @@ public sealed class R90_CrossWorkbookFormulaPointModeAvaloniaTests
 
                 owner.Session.SelectCell(formulaCell);
                 owner.BeginFormulaPointModeEditForTest(formulaCell, "=SUM(");
+                owner.HasActiveFormulaPointMode.Should().BeTrue("the formula owner must enter point mode");
                 source.RouteFormulaPointSelectionForTest(firstRange).Should().BeTrue();
                 owner.FormulaBoxTextForTest.Should().Be("=SUM('[Source.xlsx]Input Data'!B2");
                 source.Session.SelectedRange.Should().Be(firstRange);
@@ -79,6 +80,7 @@ public sealed class R90_CrossWorkbookFormulaPointModeAvaloniaTests
 
                 owner.Session.SelectCell(formulaCell);
                 owner.BeginFormulaPointModeEditForTest(formulaCell, "=SUM(");
+                owner.HasActiveFormulaPointMode.Should().BeTrue("the formula owner must enter point mode");
                 source.RouteFormulaPointSelectionForTest(sourceRange).Should().BeTrue();
                 owner.FormulaBoxTextForTest.Should().Contain("[Source.xlsx]");
 

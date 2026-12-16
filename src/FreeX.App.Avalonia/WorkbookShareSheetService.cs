@@ -1,3 +1,5 @@
+using System.Diagnostics;
+
 using Avalonia.Controls;
 
 namespace FreeX.App.Avalonia;
@@ -28,7 +30,7 @@ internal interface IWorkbookShareSheetService
 {
     WorkbookShareSheetCapability Capability { get; }
 
-    Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath);
+    Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null);
 }
 
 internal static class WorkbookShareSheetServiceFactory
@@ -36,7 +38,56 @@ internal static class WorkbookShareSheetServiceFactory
     public static IWorkbookShareSheetService Create(string shareSheetLabel) =>
         OperatingSystem.IsMacOS()
             ? new MacOsWorkbookShareSheetService(shareSheetLabel)
-            : new UnavailableWorkbookShareSheetService(shareSheetLabel);
+            : OperatingSystem.IsLinux()
+                ? new LinuxEmailWorkbookShareService()
+                : new UnavailableWorkbookShareSheetService(shareSheetLabel);
+}
+
+/// <summary>Shares a workbook through the user's default Linux mail application.</summary>
+internal sealed class LinuxEmailWorkbookShareService : IWorkbookShareSheetService
+{
+    public WorkbookShareSheetCapability Capability { get; } = new(
+        "Email as Attachment",
+        CanShowShareSheet: true);
+
+    public async Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null)
+    {
+        ArgumentNullException.ThrowIfNull(owner);
+        ArgumentException.ThrowIfNullOrWhiteSpace(filePath);
+        if (!File.Exists(filePath))
+            return WorkbookShareSheetResult.Unavailable("The workbook file no longer exists.");
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = "xdg-email",
+            UseShellExecute = false,
+        };
+        startInfo.ArgumentList.Add("--subject");
+        startInfo.ArgumentList.Add(string.IsNullOrWhiteSpace(workbookName)
+            ? Path.GetFileNameWithoutExtension(filePath)
+            : workbookName);
+        startInfo.ArgumentList.Add("--attach");
+        startInfo.ArgumentList.Add(Path.GetFullPath(filePath));
+
+        using var process = Process.Start(startInfo);
+        if (process is null)
+            return WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
+
+        try
+        {
+            await process.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(8));
+        }
+        catch (TimeoutException)
+        {
+            // Some desktop handlers stay alive after accepting the request. The compose window
+            // has had time to open, so leave that process running and report the handoff as shown.
+            return WorkbookShareSheetResult.Shown();
+        }
+
+        return process.ExitCode == 0
+            ? WorkbookShareSheetResult.Shown()
+            : WorkbookShareSheetResult.Unavailable("The default email application could not be opened.");
+    }
 }
 
 internal sealed class UnavailableWorkbookShareSheetService : IWorkbookShareSheetService
@@ -51,7 +102,7 @@ internal sealed class UnavailableWorkbookShareSheetService : IWorkbookShareSheet
 
     public WorkbookShareSheetCapability Capability { get; }
 
-    public Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath)
+    public Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);

@@ -289,7 +289,7 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("outline-columns-group-physical", runner, StringComparison.Ordinal);
         Assert.Contains("column-header-drag-B:D", probe, StringComparison.Ordinal);
         Assert.Contains("xdotool mousedown 1", probe, StringComparison.Ordinal);
-        Assert.Contains("group-gesture=column-header-right-click,End,Up,Up,Up,Enter", probe, StringComparison.Ordinal);
+        Assert.Contains("group-gesture=Data-keytips-Alt+A,G,G", probe, StringComparison.Ordinal);
         Assert.Contains("column-gutter-height=$column_gutter_height", probe, StringComparison.Ordinal);
         Assert.Contains("copy_cell_formula_by_keyboard", probe, StringComparison.Ordinal);
         Assert.Contains("probe_outline_nested_rows_physical", probe, StringComparison.Ordinal);
@@ -341,7 +341,7 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("xdotool_mousemove_sync", probe, StringComparison.Ordinal);
         Assert.Contains("probe_sheet_tabs", probe, StringComparison.Ordinal);
         Assert.Contains("sheet-tab-overflow-create-physical", probe, StringComparison.Ordinal);
-        Assert.Contains("shortcut_create_count=9", probe, StringComparison.Ordinal);
+        Assert.Contains("shortcut_create_count=12", probe, StringComparison.Ordinal);
         Assert.Contains("send_key shift+F11", probe, StringComparison.Ordinal);
         Assert.Contains("sheet-tab-overflow-navigation-physical", probe, StringComparison.Ordinal);
         Assert.Contains("sheet-tab-overflow-activate-dialog-physical", probe, StringComparison.Ordinal);
@@ -373,7 +373,7 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("copy_cell_formula_allow_empty", probe, StringComparison.Ordinal);
         Assert.Contains("__FREEX_NO_FORMULA__", probe, StringComparison.Ordinal);
         Assert.Contains("row_header_x=\"$((window_x + (a1_x - window_x) / 2))\"", probe, StringComparison.Ordinal);
-        Assert.Contains("Enter reaches the formula commit path instead of accepting BAHTTEXT", probe, StringComparison.Ordinal);
+        Assert.Contains("Enter commits it.", probe, StringComparison.Ordinal);
         Assert.True(
             probe.Split("type_text \"=SUM()\"", StringSplitOptions.None).Length - 1 >= 3,
             "each whole-range case must preserve a closing parenthesis around the pointed reference");

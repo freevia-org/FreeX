@@ -19,7 +19,7 @@ internal sealed class AvaloniaWorkbookWindowRegistry
     internal IReadOnlyList<MainWindow> Windows => _core.Windows;
 
     internal IReadOnlyList<IFormulaPointModeWorkbookWindow> FormulaPointModeWindows =>
-        _core.VisibleWindows
+        _core.VisibleWindows.Reverse()
             .Cast<IFormulaPointModeWorkbookWindow>()
             .ToArray();
 

@@ -334,7 +334,7 @@ internal static class InteractionValidationCoordinator
             schemaVersion = 2,
             platform = PlatformName(),
             shell = "avalonia",
-            error = $"{ex.GetType().Name}: {ex.Message}",
+            error = ex.ToString(),
         };
         JsonArtifactIO.Write(
             Path.Combine(outputDirectory, "interaction-validation.json"),

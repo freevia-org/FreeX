@@ -145,13 +145,16 @@ public sealed partial class MainWindow
             return;
         }
 
-        MainWindow_KeyDown(this, args);
+        SwitchWorkbookWindow(forward: args.KeyModifiers == KeyModifiers.Control);
         args.Handled = true;
     }
 
     private bool TryHandleWorkbookWindowSwitchShortcut(KeyEventArgs args)
     {
-        if (args.Key is not (Key.F6 or Key.Tab) ||
+        // WPF returns before workbook shortcuts when a TextBox or ComboBox owns focus. Let its
+        // editor/navigation behavior handle Ctrl+Tab and Ctrl+F6 too.
+        if (IsTextEditingEventSource(args) ||
+            args.Key is not (Key.F6 or Key.Tab) ||
             args.KeyModifiers is not (KeyModifiers.Control or (KeyModifiers.Control | KeyModifiers.Shift)))
         {
             return false;
@@ -179,6 +182,15 @@ public sealed partial class MainWindow
         {
             args.Handled = true;
             ToggleRibbonVisibility();
+            return true;
+        }
+
+        // The formula bar expansion shortcut also applies while the bar has keyboard focus.
+        if (TryResolveApplicationShortcut(args.Key, args.KeyModifiers, out var focusedShortcut) &&
+            focusedShortcut == KeyboardCommandShortcut.ToggleFormulaBarExpansion)
+        {
+            args.Handled = true;
+            ToggleFormulaBarExpansion();
             return true;
         }
 
@@ -256,12 +268,7 @@ public sealed partial class MainWindow
             return true;
         }
 
-        var isWorkbookWindowSwitch = shortcut is
-            KeyboardCommandShortcut.SwitchToNextWorkbookWindow or
-            KeyboardCommandShortcut.SwitchToPreviousWorkbookWindow;
-        if (IsTextEditingEventSource(args) &&
-            shortcut != KeyboardCommandShortcut.ToggleFormulaBarExpansion &&
-            !isWorkbookWindowSwitch)
+        if (IsTextEditingEventSource(args))
         {
             return false;
         }

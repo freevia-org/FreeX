@@ -320,6 +320,11 @@ public sealed partial class MainWindow
         Closed += OnWindowClosed;
         try
         {
+            // This window owns a disposable shortcut fixture. A Close probe must exercise the
+            // actual window close without waiting for a user to discard its fixture changes.
+            if (IsCloseShortcutInteraction(interactionId, interaction))
+                _allowCloseWithoutDirtyPrompt = true;
+
             var requiresFreshSemanticFixture =
                 IsSaveShortcutInteraction(interactionId, interaction) ||
                 IsLegacyDataFilterInteraction(interactionId, interaction);
@@ -375,7 +380,10 @@ public sealed partial class MainWindow
             // Closed disposes the view session. Resetting that window would mutate a retired view
             // and cannot make it a valid owner for any later dialog.
             if (!windowClosed)
+            {
+                _allowCloseWithoutDirtyPrompt = false;
                 ResetShortcutValidationState(ShortcutInteractionContext.Worksheet, replaceSession: false);
+            }
         }
     }
 
@@ -448,6 +456,8 @@ public sealed partial class MainWindow
         string? interactionId,
         ShortcutInteractionDescriptor interaction) =>
         interactionId?.StartsWith("shortcut.file.close-workbook:", StringComparison.Ordinal) == true ||
+        interaction.Kind == ShortcutInteractionKind.RibbonKeytipSequence &&
+            string.Equals(interaction.DisplayText, "Alt,F,C", StringComparison.Ordinal) ||
         ShortcutInteractionValidationCatalog.TryResolveAvaloniaHostInteraction(
             interaction, out _, out _, out var command) &&
             command == KeyboardCommandShortcut.CloseWorkbook ||

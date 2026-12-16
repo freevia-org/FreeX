@@ -275,7 +275,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("await ShowWorkbookShareSheetAsync(plan);");
         source.Should().Contain("private async Task ShowWorkbookShareSheetAsync(DocumentShareActionPlan plan)");
         source.Should().Contain("if (refreshedPlan.Kind != DocumentShareActionPlanKind.ShareSheet)");
-        source.Should().Contain("await _workbookShareSheetService.ShowShareSheetAsync(this, filePath)");
+        source.Should().Contain("await _workbookShareSheetService.ShowShareSheetAsync(this, filePath, _session.Workbook.Name)");
         source.Should().Contain("await FallbackToOpenContainingFolderAfterShareSheetFailureAsync(refreshedPlan);");
         source.Should().Contain("with { CanShowShareSheet = false }");
         source.Should().Contain("await OpenWorkbookContainingFolderAsync(fallbackPlan);");
@@ -290,7 +290,7 @@ public sealed class AvaloniaShellSourceTests
 
         serviceSource.Should().Contain("internal sealed record WorkbookShareSheetCapability(");
         serviceSource.Should().Contain("internal interface IWorkbookShareSheetService");
-        serviceSource.Should().Contain("Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath);");
+        serviceSource.Should().Contain("Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null);");
         serviceSource.Should().Contain("internal static class WorkbookShareSheetServiceFactory");
         serviceSource.Should().Contain("OperatingSystem.IsMacOS()");
         serviceSource.Should().Contain("? new MacOsWorkbookShareSheetService(shareSheetLabel)");
@@ -318,7 +318,8 @@ public sealed class AvaloniaShellSourceTests
         serviceSource.Should().NotContain("DataTransferManager");
         serviceSource.Should().NotContain("WindowInteropHelper");
         serviceSource.Should().NotContain("Microsoft.Win32");
-        serviceSource.Should().NotContain("ProcessStartInfo");
+        serviceSource.Should().Contain("internal sealed class LinuxEmailWorkbookShareService");
+        serviceSource.Should().Contain("FileName = \"xdg-email\"");
         serviceSource.Should().NotContain("System.Windows");
         macOsServiceSource.Should().NotContain("DataTransferManager");
         macOsServiceSource.Should().NotContain("WindowInteropHelper");
@@ -2064,7 +2065,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private void SelectCurrentRegionOrAll()");
         source.Should().Contain("var range = _session.SelectCurrentRegionOrAll();");
         source.Should().Contain("if (_formulaBox.IsFocused &&");
-        source.Should().Contain("e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U or Key.D4 or Key.NumPad4 or Key.D5 or Key.NumPad5)");
+        source.Should().Contain("if (IsTextEditingEventSource(e))");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "Cut", "WorkbookShortcutKey.X", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "Copy", "WorkbookShortcutKey.C", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "Paste", "WorkbookShortcutKey.V", "FreeKeyModifiers.Control");
@@ -2730,7 +2731,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(button, automationId);");
         source.Should().Contain("CreateGoalSeekPickerButton(setCellBox, \"GoalSeekSetCellPickerButton\")");
         source.Should().Contain("CreateGoalSeekPickerButton(changingCellBox, \"GoalSeekChangingCellPickerButton\")");
-        source.Should().Contain("AutomationProperties.SetAutomationId(errorText, \"GoalSeekErrorText\");");
+        source.Should().NotContain("GoalSeekErrorText");
+        source.Should().Contain("ShowEditIssue(validation.Message.Resolve(UiText.Get, UiText.Format),");
         source.Should().Contain("AutomationProperties.SetAutomationId(okButton, \"GoalSeekOkButton\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(cancelButton, \"GoalSeekCancelButton\");");
         source.Should().Contain("GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));");
@@ -4006,7 +4008,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("WorksheetCommandPresentationCatalog.FormatFillFailure(direction)");
         source.Should().Contain("WorksheetCommandPresentationCatalog.FormatFillStatus(direction, rangeReference)");
         source.Should().NotContain("FormatFillCellsAction");
-        source.Should().Contain("e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U");
+        source.Should().Contain("if (IsTextEditingEventSource(e))");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "FillDown", "WorkbookShortcutKey.D", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "FillRight", "WorkbookShortcutKey.R", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutRouteHandled(source, "FillDown", "FillSelectedRange(FillCellsDirection.Down);");

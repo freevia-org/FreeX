@@ -14,8 +14,14 @@ public sealed class PlatformApplicationDataPathProvider : IApplicationDataPathPr
     public PlatformApplicationDataPathProvider()
         : this(
             OperatingSystem.IsMacOS,
-            () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            () => Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData))
+            GetUserProfilePath,
+            () => OperatingSystem.IsLinux()
+                ? ResolveLinuxBasePath(
+                    Environment.GetEnvironmentVariable("XDG_CONFIG_HOME"),
+                    GetUserProfilePath(),
+                    ".config",
+                    Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData))
+                : Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData))
     {
     }
 
@@ -34,8 +40,14 @@ public sealed class PlatformApplicationDataPathProvider : IApplicationDataPathPr
     public static PlatformApplicationDataPathProvider LocalInstance { get; } =
         new(
             OperatingSystem.IsMacOS,
-            () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            () => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
+            GetUserProfilePath,
+            () => OperatingSystem.IsLinux()
+                ? ResolveLinuxBasePath(
+                    Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+                    GetUserProfilePath(),
+                    Path.Combine(".local", "share"),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
+                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData));
 
     public string GetApplicationDataDirectory()
     {
@@ -47,5 +59,28 @@ public sealed class PlatformApplicationDataPathProvider : IApplicationDataPathPr
         }
 
         return _applicationDataPathProvider();
+    }
+
+    internal static string ResolveLinuxBasePath(
+        string? xdgOverride,
+        string? userProfile,
+        string defaultSubdirectory,
+        string fallbackPath)
+    {
+        if (!string.IsNullOrWhiteSpace(xdgOverride) && Path.IsPathRooted(xdgOverride))
+            return xdgOverride;
+
+        if (!string.IsNullOrWhiteSpace(userProfile) && Path.IsPathRooted(userProfile))
+            return Path.Combine(userProfile, defaultSubdirectory);
+
+        return fallbackPath;
+    }
+
+    internal static string GetUserProfilePath()
+    {
+        var home = Environment.GetEnvironmentVariable("HOME");
+        return !string.IsNullOrWhiteSpace(home)
+            ? home
+            : Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
     }
 }

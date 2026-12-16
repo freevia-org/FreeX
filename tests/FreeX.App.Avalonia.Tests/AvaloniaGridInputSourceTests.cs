@@ -419,15 +419,22 @@ public sealed class AvaloniaGridInputSourceTests
     }
 
     [Fact]
-    public void DeleteKey_InTextEditor_DoesNotClearSelectedCells()
+    public void TextEditors_AreExcludedFromWorksheetCommands()
     {
-        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
+        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"))
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
+        var shortcutSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.KeyboardParity.cs"));
 
         source.Should().Contain("private bool IsTextEditingEventSource(KeyEventArgs args)");
         source.Should().Contain("_inlineCellEditor?.IsFocused == true");
-        source.Should().Contain("args.Source is TextBox");
-        source.Should().Contain("args.Source is TextPresenter");
+        source.Should().Contain("IsTextEditingEventTarget(args.Source)");
+        source.Should().Contain("IsComboBoxKeyboardTarget(FocusManager?.GetFocusedElement())");
         source.Should().Contain("if (IsTextEditingEventSource(e))");
+        source.Should().Contain("if (!IsTextEditingEventSource(e))\n        {\n            if (TryHandleRibbonKeyTipInput(e))");
+        source.Should().Contain("if (e.Key == Key.F5 && !IsTextEditingEventSource(e))");
+        shortcutSource.Should().Contain("if (IsTextEditingEventSource(args) ||");
+        shortcutSource.Should().NotContain("shortcut != KeyboardCommandShortcut.ToggleFormulaBarExpansion");
+        shortcutSource.Should().NotContain("isWorkbookWindowSwitch");
         source.Should().Contain("ClearSelectedRangeContents();");
     }
 
