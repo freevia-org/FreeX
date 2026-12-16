@@ -212,7 +212,18 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
             return protectedOutcome;
 
         if (_kind == SelectionPaneObjectKind.OleObject)
-            return new CommandOutcome(false, "Object renaming is not supported.");
+        {
+            var ole = sheet.OleObjects.Find(item => item.Id == _objectId)!;
+            if (!ole.CanRename)
+                return new CommandOutcome(false, "Object renaming is not supported.");
+            if (string.Equals(ole.ShapeName, _newName, StringComparison.Ordinal))
+                return new CommandOutcome(true, AffectedCells: [target.Anchor], IsNoOp: true);
+            _previousName = ole.ShapeName;
+            ole.ShapeName = _newName;
+            ole.IsNameDirty = true;
+            _applied = true;
+            return new CommandOutcome(true, AffectedCells: [target.Anchor]);
+        }
 
         // r217: this one is worse than a phantom undo entry. The R124 comment below deliberately
         // clears IsSourceLoaded so the writer regenerates the anchor under the new name -- correct
@@ -264,6 +275,15 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
         var target = SelectionPaneObjectAccess.Find(sheet, _kind, _objectId);
         if (target is null)
             return;
+
+        if (_kind == SelectionPaneObjectKind.OleObject)
+        {
+            var ole = sheet.OleObjects.Find(item => item.Id == _objectId)!;
+            ole.ShapeName = _previousName;
+            ole.IsNameDirty = true;
+            _applied = false;
+            return;
+        }
 
         // Undo restores the original name, so the original anchor must stop being superseded --
         // otherwise undoing a rename would delete the object's source XML instead of restoring it.

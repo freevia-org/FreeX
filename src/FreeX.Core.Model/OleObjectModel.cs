@@ -16,6 +16,13 @@ public sealed class OleObjectModel
     /// <summary>The embedded package's leaf file name, when FreeX created the object.</summary>
     public string? FileName { get; set; }
 
+    /// <summary>Worksheet drawing name, independent of the embedded file name.</summary>
+    public string? ShapeName { get; set; }
+
+    public bool IsNameDirty { get; set; }
+
+    public bool CanRename { get; set; }
+
     /// <summary>Valid CFB/OLE persistence bytes for a newly embedded generic Package object.</summary>
     public byte[]? EmbeddedPackageBytes { get; set; }
 

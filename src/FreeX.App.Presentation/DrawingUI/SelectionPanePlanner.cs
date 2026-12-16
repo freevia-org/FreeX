@@ -11,7 +11,8 @@ public sealed record SelectionPaneItem(
     bool IsVisible,
     bool CanMoveUp,
     bool CanMoveDown,
-    bool CanSetVisibility = true);
+    bool CanSetVisibility = true,
+    bool CanRename = true);
 
 public sealed record SelectionPaneItemState(
     SelectionPaneObjectKind Kind,
@@ -134,8 +135,9 @@ public static class SelectionPanePlanner
         {
             var item = sheet.OleObjects[index];
             items.Add(new SelectionPaneItem(SelectionPaneObjectKind.OleObject, item.Id,
-                string.IsNullOrWhiteSpace(item.FileName) ? $"Object {index + 1}" : item.FileName,
-                item.IsVisible, false, false, item.CanSetVisibility));
+                !string.IsNullOrWhiteSpace(item.ShapeName) ? item.ShapeName :
+                    string.IsNullOrWhiteSpace(item.FileName) ? $"Object {index + 1}" : item.FileName,
+                item.IsVisible, false, false, item.CanSetVisibility, item.CanRename));
         }
         items.Reverse();
         return items;
@@ -271,7 +273,7 @@ public static class SelectionPanePlanner
         for (var index = 0; index < originalItems.Count; index++)
         {
             var item = originalItems[index];
-            if (names.TryGetValue(item.Id, out var name) && !string.Equals(name, item.Name, StringComparison.Ordinal))
+            if (item.CanRename && names.TryGetValue(item.Id, out var name) && !string.Equals(name, item.Name, StringComparison.Ordinal))
                 changes.Add(new SelectionPaneRenameChange(item.Kind, item.Id, name));
         }
 
