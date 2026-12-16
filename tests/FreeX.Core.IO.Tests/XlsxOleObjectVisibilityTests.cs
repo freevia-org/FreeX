@@ -145,7 +145,7 @@ public sealed class XlsxOleObjectVisibilityTests
         return XlsxPackagePath.ResolveRelationshipTarget(SheetPath, target);
     }
 
-    private static MemoryStream CreateWorkbook(bool withDrawing = true)
+    internal static MemoryStream CreateWorkbook(bool withDrawing = true)
     {
         var workbook = new Workbook("Visibility");
         workbook.AddSheet("First");
@@ -166,13 +166,20 @@ public sealed class XlsxOleObjectVisibilityTests
                 """));
             if (withDrawing)
             {
+                XlsxPackageXmlEditor.EnsureSpecificContentType(archive, "/" + DrawingPath,
+                    "application/vnd.openxmlformats-officedocument.drawing+xml");
                 Write(archive, DrawingPath, Encoding.UTF8.GetBytes("""
                     <xdr:wsDr xmlns:xdr="http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing"
                               xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"
                               xmlns:a14="http://schemas.microsoft.com/office/drawing/2010/main">
-                      <xdr:sp><xdr:nvSpPr><xdr:cNvPr id="1025" name="Object 1">
-                        <a:extLst><a:ext uri="compat"><a14:compatExt spid="_x0000_s1025" /></a:ext></a:extLst>
-                      </xdr:cNvPr></xdr:nvSpPr></xdr:sp>
+                      <xdr:twoCellAnchor>
+                        <xdr:from><xdr:col>0</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:from>
+                        <xdr:to><xdr:col>2</xdr:col><xdr:colOff>0</xdr:colOff><xdr:row>3</xdr:row><xdr:rowOff>0</xdr:rowOff></xdr:to>
+                        <xdr:sp><xdr:nvSpPr><xdr:cNvPr id="1025" name="Object 1">
+                          <a:extLst><a:ext uri="compat"><a14:compatExt spid="_x0000_s1025" /></a:ext></a:extLst>
+                        </xdr:cNvPr><xdr:cNvSpPr /></xdr:nvSpPr><xdr:spPr /></xdr:sp>
+                        <xdr:clientData />
+                      </xdr:twoCellAnchor>
                     </xdr:wsDr>
                     """));
                 Write(archive, XlsxPackagePath.GetRelationshipPartPath(DrawingPath),
