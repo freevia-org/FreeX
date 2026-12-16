@@ -623,6 +623,9 @@ public sealed partial class MainWindow
     internal void SetClipboardMarqueeForTest(GridRange? range, bool isCut = false) =>
         SetClipboardMarquee(range, isCut);
 
+    internal void SetClipboardMarqueeAreasForTest(GridRange primary, IReadOnlyList<GridRange> ranges) =>
+        SetClipboardMarquee(primary, false, ranges);
+
     internal GridRange? ClipboardMarqueeRangeForTest => _clipboardMarqueeRange;
 
     internal bool ClipboardMarqueeIsCutForTest => _clipboardMarqueeIsCut;
