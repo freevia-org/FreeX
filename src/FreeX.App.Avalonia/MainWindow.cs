@@ -10655,7 +10655,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Point mode can reach this route after the selected worksheet changed while the source
         // formula edit stayed open. Keep the edit attached to its source cell, but make the
         // referenced sheet active before applying the highlighted selection.
-        if (_session.ActiveSheet.Id != range.Start.Sheet &&
+        if (selectedWorkbookName is null && _session.ActiveSheet.Id != range.Start.Sheet &&
             !_session.SelectSheetForFormulaEdit(range.Start.Sheet))
         {
             return false;
