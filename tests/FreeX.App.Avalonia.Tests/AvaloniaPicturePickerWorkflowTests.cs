@@ -20,6 +20,44 @@ public sealed class AvaloniaPicturePickerWorkflowTests
     private static readonly byte[] Image = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=");
 
+    [Fact]
+    public Task InsertObject_EmbedsNonImageOnGroupedSheetsAndUndoesTogether() => Run(async window =>
+    {
+        var session = window.Session;
+        var first = session.ActiveSheet;
+        var second = session.Workbook.AddSheet("Grouped detail");
+        session.SelectAllVisibleSheets();
+        byte[] bytes = [1, 2, 3, 4, 5];
+        using var file = new PickedFile("sample.dat", bytes);
+        window.InsertObjectFilePickerForTest = _ => Task.FromResult<MainWindow.InsertObjectPickedFile?>(file.Choice);
+        var workflow = window.ShowInsertObjectForTestAsync();
+        try
+        {
+            await Drain();
+            var dialog = ObjectDialog(window);
+            Click(Find<Button>(dialog, "WfInsertObjectBrowseButton"));
+            await Drain();
+            Click(Find<Button>(dialog, "WfInsertObjectInsertButton"));
+            await workflow;
+            foreach (var sheet in new[] { first, second })
+            {
+                var item = sheet.OleObjects.Should().ContainSingle().Subject;
+                item.FileName.Should().Be("sample.dat");
+                item.ProgId.Should().Be("Package");
+                item.EmbeddedPackageBytes.Should().StartWith(new byte[] { 0xD0, 0xCF, 0x11, 0xE0 });
+                sheet.Pictures.Should().BeEmpty();
+            }
+            session.UndoLastEdit().Success.Should().BeTrue();
+            first.OleObjects.Should().BeEmpty();
+            second.OleObjects.Should().BeEmpty();
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await workflow;
+        }
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -278,10 +316,10 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             Find<Button>(dialog, "WfInsertObjectInsertButton").IsEnabled.Should().BeTrue();
             Click(Find<Button>(dialog, "WfInsertObjectInsertButton"));
             await Drain();
-            window.Session.ActiveSheet.Pictures.Should().ContainSingle().Which.ImageBytes.Should().Equal(Image);
+            window.Session.ActiveSheet.OleObjects.Should().ContainSingle().Which.EmbeddedPackageBytes.Should().NotBeNullOrEmpty();
             workflow.IsCompleted.Should().BeTrue();
             window.Session.UndoLastEdit().Success.Should().BeTrue();
-            window.Session.ActiveSheet.Pictures.Should().BeEmpty();
+            window.Session.ActiveSheet.OleObjects.Should().BeEmpty();
         }
         finally
         {
@@ -303,7 +341,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             Click(Find<Button>(dialog, "WfInsertObjectBrowseButton"));
             await Drain();
             Find<Button>(dialog, "WfInsertObjectInsertButton").IsEnabled.Should().BeFalse();
-            window.Session.ActiveSheet.Pictures.Should().BeEmpty();
+            window.Session.ActiveSheet.OleObjects.Should().BeEmpty();
             window.Session.CanUndo.Should().BeFalse();
         }
         finally
@@ -335,7 +373,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             Find<TextBlock>(dialog, "WfInsertObjectChosenPath").Text.Should().Be(second.Name);
             Click(Find<Button>(dialog, "WfInsertObjectInsertButton"));
             await Drain();
-            window.Session.ActiveSheet.Pictures.Should().ContainSingle().Which.ImageBytes.Should().Equal(replacement);
+            window.Session.ActiveSheet.OleObjects.Should().ContainSingle().Which.FileName.Should().Be(second.Name);
         }
         finally
         {
@@ -365,7 +403,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             await workflow;
         }
         file.DisposeCount.Should().Be(1);
-        window.Session.ActiveSheet.Pictures.Should().BeEmpty();
+        window.Session.ActiveSheet.OleObjects.Should().BeEmpty();
         window.Session.CanUndo.Should().BeFalse();
     });
 
@@ -396,7 +434,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             await workflow;
         }
         file.DisposeCount.Should().Be(1);
-        window.Session.ActiveSheet.Pictures.Should().BeEmpty();
+        window.Session.ActiveSheet.OleObjects.Should().BeEmpty();
         window.Session.CanUndo.Should().BeFalse();
     });
 
@@ -437,7 +475,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             chosen.DisposeCount.Should().Be(0);
             read.TrySetResult(new MemoryStream(Image, writable: false));
             await workflow;
-            window.Session.ActiveSheet.Pictures.Should().ContainSingle().Which.ImageBytes.Should().Equal(Image);
+            window.Session.ActiveSheet.OleObjects.Should().ContainSingle().Which.EmbeddedPackageBytes.Should().NotBeNullOrEmpty();
         }
         finally
         {
@@ -477,7 +515,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             insert.IsEnabled.Should().BeTrue();
             Click(insert);
             await workflow;
-            window.Session.ActiveSheet.Pictures.Should().ContainSingle();
+            window.Session.ActiveSheet.OleObjects.Should().ContainSingle();
             replacement.ReadStarted.Task.IsCompleted.Should().BeTrue();
         }
         finally
@@ -523,7 +561,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             await observe.Should().ThrowAsync<IOException>().WithMessage("expected picker failure");
         }
         file.DisposeCount.Should().Be(1);
-        window.Session.ActiveSheet.Pictures.Should().BeEmpty();
+        window.Session.ActiveSheet.OleObjects.Should().BeEmpty();
         window.Session.CanUndo.Should().BeFalse();
     });
 
