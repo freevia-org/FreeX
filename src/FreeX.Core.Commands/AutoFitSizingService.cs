@@ -64,6 +64,29 @@ public static class AutoFitSizingService
         ['.'] = 517, [','] = 511, [':'] = 548, [';'] = 548, ['\''] = 452, ['-'] = 627, ['('] = 621, [')'] = 621,
     };
 
+    /// <summary>
+    /// The column width Excel widens a default-width column to when a typed, auto-formatted number
+    /// would not fit ("$1,234.50" in an 8.43 column becomes 8.71), or null when it fits.
+    /// </summary>
+    public static double? EstimateEntryColumnWidth(string displayText, string numberFormat, double fontSize, double currentWidth)
+    {
+        if (string.IsNullOrEmpty(displayText))
+            return null;
+
+        // A "_)" in the format pads the text by the width of ")" (rendered here as a space).
+        var text = displayText;
+        if (numberFormat.Contains("_)", StringComparison.Ordinal) && text.EndsWith(' '))
+            text = text[..^1] + ")";
+
+        var points = fontSize > 0 ? fontSize : DefaultFontSizePoints;
+        var neededPixels = Math.Ceiling(MeasureCalibriEm(text) * points * 96.0 / 72.0) + 2.0;
+        var currentPixels = FreeX.Core.Model.ExcelColumnWidthConverter.ColumnWidthToPixels(currentWidth);
+        if (neededPixels <= currentPixels)
+            return null;
+
+        return Math.Round(FreeX.Core.Model.ExcelColumnWidthConverter.PixelsToColumnWidth(neededPixels), 2);
+    }
+
     private static double MeasuredTextColumnWidth(double em, double fontSize)
     {
         var points = fontSize > 0 ? fontSize : DefaultFontSizePoints;

@@ -404,7 +404,46 @@ public sealed class WorkbookCellEditService
         if (!plan.Success)
             return new WorkbookCellEditResult(false, plan.ErrorMessage, [], RecalcReport: null);
 
-        return ExecuteEditCommand(workbook, new EditCellsCommand(sheetId, plan.Edits));
+        var edit = new EditCellsCommand(sheetId, plan.Edits);
+        if (PlanEntryColumnWiden(workbook, address, plan.Edits) is { } widen)
+            return ExecuteEditCommand(workbook, new CompositeWorkbookCommand(edit.Label, [edit, widen]));
+
+        return ExecuteEditCommand(workbook, edit);
+    }
+
+    /// <summary>
+    /// Excel widens a default-width column when a typed number picks up a number format
+    /// ("$1,234.50", a date, a time) that would not fit, instead of showing "####".
+    /// </summary>
+    internal static IWorkbookCommand? PlanEntryColumnWiden(
+        Workbook workbook,
+        CellAddress address,
+        IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+    {
+        if (edits.Count != 1 || workbook.GetSheet(address.Sheet) is not { } sheet ||
+            sheet.ColumnWidths.ContainsKey(address.Col))
+        {
+            return null;
+        }
+
+        var newCell = edits[0].NewCell;
+        if (newCell.HasFormula || newCell.Value is not (NumberValue or DateTimeValue))
+            return null;
+
+        var previousStyleId = sheet.GetCell(address.Row, address.Col)?.StyleId ?? StyleId.Default;
+        var style = workbook.GetStyle(newCell.StyleId);
+        if (newCell.StyleId == previousStyleId ||
+            string.IsNullOrEmpty(style.NumberFormat) ||
+            string.Equals(style.NumberFormat, "General", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        var text = NumberFormatter.Format(newCell.Value, style.NumberFormat);
+        var width = AutoFitSizingService.EstimateEntryColumnWidth(text, style.NumberFormat, style.FontSize, sheet.DefaultColumnWidth);
+        return width is { } wider
+            ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, wider)
+            : null;
     }
 
     private WorkbookCellEditResult ApplyHistoryOutcome(Workbook workbook, CommandOutcome outcome)
