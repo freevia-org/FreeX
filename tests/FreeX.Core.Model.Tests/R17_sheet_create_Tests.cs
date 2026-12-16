@@ -161,7 +161,7 @@ public sealed class R17_sheet_create_Tests
             forecastPeriods: 2);
         bus.Execute(wb.Id, command).Success.Should().BeTrue();
 
-        var forecastSheetId = wb.Sheets[1].Id;
+        var forecastSheetId = wb.Sheets[0].Id;
 
         bus.Undo(wb.Id).Success.Should().BeTrue();
         wb.Sheets.Should().ContainSingle();
@@ -170,7 +170,7 @@ public sealed class R17_sheet_create_Tests
         // SheetId instead of the one captured on the first Apply.
         bus.Redo(wb.Id).Success.Should().BeTrue();
         wb.Sheets.Should().HaveCount(2);
-        wb.Sheets[1].Id.Should().Be(forecastSheetId);
-        wb.Sheets[1].GetCell(5, 3)!.FormulaText.Should().Be("FORECAST.LINEAR(A5,B2:B4,A2:A4)");
+        wb.Sheets[0].Id.Should().Be(forecastSheetId);
+        wb.Sheets[0].GetCell(5, 3)!.FormulaText.Should().Be("FORECAST.ETS(A5,B2:B4,A2:A4)");
     }
 }

@@ -13,7 +13,7 @@ public sealed partial class MainWindow
     internal const int NameBoxDropdownWidth = 208;
     internal const int NameBoxDropdownHeight = 136;
     private const int ForecastSheetDialogWidth = 320 - WpfNoResizeFrameWidth;
-    private const int ForecastSheetDialogHeight = 150 - WpfNoResizeClientFrameHeight;
+    private const int ForecastSheetDialogHeight = 630 - WpfNoResizeClientFrameHeight;
     private const int ForecastSheetErrorBandHeight = 40;
     private const int SubtotalDialogWidth = 380 - WpfNoResizeFrameWidth;
     // WPF SubtotalDialog is a 380x390 *outer* NoResize window (see the frame note below).

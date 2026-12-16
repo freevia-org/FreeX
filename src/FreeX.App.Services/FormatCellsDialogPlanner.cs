@@ -190,8 +190,29 @@ public sealed record FormatCellsDialogFillPatternChoice(CellFillPatternStyle Sty
 
 public sealed record FormatCellsDialogFillPatternDisplayChoice(CellFillPatternStyle Style, string Label);
 
+public sealed record FormatCellsDialogReadingOrderChoice(CellReadingOrder Value, string ResourceKey);
+
+public sealed record FormatCellsDialogReadingOrderDisplayChoice(CellReadingOrder Value, string Label);
+
 public static class FormatCellsDialogPlanner
 {
+    public static IReadOnlyList<FormatCellsDialogReadingOrderChoice> ReadingOrderChoices { get; } =
+    [
+        new(CellReadingOrder.Context, "FormatCells_ReadingOrderContext"),
+        new(CellReadingOrder.LeftToRight, "FormatCells_ReadingOrderLeftToRight"),
+        new(CellReadingOrder.RightToLeft, "FormatCells_ReadingOrderRightToLeft")
+    ];
+
+    public static IReadOnlyList<FormatCellsDialogReadingOrderDisplayChoice> CreateReadingOrderDisplayChoices(
+        Func<string, string> getText)
+    {
+        ArgumentNullException.ThrowIfNull(getText);
+
+        return ReadingOrderChoices
+            .Select(choice => new FormatCellsDialogReadingOrderDisplayChoice(choice.Value, getText(choice.ResourceKey)))
+            .ToArray();
+    }
+
     public static IReadOnlyList<FormatCellsDialogFillPatternChoice> FillPatternChoices { get; } =
     [
         new(CellFillPatternStyle.None, "FormatCells_FillPatternNone"),

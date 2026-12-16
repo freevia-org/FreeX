@@ -22,6 +22,7 @@ public sealed class ForecastSheetPlannerTests
         plan.StatusText.Should().Be("Ready to create Forecast Sheet from A1:B4 with 3 historical data rows and 2 forecast periods.");
         plan.SourceRange.Should().Be(sourceRange);
         plan.ForecastPeriods.Should().Be(2);
+        plan.ChartType.Should().Be(ChartType.Line);
         plan.InvalidText.Should().BeEmpty();
 
         plan.InputExpectation.Should().NotBeNull();
@@ -36,6 +37,147 @@ public sealed class ForecastSheetPlannerTests
         input.HistoricalDataRowCount.Should().Be(3);
 
         plan.TryCreateCommand().Should().BeOfType<ForecastSheetCommand>().Which.Label.Should().Be("Forecast Sheet");
+    }
+
+    [Fact]
+    public void CreatePlan_ResolvesForecastStartDateToTimelineObservation()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Month"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+        for (var index = 0; index < 4; index++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(index + 2), 1), new DateTimeValue(
+                DateTimeValue.FromDateTime(new DateTime(2024, 1, 1).AddMonths(index)).Value));
+            sheet.SetCell(new CellAddress(sheet.Id, (uint)(index + 2), 2), new NumberValue((index + 1) * 10));
+        }
+
+        var plan = ForecastSheetPlanner.CreatePlan(
+            workbook,
+            Range(sheet.Id, "A1:B5"),
+            forecastStartText: "2024-03-01");
+
+        plan.IsReady.Should().BeTrue(plan.StatusText);
+        plan.ForecastStartText.Should().Be("2024-03-01");
+        plan.ForecastStartObservation.Should().Be(3);
+        plan.TryCreateCommand().Should().BeOfType<ForecastSheetCommand>();
+    }
+
+    [Theory]
+    [InlineData("2024-01-01")]
+    [InlineData("not a timeline value")]
+    public void CreatePlan_DefersForecastStartWithoutTwoEarlierObservationsOrTimelineMatch(string start)
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new DateTimeValue(DateTimeValue.FromDateTime(new DateTime(2024, 1, 1)).Value));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new DateTimeValue(DateTimeValue.FromDateTime(new DateTime(2024, 2, 1)).Value));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 1), new DateTimeValue(DateTimeValue.FromDateTime(new DateTime(2024, 3, 1)).Value));
+
+        var plan = ForecastSheetPlanner.CreatePlan(workbook, Range(sheet.Id, "A1:B4"), forecastStartText: start);
+
+        plan.IsReady.Should().BeFalse();
+        plan.Status.Should().Be(ForecastSheetPlanStatus.InvalidForecastStart);
+        plan.TryCreateCommand().Should().BeNull();
+    }
+
+    [Fact]
+    public void CreatePlan_PreservesSelectedForecastChartTypeInCommand()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+        var plan = ForecastSheetPlanner.CreatePlan(workbook, Range(sheet.Id, "A1:B4"), 2, ChartType.Column);
+
+        plan.ChartType.Should().Be(ChartType.Column);
+        plan.TryCreateCommand().Should().BeOfType<ForecastSheetCommand>();
+    }
+
+    [Fact]
+    public void CreatePlan_PreservesConfidenceOptionsAndSelectedLevelInCommand()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+        var plan = ForecastSheetPlanner.CreatePlan(
+            workbook,
+            Range(sheet.Id, "A1:B4"),
+            forecastPeriods: 2,
+            includeConfidenceInterval: true,
+            confidenceLevel: 0.9);
+
+        plan.IsReady.Should().BeTrue();
+        plan.IncludeConfidenceInterval.Should().BeTrue();
+        plan.ConfidenceLevel.Should().Be(0.9);
+        plan.TryCreateCommand().Should().BeOfType<ForecastSheetCommand>();
+    }
+
+    [Fact]
+    public void CreatePlan_DefersOutOfRangeConfidenceLevel()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+
+        var plan = ForecastSheetPlanner.CreatePlan(
+            workbook,
+            Range(sheet.Id, "A1:B4"),
+            confidenceLevel: 1.0);
+
+        plan.IsReady.Should().BeFalse();
+        plan.Status.Should().Be(ForecastSheetPlanStatus.InvalidConfidenceLevel);
+        plan.TryCreateCommand().Should().BeNull();
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(12)]
+    public void CreatePlan_PreservesExcelSeasonalityOptions(int seasonalityOption)
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+
+        var plan = ForecastSheetPlanner.CreatePlan(
+            workbook,
+            Range(sheet.Id, "A1:B4"),
+            seasonalityOption: seasonalityOption);
+
+        plan.IsReady.Should().BeTrue();
+        plan.SeasonalityOption.Should().Be(seasonalityOption);
+    }
+
+    [Theory]
+    [InlineData(8761)]
+    [InlineData(-1)]
+    public void CreatePlan_DefersUnsupportedSeasonalityOptions(int seasonalityOption)
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+
+        var plan = ForecastSheetPlanner.CreatePlan(
+            workbook,
+            Range(sheet.Id, "A1:B4"),
+            seasonalityOption: seasonalityOption);
+
+        plan.IsReady.Should().BeFalse();
+        plan.Status.Should().Be(ForecastSheetPlanStatus.InvalidSeasonality);
+    }
+
+    [Theory]
+    [InlineData("2", 2)]
+    [InlineData("8760", 8760)]
+    public void TryParseSeasonalityPeriod_AcceptsManualPeriods(string input, int expected)
+    {
+        ForecastSheetPlanner.TryParseSeasonalityPeriod(input, out var period).Should().BeTrue();
+        period.Should().Be(expected);
+    }
+
+    [Theory]
+    [InlineData("1")]
+    [InlineData("8761")]
+    [InlineData("monthly")]
+    public void TryParseSeasonalityPeriod_RejectsInvalidManualPeriods(string input)
+    {
+        ForecastSheetPlanner.TryParseSeasonalityPeriod(input, out _).Should().BeFalse();
     }
 
     [Fact]

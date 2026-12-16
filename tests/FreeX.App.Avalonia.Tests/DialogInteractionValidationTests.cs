@@ -133,14 +133,21 @@ public sealed class DialogInteractionValidationTests
 
                 await owner.ShowFindDialogForTestAsync();
                 var findReplace = FindOwnedWindow(owner, "FindReplaceDialog");
+                var optionsHeader = findReplace.GetVisualDescendants().OfType<Button>().Single(button =>
+                    AutomationProperties.GetAutomationId(button) == "FindReplaceOptionsExpander");
+                var compactWidth = findReplace.Width;
+                AutomationProperties.GetName(optionsHeader).Should().Be("Options >>");
                 await owner.ShowReplaceDialogForTestAsync();
                 FindOwnedWindow(owner, "FindReplaceDialog").Should().BeSameAs(findReplace);
+                findReplace.Width.Should().BeGreaterThan(compactWidth);
                 findReplace.GetVisualDescendants().OfType<TabControl>().Single().SelectedIndex.Should().Be(1);
+                AutomationProperties.GetName(optionsHeader).Should().Be("Options <<");
                 findReplace.GetVisualDescendants().OfType<Button>().Single(button =>
-                        // The dialog exposes FindReplaceReplaceWithChooseFormatFromCellButton; there is
-                        // no "...Replacement..." id, so this lookup could never match.
                         AutomationProperties.GetAutomationId(button) == "FindReplaceReplaceWithChooseFormatFromCellButton")
-                    .IsVisible.Should().BeFalse("the compact WPF Replace surface hides the format buttons until Options is expanded");
+                    .IsVisible.Should().BeTrue("Replace opens with the search-scope options expanded");
+                await owner.ShowFindDialogForTestAsync();
+                findReplace.Width.Should().Be(compactWidth);
+                AutomationProperties.GetName(optionsHeader).Should().Be("Options >>");
                 findReplace.Close();
 
                 await owner.ShowWatchWindowDialogForTestAsync();

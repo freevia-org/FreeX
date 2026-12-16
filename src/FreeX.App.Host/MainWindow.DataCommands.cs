@@ -946,7 +946,18 @@ public partial class MainWindow
         if (dialog.ShowDialog() != true)
             return;
 
-        var plan = ForecastSheetPlanner.CreatePlan(_workbook, range, dialog.Result.Periods);
+        var plan = ForecastSheetPlanner.CreatePlan(
+            _workbook,
+            range,
+            dialog.Result.Periods,
+            dialog.Result.ChartType,
+            dialog.Result.IncludeConfidenceInterval,
+            dialog.Result.ConfidenceLevel,
+            dialog.Result.SeasonalityOption,
+            dialog.Result.IncludeForecastStatistics,
+            dialog.Result.DataCompletionOption,
+            dialog.Result.AggregationOption,
+            dialog.Result.ForecastStartText);
         var result = _session.ExecuteForecastSheetPlan(plan);
         if (!result.Success)
         {

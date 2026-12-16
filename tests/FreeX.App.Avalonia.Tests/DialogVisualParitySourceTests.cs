@@ -15,7 +15,7 @@ public sealed class DialogVisualParitySourceTests
         source.Should().Contain("findChooseFormatButton.Margin = new Thickness(FindReplaceDialogPlanner.AdjacentFormatButtonMargin, 0, 0, 0);");
         // The compact WPF host (3d5eb06c4a) auto-sizes its tab host: no fixed per-tab height remains,
         // the surface is non-resizable, sized to content and capped at the WPF compact maximum height.
-        source.Should().Contain("Width = FindReplaceDialogPlanner.WpfCompactWidth - WpfResizableFrameWidth,");
+        source.Should().Contain("Width = FindReplaceDialogPlanner.WpfWidthFor(replaceMode) - WpfResizableFrameWidth,");
         source.Should().Contain("MaxHeight = FindReplaceDialogPlanner.WpfCompactMaximumHeight - WpfResizableFrameHeight,");
         source.Should().Contain("Children = { replaceAllButton, replaceButton, findAllButton, findNextButton, closeButton },");
         source.Should().Contain("FindReplaceDialogPlanner.WpfCompactActionButtonSpacing");

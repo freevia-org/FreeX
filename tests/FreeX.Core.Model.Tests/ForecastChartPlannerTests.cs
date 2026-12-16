@@ -10,8 +10,8 @@ public sealed class ForecastChartPlannerTests
 
     // Layout matches ForecastSheetCommand output: A=Timeline, B=Actual, C=Forecast,
     // D=Lower Confidence Bound, E=Upper Confidence Bound, header on row 1.
-    private static ForecastChartLayout SampleLayout(uint lastRow = 6) =>
-        new(Sheet, HeaderRow: 1, LastRow: lastRow);
+    private static ForecastChartLayout SampleLayout(uint lastRow = 6, bool includeConfidenceInterval = true) =>
+        new(Sheet, HeaderRow: 1, LastRow: lastRow, IncludeConfidenceInterval: includeConfidenceInterval);
 
     [Fact]
     public void Plan_ProducesLineChartCoveringTheFullForecastLayout()
@@ -26,6 +26,17 @@ public sealed class ForecastChartPlannerTests
     }
 
     [Fact]
+    public void Plan_ProducesColumnChartWhenSelected()
+    {
+        var chart = ForecastChartPlanner.Plan(SampleLayout(lastRow: 6), ChartType.Column);
+
+        chart.Type.Should().Be(ChartType.Column);
+        chart.FirstColIsCategories.Should().BeTrue();
+        chart.DataRange.End.Should().Be(new CellAddress(Sheet, 6, 5));
+        chart.SeriesFormats.Should().BeEmpty();
+    }
+
+    [Fact]
     public void Plan_UsesTimelineColumnAsCategoryAxisAndYieldsFourSeries()
     {
         var chart = ForecastChartPlanner.Plan(SampleLayout(lastRow: 6));
@@ -35,6 +46,17 @@ public sealed class ForecastChartPlannerTests
         // Series are columns B, C, D, E => Actual, Forecast, Lower, Upper.
         ChartTypeSupport.GetDataSeriesCount(chart).Should().Be(4);
         ChartTypeSupport.GetYAxisValueColumns(chart).Should().Equal(2u, 3u, 4u, 5u);
+    }
+
+    [Fact]
+    public void Plan_ExcludesConfidenceBoundsWhenTheOptionIsOff()
+    {
+        var chart = ForecastChartPlanner.Plan(SampleLayout(lastRow: 6, includeConfidenceInterval: false));
+
+        chart.DataRange.End.Should().Be(new CellAddress(Sheet, 6, ForecastChartLayout.ForecastColumn));
+        ChartTypeSupport.GetDataSeriesCount(chart).Should().Be(2);
+        ChartTypeSupport.GetYAxisValueColumns(chart).Should().Equal(2u, 3u);
+        chart.SeriesFormats.Should().OnlyContain(format => format.SeriesIndex == 0 || format.SeriesIndex == 1);
     }
 
     [Fact]

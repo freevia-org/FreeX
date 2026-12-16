@@ -24,7 +24,11 @@ public sealed class AvaloniaFindReplaceSurfaceTests
         source.Should().Contain("var replaceWithChooseFormatButton = CreateFindReplaceFormatButton(\"FindReplaceReplaceWithChooseFormatFromCellButton\"");
         source.Should().Contain("var optionsHeader = new Button");
         source.Should().Contain("AutomationProperties.SetAutomationId(optionsHeader, \"FindReplaceOptionsExpander\")");
-        source.Should().Contain("optionsContent.IsVisible = !optionsContent.IsVisible;");
+        source.Should().Contain("var optionsInitiallyExpanded = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode);");
+        source.Should().Contain("IsVisible = optionsInitiallyExpanded");
+        source.Should().Contain("void SetOptionsExpanded(bool expanded)");
+        source.Should().Contain("SetOptionsExpanded(!optionsContent.IsVisible);");
+        source.Should().Contain("SetOptionsExpanded(FindReplaceDialogPlanner.ShowsReplaceCommands(requestedReplaceMode));");
         source.Should().Contain("? Fr(FindReplaceDialogText.OptionsExpanded)");
         source.Should().Contain(": Fr(FindReplaceDialogText.Options)");
         source.Should().Contain("FindReplaceDialogSchema.WithinChoices");
@@ -35,7 +39,8 @@ public sealed class AvaloniaFindReplaceSurfaceTests
         source.Should().Contain("FindReplaceDialogPlanner.ResultBookColumnWidth");
         source.Should().Contain("RowDefinitions = new RowDefinitions(\"Auto,Auto,*,Auto,Auto\")");
         source.Should().Contain("resultsBorder.MinHeight = FindReplaceDialogPlanner.ResultsMinimumHeight");
-        source.Should().Contain("Width = FindReplaceDialogPlanner.WpfCompactWidth - WpfResizableFrameWidth");
+        source.Should().Contain("Width = FindReplaceDialogPlanner.WpfWidthFor(replaceMode) - WpfResizableFrameWidth");
+        source.Should().Contain("dialog.Width = FindReplaceDialogPlanner.WpfWidthFor(requestedReplaceMode) - WpfResizableFrameWidth");
         source.Should().Contain("SizeToContent = SizeToContent.Height");
         source.Should().NotContain("DockPanel.SetDock(resultsBorder");
     }

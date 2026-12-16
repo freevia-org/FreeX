@@ -104,23 +104,42 @@
 
             <!-- Alignment -->
             <TabItem Header="{local:Loc Key=FormatCells_Alignment}">
-                <StackPanel Margin="8">
-                    <Label Content="{local:Loc Key=FormatCells_HorizontalAlignment}" Target="{Binding ElementName=DlgHAlignBox}" Padding="0" Margin="0,4,0,2"/>
-                    <ComboBox x:Name="DlgHAlignBox" Height="24"/>
-                    <Label Content="{local:Loc Key=FormatCells_VerticalAlignment}" Target="{Binding ElementName=DlgVAlignBox}" Padding="0" Margin="0,8,0,2"/>
-                    <ComboBox x:Name="DlgVAlignBox" Height="24"/>
-                    <CheckBox x:Name="DlgWrapTextCheck" Content="{local:Loc Key=FormatCells_WrapText}" Margin="0,8,0,0"/>
-                    <CheckBox x:Name="DlgShrinkToFitCheck" Content="{local:Loc Key=FormatCells_ShrinkToFit}" Margin="0,6,0,0"/>
-                    <CheckBox x:Name="DlgMergeCellsCheck" Content="{local:Loc Key=FormatCells_MergeCells}" Margin="0,6,0,0"/>
-                    <Label Content="{local:Loc Key=FormatCells_IndentLevel015}" Target="{Binding ElementName=DlgIndentLevelBox}" Padding="0" Margin="0,8,0,2"/>
-                    <TextBox x:Name="DlgIndentLevelBox" Height="24"/>
-                    <Label Content="{local:Loc Key=FormatCells_TextRotation90To90Or255}" Target="{Binding ElementName=DlgTextRotationBox}" Padding="0" Margin="0,8,0,2"/>
-                    <TextBox x:Name="DlgTextRotationBox" Height="24" TextChanged="DlgTextRotationBox_TextChanged"/>
-                    <Slider x:Name="DlgTextRotationSlider" Minimum="-90" Maximum="90" TickFrequency="15" IsSnapToTickEnabled="False"
-                            ValueChanged="DlgTextRotationSlider_ValueChanged" AutomationProperties.Name="{local:Loc Key=FormatCells_TextOrientation}"/>
-                    <Label Content="{local:Loc Key=FormatCells_TextDirection}" Target="{Binding ElementName=DlgReadingOrderBox}" Padding="0" Margin="0,8,0,2"/>
-                    <ComboBox x:Name="DlgReadingOrderBox" Height="24"/>
-                </StackPanel>
+                <Grid Margin="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="1.05*"/>
+                        <ColumnDefinition Width="1*"/>
+                    </Grid.ColumnDefinitions>
+                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                        <Label Content="{local:Loc Key=FormatCells_HorizontalAlignment}" Target="{Binding ElementName=DlgHAlignBox}" Padding="0" Margin="0,4,0,2"/>
+                        <ComboBox x:Name="DlgHAlignBox" Height="24"/>
+                        <Label Content="{local:Loc Key=FormatCells_VerticalAlignment}" Target="{Binding ElementName=DlgVAlignBox}" Padding="0" Margin="0,8,0,2"/>
+                        <ComboBox x:Name="DlgVAlignBox" Height="24"/>
+                        <CheckBox x:Name="DlgWrapTextCheck" Content="{local:Loc Key=FormatCells_WrapText}" Margin="0,8,0,0"/>
+                        <CheckBox x:Name="DlgShrinkToFitCheck" Content="{local:Loc Key=FormatCells_ShrinkToFit}" Margin="0,6,0,0"/>
+                        <CheckBox x:Name="DlgMergeCellsCheck" Content="{local:Loc Key=FormatCells_MergeCells}" Margin="0,6,0,0"/>
+                        <Label Content="{local:Loc Key=FormatCells_IndentLevel015}" Target="{Binding ElementName=DlgIndentLevelBox}" Padding="0" Margin="0,8,0,2"/>
+                        <TextBox x:Name="DlgIndentLevelBox" Height="24"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="1">
+                        <local:OrientationDial x:Name="DlgTextOrientationDial" Height="104" Minimum="-90" Maximum="90" Value="0"
+                                                AutomationProperties.Name="{local:Loc Key=FormatCells_OrientationDial}"
+                                                ValueChanged="DlgTextRotationSlider_ValueChanged">
+                            <local:OrientationDial.Template>
+                                <ControlTemplate TargetType="{x:Type local:OrientationDial}">
+                                    <Border Background="Transparent"/>
+                                </ControlTemplate>
+                            </local:OrientationDial.Template>
+                        </local:OrientationDial>
+                        <CheckBox x:Name="DlgVerticalTextCheck" Content="{local:Loc Key=FormatCells_VerticalTextControl}" Margin="0,0,0,2"
+                                  Checked="DlgVerticalTextCheck_Changed" Unchecked="DlgVerticalTextCheck_Changed"/>
+                        <Label Content="{local:Loc Key=FormatCells_TextRotation90To90Or255}" Target="{Binding ElementName=DlgTextRotationBox}" Padding="0" Margin="0,2,0,2"/>
+                        <TextBox x:Name="DlgTextRotationBox" Height="24" TextChanged="DlgTextRotationBox_TextChanged"/>
+                        <Slider x:Name="DlgTextRotationSlider" Minimum="-90" Maximum="90" TickFrequency="15" IsSnapToTickEnabled="False"
+                                ValueChanged="DlgTextRotationSlider_ValueChanged" AutomationProperties.Name="{local:Loc Key=FormatCells_TextOrientation}"/>
+                        <Label Content="{local:Loc Key=FormatCells_TextDirection}" Target="{Binding ElementName=DlgReadingOrderBox}" Padding="0" Margin="0,6,0,2"/>
+                        <ComboBox x:Name="DlgReadingOrderBox" Height="24"/>
+                    </StackPanel>
+                </Grid>
             </TabItem>
 
             <!-- Font -->

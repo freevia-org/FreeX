@@ -66,10 +66,12 @@ public sealed partial class FindReplaceDialog : Window
             },
             FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
         InitializeComponent();
+        Width = FindReplaceDialogPlanner.WpfWidthFor(replaceMode);
         ApplySharedDialogSchema();
         if (FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode))
         {
             FindReplaceTabs.SelectedItem = ReplaceTab;
+            OptionsExpander.IsExpanded = true;
         }
         UpdateReplaceButtonVisibility();
         Loaded += (_, _) => FocusInitialKeyboardTarget();
@@ -107,6 +109,8 @@ public sealed partial class FindReplaceDialog : Window
         var target = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode) ? ReplaceTab : FindTab;
         if (!ReferenceEquals(FindReplaceTabs.SelectedItem, target))
             FindReplaceTabs.SelectedItem = target;
+        Width = FindReplaceDialogPlanner.WpfWidthFor(replaceMode);
+        OptionsExpander.IsExpanded = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode);
         FocusSearchBox();
     }
 

@@ -825,8 +825,23 @@
   <data name="FormatCells_TextOrientation" xml:space="preserve">
     <value>Text orientation</value>
   </data>
+  <data name="FormatCells_OrientationDial" xml:space="preserve">
+    <value>Text orientation dial</value>
+  </data>
+  <data name="FormatCells_VerticalTextControl" xml:space="preserve">
+    <value>Vertical text</value>
+  </data>
   <data name="FormatCells_TextDirection" xml:space="preserve">
     <value>Text direction</value>
+  </data>
+  <data name="FormatCells_ReadingOrderContext" xml:space="preserve">
+    <value>Context</value>
+  </data>
+  <data name="FormatCells_ReadingOrderLeftToRight" xml:space="preserve">
+    <value>Left-to-right</value>
+  </data>
+  <data name="FormatCells_ReadingOrderRightToLeft" xml:space="preserve">
+    <value>Right-to-left</value>
   </data>
   <data name="FormatCells_Font" xml:space="preserve">
     <value>_Font</value>
@@ -8231,6 +8246,105 @@ Do you want to expand the selection to include the adjacent data, or continue wi
   </data>
   <data name="ForecastSheet_PeriodsHelpText" xml:space="preserve">
     <value>Enter the positive whole number of periods to forecast.</value>
+  </data>
+  <data name="ForecastSheet_ForecastStartLabel" xml:space="preserve">
+    <value>Forecast start</value>
+  </data>
+  <data name="ForecastSheet_ForecastStartWatermark" xml:space="preserve">
+    <value>Optional timeline value for hindcasting</value>
+  </data>
+  <data name="ForecastSheet_ForecastStartHelpText" xml:space="preserve">
+    <value>Enter a value from the timeline to start forecasting there. Earlier timeline values are used to fit the forecast; leave blank to start after the selected data.</value>
+  </data>
+  <data name="ForecastSheet_ConfidenceIntervalLabel" xml:space="preserve">
+    <value>Include confidence interval</value>
+  </data>
+  <data name="ForecastSheet_ConfidenceIntervalHelpText" xml:space="preserve">
+    <value>Add lower and upper confidence-bound columns using the selected confidence level.</value>
+  </data>
+  <data name="ForecastSheet_ConfidenceLevelLabel" xml:space="preserve">
+    <value>Confidence level</value>
+  </data>
+  <data name="ForecastSheet_ConfidenceLevelHelpText" xml:space="preserve">
+    <value>Set the confidence level from 1% to 99%. The default is 95%.</value>
+  </data>
+  <data name="ForecastSheet_InvalidConfidenceLevelMessage" xml:space="preserve">
+    <value>Confidence level must be between 1% and 99%.</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityLabel" xml:space="preserve">
+    <value>Seasonality</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityAutomatic" xml:space="preserve">
+    <value>Automatically detect</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityNone" xml:space="preserve">
+    <value>No seasonality</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityManual" xml:space="preserve">
+    <value>Set manually</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityHelpText" xml:space="preserve">
+    <value>Detect a seasonal pattern automatically, disable seasonality, or set a manual period.</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityPeriodLabel" xml:space="preserve">
+    <value>Seasonal period</value>
+  </data>
+  <data name="ForecastSheet_SeasonalityManualHelpText" xml:space="preserve">
+    <value>Enter a whole number from 2 to 8760 for the number of points in the seasonal pattern.</value>
+  </data>
+  <data name="ForecastSheet_IncludeStatisticsLabel" xml:space="preserve">
+    <value>Include forecast statistics</value>
+  </data>
+  <data name="ForecastSheet_IncludeStatisticsHelpText" xml:space="preserve">
+    <value>Create a companion worksheet with the fitted ETS coefficients and forecast error measures.</value>
+  </data>
+  <data name="ForecastSheet_FillMissingLabel" xml:space="preserve">
+    <value>Fill missing points using</value>
+  </data>
+  <data name="ForecastSheet_FillMissingHelpText" xml:space="preserve">
+    <value>Use interpolation between neighboring values or treat missing timeline points as zero.</value>
+  </data>
+  <data name="ForecastSheet_FillMissing_Interpolate" xml:space="preserve">
+    <value>Interpolation</value>
+  </data>
+  <data name="ForecastSheet_FillMissing_Zero" xml:space="preserve">
+    <value>Zeros</value>
+  </data>
+  <data name="ForecastSheet_AggregationLabel" xml:space="preserve">
+    <value>Aggregate duplicates using</value>
+  </data>
+  <data name="ForecastSheet_AggregationHelpText" xml:space="preserve">
+    <value>Choose how values with duplicate timeline timestamps are combined.</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_Average" xml:space="preserve">
+    <value>Average</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_Sum" xml:space="preserve">
+    <value>Sum</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_Count" xml:space="preserve">
+    <value>Count</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_CountA" xml:space="preserve">
+    <value>CountA</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_Min" xml:space="preserve">
+    <value>Min</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_Max" xml:space="preserve">
+    <value>Max</value>
+  </data>
+  <data name="ForecastSheet_Aggregation_Median" xml:space="preserve">
+    <value>Median</value>
+  </data>
+  <data name="ForecastSheet_InvalidDataCompletionMessage" xml:space="preserve">
+    <value>Choose interpolation or zero for missing timeline points.</value>
+  </data>
+  <data name="ForecastSheet_InvalidAggregationMessage" xml:space="preserve">
+    <value>Choose a supported method for duplicate timeline points.</value>
+  </data>
+  <data name="ForecastSheet_InvalidSeasonalityMessage" xml:space="preserve">
+    <value>Enter a seasonal period from 2 to 8760.</value>
   </data>
   <data name="ConditionalFormatDialog_RuleType_Between" xml:space="preserve">
     <value>Between</value>

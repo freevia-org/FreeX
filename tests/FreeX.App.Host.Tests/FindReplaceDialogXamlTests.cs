@@ -1,6 +1,7 @@
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Xml.Linq;
+using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using FluentAssertions;
@@ -161,6 +162,7 @@ public sealed class FindReplaceDialogXamlTests
         WithDialog(dialog =>
         {
             GetPrivateControl<Expander>(dialog, "OptionsExpander").Header.Should().Be("_Options >>");
+            GetPrivateControl<Expander>(dialog, "OptionsExpander").IsExpanded.Should().BeFalse();
             GetPrivateControl<ComboBox>(dialog, "WithinCombo").Items.Cast<string>()
                 .Should().Equal("Sheet", "Workbook");
             GetPrivateControl<ComboBox>(dialog, "SearchCombo").Items.Cast<string>()
@@ -176,7 +178,7 @@ public sealed class FindReplaceDialogXamlTests
     }
 
     [Fact]
-    public void Dialog_KeepsFormatPickersOutOfTheCompactSurfaceUntilOptionsAreExpanded()
+    public void Dialog_OpensReplaceOptionsByDefaultAndTracksReusedFindReplaceMode()
     {
         StaTestRunner.Run(() =>
         {
@@ -195,18 +197,26 @@ public sealed class FindReplaceDialogXamlTests
                 var format = GetPrivateControl<Button>(dialog, "ReplaceFindFormatButton");
                 var chooseFromCell = GetPrivateControl<Button>(dialog, "ReplaceFindChooseFormatFromCellButton");
 
-                format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
-
-                options.IsExpanded = true;
-
+                dialog.Width.Should().Be(FindReplaceDialogPlanner.WpfExpandedReplaceWidth);
+                options.IsExpanded.Should().BeTrue();
+                options.Header.Should().Be("_Options <<");
                 format.Visibility.Should().Be(System.Windows.Visibility.Visible);
                 chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
 
-                options.IsExpanded = false;
+                dialog.SwitchMode(replaceMode: false);
 
+                dialog.Width.Should().Be(FindReplaceDialogPlanner.WpfCompactWidth);
+                options.IsExpanded.Should().BeFalse();
+                options.Header.Should().Be("_Options >>");
                 format.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
                 chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Collapsed);
+
+                dialog.SwitchMode(replaceMode: true);
+
+                dialog.Width.Should().Be(FindReplaceDialogPlanner.WpfExpandedReplaceWidth);
+                options.IsExpanded.Should().BeTrue();
+                format.Visibility.Should().Be(System.Windows.Visibility.Visible);
+                chooseFromCell.Visibility.Should().Be(System.Windows.Visibility.Visible);
             }
             finally
             {

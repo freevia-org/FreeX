@@ -63,8 +63,8 @@ using Free.Shared.Theme.Avalonia;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Formula;
-using FreeX.Core.IO;
 using FreeX.Core.Model;
+using FreeX.Core.IO;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Shapes;
 
@@ -14399,7 +14399,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             // WPF FindReplaceDialog.xaml (3d5eb06c4a): a compact, non-resizable Excel-style surface -
             // Width=WpfCompactWidth, MaxHeight=WpfCompactMaximumHeight, SizeToContent=Height. The WPF values
             // are *outer* sizes; Avalonia sizes the client area, so take the Windows caption/frame off.
-            Width = FindReplaceDialogPlanner.WpfCompactWidth - WpfResizableFrameWidth,
+            Width = FindReplaceDialogPlanner.WpfWidthFor(replaceMode) - WpfResizableFrameWidth,
             MaxHeight = FindReplaceDialogPlanner.WpfCompactMaximumHeight - WpfResizableFrameHeight,
             SizeToContent = SizeToContent.Height,
             CanResize = false,
@@ -15014,10 +15014,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         optionsHeader.BorderThickness = new Thickness(0);
         optionsHeader.CornerRadius = new CornerRadius(0);
 
+        var optionsInitiallyExpanded = FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode);
         var optionsContent = new Border
         {
             Child = optionsControls.Panel,
-            IsVisible = false,
+            IsVisible = optionsInitiallyExpanded,
             Margin = new Thickness(0, 8, 0, 0),
         };
         var optionsExpander = new Grid { RowDefinitions = new RowDefinitions("20,Auto") };
@@ -15025,35 +15026,45 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         Grid.SetRow(optionsContent, 1);
         optionsExpander.Children.Add(optionsHeader);
         optionsExpander.Children.Add(optionsContent);
-        var collapsedFieldHeights = new Dictionary<TextBox, (double Height, double MinHeight, double MaxHeight)>();
-        optionsHeader.Click += (_, _) =>
+        var collapsedFieldHeights = new Dictionary<TextBox, (double Height, double MinHeight, double MaxHeight)>
         {
-            optionsContent.IsVisible = !optionsContent.IsVisible;
-            formatSurfaceVisible = optionsContent.IsVisible;
+            [findBox] = (findBox.Height, findBox.MinHeight, findBox.MaxHeight),
+            [replaceFindBox] = (replaceFindBox.Height, replaceFindBox.MinHeight, replaceFindBox.MaxHeight),
+            [replaceWithBox] = (replaceWithBox.Height, replaceWithBox.MinHeight, replaceWithBox.MaxHeight),
+        };
+        void SetOptionsExpanded(bool expanded)
+        {
+            optionsContent.IsVisible = expanded;
+            formatSurfaceVisible = expanded;
             RefreshFormatSurfaceVisibility();
             foreach (var box in new[] { findBox, replaceFindBox, replaceWithBox })
             {
-                // WPF: the 26px field row (textbox stretched beside the 26px buttons) only while they show.
-                if (!collapsedFieldHeights.ContainsKey(box))
-                    collapsedFieldHeights[box] = (box.Height, box.MinHeight, box.MaxHeight);
                 var (height, minHeight, maxHeight) = collapsedFieldHeights[box];
-                box.Height = formatSurfaceVisible ? 26 : height;
-                box.MinHeight = formatSurfaceVisible ? 26 : minHeight;
-                box.MaxHeight = formatSurfaceVisible ? 26 : maxHeight;
+                box.Height = expanded ? 26 : height;
+                box.MinHeight = expanded ? 26 : minHeight;
+                box.MaxHeight = expanded ? 26 : maxHeight;
             }
-            optionsHeaderText.Text = optionsContent.IsVisible
+            optionsHeaderText.Text = expanded
                 ? Fr(FindReplaceDialogText.OptionsExpanded)
                 : Fr(FindReplaceDialogText.Options);
             AutomationProperties.SetName(optionsHeader, optionsHeaderText.Text);
             optionsGlyph.Child = new TextBlock
             {
-                Text = optionsContent.IsVisible ? "⌃" : "⌄",
+                Text = expanded ? "⌃" : "⌄",
                 FontSize = 12,
                 Foreground = Brushes.Black,
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Center,
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                Margin = new Thickness(0, optionsContent.IsVisible ? 2 : -2, 0, 0),
+                Margin = new Thickness(0, expanded ? 2 : -2, 0, 0),
             };
+        }
+        formatSurfaceVisible = optionsInitiallyExpanded;
+        RefreshFormatSurfaceVisibility();
+        if (optionsInitiallyExpanded)
+            SetOptionsExpanded(expanded: true);
+        optionsHeader.Click += (_, _) =>
+        {
+            SetOptionsExpanded(!optionsContent.IsVisible);
         };
 
         // WPF compact host (3d5eb06c4a): <Grid Margin="10"> inside a size-to-content window, so the
@@ -15096,6 +15107,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _switchFindReplaceMode = requestedReplaceMode =>
         {
             tabs.SelectedIndex = requestedReplaceMode ? 1 : 0;
+            dialog.Width = FindReplaceDialogPlanner.WpfWidthFor(requestedReplaceMode) - WpfResizableFrameWidth;
+            SetOptionsExpanded(FindReplaceDialogPlanner.ShowsReplaceCommands(requestedReplaceMode));
             Dispatcher.UIThread.Post(FocusSearchBox, DispatcherPriority.Input);
         };
         ShowOwnedModelessWindow(
@@ -17867,33 +17880,221 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetName(textRotationSlider, UiText.Get("FormatCells_TextOrientation"));
         AutomationProperties.SetAutomationId(textRotationSlider, "FormatCellsTextRotationSlider");
+        var verticalTextBox = CreateFormatCellsCheckBox(
+            UiText.Get("FormatCells_VerticalTextControl"),
+            "FormatCellsVerticalTextBox",
+            currentTextRotation == 255,
+            FormatCellsDialogAlignmentLayout.CheckBoxHeight);
+        AutomationProperties.SetName(verticalTextBox, UiText.Get("FormatCells_VerticalTextControl"));
+
+        // Excel's Alignment tab provides a graphical orientation dial. Keep the existing slider
+        // and numeric entry as precise/accessibility alternatives, with the arc serving as a
+        // directly clickable and draggable angle control.
+        const double dialCenterX = 100;
+        const double dialCenterY = 90;
+        const double dialRadiusX = 70;
+        const double dialRadiusY = 58;
+        var dialCanvas = new Canvas
+        {
+            Width = 200,
+            Height = 104,
+            MinHeight = 104,
+            Background = Brushes.Transparent,
+            Focusable = true,
+        };
+        AutomationProperties.SetName(dialCanvas, UiText.Get("FormatCells_OrientationDial"));
+        AutomationProperties.SetAutomationId(dialCanvas, "FormatCellsOrientationDial");
+        AutomationProperties.SetHelpText(dialCanvas, UiText.Get("FormatCells_TextOrientation"));
+        var dialArcPoints = new AvaloniaList<Point>();
+        for (var degree = -90; degree <= 90; degree += 5)
+        {
+            var radians = degree * Math.PI / 180d;
+            dialArcPoints.Add(new Point(
+                dialCenterX + dialRadiusX * Math.Sin(radians),
+                dialCenterY - dialRadiusY * Math.Cos(radians)));
+        }
+        dialCanvas.Children.Add(new global::Avalonia.Controls.Shapes.Polyline
+        {
+            Points = dialArcPoints,
+            Stroke = new SolidColorBrush(Color.FromRgb(125, 125, 125)),
+            StrokeThickness = 2,
+        });
+        foreach (var tickAngle in new[] { -90, -45, 0, 45, 90 })
+        {
+            var radians = tickAngle * Math.PI / 180d;
+            var outer = new Point(
+                dialCenterX + dialRadiusX * Math.Sin(radians),
+                dialCenterY - dialRadiusY * Math.Cos(radians));
+            var inner = new Point(
+                dialCenterX + (dialRadiusX - 6) * Math.Sin(radians),
+                dialCenterY - (dialRadiusY - 6) * Math.Cos(radians));
+            dialCanvas.Children.Add(new global::Avalonia.Controls.Shapes.Line
+            {
+                StartPoint = inner,
+                EndPoint = outer,
+                Stroke = new SolidColorBrush(Color.FromRgb(90, 90, 90)),
+                StrokeThickness = 1,
+            });
+        }
+        var orientationDialAngle = currentTextRotation == 255
+            ? 0
+            : Math.Clamp(currentTextRotation, -90, 90);
+        Point DialEndpoint(int angle)
+        {
+            var radians = angle * Math.PI / 180d;
+            return new Point(
+                dialCenterX + dialRadiusX * Math.Sin(radians),
+                dialCenterY - dialRadiusY * Math.Cos(radians));
+        }
+        var dialPointer = new global::Avalonia.Controls.Shapes.Line
+        {
+            StartPoint = new Point(dialCenterX, dialCenterY),
+            EndPoint = DialEndpoint(orientationDialAngle),
+            Stroke = new SolidColorBrush(Color.FromRgb(0, 99, 177)),
+            StrokeThickness = 2,
+        };
+        dialCanvas.Children.Add(dialPointer);
+        var dialKnob = new AvaloniaEllipse
+        {
+            Width = 10,
+            Height = 10,
+            Fill = new SolidColorBrush(Color.FromRgb(0, 99, 177)),
+        };
+        dialCanvas.Children.Add(dialKnob);
+        void UpdateDialKnob(int angle)
+        {
+            orientationDialAngle = Math.Clamp(angle, -90, 90);
+            var endpoint = DialEndpoint(orientationDialAngle);
+            dialPointer.EndPoint = endpoint;
+            Canvas.SetLeft(dialKnob, endpoint.X - dialKnob.Width / 2);
+            Canvas.SetTop(dialKnob, endpoint.Y - dialKnob.Height / 2);
+        }
+        UpdateDialKnob(orientationDialAngle);
         var syncingTextRotation = false;
+        int DialAngleAt(Point point)
+        {
+            var dx = (point.X - dialCenterX) / dialRadiusX;
+            var upward = (dialCenterY - point.Y) / dialRadiusY;
+            var angle = Math.Atan2(dx, upward) * 180d / Math.PI;
+            return (int)Math.Round(Math.Clamp(angle, -90d, 90d), MidpointRounding.AwayFromZero);
+        }
+        dialCanvas.PointerPressed += (_, e) =>
+        {
+            if (!e.GetCurrentPoint(dialCanvas).Properties.IsLeftButtonPressed)
+                return;
+            dialCanvas.Focus();
+            e.Pointer.Capture(dialCanvas);
+            UpdateDialKnob(DialAngleAt(e.GetPosition(dialCanvas)));
+            syncingTextRotation = true;
+            textRotationBox.Text = orientationDialAngle.ToString(CultureInfo.InvariantCulture);
+            textRotationSlider.Value = orientationDialAngle;
+            verticalTextBox.IsChecked = false;
+            textRotationSlider.IsEnabled = true;
+            dialCanvas.IsEnabled = true;
+            syncingTextRotation = false;
+            e.Handled = true;
+        };
+        dialCanvas.PointerMoved += (_, e) =>
+        {
+            if (e.Pointer.Captured != dialCanvas)
+                return;
+            UpdateDialKnob(DialAngleAt(e.GetPosition(dialCanvas)));
+            syncingTextRotation = true;
+            textRotationBox.Text = orientationDialAngle.ToString(CultureInfo.InvariantCulture);
+            textRotationSlider.Value = orientationDialAngle;
+            verticalTextBox.IsChecked = false;
+            syncingTextRotation = false;
+        };
+        dialCanvas.PointerReleased += (_, e) =>
+        {
+            if (e.Pointer.Captured == dialCanvas)
+                e.Pointer.Capture(null);
+        };
+        dialCanvas.KeyDown += (_, e) =>
+        {
+            if (e.Key is not (Key.Left or Key.Right))
+                return;
+            var delta = e.Key == Key.Left ? -1 : 1;
+            UpdateDialKnob(orientationDialAngle + delta);
+            syncingTextRotation = true;
+            textRotationBox.Text = orientationDialAngle.ToString(CultureInfo.InvariantCulture);
+            textRotationSlider.Value = orientationDialAngle;
+            verticalTextBox.IsChecked = false;
+            textRotationSlider.IsEnabled = true;
+            dialCanvas.IsEnabled = true;
+            syncingTextRotation = false;
+            e.Handled = true;
+        };
         textRotationSlider.PropertyChanged += (_, e) =>
         {
             if (e.Property != RangeBase.ValueProperty || syncingTextRotation)
                 return;
             syncingTextRotation = true;
-            textRotationBox.Text = ((int)Math.Round(textRotationSlider.Value)).ToString(CultureInfo.InvariantCulture);
+            var angle = (int)Math.Round(textRotationSlider.Value);
+            textRotationBox.Text = angle.ToString(CultureInfo.InvariantCulture);
+            verticalTextBox.IsChecked = false;
+            textRotationSlider.IsEnabled = true;
+            dialCanvas.IsEnabled = true;
+            UpdateDialKnob(angle);
+            syncingTextRotation = false;
+        };
+        verticalTextBox.PropertyChanged += (_, e) =>
+        {
+            if (e.Property != ToggleButton.IsCheckedProperty || syncingTextRotation)
+                return;
+            syncingTextRotation = true;
+            if (verticalTextBox.IsChecked == true)
+            {
+                textRotationBox.Text = "255";
+                textRotationSlider.IsEnabled = false;
+                dialCanvas.IsEnabled = false;
+                UpdateDialKnob(0);
+            }
+            else
+            {
+                textRotationBox.Text = "0";
+                textRotationSlider.Value = 0;
+                textRotationSlider.IsEnabled = true;
+                dialCanvas.IsEnabled = true;
+                UpdateDialKnob(0);
+            }
             syncingTextRotation = false;
         };
         textRotationBox.TextChanged += (_, _) =>
         {
-            if (syncingTextRotation
-                || !int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation)
-                || rotation is < -90 or > 90)
+            if (syncingTextRotation ||
+                !int.TryParse(textRotationBox.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out var rotation))
                 return;
             syncingTextRotation = true;
-            textRotationSlider.Value = rotation;
+            if (rotation == 255)
+            {
+                verticalTextBox.IsChecked = true;
+                textRotationSlider.IsEnabled = false;
+                dialCanvas.IsEnabled = false;
+                UpdateDialKnob(0);
+            }
+            else if (rotation is >= -90 and <= 90)
+            {
+                verticalTextBox.IsChecked = false;
+                textRotationSlider.Value = rotation;
+                textRotationSlider.IsEnabled = true;
+                dialCanvas.IsEnabled = true;
+                UpdateDialKnob(rotation);
+            }
             syncingTextRotation = false;
         };
         var currentReadingOrder = currentFillStyle.ReadingOrder;
+        var readingOrderChoices = FormatCellsDialogPlanner.CreateReadingOrderDisplayChoices(UiText.Get);
         var readingOrderBox = new ComboBox
         {
-            ItemsSource = Enum.GetNames(typeof(CellReadingOrder)),
-            SelectedItem = currentReadingOrder.ToString(),
+            ItemsSource = readingOrderChoices,
+            SelectedItem = readingOrderChoices.First(choice => choice.Value == currentReadingOrder),
             MinWidth = 180,
             HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
         };
+        readingOrderBox.ItemTemplate = new FuncDataTemplate<FormatCellsDialogReadingOrderDisplayChoice>(
+            (choice, _) => new TextBlock { Text = choice.Label },
+            supportsRecycling: true);
         AutomationProperties.SetName(readingOrderBox, UiText.Get("FormatCells_TextDirection"));
         AutomationProperties.SetAutomationId(readingOrderBox, "FormatCellsReadingOrderBox");
         ApplyFormatCellsComboBoxChrome(readingOrderBox);
@@ -18776,10 +18977,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 MergeCells: mergeCellsBox.IsChecked == true,
                 IndentLevelText: indentLevelBox.Text,
                 TextRotationText: textRotationBox.Text,
-                ReadingOrder: Enum.TryParse<CellReadingOrder>(readingOrderBox.SelectedItem as string, out var selectedReadingOrder)
-                    && Enum.IsDefined(selectedReadingOrder)
-                        ? selectedReadingOrder
-                        : currentReadingOrder,
+                ReadingOrder: readingOrderBox.SelectedItem is FormatCellsDialogReadingOrderDisplayChoice selectedReadingOrder
+                    ? selectedReadingOrder.Value
+                    : currentReadingOrder,
                 UseNormalFont: normalFont,
                 Bold: boldBox.IsChecked == true,
                 Italic: italicBox.IsChecked == true,
@@ -18965,7 +19165,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                         FormatCellsDialogAlignmentLayout.FollowupLabelTopMargin,
                         0,
                         FormatCellsDialogAlignmentLayout.LabelBottomMargin)),
+                dialCanvas,
                 textRotationSlider,
+                CreateFormatCellsCheckBoxRow(
+                    verticalTextBox,
+                    FormatCellsDialogAlignmentLayout.FollowupCheckBoxTopMargin),
                 CreateFormatCellsField(
                     UiText.Get("FormatCells_TextDirection"),
                     readingOrderBox,
@@ -25057,9 +25261,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
         AutomationProperties.SetAutomationId(dialog, "ForecastSheetCompactDialog");
 
-        // The WPF ForecastSheetDialog shows only the periods label, the box and Create/Cancel
-        // (ObjectSizeDialog.CreateSingleInputContent). The source-range summary stays in the tree for
-        // assistive tech but is collapsed so the visible layout matches.
+        // The WPF ForecastSheetDialog shows the period and optional hindcast-start fields followed
+        // by the Forecast Sheet options. The source-range summary stays in the tree for assistive
+        // tech but is collapsed so the visible layout matches.
         var sourceRangeText = new TextBlock
         {
             Text = UiText.Format(
@@ -25084,6 +25288,145 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetName(periodsBox, UiText.CreateAutomationName(UiText.Get("ForecastSheet_PeriodsAutomationName")));
         AutomationProperties.SetAutomationId(periodsBox, "ForecastPeriodsBox");
         AutomationProperties.SetHelpText(periodsBox, UiText.Get("ForecastSheet_PeriodsHelpText"));
+
+        var forecastStartBox = new TextBox
+        {
+            Text = "",
+            MinWidth = 160,
+            Margin = new Thickness(0, 0, 0, 12),
+            PlaceholderText = UiText.Get("ForecastSheet_ForecastStartWatermark"),
+        };
+        ApplyDataToolsTextBoxChrome(forecastStartBox);
+        AutomationProperties.SetName(forecastStartBox, UiText.CreateAutomationName(UiText.Get("ForecastSheet_ForecastStartLabel")));
+        AutomationProperties.SetAutomationId(forecastStartBox, "ForecastStartBox");
+        AutomationProperties.SetHelpText(forecastStartBox, UiText.Get("ForecastSheet_ForecastStartHelpText"));
+
+        var chartTypeBox = new ComboBox
+        {
+            MinWidth = 160,
+            SelectedIndex = 0,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        chartTypeBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ChartType_Line"), Tag = ChartType.Line });
+        chartTypeBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ChartType_ClusteredColumn"), Tag = ChartType.Column });
+        AutomationProperties.SetName(chartTypeBox, UiText.CreateAutomationName(UiText.Get("ChartTypePicker_ChooseChartTypeHeading")));
+        AutomationProperties.SetAutomationId(chartTypeBox, "ForecastChartTypeBox");
+        AutomationProperties.SetHelpText(chartTypeBox, UiText.Get("ChartTypePicker_ChooseChartTypeHeading"));
+
+        var confidenceIntervalCheckBox = new CheckBox
+        {
+            Content = UiText.Get("ForecastSheet_ConfidenceIntervalLabel"),
+            IsChecked = true,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        AutomationProperties.SetName(
+            confidenceIntervalCheckBox,
+            UiText.CreateAutomationName(UiText.Get("ForecastSheet_ConfidenceIntervalLabel")));
+        AutomationProperties.SetAutomationId(confidenceIntervalCheckBox, "ForecastConfidenceIntervalCheckBox");
+        AutomationProperties.SetHelpText(
+            confidenceIntervalCheckBox,
+            UiText.Get("ForecastSheet_ConfidenceIntervalHelpText"));
+
+        var confidenceLevelSlider = new Slider
+        {
+            Minimum = 1,
+            Maximum = 99,
+            Value = 95,
+            TickFrequency = 1,
+            IsSnapToTickEnabled = true,
+            Margin = new Thickness(0, 0, 0, 2),
+        };
+        AutomationProperties.SetName(
+            confidenceLevelSlider,
+            UiText.CreateAutomationName(UiText.Get("ForecastSheet_ConfidenceLevelLabel")));
+        AutomationProperties.SetAutomationId(confidenceLevelSlider, "ForecastConfidenceLevelSlider");
+        AutomationProperties.SetHelpText(
+            confidenceLevelSlider,
+            UiText.Get("ForecastSheet_ConfidenceLevelHelpText"));
+        var confidenceLevelValue = new TextBlock
+        {
+            Text = "95%",
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        confidenceLevelSlider.ValueChanged += (_, args) =>
+            confidenceLevelValue.Text = $"{(int)Math.Round(args.NewValue, MidpointRounding.AwayFromZero)}%";
+        confidenceIntervalCheckBox.IsCheckedChanged += (_, _) =>
+            confidenceLevelSlider.IsEnabled = confidenceIntervalCheckBox.IsChecked == true;
+
+        var forecastStatisticsCheckBox = new CheckBox
+        {
+            Content = UiText.Get("ForecastSheet_IncludeStatisticsLabel"),
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        AutomationProperties.SetName(
+            forecastStatisticsCheckBox,
+            UiText.CreateAutomationName(UiText.Get("ForecastSheet_IncludeStatisticsLabel")));
+        AutomationProperties.SetAutomationId(forecastStatisticsCheckBox, "ForecastIncludeStatisticsCheckBox");
+        AutomationProperties.SetHelpText(
+            forecastStatisticsCheckBox,
+            UiText.Get("ForecastSheet_IncludeStatisticsHelpText"));
+
+        var fillMissingPointsBox = new ComboBox
+        {
+            MinWidth = 160,
+            SelectedIndex = 0,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        fillMissingPointsBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_FillMissing_Interpolate"), Tag = 1 });
+        fillMissingPointsBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_FillMissing_Zero"), Tag = 0 });
+        AutomationProperties.SetName(fillMissingPointsBox, UiText.CreateAutomationName(UiText.Get("ForecastSheet_FillMissingLabel")));
+        AutomationProperties.SetAutomationId(fillMissingPointsBox, "ForecastFillMissingPointsBox");
+        AutomationProperties.SetHelpText(fillMissingPointsBox, UiText.Get("ForecastSheet_FillMissingHelpText"));
+
+        var duplicateAggregationBox = new ComboBox
+        {
+            MinWidth = 160,
+            SelectedIndex = 0,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_Average"), Tag = 0 });
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_Sum"), Tag = 7 });
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_Count"), Tag = 2 });
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_CountA"), Tag = 3 });
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_Min"), Tag = 6 });
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_Max"), Tag = 4 });
+        duplicateAggregationBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_Aggregation_Median"), Tag = 5 });
+        AutomationProperties.SetName(duplicateAggregationBox, UiText.CreateAutomationName(UiText.Get("ForecastSheet_AggregationLabel")));
+        AutomationProperties.SetAutomationId(duplicateAggregationBox, "ForecastDuplicateAggregationBox");
+        AutomationProperties.SetHelpText(duplicateAggregationBox, UiText.Get("ForecastSheet_AggregationHelpText"));
+
+        var seasonalityBox = new ComboBox
+        {
+            MinWidth = 160,
+            SelectedIndex = 0,
+            Margin = new Thickness(0, 0, 0, 8),
+        };
+        seasonalityBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_SeasonalityAutomatic") });
+        seasonalityBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_SeasonalityNone") });
+        seasonalityBox.Items.Add(new ComboBoxItem { Content = UiText.Get("ForecastSheet_SeasonalityManual") });
+        AutomationProperties.SetName(seasonalityBox, UiText.CreateAutomationName(UiText.Get("ForecastSheet_SeasonalityLabel")));
+        AutomationProperties.SetAutomationId(seasonalityBox, "ForecastSeasonalityModeBox");
+        AutomationProperties.SetHelpText(seasonalityBox, UiText.Get("ForecastSheet_SeasonalityHelpText"));
+        var manualSeasonalityBox = new TextBox
+        {
+            Text = "12",
+            MinWidth = 160,
+            IsEnabled = false,
+            Margin = new Thickness(0, 0, 0, 12),
+        };
+        ApplyDataToolsTextBoxChrome(manualSeasonalityBox);
+        AutomationProperties.SetName(
+            manualSeasonalityBox,
+            UiText.CreateAutomationName(UiText.Get("ForecastSheet_SeasonalityManual")));
+        AutomationProperties.SetAutomationId(manualSeasonalityBox, "ForecastManualSeasonalityBox");
+        AutomationProperties.SetHelpText(manualSeasonalityBox, UiText.Get("ForecastSheet_SeasonalityManualHelpText"));
+        int GetSeasonalityOption() => seasonalityBox.SelectedIndex switch
+        {
+            1 => 0,
+            2 => ForecastSheetPlanner.TryParseSeasonalityPeriod(manualSeasonalityBox.Text, out var period) ? period : -1,
+            _ => 1,
+        };
 
         // WPF reports an invalid period count in a warning box. This shell keeps its inline message,
         // but only while the plan is invalid; the window grows by a fixed band to make room for it.
@@ -25130,7 +25473,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             ForecastSheetPlanner.CreatePlan(
                 _session.Workbook,
                 _session.SelectedRange,
-                periodsBox.Text);
+                periodsBox.Text,
+                chartTypeBox.SelectedIndex == 1 ? ChartType.Column : ChartType.Line,
+                confidenceIntervalCheckBox.IsChecked == true,
+                confidenceLevelSlider.Value / 100d,
+                GetSeasonalityOption(),
+                forecastStatisticsCheckBox.IsChecked == true,
+                (fillMissingPointsBox.SelectedItem as ComboBoxItem)?.Tag is int completion ? completion : 1,
+                (duplicateAggregationBox.SelectedItem as ComboBoxItem)?.Tag is int aggregation ? aggregation : 0,
+                forecastStartBox.Text);
 
         void ShowForecastSheetError(bool visible)
         {
@@ -25162,8 +25513,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 errorText.Text = FormatForecastSheetPlanError(forecastPlan);
                 ShowForecastSheetError(true);
-                periodsBox.Focus();
-                periodsBox.SelectAll();
+                var invalidInput = forecastPlan.Status == ForecastSheetPlanStatus.InvalidSeasonality
+                    ? manualSeasonalityBox
+                    : forecastPlan.Status == ForecastSheetPlanStatus.InvalidForecastStart
+                        ? forecastStartBox
+                    : periodsBox;
+                invalidInput.Focus();
+                invalidInput.SelectAll();
                 return;
             }
 
@@ -25174,6 +25530,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         createButton.Click += (_, _) => Accept();
         cancelButton.Click += (_, _) => dialog.Close();
         periodsBox.TextChanged += (_, _) => RefreshPlanStatus();
+        forecastStartBox.TextChanged += (_, _) => RefreshPlanStatus();
+        seasonalityBox.SelectionChanged += (_, _) =>
+        {
+            manualSeasonalityBox.IsEnabled = seasonalityBox.SelectedIndex == 2;
+            RefreshPlanStatus();
+        };
+        manualSeasonalityBox.TextChanged += (_, _) => RefreshPlanStatus();
         dialog.KeyDown += (_, e) =>
         {
             if (e.Key == Key.Enter)
@@ -25201,9 +25564,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         };
 
         RefreshPlanStatus();
-        // WPF ObjectSizeDialog.CreateSingleInputContent: StackPanel { Margin = 16 } stacking the
-        // label (4px above the box), the box (12px above the buttons) and the right-aligned button
-        // row. The periods box stays ahead of the buttons in the logical order, as in WPF.
+        // Mirrors the WPF Forecast Sheet dialog's periods field, chart-type field and right-aligned
+        // Create/Cancel row. The periods box remains first in keyboard order.
         dialog.Content = new StackPanel
         {
             Margin = new Thickness(16),
@@ -25213,6 +25575,30 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 CreateForecastSheetField(
                     StripDisplayMnemonic(UiText.Get("ForecastSheet_PeriodsLabel")),
                     periodsBox),
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ForecastSheet_ForecastStartLabel")),
+                    forecastStartBox),
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ChartTypePicker_ChooseChartTypeHeading")),
+                    chartTypeBox),
+                confidenceIntervalCheckBox,
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ForecastSheet_ConfidenceLevelLabel")),
+                    confidenceLevelSlider),
+                confidenceLevelValue,
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ForecastSheet_SeasonalityLabel")),
+                    seasonalityBox),
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ForecastSheet_SeasonalityPeriodLabel")),
+                    manualSeasonalityBox),
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ForecastSheet_FillMissingLabel")),
+                    fillMissingPointsBox),
+                CreateForecastSheetField(
+                    StripDisplayMnemonic(UiText.Get("ForecastSheet_AggregationLabel")),
+                    duplicateAggregationBox),
+                forecastStatisticsCheckBox,
                 errorText,
                 buttonRow,
             },

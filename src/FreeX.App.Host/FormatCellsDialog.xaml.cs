@@ -26,6 +26,7 @@ public partial class FormatCellsDialog : Window
     private readonly string? _numberPreviewText;
     private bool _syncingNumberControls;
     private bool _syncingRotationControls;
+    private int _lastNonVerticalRotation;
     private bool _borderPresetClearRequested;
     private CellBorder? _borderPresetOutline;
     private CellBorder? _borderPresetInside;
@@ -169,10 +170,19 @@ public partial class FormatCellsDialog : Window
         DlgShrinkToFitCheck.IsChecked = s.ShrinkToFit;
         DlgMergeCellsCheck.IsChecked = _initialMergeCells;
         DlgIndentLevelBox.Text = s.IndentLevel.ToString();
+        _lastNonVerticalRotation = s.TextRotation == 255 ? 0 : s.TextRotation;
+        _syncingRotationControls = true;
+        DlgVerticalTextCheck.IsChecked = s.TextRotation == 255;
         DlgTextRotationBox.Text = s.TextRotation.ToString();
-        DlgTextRotationSlider.Value = s.TextRotation == 255 ? 0 : s.TextRotation;
-        DlgReadingOrderBox.ItemsSource = Enum.GetNames(typeof(CellReadingOrder));
-        DlgReadingOrderBox.SelectedItem = s.ReadingOrder.ToString();
+        DlgTextRotationSlider.Value = _lastNonVerticalRotation;
+        DlgTextOrientationDial.Value = _lastNonVerticalRotation;
+        SetRotationControlsEnabled(s.TextRotation != 255);
+        _syncingRotationControls = false;
+        var readingOrderChoices = FormatCellsDialogPlanner.CreateReadingOrderDisplayChoices(UiText.Get);
+        DlgReadingOrderBox.ItemsSource = readingOrderChoices;
+        DlgReadingOrderBox.DisplayMemberPath = nameof(FormatCellsDialogReadingOrderDisplayChoice.Label);
+        DlgReadingOrderBox.SelectedValuePath = nameof(FormatCellsDialogReadingOrderDisplayChoice.Value);
+        DlgReadingOrderBox.SelectedValue = s.ReadingOrder;
 
         PopulateBorder(DlgBorderTopStyleBox, DlgBorderTopColorBox, s.BorderTop, _theme);
         PopulateBorder(DlgBorderRightStyleBox, DlgBorderRightColorBox, s.BorderRight, _theme);
@@ -225,24 +235,96 @@ public partial class FormatCellsDialog : Window
 
     private void DlgTextRotationSlider_ValueChanged(object sender, RoutedPropertyChangedEventArgs<double> e)
     {
-        if (_syncingRotationControls || DlgTextRotationBox is null)
+        if (_syncingRotationControls || DlgTextRotationBox is null || DlgVerticalTextCheck.IsChecked == true)
             return;
 
         _syncingRotationControls = true;
-        DlgTextRotationBox.Text = ((int)Math.Round(e.NewValue)).ToString();
-        _syncingRotationControls = false;
+        try
+        {
+            var rotation = (int)Math.Round(e.NewValue);
+            _lastNonVerticalRotation = rotation;
+            if (!ReferenceEquals(sender, DlgTextRotationSlider))
+                DlgTextRotationSlider.Value = rotation;
+            if (!ReferenceEquals(sender, DlgTextOrientationDial))
+                DlgTextOrientationDial.Value = rotation;
+            DlgTextRotationBox.Text = rotation.ToString();
+        }
+        finally
+        {
+            _syncingRotationControls = false;
+        }
     }
 
     private void DlgTextRotationBox_TextChanged(object sender, TextChangedEventArgs e)
     {
         if (_syncingRotationControls || DlgTextRotationSlider is null
-            || !int.TryParse(DlgTextRotationBox.Text, out var rotation)
-            || rotation is < -90 or > 90)
+            || !int.TryParse(DlgTextRotationBox.Text, out var rotation))
             return;
 
         _syncingRotationControls = true;
-        DlgTextRotationSlider.Value = rotation;
-        _syncingRotationControls = false;
+        try
+        {
+            if (rotation == 255)
+            {
+                DlgVerticalTextCheck.IsChecked = true;
+                DlgTextRotationSlider.Value = 0;
+                DlgTextOrientationDial.Value = 0;
+                SetRotationControlsEnabled(false);
+            }
+            else if (rotation is >= -90 and <= 90)
+            {
+                _lastNonVerticalRotation = rotation;
+                DlgVerticalTextCheck.IsChecked = false;
+                DlgTextRotationSlider.Value = rotation;
+                DlgTextOrientationDial.Value = rotation;
+                SetRotationControlsEnabled(true);
+            }
+        }
+        finally
+        {
+            _syncingRotationControls = false;
+        }
+    }
+
+    private void DlgVerticalTextCheck_Changed(object sender, RoutedEventArgs e)
+    {
+        if (_syncingRotationControls || DlgTextRotationBox is null)
+            return;
+
+        _syncingRotationControls = true;
+        try
+        {
+            if (DlgVerticalTextCheck.IsChecked == true)
+            {
+                if (int.TryParse(DlgTextRotationBox.Text, out var currentRotation)
+                    && currentRotation is >= -90 and <= 90)
+                    _lastNonVerticalRotation = currentRotation;
+
+                DlgTextRotationBox.Text = "255";
+                DlgTextRotationSlider.Value = 0;
+                DlgTextOrientationDial.Value = 0;
+                SetRotationControlsEnabled(false);
+            }
+            else
+            {
+                var rotation = Math.Clamp(_lastNonVerticalRotation, -90, 90);
+                DlgTextRotationBox.Text = rotation.ToString();
+                DlgTextRotationSlider.Value = rotation;
+                DlgTextOrientationDial.Value = rotation;
+                SetRotationControlsEnabled(true);
+            }
+        }
+        finally
+        {
+            _syncingRotationControls = false;
+        }
+    }
+
+    private void SetRotationControlsEnabled(bool enabled)
+    {
+        DlgTextRotationSlider.IsEnabled = enabled;
+        DlgTextOrientationDial.IsEnabled = enabled;
+        DlgTextRotationBox.IsEnabled = enabled;
     }
 
     private void FontStyleList_SelectionChanged(object sender, SelectionChangedEventArgs e)
@@ -347,7 +429,9 @@ public partial class FormatCellsDialog : Window
                 DlgTextRotationBox.Text,
                 _initialMergeCells,
                 DlgMergeCellsCheck.IsChecked,
-                DlgReadingOrderBox.SelectedItem as string),
+                DlgReadingOrderBox.SelectedValue is CellReadingOrder readingOrder
+                    ? readingOrder.ToString()
+                    : null),
             Border: new FormatCellsDialogBorderInput(
                 DlgBorderLineColorBox.Text,
                 new FormatCellsDialogBorderSideInput(SelectedBorderStyle(DlgBorderTopStyleBox.SelectedItem).ToString(), DlgBorderTopColorBox.Text),

@@ -221,15 +221,31 @@ public sealed class ForecastEtsFormulaTests
     [InlineData("=FORECAST.ETS(6,{10,20,30},{1,2,5},0)", "#NUM!")]
     [InlineData("=FORECAST.ETS(4,{10,20},{1,2,3},0)", "#N/A")]
     [InlineData("=FORECAST.ETS(2,{10,20,30},{1,2,3},0)", "#NUM!")]
-    [InlineData("=FORECAST.ETS(3,{10,20,30},{0,1,2},0)", "#NUM!")]
-    [InlineData("=FORECAST.ETS.CONFINT(3,{10,20,30},{0,1,2})", "#NUM!")]
-    [InlineData("=FORECAST.ETS.SEASONALITY({10,20,30},{0,1,2})", "#NUM!")]
-    [InlineData("=FORECAST.ETS.STAT({10,20,30},{0,1,2},1)", "#NUM!")]
+    [InlineData("=FORECAST.ETS(3,{4,8,10},{1,1,2},0,1,0)", "#NUM!")]
+    [InlineData("=FORECAST.ETS(3,{4,8},{1,2},0,1,0)", "#NUM!")]
     public void ForecastEts_ValidatesSeasonalityTimelineAndTarget(string formula, string expected)
     {
         var result = _evaluator.Evaluate(formula, _sheet);
 
         result.Should().BeOfType<ErrorValue>().Which.Code.Should().Be(expected);
+    }
+
+    [Fact]
+    public void ForecastEts_ZeroTimelineValuesMatchMicrosoftExcel()
+    {
+        // Excel 16.0 build 20625 accepts a numeric timeline starting at zero.
+        _evaluator.Evaluate("=FORECAST.ETS(3,{10,20,30},{0,1,2},0)", _sheet)
+            .Should().Be(new NumberValue(40));
+        _evaluator.Evaluate("=FORECAST.ETS.CONFINT(3,{10,20,30},{0,1,2})", _sheet)
+            .Should().Be(new NumberValue(0));
+        _evaluator.Evaluate("=FORECAST.ETS.SEASONALITY({10,20,30},{0,1,2})", _sheet)
+            .Should().Be(new NumberValue(0));
+        _evaluator.Evaluate("=FORECAST.ETS.STAT({10,20,30},{0,1,2},1)", _sheet)
+            .Should().Be(new NumberValue(0.9));
+        _evaluator.Evaluate("=FORECAST.ETS.STAT({10,20,30},{0,1,2},2)", _sheet)
+            .Should().Be(new NumberValue(0.001));
+        _evaluator.Evaluate("=FORECAST.ETS.STAT({10,20,30},{0,1,2},3)", _sheet)
+            .Should().Be(new NumberValue(Math.BitIncrement(1d) - 1d));
     }
 
     [Fact]
@@ -243,7 +259,6 @@ public sealed class ForecastEtsFormulaTests
     }
 
     [Theory]
-    [InlineData(0, 14)]
     [InlineData(1, 14)]
     [InlineData(2, 0)]
     [InlineData(3, 0)]

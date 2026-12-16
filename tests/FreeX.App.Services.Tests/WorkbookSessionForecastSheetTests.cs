@@ -15,7 +15,7 @@ public sealed class WorkbookSessionForecastSheetTests
         result.Success.Should().BeTrue();
         workbook.SheetCount.Should().Be(2);
 
-        var forecast = workbook.GetSheetAt(1);
+        var forecast = workbook.GetSheetAt(0);
         forecast.Name.Should().Be("Forecast");
         AssertForecastData(forecast);
 
@@ -44,14 +44,14 @@ public sealed class WorkbookSessionForecastSheetTests
         var result = session.ExecuteForecastSheetPlan(plan);
 
         result.Success.Should().BeTrue();
-        var forecast = workbook.GetSheetAt(1);
+        var forecast = workbook.GetSheetAt(0);
         forecast.GetValue(7, 3).Should().Be(new NumberValue(3));
         forecast.GetValue(7, 4).Should().Be(new NumberValue(3));
         forecast.GetValue(7, 5).Should().Be(new NumberValue(3));
         forecast.GetValue(8, 1).Should().Be(new NumberValue(7));
-        GetNumber(forecast, 8, 3).Should().BeApproximately(3.9333333333, 0.000000001);
-        GetNumber(forecast, 9, 3).Should().BeApproximately(3.6761904762, 0.000000001);
-        GetNumber(forecast, 10, 3).Should().BeApproximately(3.4190476190, 0.000000001);
+        GetNumber(forecast, 8, 3).Should().BeApproximately(3.1699570280167646, 0.000000001);
+        GetNumber(forecast, 9, 3).Should().BeApproximately(2.865388124499119, 0.000000001);
+        GetNumber(forecast, 10, 3).Should().BeApproximately(2.5608192209814735, 0.000000001);
         GetNumber(forecast, 8, 4).Should().BeLessThan(GetNumber(forecast, 8, 3));
         GetNumber(forecast, 8, 5).Should().BeGreaterThan(GetNumber(forecast, 8, 3));
         forecast.ColumnWidths[4].Should().BeGreaterThanOrEqualTo(21);
@@ -70,7 +70,7 @@ public sealed class WorkbookSessionForecastSheetTests
         var (session, workbook, plan) = CreateForecastSheetSession();
 
         session.ExecuteForecastSheetPlan(plan).Success.Should().BeTrue();
-        var forecastSheetId = workbook.GetSheetAt(1).Id;
+        var forecastSheetId = workbook.GetSheetAt(0).Id;
 
         var undo = session.UndoLastEdit();
 
@@ -83,7 +83,7 @@ public sealed class WorkbookSessionForecastSheetTests
 
         redo.Success.Should().BeTrue();
         workbook.SheetCount.Should().Be(2);
-        var recreatedForecast = workbook.GetSheetAt(1);
+        var recreatedForecast = workbook.GetSheetAt(0);
         recreatedForecast.Name.Should().Be("Forecast");
         AssertForecastData(recreatedForecast);
         session.ActiveSheet.Id.Should().Be(recreatedForecast.Id);
@@ -146,14 +146,14 @@ public sealed class WorkbookSessionForecastSheetTests
         forecast.GetValue(4, 5).Should().Be(new NumberValue(30));
         forecast.GetValue(5, 1).Should().Be(new NumberValue(4));
         forecast.GetValue(5, 3).Should().Be(new NumberValue(40));
-        forecast.GetCell(5, 3)!.FormulaText.Should().Be("FORECAST.LINEAR(A5,B2:B4,A2:A4)");
-        forecast.GetCell(5, 4)!.FormulaText.Should().Be("C5-CONFIDENCE.NORM(0.05,STEYX(B2:B4,A2:A4),COUNT(A2:A4))");
-        forecast.GetCell(5, 5)!.FormulaText.Should().Be("C5+CONFIDENCE.NORM(0.05,STEYX(B2:B4,A2:A4),COUNT(A2:A4))");
+        forecast.GetCell(5, 3)!.FormulaText.Should().Be("FORECAST.ETS(A5,B2:B4,A2:A4)");
+        forecast.GetCell(5, 4)!.FormulaText.Should().Be("C5-FORECAST.ETS.CONFINT(A5,B2:B4,A2:A4)");
+        forecast.GetCell(5, 5)!.FormulaText.Should().Be("C5+FORECAST.ETS.CONFINT(A5,B2:B4,A2:A4)");
         forecast.GetValue(6, 1).Should().Be(new NumberValue(5));
         forecast.GetValue(6, 3).Should().Be(new NumberValue(50));
-        forecast.GetCell(6, 3)!.FormulaText.Should().Be("FORECAST.LINEAR(A6,B2:B4,A2:A4)");
-        forecast.GetCell(6, 4)!.FormulaText.Should().Be("C6-CONFIDENCE.NORM(0.05,STEYX(B2:B4,A2:A4),COUNT(A2:A4))");
-        forecast.GetCell(6, 5)!.FormulaText.Should().Be("C6+CONFIDENCE.NORM(0.05,STEYX(B2:B4,A2:A4),COUNT(A2:A4))");
+        forecast.GetCell(6, 3)!.FormulaText.Should().Be("FORECAST.ETS(A6,B2:B4,A2:A4)");
+        forecast.GetCell(6, 4)!.FormulaText.Should().Be("C6-FORECAST.ETS.CONFINT(A6,B2:B4,A2:A4)");
+        forecast.GetCell(6, 5)!.FormulaText.Should().Be("C6+FORECAST.ETS.CONFINT(A6,B2:B4,A2:A4)");
         forecast.Charts.Should().HaveCount(1);
         forecast.Charts[0].DataRange.Should().Be(Range(forecast.Id, 1, 1, 6, 5));
     }

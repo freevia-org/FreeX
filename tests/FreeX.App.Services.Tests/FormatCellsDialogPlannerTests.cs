@@ -10,6 +10,21 @@ namespace FreeX.App.Services.Tests;
 public sealed class FormatCellsDialogPlannerTests
 {
     [Fact]
+    public void ReadingOrderChoices_UseExcelLabelsAndRetainSemanticValues()
+    {
+        var choices = FormatCellsDialogPlanner.CreateReadingOrderDisplayChoices(key => $"label:{key}");
+
+        choices.Select(choice => choice.Value).Should().Equal(
+            CellReadingOrder.Context,
+            CellReadingOrder.LeftToRight,
+            CellReadingOrder.RightToLeft);
+        choices.Select(choice => choice.Label).Should().Equal(
+            "label:FormatCells_ReadingOrderContext",
+            "label:FormatCells_ReadingOrderLeftToRight",
+            "label:FormatCells_ReadingOrderRightToLeft");
+    }
+
+    [Fact]
     public void AlignmentLayout_UsesWpfDialogSpacingContract()
     {
         FormatCellsDialogAlignmentLayout.ContentInset.Should().Be(8);

@@ -3306,6 +3306,15 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(dialog, \"ForecastSheetCompactDialog\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(sourceRangeText, \"ForecastSheetSourceRangeSummaryText\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(periodsBox, \"ForecastPeriodsBox\");");
+        source.Should().Contain("AutomationProperties.SetAutomationId(chartTypeBox, \"ForecastChartTypeBox\");");
+        source.Should().Contain("AutomationProperties.SetAutomationId(confidenceIntervalCheckBox, \"ForecastConfidenceIntervalCheckBox\");");
+        source.Should().Contain("AutomationProperties.SetAutomationId(confidenceLevelSlider, \"ForecastConfidenceLevelSlider\");");
+        source.Should().Contain("confidenceLevelSlider.Value / 100d");
+        source.Should().Contain("AutomationProperties.SetAutomationId(seasonalityBox, \"ForecastSeasonalityModeBox\");");
+        source.Should().Contain("AutomationProperties.SetAutomationId(manualSeasonalityBox, \"ForecastManualSeasonalityBox\");");
+        source.Should().Contain("GetSeasonalityOption()");
+        source.Should().Contain("UiText.Get(\"ChartType_Line\")");
+        source.Should().Contain("UiText.Get(\"ChartType_ClusteredColumn\")");
         source.Should().Contain("AutomationProperties.SetAutomationId(errorText, \"ForecastSheetErrorText\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(createButton, \"ForecastSheetCreateButton\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(cancelButton, \"ForecastSheetCancelButton\");");
@@ -3313,8 +3322,10 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_session.Workbook");
         source.Should().Contain("_session.SelectedRange");
         source.Should().Contain("periodsBox.Text");
+        source.Should().Contain("chartTypeBox.SelectedIndex == 1 ? ChartType.Column : ChartType.Line");
         source.Should().Contain("_session.ExecuteForecastSheetPlan(plan)");
         source.Should().Contain("StripDisplayMnemonic(UiText.Get(\"ForecastSheet_PeriodsLabel\")),");
+        source.Should().Contain("StripDisplayMnemonic(UiText.Get(\"ChartTypePicker_ChooseChartTypeHeading\")),");
 
         sessionSource.Should().Contain("public WorkbookCellEditResult ExecuteForecastSheetPlan(ForecastSheetPlan plan)");
         parityCaptureSource.Should().Contain("(\"dialog.ForecastSheet\", () => ShowForecastSheetParityDialogAsync()),");
@@ -6087,6 +6098,28 @@ public sealed class AvaloniaShellSourceTests
         catalogSource.Should().Contain($"WorkbookShortcutRoute.{routeName}");
         foreach (var marker in expectedMarkers)
             catalogSource.Should().Contain(marker);
+    }
+
+    [Fact]
+    public void FormatCellsAlignment_OffersSynchronizedOrientationDialAndVerticalText()
+    {
+        var source = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Avalonia", "MainWindow.cs"));
+
+        source.Should().Contain("UiText.Get(\"FormatCells_OrientationDial\")");
+        source.Should().Contain("AutomationProperties.SetAutomationId(dialCanvas, \"FormatCellsOrientationDial\")");
+        source.Should().Contain("dialCanvas.PointerPressed +=");
+        source.Should().Contain("dialCanvas.PointerMoved +=");
+        source.Should().Contain("textRotationBox.Text = orientationDialAngle.ToString(CultureInfo.InvariantCulture);");
+        source.Should().Contain("UpdateDialKnob(rotation);");
+        source.Should().Contain("UiText.Get(\"FormatCells_VerticalTextControl\")");
+        source.Should().Contain("\"FormatCellsVerticalTextBox\",");
+        source.Should().Contain("textRotationBox.Text = \"255\";");
+        source.Should().Contain("TextRotationText: textRotationBox.Text");
+        source.Should().Contain("var readingOrderChoices = FormatCellsDialogPlanner.CreateReadingOrderDisplayChoices(UiText.Get);");
+        source.Should().Contain("FormatCellsDialogReadingOrderDisplayChoice>(");
+        source.Should().Contain("choice => choice.Value == currentReadingOrder");
+        source.Should().NotContain("ItemsSource = Enum.GetNames(typeof(CellReadingOrder))");
+        source.Should().Contain("ReadingOrder: readingOrderBox.SelectedItem is FormatCellsDialogReadingOrderDisplayChoice selectedReadingOrder");
     }
 
     /// <summary>
