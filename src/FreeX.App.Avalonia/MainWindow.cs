@@ -10795,25 +10795,76 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (_optionsRuntimeSession.LiveOptions.ShowQuickAnalysisOptionsOnSelection &&
                 range.CellCount > 1 && hasBottomEdge && hasRightEdge)
             {
-                var quickButton = new Button
+                var rowHeaderWidth = headerOffset > 0 ? GetRowHeaderWidth(_session.Viewport, zoomFactor) : 0;
+                var columnHeaderHeight = headerOffset > 0 ? GetColumnHeaderHeight(_session.Viewport, zoomFactor) : 0;
+                var selectionLeft = rowHeaderWidth;
+                for (var index = 0; index < colIndex; index++)
+                    selectionLeft += GetDisplayedColumnWidth(colMetrics[index], zoomFactor);
+                var selectionRight = selectionLeft;
+                for (var index = colIndex; index < colIndex + colSpan; index++)
+                    selectionRight += GetDisplayedColumnWidth(colMetrics[index], zoomFactor);
+
+                var selectionTop = columnHeaderHeight;
+                for (var index = 0; index < rowIndex; index++)
+                    selectionTop += GetDisplayedRowHeight(rowMetrics[index], zoomFactor);
+                var selectionBottom = selectionTop;
+                for (var index = rowIndex; index < rowIndex + rowSpan; index++)
+                    selectionBottom += GetDisplayedRowHeight(rowMetrics[index], zoomFactor);
+
+                var hostBounds = _sheetGridHost.Bounds;
+                var viewportWidth = hostBounds.Width > 0
+                    ? hostBounds.Width
+                    : CalculateDisplayedGridWidth(_session.Viewport, headerOffset > 0, zoomFactor);
+                var viewportHeight = hostBounds.Height > 0
+                    ? hostBounds.Height
+                    : CalculateDisplayedGridHeight(_session.Viewport, headerOffset > 0, zoomFactor);
+                var affordance = QuickAnalysisAffordancePlanner.Calculate(
+                    enabled: true,
+                    selectionEligible: true,
+                    hasVisibleRightEdge: hasRightEdge,
+                    hasVisibleBottomEdge: hasBottomEdge,
+                    selectionBounds: new QuickAnalysisAffordanceRect(
+                        selectionLeft,
+                        selectionTop,
+                        selectionRight - selectionLeft,
+                        selectionBottom - selectionTop),
+                    viewportBounds: new QuickAnalysisAffordanceRect(0, 0, viewportWidth, viewportHeight),
+                    buttonSize: 24);
+
+                if (affordance is { } buttonBounds)
                 {
-                    Content = "⚡",
-                    Width = 24,
-                    Height = 24,
-                    Padding = new Thickness(0),
-                    Background = Brushes.White,
-                    BorderBrush = SelectionBorder,
-                    BorderThickness = new Thickness(1),
-                    HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
-                    VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
-                    Margin = new Thickness(0, 0, -24, -24),
-                    ZIndex = 102,
-                };
-                AutomationProperties.SetAutomationId(quickButton, "QuickAnalysisSelectionButton");
-                quickButton.Click += (_, _) => RunGuarded(ShowQuickAnalysisDialogAsync);
-                AvaloniaGrid.SetRow(quickButton, rowIndex + rowSpan - 1 + headerOffset);
-                AvaloniaGrid.SetColumn(quickButton, colIndex + colSpan - 1 + headerOffset);
-                grid.Children.Add(quickButton);
+                    var quickOverlay = new Canvas
+                    {
+                        Width = CalculateDisplayedGridWidth(_session.Viewport, headerOffset > 0, zoomFactor),
+                        Height = CalculateDisplayedGridHeight(_session.Viewport, headerOffset > 0, zoomFactor),
+                        HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+                        VerticalAlignment = AvaloniaVerticalAlignment.Top,
+                        ClipToBounds = false,
+                        ZIndex = 102,
+                    };
+                    AutomationProperties.SetAutomationId(quickOverlay, "QuickAnalysisSelectionOverlay");
+
+                    var quickButton = new Button
+                    {
+                        Content = "⚡",
+                        Width = buttonBounds.Width,
+                        Height = buttonBounds.Height,
+                        Padding = new Thickness(0),
+                        Background = Brushes.White,
+                        BorderBrush = SelectionBorder,
+                        BorderThickness = new Thickness(1),
+                        HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
+                        VerticalAlignment = AvaloniaVerticalAlignment.Top,
+                    };
+                    AutomationProperties.SetAutomationId(quickButton, "QuickAnalysisSelectionButton");
+                    quickButton.Click += (_, _) => RunGuarded(ShowQuickAnalysisDialogAsync);
+                    Canvas.SetLeft(quickButton, buttonBounds.Left);
+                    Canvas.SetTop(quickButton, buttonBounds.Top);
+                    quickOverlay.Children.Add(quickButton);
+                    AvaloniaGrid.SetRowSpan(quickOverlay, grid.RowDefinitions.Count);
+                    AvaloniaGrid.SetColumnSpan(quickOverlay, grid.ColumnDefinitions.Count);
+                    grid.Children.Add(quickOverlay);
+                }
             }
 
             if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
