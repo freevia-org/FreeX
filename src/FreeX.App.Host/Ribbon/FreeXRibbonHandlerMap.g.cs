@@ -443,6 +443,7 @@ public partial class MainWindow
             ["Percent Style"] = new(static (owner, sender, eventArgs) => owner.PercentBtn_Click(sender, eventArgs), nameof(PercentBtn_Click)),
             ["Percentage"] = new(static (owner, sender, eventArgs) => owner.ChartDataLabelPercentageBtn_Click(sender, eventArgs), nameof(ChartDataLabelPercentageBtn_Click)),
             ["Picture"] = new(static (owner, sender, eventArgs) => owner.PastePictureMenuItem_Click(sender, eventArgs), nameof(PastePictureMenuItem_Click)),
+            ["Object"] = new(static (owner, sender, eventArgs) => owner.InsertObjectBtn_Click(sender, eventArgs), nameof(InsertObjectBtn_Click)),
             ["Pictures"] = new(static (owner, sender, eventArgs) => owner.PicturesBtn_Click(sender, eventArgs), nameof(PicturesBtn_Click)),
             ["Pie Chart"] = new(static (owner, sender, eventArgs) => owner.ChartPieMenuItem_Click(sender, eventArgs), nameof(ChartPieMenuItem_Click)),
             [FreeXRibbonCommandIds.PivotChartInsert] = new(static (owner, sender, eventArgs) => owner.PivotChartBtn_Click(sender, eventArgs), nameof(PivotChartBtn_Click)),

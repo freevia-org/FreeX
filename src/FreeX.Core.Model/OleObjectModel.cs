@@ -1,17 +1,26 @@
 namespace FreeX.Core.Model;
 
 /// <summary>
-/// An embedded or linked OLE object (for example an embedded Word document, PDF, or packaged file)
-/// loaded from a worksheet's <c>oleObjects</c> block. FreeX cannot activate or edit the object, but,
-/// like Excel when the server application is missing, it shows the object's cached preview picture
-/// (its "presentation" image, usually an EMF) at the object's anchor. The OLE package parts
-/// themselves are round-tripped verbatim by the XLSX preservation layer, so this model is display
-/// state only and is never written back.
+/// An embedded or linked worksheet OLE object. Imported objects retain their original package parts;
+/// newly inserted generic packages carry their payload and preview for XLSX authoring. FreeX displays
+/// the cached preview and does not activate the OLE server.
 /// </summary>
 public sealed class OleObjectModel
 {
+    /// <summary>Stable identity for command history and package writing.</summary>
+    public Guid Id { get; init; } = Guid.NewGuid();
+
     /// <summary>The OLE server program id (for example <c>Word.Document.12</c> or <c>Package</c>).</summary>
     public string? ProgId { get; set; }
+
+    /// <summary>The embedded package's leaf file name, when FreeX created the object.</summary>
+    public string? FileName { get; set; }
+
+    /// <summary>Valid CFB/OLE persistence bytes for a newly embedded generic Package object.</summary>
+    public byte[]? EmbeddedPackageBytes { get; set; }
+
+    /// <summary>Whether this object came from an existing package and should be preserved verbatim.</summary>
+    public bool IsSourceLoaded { get; set; }
 
     /// <summary>The drawing shape id that ties the object to its legacy VML shape.</summary>
     public uint? ShapeId { get; set; }

@@ -524,6 +524,11 @@ public class ProtectionGuardCoverageTests
                     new CellAddress(sheet.Id, 1, 1),
                     FormControlKind.CheckBox),
 
+            ["InsertOleObjectCommand"] = (wb, sheet) =>
+                new InsertOleObjectCommand(sheet.Id, new CellAddress(sheet.Id, 1, 1),
+                    new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(1, 0, 1, 0)),
+                    "sample.dat", [1], [1]),
+
             // R91-io-clipboard-image-formats-5-2: pasting a floating picture anchored inside the
             // copied range is EditObjects-gated, mirroring InsertPictureCommand/PasteMergedRegionsCommand.
             ["PastePicturesCommand"] = (wb, sheet) =>

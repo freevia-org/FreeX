@@ -167,6 +167,7 @@ internal sealed record AvaloniaRibbonHostCallbacks
 
     /// <summary>Insert ▸ Picture — choose an image file and place it on the sheet.</summary>
     public Action? InsertPicture { get; init; }
+    public Action? InsertObject { get; init; }
 
     /// <summary>Insert ▸ Shapes — insert the selected gallery shape at the active cell.</summary>
     public Action<DrawingShapeKind>? InsertShape { get; init; }
@@ -460,6 +461,7 @@ internal static class AvaloniaRibbonComposition
         Bind("PivotTable", callbacks.InsertPivotTable);
         Bind(FreeXRibbonCommandIds.InsertRecommendedPivotTables, callbacks.InsertRecommendedPivotTables);
         Bind("Pictures", callbacks.InsertPicture);
+        Bind("Object", callbacks.InsertObject);
         if (callbacks.InsertShape is { } insertShape)
         {
             Bind("Shapes", () => insertShape(DrawingInsertionPlanner.DefaultShape));
