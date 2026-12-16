@@ -44,14 +44,18 @@ public static class OleObjectAnchorPlanner
             !ViewportGeometryPlanner.TryGetCellBounds(viewport, cell.Row, cell.Col, settings, out var bounds))
             return false;
 
-        var x = (point.X - bounds.Left) / settings.EffectiveScale * DrawingObjectViewportPlanner.EmusPerPixel;
-        var y = (point.Y - bounds.Top) / settings.EffectiveScale * DrawingObjectViewportPlanner.EmusPerPixel;
+        // Snap to whole 100%-zoom pixels: Excel's legacy VML anchor (x:Anchor) stores pixel
+        // offsets, so a sub-pixel offset from a zoomed drag could not be saved for Excel-made objects.
+        var px = Math.Round((point.X - bounds.Left) / settings.EffectiveScale, MidpointRounding.AwayFromZero);
+        var py = Math.Round((point.Y - bounds.Top) / settings.EffectiveScale, MidpointRounding.AwayFromZero);
+        var x = px * DrawingObjectViewportPlanner.EmusPerPixel;
+        var y = py * DrawingObjectViewportPlanner.EmusPerPixel;
         if (!double.IsFinite(x) || !double.IsFinite(y) || x < -0.5 || y < -0.5 ||
             x >= long.MaxValue || y >= long.MaxValue)
             return false;
 
-        anchor = new DrawingAnchorPoint(cell.Col - 1, (long)Math.Round(Math.Max(0, x)),
-            cell.Row - 1, (long)Math.Round(Math.Max(0, y)));
+        anchor = new DrawingAnchorPoint(cell.Col - 1, (long)Math.Max(0, x),
+            cell.Row - 1, (long)Math.Max(0, y));
         return true;
     }
 }
