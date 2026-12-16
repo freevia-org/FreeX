@@ -7082,7 +7082,7 @@ Changing cell value: {2}</value>
     <value>Get Add-ins</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linked Picture</value>
+    <value>Linked Picture</value>
   </data>
   <data name="HeaderFooter_Time" xml:space="preserve">
     <value>Time</value>
@@ -11797,7 +11797,7 @@ Saved PDF file:&#xD;
     <value>Make the font larger.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Picture</value>
+    <value>Picture</value>
   </data>
   <data name="MainWindow_TooltipDescription_ChangeTheWorkbookThemeEffectSetName" xml:space="preserve">
     <value>Change the workbook theme effect set name.</value>
@@ -13146,7 +13146,7 @@ Saved PDF file:&#xD;
     <value>Body font</value>
   </data>
   <data name="PasteSpecial_OperationAdd" xml:space="preserve">
-    <value>_Add</value>
+    <value>A_dd</value>
   </data>
   <data name="MainWindow_TooltipDescription_ViewAddShowAndDeleteSavedWorkbookViews" xml:space="preserve">
     <value>View, add, show, and delete saved workbook views.</value>
@@ -13304,7 +13304,7 @@ Send crash reports for this tester build?</value>
     <value>Layout</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>T_ext</value>
+    <value>Text</value>
   </data>
   <data name="MainWindow_TooltipTitle_DataLabels" xml:space="preserve">
     <value>Data Labels</value>
@@ -14589,7 +14589,7 @@ A new blank workbook was opened instead.</value>
     <value>Neutral</value>
   </data>
   <data name="PasteSpecial_AllMergingConditionalFormats" xml:space="preserve">
-    <value>All merging conditional _formats</value>
+    <value>All mer_ging conditional formats</value>
   </data>
   <data name="MainWindow_TooltipTitle_InkToShape" xml:space="preserve">
     <value>Ink to Shape</value>
@@ -15117,7 +15117,7 @@ A new blank workbook was opened instead.</value>
     <value>Box and Whisker Chart</value>
   </data>
   <data name="PasteSpecial_SkipBlanks" xml:space="preserve">
-    <value>S_kip blanks</value>
+    <value>Skip _blanks</value>
   </data>
   <data name="PivotLabelFilter_Between" xml:space="preserve">
     <value>Between</value>
@@ -15450,7 +15450,7 @@ A new blank workbook was opened instead.</value>
     <value>Go to character code</value>
   </data>
   <data name="PasteSpecial_OperationDivide" xml:space="preserve">
-    <value>_Divide</value>
+    <value>D_ivide</value>
   </data>
   <data name="ChartStockFormat_DownBarFillLabel" xml:space="preserve">
     <value>_Down bar fill</value>
@@ -15591,7 +15591,7 @@ A new blank workbook was opened instead.</value>
     <value>No Errors</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Keep Source Column Widths</value>
+    <value>Keep Source Column Widths</value>
   </data>
   <data name="DeferredCommand_UnsupportedXlsxFeatureSaveWarning_Body" xml:space="preserve">
     <value>This workbook contains features FreeX retains as opaque package parts, but does not run, render, author, or deeply edit: {0}.{1}
@@ -15947,7 +15947,7 @@ Continue saving?</value>
     <value>Before sheet:</value>
   </data>
   <data name="FindReplace_FindAll" xml:space="preserve">
-    <value>Find _All</value>
+    <value>F_ind All</value>
   </data>
   <data name="SelectionPane_FilterHidden" xml:space="preserve">
     <value>Hidden</value>
@@ -17709,7 +17709,7 @@ Continue saving?</value>
     <value>Cancel</value>
   </data>
   <data name="PasteSpecial_ValuesAndNumberFormats" xml:space="preserve">
-    <value>Values and number for_mats</value>
+    <value>Values and n_umber formats</value>
   </data>
   <data name="MainWindow_TooltipTitle_NewWindow" xml:space="preserve">
     <value>New Window</value>
@@ -17772,7 +17772,7 @@ Continue saving?</value>
     <value>Bottom 10</value>
   </data>
   <data name="PasteSpecial_OperationNone" xml:space="preserve">
-    <value>_None</value>
+    <value>N_one</value>
   </data>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You're up to date.</value>
@@ -18705,7 +18705,7 @@ and {0} more.</value>
     <value>Formula Bar</value>
   </data>
   <data name="FindReplace_ReplaceAll" xml:space="preserve">
-    <value>_Replace All</value>
+    <value>Replace _All</value>
   </data>
   <data name="ReviewCommentList_CellColumnHeader" xml:space="preserve">
     <value>Cell</value>
@@ -18714,7 +18714,7 @@ and {0} more.</value>
     <value>Insert or select a pie or doughnut chart before changing first-slice angle.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Text</value>
+    <value>Unicode Text</value>
   </data>
   <data name="MainWindow_Content_ConvertToRange" xml:space="preserve">
     <value>Convert to Range</value>
@@ -19926,7 +19926,7 @@ and {0} more.</value>
     <value>_Date</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Values &amp; Source F_ormatting</value>
+    <value>Values &amp; Source Formatting</value>
   </data>
   <data name="MainWindow_TooltipDescription_InsertAColumnChartToCompareValuesAcrossCategories" xml:space="preserve">
     <value>Insert a column chart to compare values across categories.</value>
@@ -19938,7 +19938,7 @@ and {0} more.</value>
     <value>Insert or select a chart before changing secondary axes.</value>
   </data>
   <data name="PasteSpecial_PasteLink" xml:space="preserve">
-    <value>_Paste Link</value>
+    <value>Paste _Link</value>
   </data>
   <data name="Export_QualityStandard" xml:space="preserve">
     <value>standard quality</value>

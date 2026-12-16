@@ -12765,7 +12765,7 @@
     <value>Greamaigh luachanna le formáidiú foinse cóipeáilte.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>T_ext</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Greamaigh téacs</value>

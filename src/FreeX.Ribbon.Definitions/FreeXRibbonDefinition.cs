@@ -177,11 +177,11 @@ public static class FreeXRibbonDefinition
                 g => g
                 .Medium(FreeXRibbonCommandIds.DataSortAscending, "Sort A to Z", Ico.SortAscending, "SA")
                 .Medium(FreeXRibbonCommandIds.DataSortDescending, "Sort Z to A", Ico.SortDescending, "SD")
-                .Medium("Sort", "Sort", Ico.Sort, "SO")
+                .Medium("Sort", "Sort", Ico.Sort, "SS")
                 .Large(FreeXRibbonCommandIds.DataFilter, "Filter", Ico.Filter, "T")
                 .Medium(FreeXRibbonCommandIds.DataClearFilter, "Clear", Ico.Clear, "C")
-                .Medium("Advanced", "Advanced", Ico.Filter, "A")
-                .Medium("Reapply", "Reapply", Ico.Refresh, "R"))
+                .Medium("Advanced", "Advanced", Ico.Filter, "Q")
+                .Medium("Reapply", "Reapply", Ico.Refresh, "Y"))
             .Group("DataToolsGroup", "Tools", null, priority: 150,
                 g => g
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive)

@@ -66,6 +66,9 @@ public sealed partial class FindReplaceDialog : Window
             },
             FindReplaceDialogSchema.ResolvePolicyText(UiText.Get));
         InitializeComponent();
+        // Excel tabs straight from "Find what" to "Replace with" (and back), past the Format buttons.
+        ReplaceFindBox.PreviewKeyDown += (_, e) => MoveFocusOnTab(e, shift: false, ReplaceBox);
+        ReplaceBox.PreviewKeyDown += (_, e) => MoveFocusOnTab(e, shift: true, ReplaceFindBox);
         ApplySharedDialogSchema();
         if (FindReplaceDialogPlanner.ShowsReplaceCommands(replaceMode))
         {
@@ -132,6 +135,16 @@ public sealed partial class FindReplaceDialog : Window
     private void FindNext_Click(object sender, RoutedEventArgs e) => FindNext();
     private void FindAll_Click(object sender, RoutedEventArgs e) => FindAll();
     private void Replace_Click(object sender, RoutedEventArgs e) => ReplaceOne();
+    private static void MoveFocusOnTab(KeyEventArgs e, bool shift, TextBox target)
+    {
+        if (e.Key != Key.Tab || Keyboard.Modifiers != (shift ? ModifierKeys.Shift : ModifierKeys.None))
+            return;
+
+        target.Focus();
+        target.SelectAll();
+        e.Handled = true;
+    }
+
     private void Close_Click(object sender, RoutedEventArgs e) => Close();
     private void FindReplaceTabs_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
@@ -278,12 +291,17 @@ public sealed partial class FindReplaceDialog : Window
         if (result.ReplacedCount > 0)
             _onWorkbookChanged();
 
-        SetStatusText(result.ReplacedCount == 0
+        var replacedText = result.ReplacedCount == 0
             ? DialogText(FindReplaceDialogText.NoMatchesFound)
-            : DialogText(FindReplaceDialogText.ReplacedCellsStatus, result.ReplacedCount));
+            : DialogText(FindReplaceDialogText.ReplacedCellsStatus, result.ReplacedCount);
+        SetStatusText(replacedText);
         _results = result.CurrentMatches;
         _currentIndex = -1;
         UpdateResultsGrid();
+
+        // Excel reports a Replace All in a message box ("All done. We made 3 replacements.") that
+        // Enter dismisses, leaving the dialog open.
+        DialogMessageHelper.ShowInfo(this, replacedText, Title);
     }
 
     private void ReplaceOne()
