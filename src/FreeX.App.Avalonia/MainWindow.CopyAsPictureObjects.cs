@@ -415,6 +415,8 @@ public sealed partial class MainWindow
     {
         foreach (var oleObject in _session.ActiveSheet.OleObjects)
         {
+            if (!oleObject.IsVisible)
+                continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null ||
                 !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
             {

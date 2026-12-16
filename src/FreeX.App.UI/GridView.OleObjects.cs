@@ -13,7 +13,7 @@ public partial class GridView
 {
     private Rect TryGetOleObjectRect(OleObjectModel ole)
     {
-        if (Viewport is null || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null)
+        if (!ole.IsVisible || Viewport is null || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null)
             return Rect.Empty;
         var metrics = GetRenderMetricLookups(Viewport);
         return TryCreateDrawingAnchorRect(metrics, anchor, out var rect)
@@ -40,6 +40,8 @@ public partial class GridView
 
         foreach (var oleObject in OleObjects)
         {
+            if (!oleObject.IsVisible)
+                continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchorRange) ||
                 anchorRange is not { } anchor)
                 continue;
