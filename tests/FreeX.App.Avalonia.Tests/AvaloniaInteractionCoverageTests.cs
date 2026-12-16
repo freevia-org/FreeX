@@ -121,7 +121,7 @@ public sealed class AvaloniaInteractionCoverageTests
 
                 Assert.Equal(665, results.Count(result => result.Category == "ribbon-command"));
                 Assert.Equal(77, results.Count(result => result.Category == "ribbon-collapsed-group"));
-                Assert.Equal(741, results.Count);
+                Assert.Equal(742, results.Count);
                 Assert.All(results, result => Assert.Equal("passed", result.Status));
                 Assert.DoesNotContain(results, result => result.Category == "ribbon-command-behavior");
             }
