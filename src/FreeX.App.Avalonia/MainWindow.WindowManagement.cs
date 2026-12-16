@@ -99,6 +99,8 @@ public sealed partial class MainWindow : Window
 
     private void Session_WorkbookChanged(object? sender, EventArgs e)
     {
+        if (_clipboardMarqueeRanges is { Count: > 1 })
+            SetClipboardMarquee(null, isCut: false);
         WindowRegistry.NotifyWorkbookChanged(this);
     }
 
@@ -119,6 +121,7 @@ public sealed partial class MainWindow : Window
         var previousSession = _session;
         previousSession.WorkbookChanged -= Session_WorkbookChanged;
         _drawingObjectClipboard.Clear();
+        SetClipboardMarquee(null, isCut: false);
         _session = replacement;
         ConfigureSessionFormulaReferenceStyle();
         // Every session replacement (New, Open, recovery-snapshot load) starts a fresh document

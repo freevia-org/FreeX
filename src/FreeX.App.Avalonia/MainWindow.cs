@@ -396,13 +396,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // black cell text legible) instead of an opaque tint. Centralised here as the single Avalonia
     // grid selection-fill token, deriving its RGB from the SelectionBorder accent.
     private static readonly IBrush SelectionFill = Brush(32, 33, 115, 70);
-    // R75-render-selection-marquee-4-2: static (non-animated) marching-ants stand-in -- a plain
-    // black dashed rectangle around the Copy/Cut source range. The WPF host's GridView.Overlays.cs
-    // RenderMarchingAnts strokes a black pen then an offset-phase white pen on a repeating
-    // DispatcherTimer to fake alternating black/white "ants"; that overlay layer + timer
-    // infrastructure is out of scope for this minimal port (see the finding's ASSESS note), so this
-    // is deliberately just the dashed outline with no animation.
-    private static readonly IBrush ClipboardMarqueeBrush = Brushes.Black;
     private static readonly IBrush SelectionHeaderBackground = Brush(218, 232, 218);
     // Mirrors WPF's GridView.Rendering.Headers.cs ActiveHeaderHighlightBrush(151,181,135): within a
     // multi-cell selection, the active cell's own row/column header renders with this stronger tint
@@ -499,6 +492,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // (main grid key handler), and on committing an ordinary cell edit (CommitFormulaBox /
     // CommitEditAcrossSelection), mirroring the WPF host's ClearClipboardVisualState call sites.
     private GridRange? _clipboardMarqueeRange;
+    private IReadOnlyList<GridRange>? _clipboardMarqueeRanges;
     private bool _clipboardMarqueeIsCut;
     private bool _activeSelectionHasTopEdge;
     private bool _activeSelectionHasLeftEdge;
@@ -4615,7 +4609,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // WorkbookSession.HasPendingClipboardMarquee here catches every current AND future commit site
         // for free instead of requiring another explicit SetClipboardMarquee(null, ...) call to be
         // remembered at each one.
-        if (_clipboardMarqueeRange is not null && !_session.HasPendingClipboardMarquee)
+        if (_clipboardMarqueeRange is not null && _clipboardMarqueeRanges is not { Count: > 1 } && !_session.HasPendingClipboardMarquee)
             SetClipboardMarquee(null, isCut: false);
     }
 
@@ -11071,16 +11065,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         grid.Children.Add(activeCellBox);
     }
 
-    /// <summary>
-    /// R75-render-selection-marquee-4-2: minimal port of the WPF host's GridView.Overlays.cs
-    /// RenderMarchingAnts -- this Avalonia shell drew NO Copy/Cut marquee at all around
-    /// <see cref="_clipboardMarqueeRange"/>, so a Paste happening well after a Copy/Cut gave the
-    /// user no visual reminder of which range was actually being pasted. This draws a static
-    /// (non-animated) black dashed rectangle around the source range instead of the WPF host's
-    /// animated black/white "marching ants" (a DispatcherTimer-driven dash-offset repaint over a
-    /// dedicated overlay layer) -- that animation infrastructure is out of scope for this minimal
-    /// port; a static dashed outline is still a large improvement over nothing.
-    /// </summary>
+    /// <summary>Draws the copied or cut areas on their source sheet.</summary>
     private void AddClipboardMarqueeOverlayToGrid(
         AvaloniaGrid grid,
         IReadOnlyList<RowMetric> rowMetrics,
@@ -11088,8 +11073,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         int headerOffset,
         double zoomFactor)
     {
-        if (_clipboardMarqueeRange is not { } range)
+        if (_clipboardMarqueeRange is not { } primary)
             return;
+
+        foreach (var range in _clipboardMarqueeRanges ?? [primary])
+            AddClipboardMarqueeAreaToGrid(grid, range, rowMetrics, colMetrics, headerOffset, zoomFactor);
+    }
+
+    private void AddClipboardMarqueeAreaToGrid(
+        AvaloniaGrid grid, GridRange range, IReadOnlyList<RowMetric> rowMetrics,
+        IReadOnlyList<ColMetric> colMetrics, int headerOffset, double zoomFactor)
+    {
 
         // The marquee only belongs on the sheet the range was copied/cut from -- Excel hides the
         // marching ants while any other sheet is active. _clipboardMarqueeRange is not cleared on
@@ -11116,11 +11110,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var thickness = Math.Max(1.5, 1.5 * zoomFactor);
-        var marquee = new AvaloniaRectangle
+        var marquee = new ClipboardMarqueeVisual(thickness)
         {
-            Stroke = ClipboardMarqueeBrush,
-            StrokeThickness = thickness,
-            StrokeDashArray = new AvaloniaList<double>([4, 3]),
             IsHitTestVisible = false,
             ClipToBounds = false,
             ZIndex = 90,
@@ -26772,7 +26763,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var rangeReference = FormatRangeReference(_session.SelectedRange);
+        var cutRange = _session.SelectedRange;
+        var rangeReference = FormatRangeReference(cutRange);
         var cutResult = _session.TryCutSelectedRangeText();
         if (!cutResult.Success || cutResult.Text is not { } cutText)
         {
@@ -26807,7 +26799,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
         if (!write.IsSuccess)
             throw new InvalidOperationException(write.ErrorMessage);
-        SetClipboardMarquee(_session.SelectedRange, isCut: true);
+        SetClipboardMarquee(cutRange, isCut: true);
         RefreshShell(UiText.Format("MainLoc_CutX", rangeReference));
     }
 
@@ -26823,7 +26815,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var rangeReference = FormatRangeReference(_session.SelectedRange);
+        var copyRange = _session.SelectedRange;
+        var copyRanges = _session.SelectedRanges.ToArray();
+        var rangeReference = FormatRangeReference(copyRange);
         var copyResult = _session.TryCopySelectedRangeText();
         if (!copyResult.Success || copyResult.Text is not { } copiedText)
         {
@@ -26878,7 +26872,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!write.IsSuccess)
             throw new InvalidOperationException(write.ErrorMessage);
 
-        SetClipboardMarquee(_session.SelectedRange, isCut: false);
+        SetClipboardMarquee(copyRange, isCut: false, copyRanges);
         RefreshShell(UiText.Format("MainLoc_CopiedX", rangeReference));
     }
 
@@ -26906,9 +26900,10 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// SheetGrid.ClipboardRange/ClipboardIsCut dependency properties are the single source of truth
     /// there.
     /// </summary>
-    private void SetClipboardMarquee(GridRange? range, bool isCut)
+    private void SetClipboardMarquee(GridRange? range, bool isCut, IReadOnlyList<GridRange>? ranges = null)
     {
         _clipboardMarqueeRange = range;
+        _clipboardMarqueeRanges = range is null ? null : ranges?.ToArray();
         _clipboardMarqueeIsCut = isCut;
     }
 
