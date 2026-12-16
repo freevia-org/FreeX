@@ -2994,6 +2994,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     case WorkbookApplicationCommandIntent.Replace:
                     case WorkbookApplicationCommandIntent.GoTo:
                     e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U;
+                    if (IsTextEditingEventSource(e)) { }
                     else if (e.Key == Key.A && HasOnlyCommandModifier(e.KeyModifiers)) { }
                     case WorkbookApplicationCommandIntent.FillDown:
                     case WorkbookApplicationCommandIntent.FillRight:
