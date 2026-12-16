@@ -65,6 +65,11 @@ gh workflow run full-release.yml --ref main `
 Use `prerelease=true` for a signed test release. The same signing and integrity
 requirements apply to both release states.
 
+Add `-f draft=true` to stage the release as an unpublished GitHub draft. Every asset is built,
+signed and uploaded, but no tag exists and nothing is public until an owner opens the draft and
+presses **Publish release** (GitHub then creates the tag at the release commit). A draft run cannot
+resume an existing draft: delete the old draft first.
+
 By default (empty `source_sha`, dispatched from `refs/heads/main`) the run releases the **newest
 readiness-green ancestor of main**, not the main head, so the release tests a readiness run already
 proved are reused. The first job (`resolve`) finds it with `tools/Get-LatestReadinessGreenSha.ps1` and

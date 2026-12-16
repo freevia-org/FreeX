@@ -177,9 +177,10 @@ public sealed partial class MainWindow
         var removed = _formulaTraceArrows.RemoveAll(arrow => arrow.Kind == kind);
         if (removed == 0)
         {
-            RefreshShell(kind == FormulaTraceArrowKind.Precedent
-                ? UiText.Get("RibbonWire_NoPrecedentArrows")
-                : UiText.Get("RibbonWire_NoDependentArrows"));
+            ShowFormulaTraceInfo(UiText.Get(_formulaTraceArrows.Count == 0
+                    ? "MainWindowMessage_TraceArrowsNoneToRemove"
+                    : "MainWindowMessage_TraceArrowsNoMatchingToRemove"),
+                UiText.Get("MainWindow_Content_RemoveArrows"));
             return;
         }
 
