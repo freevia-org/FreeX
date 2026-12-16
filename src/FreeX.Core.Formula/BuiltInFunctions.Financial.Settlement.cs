@@ -116,46 +116,40 @@ public static partial class BuiltInFunctions
         // first_interest (first_interest minus 12/frequency months), whether settlement is before or after it
         // (a settlement ahead of that date gives a negative amount); it never starts before issue.
         bool calcMethod = calcMethodValue is BlankValue || ToBool(calcMethodValue);
-        DateTime accrualStart = calcMethod ? sd : Max(sd, fi.AddMonths(-12 / freq));
-        // Basis 1 (Actual/Actual) must accrue over the bond's own quasi-coupon periods (Excel's documented
-        // ACCRINT = par*(rate/frequency)*Sum(Ai/NLi)), not a single calendar-year-split fraction over the
-        // whole span -- a leap day inside the span otherwise throws off an accrual that should land on an
-        // exact whole number of coupon periods (see R28-financial-functions-deep-2-3). This is only
-        // unambiguous for the common "regular" first coupon (first_interest exactly one period after
-        // issue); an irregular/odd first coupon needs the fuller odd-period sub-division Excel documents,
-        // which is out of scope here, so that case keeps the existing whole-span fraction -- as do bases
-        // 0/2/3/4, which use a fixed period length so the whole-span and summed-period fractions are
-        // algebraically identical (left untouched).
-        double dcf = basis == 1 && sd.AddMonths(12 / freq) == fi
-            ? AccrintActualActualCouponFraction(sd, accrualStart, sett, freq)
+        DateTime accrualStart = calcMethod ? sd : Max(sd, CouponScheduleDate(fi, 12 / freq));
+        // Excel's ACCRINT formula sums Ai/NLi over the quasi-coupon periods, including the odd first
+        // period. Anchor the schedule to first_interest so an irregular issue-to-first-coupon stub uses
+        // the normal length of its containing quasi-coupon period instead of a whole-span calendar-year
+        // fraction. For bases 0/2/3/4 the existing day-count fraction is algebraically equivalent because
+        // those bases use fixed day-count denominators.
+        double dcf = basis == 1
+            ? AccrintActualActualCouponFraction(fi, accrualStart, sett, freq)
             : DayCountFraction(accrualStart, sett, basis);
         return NumberResult(par * rate * dcf);
     }
 
-    // Sum of Ai/NLi over the quasi-coupon periods (anchored at the issue date, each 12/frequency months
-    // long) that overlap [accrualStart, settlement], divided by frequency. Period boundaries are computed
-    // directly from the issue date via AddMonths(k * monthsPerPeriod) rather than iteratively from the
-    // previous boundary, so an end-of-month issue date (e.g. Aug 31) keeps landing on the matching
-    // end-of-month coupon date every period instead of drifting (Feb 29 + 6 months = Aug 29, not Aug 31,
-    // if re-added from the already-clamped date).
-    private static double AccrintActualActualCouponFraction(DateTime issue, DateTime accrualStart, DateTime settlement, int frequency)
+    // Sum of Ai/NLi over the quasi-coupon periods (anchored at first_interest, each 12/frequency months
+    // long) that overlap [accrualStart, settlement], divided by frequency. Period boundaries come from
+    // the original anchor through CouponScheduleDate rather than from a prior clamped date, preserving
+    // end-of-month schedules and the full quasi-coupon period containing an odd issue-date stub.
+    private static double AccrintActualActualCouponFraction(DateTime firstInterest, DateTime accrualStart, DateTime settlement, int frequency)
     {
         if (settlement <= accrualStart) return 0.0;
         int months = 12 / frequency;
-        int k = 0;
-        while (issue.AddMonths((k + 1) * months) <= accrualStart) k++;
+        int periodsBack = 0;
+        while (CouponScheduleDate(firstInterest, periodsBack * months) > accrualStart) periodsBack++;
 
         double periods = 0.0;
-        DateTime periodStart = issue.AddMonths(k * months);
+        DateTime periodStart = CouponScheduleDate(firstInterest, periodsBack * months);
         while (periodStart < settlement)
         {
-            DateTime periodEnd = issue.AddMonths((k + 1) * months);
+            DateTime periodEnd = CouponScheduleDate(firstInterest, (periodsBack - 1) * months);
             DateTime segStart = periodStart > accrualStart ? periodStart : accrualStart;
             DateTime segEnd = periodEnd < settlement ? periodEnd : settlement;
             double normalLength = (periodEnd - periodStart).TotalDays;
             if (segEnd > segStart && normalLength > 0)
                 periods += (segEnd - segStart).TotalDays / normalLength;
-            k++;
+            periodsBack--;
             periodStart = periodEnd;
         }
 

@@ -65,12 +65,12 @@ public sealed class R20_financial_daycount_Tests
     }
 
     [Fact]
-    public void Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction()
+    public void Accrint_Basis1_OddFirstCoupon_UsesQuasiCouponPeriodFraction()
     {
-        // ACCRINT = par * rate * DayCountFraction(issue, settlement, basis).
-        // issue=2023-12-15, settlement=2024-01-15 (same cross-year span as above).
+        // Issue 2023-12-15 falls inside the quasi-coupon period 2023-07-15 to 2024-01-15,
+        // whose normal length is 184 actual days. ACCRINT uses par*(rate/frequency)*(Ai/NLi).
         double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
+        double expectedDcf = (31.0 / 184.0) / 2.0;
         double expected = 1000 * 0.05 * expectedDcf;
 
         accrued.Should().BeApproximately(expected, 1e-6);

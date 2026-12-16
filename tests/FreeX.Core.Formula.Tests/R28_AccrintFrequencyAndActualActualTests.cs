@@ -82,15 +82,12 @@ public sealed class R28_AccrintFrequencyAndActualActualTests
     }
 
     [Fact]
-    public void Accrint_Basis1_OddFirstCoupon_CrossYearBoundary_UnaffectedByFix()
+    public void Accrint_Basis1_OddFirstCoupon_UsesQuasiCouponDenominator()
     {
-        // Sibling no-regression case: same scenario as R20_FinancialDayCountTests'
-        // Accrint_Basis1_AcrossYearBoundary_UsesTrueActualActualFraction. first_interest
-        // (2024-07-15) is NOT exactly one 6-month period after issue (2023-12-15), so this is an
-        // odd first coupon; the coupon-period fraction is deliberately not applied here and the
-        // existing whole-span Actual/Actual fraction must still hold.
+        // Issue 2023-12-15 falls inside the quasi-coupon period 2023-07-15 to 2024-01-15
+        // (184 days), so its 31 accrued days use that period's normal length.
         double accrued = Calc("ACCRINT(DATE(2023,12,15),DATE(2024,7,15),DATE(2024,1,15),0.05,1000,2,1)");
-        double expectedDcf = 17.0 / 365.0 + 14.0 / 366.0;
+        double expectedDcf = (31.0 / 184.0) / 2.0;
 
         accrued.Should().BeApproximately(1000 * 0.05 * expectedDcf, 1e-6);
     }
