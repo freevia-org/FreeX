@@ -434,6 +434,7 @@ public sealed partial class XlsxFileAdapter
             WriteFingerprintString(stream, item.ProgId);
             WriteFingerprintString(stream, item.FileName);
             WriteFingerprintBoolean(stream, item.IsSourceLoaded);
+            WriteFingerprintBoolean(stream, item.IsAnchorDirty);
             WriteFingerprintBoolean(stream, item.DisplayAsIcon);
             WriteFingerprintBoolean(stream, item.IsLinked);
             if (item.Anchor is { } anchor)
@@ -3308,7 +3309,7 @@ public sealed partial class XlsxFileAdapter
 
         private static bool SheetHasPatchUnsafeDrawingObjects(Sheet sheet)
         {
-            if (sheet.OleObjects.Any(item => !item.IsSourceLoaded) || sheet.DeletedOleObjectShapeIds.Count > 0)
+            if (sheet.OleObjects.Any(item => !item.IsSourceLoaded || item.IsAnchorDirty) || sheet.DeletedOleObjectShapeIds.Count > 0)
                 return true;
 
             // R121-io-drawing-delete-1: an outright-deleted drawing object (DeleteDrawingObjectCommand)
