@@ -11873,7 +11873,7 @@
     <value>Поставете стойности и числови формати.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Стойности и форматиране на източника</value>
+    <value>Стойности и форматиране на източника</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Поставете стойности и форматиране на източника</value>
@@ -11882,7 +11882,7 @@
     <value>Поставете стойности с копирано форматиране на източника.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Текст</value>
+    <value>Текст</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Поставете текст</value>
@@ -11891,7 +11891,7 @@
     <value>Поставяне на текст от клипборда.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Уникод текст</value>
+    <value>Уникод текст</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Поставете Unicode текст</value>
@@ -11900,7 +11900,7 @@
     <value>Поставяне на Unicode текст от клипборда.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Снимка</value>
+    <value>Снимка</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Поставете снимка</value>
@@ -11909,7 +11909,7 @@
     <value>Поставете копирани клетки като картина.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Свързана снимка</value>
+    <value>Свързана снимка</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Поставяне на свързана снимка</value>
@@ -11945,7 +11945,7 @@
     <value>Превключвайте копираните редове и колони, докато поставяте.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Запазете ширината на изходната колона</value>
+    <value>Запазете ширината на изходната колона</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Запазете ширината на изходната колона</value>

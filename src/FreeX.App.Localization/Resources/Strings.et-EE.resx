@@ -12766,7 +12766,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
     <value>Kleebi väärtused ja numbrivormingud.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Väärtused ja lähtevormingud</value>
+    <value>Väärtused ja lähtevormingud</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Kleebi väärtused ja lähtevormingud</value>
@@ -12775,7 +12775,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
     <value>Kleebi väärtused kopeeritud lähtevorminguga.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Kleebi tekst</value>
@@ -12784,7 +12784,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
     <value>Kleebi lõikelaua tekst.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode'i tekst</value>
+    <value>Unicode'i tekst</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Kleebi Unicode'i tekst</value>
@@ -12793,7 +12793,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
     <value>Kleebi lõikepuhvrisse Unicode'i tekst.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Pilt</value>
+    <value>Pilt</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Kleebi pilt</value>
@@ -12802,7 +12802,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
     <value>Kleebi kopeeritud lahtrid pildina.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Lingitud pilt</value>
+    <value>Lingitud pilt</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Kleebi lingitud pilt</value>
@@ -12838,7 +12838,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
     <value>Vahetage kleepimise ajal kopeeritud ridu ja veerge.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Säilitage lähteveergude laiused</value>
+    <value>Säilitage lähteveergude laiused</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Säilitage lähteveergude laiused</value>

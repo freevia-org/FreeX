@@ -12766,7 +12766,7 @@ Skicka kraschrapporter för den här testaren?</value>
     <value>Klistra in värden och nummerformat.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Värden och källformatering</value>
+    <value>Värden och källformatering</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Klistra in värden och källformatering</value>
@@ -12775,7 +12775,7 @@ Skicka kraschrapporter för den här testaren?</value>
     <value>Klistra in värden med kopierad källformatering.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Klistra in text</value>
@@ -12784,7 +12784,7 @@ Skicka kraschrapporter för den här testaren?</value>
     <value>Klistra in urklippstext.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode-text</value>
+    <value>Unicode-text</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Klistra in unicode-text</value>
@@ -12793,7 +12793,7 @@ Skicka kraschrapporter för den här testaren?</value>
     <value>Klistra in urklipp unicode-text.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Bild</value>
+    <value>Bild</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Klistra in bild</value>
@@ -12802,7 +12802,7 @@ Skicka kraschrapporter för den här testaren?</value>
     <value>Klistra in kopierade celler som en bild.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_länkad bild</value>
+    <value>länkad bild</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Klistra in länkad bild</value>
@@ -12838,7 +12838,7 @@ Skicka kraschrapporter för den här testaren?</value>
     <value>Byt kopierade rader och kolumner medan du klistrar in.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Behåll källkolumnens bredd</value>
+    <value>Behåll källkolumnens bredd</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Behåll källkolumnens bredd</value>

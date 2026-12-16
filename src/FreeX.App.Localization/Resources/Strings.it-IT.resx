@@ -12766,7 +12766,7 @@ Continuare a salvare?</value>
     <value>Incolla valori e formati numerici.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Valori e formattazione originale</value>
+    <value>Valori e formattazione originale</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Incolla valori e formattazione originale</value>
@@ -12775,7 +12775,7 @@ Continuare a salvare?</value>
     <value>Incolla valori con formattazione originale copiati.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Testo</value>
+    <value>Testo</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Incolla testo</value>
@@ -12784,7 +12784,7 @@ Continuare a salvare?</value>
     <value>Incolla testo dagli appunti.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Testo Unicode</value>
+    <value>Testo Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Incolla testo Unicode</value>
@@ -12793,7 +12793,7 @@ Continuare a salvare?</value>
     <value>Incolla testo Unicode dagli appunti.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Immagine</value>
+    <value>Immagine</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Incolla immagine</value>
@@ -12802,7 +12802,7 @@ Continuare a salvare?</value>
     <value>Incolla celle copiate come immagine.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Immagine collegata</value>
+    <value>Immagine collegata</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Incolla immagine collegata</value>
@@ -12838,7 +12838,7 @@ Continuare a salvare?</value>
     <value>Scambia righe e colonne copiate durante l'incolla.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Mantieni larghezze delle colonne di origine</value>
+    <value>Mantieni larghezze delle colonne di origine</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Mantieni larghezze delle colonne di origine</value>

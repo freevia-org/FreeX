@@ -12756,7 +12756,7 @@
     <value>Greamaigh luachanna agus formáidí uimhreacha.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Luachanna agus f_ormatting foinse</value>
+    <value>Luachanna agus formatting foinse</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Greamaigh luachanna agus formáidiú foinse</value>
@@ -12774,7 +12774,7 @@
     <value>Greamaigh téacs gearrthaisce.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Téacs</value>
+    <value>Unicode Téacs</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Greamaigh téacs Unicode</value>
@@ -12783,7 +12783,7 @@
     <value>Greamaigh téacs Unicode ón gcipléad.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Pictiúr</value>
+    <value>Pictiúr</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Greamaigh pictiúr</value>
@@ -12792,7 +12792,7 @@
     <value>Greamaigh cealla cóipithe mar phictiúr.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Pictiúr nasctha</value>
+    <value>Pictiúr nasctha</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Greamaigh pictiúr nasctha</value>
@@ -12828,7 +12828,7 @@
     <value>Athraigh rónna agus colúin cóipithe agus iad á ngreamú.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>Coinnigh _leitheadanna colúin na foinse</value>
+    <value>Coinnigh leitheadanna colúin na foinse</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Coinnigh leitheadanna colúin na foinse</value>

@@ -12766,7 +12766,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
     <value>Lipiți valori și formate de numere.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Valori și formatare sursă</value>
+    <value>Valori și formatare sursă</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Lipiți valori și formatare sursă</value>
@@ -12775,7 +12775,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
     <value>Lipiți valori cu formatarea sursă copiată.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Lipiți text</value>
@@ -12784,7 +12784,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
     <value>Lipiți text din Clipboard.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Text Unicode</value>
+    <value>Text Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Lipiți text Unicode</value>
@@ -12793,7 +12793,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
     <value>Lipiți textul Unicode din Clipboard.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Poza</value>
+    <value>Poza</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Lipiți imaginea</value>
@@ -12802,7 +12802,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
     <value>Lipiți celulele copiate ca imagine.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Poza legată</value>
+    <value>Poza legată</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Lipiți imaginea legată</value>
@@ -12838,7 +12838,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
     <value>Schimbați rândurile și coloanele copiate în timp ce lipiți.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Păstrați lățimile coloanei sursă</value>
+    <value>Păstrați lățimile coloanei sursă</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Păstrați lățimile coloanei sursă</value>

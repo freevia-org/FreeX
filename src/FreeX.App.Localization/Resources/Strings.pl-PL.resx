@@ -12766,7 +12766,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
     <value>Wklejanie wartości i formatów liczb.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Wartości i formatowanie źródła</value>
+    <value>Wartości i formatowanie źródła</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Wklej wartości i formatowanie źródła</value>
@@ -12775,7 +12775,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
     <value>Wklej wartości ze skopiowanym formatowaniem źródłowym.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Wklej tekst</value>
@@ -12784,7 +12784,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
     <value>Wklej tekst ze schowka.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Tekst Unicode</value>
+    <value>Tekst Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Wklej tekst Unicode</value>
@@ -12793,7 +12793,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
     <value>Wklej tekst Unicode ze schowka.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Zdjęcie</value>
+    <value>Zdjęcie</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Wklej zdjęcie</value>
@@ -12802,7 +12802,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
     <value>Wklej skopiowane komórki jako obraz.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Połączone zdjęcie</value>
+    <value>Połączone zdjęcie</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Wklej połączone zdjęcie</value>
@@ -12838,7 +12838,7 @@ Wysłać raporty o awariach dla tej wersji testowej?</value>
     <value>Podczas wklejania przełączaj skopiowane wiersze i kolumny.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Zachowaj szerokość kolumn źródłowych</value>
+    <value>Zachowaj szerokość kolumn źródłowych</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Zachowaj szerokość kolumn źródłowych</value>

@@ -12741,7 +12741,7 @@
     <value>Paste values and number formats.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Values and source f_ormatting</value>
+    <value>Values and source formatting</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Paste values and source formatting</value>
@@ -12777,7 +12777,7 @@
     <value>Paste copied cells as a picture.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linked picture</value>
+    <value>Linked picture</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Paste linked picture</value>
@@ -12813,7 +12813,7 @@
     <value>Switch copied rows and columns while pasting.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>Keep source column _widths</value>
+    <value>Keep source column widths</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Keep source column widths</value>
