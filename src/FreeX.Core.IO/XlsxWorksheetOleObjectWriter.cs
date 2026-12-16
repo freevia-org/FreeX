@@ -91,7 +91,7 @@ internal static class XlsxWorksheetOleObjectWriter
                 RemoveAuthoredObject(archive, worksheetPath, oleObjects, relsXml, shapeId);
 
             foreach (var item in moved)
-                XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item);
+                XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
 
             foreach (var item in pending)
             {
@@ -100,7 +100,7 @@ internal static class XlsxWorksheetOleObjectWriter
                     if (!XlsxOleObjectSourceCapsule.Restore(archive, worksheetPath, root, oleObjects, relsXml, item, capsule))
                         throw new InvalidDataException("The original OLE object package could not be restored.");
                     if (item.IsAnchorDirty)
-                        XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item);
+                        XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
                     item.IsSourceLoaded = sourcePackageCaptured;
                     continue;
                 }
