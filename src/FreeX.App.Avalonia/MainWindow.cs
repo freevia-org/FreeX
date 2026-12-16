@@ -578,7 +578,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private TextBox? _functionAutocompleteEditor;
     private TopLevel? _functionAutocompletePopupTopLevel;
     private readonly List<Button> _functionAutocompleteRowButtons = [];
-    private IReadOnlyList<string> _functionAutocompleteCandidates = [];
     private int _functionAutocompleteSelectedIndex;
     private int _functionAutocompleteFirstVisibleIndex;
     private const int FunctionAutocompleteVisibleRowCount = 10;
@@ -11915,7 +11914,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     {
         EnsureFunctionAutocompletePopup();
         _functionAutocompleteEditor = editor;
-        _functionAutocompleteCandidates = candidates;
         _functionAutocompleteSelectedIndex = 0;
         _functionAutocompleteFirstVisibleIndex = 0;
         RenderFunctionAutocompleteRows(editor);
@@ -11961,7 +11959,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_functionAutocompletePopup is not null)
             _functionAutocompletePopup.IsOpen = false;
         _functionAutocompleteEditor = null;
-        _functionAutocompleteCandidates = [];
         _functionAutocompleteFirstVisibleIndex = 0;
         _functionAutocompleteItemsPanel?.Children.Clear();
         _formulaRangeEditingSession.ClearFunctionAutocomplete();
@@ -11984,14 +11981,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetAutomationId(_functionAutocompletePopupSurface, "FormulaFunctionAutocompleteList");
         _functionAutocompletePopupSurface.PointerWheelChanged += (_, args) =>
         {
-            if (_functionAutocompleteCandidates.Count <= FunctionAutocompleteVisibleRowCount || args.Delta.Y == 0)
+            if (_formulaRangeEditingSession.FunctionAutocompleteCandidates.Count <= FunctionAutocompleteVisibleRowCount || args.Delta.Y == 0)
                 return;
 
-            var maximumFirst = Math.Max(0, _functionAutocompleteCandidates.Count - FunctionAutocompleteVisibleRowCount);
+            var maximumFirst = Math.Max(0, _formulaRangeEditingSession.FunctionAutocompleteCandidates.Count - FunctionAutocompleteVisibleRowCount);
             var step = args.Delta.Y > 0 ? -3 : 3;
             _functionAutocompleteFirstVisibleIndex = Math.Clamp(_functionAutocompleteFirstVisibleIndex + step, 0, maximumFirst);
             var lastVisible = Math.Min(
-                _functionAutocompleteCandidates.Count - 1,
+                _formulaRangeEditingSession.FunctionAutocompleteCandidates.Count - 1,
                 _functionAutocompleteFirstVisibleIndex + FunctionAutocompleteVisibleRowCount - 1);
             _functionAutocompleteSelectedIndex = Math.Clamp(_functionAutocompleteSelectedIndex, _functionAutocompleteFirstVisibleIndex, lastVisible);
             if (_functionAutocompleteEditor is { } editor)
@@ -12024,9 +12021,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ =>
             {
                 if (_functionAutocompleteSelectedIndex >= 0 &&
-                    _functionAutocompleteSelectedIndex < _functionAutocompleteCandidates.Count)
+                    _functionAutocompleteSelectedIndex < _formulaRangeEditingSession.FunctionAutocompleteCandidates.Count)
                 {
-                    var chosen = _functionAutocompleteCandidates[_functionAutocompleteSelectedIndex];
+                    var chosen = _formulaRangeEditingSession.FunctionAutocompleteCandidates[_functionAutocompleteSelectedIndex];
                     CommitFunctionAutocomplete(editor, chosen);
                 }
             },
@@ -12041,7 +12038,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void SetFunctionAutocompleteSelection(int index)
     {
-        if (index < 0 || index >= _functionAutocompleteCandidates.Count)
+        if (index < 0 || index >= _formulaRangeEditingSession.FunctionAutocompleteCandidates.Count)
             return;
 
         _functionAutocompleteSelectedIndex = index;
@@ -12060,17 +12057,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void RenderFunctionAutocompleteRows(TextBox editor)
     {
         var itemsPanel = _functionAutocompleteItemsPanel;
-        if (itemsPanel is null || _functionAutocompleteCandidates.Count == 0)
+        if (itemsPanel is null || _formulaRangeEditingSession.FunctionAutocompleteCandidates.Count == 0)
             return;
 
         itemsPanel.Children.Clear();
         _functionAutocompleteRowButtons.Clear();
         var endIndex = Math.Min(
-            _functionAutocompleteCandidates.Count,
+            _formulaRangeEditingSession.FunctionAutocompleteCandidates.Count,
             _functionAutocompleteFirstVisibleIndex + FunctionAutocompleteVisibleRowCount);
         for (var index = _functionAutocompleteFirstVisibleIndex; index < endIndex; index++)
         {
-            var candidate = _functionAutocompleteCandidates[index];
+            var candidate = _formulaRangeEditingSession.FunctionAutocompleteCandidates[index];
             var row = new Button
             {
                 Height = 22,

@@ -145,7 +145,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        MainWindow_KeyDown(this, args);
+        SwitchWorkbookWindow(forward: args.KeyModifiers == KeyModifiers.Control);
         args.Handled = true;
     }
 

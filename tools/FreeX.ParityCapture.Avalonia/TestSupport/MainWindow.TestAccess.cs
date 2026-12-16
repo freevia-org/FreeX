@@ -279,6 +279,7 @@ public sealed partial class MainWindow
 
         BeginFormulaEdit(address, "=");
         _formulaBox.Text = formulaText;
+        _formulaRangeEditingSession.SetPointMode(true);
         MoveFormulaBoxCaretToEnd();
     }
 
