@@ -53,6 +53,29 @@ public sealed partial class MainWindow
         return true;
     }
 
+    private void RefreshPivotTableAtAddress(CellAddress address)
+    {
+        if (_isOpening || _isSaving || address.Sheet != _session.ActiveSheet.Id || !TryCommitPendingFormulaEdit())
+            return;
+
+        var application = CreatePivotApplicationSession(preserveSelection: true);
+        var resolution = application.ResolveTarget(address.Sheet, new GridRange(address, address));
+        if (resolution.Target is not { } target)
+        {
+            ShowPivotApplicationIssue(resolution.Message);
+            return;
+        }
+
+        var outcome = application.Execute(application.PlanRefresh(target));
+        if (!outcome.Success)
+        {
+            ShowPivotApplicationIssue(outcome.Message);
+            return;
+        }
+
+        ApplyPivotApplicationOutcome(outcome);
+    }
+
     private bool ApplyPivotApplicationPlan(
         PivotApplicationPlan plan,
         string? successStatus = null)

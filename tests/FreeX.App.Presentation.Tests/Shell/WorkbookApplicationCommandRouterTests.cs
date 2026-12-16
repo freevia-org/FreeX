@@ -22,7 +22,7 @@ public sealed class WorkbookApplicationCommandRouterTests
     [Fact]
     public void CoversEveryGenericWorksheetContextMenuAction()
     {
-        WorkbookApplicationCommandRouter.WorksheetContextMenuRoutes.Should().HaveCount(59);
+        WorkbookApplicationCommandRouter.WorksheetContextMenuRoutes.Should().HaveCount(60);
         WorkbookApplicationCommandRouter.WorksheetContextMenuRoutes
             .Select(route => route.SourceKey)
             .Should()
@@ -53,6 +53,15 @@ public sealed class WorkbookApplicationCommandRouterTests
 
         quickAccess.Intent.Should().Be(expectedIntent);
         worksheet.Intent.Should().Be(expectedIntent);
+    }
+
+    [Fact]
+    public void PivotRefreshIsRoutedAsAClickedCellWorksheetAction()
+    {
+        WorkbookApplicationCommandRouter.TryRouteWorksheetContextMenu("RefreshPivotTable", out var route)
+            .Should().BeTrue();
+        route.Intent.Should().Be(WorkbookApplicationCommandIntent.RefreshPivotTable);
+        route.Availability.Should().Be(WorkbookApplicationCommandAvailability.Selection);
     }
 
     [Fact]
