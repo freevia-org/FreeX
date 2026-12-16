@@ -421,7 +421,8 @@ public sealed class AvaloniaGridInputSourceTests
     [Fact]
     public void TextEditors_AreExcludedFromWorksheetCommands()
     {
-        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
+        var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"))
+            .Replace("\r\n", "\n", StringComparison.Ordinal);
         var shortcutSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.KeyboardParity.cs"));
 
         source.Should().Contain("private bool IsTextEditingEventSource(KeyEventArgs args)");
