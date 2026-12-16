@@ -16,6 +16,20 @@ public static class HeadlessMessageBox
     /// dialog would have produced. Null (default) = show the real modal dialog.
     /// </summary>
     public static Func<string?, UserMessageButtons, UserMessageResult>? Handler { get; set; }
+
+    /// <summary>
+    /// Used when <see cref="Handler"/> is null. A test assembly installs one so that a message box
+    /// no test expected is answered (dismissed) instead of blocking the run on a modal window.
+    /// </summary>
+    public static Func<string?, UserMessageButtons, UserMessageResult>? FallbackHandler { get; set; }
+
+    /// <summary>Dismisses a message the way Escape would: OK, Cancel or No.</summary>
+    public static UserMessageResult Dismiss(string? message, UserMessageButtons buttons) => buttons switch
+    {
+        UserMessageButtons.Ok => UserMessageResult.Ok,
+        UserMessageButtons.YesNo => UserMessageResult.No,
+        _ => UserMessageResult.Cancel,
+    };
 }
 
 /// <summary>
@@ -36,7 +50,7 @@ internal static class WpfMessageBoxRealizer
         UserMessageIcon icon)
     {
         // Test/headless override — answer without showing a blocking modal (avoids STA-teardown deadlocks).
-        if (HeadlessMessageBox.Handler is { } handler)
+        if ((HeadlessMessageBox.Handler ?? HeadlessMessageBox.FallbackHandler) is { } handler)
             return handler(message, buttons);
 
         var result = MessageBox.Show(
