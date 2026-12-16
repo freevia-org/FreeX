@@ -802,6 +802,13 @@ public sealed partial class MainWindow
     partial void ResolveSaveFailureNoticeHandler(ref Action<string, string, UserMessageIcon>? handler) =>
         handler = SaveFailureNoticeOverrideForTest;
 
+    internal Action<string, string>? FormulaTraceInfoForTest;
+    partial void ResolveFormulaTraceInfoHandler(ref Action<string, string>? handler) =>
+        handler = FormulaTraceInfoForTest;
+    internal void TraceFormulaPrecedentsForTest() => TraceFormulaPrecedents();
+    internal void TraceFormulaDependentsForTest() => TraceFormulaDependents();
+    internal IReadOnlyList<FormulaTraceArrow> FormulaTraceArrowsForTest => _formulaTraceArrows;
+
     internal static IReadOnlyList<(TextToColumnsColumnFormat Format, string Label)>
         TextToColumnsFormatChoicesForTest => TextToColumnsFormatChoices;
 

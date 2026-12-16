@@ -6,6 +6,8 @@ using FreeX.App.Presentation.FormulaAuditing;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using Free.Shared.AppServices;
+using Free.Shared.Shell.Avalonia;
 
 namespace FreeX.App.Avalonia;
 
@@ -19,7 +21,7 @@ public sealed partial class MainWindow
     private void TraceFormulaPrecedents()
     {
         var workbook = _session.Workbook;
-        var activeCell = _session.ActiveCell;
+        var activeCell = _session.SelectedRange.Start;
 
         var added = FormulaTraceArrowPlanner.GetNextPrecedentTraceArrows(
             workbook,
@@ -33,15 +35,13 @@ public sealed partial class MainWindow
             // service cannot represent (a reference into another workbook). Check that case before
             // falling back to the generic "nothing to trace" message, which would otherwise be
             // false (R142-core-commands-formula-auditing-trace-precedents-external-workbook-misreport).
-            if (FormulaAuditingService.GetDirectPrecedents(workbook, activeCell).Count == 0 &&
-                FormulaAuditingService.HasExternalPrecedentReference(workbook, activeCell))
-            {
-                RefreshShell(
-                    $"{FormulaAuditFormatter.FormatAddress(workbook, activeCell)} references another workbook. FreeX cannot trace precedents outside this workbook.");
-                return;
-            }
-
-            RefreshShell(UiText.Get("TableLoc_NoPrecedentsToTrace"));
+            var address = FormulaAuditFormatter.FormatAddress(workbook, activeCell);
+            var message = FormulaAuditingService.GetDirectPrecedents(workbook, activeCell).Count > 0
+                ? $"{address} has no more precedent cells to trace."
+                : FormulaAuditingService.HasExternalPrecedentReference(workbook, activeCell)
+                    ? $"{address} references another workbook. FreeX cannot trace precedents outside this workbook."
+                    : $"{address} has no direct precedents.";
+            ShowFormulaTraceInfo(message, UiText.Get("MainWindow_Content_TracePrecedents"));
             return;
         }
 
@@ -54,7 +54,7 @@ public sealed partial class MainWindow
     private void TraceFormulaDependents()
     {
         var workbook = _session.Workbook;
-        var activeCell = _session.ActiveCell;
+        var activeCell = _session.SelectedRange.Start;
 
         var added = FormulaTraceArrowPlanner.GetNextDependentTraceArrows(
             workbook,
@@ -63,7 +63,11 @@ public sealed partial class MainWindow
 
         if (added.Count == 0)
         {
-            RefreshShell(UiText.Get("TableLoc_NoDependentsReference"));
+            var address = FormulaAuditFormatter.FormatAddress(workbook, activeCell);
+            var message = FormulaAuditingService.GetDirectDependents(workbook, activeCell).Count == 0
+                ? $"{address} has no direct dependents."
+                : $"{address} has no more dependent cells to trace.";
+            ShowFormulaTraceInfo(message, UiText.Get("MainWindow_Content_TraceDependents"));
             return;
         }
 
@@ -77,13 +81,36 @@ public sealed partial class MainWindow
     {
         if (_formulaTraceArrows.Count == 0)
         {
-            RefreshShell(UiText.Get("TableLoc_NoTraceArrowsToRemove"));
+            ShowFormulaTraceInfo(UiText.Get("MainWindowMessage_TraceArrowsNoneToRemove"),
+                UiText.Get("MainWindow_Content_RemoveArrows"));
             return;
         }
 
         _formulaTraceArrows.Clear();
         RefreshShell(UiText.Get("TableLoc_RemovedAllTraceArrows"));
     }
+
+    private void ShowFormulaTraceInfo(string message, string title)
+    {
+        Action<string, string>? handler = null;
+        ResolveFormulaTraceInfoHandler(ref handler);
+        if (handler is not null)
+        {
+            handler(message, title);
+            return;
+        }
+        if (!IsVisible || string.IsNullOrWhiteSpace(title))
+        {
+            RefreshShell(message);
+            return;
+        }
+
+        AvaloniaSynchronousUserMessageDialog.ShowMessage(this,
+            new UserMessageRequest(message, title, UserMessageButtons.Ok, UserMessageIcon.Information),
+            UserMessageResult.Ok);
+    }
+
+    partial void ResolveFormulaTraceInfoHandler(ref Action<string, string>? handler);
 
     // Called from BuildDrawingObjectOverlay so the portable trace plan is painted onto the same
     // overlay Canvas that hosts charts and drawing objects.
