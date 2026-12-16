@@ -18,6 +18,9 @@ internal static class AppProductTestDefaults
         // their assertions match UiText, exactly as App.xaml.cs does at runtime.
         BackstageStrings.Current = new ResourceBackstageStrings(UiText.Get, UiText.Format);
 
+        // A message box no test expected must not block the run on a modal window.
+        HeadlessMessageBox.FallbackHandler = HeadlessMessageBox.Dismiss;
+
         // Windows created by these tests load and save FreeX options. Point them at a file of this
         // test run, so a test that toggles a saved option (Formula Bar, user name) neither rewrites
         // the developer's own %APPDATA%\FreeX\options.json nor leaks into the next run.

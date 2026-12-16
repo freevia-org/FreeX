@@ -11,6 +11,11 @@ namespace FreeX.App.Host.Logic.Tests;
 internal static class BackstageStringsTestDefaults
 {
     [ModuleInitializer]
-    public static void Initialize() =>
+    public static void Initialize()
+    {
         BackstageStrings.Current = new ResourceBackstageStrings(UiText.Get, UiText.Format);
+
+        // A message box no test expected must not block the run on a modal window.
+        HeadlessMessageBox.FallbackHandler = HeadlessMessageBox.Dismiss;
+    }
 }
