@@ -10805,6 +10805,38 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _activeSelectionHasBottomEdge = hasBottomEdge;
             _activeSelectionHasRightEdge = hasRightEdge;
 
+            if (range.CellCount > 1 && hasRightEdge && hasBottomEdge &&
+                QuickAnalysisShellRequestPlanner.Build(
+                    _session.ActiveSheet,
+                    range,
+                    QuickAnalysisShellCapabilities.DialogBacked).CanOpen)
+            {
+                var affordanceAtRightEdge = colIndex + colSpan + headerOffset >= grid.ColumnDefinitions.Count;
+                var affordanceAtBottomEdge = rowIndex + rowSpan + headerOffset >= grid.RowDefinitions.Count;
+                var affordance = new Button
+                {
+                    Width = 24,
+                    Height = 22,
+                    Padding = new Thickness(0),
+                    Content = "⚡",
+                    HorizontalAlignment = AvaloniaHorizontalAlignment.Right,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Bottom,
+                    Margin = new Thickness(
+                        0,
+                        0,
+                        affordanceAtRightEdge ? 0 : -24,
+                        affordanceAtBottomEdge ? 0 : -22),
+                    ZIndex = 102,
+                };
+                ToolTip.SetTip(affordance, UiText.Get("TableLoc_QaDialogTitle"));
+                AutomationProperties.SetName(affordance, UiText.Get("TableLoc_QaDialogTitle"));
+                AutomationProperties.SetAutomationId(affordance, "QuickAnalysisSelectionAffordance");
+                affordance.Click += async (_, _) => await ShowQuickAnalysisDialogAsync();
+                AvaloniaGrid.SetRow(affordance, rowIndex + rowSpan - 1 + headerOffset);
+                AvaloniaGrid.SetColumn(affordance, colIndex + colSpan - 1 + headerOffset);
+                grid.Children.Add(affordance);
+            }
+
             if (!EnableFillHandleAndCellDragAndDrop || !hasRightEdge || !hasBottomEdge)
                 continue;
 

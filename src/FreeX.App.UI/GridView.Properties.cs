@@ -837,6 +837,7 @@ public partial class GridView
             grid.MarkSelectionVisualOnlyChange();
             grid.UpdateCommentPreviewForSelection();
             grid.NotifySelectionAutomationChanged();
+            grid.SelectionVisualChanged?.Invoke(grid, EventArgs.Empty);
         }
     }
 

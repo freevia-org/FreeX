@@ -69,6 +69,9 @@ public sealed class GridThreadedCommentInlineEditSubmittedEventArgs(
 
 public partial class GridView
 {
+    /// <summary>Fired when the selected range(s) change, after selection visuals are invalidated.</summary>
+    public event EventHandler? SelectionVisualChanged;
+
     /// <summary>Fired while the user drags a column border (real-time).</summary>
     public event Action<uint, double>? ColumnResizing;
     /// <summary>Fired when the user releases after resizing a column.</summary>

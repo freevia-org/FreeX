@@ -16,6 +16,51 @@ public partial class MainWindow
     private Popup? _quickAnalysisPopup;
     private readonly QuickAnalysisShellSession _quickAnalysisSession = new();
 
+    private void SheetGrid_SelectionVisualChanged(object? sender, EventArgs e) =>
+        UpdateQuickAnalysisSelectionAffordance(SheetGrid.Viewport);
+
+    private void QuickAnalysisAffordanceOverlay_SizeChanged(object sender, SizeChangedEventArgs e) =>
+        UpdateQuickAnalysisSelectionAffordance(SheetGrid.Viewport);
+
+    private void UpdateQuickAnalysisSelectionAffordance(ViewportModel? viewport)
+    {
+        QuickAnalysisAffordanceOverlay.Children.Clear();
+        if (viewport is null || SheetGrid.SelectedRange is not { CellCount: > 1 } range)
+            return;
+
+        var sheet = _workbook.GetSheet(_currentSheetId);
+        var request = QuickAnalysisShellRequestPlanner.Build(
+            sheet,
+            range,
+            QuickAnalysisShellCapabilities.DialogBacked);
+        if (!request.CanOpen)
+            return;
+
+        var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
+            range,
+            viewport,
+            SheetGrid.ActualRowHeaderWidth,
+            SheetGrid.EffectiveColHeaderHeight);
+        if (QuickAnalysisAffordanceOverlay.ActualWidth <= 0 || QuickAnalysisAffordanceOverlay.ActualHeight <= 0)
+            return;
+
+        var button = new Button
+        {
+            Width = 24,
+            Height = 22,
+            Padding = new Thickness(0),
+            Content = "⚡",
+            ToolTip = UiText.Get("TableLoc_QaDialogTitle"),
+            Focusable = true,
+        };
+        AutomationProperties.SetName(button, UiText.Get("TableLoc_QaDialogTitle"));
+        AutomationProperties.SetAutomationId(button, "QuickAnalysisSelectionAffordance");
+        button.Click += (_, _) => ShowQuickAnalysisMenu();
+        Canvas.SetLeft(button, Math.Clamp(anchor.X, 0, Math.Max(0, QuickAnalysisAffordanceOverlay.ActualWidth - button.Width)));
+        Canvas.SetTop(button, Math.Clamp(anchor.Y, 0, Math.Max(0, QuickAnalysisAffordanceOverlay.ActualHeight - button.Height)));
+        QuickAnalysisAffordanceOverlay.Children.Add(button);
+    }
+
     internal void ShowQuickAnalysisMenu()
     {
         CloseQuickAnalysisMenu();

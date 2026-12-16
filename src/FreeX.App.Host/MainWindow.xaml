@@ -287,6 +287,7 @@
             </Grid.ColumnDefinitions>
             <Grid Grid.Column="0" ClipToBounds="True">
                 <ui:GridView x:Name="SheetGrid"
+                             SelectionVisualChanged="SheetGrid_SelectionVisualChanged"
                              AutomationProperties.Name="{local:Loc Key=MainWindow_AutomationName_Worksheet}"
                              AutomationProperties.AutomationId="SheetGrid"
                              AutomationProperties.HelpText="{local:Loc Key=MainWindow_AutomationHelpText_SpreadsheetGridUseArrowKeysToNavigateCellsF2ToEditAndTabEnterToMoveFocus}"
@@ -297,6 +298,10 @@
                 <Canvas x:Name="CommentOverlay"
                         ClipToBounds="True"
                         Panel.ZIndex="30"/>
+                <Canvas x:Name="QuickAnalysisAffordanceOverlay"
+                        ClipToBounds="True"
+                        SizeChanged="QuickAnalysisAffordanceOverlay_SizeChanged"
+                        Panel.ZIndex="35"/>
                 <!-- Full-window chartsheet host: shown instead of the grid when the active sheet
                      is a chartsheet (a chart-only sheet with no cell grid). -->
                 <Image x:Name="ChartsheetView"

@@ -608,6 +608,7 @@ public partial class MainWindow
         var viewport = CreateViewport(sheet, topRow, leftCol, rowHeaderWidth);
 
         SheetGrid.Viewport = viewport;
+        UpdateQuickAnalysisSelectionAffordance(viewport);
         SheetGrid.ValidationCircleCells = sheet?.ValidationCircleCells;
         var adornments = _worksheetViewportAdornmentCache.GetOrCreate(
             _workbook,
