@@ -2069,11 +2069,49 @@ public partial class MainWindow
         var tab = GetContextMenuTab(sender);
         if (tab == null) return;
 
-        var dialog = new MoveOrCopySheetDialog(_workbook, tab.Id) { Owner = this };
+        var otherWorkbooks = _windowRegistry?.Windows
+            .OfType<MainWindow>()
+            .Where(window => window.DocumentId != DocumentId)
+            .GroupBy(window => window.DocumentId)
+            .Select(group => group.First())
+            .Select(window => new MoveCopyWorkbookTarget(window.Workbook.Name, window.Workbook))
+            .ToArray() ?? [];
+        var dialog = new MoveOrCopySheetDialog(_workbook, tab.Id, otherWorkbooks) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
         SynchronizeWorkbookSessionSelection();
+        if (!ReferenceEquals(dialog.DestinationWorkbook, _workbook))
+        {
+            var destinationWindow = _windowRegistry?.Windows
+                .OfType<MainWindow>()
+                .FirstOrDefault(window => ReferenceEquals(window.Workbook, dialog.DestinationWorkbook));
+            if (destinationWindow is null)
+            {
+                _messageService.ShowWarning("The destination workbook is no longer open.", "Move or Copy Sheet");
+                return;
+            }
+
+            var selectedSheetIds = _workbook.Sheets.Select(sheet => sheet.Id).Where(_groupedSheetIds.Contains).ToArray();
+            if (!selectedSheetIds.Contains(tab.Id))
+                selectedSheetIds = [tab.Id];
+            var crossWorkbookResult = destinationWindow.Session.CopySheetsFromWorkbook(
+                _workbook,
+                selectedSheetIds,
+                dialog.Result.InsertBeforeIndex);
+            if (!crossWorkbookResult.Success)
+            {
+                _messageService.ShowWarning(
+                    crossWorkbookResult.ErrorMessage ?? "The selected sheets could not be copied to the destination workbook.",
+                    "Move or Copy Sheet");
+                return;
+            }
+
+            destinationWindow.RefreshFromSharedWorkbook();
+            destinationWindow.ActivateWindow();
+            return;
+        }
+
         var result = _session.MoveOrCopySelectedSheets(
             tab.Id,
             dialog.Result.InsertBeforeIndex,

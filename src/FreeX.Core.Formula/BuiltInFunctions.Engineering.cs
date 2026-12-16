@@ -301,7 +301,10 @@ public static partial class BuiltInFunctions
                 && ConvertPrefixableUnits.Contains(rest))
             {
                 cat = rEntry.Cat;
-                factor = rEntry.Factor * pFactor;
+                var prefixPower = rest is "m2" or "m^2" ? 2
+                    : rest is "m3" or "m^3" ? 3
+                    : 1;
+                factor = rEntry.Factor * Math.Pow(pFactor, prefixPower);
                 return true;
             }
         }

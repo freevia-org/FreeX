@@ -1343,20 +1343,37 @@ public sealed partial class XlsxFileAdapter
                 }
             }
 
-            if (model.CollapsedItems is { } collapsedItems &&
-                (cacheField.GroupItems ?? cacheField.SharedItems) is { Count: > 0 } fieldItems)
+            if (model.CollapsedItems is { } collapsedItems)
             {
+                var fieldItems = cacheField.GroupItems ?? cacheField.SharedItems ?? [];
                 var rawToMaterialized = cacheField.GroupItems is not null
                     ? ResolvePreservedRawToMaterializedIndexMap(itemElements, fieldItems.Count, fieldItems.Count)
                     : ResolvePreservedRawToMaterializedIndexMap(itemElements, cacheField.SharedItemCount, fieldItems.Count);
-                if (rawToMaterialized is null)
+                if (rawToMaterialized is null && !cacheField.ContainsBlank)
                     continue;
 
                 var collapsedSet = new HashSet<string>(collapsedItems, StringComparer.OrdinalIgnoreCase);
                 foreach (var itemElement in itemElements)
                 {
+                    var isMissingItem = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "m");
+                    if (isMissingItem && cacheField.ContainsBlank)
+                    {
+                        var shouldCollapseBlank = collapsedSet.Contains("(blank)");
+                        var blankIsCollapsed = XlsxXmlAttributeReader.ReadBoolAttribute(itemElement, "e", defaultValue: true) == false;
+                        if (shouldCollapseBlank != blankIsCollapsed)
+                        {
+                            if (shouldCollapseBlank)
+                                itemElement.SetAttributeValue("e", "0");
+                            else
+                                itemElement.Attribute("e")?.Remove();
+                            changed = true;
+                        }
+                        continue;
+                    }
+
                     var rawIndex = XlsxXmlAttributeReader.ReadIntAttribute(itemElement, "x");
-                    if (rawIndex is null || !rawToMaterialized.TryGetValue(rawIndex.Value, out var materializedIndex))
+                    if (rawIndex is null || rawToMaterialized is null ||
+                        !rawToMaterialized.TryGetValue(rawIndex.Value, out var materializedIndex))
                         continue;
 
                     var shouldBeCollapsed = collapsedSet.Contains(

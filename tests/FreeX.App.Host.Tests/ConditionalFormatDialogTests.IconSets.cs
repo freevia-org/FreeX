@@ -98,6 +98,8 @@ public sealed partial class ConditionalFormatDialogTests
             styles.Should().Contain([
                 "3ArrowsGray",
                 "3Flags",
+                "3Stars",
+                "3Triangles",
                 "4RedToBlack",
                 "4Rating",
                 "5Boxes"

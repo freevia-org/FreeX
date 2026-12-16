@@ -128,7 +128,7 @@ public static partial class BuiltInFunctions
             // reports ""). Gate every explicit-alignment branch on cellValue being TextValue, same
             // as the General-alignment branch below already does (added by the R33 fix).
             HorizontalAlignment.Left => cellValue is TextValue ? "'" : "",
-            HorizontalAlignment.Center => cellValue is TextValue ? "^" : "",
+            HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => cellValue is TextValue ? "^" : "",
             HorizontalAlignment.Right => cellValue is TextValue ? "\"" : "",
             // Fill repeats the cell text to fill the column; Excel reports the
             // fill-alignment label prefix as a single backslash.

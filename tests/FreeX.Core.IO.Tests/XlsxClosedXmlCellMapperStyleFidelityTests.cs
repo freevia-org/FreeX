@@ -8,10 +8,8 @@ namespace FreeX.Core.IO.Tests;
 /// Regression coverage for two round-25 XlsxClosedXmlCellMapper findings:
 ///
 /// R25-cell-alignment-render-deep-2 — "Center Across Selection" (OOXML horizontal
-/// alignment "centerContinuous") was silently downgraded to General on import, flipping
-/// the cell's text from centered to flush-left. FreeX.Core.Model.HorizontalAlignment has
-/// no dedicated CenterContinuous member, so the fix maps it to the closest available
-/// approximation (plain Center) instead of discarding it to General.
+/// alignment "centerContinuous") was collapsed into ordinary Center on import, losing
+/// Excel's distinct "Center Across Selection" behavior on regenerated styles.
 ///
 /// R25-io-styles-deep-2 — a cell whose ONLY formatting is a gradient fill (no other
 /// distinguishing font/border/numFmt) round-tripped through ClosedXML as indistinguishable
@@ -28,7 +26,7 @@ public sealed class XlsxClosedXmlCellMapperStyleFidelityTests
     // ------------------------------------------------------------------
 
     [Fact]
-    public void MapStyle_CenterContinuous_MapsToCenter_NotGeneral()
+    public void MapStyle_CenterContinuous_PreservesDistinctAlignment()
     {
         using var workbook = new XLWorkbook();
         var cell = workbook.AddWorksheet("Sheet1").Cell("B10");
@@ -36,10 +34,7 @@ public sealed class XlsxClosedXmlCellMapperStyleFidelityTests
 
         var style = XlsxClosedXmlCellMapper.MapStyle(cell.Style, WorkbookTheme.Office);
 
-        // The historical bug: centerContinuous fell through the switch's default arm to
-        // General (left-aligned for text), silently re-laying out the sheet on every open.
-        style.HorizontalAlignment.Should().Be(HorizontalAlignment.Center);
-        style.HorizontalAlignment.Should().NotBe(HorizontalAlignment.General);
+        style.HorizontalAlignment.Should().Be(HorizontalAlignment.CenterContinuous);
     }
 
     [Theory]
@@ -65,26 +60,27 @@ public sealed class XlsxClosedXmlCellMapperStyleFidelityTests
     }
 
     [Fact]
-    public void ApplyStyle_PlainCenter_StillRoundTripsAsCenter_ThroughRealWorkbookSave()
+    public void ApplyStyle_CenterContinuous_RoundTripsThroughRealWorkbookSave()
     {
-        // Sibling regression guard: plain (non-continuous) Center alignment set via ApplyStyle
-        // must still save and reload as Center, unaffected by the centerContinuous read fix.
+        // Regenerated styles must preserve the OOXML distinction instead of silently turning
+        // Center Across Selection into ordinary per-cell centering.
         using var stream = new MemoryStream();
         using (var workbook = new XLWorkbook())
         {
-            var cell = workbook.AddWorksheet("Sheet1").Cell("A1");
+            var sheet = workbook.AddWorksheet("Sheet1");
+            var cell = sheet.Cell("A1");
             cell.Value = "Title";
-            XlsxClosedXmlCellMapper.ApplyStyle(cell, new CellStyle { HorizontalAlignment = HorizontalAlignment.Center });
+            XlsxClosedXmlCellMapper.ApplyStyle(cell, new CellStyle { HorizontalAlignment = HorizontalAlignment.CenterContinuous });
             workbook.SaveAs(stream);
         }
 
         stream.Position = 0;
         using var reloaded = new XLWorkbook(stream);
         var reloadedCell = reloaded.Worksheet("Sheet1").Cell("A1");
-        reloadedCell.Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.Center);
+        reloadedCell.Style.Alignment.Horizontal.Should().Be(XLAlignmentHorizontalValues.CenterContinuous);
 
         var style = XlsxClosedXmlCellMapper.MapStyle(reloadedCell.Style, WorkbookTheme.Office);
-        style.HorizontalAlignment.Should().Be(HorizontalAlignment.Center);
+        style.HorizontalAlignment.Should().Be(HorizontalAlignment.CenterContinuous);
     }
 
     // ------------------------------------------------------------------

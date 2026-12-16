@@ -306,11 +306,10 @@ predictable. Sheet cloning carries the option with the rest of the PivotTable mo
 and `ConfigurePivotTableOptionsCommand` are the command surface for editing this value; both normalize whitespace-only
 input back to `null`, and the command snapshots the option with the rest of the PivotTable settings so undo restores
 the previous rendered matrix.
-`PivotTableModel.ErrorCaption` models the OOXML `errorCaption` option behind Excel's "For error values show" setting.
-The PivotTable Options dialog and `ConfigurePivotTableOptionsCommand` edit and persist that caption with the same
-whitespace-to-`null` behavior and undo snapshotting as the empty-cell caption. FreeX does not currently evaluate
-PivotTable aggregate errors through a separate display-semantic path; the option is preserved for authored/read XLSX
-metadata and future rendering support.
+`PivotTableModel.ErrorCaption` and `ShowError` model the OOXML `errorCaption` and `showError` options. Calculated-field
+division by zero produces a real `#DIV/0!` cell error; when `ShowError` is enabled, refresh displays the configured
+caption instead. The PivotTable Options dialog edits both values, and the command snapshots them for undo. Other
+aggregate error propagation remains a separate parity gap.
 `PivotTableModel.GrandTotalCaption` models imported/authored custom grand-total caption text. The refresh service
 materializes that caption for row-only, column-only, and matrix grand-total labels, and the same caption is used when
 detecting grand-total cells for PivotStyle formatting, merged-label exclusion, and Show Details extraction.

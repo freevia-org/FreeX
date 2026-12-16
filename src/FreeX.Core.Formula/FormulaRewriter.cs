@@ -1,3 +1,4 @@
+using System.Globalization;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.Formula;
@@ -56,6 +57,17 @@ public sealed record MoveRangeOp(
     int RowDelta,
     int ColDelta)                                                               : RewriteOperation;
 public sealed record RenameSheetOp(string OldSheetName, string NewSheetName)    : RewriteOperation;
+/// <summary>Remaps 1-based numeric external-workbook ordinals after links are copied into another workbook.</summary>
+public sealed record RemapExternalWorkbookOrdinalsOp(IReadOnlyDictionary<int, int> Ordinals) : RewriteOperation;
+/// <summary>Turns source-workbook sheet and defined-name qualifiers into external references during a cross-workbook sheet copy.</summary>
+public sealed record ExternalizeLocalSheetReferencesOp(
+    IReadOnlyDictionary<string, string> SheetQualifiers,
+    IReadOnlyDictionary<string, string> GlobalDefinedNames,
+    IReadOnlyDictionary<string, string> ScopedDefinedNameQualifiers,
+    IReadOnlyDictionary<string, string> CopiedSheetNames,
+    IReadOnlyList<string> SourceSheetOrder,
+    IReadOnlySet<string> SelectedSourceSheets,
+    int ExternalWorkbookOrdinal) : RewriteOperation;
 // DeletedTableNames: structured tables that were hosted on the deleted sheet (and so no longer
 // exist anywhere in the workbook). Optional/defaulted so existing callers that only rewrite
 // cell/range refs keep compiling unchanged; callers that also own the deleted sheet's
@@ -174,9 +186,25 @@ public static class FormulaRewriter
     {
         return node switch
         {
+            CellRefNode cr when op is ExternalizeLocalSheetReferencesOp externalize =>
+                RewriteExternalizedCellRef(cr, externalize, ref changed),
+            CellRefNode cr when op is RemapExternalWorkbookOrdinalsOp remap =>
+                RewriteExternalCellRef(cr, remap, ref changed),
             CellRefNode cr  => RewriteCellRef(cr, op, hostSheetName, ref changed),
+            RangeRefNode rr when op is ExternalizeLocalSheetReferencesOp externalize =>
+                RewriteExternalizedRangeRef(rr, externalize, ref changed),
+            RangeRefNode rr when op is RemapExternalWorkbookOrdinalsOp remap =>
+                RewriteExternalRangeRef(rr, remap, ref changed),
             RangeRefNode rr => RewriteRange(rr, op, hostSheetName, ref changed),
+            FullColumnRangeRefNode fcr when op is ExternalizeLocalSheetReferencesOp externalize =>
+                RewriteExternalizedFullColumnRange(fcr, externalize, ref changed),
+            FullColumnRangeRefNode fcr when op is RemapExternalWorkbookOrdinalsOp remap =>
+                RewriteExternalFullColumnRange(fcr, remap, ref changed),
             FullColumnRangeRefNode fcr => RewriteFullColumnRange(fcr, op, hostSheetName, ref changed),
+            FullRowRangeRefNode frr when op is ExternalizeLocalSheetReferencesOp externalize =>
+                RewriteExternalizedFullRowRange(frr, externalize, ref changed),
+            FullRowRangeRefNode frr when op is RemapExternalWorkbookOrdinalsOp remap =>
+                RewriteExternalFullRowRange(frr, remap, ref changed),
             FullRowRangeRefNode frr => RewriteFullRowRange(frr, op, hostSheetName, ref changed),
             BinaryOpNode b  => b with
             {
@@ -205,9 +233,325 @@ public static class FormulaRewriter
                 End   = RewriteNode(nre.End,   op, hostSheetName, ref changed)
             },
             UnionNode union => RewriteUnion(union, op, hostSheetName, ref changed),
+            NamedRangeNode nr when op is ExternalizeLocalSheetReferencesOp externalize =>
+                RewriteExternalizedNamedRange(nr, externalize, ref changed),
+            NamedRangeNode nr when op is RemapExternalWorkbookOrdinalsOp remap =>
+                RewriteExternalNamedRange(nr, remap, ref changed),
             NamedRangeNode nr => RewriteNamedRange(nr, op, ref changed),
             _ => node   // NumberNode, StringNode, BooleanNode, ErrorNode
         };
+    }
+
+    private static FormulaNode RewriteExternalizedCellRef(
+        CellRefNode reference,
+        ExternalizeLocalSheetReferencesOp operation,
+        ref bool changed)
+    {
+        if (!TryExternalizeSheetName(reference.SheetName, operation, out var sheetName))
+            return reference;
+
+        changed = true;
+        return reference with { SheetName = sheetName };
+    }
+
+    private static FormulaNode RewriteExternalizedRangeRef(
+        RangeRefNode reference,
+        ExternalizeLocalSheetReferencesOp operation,
+        ref bool changed)
+    {
+        if (reference.EndSheetName is not null &&
+            TryGetSourceSheetName(reference.SheetName, operation, out var sourceStart) &&
+            TryGetSourceSheetName(reference.EndSheetName, operation, out var sourceEnd) &&
+            IncludesUncopiedSourceSheet(sourceStart, sourceEnd, operation))
+        {
+            changed = true;
+            return reference with
+            {
+                SheetName = ExternalSheetQualifier(sourceStart, operation.ExternalWorkbookOrdinal),
+                EndSheetName = sourceEnd
+            };
+        }
+
+        var changedHere = false;
+        var sheetName = reference.SheetName;
+        if (TryExternalizeSheetName(sheetName, operation, out var remappedSheetName))
+        {
+            changedHere = true;
+            sheetName = remappedSheetName;
+        }
+
+        var endSheetName = reference.EndSheetName;
+        if (TryExternalizeSheetName(endSheetName, operation, out var remappedEndSheetName))
+        {
+            changedHere = true;
+            endSheetName = remappedEndSheetName;
+        }
+
+        var start = reference.Start;
+        if (TryExternalizeSheetName(start.SheetName, operation, out var remappedStartSheetName))
+        {
+            changedHere = true;
+            start = start with { SheetName = remappedStartSheetName };
+        }
+
+        var end = reference.End;
+        if (TryExternalizeSheetName(end.SheetName, operation, out var remappedEndCellSheetName))
+        {
+            changedHere = true;
+            end = end with { SheetName = remappedEndCellSheetName };
+        }
+
+        if (!changedHere)
+            return reference;
+
+        changed = true;
+        return reference with { SheetName = sheetName, EndSheetName = endSheetName, Start = start, End = end };
+    }
+
+    private static FormulaNode RewriteExternalizedFullColumnRange(
+        FullColumnRangeRefNode range,
+        ExternalizeLocalSheetReferencesOp operation,
+        ref bool changed)
+    {
+        if (!TryExternalizeSheetName(range.SheetName, operation, out var sheetName))
+            return range;
+
+        changed = true;
+        return range with { SheetName = sheetName };
+    }
+
+    private static FormulaNode RewriteExternalizedFullRowRange(
+        FullRowRangeRefNode range,
+        ExternalizeLocalSheetReferencesOp operation,
+        ref bool changed)
+    {
+        if (!TryExternalizeSheetName(range.SheetName, operation, out var sheetName))
+            return range;
+
+        changed = true;
+        return range with { SheetName = sheetName };
+    }
+
+    private static FormulaNode RewriteExternalizedNamedRange(
+        NamedRangeNode name,
+        ExternalizeLocalSheetReferencesOp operation,
+        ref bool changed)
+    {
+        if (name.SheetQualifier is { } qualifier &&
+            TryExternalizeSheetName(qualifier, operation, out var externalQualifier))
+        {
+            changed = true;
+            return name with { SheetQualifier = externalQualifier };
+        }
+
+        if (name.SheetQualifier is null &&
+            operation.ScopedDefinedNameQualifiers.TryGetValue(name.Name, out var scopedQualifier))
+        {
+            changed = true;
+            return name with { SheetQualifier = scopedQualifier };
+        }
+
+        if (name.SheetQualifier is null &&
+            operation.GlobalDefinedNames.TryGetValue(name.Name, out var externalName))
+        {
+            changed = true;
+            return name with { Name = externalName };
+        }
+
+        return name;
+    }
+
+    private static bool TryExternalizeSheetName(
+        string? sheetName,
+        ExternalizeLocalSheetReferencesOp operation,
+        out string? externalQualifier)
+    {
+        externalQualifier = sheetName;
+        if (sheetName is null || !operation.SheetQualifiers.TryGetValue(sheetName, out externalQualifier))
+            return false;
+        return true;
+    }
+
+    private static bool TryGetSourceSheetName(
+        string? sheetName,
+        ExternalizeLocalSheetReferencesOp operation,
+        out string sourceSheetName)
+    {
+        if (sheetName is not null && operation.CopiedSheetNames.TryGetValue(sheetName, out sourceSheetName!))
+            return true;
+        sourceSheetName = sheetName ?? string.Empty;
+        return operation.SourceSheetOrder.Contains(sourceSheetName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private static bool IncludesUncopiedSourceSheet(
+        string startSheetName,
+        string endSheetName,
+        ExternalizeLocalSheetReferencesOp operation)
+    {
+        var start = FindSourceSheetIndex(startSheetName, operation.SourceSheetOrder);
+        var end = FindSourceSheetIndex(endSheetName, operation.SourceSheetOrder);
+        if (start < 0 || end < 0)
+            return false;
+
+        for (var index = Math.Min(start, end); index <= Math.Max(start, end); index++)
+        {
+            if (!operation.SelectedSourceSheets.Contains(operation.SourceSheetOrder[index]))
+                return true;
+        }
+
+        return false;
+    }
+
+    private static int FindSourceSheetIndex(string sheetName, IReadOnlyList<string> sheetOrder)
+    {
+        for (var index = 0; index < sheetOrder.Count; index++)
+        {
+            if (string.Equals(sheetOrder[index], sheetName, StringComparison.OrdinalIgnoreCase))
+                return index;
+        }
+
+        return -1;
+    }
+
+    private static string ExternalSheetQualifier(string sheetName, int ordinal) =>
+        $"[{ordinal.ToString(CultureInfo.InvariantCulture)}]{sheetName}";
+
+    private static FormulaNode RewriteExternalCellRef(
+        CellRefNode reference,
+        RemapExternalWorkbookOrdinalsOp operation,
+        ref bool changed)
+    {
+        if (TryRemapExternalOrdinal(reference.SheetName, operation.Ordinals, out var sheetName))
+        {
+            changed = true;
+            return reference with { SheetName = sheetName };
+        }
+
+        return reference;
+    }
+
+    private static FormulaNode RewriteExternalRangeRef(
+        RangeRefNode reference,
+        RemapExternalWorkbookOrdinalsOp operation,
+        ref bool changed)
+    {
+        var changedHere = false;
+        var sheetName = reference.SheetName;
+        if (TryRemapExternalOrdinal(sheetName, operation.Ordinals, out var remappedSheetName))
+        {
+            changedHere = true;
+            sheetName = remappedSheetName;
+        }
+
+        var endSheetName = reference.EndSheetName;
+        if (TryRemapExternalOrdinal(endSheetName, operation.Ordinals, out var remappedEndSheetName))
+        {
+            changedHere = true;
+            endSheetName = remappedEndSheetName;
+        }
+
+        var start = reference.Start;
+        if (TryRemapExternalOrdinal(start.SheetName, operation.Ordinals, out var remappedStartSheetName))
+        {
+            changedHere = true;
+            start = start with { SheetName = remappedStartSheetName };
+        }
+
+        var end = reference.End;
+        if (TryRemapExternalOrdinal(end.SheetName, operation.Ordinals, out var remappedEndCellSheetName))
+        {
+            changedHere = true;
+            end = end with { SheetName = remappedEndCellSheetName };
+        }
+
+        if (!changedHere)
+            return reference;
+        changed = true;
+        return reference with { SheetName = sheetName, EndSheetName = endSheetName, Start = start, End = end };
+    }
+
+    private static FormulaNode RewriteExternalFullColumnRange(
+        FullColumnRangeRefNode range,
+        RemapExternalWorkbookOrdinalsOp operation,
+        ref bool changed)
+    {
+        if (!TryRemapExternalOrdinal(range.SheetName, operation.Ordinals, out var sheetName))
+            return range;
+        changed = true;
+        return range with { SheetName = sheetName };
+    }
+
+    private static FormulaNode RewriteExternalFullRowRange(
+        FullRowRangeRefNode range,
+        RemapExternalWorkbookOrdinalsOp operation,
+        ref bool changed)
+    {
+        if (!TryRemapExternalOrdinal(range.SheetName, operation.Ordinals, out var sheetName))
+            return range;
+        changed = true;
+        return range with { SheetName = sheetName };
+    }
+
+    private static FormulaNode RewriteExternalNamedRange(
+        NamedRangeNode name,
+        RemapExternalWorkbookOrdinalsOp operation,
+        ref bool changed)
+    {
+        var changedHere = false;
+        var sheetQualifier = name.SheetQualifier;
+        if (TryRemapExternalOrdinal(sheetQualifier, operation.Ordinals, out var remappedSheetQualifier))
+        {
+            changedHere = true;
+            sheetQualifier = remappedSheetQualifier;
+        }
+
+        var nameText = name.Name;
+        if (TryRemapExternalDefinedNameOrdinal(nameText, operation.Ordinals, out var remappedName))
+        {
+            changedHere = true;
+            nameText = remappedName;
+        }
+
+        if (!changedHere)
+            return name;
+        changed = true;
+        return name with { SheetQualifier = sheetQualifier, Name = nameText };
+    }
+
+    private static bool TryRemapExternalDefinedNameOrdinal(
+        string value,
+        IReadOnlyDictionary<int, int> ordinals,
+        out string remapped)
+    {
+        remapped = value;
+        var closeBracket = value.IndexOf(']');
+        if (value.Length < 4 || value[0] != '[' || closeBracket < 2 || closeBracket + 1 >= value.Length || value[closeBracket + 1] != '!')
+            return false;
+        if (!int.TryParse(value.AsSpan(1, closeBracket - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var current) ||
+            !ordinals.TryGetValue(current, out var replacement) || replacement == current)
+            return false;
+
+        remapped = $"[{replacement.ToString(CultureInfo.InvariantCulture)}]{value[closeBracket..]}";
+        return true;
+    }
+
+    private static bool TryRemapExternalOrdinal(
+        string? qualifier,
+        IReadOnlyDictionary<int, int> ordinals,
+        out string? remapped)
+    {
+        remapped = qualifier;
+        if (qualifier is null || qualifier.Length < 4 || qualifier[0] != '[')
+            return false;
+
+        var closeBracket = qualifier.IndexOf(']');
+        if (closeBracket < 2 || closeBracket + 1 >= qualifier.Length ||
+            !int.TryParse(qualifier.AsSpan(1, closeBracket - 1), NumberStyles.None, CultureInfo.InvariantCulture, out var current) ||
+            !ordinals.TryGetValue(current, out var replacement) || replacement == current)
+            return false;
+
+        remapped = $"[{replacement.ToString(CultureInfo.InvariantCulture)}]{qualifier[closeBracket..]}";
+        return true;
     }
 
     // ── Sheet-qualified defined-name reference (freex-defined-names-scope F1) ──────────────────

@@ -10,7 +10,7 @@ namespace FreeX.Core.Formula.Tests;
 ///    text range must not nest a RangeValue inside a RangeValue cell; it must surface #CALC!
 ///    (matching real Excel), while single-cell + return_mode 0 keep working exactly as before.
 ///  - R34-formula-text-modern-2-1: named-group syntax translation ((?P&lt;name&gt;...) -> (?&lt;name&gt;...))
-///    and rejection of RE2-unsupported backreferences/lookaround with #VALUE!.
+///    and PCRE2-compatible backreferences/lookaround.
 /// </summary>
 public sealed class RegexFunctionsRe2CompatAndArrayGuardTests
 {
@@ -86,23 +86,21 @@ public sealed class RegexFunctionsRe2CompatAndArrayGuardTests
             .Should().Be(new BoolValue(true));
     }
 
-    [Theory]
-    [InlineData("=REGEXTEST(\"abcabc\",\"(abc)\\1\")")]
-    [InlineData("=REGEXEXTRACT(\"abcabc\",\"(abc)\\1\")")]
-    [InlineData("=REGEXREPLACE(\"abcabc\",\"(abc)\\1\",\"x\")")]
-    public void RegexFunctions_Backreference_ReturnsValueLikeRe2(string formula)
+    [Fact]
+    public void RegexFunctions_Backreference_MatchesLikePcre2()
     {
-        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=REGEXTEST(\"abcabc\",\"(abc)\\1\")", Sheet()).Should().Be(new BoolValue(true));
+        _eval.Evaluate("=REGEXEXTRACT(\"abcabc\",\"(abc)\\1\")", Sheet()).Should().Be(new TextValue("abcabc"));
+        _eval.Evaluate("=REGEXREPLACE(\"abcabc\",\"(abc)\\1\",\"x\")", Sheet()).Should().Be(new TextValue("x"));
     }
 
-    [Theory]
-    [InlineData("=REGEXTEST(\"foobar\",\"foo(?=bar)\")")]
-    [InlineData("=REGEXTEST(\"foobar\",\"foo(?!baz)\")")]
-    [InlineData("=REGEXTEST(\"foobar\",\"(?<=foo)bar\")")]
-    [InlineData("=REGEXTEST(\"foobar\",\"(?<!baz)bar\")")]
-    public void RegexFunctions_Lookaround_ReturnsValueLikeRe2(string formula)
+    [Fact]
+    public void RegexFunctions_Lookaround_MatchesLikePcre2()
     {
-        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=REGEXTEST(\"foobar\",\"foo(?=bar)\")", Sheet()).Should().Be(new BoolValue(true));
+        _eval.Evaluate("=REGEXTEST(\"foobar\",\"foo(?!baz)\")", Sheet()).Should().Be(new BoolValue(true));
+        _eval.Evaluate("=REGEXTEST(\"foobar\",\"(?<=foo)bar\")", Sheet()).Should().Be(new BoolValue(true));
+        _eval.Evaluate("=REGEXTEST(\"foobar\",\"(?<!baz)bar\")", Sheet()).Should().Be(new BoolValue(true));
     }
 
     [Fact]

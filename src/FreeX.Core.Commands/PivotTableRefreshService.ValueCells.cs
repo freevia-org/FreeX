@@ -33,6 +33,17 @@ public static partial class PivotTableRefreshService
         PivotTableModel? pivotTable = null,
         bool isEmptyIntersection = false)
     {
+        if (double.IsNaN(value))
+        {
+            SetPivotCell(
+                sheet,
+                address,
+                pivotTable is { ShowError: true }
+                    ? new TextValue(pivotTable.ErrorCaption ?? string.Empty)
+                    : ErrorValue.DivByZero);
+            return;
+        }
+
         if (isEmptyIntersection && !string.IsNullOrWhiteSpace(pivotTable?.EmptyValueText))
         {
             SetPivotCell(sheet, address, new TextValue(pivotTable.EmptyValueText));

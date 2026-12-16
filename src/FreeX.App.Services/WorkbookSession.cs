@@ -1286,17 +1286,18 @@ public sealed partial class WorkbookSession : IDisposable
 
     public GridRange SelectCurrentRegionOrAll()
     {
+        var activeCell = ActiveCell;
         if (SelectionRangeService.GetCurrentRegion(ActiveSheet, ActiveCell) is { } currentRegion &&
             SelectedRange != currentRegion)
         {
-            SelectRange(currentRegion);
+            SelectRanges(currentRegion, [currentRegion], activeCell);
             return currentRegion;
         }
 
         var wholeSheet = new GridRange(
             new CellAddress(ActiveSheet.Id, 1, 1),
             new CellAddress(ActiveSheet.Id, CellAddress.MaxRow, CellAddress.MaxCol));
-        SelectRange(wholeSheet);
+        SelectRanges(wholeSheet, [wholeSheet], activeCell);
         return wholeSheet;
     }
 
@@ -2785,6 +2786,31 @@ public sealed partial class WorkbookSession : IDisposable
 
         ApplySuccessfulWorkbookStructureResult(contextSheetId);
         return moveResult;
+    }
+
+    /// <summary>
+    /// Copies selected sheets from another open workbook into this session's workbook. The
+    /// destination command history owns the single undoable group copy; the source workbook is
+    /// read-only.
+    /// </summary>
+    public WorkbookCellEditResult CopySheetsFromWorkbook(
+        Workbook sourceWorkbook,
+        IReadOnlyList<SheetId> sourceSheetIds,
+        int insertBeforeIndex)
+    {
+        ArgumentNullException.ThrowIfNull(sourceWorkbook);
+        ArgumentNullException.ThrowIfNull(sourceSheetIds);
+
+        var command = new CopySheetsToWorkbookCommand(sourceWorkbook, sourceSheetIds, insertBeforeIndex);
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
+        if (!result.Success)
+            return result;
+
+        var preferredSheetId = command.CopySheetIds.LastOrDefault();
+        if (preferredSheetId == default || Workbook.GetSheet(preferredSheetId) is null)
+            preferredSheetId = ActiveSheet.Id;
+        ApplySuccessfulNewWorksheetResult(preferredSheetId);
+        return result;
     }
 
     public WorkbookCellEditResult MoveActiveSheetLeft() =>

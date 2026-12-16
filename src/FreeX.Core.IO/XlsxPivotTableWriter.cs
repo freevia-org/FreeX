@@ -358,6 +358,7 @@ internal static partial class XlsxPivotTableWriter
             OptionalAttribute("grandTotalCaption", pivot.GrandTotalCaption),
             OptionalAttribute("missingCaption", pivot.MissingCaption),
             OptionalAttribute("errorCaption", pivot.ErrorCaption),
+            new XAttribute("showError", pivot.ShowError ? "1" : "0"),
             // OOXML has no single 'reportLayout' attribute; the compact/outline/tabular form is expressed
             // through compact / compactData / outline / outlineData on CT_pivotTableDefinition. gridDropZones
             // is a SEPARATE, orthogonal flag -- it is Excel's "Classic PivotTable Layout (enables dragging of
@@ -660,10 +661,14 @@ internal static partial class XlsxPivotTableWriter
         int fieldIndex,
         XNamespace workbookNs)
     {
+        var cacheField = pivotCache is not null && fieldIndex >= 0 && fieldIndex < pivotCache.Fields.Count
+            ? pivotCache.Fields[fieldIndex]
+            : null;
+        var fieldItems = cacheField?.GroupItems ?? cacheField?.SharedItems ?? [];
         if (pivotCache is not null &&
             fieldIndex >= 0 &&
             fieldIndex < pivotCache.Fields.Count &&
-            (pivotCache.Fields[fieldIndex].GroupItems ?? pivotCache.Fields[fieldIndex].SharedItems) is { Count: > 0 } sharedItems &&
+            (fieldItems.Count > 0 || cacheField!.ContainsBlank) &&
             (metadataField?.SelectedItems is not null || metadataField?.CollapsedItems is { Count: > 0 }))
         {
             var selectedSet = metadataField.SelectedItems is { } selectedItems
@@ -672,15 +677,27 @@ internal static partial class XlsxPivotTableWriter
             var collapsedSet = metadataField.CollapsedItems is { } collapsedItems
                 ? new HashSet<string>(collapsedItems, StringComparer.OrdinalIgnoreCase)
                 : null;
-            var items = new List<XElement>(sharedItems.Count + 1);
-            for (var rawIndex = 0; rawIndex < sharedItems.Count; rawIndex++)
+            var items = new List<XElement>(fieldItems.Count + (cacheField!.ContainsBlank ? 2 : 1));
+            for (var rawIndex = 0; rawIndex < fieldItems.Count; rawIndex++)
             {
-                var isHidden = selectedSet is not null && !selectedSet.Contains(sharedItems[rawIndex]);
+                var isHidden = selectedSet is not null && !selectedSet.Contains(fieldItems[rawIndex]);
                 var isCollapsed = collapsedSet?.Contains(
-                    PivotSharedItemCaptionResolver.Resolve(pivotCache.Fields[fieldIndex], rawIndex)) == true;
+                    PivotSharedItemCaptionResolver.Resolve(cacheField!, rawIndex)) == true;
                 items.Add(new XElement(
                     workbookNs + "item",
                     new XAttribute("x", rawIndex.ToString(CultureInfo.InvariantCulture)),
+                    isHidden ? new XAttribute("hidden", "1") : null,
+                    isCollapsed ? new XAttribute("e", "0") : null));
+            }
+
+            if (cacheField!.ContainsBlank)
+            {
+                var isHidden = selectedSet is not null && !selectedSet.Contains("(blank)");
+                var isCollapsed = collapsedSet?.Contains("(blank)") == true;
+                items.Add(new XElement(
+                    workbookNs + "item",
+                    new XAttribute("x", fieldItems.Count.ToString(CultureInfo.InvariantCulture)),
+                    new XAttribute("m", "1"),
                     isHidden ? new XAttribute("hidden", "1") : null,
                     isCollapsed ? new XAttribute("e", "0") : null));
             }

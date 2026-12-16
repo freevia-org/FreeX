@@ -197,6 +197,17 @@ public sealed class ConditionalFormatRenderEvaluator
                 // A finite numeric value matches even when invalid thresholds produce no bar. This
                 // matters for StopIfTrue and mirrors the interactive evaluator.
                 dataBar = ConditionalFormatEvaluator.EvaluateDataBar(rule, numeric, GetStatistics(rule));
+                if (dataBar is { } layout && IsRightToLeftDataBar(rule))
+                {
+                    dataBar = layout with
+                    {
+                        StartFraction = 1d - layout.EndFraction,
+                        EndFraction = 1d - layout.StartFraction,
+                        AxisFraction = layout.AxisFraction is > 0d and < 1d
+                            ? 1d - layout.AxisFraction
+                            : layout.AxisFraction,
+                    };
+                }
                 return true;
             }
             case CfRuleType.IconSet:
@@ -242,6 +253,11 @@ public sealed class ConditionalFormatRenderEvaluator
                 return false;
         }
     }
+
+    private bool IsRightToLeftDataBar(ConditionalFormat rule) =>
+        string.Equals(rule.DataBarDirection, "rightToLeft", StringComparison.OrdinalIgnoreCase) ||
+        (_sheet.IsRightToLeft && !string.Equals(
+            rule.DataBarDirection, "leftToRight", StringComparison.OrdinalIgnoreCase));
 
     private ConditionalFormatStatistics GetStatistics(ConditionalFormat rule)
     {
@@ -323,7 +339,8 @@ public sealed class ConditionalFormatRenderEvaluator
 
         return new(
             style.FillColor,
-            style.FontColor != CellColor.Black ? style.FontColor : null,
+            style.DxfFontColor ??
+                (style.FontThemeColor is not null || style.FontColor != CellColor.Black ? style.FontColor : null),
             decidedBold ?? false,
             decidedItalic ?? false,
             decidedUnderline ?? false,

@@ -53,12 +53,14 @@ public sealed class RibbonRuntimeCatalogPlannerTests
                 "3 Symbols",
                 "3 Symbols (Uncircled)",
                 "3 Flags",
+                "3 Triangles",
                 "4 Traffic Lights",
                 "4 Red To Black",
                 "4 Ratings",
                 "5 Ratings",
                 "5 Quarters",
                 "5 Boxes",
+                "3 Stars",
                 "More Rules");
     }
 

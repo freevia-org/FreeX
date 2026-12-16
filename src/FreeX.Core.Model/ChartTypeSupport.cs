@@ -134,6 +134,21 @@ public static class ChartTypeSupport
     public static bool SupportsDataLabels(ChartType type) =>
         type is not (ChartType.Surface or ChartType.ThreeDSurface);
 
+    /// <summary>Whether Excel's chart-level Show Data Labels Over Maximum option applies to this 2-D axis chart.</summary>
+    public static bool SupportsDataLabelsOverMaximum(ChartType type) =>
+        type is ChartType.Column
+            or ChartType.StackedColumn
+            or ChartType.PercentStackedColumn
+            or ChartType.Bar
+            or ChartType.StackedBar
+            or ChartType.PercentStackedBar
+            or ChartType.Line
+            or ChartType.Area
+            or ChartType.StackedArea
+            or ChartType.PercentStackedArea
+            or ChartType.Scatter
+            or ChartType.Bubble;
+
     public static int GetDataSeriesCount(ChartModel chart)
     {
         // R112-charttypesupport-embedded-fallback-1: a chart preserved through the named-range

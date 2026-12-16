@@ -6,11 +6,10 @@ namespace FreeX.Core.Formula.Tests;
 
 /// <summary>
 /// Covers round-43 formula-regex-2 findings (BuiltInFunctions.Regex.cs):
-///  - R43-formula-regex-2-1: atomic groups (?&gt;...) are not valid RE2 syntax and must be
-///    rejected with #VALUE!, like the existing backreference/lookaround checks.
-///  - R43-formula-regex-2-2: '$' must behave as RE2's strict end-of-text anchor (like \z), not
+///  - R43-formula-regex-2-1: atomic groups (?&gt;...) are accepted by PCRE2 and .NET.
+///  - R43-formula-regex-2-2: '$' must behave as Excel's strict end-of-text anchor (like \z), not
 ///    .NET's default "end of string, or immediately before one trailing newline" anchor.
-///  - R43-formula-regex-2-3: RE2 Unicode *script* names in \p{Name} (e.g. \p{Greek}) must be
+///  - R43-formula-regex-2-3: Excel Unicode *script* names in \p{Name} (e.g. \p{Greek}) must be
 ///    accepted, not rejected with a spurious #VALUE!.
 ///  - R43-formula-regex-2-4: REGEXREPLACE must substitute an empty string for an out-of-range
 ///    $N group reference in the replacement text, per RE2/Go's regexp.Expand semantics, instead
@@ -20,15 +19,14 @@ public sealed class RegexRe2AnchorScriptAndReplaceEdgeTests
 {
     private readonly FormulaEvaluator _eval = new();
 
-    // ---- R43-formula-regex-2-1: atomic groups rejected -----------------------------------
+    // ---- R43-formula-regex-2-1: atomic groups accepted -----------------------------------
 
-    [Theory]
-    [InlineData("=REGEXTEST(\"aaa\",\"(?>a+)\")")]
-    [InlineData("=REGEXEXTRACT(\"aaa\",\"(?>a+)\")")]
-    [InlineData("=REGEXREPLACE(\"aaa\",\"(?>a+)\",\"x\")")]
-    public void RegexFunctions_AtomicGroup_ReturnsValueLikeRe2(string formula)
+    [Fact]
+    public void RegexFunctions_AtomicGroup_MatchesLikePcre2()
     {
-        _eval.Evaluate(formula, Sheet()).Should().Be(ErrorValue.Value);
+        _eval.Evaluate("=REGEXTEST(\"aaa\",\"(?>a+)\")", Sheet()).Should().Be(new BoolValue(true));
+        _eval.Evaluate("=REGEXEXTRACT(\"aaa\",\"(?>a+)\")", Sheet()).Should().Be(new TextValue("aaa"));
+        _eval.Evaluate("=REGEXREPLACE(\"aaa\",\"(?>a+)\",\"x\")", Sheet()).Should().Be(new TextValue("x"));
     }
 
     [Fact]

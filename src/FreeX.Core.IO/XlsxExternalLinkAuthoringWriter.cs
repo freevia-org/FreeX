@@ -136,12 +136,12 @@ internal static class XlsxExternalLinkAuthoringWriter
     public static void Save(Stream packageStream, Workbook workbook)
     {
         var references = CollectDistinctReferences(workbook);
-        if (references.Count == 0)
+        if (references.Count == 0 && workbook.ExternalLinks.Count == 0)
             return;
 
         packageStream.Position = 0;
         using var archive = new ZipArchive(packageStream, ZipArchiveMode.Update, leaveOpen: true);
-        Save(archive, references);
+        Save(archive, workbook);
     }
 
     /// <summary>
@@ -153,11 +153,262 @@ internal static class XlsxExternalLinkAuthoringWriter
     public static void Save(ZipArchive archive, Workbook workbook)
     {
         var references = CollectDistinctReferences(workbook);
-        if (references.Count == 0)
+        if (references.Count == 0 && workbook.ExternalLinks.Count == 0)
             return;
 
-        Save(archive, references);
+        ReconcileExternalLinkModels(archive, workbook);
+        if (references.Count > 0)
+            Save(archive, references);
     }
+
+    /// <summary>
+    /// Makes the package's ordinal slots agree with Workbook.ExternalLinks. Models with a URI get a
+    /// backed externalLink part; empty/dangling models keep their ordinal as an externalReference
+    /// with a reserved but intentionally unbound relationship id. The current archive slot is the
+    /// source of truth on every save: PackagePart is only refreshed after the relationship and its
+    /// externalLinkPath target have been checked, so undo/save/redo can rematerialize a part whose
+    /// prior PackagePart no longer exists in the current package snapshot.
+    /// </summary>
+    private static void ReconcileExternalLinkModels(ZipArchive archive, Workbook workbook)
+    {
+        var workbookEntry = archive.GetEntry("xl/workbook.xml");
+        var workbookRelsEntry = archive.GetEntry("xl/_rels/workbook.xml.rels");
+        if (workbookEntry is null || workbookRelsEntry is null)
+            return;
+
+        var workbookXml = XlsxPackageXmlEditor.LoadXml(workbookEntry);
+        var workbookRoot = workbookXml.Root;
+        if (workbookRoot is null)
+            return;
+
+        var workbookRelsXml = XlsxPackageXmlEditor.LoadXml(workbookRelsEntry);
+        var externalReferences = workbookRoot.Element(WorkbookNs + "externalReferences");
+        if (externalReferences is null)
+        {
+            externalReferences = new XElement(WorkbookNs + "externalReferences");
+            workbookRoot.Add(externalReferences);
+        }
+
+        var referenceElements = externalReferences.Elements(WorkbookNs + "externalReference").ToList();
+        if (referenceElements.Count > workbook.ExternalLinks.Count)
+        {
+            throw new InvalidDataException(
+                "External workbook package ordinals outnumber the in-memory external-link models.");
+        }
+
+        var reservedIds = referenceElements
+            .Select(element => element.Attribute(RelNs + "id")?.Value?.Trim())
+            .Where(id => !string.IsNullOrEmpty(id))
+            .Select(id => id!)
+            .Concat((workbookRelsXml.Root?.Elements(PackageRelNs + "Relationship") ?? [])
+                .Select(element => element.Attribute("Id")?.Value?.Trim())
+                .Where(id => !string.IsNullOrEmpty(id))
+                .Select(id => id!))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var reservedExternalReferenceRelIds = reservedIds.ToList();
+        var nextPartNumber = GetNextExternalLinkPartNumber(archive);
+        var workbookChanged = false;
+        var relationshipsChanged = false;
+
+        for (var index = 0; index < workbook.ExternalLinks.Count; index++)
+        {
+            var link = workbook.ExternalLinks[index];
+            if (index == referenceElements.Count)
+            {
+                var placeholderId = MintUnusedRelationshipId(reservedIds);
+                referenceElements.Add(new XElement(
+                    WorkbookNs + "externalReference",
+                    new XAttribute(RelNs + "id", placeholderId)));
+                externalReferences.Add(referenceElements[^1]);
+                reservedExternalReferenceRelIds.Add(placeholderId);
+                workbookChanged = true;
+            }
+            else if (index > referenceElements.Count)
+            {
+                throw new InvalidDataException(
+                    "External workbook links cannot be saved because an ordinal slot is missing.");
+            }
+
+            var reference = referenceElements[index];
+            var relationshipId = reference.Attribute(RelNs + "id")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(relationshipId))
+            {
+                relationshipId = MintUnusedRelationshipId(reservedIds);
+                reference.SetAttributeValue(RelNs + "id", relationshipId);
+                reservedExternalReferenceRelIds.Add(relationshipId);
+                workbookChanged = true;
+            }
+
+            var existing = ReadBackedExternalLinkAtOrdinal(
+                archive,
+                workbookRelsXml,
+                relationshipId);
+            if (string.IsNullOrWhiteSpace(link.TargetUri))
+            {
+                // This is a genuine missing/dangling ordinal placeholder. Keep its relationship
+                // id reserved and unbound; inventing a target would make every later [n] resolve
+                // against the wrong external workbook.
+                link.PackagePart = existing?.PartPath ?? string.Empty;
+                continue;
+            }
+
+            if (existing is { } current)
+            {
+                if (!string.Equals(current.TargetUri, link.TargetUri, StringComparison.OrdinalIgnoreCase) ||
+                    !string.Equals(current.TargetMode, link.TargetMode, StringComparison.OrdinalIgnoreCase))
+                {
+                    throw new InvalidDataException(
+                        $"External workbook ordinal {index + 1} is already backed by a different target.");
+                }
+
+                link.PackagePart = current.PartPath;
+                continue;
+            }
+
+            // If PackagePart still exists elsewhere in this archive, the package and in-memory
+            // lists disagree about which ordinal owns it. Do not duplicate or silently rebind it.
+            if (!string.IsNullOrWhiteSpace(link.PackagePart) &&
+                archive.GetEntry(link.PackagePart) is not null &&
+                IsExternalLinkPartReferencedAtAnotherOrdinal(
+                    archive,
+                    workbookRelsXml,
+                    referenceElements,
+                    index,
+                    link.PackagePart))
+            {
+                throw new InvalidDataException(
+                    $"External workbook ordinal {index + 1} is out of sync with its previously saved package part.");
+            }
+
+            var partPath = $"xl/externalLinks/externalLink{nextPartNumber++}.xml";
+            const string bookRelId = "rId1";
+            var relId = XlsxPackageXmlEditor.EnsureRelationshipForPackagePart(
+                workbookRelsXml,
+                PackageRelNs,
+                "xl/workbook.xml",
+                partPath,
+                ExternalLinkRelationshipType,
+                reservedExternalReferenceRelIds);
+            reservedIds.Add(relId);
+            reservedExternalReferenceRelIds.Add(relId);
+            reference.SetAttributeValue(RelNs + "id", relId);
+            workbookChanged = true;
+            relationshipsChanged = true;
+
+            WriteExternalLinkModelPart(archive, partPath, link, bookRelId);
+            XlsxPackageXmlEditor.EnsureSpecificContentType(archive, partPath, ExternalLinkContentType);
+            link.PackagePart = partPath;
+        }
+
+        if (workbookChanged)
+            XlsxPackageXmlEditor.ReplaceXml(archive, "xl/workbook.xml", workbookXml);
+        if (relationshipsChanged)
+            XlsxPackageXmlEditor.ReplaceXml(archive, "xl/_rels/workbook.xml.rels", workbookRelsXml);
+    }
+
+    private static string MintUnusedRelationshipId(HashSet<string> reservedIds)
+    {
+        var suffix = 1;
+        string candidate;
+        do
+        {
+            candidate = "rId" + suffix.ToString(CultureInfo.InvariantCulture);
+            suffix++;
+        }
+        while (!reservedIds.Add(candidate));
+
+        return candidate;
+    }
+
+    private static ExternalLinkBacking? ReadBackedExternalLinkAtOrdinal(
+        ZipArchive archive,
+        XDocument workbookRelsXml,
+        string relationshipId)
+    {
+        var relationship = (workbookRelsXml.Root?.Elements(PackageRelNs + "Relationship") ?? [])
+            .FirstOrDefault(element => string.Equals(
+                element.Attribute("Id")?.Value?.Trim(), relationshipId, StringComparison.OrdinalIgnoreCase));
+        if (relationship is null)
+            return null;
+
+        if (!string.Equals(
+                relationship.Attribute("Type")?.Value?.Trim(),
+                ExternalLinkRelationshipType,
+                StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(relationship.Attribute("TargetMode")?.Value?.Trim(), "External", StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidDataException(
+                $"External workbook ordinal relationship '{relationshipId}' is bound to an unrelated package relationship.");
+        }
+
+        var packageTarget = relationship.Attribute("Target")?.Value;
+        if (string.IsNullOrWhiteSpace(packageTarget))
+            return null;
+
+        var partPath = XlsxPackagePath.ResolveRelationshipTarget("xl/workbook.xml", packageTarget.Trim());
+        if (archive.GetEntry(partPath) is null)
+            return null;
+
+        var externalRelsEntry = archive.GetEntry(XlsxPackagePath.GetRelationshipPartPath(partPath));
+        if (externalRelsEntry is null)
+            return null;
+
+        var externalRelsXml = XlsxPackageXmlEditor.LoadXml(externalRelsEntry);
+        var pathRelationship = (externalRelsXml.Root?.Elements(PackageRelNs + "Relationship") ?? [])
+            .FirstOrDefault(element => string.Equals(
+                element.Attribute("Type")?.Value?.Trim(), ExternalLinkPathRelationshipType, StringComparison.OrdinalIgnoreCase));
+        var targetUri = pathRelationship?.Attribute("Target")?.Value;
+        if (string.IsNullOrWhiteSpace(targetUri))
+            return null;
+
+        return new ExternalLinkBacking(
+            partPath,
+            targetUri,
+            pathRelationship?.Attribute("TargetMode")?.Value?.Trim());
+    }
+
+    private static bool IsExternalLinkPartReferencedAtAnotherOrdinal(
+        ZipArchive archive,
+        XDocument workbookRelsXml,
+        IReadOnlyList<XElement> references,
+        int ordinal,
+        string partPath)
+    {
+        var relationshipIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var relationship in workbookRelsXml.Root?.Elements(PackageRelNs + "Relationship") ?? [])
+        {
+            var target = relationship.Attribute("Target")?.Value?.Trim();
+            var id = relationship.Attribute("Id")?.Value?.Trim();
+            if (string.IsNullOrWhiteSpace(target) || string.IsNullOrWhiteSpace(id))
+                continue;
+
+            string resolvedPart;
+            try
+            {
+                resolvedPart = XlsxPackagePath.ResolveRelationshipTarget("xl/workbook.xml", target);
+            }
+            catch (FormatException)
+            {
+                continue;
+            }
+
+            if (string.Equals(resolvedPart, partPath, StringComparison.OrdinalIgnoreCase))
+                relationshipIds.Add(id);
+        }
+
+        for (var index = 0; index < references.Count; index++)
+        {
+            if (index == ordinal)
+                continue;
+            var referenceId = references[index].Attribute(RelNs + "id")?.Value?.Trim();
+            if (referenceId is not null && relationshipIds.Contains(referenceId) && archive.GetEntry(partPath) is not null)
+                return true;
+        }
+
+        return false;
+    }
+
+    private readonly record struct ExternalLinkBacking(string PartPath, string TargetUri, string? TargetMode);
 
     private static void Save(ZipArchive archive, List<ExternalReferenceGroup> references)
     {
@@ -421,6 +672,129 @@ internal static class XlsxExternalLinkAuthoringWriter
                     new XAttribute("Target", reference.Book),
                     new XAttribute("TargetMode", "External"))));
         XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
+    }
+
+    private static void WriteExternalLinkModelPart(
+        ZipArchive archive,
+        string partPath,
+        ExternalLinkModel link,
+        string bookRelationshipId)
+    {
+        var externalBook = new XElement(
+            WorkbookNs + "externalBook",
+            new XAttribute(RelNs + "id", bookRelationshipId));
+
+        if (link.SheetNames.Count > 0)
+        {
+            externalBook.Add(new XElement(
+                WorkbookNs + "sheetNames",
+                link.SheetNames.Select(name => new XElement(
+                    WorkbookNs + "sheetName",
+                    new XAttribute("val", name)))));
+        }
+
+        if (link.DefinedNames.Count > 0)
+        {
+            externalBook.Add(new XElement(
+                WorkbookNs + "definedNames",
+                link.DefinedNames.Select(name => new XElement(
+                    WorkbookNs + "definedName",
+                    new XAttribute("name", name.Name),
+                    name.RefersTo is null ? null : new XAttribute("refersTo", name.RefersTo),
+                    name.SheetId is { } sheetId
+                        ? new XAttribute("sheetId", sheetId.ToString(CultureInfo.InvariantCulture))
+                        : null))));
+        }
+
+        var sheetData = link.CachedSheetData
+            .Select(WriteExternalCachedSheetData)
+            .Where(static element => element is not null)
+            .Cast<XElement>()
+            .ToList();
+        if (sheetData.Count > 0)
+        {
+            externalBook.Add(new XElement(
+                WorkbookNs + "sheetDataSet",
+                sheetData));
+        }
+
+        var externalLinkXml = new XDocument(
+            new XDeclaration("1.0", "UTF-8", "yes"),
+            new XElement(
+                WorkbookNs + "externalLink",
+                new XAttribute(XNamespace.Xmlns + "r", RelNs),
+                externalBook));
+        XlsxPackageXmlEditor.ReplaceXml(archive, partPath, externalLinkXml);
+
+        var relsPath = XlsxPackagePath.GetRelationshipPartPath(partPath);
+        var relationship = new XElement(
+            PackageRelNs + "Relationship",
+            new XAttribute("Id", bookRelationshipId),
+            new XAttribute("Type", ExternalLinkPathRelationshipType),
+            new XAttribute("Target", link.TargetUri!),
+            string.IsNullOrWhiteSpace(link.TargetMode)
+                ? null
+                : new XAttribute("TargetMode", link.TargetMode));
+        var relsXml = new XDocument(
+            new XDeclaration("1.0", "UTF-8", "yes"),
+            new XElement(PackageRelNs + "Relationships", relationship));
+        XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
+    }
+
+    private static XElement? WriteExternalCachedSheetData(ExternalCachedSheetModel sheet)
+    {
+        var validValues = sheet.Values
+            .Where(pair => pair.Key.Row is >= 1 and <= CellAddress.MaxRow &&
+                           pair.Key.Col is >= 1 and <= CellAddress.MaxCol)
+            .OrderBy(static pair => pair.Key.Row)
+            .ThenBy(static pair => pair.Key.Col)
+            .ToList();
+        if (validValues.Count == 0)
+            return null;
+
+        var rows = validValues
+            .GroupBy(static pair => pair.Key.Row)
+            .Select(group => new XElement(
+                WorkbookNs + "row",
+                new XAttribute("r", group.Key.ToString(CultureInfo.InvariantCulture)),
+                group.Select(pair => WriteExternalCachedCell(pair.Key.Row, pair.Key.Col, pair.Value))));
+
+        return new XElement(
+            WorkbookNs + "sheetData",
+            new XAttribute("sheetId", sheet.SheetId.ToString(CultureInfo.InvariantCulture)),
+            rows);
+    }
+
+    private static XElement? WriteExternalCachedCell(uint row, uint col, ScalarValue value)
+    {
+        var address = CellAddress.NumberToColumnName(col) + row.ToString(CultureInfo.InvariantCulture);
+        return value switch
+        {
+            NumberValue number when double.IsFinite(number.Value) => new XElement(
+                WorkbookNs + "cell",
+                new XAttribute("r", address),
+                new XElement(WorkbookNs + "v", number.Value.ToString("G17", CultureInfo.InvariantCulture))),
+            DateTimeValue date when double.IsFinite(date.Value) => new XElement(
+                WorkbookNs + "cell",
+                new XAttribute("r", address),
+                new XElement(WorkbookNs + "v", date.Value.ToString("G17", CultureInfo.InvariantCulture))),
+            TextValue text => new XElement(
+                WorkbookNs + "cell",
+                new XAttribute("r", address),
+                new XAttribute("t", "str"),
+                new XElement(WorkbookNs + "v", text.Value)),
+            BoolValue boolean => new XElement(
+                WorkbookNs + "cell",
+                new XAttribute("r", address),
+                new XAttribute("t", "b"),
+                new XElement(WorkbookNs + "v", boolean.Value ? "1" : "0")),
+            ErrorValue error => new XElement(
+                WorkbookNs + "cell",
+                new XAttribute("r", address),
+                new XAttribute("t", "e"),
+                new XElement(WorkbookNs + "v", error.Code)),
+            _ => null,
+        };
     }
 
     // Returns every book already backed by an existing <externalReference>'s part, keyed by

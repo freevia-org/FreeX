@@ -202,7 +202,7 @@ internal static class HtmlTableWriter
         var align = style.HorizontalAlignment switch
         {
             HorizontalAlignment.Left => "left",
-            HorizontalAlignment.Center => "center",
+            HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => "center",
             HorizontalAlignment.Right => "right",
             HorizontalAlignment.Justify => "justify",
             _ => null,

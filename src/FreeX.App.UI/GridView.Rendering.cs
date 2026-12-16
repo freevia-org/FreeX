@@ -336,6 +336,17 @@ public partial class GridView
             textClipRect = AdjustConditionalIconTextClipRect(layout.TextClipRect, rect);
         }
 
+        var hasCenterContinuousSpan = cell.CenterContinuousWidth > rect.Width && cell.ConditionalIcon is null;
+        if (hasCenterContinuousSpan)
+        {
+            rect = new Rect(
+                rect.Left + cell.CenterContinuousLeftOffset,
+                rect.Top,
+                cell.CenterContinuousWidth,
+                rect.Height);
+            textClipRect = rect;
+        }
+
         var hAlign = style?.HorizontalAlignment ?? CellHAlign.General;
         var isNumeric = cell.RawValue is NumberValue or DateTimeValue;
         var wrapText = style?.WrapText == true;
@@ -470,7 +481,9 @@ public partial class GridView
             return;
         }
 
-        var shouldClipText = ShouldClipText(wrapText, textClipRect, text, textLayout) || shouldClipRightAlignedText;
+        var shouldClipText = ShouldClipText(wrapText, textClipRect, text, textLayout) ||
+            shouldClipRightAlignedText ||
+            hasCenterContinuousSpan;
         if (shouldClipText)
             dc.PushClip(GetCellClipGeometry(textClipRect));
 
@@ -848,6 +861,17 @@ public partial class GridView
                 renderWidth = rect.Width;
             }
 
+            var hasCenterContinuousSpan = cell.CenterContinuousWidth > rect.Width && cell.ConditionalIcon is null;
+            if (hasCenterContinuousSpan)
+            {
+                rect = new Rect(
+                    rect.Left + cell.CenterContinuousLeftOffset,
+                    rect.Top,
+                    cell.CenterContinuousWidth,
+                    rect.Height);
+                renderWidth = rect.Width;
+            }
+
             var hAlign   = style?.HorizontalAlignment ?? CellHAlign.General;
             bool isNumeric = cell.RawValue is NumberValue or DateTimeValue;
             bool wrapText  = style?.WrapText == true;
@@ -1000,6 +1024,12 @@ public partial class GridView
                 }
             }
 
+            if (hasCenterContinuousSpan)
+            {
+                clipLeft = Math.Max(rect.Left, visibleLeft);
+                renderWidth = Math.Max(0, Math.Min(rect.Right, visibleRight) - clipLeft);
+            }
+
             var clipRect = new Rect(clipLeft, rect.Top, renderWidth, rect.Height);
 
             if (!IntersectsVisibleGrid(clipRect, visibleLeft, visibleTop, visibleRight, visibleBottom))
@@ -1020,7 +1050,9 @@ public partial class GridView
                 continue;
             }
 
-            var shouldClipText = ShouldClipText(wrapText, clipRect, text, textLayout) || shouldClipRightAlignedText;
+            var shouldClipText = ShouldClipText(wrapText, clipRect, text, textLayout) ||
+                shouldClipRightAlignedText ||
+                hasCenterContinuousSpan;
             if (shouldClipText)
                 dc.PushClip(GetCellClipGeometry(clipRect));
 
@@ -1555,7 +1587,7 @@ public partial class GridView
         hAlign switch
         {
             CellHAlign.Left => TextAlignment.Left,
-            CellHAlign.Center or CellHAlign.Justify or CellHAlign.Distributed => TextAlignment.Center,
+            CellHAlign.Center or CellHAlign.CenterContinuous or CellHAlign.Justify or CellHAlign.Distributed => TextAlignment.Center,
             CellHAlign.Right => TextAlignment.Right,
             CellHAlign.General when isNumeric => isEffectivelyRightToLeft ? TextAlignment.Left : TextAlignment.Right,
             CellHAlign.General => isEffectivelyRightToLeft ? TextAlignment.Right : TextAlignment.Left,

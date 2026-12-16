@@ -59,7 +59,8 @@ public sealed record PivotOptionsDialogValues(
     bool PageOverThenDown = false,
     int PageWrap = 0,
     string? ErrorValueText = null,
-    bool EnableDrill = true);
+    bool EnableDrill = true,
+    bool ShowError = false);
 
 public sealed record PivotDesignOptionsValues(
     bool ShowRowGrandTotals,
@@ -364,7 +365,8 @@ public static class PivotOptionsPlanner
             pageOverThenDown: pivotTable.PageOverThenDown,
             pageWrap: pivotTable.PageWrap,
             errorValueText: pivotTable.ErrorCaption,
-            enableDrill: pivotTable.EnableDrill);
+            enableDrill: pivotTable.EnableDrill,
+            showError: pivotTable.ShowError);
     }
 
     /// <summary>Builds the normalized full dialog values from collected input.</summary>
@@ -405,7 +407,8 @@ public static class PivotOptionsPlanner
         bool pageOverThenDown = false,
         int pageWrap = 0,
         string? errorValueText = null,
-        bool enableDrill = true) =>
+        bool enableDrill = true,
+        bool showError = false) =>
         new(
             showRowGrandTotals,
             showColumnGrandTotals,
@@ -442,6 +445,7 @@ public static class PivotOptionsPlanner
             showItemsWithNoDataOnColumns,
             pageOverThenDown,
             NormalizePageWrap(pageWrap),
-            NormalizeOptionalText(errorValueText),
-            enableDrill);
+            errorValueText,
+            enableDrill,
+            showError);
 }

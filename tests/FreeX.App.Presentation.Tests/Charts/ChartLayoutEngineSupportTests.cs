@@ -83,27 +83,24 @@ public sealed class ChartLayoutEngineSupportTests
     [Fact]
     public void BoxAndWhisker_quartile_math_is_correct()
     {
-        // Five values 1–5: Q1=1.5+1=2? Let's verify by mirroring the engine's formula.
-        // sorted=[1,2,3,4,5], n=5
-        // Q1: pos=0.25*4=1.0 → sorted[1]=2.0
-        // median: pos=0.5*4=2.0 → sorted[2]=3.0
-        // Q3: pos=0.75*4=3.0 → sorted[3]=4.0
+        // The default chart method is exclusive: for five values, exclude the median from each half.
+        // sorted=[1,2,3,4,5], lower half=[1,2], upper half=[4,5], so Q1=1.5 and Q3=4.5.
         var request = Request(Chart(ChartType.BoxAndWhisker), ["S1"],
             [Series(0, "S1", 1, 2, 3, 4, 5)]);
         var layout = ChartLayoutEngine.Layout(request);
         // Box rect spans Q1→Q3; both axes through value scale.
         layout.Series[0].Kind.Should().Be(SeriesGeometryKind.Columns);
         layout.Series[0].Bars.Should().HaveCount(1);
-        // Value on the bar record is Q3-Q1=2.
-        layout.Series[0].Bars[0].Value.Should().BeApproximately(2.0, 0.001,
-            "Q3(4) - Q1(2) = 2 for values [1,2,3,4,5]");
+        // Value on the bar record is Q3-Q1=3.
+        layout.Series[0].Bars[0].Value.Should().BeApproximately(3.0, 0.001,
+            "Q3(4.5) - Q1(1.5) = 3 for values [1,2,3,4,5]");
     }
 
     [Fact]
     public void BoxAndWhisker_with_outlier_produces_outlier_series()
     {
         // Values with a clear outlier beyond 1.5×IQR fence.
-        // sorted=[1,2,3,4,100], Q1=2, Q3=4, IQR=2, upperFence=4+3=7, 100 > 7 → outlier.
+        // sorted=[1,2,3,4,100], exclusive Q1=1.5, Q3=4, IQR=2.5, upperFence=7.75, 100 > 7.75 → outlier.
         var request = Request(Chart(ChartType.BoxAndWhisker), ["S1"],
             [Series(0, "S1", 1, 2, 3, 4, 100)]);
         var layout = ChartLayoutEngine.Layout(request);

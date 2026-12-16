@@ -142,15 +142,16 @@ public partial class MainWindow
         if (TryApplyFormulaRangeSelection(range, range.Start, range.End))
             return;
 
+        var activeCell = SheetGrid.ActiveCell ?? range.Start;
         ClearSelectionTransientOverlays();
-        _selectionAnchor = range.Start;
-        _selectionCursor = range.End;
+        _selectionAnchor = activeCell;
+        _selectionCursor = activeCell;
         SetSelectedRangesIfChanged(null);
         SheetGrid.SelectedRange = range;
-        CellAddressBox.Text = FormatCellReference(_selectionAnchor.Value);
+        CellAddressBox.Text = FormatCellReference(activeCell);
         var selectAllSheet = _workbook.GetSheet(_currentSheetId);
-        var cell = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(selectAllSheet, selectAllSheet?.GetCell(_selectionAnchor.Value), _selectionAnchor.Value);
-        SetFormulaBarSelectionText(FormatFormulaBarText(cell, _selectionAnchor.Value));
+        var cell = SpreadsheetDisplayFormatter.ResolveFormulaBarDisplayCell(selectAllSheet, selectAllSheet?.GetCell(activeCell), activeCell);
+        SetFormulaBarSelectionText(FormatFormulaBarText(cell, activeCell));
         SheetGrid.Focus();
         RefreshToolbarAfterSelectionChange();
         RefreshStatusBar();
@@ -958,7 +959,9 @@ public partial class MainWindow
             pageSize,
             colPageSize,
             _options.MoveSelectionAfterEnter,
-            AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection));
+            AppOptionsEnterDirectionMapper.ToFormulaEditor(_options.AfterEnterDirection),
+            pagingViewState.FrozenRows,
+            pagingViewState.FrozenCols);
         if (resolution is not { } resolvedNavigation) return;
 
         var enterAfterTab = e.Key == Key.Enter && _lastWorksheetNavigationWasTab;
@@ -1348,14 +1351,17 @@ public partial class MainWindow
     private void SelectCurrentRegionOrAll()
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var activeCell = SheetGrid.SelectedRange?.Start;
+        var activeCell = SheetGrid.ActiveCell ?? SheetGrid.SelectedRange?.Start;
         if (sheet is not null &&
             activeCell is { } cell &&
             SelectionRangeService.GetCurrentRegion(sheet, cell) is { } currentRegion &&
             SheetGrid.SelectedRange != currentRegion)
         {
-            _selectionAnchor = currentRegion.Start;
-            _selectionCursor = currentRegion.End;
+            // Selecting the region changes the range, not Excel's active cell. Keep the
+            // existing anchor so follow-up navigation and formula-bar state still originate
+            // from the cell the user had active before pressing Ctrl+A.
+            _selectionAnchor = cell;
+            _selectionCursor = cell;
             SetSelectedRangesIfChanged(null);
             SheetGrid.SelectedRange = currentRegion;
             CellAddressBox.Text = FormatRangeReference(currentRegion.Start, currentRegion.End);
@@ -1373,13 +1379,13 @@ public partial class MainWindow
     private void SelectCurrentRegionOnly()
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
-        var activeCell = SheetGrid.SelectedRange?.Start;
+        var activeCell = SheetGrid.ActiveCell ?? SheetGrid.SelectedRange?.Start;
         if (sheet is not null &&
             activeCell is { } cell &&
             SelectionRangeService.GetCurrentRegion(sheet, cell) is { } currentRegion)
         {
-            _selectionAnchor = currentRegion.Start;
-            _selectionCursor = currentRegion.End;
+            _selectionAnchor = cell;
+            _selectionCursor = cell;
             SetSelectedRangesIfChanged(null);
             SheetGrid.SelectedRange = currentRegion;
             CellAddressBox.Text = FormatRangeReference(currentRegion.Start, currentRegion.End);

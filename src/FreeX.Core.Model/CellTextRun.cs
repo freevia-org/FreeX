@@ -153,8 +153,9 @@ public readonly record struct CellRunColor
 /// <see cref="CellStyle"/>".  Only deviating properties need to be set.
 /// </summary>
 /// <remarks>
-/// Mirrors the OOXML <c>&lt;r&gt;&lt;rPr&gt;…&lt;/rPr&gt;&lt;t&gt;…&lt;/t&gt;&lt;/r&gt;</c>
-/// structure inside an inline-string <c>&lt;is&gt;</c> or shared-string <c>&lt;si&gt;</c> element.
+/// Mirrors formatted OOXML <c>&lt;r&gt;</c> children inside an inline-string <c>&lt;is&gt;</c> or
+/// shared-string <c>&lt;si&gt;</c> element. Unformatted text segments (including the optional direct
+/// <c>&lt;t&gt;</c> prefix permitted before the runs) are represented by runs with null formatting.
 /// Modelled after <c>HeaderFooterFormattedRun</c> in PageContentRenderModel.cs.
 /// </remarks>
 public sealed record CellTextRun(

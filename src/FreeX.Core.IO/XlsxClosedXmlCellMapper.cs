@@ -376,12 +376,7 @@ internal static class XlsxClosedXmlCellMapper
                 XLAlignmentHorizontalValues.Justify => HorizontalAlignment.Justify,
                 XLAlignmentHorizontalValues.Distributed => HorizontalAlignment.Distributed,
                 XLAlignmentHorizontalValues.Fill => HorizontalAlignment.Fill,
-                // FreeX.Core.Model.HorizontalAlignment has no dedicated "Center Across Selection"
-                // member, so mapping centerContinuous straight to General would silently flip the
-                // text from centered to flush-left. Map it to plain Center instead: it keeps the
-                // text visually centered in its own cell (the closest available approximation to
-                // Excel's cross-cell centering) rather than discarding the alignment entirely.
-                XLAlignmentHorizontalValues.CenterContinuous => HorizontalAlignment.Center,
+                XLAlignmentHorizontalValues.CenterContinuous => HorizontalAlignment.CenterContinuous,
                 _ => HorizontalAlignment.General,
             },
             VerticalAlignment = xlStyle.Alignment.Vertical switch
@@ -575,6 +570,7 @@ internal static class XlsxClosedXmlCellMapper
             {
                 HorizontalAlignment.Left => XLAlignmentHorizontalValues.Left,
                 HorizontalAlignment.Center => XLAlignmentHorizontalValues.Center,
+                HorizontalAlignment.CenterContinuous => XLAlignmentHorizontalValues.CenterContinuous,
                 HorizontalAlignment.Right => XLAlignmentHorizontalValues.Right,
                 HorizontalAlignment.Justify => XLAlignmentHorizontalValues.Justify,
                 HorizontalAlignment.Distributed => XLAlignmentHorizontalValues.Distributed,

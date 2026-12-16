@@ -20,6 +20,8 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private sealed record MoveCopyOpenWorkbookTarget(MainWindow Window, string DisplayName);
+
     private static AvaloniaCompactDialogChromeStyle MoveCopySheetDialogChromeStyle => new(FormulaBarFontFamily);
 
     // Sheet-tab context menu ▸ Move or Copy (parity with Excel's Move or Copy dialog and the WPF
@@ -38,15 +40,17 @@ public sealed partial class MainWindow
 
         ClearSelectedDrawingObject();
 
-        var sheetNames = _session.SheetTabs.Select(tab => tab.Name).ToList();
-        var sourceIndex = FindActiveSheetTabIndex();
-        var targets = MoveCopySheetPlanner.BuildTargets(sheetNames, UiText.Get("MoveCopySheet_MoveToEnd"));
-        var initialIndex = MoveCopySheetPlanner.InitialTargetIndex(targets, sourceIndex);
+        var sourceWorkbook = _session.Workbook;
+        var otherWorkbooks = WindowRegistry.Windows
+            .Where(window => window.DocumentId != DocumentId)
+            .GroupBy(window => window.DocumentId)
+            .Select(group => group.First())
+            .Select(window => new MoveCopyOpenWorkbookTarget(window, window._session.Workbook.Name))
+            .ToArray();
+        var bookTargets = new[] { new MoveCopyOpenWorkbookTarget(this, sourceWorkbook.Name) }.Concat(otherWorkbooks).ToArray();
 
         var beforeSheetList = new ListBox
         {
-            ItemsSource = targets.Select(target => target.DisplayName).ToList(),
-            SelectedIndex = initialIndex,
             // WPF: MinHeight = 112, 10px above the "Create a copy" box.
             Height = 112,
             Margin = new Thickness(0, 0, 0, 10),
@@ -57,9 +61,9 @@ public sealed partial class MainWindow
         // WPF "To book:" combo: disabled, listing only the current workbook.
         var toBookBox = new ComboBox
         {
-            ItemsSource = new[] { _session.Workbook.Name },
+            ItemsSource = bookTargets.Select(target => target.DisplayName).ToList(),
             SelectedIndex = 0,
-            IsEnabled = false,
+            IsEnabled = bookTargets.Length > 1,
             HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch,
             Margin = new Thickness(0, 0, 0, 8),
         };
@@ -122,7 +126,31 @@ public sealed partial class MainWindow
             accepted = true;
             dialog.Close();
         };
-        dialog.Opened += (_, _) => beforeSheetList.Focus();
+        void RebuildBeforeSheetTargets()
+        {
+            var destination = toBookBox.SelectedIndex >= 0 && toBookBox.SelectedIndex < bookTargets.Length
+                ? bookTargets[toBookBox.SelectedIndex].Window
+                : this;
+            var destinationWorkbook = destination._session.Workbook;
+            var sheetNames = destinationWorkbook.Sheets.Select(sheet => sheet.Name).ToList();
+            var sourceIndex = ReferenceEquals(destination, this)
+                ? FindActiveSheetTabIndex()
+                : destinationWorkbook.Sheets.Count;
+            var targets = MoveCopySheetPlanner.BuildTargets(sheetNames, UiText.Get("MoveCopySheet_MoveToEnd"));
+            beforeSheetList.ItemsSource = targets.Select(target => target.DisplayName).ToList();
+            beforeSheetList.SelectedIndex = MoveCopySheetPlanner.InitialTargetIndex(targets, sourceIndex);
+            var crossWorkbook = !ReferenceEquals(destination, this);
+            if (crossWorkbook)
+                createCopyBox.IsChecked = true;
+            createCopyBox.IsEnabled = !crossWorkbook;
+        }
+
+        toBookBox.SelectionChanged += (_, _) => RebuildBeforeSheetTargets();
+        dialog.Opened += (_, _) =>
+        {
+            RebuildBeforeSheetTargets();
+            beforeSheetList.Focus();
+        };
 
         var buttonRow = AvaloniaCompactDialogChrome.CreateActionRow([okButton, cancelButton]);
 
@@ -148,15 +176,37 @@ public sealed partial class MainWindow
             return;
 
         var selectedTargetIndex = beforeSheetList.SelectedIndex;
+        var destinationWindow = toBookBox.SelectedIndex >= 0 && toBookBox.SelectedIndex < bookTargets.Length
+            ? bookTargets[toBookBox.SelectedIndex].Window
+            : this;
+        var destinationWorkbook = destinationWindow._session.Workbook;
+        var targets = MoveCopySheetPlanner.BuildTargets(
+            destinationWorkbook.Sheets.Select(sheet => sheet.Name).ToArray(),
+            UiText.Get("MoveCopySheet_MoveToEnd"));
         if (selectedTargetIndex < 0 || selectedTargetIndex >= targets.Count)
             return;
 
         var plan = MoveCopySheetPlanner.CreatePlan(
             targets[selectedTargetIndex].InsertBeforeIndex,
-            createCopyBox.IsChecked == true,
-            _session.SheetTabs.Count);
+            createCopyBox.IsChecked == true || !ReferenceEquals(destinationWindow, this),
+            destinationWorkbook.Sheets.Count);
 
-        ApplyMoveOrCopySheetPlan(plan);
+        if (ReferenceEquals(destinationWindow, this))
+        {
+            ApplyMoveOrCopySheetPlan(plan);
+            return;
+        }
+
+        var sourceSheetIds = _session.GetCurrentGroupedStructureSheetIds();
+        var copied = destinationWindow._session.CopySheetsFromWorkbook(sourceWorkbook, sourceSheetIds, plan.InsertBeforeIndex);
+        if (!copied.Success)
+        {
+            ShowEditIssue(copied.ErrorMessage ?? UiText.Get("ShellLoc_CopySheetFailed"));
+            return;
+        }
+
+        destinationWindow.RefreshShell(UiText.Format("MoveCopySheet_CopiedStatus", _session.ActiveSheet.Name));
+        destinationWindow.ActivateWorkbookWindow();
     }
 
     private void ApplyMoveOrCopySheetPlan(MoveCopySheetPlan plan)

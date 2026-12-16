@@ -192,7 +192,8 @@ internal static partial class XlsxChartXmlWriter
             chart.ChartAreaBorderColor,
             chart.ChartAreaBorderThickness,
             chart.ChartAreaNoFill == true,
-            chart.ChartAreaNoLine == true);
+            chart.ChartAreaNoLine == true,
+            chart.ChartAreaRawFillXml);
 
     private static XElement? ToChartDefaultTextPropertiesXml(ChartModel chart, XNamespace chartNs, XNamespace drawingNs)
     {
@@ -225,7 +226,8 @@ internal static partial class XlsxChartXmlWriter
             chart.PlotAreaBorderColor,
             chart.PlotAreaBorderThickness,
             chart.PlotAreaNoFill == true,
-            chart.PlotAreaNoLine == true);
+            chart.PlotAreaNoLine == true,
+            chart.PlotAreaRawFillXml);
 
     /// <summary>
     /// Builds a &lt;c:spPr&gt; element from resolved fill/border data. R42-io-chart-plotarea-

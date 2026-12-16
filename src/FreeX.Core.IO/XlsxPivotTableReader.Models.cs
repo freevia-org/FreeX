@@ -67,7 +67,8 @@ internal static partial class XlsxPivotTableReader
             DataCaption = string.IsNullOrWhiteSpace(pending.DataCaption) ? null : pending.DataCaption,
             GrandTotalCaption = string.IsNullOrWhiteSpace(pending.GrandTotalCaption) ? null : pending.GrandTotalCaption,
             MissingCaption = string.IsNullOrWhiteSpace(pending.MissingCaption) ? null : pending.MissingCaption,
-            ErrorCaption = string.IsNullOrWhiteSpace(pending.ErrorCaption) ? null : pending.ErrorCaption,
+            ErrorCaption = pending.ErrorCaption,
+            ShowError = pending.ShowError,
             FieldListSortAscending = pending.FieldListSortAscending
         };
 
@@ -176,6 +177,7 @@ internal static partial class XlsxPivotTableReader
         string? GrandTotalCaption,
         string? MissingCaption,
         string? ErrorCaption,
+        bool ShowError,
         bool FieldListSortAscending,
         IReadOnlyList<PivotFieldModel> RowFields,
         IReadOnlyList<PivotFieldModel> ColumnFields,

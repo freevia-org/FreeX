@@ -32,6 +32,7 @@ public sealed partial class PivotTableOptionsDialog : Window
     private readonly CheckBox _columnStripesBox = new() { Content = UiText.Get("PivotTableOptions_BandedColumns") };
     private readonly TextBox _emptyCellsBox = new() { Width = 120 };
     private readonly TextBox _errorValuesBox = new() { Width = 120 };
+    private readonly CheckBox _showErrorsBox = new() { Content = UiText.Get("PivotTableOptions_ShowErrors") };
     private readonly CheckBox _autofitColumnsBox = new() { Content = UiText.Get("PivotTableOptions_AutofitColumnWidthsOnUpdate"), IsChecked = true };
     private readonly CheckBox _preserveFormattingBox = new() { Content = UiText.Get("PivotTableOptions_PreserveCellFormattingOnUpdate"), IsChecked = true };
     private readonly CheckBox _refreshOnOpenBox = new() { Content = UiText.Get("PivotTableOptions_RefreshDataWhenOpeningTheFile") };
@@ -63,6 +64,8 @@ public sealed partial class PivotTableOptionsDialog : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
         Content = CreateContent();
+        _showErrorsBox.Checked += (_, _) => UpdateErrorValuesEditorState();
+        _showErrorsBox.Unchecked += (_, _) => UpdateErrorValuesEditorState();
         Load(Result);
         Loaded += (_, _) => FocusInitialKeyboardTarget();
     }
@@ -105,6 +108,7 @@ public sealed partial class PivotTableOptionsDialog : Window
 
         var formatPanel = PivotDialogLayout.CreateGroupPanel();
         AddLabeledControl(formatPanel, UiText.Get("PivotTableOptions_EmptyCellsLabel"), _emptyCellsBox);
+        AddCheckBox(formatPanel, _showErrorsBox);
         AddLabeledControl(formatPanel, UiText.Get("PivotTableOptions_ErrorValuesLabel"), _errorValuesBox);
         AddCheckBox(formatPanel, _autofitColumnsBox);
         AddCheckBox(formatPanel, _preserveFormattingBox);
@@ -249,6 +253,8 @@ public sealed partial class PivotTableOptionsDialog : Window
         _columnStripesBox.IsChecked = result.ShowColumnStripes;
         _emptyCellsBox.Text = result.EmptyValueText ?? "";
         _errorValuesBox.Text = result.ErrorValueText ?? "";
+        _showErrorsBox.IsChecked = result.ShowError;
+        UpdateErrorValuesEditorState();
         _autofitColumnsBox.IsChecked = result.AutofitColumnsOnUpdate;
         _preserveFormattingBox.IsChecked = result.PreserveFormattingOnUpdate;
         _refreshOnOpenBox.IsChecked = result.RefreshOnOpen;
@@ -313,9 +319,12 @@ public sealed partial class PivotTableOptionsDialog : Window
             pageOverThenDown: PivotOptionsPlanner.PageFieldLayoutFromLabel(_pageFieldLayoutBox.SelectedItem?.ToString()),
             pageWrap: pageWrap,
             errorValueText: _errorValuesBox.Text,
-            enableDrill: _enableShowDetailsBox.IsChecked == true);
+            enableDrill: _enableShowDetailsBox.IsChecked == true,
+            showError: _showErrorsBox.IsChecked == true);
         DialogResult = true;
     }
+
+    private void UpdateErrorValuesEditorState() => _errorValuesBox.IsEnabled = _showErrorsBox.IsChecked == true;
 
     private bool ValidateInputs()
     {

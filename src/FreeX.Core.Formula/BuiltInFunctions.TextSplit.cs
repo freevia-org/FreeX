@@ -1,3 +1,4 @@
+using System.Text;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.Formula;
@@ -86,12 +87,15 @@ public static partial class BuiltInFunctions
         if (text.Length == 0)
             return options.Delimiters.Any(delimiter => delimiter.Length == 0) ? TextResult("") : options.IfNotFound;
 
-        var textLength = text.Length;
+        // Excel's text-function positions count Unicode scalar values (as LEN does), not UTF-16
+        // code units. Keep the actual delimiter search and slicing in UTF-16 indices below, but
+        // validate instance_num against the number of Excel characters.
+        var characterCount = text.EnumerateRunes().Count();
         // Use long arithmetic here: Math.Abs(int) throws OverflowException for int.MinValue
         // (its positive counterpart isn't representable as an int), which would otherwise be
         // swallowed by the generic OverflowException handler and surface as #NUM! instead of
         // the #VALUE! every other instance_num domain violation in this function returns.
-        if (Math.Abs((long)options.InstanceNum) > textLength) return ErrorValue.Value;
+        if (Math.Abs((long)options.InstanceNum) > characterCount) return ErrorValue.Value;
 
         if (options.Delimiters.Any(delimiter => delimiter.Length == 0))
         {

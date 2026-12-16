@@ -267,18 +267,27 @@ internal static partial class XlsxPivotTableWriter
             // R78-io-pivotcache-5-2: the group's own label list (CT_GroupItems, ECMA-376 18.10.1.36) that
             // the pivotTable definition's pivotField/items index into to render the grouped field's
             // headers. Previously never emitted, leaving those indexes pointing at nothing on reopen.
-            ToPivotCacheGroupItemsXml(field.GroupItems, workbookNs));
+            ToPivotCacheGroupItemsXml(field.GroupItems, field.ContainsBlank, workbookNs));
     }
 
-    private static XElement? ToPivotCacheGroupItemsXml(IReadOnlyList<string>? groupItems, XNamespace workbookNs)
+    private static XElement? ToPivotCacheGroupItemsXml(
+        IReadOnlyList<string>? groupItems,
+        bool containsBlank,
+        XNamespace workbookNs)
     {
-        if (groupItems is null || groupItems.Count == 0)
+        if ((groupItems is null || groupItems.Count == 0) && !containsBlank)
             return null;
+
+        var items = (groupItems ?? [])
+            .Select(item => new XElement(workbookNs + "s", new XAttribute("v", item)))
+            .ToList();
+        if (containsBlank)
+            items.Add(new XElement(workbookNs + "m"));
 
         return new XElement(
             workbookNs + "groupItems",
-            new XAttribute("count", groupItems.Count.ToString(CultureInfo.InvariantCulture)),
-            groupItems.Select(item => new XElement(workbookNs + "s", new XAttribute("v", item))));
+            new XAttribute("count", items.Count.ToString(CultureInfo.InvariantCulture)),
+            items);
     }
 
     private static XElement ToPivotCacheSharedItemsXml(PivotCacheFieldModel field, XNamespace workbookNs)
@@ -296,7 +305,14 @@ internal static partial class XlsxPivotTableWriter
         // fields whose type/range metadata was widened without ever gaining an explicit item list --
         // keep round-tripping SharedItemCount as null rather than picking up a synthetic count derived
         // solely from item-list length.
-        var count = items.Count;
+        var serializedItems = items
+            .Select((item, index) => ToPivotCacheSharedItemXml(
+                item, kinds is not null && index < kinds.Count ? kinds[index] : '\0', workbookNs))
+            .ToList();
+        if (field.ContainsBlank)
+            serializedItems.Add(new XElement(workbookNs + "m"));
+
+        var count = serializedItems.Count;
         return new XElement(
             workbookNs + "sharedItems",
             field.SharedItemCount is not null ? new XAttribute("count", count.ToString(CultureInfo.InvariantCulture)) : null,
@@ -313,8 +329,7 @@ internal static partial class XlsxPivotTableWriter
             field.MaxValue is { } maxValue ? new XAttribute("maxValue", maxValue.ToString(CultureInfo.InvariantCulture)) : null,
             !string.IsNullOrWhiteSpace(field.MinDate) ? new XAttribute("minDate", field.MinDate) : null,
             !string.IsNullOrWhiteSpace(field.MaxDate) ? new XAttribute("maxDate", field.MaxDate) : null,
-            items.Select((item, index) =>
-                ToPivotCacheSharedItemXml(item, kinds is not null && index < kinds.Count ? kinds[index] : '\0', workbookNs)));
+            serializedItems);
     }
 
     private static XElement ToPivotCacheSharedItemXml(string item, char kind, XNamespace workbookNs)

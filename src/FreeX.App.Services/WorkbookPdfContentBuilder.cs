@@ -397,6 +397,7 @@ public static class WorkbookPdfContentBuilder
                     // viewport (see CalculateLayout's identical comment).
                     HorizontalAlignment.Right => x + w - textWidth - (2.0 * textScale) - indentPt,
                     HorizontalAlignment.Center
+                        or HorizontalAlignment.CenterContinuous
                         or HorizontalAlignment.Justify
                         or HorizontalAlignment.Distributed => x + ((w - textWidth) / 2.0),
                     // Fill: matches the on-screen GridView (DoesHorizontalAlignmentConsumeIndent excludes
@@ -828,7 +829,7 @@ public static class WorkbookPdfContentBuilder
                 // path's identical Right branch (deliberately not clamped -- a too-wide right-aligned
                 // value overflows leftward, exactly like Excel and the on-screen viewport).
                 HorizontalAlignment.Right => x + columnWidth - textWidth - 4,
-                HorizontalAlignment.Center
+                HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous
                     or HorizontalAlignment.Justify
                     or HorizontalAlignment.Distributed => x + ((columnWidth - textWidth) / 2.0),
                 HorizontalAlignment.Fill => x + 4,
@@ -1558,8 +1559,11 @@ public static class WorkbookPdfContentBuilder
         if (format?.NoLine == true || series.Points.Count < 2)
             return;
 
-        var paint = ChartStylePlanner.ResolveSeriesPaint(chart, series.SeriesIndex, workbook.Theme, palette);
-        var strokeWidth = Math.Max(0.25, (format?.StrokeThickness ?? 2.0) * Math.Min(scaleX, scaleY));
+        var isBoxMeanLine = chart.Type == ChartType.BoxAndWhisker && series.SeriesIndex == -6;
+        var strokeColor = isBoxMeanLine
+            ? new PdfColor(0x1F, 0x49, 0x7D)
+            : ToPdfColor(ChartStylePlanner.ResolveSeriesPaint(chart, series.SeriesIndex, workbook.Theme, palette).StrokeColor);
+        var strokeWidth = Math.Max(0.25, (isBoxMeanLine ? 1.5 : format?.StrokeThickness ?? 2.0) * Math.Min(scaleX, scaleY));
         for (var index = 1; index < series.Points.Count; index++)
         {
             var previous = series.Points[index - 1].Position;
@@ -1569,7 +1573,7 @@ public static class WorkbookPdfContentBuilder
                 ToPdfY(chartBounds.Top + previous.Y, pageHeightPoints, scaleY),
                 ToPdfX(chartBounds.Left + current.X, scaleX),
                 ToPdfY(chartBounds.Top + current.Y, pageHeightPoints, scaleY),
-                ToPdfColor(paint.StrokeColor),
+                strokeColor,
                 strokeWidth));
         }
     }
@@ -1640,6 +1644,31 @@ public static class WorkbookPdfContentBuilder
         double scaleX,
         double scaleY)
     {
+        if (chart.Type == ChartType.BoxAndWhisker && series.SeriesIndex is -3 or -4 or -5)
+        {
+            var stroke = new PdfColor(0x1F, 0x49, 0x7D);
+            foreach (var point in series.Points)
+            {
+                if (series.SeriesIndex == -5)
+                {
+                    const double radius = 3.5;
+                    AddSeriesLine(ops, chartBounds,
+                        new LayoutPoint(point.Position.X - radius, point.Position.Y - radius),
+                        new LayoutPoint(point.Position.X + radius, point.Position.Y + radius),
+                        stroke, 1.4, pageHeightPoints, scaleX, scaleY);
+                    AddSeriesLine(ops, chartBounds,
+                        new LayoutPoint(point.Position.X - radius, point.Position.Y + radius),
+                        new LayoutPoint(point.Position.X + radius, point.Position.Y - radius),
+                        stroke, 1.4, pageHeightPoints, scaleX, scaleY);
+                }
+                else
+                {
+                    AddSeriesStrokeEllipse(ops, chartBounds, point.Position, 2.5, stroke, 1.0, pageHeightPoints, scaleX, scaleY);
+                }
+            }
+            return;
+        }
+
         var paint = ChartStylePlanner.ResolveSeriesPaint(chart, series.SeriesIndex, workbook.Theme, palette);
         var fillColor = ToPdfColor(paint.FillColor);
         var strokeColor = ToPdfColor(paint.StrokeColor);

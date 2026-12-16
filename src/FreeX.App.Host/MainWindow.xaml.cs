@@ -578,6 +578,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
     }
 
     internal WorkbookSession Session => _session;
+    internal Workbook Workbook => _workbook;
 
     // R160-formula-editing-F1: test-only readback of the live signature-help tooltip's state, so a
     // headless test can assert which argument is bolded after a caret-only move (no TextChanged)

@@ -68,12 +68,14 @@ public static class ConditionalFormatIconSetCatalog
         GalleryOption("3Symbols", "ConditionalFormatIconSet_3Symbols_Label", ShapesCategory, "IY"),
         GalleryOption("3Symbols2", "ConditionalFormatIconSet_3Symbols2_Label", ShapesCategory, "IU"),
         GalleryOption("3Flags", "ConditionalFormatIconSet_3Flags_Label", ShapesCategory, "IF"),
+        GalleryOption("3Triangles", "ConditionalFormatIconSet_3Triangles_Label", ShapesCategory, "I7"),
         GalleryOption("4TrafficLights", "ConditionalFormatIconSet_4TrafficLights_Label", IndicatorsCategory, "IL"),
         GalleryOption("4RedToBlack", "ConditionalFormatIconSet_4RedToBlack_Label", IndicatorsCategory, "IB"),
         GalleryOption("4Rating", "ConditionalFormatIconSet_4Rating_Label", RatingsCategory, "I9"),
         GalleryOption("5Rating", "ConditionalFormatIconSet_5Rating_Label", RatingsCategory, "IA"),
         GalleryOption("5Quarters", "ConditionalFormatIconSet_5Quarters_Label", RatingsCategory, "IQ"),
-        GalleryOption("5Boxes", "ConditionalFormatIconSet_5Boxes_Label", RatingsCategory, "IX")
+        GalleryOption("5Boxes", "ConditionalFormatIconSet_5Boxes_Label", RatingsCategory, "IX"),
+        GalleryOption("3Stars", "ConditionalFormatIconSet_3Stars_Label", RatingsCategory, "I8")
     ];
 
     /// <summary>Gallery options grouped by portable category key.</summary>

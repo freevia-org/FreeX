@@ -59,7 +59,7 @@ public sealed class RibbonRuntimeCatalogPlannerTests
                 ("Highlight Cells Rules", 7),
                 ("Top/Bottom Rules", 6),
                 ("Gallery Families", 2),
-                ("Icon Sets", 18),
+                ("Icon Sets", 20),
                 ("Rules", 5));
 
         Surface(surfaces, "Conditional Formatting Data Bars").Groups.Select(group => (group.Name, group.Items.Count))
@@ -72,7 +72,7 @@ public sealed class RibbonRuntimeCatalogPlannerTests
 
         Surface(surfaces, "Conditional Formatting Icon Sets").Groups.Select(group => (group.Name, group.Items.Count))
             .Should()
-            .Equal(("Directional", 6), ("Shapes", 6), ("Indicators", 2), ("Ratings", 4));
+            .Equal(("Directional", 6), ("Shapes", 7), ("Indicators", 2), ("Ratings", 5));
 
         Surface(surfaces, "Themes").Groups.Select(group => group.Name)
             .Should()

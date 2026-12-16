@@ -32,7 +32,9 @@ public static class ChartRenderPolicyPlanner
         double Median,
         double ThirdQuartile,
         double UpperWhisker,
-        IReadOnlyList<double> Outliers);
+        IReadOnlyList<double> Outliers,
+        IReadOnlyList<double> InnerPoints,
+        double Mean);
 
     public readonly record struct ErrorBarAmounts(double Plus, double Minus);
 
@@ -519,41 +521,71 @@ public static class ChartRenderPolicyPlanner
     }
 
     /// <summary>Plans quartiles, Tukey whiskers, and outliers for one box-and-whisker series.</summary>
-    public static BoxAndWhiskerStatistics? PlanBoxAndWhisker(IEnumerable<double?> values)
+    public static BoxAndWhiskerStatistics? PlanBoxAndWhisker(
+        IEnumerable<double?> values,
+        string? quartileMethod = null)
     {
         ArgumentNullException.ThrowIfNull(values);
         var sorted = values.Where(value => value.HasValue).Select(value => value!.Value).ToList();
-        return PlanBoxAndWhiskerCore(sorted);
+        return PlanBoxAndWhiskerCore(sorted, quartileMethod);
     }
 
-    public static BoxAndWhiskerStatistics? PlanBoxAndWhisker(IEnumerable<double> values)
+    public static BoxAndWhiskerStatistics? PlanBoxAndWhisker(
+        IEnumerable<double> values,
+        string? quartileMethod = null)
     {
         ArgumentNullException.ThrowIfNull(values);
-        return PlanBoxAndWhiskerCore(values.ToList());
+        return PlanBoxAndWhiskerCore(values.ToList(), quartileMethod);
     }
 
-    private static BoxAndWhiskerStatistics? PlanBoxAndWhiskerCore(List<double> sorted)
+    private static BoxAndWhiskerStatistics? PlanBoxAndWhiskerCore(List<double> sorted, string? quartileMethod)
     {
         if (sorted.Count == 0)
             return null;
 
         sorted.Sort();
-        var firstQuartile = CalculatePercentile(sorted, 25);
-        var median = CalculatePercentile(sorted, 50);
-        var thirdQuartile = CalculatePercentile(sorted, 75);
+        var median = MedianOfSortedRange(sorted, 0, sorted.Count);
+        var includeMedianInOddHalves = string.Equals(quartileMethod, "inclusive", StringComparison.OrdinalIgnoreCase);
+        var midpoint = sorted.Count / 2;
+        var oddCount = sorted.Count % 2 != 0;
+        var lowerHalfCount = midpoint + (oddCount && includeMedianInOddHalves ? 1 : 0);
+        var upperHalfStart = midpoint + (oddCount && !includeMedianInOddHalves ? 1 : 0);
+        var upperHalfCount = sorted.Count - upperHalfStart;
+
+        // Excel uses the same split for even counts. For odd counts the configured quartile method
+        // decides whether the median belongs to both halves (inclusive) or neither (exclusive).
+        // A single value has no exclusive halves, so both quartiles collapse to that value.
+        var firstQuartile = lowerHalfCount == 0
+            ? median
+            : MedianOfSortedRange(sorted, 0, lowerHalfCount);
+        var thirdQuartile = upperHalfCount == 0
+            ? median
+            : MedianOfSortedRange(sorted, upperHalfStart, upperHalfCount);
         var interquartileRange = thirdQuartile - firstQuartile;
         var lowerFence = firstQuartile - (1.5 * interquartileRange);
         var upperFence = thirdQuartile + (1.5 * interquartileRange);
         var lowerWhisker = sorted.First(value => value >= lowerFence);
         var upperWhisker = sorted.Last(value => value <= upperFence);
         var outliers = sorted.Where(value => value < lowerFence || value > upperFence).ToArray();
+        var innerPoints = sorted.Where(value => value >= lowerWhisker && value <= upperWhisker).ToArray();
+        var mean = sorted.Average();
         return new BoxAndWhiskerStatistics(
             lowerWhisker,
             firstQuartile,
             median,
             thirdQuartile,
             upperWhisker,
-            outliers);
+            outliers,
+            innerPoints,
+            mean);
+    }
+
+    private static double MedianOfSortedRange(IReadOnlyList<double> sorted, int start, int count)
+    {
+        var middle = start + count / 2;
+        return count % 2 == 0
+            ? sorted[middle - 1] + ((sorted[middle] - sorted[middle - 1]) / 2d)
+            : sorted[middle];
     }
 
     /// <summary>Resolves final plus/minus error amounts, including direction and custom caches.</summary>

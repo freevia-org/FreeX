@@ -272,6 +272,7 @@ public sealed partial class PivotApplicationSession
                 pageWrap: values.PageWrap,
                 errorCaption: values.ErrorValueText,
                 updateErrorCaption: true,
+                showError: values.ShowError,
                 enableDrill: values.EnableDrill));
     }
 }

@@ -1461,6 +1461,7 @@ public sealed partial class NativeJsonAdapter
         public string? GrandTotalCaption { get; set; }
         public string? MissingCaption { get; set; }
         public string? ErrorCaption { get; set; }
+        public bool ShowError { get; set; }
         public List<PivotFieldDto> RowFields { get; set; } = [];
         public List<PivotFieldDto> ColumnFields { get; set; } = [];
         public List<PivotFieldDto> PageFields { get; set; } = [];

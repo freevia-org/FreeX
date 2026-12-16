@@ -786,52 +786,39 @@ public static partial class BuiltInFunctions
         var uses1904DateSystem = ctx.Uses1904DateSystem;
         if (!TryCollectHolidays(args.Count > 2 ? args[2] : null, uses1904DateSystem, out var holidays, out var holidayError))
             return holidayError!;
-        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) => WorkdayScalar(startDate, daysValue, holidays, uses1904DateSystem));
+        var workdayHolidays = PrepareWorkdayHolidays(holidays, SaturdaySundayWeekendMask, uses1904DateSystem);
+        return MapBinaryMathArgs(args[0], args[1], (startDate, daysValue) =>
+            WorkdayScalar(startDate, daysValue, workdayHolidays, uses1904DateSystem));
     }
 
-    private static ScalarValue WorkdayScalar(ScalarValue startDate, ScalarValue daysValue, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayScalar(
+        ScalarValue startDate,
+        ScalarValue daysValue,
+        double[] workdayHolidays,
+        bool uses1904DateSystem)
     {
         double rawDays = ToNumber(daysValue);
         if (!double.IsFinite(rawDays)) return ErrorValue.Num;
         double truncatedDays = Math.Truncate(rawDays);
         if (truncatedDays < int.MinValue || truncatedDays > int.MaxValue) return ErrorValue.Num;
-        return WorkdayScalar(startDate, (int)truncatedDays, holidays, uses1904DateSystem);
+        return WorkdayScalar(startDate, (int)truncatedDays, workdayHolidays, uses1904DateSystem);
     }
 
-    private static ScalarValue WorkdayScalar(ScalarValue startDate, int days, HashSet<double> holidays, bool uses1904DateSystem)
+    private static ScalarValue WorkdayScalar(
+        ScalarValue startDate,
+        int days,
+        double[] workdayHolidays,
+        bool uses1904DateSystem)
     {
         if (!TrySerialToDateTime(startDate, uses1904DateSystem, out _)) return ErrorValue.Num;
         // WORKDAY always returns a whole-day serial — Excel discards any time-of-day
-        // fraction carried by the start date before walking forward/back.
+        // fraction carried by the start date before resolving the target.
         //
-        // Walk in Excel-serial space rather than via DateTime.AddDays: ExcelDateSystem
-        // collapses the 1900 phantom leap day (serial 60, "1900-02-29") onto the same real
-        // DateTime as serial 59 ("1900-02-28"), so re-deriving the serial from a DateTime
-        // after stepping through that boundary would silently skip serial 60 (a single
-        // AddDays(1) from serial 59 lands straight on serial 61).
-        double serial = Math.Floor(ToNumber(startDate));
-        int sign = days < 0 ? -1 : 1;
-        int remaining = Math.Abs(days);
-        // Skip full weeks when there are no holidays — 5 workdays = 7 calendar days
-        if (remaining > 5 && holidays.Count == 0)
-        {
-            int fullWeeks = (remaining - 1) / 5; // keep ≥5 left so day-of-week boundary is handled correctly
-            serial += (double)sign * fullWeeks * 7;
-            remaining -= fullWeeks * 5;
-        }
-        while (remaining > 0)
-        {
-            serial += sign;
-            if (ExcelDowToMonIndex(serial, uses1904DateSystem) < 5 && !holidays.Contains(serial))
-                remaining--;
-        }
-        // Excel returns #NUM! when the resulting workday falls outside the valid serial-date range.
-        // The pre-refactor loop got this implicitly by calling SerialToDate() on every candidate day
-        // (which threw past the max serial); the serial-keyed holiday lookup no longer does, so the
-        // out-of-range result must be validated explicitly here.
-        if (!TrySerialToDateTime(new NumberValue(serial), uses1904DateSystem, out _))
-            return ErrorValue.Num;
-        return new NumberValue(serial);
+        // Keep the calculation in Excel-serial space rather than converting through DateTime:
+        // serials 59 and 60 represent distinct Excel days even though DateTime collapses both to
+        // 1900-02-28. The shared range counter preserves that distinction.
+        return WorkdayByWeekendMask(
+            Math.Floor(ToNumber(startDate)), days, SaturdaySundayWeekendMask, workdayHolidays, uses1904DateSystem);
     }
 
     private static ScalarValue Networkdays(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

@@ -262,8 +262,9 @@ public sealed class ConditionalFormat
     public bool DataBarNegativeBorderSameAsPositive { get; set; }
     /// <summary>
     /// Raw value of the x14 <c>dataBar/@direction</c> attribute ("context" or "rightToLeft"), preserved
-    /// verbatim for XLSX round-trip fidelity. Null means the attribute was absent (Excel's default,
-    /// left-to-right growth). Rendering does not currently consult this value.
+    /// verbatim for XLSX round-trip fidelity. Null means the attribute was absent; Excel's Context
+    /// default follows the worksheet reading direction, while explicit leftToRight/rightToLeft
+    /// overrides it in both grid and print rendering.
     /// </summary>
     public string? DataBarDirection { get; set; }
 

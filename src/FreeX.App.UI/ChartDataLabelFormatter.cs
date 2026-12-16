@@ -83,10 +83,12 @@ public static class ChartDataLabelFormatter
             && !(chart.Type == ChartType.Bubble && HasBubbleSizeLabelSettings(chart))
             && !ShouldRenderPercentageLabels(chart)
             && !IsPercentStackedChart(chart)
+            && !ShouldRouteOverMaximumLabelsThroughAnnotations(chart)
             && !RequiresDataLabelAnnotationFormatting(chart);
 
     public static bool ShouldUseAnnotationLabels(ChartModel chart) =>
         ChartDataLabelTextPlanner.HasVisibleSeriesDataLabelOverrides(chart)
+            || ShouldRouteOverMaximumLabelsThroughAnnotations(chart)
             || chart.ShowDataLabels
             && (chart.SeriesDataLabelFormats.Count > 0
                 || chart.PointDataLabelFormats.Count > 0
@@ -98,6 +100,11 @@ public static class ChartDataLabelFormatter
                 || ShouldRenderPercentageLabels(chart)
                 || IsPercentStackedChart(chart)
                 || RequiresDataLabelAnnotationFormatting(chart));
+
+    private static bool ShouldRouteOverMaximumLabelsThroughAnnotations(ChartModel chart) =>
+        chart.ShowDataLabels
+            && chart.ShowDataLabelsOverMaximum
+            && ChartTypeSupport.SupportsDataLabelsOverMaximum(chart.Type);
 
     private static bool HasBubbleSizeLabelSettings(ChartModel chart) =>
         chart.ShowDataLabelBubbleSize

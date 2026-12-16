@@ -72,11 +72,15 @@ public sealed partial class SetChartLayoutCommand
         {
             chart.ChartAreaFillColor = options.ChartAreaFillColor;
             chart.ChartAreaFillThemeColor = null;
+            chart.ChartAreaNoFill = false;
+            chart.ChartAreaRawFillXml = null;
         }
         if (options.PlotAreaFillColor is not null)
         {
             chart.PlotAreaFillColor = options.PlotAreaFillColor;
             chart.PlotAreaFillThemeColor = null;
+            chart.PlotAreaNoFill = false;
+            chart.PlotAreaRawFillXml = null;
         }
         if (options.PlotAreaBorderColor is not null)
         {
@@ -312,6 +316,21 @@ public sealed partial class SetChartLayoutCommand
             chart.DataLabelLeaderLineDashStyle = ValidEnumOrDefault(options.DataLabelLeaderLineDashStyle.Value, ChartLineDashStyle.Solid);
         ApplyTrendlineOptions(chart, options);
         ApplyErrorBarOptions(chart, options);
+        if (options.BoxWhiskerSeriesVisibilities is not null && chart.Type == ChartType.BoxAndWhisker)
+        {
+            var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
+            chart.BoxWhiskerSeriesVisibilities = options.BoxWhiskerSeriesVisibilities
+                .Where(entry => entry.SeriesIndex >= 0 && entry.SeriesIndex < seriesCount)
+                .GroupBy(entry => entry.SeriesIndex)
+                .Select(group => group.Last())
+                .OrderBy(entry => entry.SeriesIndex)
+                .ToList();
+        }
+        if (options.ShowDataLabelsOverMaximum is { } showOverMaximum
+            && ChartTypeSupport.SupportsDataLabelsOverMaximum(chart.Type))
+        {
+            chart.ShowDataLabelsOverMaximum = showOverMaximum;
+        }
         if (options.DropLineColor is not null)
         {
             chart.DropLineColor = options.DropLineColor;

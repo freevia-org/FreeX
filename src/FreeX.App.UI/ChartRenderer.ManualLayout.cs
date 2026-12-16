@@ -118,12 +118,30 @@ public static partial class ChartRenderer
         public IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns { get; init; }
         public WorkbookTheme? WorkbookTheme { get; init; }
         public Func<PlotModel, ScreenPoint>? ScreenAnchor { get; init; }
+        public Func<PlotModel, IRenderContext, bool>? RenderPredicate { get; init; }
+        public bool RenderPlainTextAtScreenAnchor { get; init; }
+        public bool EnforceAxisClipForRichText { get; init; }
 
         public override void Render(IRenderContext rc)
         {
+            if (RenderPredicate is not null && PlotModel is { } predicateModel &&
+                !RenderPredicate(predicateModel, rc))
+            {
+                return;
+            }
+
             if (RichTextRuns is { Count: > 0 } runs)
             {
+                if (EnforceAxisClipForRichText && !IsWithinClippedAxisRanges())
+                    return;
+
                 RenderRichText(rc, runs);
+                return;
+            }
+
+            if (RenderPlainTextAtScreenAnchor && ScreenAnchor is not null)
+            {
+                RenderScreenAnchoredPlainText(rc);
                 return;
             }
 
@@ -143,6 +161,55 @@ public static partial class ChartRenderer
             {
                 Offset = originalOffset;
             }
+        }
+
+        private void RenderScreenAnchoredPlainText(IRenderContext rc)
+        {
+            if (string.IsNullOrEmpty(Text))
+                return;
+
+            var measured = rc.MeasureText(Text, Font, FontSize, FontWeight);
+            if (!(measured.Width > 0) || !(measured.Height > 0))
+                return;
+
+            var anchor = ResolveAnchor();
+            var originalOffset = Offset;
+            var layoutOffset = ResolveDataLabelManualLayoutOffset(ManualLayout, rc, anchor);
+            var centerX = anchor.X + originalOffset.X + layoutOffset.X;
+            var centerY = anchor.Y + originalOffset.Y + layoutOffset.Y;
+            var outerWidth = measured.Width + Padding.Left + Padding.Right;
+            var outerHeight = measured.Height + Padding.Top + Padding.Bottom;
+            var horizontalOffset = TextHorizontalAlignment switch
+            {
+                OxyPlot.HorizontalAlignment.Center => outerWidth / 2,
+                OxyPlot.HorizontalAlignment.Right => outerWidth,
+                _ => 0,
+            };
+            var verticalOffset = TextVerticalAlignment switch
+            {
+                OxyPlot.VerticalAlignment.Middle => outerHeight / 2,
+                OxyPlot.VerticalAlignment.Bottom => outerHeight,
+                _ => 0,
+            };
+            var left = centerX - horizontalOffset;
+            var top = centerY - verticalOffset;
+            var bounds = new OxyRect(left, top, outerWidth, outerHeight);
+            if ((!Background.IsUndefined() && Background.A > 0) ||
+                (!Stroke.IsUndefined() && StrokeThickness > 0))
+            {
+                rc.DrawRectangle(bounds, Background, Stroke, StrokeThickness, EdgeRenderingMode.Automatic);
+            }
+
+            rc.DrawText(
+                new ScreenPoint(centerX, centerY),
+                Text,
+                TextColor,
+                Font,
+                FontSize,
+                FontWeight,
+                TextRotation,
+                TextHorizontalAlignment,
+                TextVerticalAlignment);
         }
 
         private void RenderRichText(IRenderContext rc, IReadOnlyList<ChartDataLabelRichRun> runs)
@@ -275,6 +342,33 @@ public static partial class ChartRenderer
 
                 lineOffset += line.Height;
             }
+        }
+
+        private bool IsWithinClippedAxisRanges()
+        {
+            if (PlotModel is null)
+                return true;
+
+            if (ClipByXAxis && !AxisContains(XAxisKey, TextPosition.X))
+                return false;
+            if (ClipByYAxis && !AxisContains(YAxisKey, TextPosition.Y))
+                return false;
+            return true;
+        }
+
+        private bool AxisContains(string? axisKey, double value)
+        {
+            if (!double.IsFinite(value))
+                return false;
+
+            var axis = PlotModel!.Axes.FirstOrDefault(candidate =>
+                string.Equals(candidate.Key, axisKey, StringComparison.Ordinal));
+            if (axis is null)
+                return true;
+
+            var minimum = Math.Min(axis.ActualMinimum, axis.ActualMaximum);
+            var maximum = Math.Max(axis.ActualMinimum, axis.ActualMaximum);
+            return value >= minimum && value <= maximum;
         }
 
         private ScreenPoint ResolveAnchor() =>

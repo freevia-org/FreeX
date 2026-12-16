@@ -164,7 +164,7 @@ public static class ClipboardHtmlSerializer
         var alignment = style.HorizontalAlignment switch
         {
             HorizontalAlignment.Left => "left",
-            HorizontalAlignment.Center => "center",
+            HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => "center",
             HorizontalAlignment.Right => "right",
             HorizontalAlignment.Justify => "justify",
             _ => null,

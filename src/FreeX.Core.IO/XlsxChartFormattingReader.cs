@@ -83,6 +83,7 @@ internal static class XlsxChartFormattingReader
             chart.ChartAreaNoFill = true;
             chart.ChartAreaFillColor = null;
             chart.ChartAreaFillThemeColor = null;
+            chart.ChartAreaRawFillXml = null;
         }
         else
         {
@@ -91,16 +92,25 @@ internal static class XlsxChartFormattingReader
             {
                 chart.ChartAreaFillThemeColor = themeColor;
                 chart.ChartAreaFillColor = null;
+                chart.ChartAreaRawFillXml = null;
             }
             else if (solidFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
             {
                 chart.ChartAreaFillColor = color;
                 chart.ChartAreaFillThemeColor = null;
+                chart.ChartAreaRawFillXml = null;
             }
             else if (TryReadGradientFillFirstStop(shapeProperties, out var gradThemeColor, out var gradColor))
             {
                 chart.ChartAreaFillThemeColor = gradThemeColor;
                 chart.ChartAreaFillColor = gradColor;
+                chart.ChartAreaRawFillXml = ReadOpaqueSurfaceFillXml(shapeProperties);
+            }
+            else if (ReadOpaqueSurfaceFillXml(shapeProperties) is { } rawFillXml)
+            {
+                chart.ChartAreaFillThemeColor = null;
+                chart.ChartAreaFillColor = null;
+                chart.ChartAreaRawFillXml = rawFillXml;
             }
         }
 
@@ -149,6 +159,7 @@ internal static class XlsxChartFormattingReader
             chart.PlotAreaNoFill = true;
             chart.PlotAreaFillColor = null;
             chart.PlotAreaFillThemeColor = null;
+            chart.PlotAreaRawFillXml = null;
         }
         else
         {
@@ -159,17 +170,26 @@ internal static class XlsxChartFormattingReader
                 {
                     chart.PlotAreaFillThemeColor = themeColor;
                     chart.PlotAreaFillColor = null;
+                    chart.PlotAreaRawFillXml = null;
                 }
                 else if (XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
                 {
                     chart.PlotAreaFillColor = color;
                     chart.PlotAreaFillThemeColor = null;
+                    chart.PlotAreaRawFillXml = null;
                 }
             }
             else if (TryReadGradientFillFirstStop(shapeProperties, out var gradThemeColor, out var gradColor))
             {
                 chart.PlotAreaFillThemeColor = gradThemeColor;
                 chart.PlotAreaFillColor = gradColor;
+                chart.PlotAreaRawFillXml = ReadOpaqueSurfaceFillXml(shapeProperties);
+            }
+            else if (ReadOpaqueSurfaceFillXml(shapeProperties) is { } rawFillXml)
+            {
+                chart.PlotAreaFillThemeColor = null;
+                chart.PlotAreaFillColor = null;
+                chart.PlotAreaRawFillXml = rawFillXml;
             }
         }
 
@@ -269,8 +289,8 @@ internal static class XlsxChartFormattingReader
 
     /// <summary>
     /// Reads the first gradient stop from a &lt;a:gradFill&gt; element and returns its
-    /// color as either a theme-color reference or a concrete color.  Used to approximate
-    /// gradient chart-area and plot-area backgrounds as a single solid fill.
+    /// color as either a theme-color reference or a concrete color for the current renderer.
+    /// The complete fill XML is retained separately so an XLSX save does not collapse it.
     /// </summary>
     private static bool TryReadGradientFillFirstStop(
         XElement shapeProperties,
@@ -309,5 +329,15 @@ internal static class XlsxChartFormattingReader
         }
 
         return false;
+    }
+
+    private static string? ReadOpaqueSurfaceFillXml(XElement shapeProperties)
+    {
+        var fill = shapeProperties.Elements().FirstOrDefault(element =>
+            element.Name == DrawingNs + "gradFill" ||
+            element.Name == DrawingNs + "pattFill" ||
+            element.Name == DrawingNs + "blipFill" ||
+            element.Name == DrawingNs + "grpFill");
+        return fill?.ToString(SaveOptions.DisableFormatting);
     }
 }

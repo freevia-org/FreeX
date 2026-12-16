@@ -250,8 +250,8 @@ internal static partial class XlsxPivotTableReader
         if (cacheField is null)
             return null;
 
-        var values = cacheField.GroupItems ?? cacheField.SharedItems;
-        if (values is not { Count: > 0 })
+        var values = cacheField.GroupItems ?? cacheField.SharedItems ?? [];
+        if (values.Count == 0 && !cacheField.ContainsBlank)
             return null;
 
         var items = pivotField.Element(workbookNs + "items")?
@@ -263,7 +263,10 @@ internal static partial class XlsxPivotTableReader
             .Where(index => index.HasValue)
             .Select(index => index!.Value)
             .ToHashSet();
-        if (collapsedRawIndexes.Count == 0)
+        var collapsedBlankItem = cacheField.ContainsBlank && items.Any(item =>
+            XlsxXmlAttributeReader.ReadBoolAttribute(item, "m") &&
+            ReadOptionalBoolAttribute(item, "e") == false);
+        if (collapsedRawIndexes.Count == 0 && !collapsedBlankItem)
             return null;
 
         var declaredCount = cacheField.GroupItems is not null
@@ -311,6 +314,8 @@ internal static partial class XlsxPivotTableReader
             .Select(rawIndex => PivotSharedItemCaptionResolver.Resolve(cacheField, rawToMaterialized[rawIndex]))
             .Distinct(StringComparer.OrdinalIgnoreCase)
             .ToList();
+        if (collapsedBlankItem && !collapsedItems.Contains("(blank)", StringComparer.OrdinalIgnoreCase))
+            collapsedItems.Add("(blank)");
         return collapsedItems.Count > 0 ? collapsedItems : null;
     }
 

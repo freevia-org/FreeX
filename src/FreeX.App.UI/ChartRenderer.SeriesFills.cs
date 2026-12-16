@@ -1,6 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Runtime.CompilerServices;
 using Free.Shared.Drawing;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Rendering;
@@ -14,6 +15,8 @@ namespace FreeX.App.UI;
 
 public static partial class ChartRenderer
 {
+    private static readonly ConditionalWeakTable<WorkbookTheme, SurfaceFillBrushCache> SurfaceFillBrushCaches = new();
+
     /// <summary>
     /// Adds image-backed series fills for rectangular chart families.
     /// The annotation is below the OxyPlot series; the series itself still supplies its authored
@@ -296,6 +299,90 @@ public static partial class ChartRenderer
         return null;
     }
 
+    internal static Brush? CreateSurfaceFillBrush(string? rawFillXml, WorkbookTheme theme)
+    {
+        if (string.IsNullOrWhiteSpace(rawFillXml))
+            return null;
+
+        var cache = SurfaceFillBrushCaches.GetValue(theme, static _ => new SurfaceFillBrushCache());
+        lock (cache.Gate)
+        {
+            if (cache.Brushes.TryGetValue(rawFillXml, out var cached))
+                return cached;
+        }
+
+        var plan = ChartSeriesFillPlanner.Plan(rawFillXml, theme);
+        if (plan is null)
+            return null;
+
+        Brush? brush;
+        if (plan.Gradient is { Type: not CellGradientFillType.Path } gradient &&
+            CreateGradientBrush(gradient) is { } gradientBrush)
+        {
+            gradientBrush.Freeze();
+            brush = gradientBrush;
+        }
+        else
+        {
+            if (CreateSeriesFillImage(plan) is not { } image)
+                return null;
+
+            var bitmap = new BitmapImage();
+            using (var stream = new System.IO.MemoryStream(image.Image.GetData(), writable: false))
+            {
+                bitmap.BeginInit();
+                bitmap.CacheOption = BitmapCacheOption.OnLoad;
+                bitmap.StreamSource = stream;
+                bitmap.EndInit();
+                bitmap.Freeze();
+            }
+
+            brush = new ImageBrush(bitmap)
+            {
+                Stretch = image.Tile ? Stretch.None : Stretch.Fill,
+                TileMode = image.Tile ? TileMode.Tile : TileMode.None,
+                Viewbox = image.Tile ? new Rect(0, 0, image.Width, image.Height) : new Rect(0, 0, 1, 1),
+                ViewboxUnits = image.Tile ? BrushMappingMode.Absolute : BrushMappingMode.RelativeToBoundingBox,
+                Viewport = image.Tile ? new Rect(0, 0, image.Width, image.Height) : new Rect(0, 0, 1, 1),
+                ViewportUnits = image.Tile ? BrushMappingMode.Absolute : BrushMappingMode.RelativeToBoundingBox,
+            };
+            brush.Freeze();
+        }
+
+        lock (cache.Gate)
+        {
+            if (cache.Brushes.TryGetValue(rawFillXml, out var cached))
+                return cached;
+
+            if (cache.Brushes.Count == SurfaceFillBrushCache.Capacity)
+                cache.Brushes.Remove(cache.InsertionOrder.Dequeue());
+            cache.Brushes.Add(rawFillXml, brush);
+            cache.InsertionOrder.Enqueue(rawFillXml);
+        }
+        return brush;
+    }
+
+    private sealed class SurfaceFillBrushCache
+    {
+        internal const int Capacity = 64;
+        internal object Gate { get; } = new();
+        internal Dictionary<string, Brush> Brushes { get; } = new(StringComparer.Ordinal);
+        internal Queue<string> InsertionOrder { get; } = new();
+    }
+
+    private static bool TryCreatePlotAreaFillAnnotation(
+        PlotModel model,
+        string? rawFillXml,
+        WorkbookTheme theme)
+    {
+        var plan = ChartSeriesFillPlanner.Plan(rawFillXml, theme);
+        if (plan is null || CreateSeriesFillImage(plan) is not { } image)
+            return false;
+
+        model.Annotations.Add(new PlotAreaFillImageAnnotation(image));
+        return true;
+    }
+
     private static Brush? CreateGradientBrush(ChartSeriesGradientFill gradient)
     {
         if (gradient.Stops.Count == 0)
@@ -385,6 +472,53 @@ public static partial class ChartRenderer
         using var stream = new System.IO.MemoryStream();
         encoder.Save(stream);
         return new OxyImage(stream.ToArray());
+    }
+
+    private sealed class PlotAreaFillImageAnnotation : Annotation
+    {
+        private readonly SeriesFillImage _image;
+
+        public PlotAreaFillImageAnnotation(SeriesFillImage image)
+        {
+            _image = image;
+            Layer = AnnotationLayer.BelowSeries;
+        }
+
+        public override void Render(IRenderContext rc)
+        {
+            if (PlotModel is null)
+                return;
+
+            var plotArea = PlotModel.PlotArea;
+            if (plotArea.Width <= 0 || plotArea.Height <= 0)
+                return;
+
+            rc.PushClip(plotArea);
+            try
+            {
+                if (!_image.Tile)
+                {
+                    rc.DrawImage(_image.Image, 0, 0, _image.Width, _image.Height,
+                        plotArea.Left, plotArea.Top, plotArea.Width, plotArea.Height, 1, true);
+                    return;
+                }
+
+                for (var y = plotArea.Top; y < plotArea.Bottom; y += _image.Height)
+                {
+                    var drawHeight = Math.Min(_image.Height, plotArea.Bottom - y);
+                    for (var x = plotArea.Left; x < plotArea.Right; x += _image.Width)
+                    {
+                        var drawWidth = Math.Min(_image.Width, plotArea.Right - x);
+                        rc.DrawImage(_image.Image, 0, 0, drawWidth, drawHeight,
+                            x, y, drawWidth, drawHeight, 1, true);
+                    }
+                }
+            }
+            finally
+            {
+                rc.PopClip();
+            }
+        }
     }
 
     private static Color ToWpfColor(CellColor color, double opacity) =>

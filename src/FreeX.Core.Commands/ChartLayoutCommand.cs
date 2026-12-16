@@ -161,6 +161,12 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    /// <summary>Captured chart-surface fills for exact undo restoration.</summary>
+    public bool? ChartAreaNoFillSnapshot { get; init; }
+    public bool? PlotAreaNoFillSnapshot { get; init; }
+    public string? ChartAreaRawFillXmlSnapshot { get; init; }
+    public string? PlotAreaRawFillXmlSnapshot { get; init; }
+
     /// <summary>When true, restore the complete captured 3-D view snapshot, including null values.</summary>
     public bool ThreeDViewSnapshot { get; init; }
 
@@ -211,6 +217,12 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Replaces the per-series error-bar entries wholesale (also the undo snapshot); null leaves them unchanged.</summary>
     public IReadOnlyList<ChartSeriesErrorBars>? SeriesErrorBars { get; init; }
+
+    /// <summary>Replaces Box &amp; Whisker per-series visibility entries; null leaves them unchanged.</summary>
+    public IReadOnlyList<ChartBoxWhiskerSeriesVisibility>? BoxWhiskerSeriesVisibilities { get; init; }
+
+    /// <summary>Controls labels beyond the value-axis bounds; null leaves the setting unchanged.</summary>
+    public bool? ShowDataLabelsOverMaximum { get; init; }
 }
 
 /// <summary>The chart elements whose manual layout <see cref="ChartLayoutOptions.ClearManualLayouts"/> can reset.</summary>
@@ -430,6 +442,10 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisLabelTextThemeColor: chart.YAxisLabelTextThemeColor,
             LegendPositionExplicit: chart.LegendPositionExplicit)
         {
+            ChartAreaNoFillSnapshot = chart.ChartAreaNoFill,
+            PlotAreaNoFillSnapshot = chart.PlotAreaNoFill,
+            ChartAreaRawFillXmlSnapshot = chart.ChartAreaRawFillXml,
+            PlotAreaRawFillXmlSnapshot = chart.PlotAreaRawFillXml,
             ThreeDViewSnapshot = true,
             ThreeDViewWasNull = chart.ThreeDView is null,
             ThreeDRotationX = chart.ThreeDView?.RotationX,
@@ -446,6 +462,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisTitleLayout = chart.YAxisTitleLayout,
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
+            BoxWhiskerSeriesVisibilities = chart.BoxWhiskerSeriesVisibilities.ToArray(),
+            ShowDataLabelsOverMaximum = chart.ShowDataLabelsOverMaximum,
         };
 
 }

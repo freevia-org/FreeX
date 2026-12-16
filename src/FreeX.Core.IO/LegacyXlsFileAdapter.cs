@@ -2820,7 +2820,8 @@ public sealed class LegacyXlsFileAdapter : IFileAdapter
         alignment switch
         {
             ExcelDataReader.HorizontalAlignment.Left => ModelHorizontalAlignment.Left,
-            ExcelDataReader.HorizontalAlignment.Center or ExcelDataReader.HorizontalAlignment.Centered or ExcelDataReader.HorizontalAlignment.CenteredAcrossSelection => ModelHorizontalAlignment.Center,
+            ExcelDataReader.HorizontalAlignment.Center or ExcelDataReader.HorizontalAlignment.Centered => ModelHorizontalAlignment.Center,
+            ExcelDataReader.HorizontalAlignment.CenteredAcrossSelection => ModelHorizontalAlignment.CenterContinuous,
             ExcelDataReader.HorizontalAlignment.Right => ModelHorizontalAlignment.Right,
             ExcelDataReader.HorizontalAlignment.Justified => ModelHorizontalAlignment.Justify,
             ExcelDataReader.HorizontalAlignment.Distributed => ModelHorizontalAlignment.Distributed,

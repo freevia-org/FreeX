@@ -652,6 +652,7 @@ public static partial class ChartRenderer
         OxyPlot.VerticalAlignment? verticalAlignmentOverride = null,
         double? bubbleSize = null)
     {
+        var (clipByXAxis, clipByYAxis) = ResolveDataLabelAxisClipping(chart);
         var pointFormat = pointDataLabelFormats.Get(seriesIndex, pointIndex);
         var seriesFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == seriesIndex);
         if (!ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, seriesIndex, pointIndex))
@@ -710,6 +711,8 @@ public static partial class ChartRenderer
                 TextPosition = new DataPoint(x, y),
                 XAxisKey = null,
                 YAxisKey = UsesSecondaryAxis(chart, seriesIndex) ? SecondaryYAxisKey : null,
+                ClipByXAxis = clipByXAxis,
+                ClipByYAxis = clipByYAxis,
                 Color = keyColor,
                 OffsetX = labelText.Length == 0 ? 0 : keyHorizontalOffset,
                 OffsetY = keyVerticalOffset,
@@ -731,7 +734,10 @@ public static partial class ChartRenderer
             Text = labelText,
             RichTextRuns = richTextRuns,
             WorkbookTheme = theme,
+            EnforceAxisClipForRichText = true,
             TextPosition = new DataPoint(x, y),
+            ClipByXAxis = clipByXAxis,
+            ClipByYAxis = clipByYAxis,
             TextHorizontalAlignment = showLegendKey
                 ? labelPosition == ChartDataLabelPosition.Left ? OxyPlot.HorizontalAlignment.Right : OxyPlot.HorizontalAlignment.Left
                 : labelPosition switch
@@ -764,6 +770,23 @@ public static partial class ChartRenderer
             TextRotation = chart.DataLabelAngle,
             Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 2)
         });
+    }
+
+    private static (bool ClipByXAxis, bool ClipByYAxis) ResolveDataLabelAxisClipping(ChartModel chart)
+    {
+        if (!chart.ShowDataLabelsOverMaximum || chart.Type is
+            ChartType.ThreeDBar or ChartType.ThreeDColumn or ChartType.ThreeDArea or ChartType.ThreeDLine or
+            ChartType.ThreeDSurface or ChartType.ThreeDPie)
+        {
+            return (true, true);
+        }
+
+        return chart.Type switch
+        {
+            ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar => (false, true),
+            ChartType.Scatter or ChartType.Bubble => (false, false),
+            _ => (true, false),
+        };
     }
 
     private sealed class ChartDataLabelLegendKeyAnnotation : Annotation

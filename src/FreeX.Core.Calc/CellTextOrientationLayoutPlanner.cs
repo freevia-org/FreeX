@@ -144,7 +144,7 @@ public static class CellTextOrientationLayoutPlanner
             // RIGHTWARD into the next column (a visible bug).
             HorizontalAlignment.Right => cellRect.Right - boundsWidth - 2 - indentPixels,
             HorizontalAlignment.Justify or HorizontalAlignment.Distributed => cellRect.Left + (cellRect.Width - boundsWidth) / 2,
-            HorizontalAlignment.Center => cellRect.Left + (cellRect.Width - boundsWidth) / 2,
+            HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => cellRect.Left + (cellRect.Width - boundsWidth) / 2,
             // Fill: text is repeated to fill width — the layout origin is still Left+2; rendering clips/repeats.
             HorizontalAlignment.Fill => cellRect.Left + 2,
             _ => cellRect.Left + 2 + indentPixels

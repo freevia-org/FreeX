@@ -42,6 +42,7 @@ internal static class ChartManualLayoutApplier
                 target,
                 box.ShowLegendKey)
             {
+                DataPointAnchor = box.DataPointAnchor,
                 RichTextRuns = box.RichTextRuns,
             };
         }

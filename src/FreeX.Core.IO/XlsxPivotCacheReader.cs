@@ -91,11 +91,18 @@ internal static class XlsxPivotCacheReader
             {
                 var sharedItems = field.Element(workbookNs + "sharedItems");
                 var fieldGroup = ReadPivotCacheFieldGroup(field, workbookNs);
+                var groupItemsHasMissingItem = field
+                    .Element(workbookNs + "fieldGroup")?
+                    .Element(workbookNs + "groupItems")?
+                    .Elements(workbookNs + "m")
+                    .Any() ?? false;
                 cache.Fields.Add(new PivotCacheFieldModel(
                     field.Attribute("name")?.Value ?? "",
                     XlsxXmlAttributeReader.ReadIntAttribute(field, "numFmtId"),
                     sharedItems is null ? null : XlsxXmlAttributeReader.ReadIntAttribute(sharedItems, "count"),
-                    XlsxXmlAttributeReader.ReadBoolAttribute(sharedItems, "containsBlank"),
+                    XlsxXmlAttributeReader.ReadBoolAttribute(sharedItems, "containsBlank") ||
+                        (sharedItems?.Elements(workbookNs + "m").Any() ?? false) ||
+                        groupItemsHasMissingItem,
                     XlsxXmlAttributeReader.ReadBoolAttribute(sharedItems, "containsString") || (sharedItems?.Elements(workbookNs + "s").Any() ?? false),
                     XlsxXmlAttributeReader.ReadBoolAttribute(sharedItems, "containsNumber") || (sharedItems?.Elements(workbookNs + "n").Any() ?? false),
                     XlsxXmlAttributeReader.ReadBoolAttribute(sharedItems, "containsDate") || (sharedItems?.Elements(workbookNs + "d").Any() ?? false),

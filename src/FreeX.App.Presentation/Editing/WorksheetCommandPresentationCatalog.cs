@@ -35,7 +35,7 @@ public static class WorksheetCommandPresentationCatalog
         alignment switch
         {
             HorizontalAlignment.Left => "left",
-            HorizontalAlignment.Center => "center",
+            HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => "center",
             HorizontalAlignment.Right => "right",
             _ => "general"
         };

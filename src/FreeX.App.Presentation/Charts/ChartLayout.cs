@@ -416,6 +416,9 @@ public readonly record struct DataLabelBox(
     LayoutRect Bounds,
     bool ShowLegendKey = false)
 {
+    /// <summary>The unshifted plotted point, before label-position and manual-layout offsets.</summary>
+    public LayoutPoint? DataPointAnchor { get; init; }
+
     /// <summary>Optional rich runs from an Excel custom point-label override.</summary>
     public IReadOnlyList<ChartDataLabelRichRun>? RichTextRuns { get; init; }
 }

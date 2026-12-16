@@ -174,6 +174,7 @@ internal readonly record struct PivotTableCopyState(
     string? GrandTotalCaption,
     string? MissingCaption,
     string? ErrorCaption,
+    bool ShowError,
     IReadOnlyList<PivotFieldModel> RowFields,
     IReadOnlyList<PivotFieldModel> ColumnFields,
     IReadOnlyList<PivotFieldModel> PageFields,
@@ -279,6 +280,8 @@ public sealed class PivotTableModel
     public string? GrandTotalCaption { get; set; }
     public string? MissingCaption { get; set; }
     public string? ErrorCaption { get; set; }
+    /// <summary>Whether refresh displays <see cref="ErrorCaption"/> in cells that contain errors.</summary>
+    public bool ShowError { get; set; }
     public List<PivotFieldModel> RowFields { get; } = [];
     public List<PivotFieldModel> ColumnFields { get; } = [];
     public List<PivotFieldModel> PageFields { get; } = [];
@@ -350,6 +353,7 @@ public sealed class PivotTableModel
             GrandTotalCaption,
             MissingCaption,
             ErrorCaption,
+            ShowError,
             RowFields,
             ColumnFields,
             PageFields,
@@ -424,7 +428,8 @@ public sealed class PivotTableModel
             DataCaption = state.DataCaption,
             GrandTotalCaption = state.GrandTotalCaption,
             MissingCaption = state.MissingCaption,
-            ErrorCaption = state.ErrorCaption
+            ErrorCaption = state.ErrorCaption,
+            ShowError = state.ShowError
         };
         copy.RowFields.AddRange(state.RowFields);
         copy.ColumnFields.AddRange(state.ColumnFields);

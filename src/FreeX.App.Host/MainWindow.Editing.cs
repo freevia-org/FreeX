@@ -861,6 +861,7 @@ public partial class MainWindow
         {
             FreeX.Core.Model.HorizontalAlignment.Left => TextAlignment.Left,
             FreeX.Core.Model.HorizontalAlignment.Center
+                or FreeX.Core.Model.HorizontalAlignment.CenterContinuous
                 or FreeX.Core.Model.HorizontalAlignment.Justify
                 or FreeX.Core.Model.HorizontalAlignment.Distributed => TextAlignment.Center,
             FreeX.Core.Model.HorizontalAlignment.Right => TextAlignment.Right,

@@ -251,11 +251,13 @@ When a chart is selected, a Chart tab appears in the ribbon with commands for:
 - **Chart Type** - Change the chart family.
 - **Switch Row/Column** - Swap the data orientation.
 - **Chart Title / Axis Titles / Legend / Data Labels** - Toggle and configure labels.
+- **Show Data Labels over Maximum** - Keep labels visible when data points extend beyond a 2-D value-axis bound.
 - **Chart Area Fill / Plot Area Fill** - Set background colors.
 - **Axis Scale** - Configure primary and secondary axis bounds, units, and log scale.
 - **Gridlines** - Toggle major/minor horizontal and vertical gridlines.
 - **Format Bar/Column** - Set gap width (0-500%) and overlap (-100-100%) for bar and column charts.
 - **Format Bubble Chart** - Set bubble scale (1-300%), show/hide negative bubbles, and bubble size representation (Area or Width).
+- **Format Data Series (Box and Whisker)** - Show or hide inner points, outliers, the mean marker, and the mean line for the selected series.
 
 ### Editing Chart Data
 
@@ -292,6 +294,7 @@ Right-click the PivotTable or use the PivotTable tab:
 - **Report Layout** - Compact, Outline, or Tabular form.
 - **Field Settings** - Change aggregation function, number format, and field options.
 - **Show Values As** - Percent of total, running total, difference from, rank, index, and other display modes.
+- **For error values show** - Replace calculated-field errors such as `#DIV/0!` with a custom caption during refresh.
 
 ### Grouping
 
@@ -315,7 +318,7 @@ Insert tab -> PivotChart from a PivotTable to create a chart bound to the pivot 
 - **Top/Bottom Rules** - Top 10 items, bottom 10%, above/below average.
 - **Data Bars** - Proportional fill bars inside cells.
 - **Color Scales** - Two- or three-color gradient across the range.
-- **Icon Sets** - Traffic lights, arrows, flags, ratings, and more.
+- **Icon Sets** - Traffic lights, arrows, flags, stars, triangles, ratings, and more.
 - **New Rule** - Full rule builder for cell value, formula, or any condition.
 
 ### Managing Rules

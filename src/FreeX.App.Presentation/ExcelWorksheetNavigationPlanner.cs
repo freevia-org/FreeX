@@ -36,6 +36,8 @@ public enum ExcelWorksheetNavigationKey
 /// <param name="MoveSelectionAfterEnter">The "After pressing Enter, move selection" option; when false ready-mode Enter does not move.</param>
 /// <param name="EnterDirection">The configured Enter direction; Shift+Enter moves the opposite way.</param>
 /// <param name="SystemKey">WPF's <c>e.SystemKey</c> (the real key when Alt is held and the key is reported as System).</param>
+/// <param name="FrozenRows">The active view's effective frozen-row count, if it differs from the shared sheet state.</param>
+/// <param name="FrozenCols">The active view's effective frozen-column count, if it differs from the shared sheet state.</param>
 public readonly record struct ExcelWorksheetNavigationRequest(
     FreeKeyModifiers Modifiers,
     bool EndMode,
@@ -43,7 +45,9 @@ public readonly record struct ExcelWorksheetNavigationRequest(
     int PageColumns,
     bool MoveSelectionAfterEnter = true,
     FormulaEditorEnterDirection EnterDirection = FormulaEditorEnterDirection.Down,
-    ExcelWorksheetNavigationKey SystemKey = ExcelWorksheetNavigationKey.None);
+    ExcelWorksheetNavigationKey SystemKey = ExcelWorksheetNavigationKey.None,
+    uint? FrozenRows = null,
+    uint? FrozenCols = null);
 
 /// <summary>
 /// Result of <see cref="ExcelWorksheetNavigationPlanner.ResolveTarget"/>.
@@ -113,7 +117,8 @@ public static class ExcelWorksheetNavigationPlanner
             ExcelWorksheetNavigationKey.PageUp => StepAddress(sheetId, current, -pageRows, 0),
             ExcelWorksheetNavigationKey.PageDown => StepAddress(sheetId, current, pageRows, 0),
             // Includes the "End, Home" -> Ctrl+End jump and the frozen-pane origin for Ctrl+Home.
-            ExcelWorksheetNavigationKey.Home => GetHomeTarget(sheet, sheetId, current, ctrlHeld, request.EndMode),
+            ExcelWorksheetNavigationKey.Home => GetHomeTarget(
+                sheet, sheetId, current, ctrlHeld, request.EndMode, request.FrozenRows, request.FrozenCols),
             ExcelWorksheetNavigationKey.End => ctrlHeld ? GetCtrlEndCell(sheet, sheetId) : null,
             ExcelWorksheetNavigationKey.Enter => request.MoveSelectionAfterEnter
                 ? AdjustTargetPastMerge(
@@ -314,7 +319,14 @@ public static class ExcelWorksheetNavigationPlanner
     /// reproduces Ctrl+End instead -- jumping to the last used cell on the worksheet -- matching
     /// how "End, &lt;arrow&gt;" reproduces Ctrl+&lt;arrow&gt; (R82-app-keyboard-nav-5-2).
     /// </summary>
-    public static CellAddress GetHomeTarget(Sheet? sheet, SheetId sheetId, CellAddress current, bool ctrlHeld, bool endMode)
+    public static CellAddress GetHomeTarget(
+        Sheet? sheet,
+        SheetId sheetId,
+        CellAddress current,
+        bool ctrlHeld,
+        bool endMode,
+        uint? frozenRowsOverride = null,
+        uint? frozenColsOverride = null)
     {
         if (endMode)
             return GetCtrlEndCell(sheet, sheetId);
@@ -322,8 +334,8 @@ public static class ExcelWorksheetNavigationPlanner
         if (!ctrlHeld)
             return new CellAddress(sheetId, current.Row, 1u);
 
-        var firstUnfrozenRow = (sheet?.FrozenRows ?? 0) + 1;
-        var firstUnfrozenCol = (sheet?.FrozenCols ?? 0) + 1;
+        var firstUnfrozenRow = (frozenRowsOverride ?? sheet?.FrozenRows ?? 0) + 1;
+        var firstUnfrozenCol = (frozenColsOverride ?? sheet?.FrozenCols ?? 0) + 1;
         return new CellAddress(sheetId, firstUnfrozenRow, firstUnfrozenCol);
     }
 

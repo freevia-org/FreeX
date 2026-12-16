@@ -35,8 +35,26 @@ internal static class XlsxRichRunReader
         if (runElements.Count == 0)
             return null;
 
-        var runs = new List<CellTextRun>(runElements.Count);
+        // CT_Rst permits an unformatted <t> prefix before the formatted <r> sequence. Keep it as
+        // a plain run in the shared model so rendering and full-save serialization retain every
+        // character instead of silently dropping the prefix.
+        var plainTextElement = richStringElement.Element(workbookNs + "t");
+        var plainText = plainTextElement is null ? null : DecodeRunText(plainTextElement.Value);
+        var runs = new List<CellTextRun>(runElements.Count + (string.IsNullOrEmpty(plainText) ? 0 : 1));
         var anyFormatting = false;
+
+        if (!string.IsNullOrEmpty(plainText))
+        {
+            runs.Add(new CellTextRun(
+                plainText,
+                Bold: null,
+                Italic: null,
+                Underline: null,
+                Strikethrough: null,
+                FontName: null,
+                FontSize: null,
+                FontColor: null));
+        }
 
         foreach (var runElement in runElements)
         {

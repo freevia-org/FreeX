@@ -13,11 +13,17 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
 
     private readonly SheetId _sourceSheetId;
     private readonly string? _requestedName;
+    private readonly Workbook? _sourceWorkbook;
+    private readonly int? _requestedInsertIndex;
     private SheetId? _copySheetId;
     private int _insertIndex;
     private List<SlicerModel>? _clonedSlicers;
     private List<TimelineModel>? _clonedTimelines;
     private List<PivotCacheModel>? _clonedPivotCaches;
+    private Dictionary<int, PivotCacheModel>? _clonedPivotCachesBySourceId;
+    private Sheet? _crossWorkbookCopySnapshot;
+    private List<(string Name, GridRange Range, NamedRangeMetadata? Metadata)>? _copiedScopedNamedRanges;
+    private List<(string Name, string Formula)>? _copiedScopedNamedFormulas;
     private int _copyOccupiedCellCount;
 
     public string Label => "Duplicate Sheet";
@@ -38,26 +44,52 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         _requestedName = name;
     }
 
+    /// <summary>Copies a sheet from a read-only source workbook into the command-context workbook.</summary>
+    public DuplicateSheetCommand(Workbook sourceWorkbook, SheetId sourceSheetId, int insertIndex, string? name = null)
+    {
+        ArgumentNullException.ThrowIfNull(sourceWorkbook);
+        _sourceWorkbook = sourceWorkbook;
+        _sourceSheetId = sourceSheetId;
+        _requestedInsertIndex = insertIndex;
+        _requestedName = name;
+    }
+
     public CommandOutcome Apply(ICommandContext ctx)
     {
-        if (CommandGuards.RejectIfWorkbookStructureProtected(ctx.Workbook) is { } protectedOutcome)
+        var destinationWorkbook = ctx.Workbook;
+        var sourceWorkbook = _sourceWorkbook ?? destinationWorkbook;
+        var isCrossWorkbookCopy = !ReferenceEquals(sourceWorkbook, destinationWorkbook);
+
+        if (CommandGuards.RejectIfWorkbookStructureProtected(destinationWorkbook) is { } protectedOutcome)
             return protectedOutcome;
 
-        var source = ctx.GetSheet(_sourceSheetId);
+        // A destination-workbook redo must replay the copy made by the original Apply. The source
+        // workbook has its own independent command history and may have changed (or closed) since
+        // this destination command was undone.
+        if (isCrossWorkbookCopy && _crossWorkbookCopySnapshot is { } retainedCopy)
+            return ReapplyRetainedCrossWorkbookCopy(destinationWorkbook, retainedCopy);
+
+        var source = sourceWorkbook.GetSheet(_sourceSheetId);
+        if (source is null)
+            return CommandGuards.RejectSourceSheetNotFound();
         // R139-workbook-protection: an individually-protected sheet must refuse Duplicate of its
         // own tab even when the workbook's structure is not protected -- see RenameSheetCommand's
         // matching comment in SheetCommands.cs.
-        if (CommandGuards.RejectIfProtected(source) is { } sheetProtectedOutcome)
+        if (!isCrossWorkbookCopy && CommandGuards.RejectIfProtected(source) is { } sheetProtectedOutcome)
             return sheetProtectedOutcome;
 
-        var sourceIndex = FindSheetIndex(ctx.Workbook, _sourceSheetId);
+        var sourceIndex = FindSheetIndex(sourceWorkbook, _sourceSheetId);
         if (sourceIndex < 0)
             return CommandGuards.RejectSourceSheetNotFound();
 
-        var name = _requestedName ?? DuplicateSheetNameGenerator.GenerateCopyName(ctx.Workbook, source.Name);
-        var validationError = ctx.Workbook.ValidateSheetName(name);
+        var name = _requestedName ?? DuplicateSheetNameGenerator.GenerateCopyName(destinationWorkbook, source.Name);
+        var validationError = destinationWorkbook.ValidateSheetName(name);
         if (validationError is not null)
             return new CommandOutcome(false, validationError);
+
+        var insertIndex = _requestedInsertIndex ?? sourceIndex + 1;
+        if (insertIndex < 0 || insertIndex > destinationWorkbook.Sheets.Count)
+            return new CommandOutcome(false, "Sheet index is out of range.");
 
         // R17: redo. Sheet.Clone takes the new SheetId as an explicit parameter (unlike
         // Workbook.AddSheet, which always mints a fresh one), so reusing the id captured on the
@@ -65,16 +97,33 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         // original copy id (e.g. an edit on the duplicated sheet) from throwing
         // "Sheet {id} not found" — mirrors AddSheetCommand's R16 redo fix.
         var copyId = _copySheetId ?? SheetId.New();
-        var copy = source.Clone(copyId, name);
+        var styleMap = new Dictionary<StyleId, StyleId>();
+        StyleId MapStyle(StyleId sourceStyleId)
+        {
+            if (!isCrossWorkbookCopy)
+                return sourceStyleId;
+            if (styleMap.TryGetValue(sourceStyleId, out var mappedStyleId))
+                return mappedStyleId;
+            mappedStyleId = destinationWorkbook.RegisterStyle(sourceWorkbook.GetStyle(sourceStyleId));
+            styleMap.Add(sourceStyleId, mappedStyleId);
+            return mappedStyleId;
+        }
+
+        // A grouped cross-workbook copy rebases every selected source sheet reference as one
+        // simultaneous mapping after all destination names are known. Letting Clone eagerly
+        // rewrite only the current sheet's self-references can confuse them with a different
+        // selected source sheet whose original name happens to equal the generated copy name.
+        var copy = source.Clone(copyId, name, MapStyle, rebaseSameSheetReferences: !isCrossWorkbookCopy);
         copy.ResetViewStateToA1();
+        _copySheetId = copyId;
 
         // Sheet.Clone copies CodeName (the VBA identifier) verbatim from the source; regenerate
         // it here so the copy gets a fresh, workbook-unique codeName, matching Excel's Duplicate
         // Sheet behavior and avoiding two sheets sharing the same codeName on save.
         if (!string.IsNullOrWhiteSpace(copy.CodeName))
-            copy.CodeName = DuplicateSheetCodeNameGenerator.GenerateUniqueCodeName(ctx.Workbook);
+            copy.CodeName = DuplicateSheetCodeNameGenerator.GenerateUniqueCodeName(destinationWorkbook);
 
-        DuplicateSheetDrawingCloner.CopyDrawingCollections(source, copy, copyId);
+        DuplicateSheetDrawingCloner.CopyDrawingCollections(source, copy, copyId, rebaseSameSheetReferences: !isCrossWorkbookCopy);
 
         // R103: Slicers/Timelines are workbook-level collections keyed to a host sheet only
         // indirectly (SlicerModel.SourceSheetName / TimelineModel.SourceSheetName), so
@@ -82,7 +131,11 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         // owning Workbook -- can never reach them. Without this, a slicer/timeline filtering a
         // pivot table on the duplicated sheet silently vanished from the copy even though the
         // pivot table itself is faithfully cloned, unlike real Excel's Duplicate Sheet/Move-or-Copy.
-        (_clonedSlicers, _clonedTimelines) = DuplicateSheetDrawingCloner.CopySlicersAndTimelines(ctx.Workbook, source, copy);
+        (_clonedSlicers, _clonedTimelines) = DuplicateSheetDrawingCloner.CopySlicersAndTimelines(
+            sourceWorkbook,
+            destinationWorkbook,
+            source,
+            copy);
 
         // R17-table-listobject-3: Sheet.Clone copies StructuredTables verbatim (same Id, Name,
         // and DisplayName as the source's tables), which would otherwise leave two tables in the
@@ -90,7 +143,7 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         // ambiguous Table1[...] formula references. Give the copy's tables a workbook-unique
         // identity before the copy joins the workbook. Undo is symmetric for free: Revert removes
         // the whole duplicated sheet, so the source sheet's original table identity is untouched.
-        var tableRenames = UniquifyClonedTables(ctx.Workbook, copy);
+        var tableRenames = UniquifyClonedTables(destinationWorkbook, copy);
 
         // R99: Sheet.Clone copied every cell formula (and every table's own
         // CalculatedColumnFormula/TotalsRowFormula) verbatim from the source sheet, including any
@@ -113,7 +166,7 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         // CacheId-keyed) to the exact same cache instance as the source's pivot. Must run AFTER
         // UniquifyClonedTables/ReidentifyStructuredTable above, so a table-backed cache can be
         // rebased onto the copy's own (already-renamed) structured table rather than the source's.
-        _clonedPivotCaches = CloneOwnedPivotCaches(ctx.Workbook, source, copy);
+        (_clonedPivotCaches, _clonedPivotCachesBySourceId) = CloneOwnedPivotCaches(sourceWorkbook, destinationWorkbook, source, copy);
 
         // R151-commands-pivot-clone-identity: Sheet.Clone.ClonePivotTable copies PivotTableModel.Name
         // verbatim from the source, mirroring the exact "two tables sharing an identity -> corrupt
@@ -125,13 +178,46 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
         // XlsxSlicerTimelineWriter/XlsxSlicerTimelineStateRewriter's name-keyed ResolvePivotHostTabId
         // then resolves back to the SOURCE sheet's tabId (it always precedes its own copy in workbook
         // order) instead of the copy's own tabId where the slicer and its pivot table actually live.
-        UniquifyClonedPivotTables(ctx.Workbook, copy, _clonedSlicers, _clonedTimelines);
+        UniquifyClonedPivotTables(destinationWorkbook, copy, _clonedSlicers, _clonedTimelines);
 
-        _insertIndex = sourceIndex + 1;
-        _copySheetId = copyId;
+        _insertIndex = insertIndex;
         _copyOccupiedCellCount = copy.GetOccupiedCells().Count;
-        ctx.Workbook.InsertSheet(_insertIndex, copy);
-        CopyScopedNamedRangesAndFormulas(ctx.Workbook, _sourceSheetId, copyId, source.Name, copy.Name, tableRenames);
+        if (_clonedSlicers is { Count: > 0 })
+            destinationWorkbook.Slicers.AddRange(_clonedSlicers);
+        if (_clonedTimelines is { Count: > 0 })
+            destinationWorkbook.Timelines.AddRange(_clonedTimelines);
+        if (_clonedPivotCaches is { Count: > 0 })
+            destinationWorkbook.PivotCaches.AddRange(_clonedPivotCaches);
+        destinationWorkbook.InsertSheet(_insertIndex, copy);
+        CaptureAndCopyScopedNames(
+            sourceWorkbook,
+            destinationWorkbook,
+            source.Id,
+            copyId,
+            source.Name,
+            copy.Name,
+            tableRenames,
+            deferSheetReferenceRebase: isCrossWorkbookCopy);
+        if (isCrossWorkbookCopy)
+            _crossWorkbookCopySnapshot = copy;
+        return new CommandOutcome(true);
+    }
+
+    private CommandOutcome ReapplyRetainedCrossWorkbookCopy(Workbook destinationWorkbook, Sheet retainedCopy)
+    {
+        if (_insertIndex < 0 || _insertIndex > destinationWorkbook.Sheets.Count)
+            return new CommandOutcome(false, "Sheet index is out of range.");
+        if (destinationWorkbook.ValidateSheetName(retainedCopy.Name) is { } nameError)
+            return new CommandOutcome(false, nameError);
+
+        if (_clonedSlicers is { Count: > 0 })
+            destinationWorkbook.Slicers.AddRange(_clonedSlicers);
+        if (_clonedTimelines is { Count: > 0 })
+            destinationWorkbook.Timelines.AddRange(_clonedTimelines);
+        if (_clonedPivotCaches is { Count: > 0 })
+            destinationWorkbook.PivotCaches.AddRange(_clonedPivotCaches);
+        destinationWorkbook.InsertSheet(_insertIndex, retainedCopy);
+        DefineCopiedScopedNames(destinationWorkbook, retainedCopy.Id);
         return new CommandOutcome(true);
     }
 
@@ -193,34 +279,50 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
     /// repoints at the copy's own renamed table for the same reason
     /// <see cref="RewriteClonedTableReferences"/> does for ordinary cell formulas.
     /// </summary>
-    private static void CopyScopedNamedRangesAndFormulas(
-        Workbook workbook,
+    private void CaptureAndCopyScopedNames(
+        Workbook sourceWorkbook,
+        Workbook destinationWorkbook,
         SheetId sourceSheetId,
         SheetId copySheetId,
         string sourceSheetName,
         string copySheetName,
-        IReadOnlyList<(string OldName, string NewName)> tableRenames)
+        IReadOnlyList<(string OldName, string NewName)> tableRenames,
+        bool deferSheetReferenceRebase)
     {
-        foreach (var ((name, sheetId), range) in workbook.ScopedNamedRanges.ToList())
+        _copiedScopedNamedRanges = [];
+        foreach (var ((name, sheetId), range) in sourceWorkbook.ScopedNamedRanges.ToList())
         {
             if (sheetId != sourceSheetId)
                 continue;
 
-            workbook.TryGetScopedNamedRangeMetadata(name, sheetId, out var metadata);
+            sourceWorkbook.TryGetScopedNamedRangeMetadata(name, sheetId, out var metadata);
             var remapped = RemapScopedNamedRangeOntoCopy(range, sourceSheetId, copySheetId);
-            workbook.DefineNamedRange(name, remapped, metadata, copySheetId);
+            _copiedScopedNamedRanges.Add((name, remapped, metadata));
         }
 
-        foreach (var ((name, sheetId), formulaText) in workbook.ScopedNamedFormulas.ToList())
+        _copiedScopedNamedFormulas = [];
+        foreach (var ((name, sheetId), formulaText) in sourceWorkbook.ScopedNamedFormulas.ToList())
         {
             if (sheetId != sourceSheetId)
                 continue;
 
-            var rebased = FormulaRewriter.Rewrite(formulaText, new RenameSheetOp(sourceSheetName, copySheetName), string.Empty)
-                ?? formulaText;
+            var rebased = deferSheetReferenceRebase
+                ? formulaText
+                : FormulaRewriter.Rewrite(formulaText, new RenameSheetOp(sourceSheetName, copySheetName), string.Empty)
+                    ?? formulaText;
             var rewritten = RewriteFormulaForTableRenames(rebased, tableRenames);
-            workbook.DefineNamedFormula(name, rewritten ?? rebased, copySheetId);
+            _copiedScopedNamedFormulas.Add((name, rewritten ?? rebased));
         }
+
+        DefineCopiedScopedNames(destinationWorkbook, copySheetId);
+    }
+
+    private void DefineCopiedScopedNames(Workbook destinationWorkbook, SheetId copySheetId)
+    {
+        foreach (var (name, range, metadata) in _copiedScopedNamedRanges ?? [])
+            destinationWorkbook.DefineNamedRange(name, range, metadata, copySheetId);
+        foreach (var (name, formula) in _copiedScopedNamedFormulas ?? [])
+            destinationWorkbook.DefineNamedFormula(name, formula, copySheetId);
     }
 
     /// <summary>
@@ -510,13 +612,20 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
     /// <see cref="UniquifyClonedTables"/> so a table-backed cache can rebase
     /// SourceTableId/SourceTableName onto the copy's own already-renamed table.
     /// </summary>
-    private static List<PivotCacheModel> CloneOwnedPivotCaches(Workbook workbook, Sheet source, Sheet copy)
+    internal IReadOnlyDictionary<int, PivotCacheModel> ClonedPivotCachesBySourceId =>
+        _clonedPivotCachesBySourceId ?? (IReadOnlyDictionary<int, PivotCacheModel>)new Dictionary<int, PivotCacheModel>();
+
+    private static (List<PivotCacheModel> Caches, Dictionary<int, PivotCacheModel> BySourceId) CloneOwnedPivotCaches(
+        Workbook sourceWorkbook,
+        Workbook destinationWorkbook,
+        Sheet source,
+        Sheet copy)
     {
         var addedCaches = new List<PivotCacheModel>();
-        if (copy.PivotTables.Count == 0)
-            return addedCaches;
-
         var clonedByOldCacheId = new Dictionary<int, PivotCacheModel>();
+        if (copy.PivotTables.Count == 0)
+            return (addedCaches, clonedByOldCacheId);
+
         for (var i = 0; i < copy.PivotTables.Count; i++)
         {
             var clonedPt = copy.PivotTables[i];
@@ -526,20 +635,19 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
             var oldCacheId = source.PivotTables[i].CacheId;
             if (!clonedByOldCacheId.TryGetValue(oldCacheId, out var newCache))
             {
-                var originalCache = workbook.PivotCaches.FirstOrDefault(c => c.CacheId == oldCacheId);
+                var originalCache = sourceWorkbook.PivotCaches.FirstOrDefault(c => c.CacheId == oldCacheId);
                 if (originalCache is null)
                     continue; // No registered cache object to clone from (e.g. a bare test fixture).
 
-                newCache = CloneRedirectedPivotCache(workbook, originalCache, source, copy);
+                newCache = CloneRedirectedPivotCache(destinationWorkbook, originalCache, source, copy);
                 clonedByOldCacheId[oldCacheId] = newCache;
-                workbook.PivotCaches.Add(newCache);
                 addedCaches.Add(newCache);
             }
 
             clonedPt.CacheId = newCache.CacheId;
         }
 
-        return addedCaches;
+        return (addedCaches, clonedByOldCacheId);
     }
 
     /// <summary>
@@ -553,7 +661,7 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
     /// duplication time, so the source's already-computed SharedItems/field metadata describes the
     /// copy's data just as accurately.
     /// </summary>
-    private static PivotCacheModel CloneRedirectedPivotCache(Workbook workbook, PivotCacheModel original, Sheet source, Sheet copy)
+    internal static PivotCacheModel CloneRedirectedPivotCache(Workbook workbook, PivotCacheModel original, Sheet source, Sheet copy)
     {
         var newSourceTableName = original.SourceTableName;
         var newSourceTableId = original.SourceTableId;
@@ -590,7 +698,15 @@ public sealed class DuplicateSheetCommand : IWorkbookCommand, IWholeWorkbookReca
             sourceTableName: newSourceTableName,
             sourceTableId: newSourceTableId,
             packagePart: string.Empty);
-        newCache.Fields.AddRange(original.Fields);
+        foreach (var field in original.Fields)
+        {
+            newCache.Fields.Add(field with
+            {
+                SharedItems = field.SharedItems?.ToArray(),
+                SharedItemKinds = field.SharedItemKinds?.ToArray(),
+                GroupItems = field.GroupItems?.ToArray()
+            });
+        }
         newCache.CalculatedItems.AddRange(original.CalculatedItems);
         return newCache;
     }

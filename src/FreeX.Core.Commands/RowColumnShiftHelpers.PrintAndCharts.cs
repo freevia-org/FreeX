@@ -1320,9 +1320,10 @@ internal static partial class RowColumnShiftHelpers
     /// source formulas for all charts on the sheet, using the same
     /// <see cref="FormulaRewriter"/> path used for cell formulas.
     /// </summary>
-    internal static void RewriteChartVerbatimFormulas(
+    internal static bool RewriteChartVerbatimFormulas(
         Sheet sheet, RewriteOperation op, string hostSheetName)
     {
+        var anyChanged = false;
         foreach (var chart in sheet.Charts)
         {
             if (chart.VerbatimSeriesFormulas is { Count: > 0 } vf)
@@ -1337,6 +1338,7 @@ internal static partial class RowColumnShiftHelpers
                         !ReferenceEquals(newCat, entry.CatFormula) ||
                         !ReferenceEquals(newTx,  entry.TxFormula))
                     {
+                        anyChanged = true;
                         vf[i] = entry with
                         {
                             ValFormula = newVal,
@@ -1356,7 +1358,10 @@ internal static partial class RowColumnShiftHelpers
                         continue;
                     var rewritten = FormulaRewriter.Rewrite(formula, op, hostSheetName);
                     if (rewritten is not null && rewritten != formula)
+                    {
+                        anyChanged = true;
                         dl[i] = entry with { Formula = rewritten };
+                    }
                 }
             }
 
@@ -1365,9 +1370,15 @@ internal static partial class RowColumnShiftHelpers
             var newPlus  = RewriteVerbatimFormula(chart.ErrorBarPlusRangeFormula,  op, hostSheetName);
             var newMinus = RewriteVerbatimFormula(chart.ErrorBarMinusRangeFormula, op, hostSheetName);
             if (!ReferenceEquals(newPlus, chart.ErrorBarPlusRangeFormula))
+            {
+                anyChanged = true;
                 chart.ErrorBarPlusRangeFormula = newPlus;
+            }
             if (!ReferenceEquals(newMinus, chart.ErrorBarMinusRangeFormula))
+            {
+                anyChanged = true;
                 chart.ErrorBarMinusRangeFormula = newMinus;
+            }
 
             // R100: the verbatim <c:cat><c:multiLvlStrRef> raw-XML capture carries its own
             // <c:f> source-range formula, embedded inside the raw XML string rather than as a
@@ -1381,10 +1392,15 @@ internal static partial class RowColumnShiftHelpers
                     var entry = mlc[i];
                     var rewritten = RewriteMultiLevelCategoryXml(entry.RawXml, op, hostSheetName);
                     if (rewritten is not null && rewritten != entry.RawXml)
+                    {
+                        anyChanged = true;
                         mlc[i] = entry with { RawXml = rewritten };
+                    }
                 }
             }
         }
+
+        return anyChanged;
     }
 
     private static readonly XNamespace ChartXmlNamespace = "http://schemas.openxmlformats.org/drawingml/2006/chart";

@@ -14,9 +14,9 @@ public sealed class ConditionalFormatIconSetCatalogTests
             .Should()
             .Equal(
                 ("ConditionalFormatIconSet_Category_Directional", 6),
-                ("ConditionalFormatIconSet_Category_Shapes", 6),
+                ("ConditionalFormatIconSet_Category_Shapes", 7),
                 ("ConditionalFormatIconSet_Category_Indicators", 2),
-                ("ConditionalFormatIconSet_Category_Ratings", 4));
+                ("ConditionalFormatIconSet_Category_Ratings", 5));
 
         ConditionalFormatIconSetCatalog.GalleryOptions.Select(option => option.Style)
             .Should()
@@ -37,9 +37,9 @@ public sealed class ConditionalFormatIconSetCatalogTests
     {
         var styles = ConditionalFormatIconSetCatalog.GalleryStyles;
 
-        styles.Should().HaveCount(18);
-        styles.Should().NotContain("3Stars");
-        styles.Should().NotContain("3Triangles");
+        styles.Should().HaveCount(20);
+        styles.Should().Contain("3Stars");
+        styles.Should().Contain("3Triangles");
     }
 
     [Theory]

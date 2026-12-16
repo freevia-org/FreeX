@@ -193,7 +193,8 @@ public sealed partial class NativeJsonAdapter
                 DataCaption = TrimToNull(dto.DataCaption),
                 GrandTotalCaption = TrimToNull(dto.GrandTotalCaption),
                 MissingCaption = TrimToNull(dto.MissingCaption),
-                ErrorCaption = TrimToNull(dto.ErrorCaption)
+                ErrorCaption = dto.ErrorCaption,
+                ShowError = dto.ShowError
             };
 
             pivotTable.RowFields.AddRange((dto.RowFields ?? []).Select(ToPivotField).OfType<PivotFieldModel>());
@@ -426,6 +427,7 @@ public sealed partial class NativeJsonAdapter
             GrandTotalCaption = pivot.GrandTotalCaption,
             MissingCaption = pivot.MissingCaption,
             ErrorCaption = pivot.ErrorCaption,
+            ShowError = pivot.ShowError,
             RowFields = pivot.RowFields.OfType<PivotFieldModel>().Select(FromPivotField).ToList(),
             ColumnFields = pivot.ColumnFields.OfType<PivotFieldModel>().Select(FromPivotField).ToList(),
             PageFields = pivot.PageFields.OfType<PivotFieldModel>().Select(FromPivotField).ToList(),

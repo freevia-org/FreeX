@@ -62,6 +62,7 @@ public static class ChartFormatPanePlanner
     public const string RowLegendPosition = "legendPosition";
     public const string RowLegendOverlay = "legendOverlay";
     public const string RowShowDataLabels = "showDataLabels";
+    public const string RowShowDataLabelsOverMaximum = "showDataLabelsOverMaximum";
     public const string RowShowValue = "showValue";
     public const string RowShowCategory = "showCategory";
     public const string RowShowSeries = "showSeries";
@@ -88,6 +89,10 @@ public static class ChartFormatPanePlanner
     public const string RowSeriesDashStyle = "seriesDashStyle";
     public const string RowSeriesMarkerStyle = "seriesMarkerStyle";
     public const string RowSeriesMarkerSize = "seriesMarkerSize";
+    public const string RowBoxWhiskerInnerPoints = "boxWhiskerInnerPoints";
+    public const string RowBoxWhiskerOutliers = "boxWhiskerOutliers";
+    public const string RowBoxWhiskerMeanMarker = "boxWhiskerMeanMarker";
+    public const string RowBoxWhiskerMeanLine = "boxWhiskerMeanLine";
     public const string RowThreeDRotationX = "threeDRotationX";
     public const string RowThreeDHeightPercent = "threeDHeightPercent";
     public const string RowThreeDRotationY = "threeDRotationY";
@@ -251,6 +256,10 @@ public static class ChartFormatPanePlanner
                             : enabled with { ShowValue = true };
                     });
                 return new ChartLayoutOptions(ShowDataLabels: on);
+            case RowShowDataLabelsOverMaximum:
+                return ChartTypeSupport.SupportsDataLabelsOverMaximum(chart.Type)
+                    ? new ChartLayoutOptions { ShowDataLabelsOverMaximum = on }
+                    : null;
             case RowShowValue:
                 return element.Kind == ChartElementKind.DataLabels && element.SeriesIndex >= 0
                     ? PlanSeriesDataLabelFormat(chart, element.SeriesIndex, format => format with { ShowValue = on, IsDeleted = null })
@@ -340,6 +349,11 @@ public static class ChartFormatPanePlanner
                 return new ChartLayoutOptions(ShowErrorBars: on) { ErrorBarTargetSeriesIndex = TargetSeries(element) };
             case RowErrorBarCaps:
                 return new ChartLayoutOptions(ErrorBarEndCaps: on) { ErrorBarTargetSeriesIndex = TargetSeries(element) };
+            case RowBoxWhiskerInnerPoints:
+            case RowBoxWhiskerOutliers:
+            case RowBoxWhiskerMeanMarker:
+            case RowBoxWhiskerMeanLine:
+                return PlanBoxWhiskerVisibility(chart, element, rowId, on);
             default:
                 return null;
         }
@@ -377,6 +391,41 @@ public static class ChartFormatPanePlanner
         if (ChartTypeSupport.SupportsTrendlines(chart.Type))
             rows.Add(Toggle(RowShowTrendline, "ChartFormatPane_ShowTrendline", chart.ResolveTrendline(element.SeriesIndex) is not null));
         rows.Add(Toggle(RowShowErrorBars, "ChartFormatPane_ShowErrorBars", chart.ResolveErrorBars(element.SeriesIndex) is not null));
+
+        if (chart.Type == ChartType.BoxAndWhisker)
+        {
+            var visibility = chart.BoxWhiskerSeriesVisibilities.LastOrDefault(option => option.SeriesIndex == element.SeriesIndex);
+            rows.Add(Toggle(RowBoxWhiskerInnerPoints, "ChartFormatPane_BoxWhiskerInnerPoints", visibility?.ShowInnerPoints ?? false));
+            rows.Add(Toggle(RowBoxWhiskerOutliers, "ChartFormatPane_BoxWhiskerOutliers", visibility?.ShowOutliers ?? true));
+            rows.Add(Toggle(RowBoxWhiskerMeanMarker, "ChartFormatPane_BoxWhiskerMeanMarker", visibility?.ShowMeanMarker ?? false));
+            rows.Add(Toggle(RowBoxWhiskerMeanLine, "ChartFormatPane_BoxWhiskerMeanLine", visibility?.ShowMeanLine ?? false));
+        }
+    }
+
+    private static ChartLayoutOptions? PlanBoxWhiskerVisibility(ChartModel chart, ChartElementRef element, string rowId, bool enabled)
+    {
+        if (chart.Type != ChartType.BoxAndWhisker || element.Kind != ChartElementKind.Series || element.SeriesIndex < 0)
+            return null;
+
+        var current = chart.BoxWhiskerSeriesVisibilities.LastOrDefault(option => option.SeriesIndex == element.SeriesIndex)
+            ?? new ChartBoxWhiskerSeriesVisibility(element.SeriesIndex);
+        var updated = rowId switch
+        {
+            RowBoxWhiskerInnerPoints => current with { ShowInnerPoints = enabled },
+            RowBoxWhiskerOutliers => current with { ShowOutliers = enabled },
+            RowBoxWhiskerMeanMarker => current with { ShowMeanMarker = enabled },
+            RowBoxWhiskerMeanLine => current with { ShowMeanLine = enabled },
+            _ => null,
+        };
+        if (updated is null)
+            return null;
+
+        var entries = chart.BoxWhiskerSeriesVisibilities
+            .Where(option => option.SeriesIndex != element.SeriesIndex)
+            .Append(updated)
+            .OrderBy(option => option.SeriesIndex)
+            .ToArray();
+        return new ChartLayoutOptions { BoxWhiskerSeriesVisibilities = entries };
     }
 
     private static ChartLayoutOptions? PlanSeriesFormat(ChartModel chart, ChartElementRef element, string rowId, string value)
@@ -517,6 +566,8 @@ public static class ChartFormatPanePlanner
         rows.Add(Toggle(RowShowLegendKey, "ChartDataLabels_LegendKey", format?.ShowLegendKey ?? chart.ShowDataLabelLegendKey));
         if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
             rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", format?.ShowPercentage ?? chart.ShowDataLabelPercentage));
+        if (ChartTypeSupport.SupportsDataLabelsOverMaximum(chart.Type))
+            rows.Add(Toggle(RowShowDataLabelsOverMaximum, "ChartFormatPane_ShowDataLabelsOverMaximum", chart.ShowDataLabelsOverMaximum));
         rows.Add(new ChartFormatPaneRow(
             RowLabelPosition,
             "ChartFormatPane_LabelPosition",

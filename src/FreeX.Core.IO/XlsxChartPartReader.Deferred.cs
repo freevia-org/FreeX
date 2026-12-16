@@ -141,6 +141,7 @@ public static partial class XlsxChartPartReader
             : plotChart.Descendants().Where(element => element.Name.LocalName == "ser"))
             .ToList();
         var chartExDataLookup = chartExSeries.Length > 0 ? ChartExDataLookup.Create(chartXml) : null;
+        var chartExSeriesIndex = 0;
         foreach (var series in seriesElements)
         {
             if (series.Name.LocalName == "series")
@@ -154,7 +155,7 @@ public static partial class XlsxChartPartReader
                     string.Equals(element.Attribute("type")?.Value, "cat", StringComparison.OrdinalIgnoreCase) &&
                     element.Elements().Any(child => child.Name.LocalName == "f" && !string.IsNullOrWhiteSpace(child.Value))) == true;
 
-                ReadChartExSeriesLayout(series, result);
+                ReadChartExSeriesLayout(series, result, chartExSeriesIndex++);
             }
             else
             {
@@ -301,10 +302,10 @@ public static partial class XlsxChartPartReader
 
     /// <summary>
     /// Reads chartEx per-series <c>layoutPr</c> settings (histogram <c>binning</c>, box-and-whisker
-    /// <c>statistics/@quartileMethod</c>, waterfall <c>subtotals</c>) into the model so they round-trip
+    /// statistics/visibility, waterfall visibility/subtotals) into the model so they round-trip
     /// through XLSX.
     /// </summary>
-    private static void ReadChartExSeriesLayout(XElement series, ChartModel chart)
+    private static void ReadChartExSeriesLayout(XElement series, ChartModel chart, int seriesIndex)
     {
         // Excel writes <cx:subtotals> only for points the user set as total; a waterfall without it has
         // no totals (every column is a plain increase/decrease). Record that as an authored empty list
@@ -332,6 +333,22 @@ public static partial class XlsxChartPartReader
         if (!string.IsNullOrWhiteSpace(quartileMethod))
             chart.QuartileMethod = quartileMethod;
 
+        if (chart.Type == ChartType.BoxAndWhisker &&
+            FirstChildElementByLocalName(layoutPr, "visibility") is { } visibility)
+        {
+            var options = new ChartBoxWhiskerSeriesVisibility(
+                seriesIndex,
+                ParseChartExBoolean(visibility.Attribute("nonoutliers")),
+                ParseChartExBoolean(visibility.Attribute("outliers")),
+                ParseChartExBoolean(visibility.Attribute("meanMarker")),
+                ParseChartExBoolean(visibility.Attribute("meanLine")));
+            if (options.ShowInnerPoints is not null || options.ShowOutliers is not null ||
+                options.ShowMeanMarker is not null || options.ShowMeanLine is not null)
+            {
+                chart.BoxWhiskerSeriesVisibilities.Add(options);
+            }
+        }
+
         var subtotals = FirstChildElementByLocalName(layoutPr, "subtotals");
         if (subtotals is not null)
         {
@@ -345,6 +362,13 @@ public static partial class XlsxChartPartReader
             chart.WaterfallTotalPointIndices = indices;
         }
     }
+
+    private static bool? ParseChartExBoolean(XAttribute? attribute) => attribute?.Value switch
+    {
+        "1" or "true" => true,
+        "0" or "false" => false,
+        _ => null,
+    };
 
     private static HistogramBinningModel? ParseChartExBinning(XElement binning)
     {

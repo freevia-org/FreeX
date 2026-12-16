@@ -14,18 +14,30 @@ public sealed class MoveOrCopySheetDialog : Window
     private readonly CheckBox _createCopyBox = new();
     private readonly Button _okButton = new() { Content = UiText.Ok, Width = 72, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
     private readonly Button _cancelButton = new() { Content = UiText.Cancel, Width = 72, IsCancel = true };
-    private readonly int _sheetCount;
+    private readonly Workbook _sourceWorkbook;
+    private readonly SheetId _sourceSheetId;
+    private readonly IReadOnlyList<MoveCopyWorkbookTarget> _workbookTargets;
 
     public MoveCopySheetPlan Result { get; private set; }
+    public Workbook DestinationWorkbook => (_bookBox.SelectedItem as MoveCopyWorkbookTarget)?.Workbook ?? _sourceWorkbook;
 
     public MoveOrCopySheetDialog(Workbook workbook, SheetId sourceSheetId)
+        : this(workbook, sourceSheetId, [])
     {
-        _sheetCount = workbook.Sheets.Count;
+    }
+
+    public MoveOrCopySheetDialog(
+        Workbook workbook,
+        SheetId sourceSheetId,
+        IReadOnlyList<MoveCopyWorkbookTarget> otherWorkbooks)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(otherWorkbooks);
+        _sourceWorkbook = workbook;
+        _sourceSheetId = sourceSheetId;
+        _workbookTargets = [new MoveCopyWorkbookTarget(workbook.Name, workbook), .. otherWorkbooks];
         var sourceIndex = FindSheetIndexOrZero(workbook, sourceSheetId);
-        var targets = MoveCopySheetPlanner.BuildTargets(
-            workbook.Sheets.Select(sheet => sheet.Name).ToArray(),
-            UiText.Get("MoveOrCopySheet_MoveToEnd"));
-        Result = CreateResult(sourceIndex, createCopy: false, _sheetCount);
+        Result = CreateResult(sourceIndex, createCopy: false, workbook.Sheets.Count);
 
         Title = UiText.Get("MoveOrCopySheet_Title");
         Width = 360;
@@ -34,22 +46,23 @@ public sealed class MoveOrCopySheetDialog : Window
         ResizeMode = ResizeMode.NoResize;
         ShowInTaskbar = false;
 
-        _bookBox.ItemsSource = new[] { workbook.Name };
+        _bookBox.ItemsSource = _workbookTargets;
+        _bookBox.DisplayMemberPath = nameof(MoveCopyWorkbookTarget.DisplayName);
         _bookBox.SelectedIndex = 0;
-        _bookBox.IsEnabled = false;
+        _bookBox.IsEnabled = _workbookTargets.Count > 1;
         AutomationProperties.SetName(_bookBox, UiText.Get("MoveOrCopySheet_ToBookAutomationName"));
         AutomationProperties.SetAutomationId(_bookBox, "MoveOrCopySheetToBookBox");
         AutomationProperties.SetHelpText(_bookBox, UiText.Get("MoveOrCopySheet_ToBookHelpText"));
 
-        _beforeSheetBox.ItemsSource = targets;
         _beforeSheetBox.DisplayMemberPath = nameof(MoveCopySheetTarget.DisplayName);
-        _beforeSheetBox.SelectedIndex = MoveCopySheetPlanner.InitialTargetIndex(targets, sourceIndex);
+        RebuildBeforeSheetTargets();
         _beforeSheetBox.SelectionMode = SelectionMode.Single;
         _beforeSheetBox.MinHeight = 112;
         AutomationProperties.SetName(_beforeSheetBox, UiText.Get("MoveOrCopySheet_BeforeSheetAutomationName"));
         AutomationProperties.SetAutomationId(_beforeSheetBox, "MoveOrCopySheetBeforeSheetList");
         AutomationProperties.SetHelpText(_beforeSheetBox, UiText.Get("MoveOrCopySheet_BeforeSheetHelpText"));
         _beforeSheetBox.SelectionChanged += (_, _) => UpdateButtonState();
+        _bookBox.SelectionChanged += (_, _) => RebuildBeforeSheetTargets();
         _beforeSheetBox.MouseDoubleClick += BeforeSheetBox_MouseDoubleClick;
 
         _createCopyBox.Content = UiText.Get("MoveOrCopySheet_CreateACopy");
@@ -136,12 +149,31 @@ public sealed class MoveOrCopySheetDialog : Window
         _okButton.IsEnabled = _beforeSheetBox.SelectedItem is MoveCopySheetTarget;
     }
 
+    private void RebuildBeforeSheetTargets()
+    {
+        var destination = (_bookBox.SelectedItem as MoveCopyWorkbookTarget)?.Workbook ?? _sourceWorkbook;
+        var targets = MoveCopySheetPlanner.BuildTargets(
+            destination.Sheets.Select(sheet => sheet.Name).ToArray(),
+            UiText.Get("MoveOrCopySheet_MoveToEnd"));
+        _beforeSheetBox.ItemsSource = targets;
+        var initialIndex = ReferenceEquals(destination, _sourceWorkbook)
+            ? FindSheetIndexOrZero(_sourceWorkbook, _sourceSheetId)
+            : destination.Sheets.Count;
+        _beforeSheetBox.SelectedIndex = MoveCopySheetPlanner.InitialTargetIndex(targets, initialIndex);
+
+        var crossWorkbook = !ReferenceEquals(destination, _sourceWorkbook);
+        if (crossWorkbook)
+            _createCopyBox.IsChecked = true;
+        _createCopyBox.IsEnabled = !crossWorkbook;
+        UpdateButtonState();
+    }
+
     private bool Accept()
     {
         if (_beforeSheetBox.SelectedItem is not MoveCopySheetTarget target)
             return false;
 
-        Result = CreateResult(target.InsertBeforeIndex, _createCopyBox.IsChecked == true, _sheetCount);
+        Result = CreateResult(target.InsertBeforeIndex, _createCopyBox.IsChecked == true, DestinationWorkbook.Sheets.Count);
         DialogResult = true;
         return true;
     }
@@ -153,3 +185,5 @@ public sealed class MoveOrCopySheetDialog : Window
     }
 
 }
+
+public sealed record MoveCopyWorkbookTarget(string DisplayName, Workbook Workbook);

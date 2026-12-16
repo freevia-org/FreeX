@@ -15,8 +15,25 @@ public sealed partial class Sheet
     /// Drawing collections (Charts, TextBoxes, DrawingShapes, Pictures, Sparklines) are intentionally
     /// left empty; the caller (e.g. <c>DuplicateSheetCommand</c>) is responsible for copying those.
     /// </summary>
-    public Sheet Clone(SheetId newId, string newName)
+    public Sheet Clone(SheetId newId, string newName) =>
+        Clone(newId, newName, static styleId => styleId);
+
+    /// <summary>
+    /// Creates a deep copy with every workbook-indexed cell style remapped through
+    /// <paramref name="mapStyleId"/>. This overload is intended for copying a worksheet into a
+    /// different workbook, where a source style ID may identify an unrelated style in the
+    /// destination. The mapper is applied consistently to occupied cells, style-only cells, and
+    /// whole-row/whole-column default styles. Workbook-level objects and drawing collections
+    /// still require caller-side handling, just as they do for <see cref="Clone(SheetId,string)"/>.
+    /// </summary>
+    public Sheet Clone(
+        SheetId newId,
+        string newName,
+        Func<StyleId, StyleId> mapStyleId,
+        bool rebaseSameSheetReferences = true)
     {
+        ArgumentNullException.ThrowIfNull(mapStyleId);
+
         var copy = new Sheet(newId, newName)
         {
             DefaultColumnWidth            = DefaultColumnWidth,
@@ -120,8 +137,8 @@ public sealed partial class Sheet
         if (PrintAreas.Count > 0)
             copy.SetPrintAreas(PrintAreas.Select(r => RemapRange(r, newId)));
 
-        CopyLayoutCollectionsTo(copy);
-        CopyCellContentTo(copy, newId);
+        CopyLayoutCollectionsTo(copy, mapStyleId);
+        CopyCellContentTo(copy, newId, mapStyleId, rebaseSameSheetReferences);
 
         // Comments and hyperlinks
         foreach (var (address, comment) in Comments)
@@ -142,7 +159,7 @@ public sealed partial class Sheet
             var linkType = HyperlinkMetadata.TryGetValue(address, out var metaForTarget)
                 ? metaForTarget.LinkType
                 : HyperlinkTargetKind.ExistingFileOrWebPage;
-            copy.Hyperlinks[RemapAddress(address, newId)] = linkType == HyperlinkTargetKind.PlaceInThisDocument
+            copy.Hyperlinks[RemapAddress(address, newId)] = rebaseSameSheetReferences && linkType == HyperlinkTargetKind.PlaceInThisDocument
                 ? RewriteSameSheetQualifiedFormula(hyperlink, Name, newName)!
                 : hyperlink;
         }
@@ -150,7 +167,7 @@ public sealed partial class Sheet
         {
             // R95: same rebase for the explicit Bookmark field, mirroring RenameSheetCommand's
             // O25/P113 rewrite of this exact field on sheet rename (SheetCommands.cs).
-            copy.HyperlinkMetadata[RemapAddress(address, newId)] = metadata.LinkType == HyperlinkTargetKind.PlaceInThisDocument
+            copy.HyperlinkMetadata[RemapAddress(address, newId)] = rebaseSameSheetReferences && metadata.LinkType == HyperlinkTargetKind.PlaceInThisDocument
                 ? metadata with { Bookmark = RewriteSameSheetQualifiedFormula(metadata.Bookmark, Name, newName)! }
                 : metadata;
         }
@@ -183,10 +200,10 @@ public sealed partial class Sheet
 
         copy.ConditionalFormats.EnsureCapacity(ConditionalFormats.Count);
         foreach (var cf in ConditionalFormats)
-            copy.ConditionalFormats.Add(CloneConditionalFormat(cf, newId, Name, newName));
+            copy.ConditionalFormats.Add(CloneConditionalFormat(cf, newId, Name, newName, rebaseSameSheetReferences));
 
         foreach (var dv in DataValidations)
-            copy.DataValidations.Add(CloneDataValidation(dv, newId, Name, newName));
+            copy.DataValidations.Add(CloneDataValidation(dv, newId, Name, newName, rebaseSameSheetReferences));
 
         // Note: Charts, TextBoxes, DrawingShapes, Pictures, and Sparklines are intentionally
         // left empty here. The caller must copy those drawing collections separately.
@@ -194,11 +211,12 @@ public sealed partial class Sheet
         return copy;
     }
 
-    private void CopyCellContentTo(Sheet copy, SheetId newId)
+    private void CopyCellContentTo(Sheet copy, SheetId newId, Func<StyleId, StyleId> mapStyleId, bool rebaseSameSheetReferences)
     {
         foreach (var (address, cell) in EnumerateCells())
         {
             var clonedCell = cell.Clone();
+            clonedCell.StyleId = mapStyleId(cell.StyleId);
 
             // R104: rebase an explicit same-sheet-qualified formula reference (e.g. "Sheet1!A1"
             // typed/pasted on Sheet1 itself) onto the copy, mirroring the same rebase already
@@ -207,7 +225,7 @@ public sealed partial class Sheet
             // unrewritten qualifier by live sheet-name lookup and the duplicate's formula keeps
             // pointing at the ORIGINAL sheet instead of following the copy, unlike every other
             // same-sheet-qualified formula surface in this method.
-            if (clonedCell.FormulaText is { } formulaText)
+            if (rebaseSameSheetReferences && clonedCell.FormulaText is { } formulaText)
             {
                 var rewritten = RewriteSameSheetQualifiedFormula(formulaText, Name, copy.Name);
                 if (!string.Equals(rewritten, formulaText, StringComparison.Ordinal))
@@ -232,7 +250,7 @@ public sealed partial class Sheet
         }
 
         foreach (var ((row, col), styleId) in GetStyleOnlyEntries())
-            copy.SetStyleOnly(row, col, styleId);
+            copy.SetStyleOnly(row, col, mapStyleId(styleId));
 
         copy.ReplaceMergedRegions(MergedRegions.Select(r => RemapRange(r, newId)));
         CopySpillStateTo(copy);
@@ -368,12 +386,19 @@ public sealed partial class Sheet
         return StructuredTableModel.FromCopyState(state);
     }
 
-    private static ConditionalFormat CloneConditionalFormat(ConditionalFormat cf, SheetId newId, string sourceSheetName, string newSheetName)
+    private static ConditionalFormat CloneConditionalFormat(
+        ConditionalFormat cf,
+        SheetId newId,
+        string sourceSheetName,
+        string newSheetName,
+        bool rebaseSameSheetReferences)
     {
         var clonedFormat = cf.Clone(Guid.NewGuid());
         clonedFormat.AppliesTo = RemapRange(cf.AppliesTo, newId);
         clonedFormat.AdditionalRanges = RemapRanges(cf.AdditionalRanges, newId);
-        clonedFormat.FormulaText = RewriteSameSheetQualifiedFormula(cf.FormulaText, sourceSheetName, newSheetName);
+        clonedFormat.FormulaText = rebaseSameSheetReferences
+            ? RewriteSameSheetQualifiedFormula(cf.FormulaText, sourceSheetName, newSheetName)
+            : cf.FormulaText;
         return clonedFormat;
     }
 
@@ -390,13 +415,22 @@ public sealed partial class Sheet
         return remapped;
     }
 
-    private static DataValidation CloneDataValidation(DataValidation dv, SheetId newId, string sourceSheetName, string newSheetName)
+    private static DataValidation CloneDataValidation(
+        DataValidation dv,
+        SheetId newId,
+        string sourceSheetName,
+        string newSheetName,
+        bool rebaseSameSheetReferences)
     {
         var clone = dv.CloneWithNewIdentity(
             RemapRange(dv.AppliesTo, newId),
             dv.AdditionalRanges.Select(range => RemapRange(range, newId)));
-        clone.Formula1 = RewriteSameSheetQualifiedFormula(dv.Formula1, sourceSheetName, newSheetName);
-        clone.Formula2 = RewriteSameSheetQualifiedFormula(dv.Formula2, sourceSheetName, newSheetName);
+        clone.Formula1 = rebaseSameSheetReferences
+            ? RewriteSameSheetQualifiedFormula(dv.Formula1, sourceSheetName, newSheetName)
+            : dv.Formula1;
+        clone.Formula2 = rebaseSameSheetReferences
+            ? RewriteSameSheetQualifiedFormula(dv.Formula2, sourceSheetName, newSheetName)
+            : dv.Formula2;
         return clone;
     }
 
@@ -542,16 +576,16 @@ public sealed partial class Sheet
         return result.ToString();
     }
 
-    private void CopyLayoutCollectionsTo(Sheet copy)
+    private void CopyLayoutCollectionsTo(Sheet copy, Func<StyleId, StyleId> mapStyleId)
     {
         foreach (var (col, width) in ColumnWidths)
             copy.ColumnWidths[col] = width;
         foreach (var (row, height) in RowHeights)
             copy.RowHeights[row] = height;
         foreach (var (col, styleId) in ColumnStyles)
-            copy.ColumnStyles[col] = styleId;
+            copy.ColumnStyles[col] = mapStyleId(styleId);
         foreach (var (row, styleId) in RowStyles)
-            copy.RowStyles[row] = styleId;
+            copy.RowStyles[row] = mapStyleId(styleId);
 
         foreach (var row in HiddenRows)
             copy.HiddenRows.Add(row);

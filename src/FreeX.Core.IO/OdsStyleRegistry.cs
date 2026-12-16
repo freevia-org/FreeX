@@ -195,7 +195,7 @@ internal sealed class OdsStyleRegistry
             paragraphProps.SetAttributeValue(foNs + "text-align", style.HorizontalAlignment switch
             {
                 HorizontalAlignment.Left => "start",
-                HorizontalAlignment.Center => "center",
+                HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => "center",
                 HorizontalAlignment.Right => "end",
                 HorizontalAlignment.Justify => "justify",
                 HorizontalAlignment.Distributed => "justify",

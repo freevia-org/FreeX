@@ -206,6 +206,8 @@ public sealed class ChartModel
     public double? YAxisTitleRotation { get; set; }
     public CellColor? ChartAreaFillColor { get; set; }
     public WorkbookThemeColorReference? ChartAreaFillThemeColor { get; set; }
+    /// <summary>Opaque DrawingML fill retained when the chart area uses a fill FreeX does not model.</summary>
+    public string? ChartAreaRawFillXml { get; set; }
     public CellColor? ChartAreaBorderColor { get; set; }
     public WorkbookThemeColorReference? ChartAreaBorderThemeColor { get; set; }
     public double? ChartAreaBorderThickness { get; set; }
@@ -228,6 +230,8 @@ public sealed class ChartModel
     public bool? ChartAreaNoLine { get; set; }
     public CellColor? PlotAreaFillColor { get; set; }
     public WorkbookThemeColorReference? PlotAreaFillThemeColor { get; set; }
+    /// <summary>Opaque DrawingML fill retained when the plot area uses a fill FreeX does not model.</summary>
+    public string? PlotAreaRawFillXml { get; set; }
     public CellColor? PlotAreaBorderColor { get; set; }
     public WorkbookThemeColorReference? PlotAreaBorderThemeColor { get; set; }
     public double PlotAreaBorderThickness { get; set; } = 1;
@@ -597,6 +601,9 @@ public sealed class ChartModel
     /// in which case the writer defaults to Excel's "exclusive" behavior.
     /// </summary>
     public string? QuartileMethod { get; set; }
+
+    /// <summary>Per-series ChartEx visibility settings for Box &amp; Whisker charts.</summary>
+    public List<ChartBoxWhiskerSeriesVisibility> BoxWhiskerSeriesVisibilities { get; set; } = [];
 
     public bool ShowUpDownBars { get; set; }
     public int? UpDownBarGapWidth { get; set; }

@@ -114,6 +114,17 @@ public sealed record ChartLegendEntryModel(
 public sealed record ChartSeriesColumnMapping(int SeriesXmlIndex, uint ValueColumn);
 
 /// <summary>
+/// Optional ChartEx visibility overrides for one Box &amp; Whisker data series. Null members preserve
+/// omitted <c>cx:visibility</c> attributes when an XLSX is loaded and saved again.
+/// </summary>
+public sealed record ChartBoxWhiskerSeriesVisibility(
+    int SeriesIndex,
+    bool? ShowInnerPoints = null,
+    bool? ShowOutliers = null,
+    bool? ShowMeanMarker = null,
+    bool? ShowMeanLine = null);
+
+/// <summary>
 /// Verbatim formula strings for a single chart series, preserved from the source XML.
 /// Used to round-trip multi-area series formulas that cannot be represented as a
 /// single rectangular <see cref="GridRange"/>.

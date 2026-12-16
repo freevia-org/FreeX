@@ -700,7 +700,10 @@ public static class ChartLayoutEngine
 
             var position = new LayoutPoint(categoryScale.Transform(CategoryX(categoryPositions, pointIndex)), valueScale.Transform(top));
             var size = request.TextMeasurer.Measure(text, null, chart.DataLabelFontSize, false, false);
-            dataLabels.Add(new DataLabelBox(-1, pointIndex, text, position, CenteredRect(position, size)));
+            dataLabels.Add(new DataLabelBox(-1, pointIndex, text, position, CenteredRect(position, size))
+            {
+                DataPointAnchor = position,
+            });
         }
     }
 
@@ -2872,6 +2875,7 @@ public static class ChartLayoutEngine
 
         var position = pointFormat?.Position ?? seriesFormat?.Position ?? chart.DataLabelPosition;
         var fontSize = pointFormat?.FontSize ?? seriesFormat?.FontSize ?? chart.DataLabelFontSize;
+        var dataPointAnchor = anchor;
         var textSize = request.TextMeasurer.Measure(text, null, fontSize, false, false);
         var size = new TextSize(
             textSize.Width + (showLegendKey ? 12 : 0),
@@ -2931,6 +2935,7 @@ public static class ChartLayoutEngine
 
         dataLabels.Add(new DataLabelBox(series.SeriesIndex, pointIndex, text, anchor, CenteredRect(anchor, size), showLegendKey)
         {
+            DataPointAnchor = dataPointAnchor,
             RichTextRuns = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat),
         });
     }
@@ -3425,8 +3430,8 @@ public static class ChartLayoutEngine
     // ---- Box-and-Whisker -----------------------------------------------------------------
 
     // Box-and-Whisker: one box per series column. Each column of values is sorted; Q1/median/Q3
-    // are computed via linear interpolation (mirrors WPF BoxPercentile). IQR-based fences
-    // (1.5×IQR) determine whisker extents. Box: Q1→Q3 rect. Median: horizontal line.
+    // follow Excel's inclusive/exclusive median split. IQR-based fences (1.5×IQR) determine whisker
+    // extents. Box: Q1→Q3 rect. Median: horizontal line.
     // Whiskers: vertical lines from box edges to fence extremes. Outliers: small circles.
     // Uses Columns geometry kind (box rect as SeriesBar) + SeriesPoints for median/whiskers.
     private static ChartLayout LayoutBoxAndWhisker(ChartLayoutRequest request)
@@ -3439,21 +3444,28 @@ public static class ChartLayoutEngine
         for (var si = 0; si < request.Series.Count; si++)
         {
             var series = request.Series[si];
-            var statistics = ChartRenderPolicyPlanner.PlanBoxAndWhisker(series.Values);
+            var statistics = ChartRenderPolicyPlanner.PlanBoxAndWhisker(series.Values, chart.QuartileMethod);
             if (statistics is null)
                 continue;
 
             var label = si < request.Categories.Count ? request.Categories[si]
                       : (series.Name ?? $"S{si + 1}");
+            var visibility = chart.BoxWhiskerSeriesVisibilities.LastOrDefault(option => option.SeriesIndex == series.SeriesIndex);
             boxes.Add(new BoxWhiskerStat(
-                si,
+                series.SeriesIndex,
                 label,
                 statistics.LowerWhisker,
                 statistics.FirstQuartile,
                 statistics.Median,
                 statistics.ThirdQuartile,
                 statistics.UpperWhisker,
-                statistics.Outliers));
+                statistics.Outliers,
+                statistics.InnerPoints,
+                statistics.Mean,
+                visibility?.ShowInnerPoints ?? false,
+                visibility?.ShowOutliers ?? true,
+                visibility?.ShowMeanMarker ?? false,
+                visibility?.ShowMeanLine ?? false));
         }
 
         if (boxes.Count == 0)
@@ -3488,6 +3500,9 @@ public static class ChartLayoutEngine
         var barsList   = new List<SeriesBar>();
         var linePoints = new List<SeriesPoint>(); // pairs: (lowerWhisker,top) then (UpperWhisker,bottom) then median
         var outlierPts = new List<SeriesPoint>();
+        var innerPointPts = new List<SeriesPoint>();
+        var meanMarkerPts = new List<SeriesPoint>();
+        var meanLinePts = new List<SeriesPoint>();
 
         for (var i = 0; i < n; i++)
         {
@@ -3517,8 +3532,26 @@ public static class ChartLayoutEngine
             linePoints.Add(new SeriesPoint(i * 6 + 5, i, b.UpperWhisker, new LayoutPoint(cx, yHigh)));
 
             // Outlier points.
-            foreach (var o in b.Outliers)
-                outlierPts.Add(new SeriesPoint(i, i, o, new LayoutPoint(cx, valueScale.Transform(o))));
+            if (b.ShowOutliers)
+            {
+                foreach (var o in b.Outliers)
+                    outlierPts.Add(new SeriesPoint(i, i, o, new LayoutPoint(cx, valueScale.Transform(o))));
+            }
+
+            if (b.ShowInnerPoints)
+            {
+                foreach (var value in b.InnerPoints)
+                    innerPointPts.Add(new SeriesPoint(i, i, value, new LayoutPoint(cx, valueScale.Transform(value))));
+            }
+
+            if (b.ShowMeanMarker || b.ShowMeanLine)
+            {
+                var meanPoint = new SeriesPoint(i, i, b.Mean, new LayoutPoint(cx, valueScale.Transform(b.Mean)));
+                if (b.ShowMeanMarker)
+                    meanMarkerPts.Add(meanPoint);
+                if (b.ShowMeanLine)
+                    meanLinePts.Add(meanPoint);
+            }
         }
 
         // Category ticks.
@@ -3552,13 +3585,48 @@ public static class ChartLayoutEngine
             Kind = SeriesGeometryKind.BoxWhiskers,
             Points = linePoints,
         };
-        var outlierSeries = new SeriesLayout
+        var layouts = new List<SeriesLayout> { boxSeries, whiskerSeries };
+        if (outlierPts.Count > 0)
         {
-            SeriesIndex = -3,
-            Name = "Outliers",
-            Kind = SeriesGeometryKind.ScatterPoints,
-            Points = outlierPts,
-        };
+            layouts.Add(new SeriesLayout
+            {
+                SeriesIndex = -3,
+                Name = "Outliers",
+                Kind = SeriesGeometryKind.ScatterPoints,
+                Points = outlierPts,
+            });
+        }
+        if (innerPointPts.Count > 0)
+        {
+            layouts.Add(new SeriesLayout
+            {
+                SeriesIndex = -4,
+                Name = "InnerPoints",
+                Kind = SeriesGeometryKind.ScatterPoints,
+                Points = innerPointPts,
+            });
+        }
+        if (meanLinePts.Count > 1)
+        {
+            layouts.Add(new SeriesLayout
+            {
+                SeriesIndex = -6,
+                Name = "MeanLine",
+                Kind = SeriesGeometryKind.Line,
+                Points = meanLinePts,
+                ConnectPoints = true,
+            });
+        }
+        if (meanMarkerPts.Count > 0)
+        {
+            layouts.Add(new SeriesLayout
+            {
+                SeriesIndex = -5,
+                Name = "MeanMarkers",
+                Kind = SeriesGeometryKind.ScatterPoints,
+                Points = meanMarkerPts,
+            });
+        }
 
         return new ChartLayout
         {
@@ -3566,9 +3634,7 @@ public static class ChartLayoutEngine
             PlotArea = plot.ToRect(),
             CategoryAxis = catAxis,
             ValueAxis = valAxis,
-            Series = outlierPts.Count > 0
-                ? [boxSeries, whiskerSeries, outlierSeries]
-                : [boxSeries, whiskerSeries],
+            Series = layouts,
             Legend = legend,
         };
     }
@@ -3581,7 +3647,13 @@ public static class ChartLayoutEngine
         double Median,
         double Q3,
         double UpperWhisker,
-        IReadOnlyList<double> Outliers);
+        IReadOnlyList<double> Outliers,
+        IReadOnlyList<double> InnerPoints,
+        double Mean,
+        bool ShowInnerPoints,
+        bool ShowOutliers,
+        bool ShowMeanMarker,
+        bool ShowMeanLine);
 
     // ---- Treemap -------------------------------------------------------------------------
 
@@ -3959,20 +4031,36 @@ public static class ChartLayoutEngine
                     node.PaletteIndex, depth, node.IsAggregate));
 
                 var labelSeriesIndex = series?.SeriesIndex ?? 0;
+                var seriesLabelFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == labelSeriesIndex);
                 var pointFormat = node.PointIndex >= 0
                     ? chart.PointDataLabelFormats.LastOrDefault(format =>
                         format.SeriesIndex == labelSeriesIndex && format.PointIndex == node.PointIndex)
                     : null;
-                if (!string.IsNullOrEmpty(node.Label))
+                var hasExplicitDeletion = pointFormat?.IsDeleted is not null || seriesLabelFormat?.IsDeleted is not null;
+                var shouldRenderLabel = node.PointIndex < 0 || !hasExplicitDeletion ||
+                    ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, labelSeriesIndex, node.PointIndex);
+                if (shouldRenderLabel && !string.IsNullOrEmpty(node.Label))
                 {
                     var displayText = pointFormat is null || string.IsNullOrEmpty(pointFormat.CustomTextXml)
                         ? node.Label
                         : ChartDataLabelTextPlanner.FormatDataLabel(
                             chart, series?.Name ?? "", node.Label, node.Value, pointFormat: pointFormat);
-                    var fontSize = pointFormat?.FontSize ?? chart.DataLabelFontSize;
+                    var fontSize = pointFormat?.FontSize ?? seriesLabelFormat?.FontSize ?? chart.DataLabelFontSize;
                     var labelRadius = (ringOuterRadius + innerRadius) / 2.0;
                     var anchor = PolarToPixel(center, angle + sweep / 2, labelRadius);
                     var size = request.TextMeasurer.Measure(displayText, null, fontSize, false, false);
+                    var hasRichText = ChartDataLabelTextPlanner.ReadCustomDataLabelTextRuns(pointFormat).Count > 0;
+                    // PolarToPixel uses 0° at 12 o'clock, clockwise. The shared label-fit
+                    // planner uses screen angles from +X, clockwise, so rotate the slice angle
+                    // by -90° before comparing its radial/tangential text extents.
+                    if (!hasRichText && pointFormat?.Layout is null &&
+                        !SunburstLabelFitPlanner.Fits(
+                            sweep, angle + sweep / 2 - 90, innerRadius, ringOuterRadius, size, chart.DataLabelAngle))
+                    {
+                        angle += sweep;
+                        continue;
+                    }
+
                     dataLabels.Add(new DataLabelBox(
                         labelSeriesIndex,
                         node.PointIndex,

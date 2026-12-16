@@ -185,13 +185,13 @@ public sealed class WorkbookSessionTests
             "Book.fxl",
             "Opened .fxl.",
             IsFallback: false));
-        session.BeginFormulaEdit(b2);
+        session.BeginFormulaEdit(c3);
 
         var currentRegion = session.SelectCurrentRegionOrAll();
 
         currentRegion.Should().Be(new GridRange(b2, c3));
         session.SelectedRange.Should().Be(currentRegion);
-        session.ActiveCell.Should().Be(b2);
+        session.ActiveCell.Should().Be(c3);
         session.FormulaEditAddress.Should().BeNull();
         session.IsDirty.Should().BeFalse();
 
@@ -201,7 +201,7 @@ public sealed class WorkbookSessionTests
             new CellAddress(sheet.Id, 1, 1),
             new CellAddress(sheet.Id, CellAddress.MaxRow, CellAddress.MaxCol)));
         session.SelectedRange.Should().Be(wholeSheet);
-        session.ActiveCell.Should().Be(new CellAddress(sheet.Id, 1, 1));
+        session.ActiveCell.Should().Be(c3);
         session.IsDirty.Should().BeFalse();
     }
 

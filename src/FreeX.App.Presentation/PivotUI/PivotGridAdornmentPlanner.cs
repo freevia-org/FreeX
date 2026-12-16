@@ -452,7 +452,9 @@ public static class PivotGridAdornmentPlanner
         {
             var cacheField = cache.Fields[sourceFieldIndex];
             if (cacheField.GroupItems is { } groupItems)
-                return groupItems.Count > 0 ? groupItems.ToArray() : null;
+                return groupItems.Count > 0
+                    ? IncludeBlankPivotFieldItem(groupItems, cacheField.ContainsBlank)
+                    : null;
 
             if (cacheField.Grouping != PivotFieldGrouping.None)
             {
@@ -477,11 +479,12 @@ public static class PivotGridAdornmentPlanner
 
             if (cacheField.SharedItems is { Count: > 0 } sharedItems)
             {
-                return Enumerable.Range(0, sharedItems.Count)
+                var captions = Enumerable.Range(0, sharedItems.Count)
                     .Select(index => PivotSharedItemCaptionResolver.Resolve(cacheField, index))
                     .Where(static value => !string.IsNullOrWhiteSpace(value))
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToArray();
+                return IncludeBlankPivotFieldItem(captions, cacheField.ContainsBlank);
             }
         }
 
@@ -499,6 +502,16 @@ public static class PivotGridAdornmentPlanner
             pivotTable,
             sourceFieldIndex,
             value => SpreadsheetDisplayFormatter.FormatCellValue(value).Trim());
+    }
+
+    private static IReadOnlyList<string> IncludeBlankPivotFieldItem(
+        IReadOnlyList<string> items,
+        bool containsBlank)
+    {
+        if (!containsBlank || items.Contains("(blank)", StringComparer.OrdinalIgnoreCase))
+            return items;
+
+        return items.Append("(blank)").ToArray();
     }
 
     /// <summary>Rebuilds derived pivot-hidden rows from the open workbook's collapse state.</summary>

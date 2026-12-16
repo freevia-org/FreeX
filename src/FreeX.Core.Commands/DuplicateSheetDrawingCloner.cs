@@ -7,7 +7,11 @@ namespace FreeX.Core.Commands;
 /// <summary>Clones drawing-layer worksheet content for duplicated sheets.</summary>
 internal static class DuplicateSheetDrawingCloner
 {
-    internal static void CopyDrawingCollections(Sheet source, Sheet copy, SheetId copyId)
+    internal static void CopyDrawingCollections(
+        Sheet source,
+        Sheet copy,
+        SheetId copyId,
+        bool rebaseSameSheetReferences = true)
     {
         var zOrderIdMap = new Dictionary<DrawingObjectZOrderEntry, DrawingObjectZOrderEntry>();
         foreach (var chart in source.Charts)
@@ -17,7 +21,8 @@ internal static class DuplicateSheetDrawingCloner
             // RewriteSameSheetHyperlinkTarget below -- without this, a chart's own 'Place in This
             // Document' hyperlink to a cell on its own (duplicated) sheet kept pointing back at the
             // SOURCE sheet instead of following the copy, unlike the equivalent cell hyperlink.
-            clonedChart.Hyperlink = RewriteSameSheetHyperlinkTarget(clonedChart.Hyperlink, source.Name, copy.Name);
+            if (rebaseSameSheetReferences)
+                clonedChart.Hyperlink = RewriteSameSheetHyperlinkTarget(clonedChart.Hyperlink, source.Name, copy.Name);
             copy.Charts.Add(clonedChart);
         }
 
@@ -28,7 +33,7 @@ internal static class DuplicateSheetDrawingCloner
         // sheet's name. Reuse the same RenameSheetOp-based rewriter that SheetCommands' actual
         // Rename Sheet path uses, so a same-sheet reference on the duplicate now points at the
         // copy sheet — matching Excel's Duplicate Sheet behavior for the GridRange DataRange case.
-        if (copy.Charts.Count > 0 && !string.Equals(source.Name, copy.Name, StringComparison.Ordinal))
+        if (rebaseSameSheetReferences && copy.Charts.Count > 0 && !string.Equals(source.Name, copy.Name, StringComparison.Ordinal))
         {
             var renameOp = new RenameSheetOp(source.Name, copy.Name);
             RowColumnShiftHelpers.RewriteChartVerbatimFormulas(copy, renameOp, copy.Name);
@@ -40,7 +45,8 @@ internal static class DuplicateSheetDrawingCloner
         {
             var cloned = CloneTextBox(textBox, copyId);
             // R106-drawing-object-hyperlink-duplicate-rebase: see RewriteSameSheetHyperlinkTarget.
-            cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
+            if (rebaseSameSheetReferences)
+                cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
             copy.TextBoxes.Add(cloned);
             zOrderIdMap[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, textBox.Id)] =
                 new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, cloned.Id);
@@ -50,8 +56,9 @@ internal static class DuplicateSheetDrawingCloner
         {
             var cloned = CloneDrawingShape(shape, copyId);
             // R106-drawing-object-hyperlink-duplicate-rebase: see RewriteSameSheetHyperlinkTarget.
-            cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
-            if (cloned.ShapeTextDocument is { } document)
+            if (rebaseSameSheetReferences)
+                cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
+            if (rebaseSameSheetReferences && cloned.ShapeTextDocument is { } document)
                 cloned.ShapeTextDocument = document.RewriteHyperlinks(link => RewriteSameSheetHyperlinkTarget(link, source.Name, copy.Name)!);
             copy.DrawingShapes.Add(cloned);
             zOrderIdMap[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Shape, shape.Id)] =
@@ -60,9 +67,10 @@ internal static class DuplicateSheetDrawingCloner
 
         foreach (var picture in source.Pictures)
         {
-            var cloned = ClonePicture(picture, source.Id, source.Name, copy.Name, copyId);
+            var cloned = ClonePicture(picture, source.Id, source.Name, copy.Name, copyId, rebaseSameSheetReferences);
             // R106-drawing-object-hyperlink-duplicate-rebase: see RewriteSameSheetHyperlinkTarget.
-            cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
+            if (rebaseSameSheetReferences)
+                cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
             copy.Pictures.Add(cloned);
             zOrderIdMap[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, picture.Id)] =
                 new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, cloned.Id);
@@ -81,7 +89,45 @@ internal static class DuplicateSheetDrawingCloner
             copy.Sparklines.Add(CloneSparkline(sparkline, source.Id, copyId));
 
         foreach (var control in source.FormControls)
-            copy.FormControls.Add(CloneFormControl(control, copyId, source.Name, copy.Name));
+            copy.FormControls.Add(CloneFormControl(control, copyId, source.Name, copy.Name, rebaseSameSheetReferences));
+    }
+
+    internal static void RewriteSheetQualifiedReferences(Sheet sheet, RenameSheetOp operation, string hostSheetName)
+    {
+        RowColumnShiftHelpers.RewriteChartVerbatimFormulas(sheet, operation, hostSheetName);
+        foreach (var chart in sheet.Charts)
+        {
+            RewriteErrorBarRangeFormulas(chart, operation, hostSheetName);
+            chart.Hyperlink = RewriteSameSheetHyperlinkTarget(chart.Hyperlink, operation.OldSheetName, operation.NewSheetName);
+            if (string.Equals(chart.PivotSourceSheetName, operation.OldSheetName, StringComparison.OrdinalIgnoreCase))
+                chart.PivotSourceSheetName = operation.NewSheetName;
+        }
+
+        foreach (var textBox in sheet.TextBoxes)
+            textBox.Hyperlink = RewriteSameSheetHyperlinkTarget(textBox.Hyperlink, operation.OldSheetName, operation.NewSheetName);
+
+        foreach (var shape in sheet.DrawingShapes)
+        {
+            shape.Hyperlink = RewriteSameSheetHyperlinkTarget(shape.Hyperlink, operation.OldSheetName, operation.NewSheetName);
+            if (shape.ShapeTextDocument is { } document)
+                shape.ShapeTextDocument = document.RewriteHyperlinks(link =>
+                    RewriteSameSheetHyperlinkTarget(link, operation.OldSheetName, operation.NewSheetName)!);
+        }
+
+        foreach (var picture in sheet.Pictures)
+        {
+            picture.Hyperlink = RewriteSameSheetHyperlinkTarget(picture.Hyperlink, operation.OldSheetName, operation.NewSheetName);
+            if (string.Equals(picture.LinkedSourceSheetName, operation.OldSheetName, StringComparison.OrdinalIgnoreCase))
+                picture.LinkedSourceSheetName = operation.NewSheetName;
+        }
+    }
+
+    internal static bool RewriteFormulaReferences(Sheet sheet, RewriteOperation operation, string hostSheetName)
+    {
+        var changed = RowColumnShiftHelpers.RewriteChartVerbatimFormulas(sheet, operation, hostSheetName);
+        foreach (var chart in sheet.Charts)
+            changed |= RewriteErrorBarRangeFormulas(chart, operation, hostSheetName);
+        return changed;
     }
 
     /// <summary>
@@ -114,35 +160,41 @@ internal static class DuplicateSheetDrawingCloner
     /// </summary>
     internal static (List<SlicerModel> Slicers, List<TimelineModel> Timelines) CopySlicersAndTimelines(
         Workbook workbook, Sheet source, Sheet copy)
+        => CopySlicersAndTimelines(workbook, workbook, source, copy);
+
+    internal static (List<SlicerModel> Slicers, List<TimelineModel> Timelines) CopySlicersAndTimelines(
+        Workbook sourceWorkbook,
+        Workbook destinationWorkbook,
+        Sheet source,
+        Sheet copy)
     {
         var clonedSlicers = new List<SlicerModel>();
         var clonedTimelines = new List<TimelineModel>();
 
-        foreach (var slicer in workbook.Slicers
+        foreach (var slicer in sourceWorkbook.Slicers
                      .Where(s => string.Equals(s.SourceSheetName, source.Name, StringComparison.OrdinalIgnoreCase))
                      .ToList())
         {
             var state = slicer.CaptureCopyState() with
             {
-                Name = GenerateUniqueName(workbook.Slicers.Select(s => s.Name), slicer.Name),
-                CacheName = GenerateUniqueName(workbook.Slicers.Select(s => s.CacheName), slicer.CacheName),
+                Name = GenerateUniqueName(destinationWorkbook.Slicers.Select(s => s.Name), slicer.Name),
+                CacheName = GenerateUniqueName(destinationWorkbook.Slicers.Select(s => s.CacheName), slicer.CacheName),
                 PackagePart = string.Empty,
                 SourceSheetName = copy.Name
             };
             var clone = SlicerModel.FromCopyState(state);
-            workbook.Slicers.Add(clone);
             clonedSlicers.Add(clone);
         }
 
-        foreach (var timeline in workbook.Timelines
+        foreach (var timeline in sourceWorkbook.Timelines
                      .Where(t => string.Equals(t.SourceSheetName, source.Name, StringComparison.OrdinalIgnoreCase))
                      .ToList())
         {
             var clone = new TimelineModel
             {
-                Name = GenerateUniqueName(workbook.Timelines.Select(t => t.Name), timeline.Name),
+                Name = GenerateUniqueName(destinationWorkbook.Timelines.Select(t => t.Name), timeline.Name),
                 Caption = timeline.Caption,
-                CacheName = GenerateUniqueName(workbook.Timelines.Select(t => t.CacheName), timeline.CacheName),
+                CacheName = GenerateUniqueName(destinationWorkbook.Timelines.Select(t => t.CacheName), timeline.CacheName),
                 SourcePivotTableName = timeline.SourcePivotTableName,
                 ConnectedPivotTableNames = timeline.ConnectedPivotTableNames.ToList(),
                 SourceFieldName = timeline.SourceFieldName,
@@ -159,7 +211,6 @@ internal static class DuplicateSheetDrawingCloner
                 SelectionLevel = timeline.SelectionLevel,
                 ScrollPosition = timeline.ScrollPosition
             };
-            workbook.Timelines.Add(clone);
             clonedTimelines.Add(clone);
         }
 
@@ -310,7 +361,11 @@ internal static class DuplicateSheetDrawingCloner
     }
 
     private static FormControlModel CloneFormControl(
-        FormControlModel control, SheetId copyId, string sourceSheetName, string copySheetName) =>
+        FormControlModel control,
+        SheetId copyId,
+        string sourceSheetName,
+        string copySheetName,
+        bool rebaseSameSheetReferences) =>
         new()
         {
             Kind = control.Kind,
@@ -329,8 +384,12 @@ internal static class DuplicateSheetDrawingCloner
             // reference kind on this path (cell formulas, CF/DV formulas, cell hyperlinks, and
             // drawing-object "Place in This Document" hyperlinks via RewriteSameSheetHyperlinkTarget
             // above) — otherwise the copy's control keeps reading/writing the ORIGINAL sheet's cells.
-            LinkedCell = RewriteSameSheetFormControlRef(control.LinkedCell, sourceSheetName, copySheetName),
-            ListFillRange = RewriteSameSheetFormControlRef(control.ListFillRange, sourceSheetName, copySheetName),
+            LinkedCell = rebaseSameSheetReferences
+                ? RewriteSameSheetFormControlRef(control.LinkedCell, sourceSheetName, copySheetName)
+                : control.LinkedCell,
+            ListFillRange = rebaseSameSheetReferences
+                ? RewriteSameSheetFormControlRef(control.ListFillRange, sourceSheetName, copySheetName)
+                : control.ListFillRange,
             IsChecked = control.IsChecked,
             Value = control.Value,
             Min = control.Min,
@@ -621,13 +680,15 @@ internal static class DuplicateSheetDrawingCloner
         SheetId sourceSheetId,
         string sourceSheetName,
         string copySheetName,
-        SheetId copyId)
+        SheetId copyId,
+        bool rebaseSameSheetReferences = true)
     {
         var linkedSourceRange = picture.LinkedSourceRange is { } range &&
             range.Start.Sheet == sourceSheetId
                 ? RemapRange(range, copyId)
                 : picture.LinkedSourceRange;
-        var linkedSourceSheetName = picture.LinkedSourceSheetName == sourceSheetName
+        var linkedSourceSheetName = rebaseSameSheetReferences &&
+            string.Equals(picture.LinkedSourceSheetName, sourceSheetName, StringComparison.OrdinalIgnoreCase)
             ? copySheetName
             : picture.LinkedSourceSheetName;
 
@@ -837,6 +898,7 @@ internal static class DuplicateSheetDrawingCloner
             YAxisTitleTextThemeColor = chart.YAxisTitleTextThemeColor,
             ChartAreaFillColor = chart.ChartAreaFillColor,
             ChartAreaFillThemeColor = chart.ChartAreaFillThemeColor,
+            ChartAreaRawFillXml = chart.ChartAreaRawFillXml,
             ChartAreaNoFill = chart.ChartAreaNoFill,
             ChartAreaBorderColor = chart.ChartAreaBorderColor,
             ChartAreaBorderThemeColor = chart.ChartAreaBorderThemeColor,
@@ -844,6 +906,7 @@ internal static class DuplicateSheetDrawingCloner
             ChartAreaNoLine = chart.ChartAreaNoLine,
             PlotAreaFillColor = chart.PlotAreaFillColor,
             PlotAreaFillThemeColor = chart.PlotAreaFillThemeColor,
+            PlotAreaRawFillXml = chart.PlotAreaRawFillXml,
             PlotAreaNoFill = chart.PlotAreaNoFill,
             PlotAreaBorderColor = chart.PlotAreaBorderColor,
             PlotAreaBorderThemeColor = chart.PlotAreaBorderThemeColor,
@@ -1096,6 +1159,7 @@ internal static class DuplicateSheetDrawingCloner
             HistogramBinning = chart.HistogramBinning,
             WaterfallTotalPointIndices = chart.WaterfallTotalPointIndices?.ToList(),
             QuartileMethod = chart.QuartileMethod,
+            BoxWhiskerSeriesVisibilities = chart.BoxWhiskerSeriesVisibilities.ToList(),
             AdditionalPlotGroupDataLabels = chart.AdditionalPlotGroupDataLabels.ToList(),
             AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml.ToList(),
             AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToList(),
@@ -1121,21 +1185,30 @@ internal static class DuplicateSheetDrawingCloner
     /// same-sheet reference travels with the duplicate instead of still pointing at the source
     /// sheet by name.
     /// </summary>
-    private static void RewriteErrorBarRangeFormulas(ChartModel chart, RenameSheetOp op, string hostSheetName)
+    private static bool RewriteErrorBarRangeFormulas(ChartModel chart, RewriteOperation op, string hostSheetName)
     {
+        var changed = false;
         if (chart.ErrorBarPlusRangeFormula is { } plus)
         {
             var rewritten = RewriteVerbatimRangeText(plus, op, hostSheetName);
             if (rewritten is not null)
+            {
+                changed |= rewritten != plus;
                 chart.ErrorBarPlusRangeFormula = rewritten;
+            }
         }
 
         if (chart.ErrorBarMinusRangeFormula is { } minus)
         {
             var rewritten = RewriteVerbatimRangeText(minus, op, hostSheetName);
             if (rewritten is not null)
+            {
+                changed |= rewritten != minus;
                 chart.ErrorBarMinusRangeFormula = rewritten;
+            }
         }
+
+        return changed;
     }
 
     /// <summary>
@@ -1157,7 +1230,7 @@ internal static class DuplicateSheetDrawingCloner
     /// sheet qualifier in the union before being rewritten, and the rewritten qualifier is made
     /// explicit on that area so it travels with the duplicate/rename unambiguously.
     /// </remarks>
-    private static string? RewriteVerbatimRangeText(string text, RenameSheetOp op, string hostSheetName)
+    private static string? RewriteVerbatimRangeText(string text, RewriteOperation op, string hostSheetName)
     {
         var hasPrefix = text.Length > 0 && text[0] == '=';
         var body = hasPrefix ? text[1..] : text;

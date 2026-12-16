@@ -165,6 +165,10 @@ public static partial class PivotTableRefreshService
         IReadOnlyList<string> headers)
     {
         var value = Aggregate(rows, dataField, pivotTable, headers);
+        // Calculated-field errors must survive Show Values As transforms so the cell writer can
+        // display the native error or the PivotTable's configured error caption.
+        if (value is { } aggregateValue && double.IsNaN(aggregateValue))
+            return aggregateValue;
         // R15-pivot-tables-deep-2: base the running total / difference-from lookups on the
         // current column's own rows (RunningTotalScopeRows) when the writer supplied one
         // (matrix pivots); fall back to GrandTotalRows for single-axis pivots where the two
@@ -231,6 +235,9 @@ public static partial class PivotTableRefreshService
         PivotTableModel pivotTable,
         IReadOnlyList<string> headers)
     {
+        if (double.IsNaN(rawValue))
+            return rawValue;
+
         IEnumerable<IReadOnlyList<ScalarValue>>? denominatorRows = dataField.ShowValuesAs switch
         {
             PivotShowValuesAs.PercentOfGrandTotal => context.GrandTotalRows,

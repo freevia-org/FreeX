@@ -1470,12 +1470,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["3 Symbols"] = () => ApplyConditionalFormatIconSet("3Symbols"),
                     ["3 Symbols (Uncircled)"] = () => ApplyConditionalFormatIconSet("3Symbols2"),
                     ["3 Flags"] = () => ApplyConditionalFormatIconSet("3Flags"),
+                    ["3 Triangles"] = () => ApplyConditionalFormatIconSet("3Triangles"),
                     ["4 Traffic Lights"] = () => ApplyConditionalFormatIconSet("4TrafficLights"),
                     ["4 Red To Black"] = () => ApplyConditionalFormatIconSet("4RedToBlack"),
                     ["4 Ratings"] = () => ApplyConditionalFormatIconSet("4Rating"),
                     ["5 Ratings"] = () => ApplyConditionalFormatIconSet("5Rating"),
                     ["5 Quarters"] = () => ApplyConditionalFormatIconSet("5Quarters"),
                     ["5 Boxes"] = () => ApplyConditionalFormatIconSet("5Boxes"),
+                    ["3 Stars"] = () => ApplyConditionalFormatIconSet("3Stars"),
                     ["More Rules"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.IconSetRule)),
 
                     // Home ▸ Styles ▸ Conditional Formatting ▸ New Formula Rule / Manage Rules.
@@ -7155,11 +7157,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         {
             var address = new CellAddress(_session.ActiveSheet.Id, cell.Row, cell.Col);
             if (Equals(_inlineCellEditAddress, address) ||
-                !CellTextOverflowPlanner.CanOverflowCellText(
-                    cell.Style,
-                    cell.RawValue,
-                    cell.DisplayText,
-                    _session.ActiveSheet.GetMergeRegion(address)) ||
                 cell.ConditionalIcon is not null ||
                 !rowTopByRow.TryGetValue(cell.Row, out var top) ||
                 !colLeftByCol.TryGetValue(cell.Col, out var left))
@@ -7173,6 +7170,21 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 continue;
 
             var style = cell.Style;
+            var rowHeight = GetDisplayedRowHeight(rowMetrics[rowIndex], zoomFactor);
+            var colWidth = GetDisplayedColumnWidth(colMetrics[colIndex], zoomFactor);
+            var hasCenterContinuousSpan =
+                style?.HorizontalAlignment == CellHAlign.CenterContinuous &&
+                cell.CenterContinuousWidth > (colWidth / zoomFactor);
+            if (!hasCenterContinuousSpan &&
+                !CellTextOverflowPlanner.CanOverflowCellText(
+                    cell.Style,
+                    cell.RawValue,
+                    cell.DisplayText,
+                    _session.ActiveSheet.GetMergeRegion(address)))
+            {
+                continue;
+            }
+
             // Per-run rich text: resolve raw runs the same way the primary cell content builder
             // does, so an overflowed rich-text cell renders its bold/italic/color runs in the
             // overlay instead of falling back to a single uniformly-styled string.
@@ -7181,8 +7193,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             {
                 richRuns = CellRichRunLayoutPlanner.Resolve(rawOverflowRuns, style ?? CellStyle.Default);
             }
-            var rowHeight = GetDisplayedRowHeight(rowMetrics[rowIndex], zoomFactor);
-            var colWidth = GetDisplayedColumnWidth(colMetrics[colIndex], zoomFactor);
+
             var fontFamily = ResolveAvaloniaCellFontFamily(style, _session.Workbook.Theme);
             var fontWeight = style?.Bold == true ? FontWeight.Bold : FontWeight.Normal;
             var fontStyle = style?.Italic == true ? FontStyle.Italic : FontStyle.Normal;
@@ -7223,7 +7234,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var textLeft = effectiveAlignment switch
             {
                 CellHAlign.Right => left + colWidth - horizontalPadding - indent - textWidth,
-                CellHAlign.Center => left + ((colWidth - textWidth) / 2),
+                CellHAlign.Center or CellHAlign.CenterContinuous => left + ((colWidth - textWidth) / 2),
                 _ => left + horizontalPadding + indent,
             };
             var verticalAlignment = style?.VerticalAlignment ?? CellVAlign.Bottom;
@@ -7239,6 +7250,33 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 _ => Math.Max(0, textSlotHeight - textHeight),
             };
             var textTop = top + gridlineInset + textSlotOffset;
+            if (hasCenterContinuousSpan)
+            {
+                var spanLeft = left + (cell.CenterContinuousLeftOffset * zoomFactor);
+                var spanWidth = cell.CenterContinuousWidth * zoomFactor;
+                var spanRight = spanLeft + spanWidth;
+                var bodyLeft = showHeadings ? GetRowHeaderWidth(_session.Viewport, zoomFactor) : 0;
+                var bodyRight = grid.Bounds.Width;
+                var centeredTextLeft = spanLeft + ((spanWidth - overflowExtentWidth) / 2);
+                AddCellTextOverflowExtension(
+                    layer,
+                    cell,
+                    style,
+                    fontFamily,
+                    fontWeight,
+                    fontStyle,
+                    fontSize,
+                    foreground,
+                    flowDirection,
+                    centeredTextLeft,
+                    textTop,
+                    top,
+                    rowHeight,
+                    Math.Max(bodyLeft, spanLeft),
+                    Math.Min(bodyRight, spanRight),
+                    richRuns);
+                continue;
+            }
 
             var cellRight = left + colWidth;
             if (effectiveAlignment is CellHAlign.Left or CellHAlign.General or CellHAlign.Center)
@@ -9275,6 +9313,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var textDecorations = BuildTextDecorations(style);
         var indentPadding = GetCellIndentPadding(style) + GetPivotRowLabelTextPadding(address.Row, address.Col);
         var textRotation = style?.TextRotation ?? CellStyle.Default.TextRotation;
+        var renderCenterContinuousSpan =
+            style?.HorizontalAlignment == CellHAlign.CenterContinuous &&
+            cell.CenterContinuousWidth > (cellWidth / zoomFactor) &&
+            cell.ConditionalIcon is null &&
+            !Equals(_inlineCellEditAddress, address);
 
         // Highlight and color-scale rules are already baked into cell.Style (fill/font) by the
         // engine, so they ride along with the background/foreground above. Data bars and icon sets
@@ -9287,13 +9330,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Only text cells with multiple character-level format variations carry entries here.
         // Use CellStyle.Default when style is null so run props inherit sensible defaults.
         IReadOnlyList<ResolvedCellTextRun>? richRuns = null;
-        if (_session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawRuns))
+        if (!renderCenterContinuousSpan &&
+            _session.ActiveSheet.RichTextRuns.TryGetValue(address, out var rawRuns))
         {
             richRuns = CellRichRunLayoutPlanner.Resolve(rawRuns, style ?? CellStyle.Default);
         }
 
         return CreateInteractiveCellBorder(
-            cell.DisplayText,
+            renderCenterContinuousSpan ? string.Empty : cell.DisplayText,
             background,
             foreground,
             alignment,
@@ -13235,7 +13279,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         horizontalAlignment switch
         {
             CellHAlign.Left => TextAlignment.Left,
-            CellHAlign.Center or CellHAlign.Justify or CellHAlign.Distributed => TextAlignment.Center,
+            CellHAlign.Center or CellHAlign.CenterContinuous or CellHAlign.Justify or CellHAlign.Distributed => TextAlignment.Center,
             CellHAlign.Right => TextAlignment.Right,
             CellHAlign.General when isNumericOrDate => isEffectivelyRightToLeft ? TextAlignment.Left : TextAlignment.Right,
             CellHAlign.General => isEffectivelyRightToLeft ? TextAlignment.Right : TextAlignment.Left,
@@ -29492,7 +29536,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 pageRows,
                 pageCols,
                 MoveSelectionAfterEnter,
-                AfterEnterDirection));
+                AfterEnterDirection,
+                FrozenRows: _session.GetEffectiveFrozenRows(),
+                FrozenCols: _session.GetEffectiveFrozenCols()));
         if (_endMode)
             _endMode = false;
 

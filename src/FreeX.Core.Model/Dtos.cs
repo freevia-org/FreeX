@@ -13,7 +13,11 @@ public readonly record struct DisplayCell(
     ConditionalFormatIcon? ConditionalIcon = null,
     bool HasComment = false,
     ConditionalFormatDataBar? ConditionalDataBar = null,
-    CellCommentDisplay? CommentDisplay = null);
+    CellCommentDisplay? CommentDisplay = null,
+    /// <summary>Offset from this cell's left edge to the Center Across Selection span, in unscaled pixels.</summary>
+    double CenterContinuousLeftOffset = 0,
+    /// <summary>Total width of the Center Across Selection span, in unscaled pixels.</summary>
+    double CenterContinuousWidth = 0);
 
 public enum CellCommentDisplayKind
 {

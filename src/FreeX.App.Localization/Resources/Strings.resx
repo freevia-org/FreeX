@@ -3167,6 +3167,9 @@
   <data name="ChartFormatPane_ShowDataLabels" xml:space="preserve">
     <value>Show data labels</value>
   </data>
+  <data name="ChartFormatPane_ShowDataLabelsOverMaximum" xml:space="preserve">
+    <value>Show data labels over maximum</value>
+  </data>
   <data name="ChartFormatPane_BorderThickness" xml:space="preserve">
     <value>Border thickness</value>
   </data>
@@ -3262,6 +3265,18 @@
   </data>
   <data name="ChartFormatPane_ShowErrorBars" xml:space="preserve">
     <value>Show error bars</value>
+  </data>
+  <data name="ChartFormatPane_BoxWhiskerInnerPoints" xml:space="preserve">
+    <value>Show inner points</value>
+  </data>
+  <data name="ChartFormatPane_BoxWhiskerOutliers" xml:space="preserve">
+    <value>Show outlier points</value>
+  </data>
+  <data name="ChartFormatPane_BoxWhiskerMeanMarker" xml:space="preserve">
+    <value>Show mean marker</value>
+  </data>
+  <data name="ChartFormatPane_BoxWhiskerMeanLine" xml:space="preserve">
+    <value>Show mean line</value>
   </data>
   <data name="ChartFormatPane_SeriesFillColor" xml:space="preserve">
     <value>Fill color (#RRGGBB)</value>
@@ -16658,6 +16673,12 @@ Continue saving?</value>
   <data name="ConditionalFormatIconSet_5Boxes_Label" xml:space="preserve">
     <value>5 Boxes</value>
   </data>
+  <data name="ConditionalFormatIconSet_3Stars_Label" xml:space="preserve">
+    <value>3 Stars</value>
+  </data>
+  <data name="ConditionalFormatIconSet_3Triangles_Label" xml:space="preserve">
+    <value>3 Triangles</value>
+  </data>
   <data name="ChartDataLabels_BorderThicknessLabel" xml:space="preserve">
     <value>Border t_hickness</value>
   </data>
@@ -18300,6 +18321,9 @@ Options: {1}</value>
   </data>
   <data name="PivotTableOptions_ErrorValuesLabel" xml:space="preserve">
     <value>For error _values show:</value>
+  </data>
+  <data name="PivotTableOptions_ShowErrors" xml:space="preserve">
+    <value>Display custom error text</value>
   </data>
   <data name="FillSeriesStep_StopValueLabel" xml:space="preserve">
     <value>S_top value:</value>

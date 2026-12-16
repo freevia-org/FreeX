@@ -652,6 +652,16 @@ public sealed partial class ViewportService : IViewportService
             : null;
         hasComment = commentDisplay is not null;
 
+        var centerContinuousLeftOffset = 0d;
+        var centerContinuousWidth = 0d;
+        if (style.HorizontalAlignment == HorizontalAlignment.CenterContinuous &&
+            !string.IsNullOrEmpty(displayText) &&
+            sheet.GetMergeRegion(new CellAddress(sheetId, row, col)) is null)
+        {
+            (centerContinuousLeftOffset, centerContinuousWidth) = ResolveCenterContinuousSpan(
+                workbook, sheet, sheetId, row, col, ref styleCache);
+        }
+
         if (!IsRowHidden(sheet, row) && !sheet.IsColEffectivelyHidden(col))
             ApplyHiddenNeighborBorderMigration(workbook, sheet, row, col, ref style, ref styleCache);
 
@@ -667,8 +677,73 @@ public sealed partial class ViewportService : IViewportService
             cfIcon,
             hasComment,
             cfDataBar,
-            commentDisplay));
+            commentDisplay,
+            centerContinuousLeftOffset,
+            centerContinuousWidth));
     }
+
+    private static (double LeftOffset, double Width) ResolveCenterContinuousSpan(
+        Workbook workbook,
+        Sheet sheet,
+        SheetId sheetId,
+        uint row,
+        uint col,
+        ref ViewportStyleCache styleCache)
+    {
+        var sourceWidth = GetVisibleColumnWidthPixels(sheet, col);
+        var leftOffset = 0d;
+        var totalWidth = sourceWidth;
+
+        for (var candidate = col; candidate > 1;)
+        {
+            candidate--;
+            if (!IsEmptyCenterContinuousNeighbor(workbook, sheet, sheetId, row, candidate, ref styleCache))
+                break;
+
+            var width = GetVisibleColumnWidthPixels(sheet, candidate);
+            leftOffset -= width;
+            totalWidth += width;
+        }
+
+        for (var candidate = col + 1; candidate <= CellAddress.MaxCol; candidate++)
+        {
+            if (!IsEmptyCenterContinuousNeighbor(workbook, sheet, sheetId, row, candidate, ref styleCache))
+                break;
+
+            totalWidth += GetVisibleColumnWidthPixels(sheet, candidate);
+        }
+
+        return totalWidth > sourceWidth ? (leftOffset, totalWidth) : (0, 0);
+    }
+
+    private static bool IsEmptyCenterContinuousNeighbor(
+        Workbook workbook,
+        Sheet sheet,
+        SheetId sheetId,
+        uint row,
+        uint col,
+        ref ViewportStyleCache styleCache)
+    {
+        var address = new CellAddress(sheetId, row, col);
+        if (sheet.GetMergeRegion(address) is not null)
+            return false;
+
+        var cell = sheet.GetCell(row, col);
+        if (cell is not null && (cell.FormulaText is not null || cell.Value is not BlankValue))
+            return false;
+
+        // GetCell intentionally excludes dynamic-array spill values; a spill cell is occupied in
+        // Excel and therefore terminates the Center Across Selection region as well.
+        if (sheet.GetValue(address) is not BlankValue)
+            return false;
+
+        var styleId = cell?.StyleId ?? sheet.GetStyleOnly(row, col);
+        return styleId.HasValue &&
+            styleCache.Get(workbook, styleId.Value).HorizontalAlignment == HorizontalAlignment.CenterContinuous;
+    }
+
+    private static double GetVisibleColumnWidthPixels(Sheet sheet, uint col) =>
+        sheet.IsColEffectivelyHidden(col) ? 0 : GetColumnWidthPixels(sheet, col);
 
     /// <summary>
     /// Excel does not erase a border set on a hidden row/column: hiding zeroes the row's/column's

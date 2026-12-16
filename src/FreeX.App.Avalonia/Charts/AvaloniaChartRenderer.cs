@@ -99,11 +99,23 @@ public sealed class AvaloniaChartRenderer
         // Resolve chart-area fill (canvas background).
         // R44-meta-1: "No Fill" is an explicit user choice distinct from "nothing set" -- paint
         // nothing (transparent) instead of falling back to the opaque default white background.
-        IBrush canvasBackground = _chart.IsChartAreaFillSuppressed
-            ? Brushes.Transparent
-            : _chart.ResolveChartAreaFillColor(_theme) is { } chartFill
+        IBrush canvasBackground;
+        if (_chart.IsChartAreaFillSuppressed)
+        {
+            canvasBackground = Brushes.Transparent;
+        }
+        else if (_chart.ChartAreaRawFillXml is { Length: > 0 } chartRawFill &&
+            ChartSeriesFillPlanner.Plan(chartRawFill, _theme) is { } chartFillPlan &&
+            ChartSeriesFillBrush.Build(chartFillPlan) is { } chartComplexFill)
+        {
+            canvasBackground = chartComplexFill;
+        }
+        else
+        {
+            canvasBackground = _chart.ResolveChartAreaFillColor(_theme) is { } chartFill
                 ? SolidBrush(chartFill)
                 : SolidBrush(0xFF, 0xFF, 0xFF);
+        }
 
         var canvas = new Canvas
         {
@@ -173,7 +185,7 @@ public sealed class AvaloniaChartRenderer
         RenderLegend(canvas, layout.Legend);
         // Treemap labels are rendered inline with white text inside RenderTreemapTiles.
         if (!isTreemap)
-            RenderDataLabels(canvas, layout.DataLabels);
+            RenderDataLabels(canvas, layout.DataLabels, layout.PlotArea);
 
         // Chart title -- drawn last so a title dragged over the plot area (manual layout) stays on top
         // of the plot background, gridlines and series like Excel, instead of disappearing behind them.
@@ -285,11 +297,23 @@ public sealed class AvaloniaChartRenderer
 
         // R44-meta-1: "No Fill"/"No Line" are explicit user choices distinct from "nothing set" --
         // paint nothing (transparent) instead of falling back to the default plot-area brushes.
-        IBrush fill = _chart.IsPlotAreaFillSuppressed
-            ? Brushes.Transparent
-            : _chart.ResolvePlotAreaFillColor(_theme) is { } plotFill
+        IBrush fill;
+        if (_chart.IsPlotAreaFillSuppressed)
+        {
+            fill = Brushes.Transparent;
+        }
+        else if (_chart.PlotAreaRawFillXml is { Length: > 0 } plotRawFill &&
+            ChartSeriesFillPlanner.Plan(plotRawFill, _theme) is { } plotFillPlan &&
+            ChartSeriesFillBrush.Build(plotFillPlan) is { } plotComplexFill)
+        {
+            fill = plotComplexFill;
+        }
+        else
+        {
+            fill = _chart.ResolvePlotAreaFillColor(_theme) is { } plotFill
                 ? SolidBrush(plotFill)
                 : DefaultPlotBackground;
+        }
 
         IBrush borderBrush = _chart.IsPlotAreaLineSuppressed
             ? Brushes.Transparent
@@ -536,15 +560,16 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderLine(Canvas canvas, SeriesLayout series)
     {
+        var isBoxMeanLine = _chart.Type == ModelChartType.BoxAndWhisker && series.SeriesIndex == -6;
         var format = FindSeriesFormat(series.SeriesIndex);
-        var stroke = SeriesStroke(series.SeriesIndex);
+        var stroke = isBoxMeanLine ? SolidBrush(0x1F, 0x49, 0x7D) : SeriesStroke(series.SeriesIndex);
         // Fix 6: Line dash style.
         var dashStyle = format?.DashStyle;
         // Fix 5: Marker shapes. Line series show no markers by default (matches WPF/OxyPlot's
         // MarkerType.None default and Excel's plain Line chart), only when explicitly requested.
         var markerStyle = format?.MarkerStyle ?? ChartMarkerStyle.None;
         // F19: honor the series' persisted StrokeThickness, falling back to 2 only when unset.
-        var strokeThickness = format?.StrokeThickness ?? DefaultSeriesStrokeThickness;
+        var strokeThickness = isBoxMeanLine ? 1.5 : format?.StrokeThickness ?? DefaultSeriesStrokeThickness;
         // An explicit <a:ln><a:noFill/> (Excel "markers only") draws no connecting line at all.
         if (format?.NoLine != true)
             AddSeriesLine(canvas, series, stroke, dashStyle, strokeThickness);
@@ -601,6 +626,20 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderScatter(Canvas canvas, SeriesLayout series)
     {
+        if (_chart.Type == ModelChartType.BoxAndWhisker && series.SeriesIndex is -3 or -4 or -5)
+        {
+            var markerStroke = SolidBrush(0x1F, 0x49, 0x7D);
+            var markerStyle = series.SeriesIndex == -5 ? ChartMarkerStyle.X : ChartMarkerStyle.Circle;
+            var radius = series.SeriesIndex == -5 ? 4.0 : 2.5;
+            foreach (var point in series.Points)
+            {
+                var marker = BuildMarker(markerStyle, point.Position.X, point.Position.Y, Brushes.Transparent, markerStroke, radius);
+                if (marker is not null)
+                    canvas.Children.Add(marker);
+            }
+            return;
+        }
+
         var format = FindSeriesFormat(series.SeriesIndex);
         var stroke = SeriesStroke(series.SeriesIndex);
         if (series.ConnectPoints)
@@ -2104,13 +2143,16 @@ public sealed class AvaloniaChartRenderer
 
     // ── Data labels ───────────────────────────────────────────────────────────
 
-    private void RenderDataLabels(Canvas canvas, IReadOnlyList<DataLabelBox> labels)
+    private void RenderDataLabels(Canvas canvas, IReadOnlyList<DataLabelBox> labels, LayoutRect plotArea)
     {
         if (labels.Count == 0)
             return;
 
         foreach (var box in labels)
         {
+            if (!_chart.ShowDataLabelsOverMaximum && IsOutsideValueAxis(box.DataPointAnchor, plotArea))
+                continue;
+
             if (string.IsNullOrEmpty(box.Text) && !box.ShowLegendKey)
                 continue;
 
@@ -2139,7 +2181,15 @@ public sealed class AvaloniaChartRenderer
             IBrush? dlBorder = borderColor is { } resolvedBorder ? SolidBrush(resolvedBorder) : null;
             var dlBorderThickness = pointFormat?.BorderThickness
                 ?? seriesFormat?.BorderThickness
-                ?? _chart.DataLabelBorderThickness;
+                ?? (_chart.DataLabelBorderThickness > 0
+                    ? _chart.DataLabelBorderThickness
+                    : _chart.ShowDataLabelCallouts ? _chart.DataLabelLeaderLineThickness : 0);
+            var labelPadding = _chart.ShowDataLabelCallouts
+                ? 4.0
+                : _chart.Type == ChartType.Sunburst ? 0.0 : 2.0;
+            var calloutBorder = _chart.ResolveDataLabelLeaderLineColor(_theme) ?? new CellColor(0x80, 0x80, 0x80);
+            dlBorder ??= _chart.ShowDataLabelCallouts ? SolidBrush(calloutBorder) : null;
+            dlFill ??= _chart.ShowDataLabelCallouts ? SolidBrush(0xFF, 0xFF, 0xFF, 235) : null;
 
             var legendKeyWidth = box.ShowLegendKey ? 12.0 : 0.0;
             if (box.ShowLegendKey)
@@ -2167,16 +2217,21 @@ public sealed class AvaloniaChartRenderer
             // Draw label background box when fill or border is set.
             if (dlFill is not null || (dlBorder is not null && dlBorderThickness > 0))
             {
+                var backgroundBounds = new LayoutRect(
+                    box.Bounds.Left - labelPadding,
+                    box.Bounds.Top - labelPadding,
+                    box.Bounds.Width + labelPadding * 2,
+                    box.Bounds.Height + labelPadding * 2);
                 var bg = new AvaloniaRectangle
                 {
-                    Width = Math.Max(1, box.Bounds.Width),
-                    Height = Math.Max(1, box.Bounds.Height),
+                    Width = Math.Max(1, backgroundBounds.Width),
+                    Height = Math.Max(1, backgroundBounds.Height),
                     Fill = dlFill ?? Brushes.Transparent,
                     Stroke = dlBorder,
                     StrokeThickness = dlBorder is not null ? dlBorderThickness : 0,
                 };
-                Canvas.SetLeft(bg, box.Bounds.Left);
-                Canvas.SetTop(bg, box.Bounds.Top);
+                Canvas.SetLeft(bg, backgroundBounds.Left);
+                Canvas.SetTop(bg, backgroundBounds.Top);
                 canvas.Children.Add(bg);
             }
 
@@ -2190,6 +2245,12 @@ public sealed class AvaloniaChartRenderer
                     TextAlignment = TextAlignment.Center,
                     Width = Math.Max(0, box.Bounds.Width - legendKeyWidth),
                 };
+                if (Math.Abs(_chart.DataLabelAngle) > 0.001)
+                {
+                    label.RenderTransformOrigin = RelativePoint.Center;
+                    label.RenderTransform = new RotateTransform(_chart.DataLabelAngle);
+                }
+
                 if (box.RichTextRuns is { Count: > 0 } richRuns)
                 {
                     foreach (var richRun in richRuns)
@@ -2237,6 +2298,26 @@ public sealed class AvaloniaChartRenderer
                 canvas.Children.Add(label);
             }
         }
+    }
+
+    private bool IsOutsideValueAxis(LayoutPoint? dataPoint, LayoutRect plotArea)
+    {
+        if (dataPoint is not { } point || _chart.Type is
+            ChartType.ThreeDBar or ChartType.ThreeDColumn or ChartType.ThreeDArea or ChartType.ThreeDLine or
+            ChartType.ThreeDSurface or ChartType.ThreeDPie or ChartType.Pie or ChartType.Doughnut or
+            ChartType.Treemap or ChartType.Sunburst or ChartType.Funnel or ChartType.Map or ChartType.Surface)
+        {
+            return false;
+        }
+
+        var outsideX = point.X < plotArea.Left || point.X > plotArea.Right;
+        var outsideY = point.Y < plotArea.Top || point.Y > plotArea.Bottom;
+        return _chart.Type switch
+        {
+            ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar => outsideX,
+            ChartType.Scatter or ChartType.Bubble => outsideX || outsideY,
+            _ => outsideY,
+        };
     }
 
     // ── Colors ──────────────────────────────────────────────────────────────

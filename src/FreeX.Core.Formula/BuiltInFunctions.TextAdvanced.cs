@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using System.Xml;
+using System.Xml.Linq;
 using System.Xml.XPath;
 
 using FreeX.Core.Model;
@@ -181,8 +182,45 @@ public static partial class BuiltInFunctions
     private static ScalarValue Phonetic(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
     {
         if (args[0] is ErrorValue e) return e;
-        var value = args[0] is RangeValue rv ? rv.At(1, 1) : args[0];
-        return value is ErrorValue rangeError ? rangeError : TextResult(ToText(value));
+        if (args[0] is not RangeValue range)
+            return TextResult(ToText(args[0]));
+
+        var value = range.At(1, 1);
+        if (value is ErrorValue rangeError)
+            return rangeError;
+
+        if (range.IsSheetReference && TryGetReferencedPhoneticGuide(range, ctx, out var phoneticText))
+            return TextResult(phoneticText);
+
+        return TextResult(ToText(value));
+    }
+
+    private static bool TryGetReferencedPhoneticGuide(RangeValue range, IEvalContext ctx, out string text)
+    {
+        text = string.Empty;
+        var sheet = range.SheetName is null
+            ? ctx.CurrentSheet
+            : ctx.CurrentWorkbook?.GetSheet(range.SheetName);
+        if (sheet is null)
+            return false;
+
+        var address = new CellAddress(sheet.Id, range.StartRow, range.StartCol);
+        if (!sheet.CellPhoneticGuides.TryGetValue(address, out var guide) || guide.RunPhoneticXmls.Count == 0)
+            return false;
+
+        try
+        {
+            text = string.Concat(guide.RunPhoneticXmls.SelectMany(xml =>
+                XElement.Parse(xml).Descendants().Where(element => element.Name.LocalName == "t")
+                    .Select(element => element.Value)));
+            return true;
+        }
+        catch (System.Xml.XmlException)
+        {
+            // Imported guides are native passthrough data. A malformed guide should not make an
+            // otherwise readable cell formula fail; retain PHONETIC's plain-text fallback.
+            return false;
+        }
     }
 
     private static ScalarValue BahtText(IReadOnlyList<ScalarValue> args, IEvalContext ctx)

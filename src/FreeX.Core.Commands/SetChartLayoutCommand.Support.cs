@@ -228,8 +228,12 @@ public sealed partial class SetChartLayoutCommand
         chart.AxisTitleFontSize = snapshot.AxisTitleFontSize ?? 12;
         chart.ChartAreaFillColor = snapshot.ChartAreaFillColor;
         chart.ChartAreaFillThemeColor = snapshot.ChartAreaFillThemeColor;
+        chart.ChartAreaNoFill = snapshot.ChartAreaNoFillSnapshot;
+        chart.ChartAreaRawFillXml = snapshot.ChartAreaRawFillXmlSnapshot;
         chart.PlotAreaFillColor = snapshot.PlotAreaFillColor;
         chart.PlotAreaFillThemeColor = snapshot.PlotAreaFillThemeColor;
+        chart.PlotAreaNoFill = snapshot.PlotAreaNoFillSnapshot;
+        chart.PlotAreaRawFillXml = snapshot.PlotAreaRawFillXmlSnapshot;
         chart.PlotAreaBorderColor = snapshot.PlotAreaBorderColor;
         chart.PlotAreaBorderThemeColor = snapshot.PlotAreaBorderThemeColor;
         chart.PlotAreaBorderThickness = snapshot.PlotAreaBorderThickness ?? 1;
@@ -301,6 +305,7 @@ public sealed partial class SetChartLayoutCommand
         chart.LegendOverlay = snapshot.LegendOverlay ?? false;
         chart.ShowLegend = snapshot.ShowLegend ?? true;
         chart.ShowDataLabels = snapshot.ShowDataLabels ?? false;
+        chart.ShowDataLabelsOverMaximum = snapshot.ShowDataLabelsOverMaximum ?? false;
         chart.DataLabelPosition = snapshot.DataLabelPosition ?? ChartDataLabelPosition.BestFit;
         chart.ShowDataLabelValue = snapshot.ShowDataLabelValue ?? true;
         chart.ShowDataLabelLegendKey = snapshot.ShowDataLabelLegendKey ?? false;
@@ -327,6 +332,7 @@ public sealed partial class SetChartLayoutCommand
         chart.ShowLinearTrendline = snapshot.ShowLinearTrendline ?? false;
         chart.SeriesTrendlines = snapshot.SeriesTrendlines?.ToList() ?? [];
         chart.SeriesErrorBars = snapshot.SeriesErrorBars?.ToList() ?? [];
+        chart.BoxWhiskerSeriesVisibilities = snapshot.BoxWhiskerSeriesVisibilities?.ToList() ?? [];
         chart.TrendlineType = snapshot.TrendlineType ?? ChartTrendlineType.Linear;
         chart.TrendlinePeriod = snapshot.TrendlinePeriod ?? 2;
         chart.TrendlineOrder = snapshot.TrendlineOrder ?? 2;

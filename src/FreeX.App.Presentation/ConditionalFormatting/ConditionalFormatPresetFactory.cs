@@ -202,12 +202,14 @@ public static class ConditionalFormatPresetFactory
         "3 Symbols" => "3Symbols",
         "3 Symbols (Uncircled)" => "3Symbols2",
         "3 Flags" => "3Flags",
+        "3 Triangles" => "3Triangles",
         "4 Traffic Lights" => "4TrafficLights",
         "4 Red To Black" => "4RedToBlack",
         "4 Ratings" => "4Rating",
         "5 Ratings" => "5Rating",
         "5 Quarters" => "5Quarters",
         "5 Boxes" => "5Boxes",
+        "3 Stars" => "3Stars",
         _ => null,
     };
 

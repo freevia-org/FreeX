@@ -4,6 +4,7 @@ using OxyPlot.Annotations;
 using OxyPlot.Axes;
 using OxyPlot.Series;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Text;
 using FreeX.Core.Model;
 
 namespace FreeX.App.UI;
@@ -102,7 +103,42 @@ public static partial class ChartRenderer
             Stroke = OxyColor.FromRgb(31, 73, 125),
             StrokeThickness = 1.5,
             WhiskerWidth = 0.5,
-            BoxWidth = 0.4
+            BoxWidth = 0.4,
+            // Outliers are rendered in a separate series so each source column can honor its
+            // own ChartEx visibility setting while the BoxPlotItem still contributes them to
+            // the automatic axis range.
+            OutlierType = MarkerType.None,
+            ShowMeanAsDot = false,
+        };
+        var outlierPoints = new ScatterSeries
+        {
+            MarkerType = MarkerType.Circle,
+            MarkerSize = 2.5,
+            MarkerFill = OxyColors.Transparent,
+            MarkerStroke = OxyColor.FromRgb(31, 73, 125),
+            MarkerStrokeThickness = 1,
+        };
+        var innerPoints = new ScatterSeries
+        {
+            MarkerType = MarkerType.Circle,
+            MarkerSize = 2.5,
+            MarkerFill = OxyColors.Transparent,
+            MarkerStroke = OxyColor.FromRgb(31, 73, 125),
+            MarkerStrokeThickness = 1,
+        };
+        var meanMarkers = new ScatterSeries
+        {
+            MarkerType = MarkerType.Cross,
+            MarkerSize = 4,
+            MarkerFill = OxyColors.Transparent,
+            MarkerStroke = OxyColor.FromRgb(31, 73, 125),
+            MarkerStrokeThickness = 1.5,
+        };
+        var meanLine = new LineSeries
+        {
+            Color = OxyColor.FromRgb(31, 73, 125),
+            StrokeThickness = 1.5,
+            MarkerType = MarkerType.None,
         };
 
         var seriesLabels = new List<string>();
@@ -122,9 +158,10 @@ public static partial class ChartRenderer
                     TryGetChartNumericValue(cell, out var v))
                     colValues.Add(v);
 
-            var statistics = ChartRenderPolicyPlanner.PlanBoxAndWhisker(colValues);
+            var statistics = ChartRenderPolicyPlanner.PlanBoxAndWhisker(colValues, chart.QuartileMethod);
             if (statistics is not null)
             {
+                var visibility = chart.BoxWhiskerSeriesVisibilities.LastOrDefault(option => option.SeriesIndex == boxIndex);
                 var item = new BoxPlotItem(
                     boxIndex,
                     statistics.LowerWhisker,
@@ -132,15 +169,41 @@ public static partial class ChartRenderer
                     statistics.Median,
                     statistics.ThirdQuartile,
                     statistics.UpperWhisker);
+                item.Mean = statistics.Mean;
                 foreach (var outlier in statistics.Outliers)
                     item.Outliers.Add(outlier);
 
                 boxSeries.Items.Add(item);
+
+                if (visibility?.ShowOutliers ?? true)
+                {
+                    foreach (var outlier in statistics.Outliers)
+                        outlierPoints.Points.Add(new ScatterPoint(boxIndex, outlier));
+                }
+
+                if (visibility?.ShowInnerPoints ?? false)
+                {
+                    foreach (var value in statistics.InnerPoints)
+                        innerPoints.Points.Add(new ScatterPoint(boxIndex, value));
+                }
+
+                if (visibility?.ShowMeanMarker ?? false)
+                    meanMarkers.Points.Add(new ScatterPoint(boxIndex, statistics.Mean));
+                if (visibility?.ShowMeanLine ?? false)
+                    meanLine.Points.Add(new DataPoint(boxIndex, statistics.Mean));
             }
             boxIndex++;
         }
 
         model.Series.Add(boxSeries);
+        if (outlierPoints.Points.Count > 0)
+            model.Series.Add(outlierPoints);
+        if (innerPoints.Points.Count > 0)
+            model.Series.Add(innerPoints);
+        if (meanLine.Points.Count > 1)
+            model.Series.Add(meanLine);
+        if (meanMarkers.Points.Count > 0)
+            model.Series.Add(meanMarkers);
 
         var catAxis = new CategoryAxis { Position = AxisPosition.Bottom, Title = chart.XAxisTitle };
         for (int i = 0; i < boxIndex; i++)
@@ -379,7 +442,9 @@ public static partial class ChartRenderer
                     ? ToOxyColor(chart.ResolveDataLabelLeaderLineColor(theme)) ?? OxyColors.Gray
                     : OxyColors.Transparent),
                 StrokeThickness = pointFormat?.BorderThickness ?? seriesDataLabelFormat?.BorderThickness ??
-                    (chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
+                    (chart.DataLabelBorderThickness > 0
+                        ? chart.DataLabelBorderThickness
+                        : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
                 Background = fillColor ?? (chart.ShowDataLabelCallouts
                     ? OxyColor.FromAColor(235, OxyColors.White)
                     : OxyColors.Transparent),
@@ -419,6 +484,7 @@ public static partial class ChartRenderer
         var palette = BuildExcelSeriesPalette(theme);
         var seriesDataLabelFormat = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == 0);
         var richLabels = new List<(PieSeries Series, int SliceIndex, int PointIndex, ChartPointDataLabelFormat? Format, IReadOnlyList<ChartDataLabelRichRun> Runs, string Text)>();
+        var plainLabels = new List<(PieSeries Series, int SliceIndex, int PointIndex, ChartPointDataLabelFormat? Format, string Text)>();
         for (var depth = 0; depth < rings.Count; depth++)
         {
             var innerDiameter = (double)depth / rings.Count;
@@ -432,7 +498,7 @@ public static partial class ChartRenderer
                 StartAngle = 0,
                 AngleSpan = 360,
                 OutsideLabelFormat = "",
-                InsideLabelFormat = "{0}",
+                InsideLabelFormat = null!,
                 InsideLabelPosition = 0.5,
                 InsideLabelColor = OxyColors.White,
             };
@@ -449,9 +515,9 @@ public static partial class ChartRenderer
                     ? ChartDataLabelTextPlanner.FormatDataLabel(chart, "", node.Label, node.Value, pointFormat: pointFormat)
                     : node.Label;
                 var hasExplicitDeletion = pointFormat?.IsDeleted is not null || seriesDataLabelFormat?.IsDeleted is not null;
-                var suppressLabel = node.PointIndex >= 0 && hasExplicitDeletion &&
-                    !ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, node.PointIndex);
-                var sliceLabel = suppressLabel || richTextRuns.Count > 0 && node.PointIndex >= 0
+                var shouldRenderLabel = node.PointIndex < 0 || !hasExplicitDeletion ||
+                    ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, node.PointIndex);
+                var sliceLabel = !shouldRenderLabel || richTextRuns.Count > 0 && node.PointIndex >= 0
                     ? ""
                     : labelText;
                 var paletteIndex = node.PaletteIndex >= 0 ? node.PaletteIndex : 0;
@@ -462,14 +528,65 @@ public static partial class ChartRenderer
                 pieSeries.Slices.Add(new PieSlice(sliceLabel, node.Value) { Fill = fill });
 
                 if (node.PointIndex >= 0 && richTextRuns.Count > 0 &&
-                    ChartDataLabelTextPlanner.ShouldRenderDataLabel(chart, 0, node.PointIndex) &&
+                    shouldRenderLabel &&
                     labelText.Length > 0)
                 {
                     richLabels.Add((pieSeries, sliceIndex, node.PointIndex, pointFormat, richTextRuns, labelText));
                 }
+                else if (shouldRenderLabel && richTextRuns.Count == 0 && labelText.Length > 0)
+                {
+                    plainLabels.Add((pieSeries, sliceIndex, node.PointIndex, pointFormat, labelText));
+                }
             }
 
             model.Series.Add(pieSeries);
+        }
+
+        foreach (var point in plainLabels)
+        {
+            var pointFormat = point.Format;
+            var fontSize = pointFormat?.FontSize ?? seriesDataLabelFormat?.FontSize ?? point.Series.FontSize;
+            var textColor = ToOxyColor(pointFormat?.ResolveTextColor(theme) ?? seriesDataLabelFormat?.ResolveTextColor(theme) ?? chart.ResolveDataLabelTextColor(theme))
+                ?? point.Series.InsideLabelColor;
+            var borderColor = ToOxyColor(pointFormat?.ResolveBorderColor(theme) ?? seriesDataLabelFormat?.ResolveBorderColor(theme) ?? chart.ResolveDataLabelBorderColor(theme));
+            var fillColor = ToOxyColor(pointFormat?.ResolveFillColor(theme) ?? seriesDataLabelFormat?.ResolveFillColor(theme) ?? chart.ResolveDataLabelFillColor(theme));
+            var manualLayout = pointFormat?.Layout is { } layout
+                ? new DataLabelManualLayoutContext(
+                    layout, chart.Width, chart.Height, point.Text, point.Series.Font,
+                    fontSize, point.Series.FontWeight, false, default,
+                    TextPadding: new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 0))
+                : null;
+
+            model.Annotations.Add(new ManualLayoutTextAnnotation
+            {
+                Layer = AnnotationLayer.AboveSeries,
+                Text = point.Text,
+                ScreenAnchor = plotModel => ResolvePieInsideLabelPosition(plotModel, point.Series, point.SliceIndex),
+                RenderPredicate = pointFormat?.Layout is null
+                    ? (plotModel, renderContext) => PieSliceLabelFits(
+                        plotModel, renderContext, point.Series, point.SliceIndex, point.Text, fontSize, chart.DataLabelAngle)
+                    : null,
+                RenderPlainTextAtScreenAnchor = true,
+                TextHorizontalAlignment = OxyPlot.HorizontalAlignment.Center,
+                TextVerticalAlignment = OxyPlot.VerticalAlignment.Middle,
+                TextColor = textColor,
+                Font = point.Series.Font,
+                FontSize = fontSize,
+                FontWeight = point.Series.FontWeight,
+                ManualLayout = manualLayout,
+                Stroke = borderColor ?? (chart.ShowDataLabelCallouts
+                    ? ToOxyColor(chart.ResolveDataLabelLeaderLineColor(theme)) ?? OxyColors.Gray
+                    : OxyColors.Transparent),
+                StrokeThickness = pointFormat?.BorderThickness ?? seriesDataLabelFormat?.BorderThickness ??
+                    (chart.DataLabelBorderThickness > 0
+                        ? chart.DataLabelBorderThickness
+                        : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
+                Background = fillColor ?? (chart.ShowDataLabelCallouts
+                    ? OxyColor.FromAColor(235, OxyColors.White)
+                    : OxyColors.Transparent),
+                TextRotation = chart.DataLabelAngle,
+                Padding = new OxyThickness(chart.ShowDataLabelCallouts ? 4 : 0),
+            });
         }
 
         foreach (var point in richLabels)
@@ -509,7 +626,9 @@ public static partial class ChartRenderer
                     ? ToOxyColor(chart.ResolveDataLabelLeaderLineColor(theme)) ?? OxyColors.Gray
                     : OxyColors.Transparent),
                 StrokeThickness = point.Format?.BorderThickness ?? seriesDataLabelFormat?.BorderThickness ??
-                    (chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
+                    (chart.DataLabelBorderThickness > 0
+                        ? chart.DataLabelBorderThickness
+                        : chart.ShowDataLabelCallouts ? chart.DataLabelLeaderLineThickness : 0),
                 Background = fillColor ?? (chart.ShowDataLabelCallouts
                     ? OxyColor.FromAColor(235, OxyColors.White)
                     : OxyColors.Transparent),
@@ -519,6 +638,45 @@ public static partial class ChartRenderer
         }
 
         return model;
+    }
+
+    private static bool PieSliceLabelFits(
+        PlotModel model,
+        IRenderContext renderContext,
+        PieSeries series,
+        int sliceIndex,
+        string text,
+        double fontSize,
+        double textRotationDegrees)
+    {
+        if (sliceIndex < 0 || sliceIndex >= series.Slices.Count)
+            return false;
+
+        var plotRadius = Math.Max(0, Math.Min(model.PlotArea.Width, model.PlotArea.Height) / 2);
+        var total = series.Slices.Sum(slice => Math.Max(0, slice.Value));
+        if (!(total > 0))
+            return false;
+
+        var sweep = Math.Max(0, series.Slices[sliceIndex].Value) / total * series.AngleSpan;
+        var midpointAngle = ResolvePieSliceMidAngle(series, sliceIndex);
+        var innerRadius = plotRadius * series.InnerDiameter;
+        var outerRadius = plotRadius * series.Diameter;
+        var measured = renderContext.MeasureText(text, series.Font, fontSize, series.FontWeight);
+        return SunburstLabelFitPlanner.Fits(
+            sweep, midpointAngle, innerRadius, outerRadius,
+            new TextSize(measured.Width, measured.Height), textRotationDegrees);
+    }
+
+    private static ScreenPoint ResolvePieInsideLabelPosition(PlotModel model, PieSeries series, int sliceIndex)
+    {
+        var plotArea = model.PlotArea;
+        var center = new ScreenPoint(
+            (plotArea.Left + plotArea.Right) / 2,
+            (plotArea.Top + plotArea.Bottom) / 2);
+        var plotRadius = Math.Max(0, Math.Min(plotArea.Width, plotArea.Height) / 2);
+        var radius = plotRadius * (series.InnerDiameter + series.Diameter) / 2;
+        var angle = ResolvePieSliceMidAngle(series, sliceIndex) * Math.PI / 180;
+        return new ScreenPoint(center.X + radius * Math.Cos(angle), center.Y + radius * Math.Sin(angle));
     }
 
     private static OxyColor ResolveSunburstDepthColor(OxyColor color, int depth, int ringCount)

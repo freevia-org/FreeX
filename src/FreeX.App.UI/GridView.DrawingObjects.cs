@@ -185,9 +185,10 @@ public partial class GridView
         if (chart.IsChartAreaFillSuppressed)
             return;
 
-        var fill = chart.ResolveChartAreaFillColor(WorkbookTheme) is { } fillColor
-            ? GetDrawingObjectBrush(255, fillColor)
-            : ChartObjectBackgroundBrush;
+        var fill = ChartRenderer.CreateSurfaceFillBrush(chart.ChartAreaRawFillXml, WorkbookTheme)
+            ?? (chart.ResolveChartAreaFillColor(WorkbookTheme) is { } fillColor
+                ? GetDrawingObjectBrush(255, fillColor)
+                : ChartObjectBackgroundBrush);
         dc.DrawRectangle(fill, null, rect);
     }
 

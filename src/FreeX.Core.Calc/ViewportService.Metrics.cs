@@ -432,6 +432,7 @@ public sealed partial class ViewportService
             sheet.HiddenRows.Count != 0 ||
             sheet.FilterHiddenRows.Count != 0 ||
             sheet.GroupHiddenRows.Count != 0 ||
+            sheet.PivotCollapsedRows.Count != 0 ||
             sheet.DefaultRowHeight <= 0)
         {
             return null;
@@ -558,6 +559,7 @@ public sealed partial class ViewportService
             || sheet.HiddenRows.Count != 0
             || sheet.FilterHiddenRows.Count != 0
             || sheet.GroupHiddenRows.Count != 0
+            || sheet.PivotCollapsedRows.Count != 0
             || sheet.DefaultRowHeight <= 0)
         {
             return false;
@@ -651,7 +653,7 @@ public sealed partial class ViewportService
     /// <c>requestedStartRow &lt; terminalThreshold</c> check only gated USE of the scan's result, not
     /// whether the scan ran at all).
     ///
-    /// However many rows are hidden (manual/filter/group) or custom-height ANYWHERE on the whole
+    /// However many rows are hidden (manual/filter/group/pivot-collapsed) or custom-height ANYWHERE on the whole
     /// sheet -- <see cref="CanSkipDefaultTerminalRowMetrics"/>'s fast path requires there be NONE of
     /// either -- the reverse scan can never need to walk back further than
     /// <c>hiddenCount + customHeightCount + ceil(availableHeight / DefaultRowHeight)</c> rows from
@@ -677,6 +679,7 @@ public sealed partial class ViewportService
         long hiddenCount = sheet.HiddenRows.Count;
         hiddenCount += sheet.FilterHiddenRows.Count;
         hiddenCount += sheet.GroupHiddenRows.Count;
+        hiddenCount += sheet.PivotCollapsedRows.Count;
         long customCount = sheet.RowHeights.Count;
 
         var worstCaseSpan = hiddenCount + customCount + (long)defaultRowsNeeded + 1;

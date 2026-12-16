@@ -200,7 +200,7 @@ internal static partial class XlsxChartXmlWriter
                 ToChartExSeriesUniqueIdAttribute(chart, seriesIndex),
                 ToChartExSeriesTitleXml(chart, sheet, seriesIndex, chartExNs, titleLookup),
                 new XElement(chartExNs + "dataId", new XAttribute("val", dataId)),
-                BuildChartExSeriesLayoutPr(chart, chartExNs));
+                BuildChartExSeriesLayoutPr(chart, chartExNs, seriesIndex));
 
             if (chart.Type == ChartType.Pareto)
             {
@@ -220,7 +220,7 @@ internal static partial class XlsxChartXmlWriter
     /// <c>cx:binCount</c> and <c>cx:binSize</c> values remain intentionally suppressed because Excel
     /// rejects otherwise valid chartEx packages that contain them.
     /// </summary>
-    private static XElement? BuildChartExSeriesLayoutPr(ChartModel chart, XNamespace chartExNs)
+    private static XElement? BuildChartExSeriesLayoutPr(ChartModel chart, XNamespace chartExNs, int seriesIndex)
     {
         if (chart.Type == ChartType.Histogram)
         {
@@ -234,7 +234,9 @@ internal static partial class XlsxChartXmlWriter
         if (chart.Type == ChartType.BoxAndWhisker)
         {
             var quartileMethod = chart.QuartileMethod ?? "exclusive";
+            var visibility = chart.BoxWhiskerSeriesVisibilities.LastOrDefault(option => option.SeriesIndex == seriesIndex);
             return new XElement(chartExNs + "layoutPr",
+                BuildBoxWhiskerVisibility(visibility, chartExNs),
                 new XElement(chartExNs + "statistics", new XAttribute("quartileMethod", quartileMethod)));
         }
 
@@ -253,6 +255,28 @@ internal static partial class XlsxChartXmlWriter
         return subtotals is null
             ? null
             : new XElement(chartExNs + "layoutPr", subtotals);
+    }
+
+    private static XElement? BuildBoxWhiskerVisibility(
+        ChartBoxWhiskerSeriesVisibility? options,
+        XNamespace chartExNs)
+    {
+        if (options is null ||
+            options.ShowInnerPoints is null && options.ShowOutliers is null &&
+            options.ShowMeanMarker is null && options.ShowMeanLine is null)
+        {
+            return null;
+        }
+
+        static XAttribute? Attribute(string name, bool? value) => value is { } flag
+            ? new XAttribute(name, flag ? "1" : "0")
+            : null;
+
+        return new XElement(chartExNs + "visibility",
+            Attribute("meanLine", options.ShowMeanLine),
+            Attribute("meanMarker", options.ShowMeanMarker),
+            Attribute("nonoutliers", options.ShowInnerPoints),
+            Attribute("outliers", options.ShowOutliers));
     }
 
     private static IEnumerable<XElement> BuildChartExPlotAreaAxes(ChartModel chart, XNamespace chartExNs)

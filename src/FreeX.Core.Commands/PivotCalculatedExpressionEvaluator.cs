@@ -66,7 +66,7 @@ internal static class PivotCalculatedExpressionEvaluator
                 else if (TryConsume('/'))
                 {
                     var denominator = ParseUnary();
-                    value = Math.Abs(denominator) < double.Epsilon ? 0 : value / denominator;
+                    value = denominator == 0d ? double.NaN : value / denominator;
                 }
                 else
                     return value;

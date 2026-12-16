@@ -33,6 +33,7 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
     private readonly bool _updateEmptyValueText;
     private readonly string? _errorCaption;
     private readonly bool _updateErrorCaption;
+    private readonly bool? _showError;
     private readonly bool? _enableDrill;
     private readonly bool? _refreshOnOpen;
     private readonly bool? _saveSourceData;
@@ -96,7 +97,8 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         int? pageWrap = null,
         string? errorCaption = null,
         bool updateErrorCaption = false,
-        bool? enableDrill = null)
+        bool? enableDrill = null,
+        bool? showError = null)
     {
         _sheetId = sheetId;
         _pivotTableName = pivotTableName;
@@ -126,8 +128,9 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         _pageWrap = pageWrap is { } wrap ? NormalizePageWrap(wrap) : null;
         _emptyValueText = NormalizeEmptyValueText(emptyValueText);
         _updateEmptyValueText = updateEmptyValueText;
-        _errorCaption = NormalizeOptionalText(errorCaption);
+        _errorCaption = errorCaption;
         _updateErrorCaption = updateErrorCaption;
+        _showError = showError;
         _enableDrill = enableDrill;
         _refreshOnOpen = refreshOnOpen;
         _saveSourceData = saveSourceData;
@@ -197,6 +200,8 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
             pivotTable.EmptyValueText = _emptyValueText;
         if (_updateErrorCaption)
             pivotTable.ErrorCaption = _errorCaption;
+        if (_showError is { } showError)
+            pivotTable.ShowError = showError;
         if (_enableDrill is { } enableDrill)
             pivotTable.EnableDrill = enableDrill;
         if (_printTitles is { } printTitles)
@@ -387,6 +392,7 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
         int PageWrap,
         string? EmptyValueText,
         string? ErrorCaption,
+        bool ShowError,
         bool? RefreshOnLoad,
         bool? SaveData,
         bool? EnableRefresh,
@@ -428,6 +434,7 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
                 pivotTable.PageWrap,
                 pivotTable.EmptyValueText,
                 pivotTable.ErrorCaption,
+                pivotTable.ShowError,
                 cache?.RefreshOnLoad,
                 cache?.SaveData,
                 cache?.EnableRefresh,
@@ -469,6 +476,7 @@ public sealed class ConfigurePivotTableOptionsCommand : IWorkbookCommand
             pivotTable.PageWrap = PageWrap;
             pivotTable.EmptyValueText = EmptyValueText;
             pivotTable.ErrorCaption = ErrorCaption;
+            pivotTable.ShowError = ShowError;
             pivotTable.PrintTitles = PrintTitles;
             pivotTable.PrintExpandCollapseButtons = PrintExpandCollapseButtons;
             pivotTable.ShowExpandCollapseButtons = ShowExpandCollapseButtons;

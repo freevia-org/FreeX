@@ -26,7 +26,8 @@ public sealed partial class ViewportService
         if (sheet.RowHeights.Count == 0 &&
             sheet.HiddenRows.Count == 0 &&
             sheet.FilterHiddenRows.Count == 0 &&
-            sheet.GroupHiddenRows.Count == 0)
+            sheet.GroupHiddenRows.Count == 0 &&
+            sheet.PivotCollapsedRows.Count == 0)
         {
             if (sheet.DefaultRowHeight <= 0) return null;
             var row = (uint)(y / sheet.DefaultRowHeight) + 1;

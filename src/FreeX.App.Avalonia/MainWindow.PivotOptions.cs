@@ -261,6 +261,10 @@ public sealed partial class MainWindow
         errorValuesBox.MinWidth = 120;
         errorValuesBox.HorizontalAlignment = AvaloniaHorizontalAlignment.Center;
         AutomationProperties.SetAutomationId(errorValuesBox, "PivotOptionsErrorValuesBox");
+        var showErrorsBox = OptionCheckBox(UiText.Get("PivotTableOptions_ShowErrors"), values.ShowError);
+        AutomationProperties.SetAutomationId(showErrorsBox, "PivotOptionsShowErrorsBox");
+        errorValuesBox.IsEnabled = values.ShowError;
+        showErrorsBox.IsCheckedChanged += (_, _) => errorValuesBox.IsEnabled = showErrorsBox.IsChecked == true;
         var autofitColumnsBox = OptionCheckBox(
             UiText.Get("PivotTableOptions_AutofitColumnWidthsOnUpdate"), values.AutofitColumnsOnUpdate);
         AutomationProperties.SetAutomationId(autofitColumnsBox, "PivotOptionsAutofitColumnsBox");
@@ -269,6 +273,7 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(preserveFormattingBox, "PivotOptionsPreserveFormattingBox");
         var formatSection = WpfPivotOptionsGroupPanel();
         AddWpfPivotLabeledControl(formatSection, UiText.Get("PivotTableOptions_EmptyCellsLabel"), emptyCellsBox);
+        AddWpfPivotCheckBox(formatSection, showErrorsBox);
         AddWpfPivotLabeledControl(formatSection, UiText.Get("PivotTableOptions_ErrorValuesLabel"), errorValuesBox);
         AddWpfPivotCheckBox(formatSection, autofitColumnsBox);
         AddWpfPivotCheckBox(formatSection, preserveFormattingBox);
@@ -481,7 +486,8 @@ public sealed partial class MainWindow
             pageOverThenDown: PivotOptionsPlanner.PageFieldLayoutFromIndex(pageFieldLayoutBox.SelectedIndex),
             pageWrap: pageWrap,
             errorValueText: errorValuesBox.Text,
-            enableDrill: enableShowDetailsBox.IsChecked == true);
+            enableDrill: enableShowDetailsBox.IsChecked == true,
+            showError: showErrorsBox.IsChecked == true);
 
         var plan = PivotApplication.PlanDialogOptions(
             new PivotApplicationTarget(_session.ActiveSheet, pivot), result);

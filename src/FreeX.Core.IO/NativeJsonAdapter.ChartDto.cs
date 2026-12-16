@@ -84,6 +84,7 @@ public sealed partial class NativeJsonAdapter
         public double AxisTitleFontSize { get; set; } = 12;
         public CellColor? ChartAreaFillColor { get; set; }
         public ThemeColorReferenceDto? ChartAreaFillThemeColor { get; set; }
+        public string? ChartAreaRawFillXml { get; set; }
         public bool? ChartAreaNoFill { get; set; }
         public CellColor? ChartAreaBorderColor { get; set; }
         public ThemeColorReferenceDto? ChartAreaBorderThemeColor { get; set; }
@@ -91,6 +92,7 @@ public sealed partial class NativeJsonAdapter
         public bool? ChartAreaNoLine { get; set; }
         public CellColor? PlotAreaFillColor { get; set; }
         public ThemeColorReferenceDto? PlotAreaFillThemeColor { get; set; }
+        public string? PlotAreaRawFillXml { get; set; }
         public bool? PlotAreaNoFill { get; set; }
         public CellColor? PlotAreaBorderColor { get; set; }
         public ThemeColorReferenceDto? PlotAreaBorderThemeColor { get; set; }
@@ -282,6 +284,7 @@ public sealed partial class NativeJsonAdapter
         public ChartLineDashStyle SeriesLineDashStyle { get; set; } = ChartLineDashStyle.Solid;
         public HistogramBinningModel? HistogramBinning { get; set; }
         public List<int>? WaterfallTotalPointIndices { get; set; }
+        public List<ChartBoxWhiskerSeriesVisibility>? BoxWhiskerSeriesVisibilities { get; set; }
         public bool ShowUpDownBars { get; set; }
         public int? UpDownBarGapWidth { get; set; }
         public CellColor? UpBarFillColor { get; set; }

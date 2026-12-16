@@ -529,10 +529,16 @@ public static partial class ChartRenderer
         // force the OxyPlot model to render transparent instead of leaving its own opaque default.
         if (chart.IsChartAreaFillSuppressed)
             model.Background = OxyColors.Transparent;
+        else if (chart.ChartAreaRawFillXml is { Length: > 0 } chartAreaRawFill &&
+            ChartSeriesFillPlanner.Plan(chartAreaRawFill, theme) is not null)
+            model.Background = OxyColors.Transparent;
         else if (chart.ResolveChartAreaFillColor(theme) is { } chartFill)
             model.Background = OxyColor.FromRgb(chartFill.R, chartFill.G, chartFill.B);
 
         if (chart.IsPlotAreaFillSuppressed)
+            model.PlotAreaBackground = OxyColors.Transparent;
+        else if (chart.PlotAreaRawFillXml is { Length: > 0 } plotAreaRawFill &&
+            TryCreatePlotAreaFillAnnotation(model, plotAreaRawFill, theme))
             model.PlotAreaBackground = OxyColors.Transparent;
         else if (chart.ResolvePlotAreaFillColor(theme) is { } plotFill)
             model.PlotAreaBackground = OxyColor.FromRgb(plotFill.R, plotFill.G, plotFill.B);

@@ -79,6 +79,7 @@ public sealed partial class NativeJsonAdapter
                 AxisTitleFontSize = chartDto.AxisTitleFontSize,
                 ChartAreaFillColor = chartDto.ChartAreaFillColor,
                 ChartAreaFillThemeColor = ToThemeColorReference(chartDto.ChartAreaFillThemeColor),
+                ChartAreaRawFillXml = chartDto.ChartAreaRawFillXml,
                 ChartAreaNoFill = chartDto.ChartAreaNoFill,
                 ChartAreaBorderColor = chartDto.ChartAreaBorderColor,
                 ChartAreaBorderThemeColor = ToThemeColorReference(chartDto.ChartAreaBorderThemeColor),
@@ -86,6 +87,7 @@ public sealed partial class NativeJsonAdapter
                 ChartAreaNoLine = chartDto.ChartAreaNoLine,
                 PlotAreaFillColor = chartDto.PlotAreaFillColor,
                 PlotAreaFillThemeColor = ToThemeColorReference(chartDto.PlotAreaFillThemeColor),
+                PlotAreaRawFillXml = chartDto.PlotAreaRawFillXml,
                 PlotAreaNoFill = chartDto.PlotAreaNoFill,
                 PlotAreaBorderColor = chartDto.PlotAreaBorderColor,
                 PlotAreaBorderThemeColor = ToThemeColorReference(chartDto.PlotAreaBorderThemeColor),
@@ -271,6 +273,7 @@ public sealed partial class NativeJsonAdapter
                 WaterfallTotalPointIndices = SanitizeWaterfallTotalPointIndices(
                     chartDto.Type,
                     chartDto.WaterfallTotalPointIndices),
+                BoxWhiskerSeriesVisibilities = chartDto.BoxWhiskerSeriesVisibilities?.ToList() ?? [],
                 ShowUpDownBars = chartDto.ShowUpDownBars,
                 UpDownBarGapWidth = chartDto.UpDownBarGapWidth,
                 UpBarFillColor = chartDto.UpBarFillColor,

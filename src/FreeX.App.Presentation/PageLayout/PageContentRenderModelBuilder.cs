@@ -1090,7 +1090,7 @@ public static class PageContentRenderModelBuilder
     private static PageTextAlignment ResolveAlignment(CellStyle style, Cell? cell) =>
         style.HorizontalAlignment switch
         {
-            HorizontalAlignment.Center => PageTextAlignment.Center,
+            HorizontalAlignment.Center or HorizontalAlignment.CenterContinuous => PageTextAlignment.Center,
             HorizontalAlignment.Right => PageTextAlignment.Right,
             HorizontalAlignment.Left => PageTextAlignment.Left,
             // General alignment: numbers/dates align right, everything else left (the spreadsheet default).

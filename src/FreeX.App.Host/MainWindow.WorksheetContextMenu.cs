@@ -22,7 +22,10 @@ public partial class MainWindow
         RunGuardedUiCommand(nameof(OnGridContextMenuRequested), async () =>
         {
             var actualAddr = new CellAddress(_currentSheetId, clickedCell.Row, clickedCell.Col);
-            if (SheetGrid.SelectedRange is not { } selectedRange || !selectedRange.Contains(actualAddr))
+            var clickedCellIsSelected =
+                (SheetGrid.SelectedRange is { } selectedRange && selectedRange.Contains(actualAddr)) ||
+                SheetGrid.SelectedRanges?.Any(range => range.Contains(actualAddr)) == true;
+            if (!clickedCellIsSelected)
                 SetActiveCell(actualAddr);
 
             HideValidationDropdown();

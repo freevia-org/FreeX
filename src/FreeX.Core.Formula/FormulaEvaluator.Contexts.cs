@@ -4,7 +4,8 @@ namespace FreeX.Core.Formula;
 
 /// <summary>
 /// Detects and resolves a bracketed external-workbook sheet reference (e.g. the literal string
-/// <c>[Budget.xlsx]Sheet1</c> that <c>'[Budget.xlsx]Sheet1'!A1</c> lexes/parses to, or the
+/// <c>[Budget.xlsx]Sheet1</c> that <c>'[Budget.xlsx]Sheet1'!A1</c> lexes/parses to, the
+/// path-qualified form <c>C:\Books\[Budget.xlsx]Sheet1</c>, or the
 /// numeric-index form <c>[1]Sheet1</c>) against the source workbook's cached
 /// <see cref="ExternalLinkModel"/> data, so formulas referencing an unopened external workbook can
 /// still read the value Excel cached at last refresh instead of failing with #REF!.
@@ -12,7 +13,8 @@ namespace FreeX.Core.Formula;
 internal static class ExternalSheetReferenceResolver
 {
     /// <summary>
-    /// Parses <paramref name="sheetName"/> as <c>[book]sheet</c> and returns the matching
+    /// Parses <paramref name="sheetName"/> as <c>[book]sheet</c> or
+    /// <c>path\[book]sheet</c> and returns the matching
     /// <see cref="ExternalLinkModel"/> plus the 0-based cached-sheet index, or <see langword="null"/>
     /// when <paramref name="sheetName"/> is not a bracketed external reference, or no external link
     /// in <paramref name="workbook"/> matches the bracketed book/sheet.
@@ -54,14 +56,22 @@ internal static class ExternalSheetReferenceResolver
     {
         book = "";
         sheet = "";
-        if (string.IsNullOrEmpty(sheetName) || sheetName[0] != '[')
+        if (string.IsNullOrEmpty(sheetName))
             return false;
 
-        var closeIndex = sheetName.IndexOf(']');
-        if (closeIndex < 1 || closeIndex == sheetName.Length - 1)
+        var openIndex = sheetName.IndexOf('[');
+        if (openIndex < 0)
             return false;
 
-        book = sheetName[1..closeIndex];
+        var closeIndex = sheetName.IndexOf(']', openIndex + 1);
+        if (closeIndex <= openIndex + 1 || closeIndex == sheetName.Length - 1)
+            return false;
+
+        // Excel's formula-bar syntax can include the source directory before the workbook name:
+        // 'C:\Books\[Budget.xlsx]Data'!A1. Retain the path with the book key so callers still
+        // recognize and resolve the path-qualified syntax; the current external-link lookup follows
+        // Excel's filename-based matching behavior.
+        book = sheetName[..openIndex] + sheetName[(openIndex + 1)..closeIndex];
         sheet = sheetName[(closeIndex + 1)..];
         return book.Length > 0 && sheet.Length > 0;
     }
@@ -94,11 +104,15 @@ internal static class ExternalSheetReferenceResolver
         if (string.IsNullOrEmpty(path))
             return false;
 
-        var fileName = path.Contains('/') || path.Contains('\\')
+        var fileName = GetFileName(path);
+        var requestedFileName = GetFileName(book);
+        return string.Equals(fileName, requestedFileName, StringComparison.OrdinalIgnoreCase);
+    }
+
+    private static string GetFileName(string path) =>
+        path.Contains('/') || path.Contains('\\')
             ? path[(path.LastIndexOfAny(['/', '\\']) + 1)..]
             : path;
-        return string.Equals(fileName, book, StringComparison.OrdinalIgnoreCase);
-    }
 
     /// <summary>
     /// Resolves the external-workbook DEFINED-NAME reference shape <c>[n]!Name</c> (no sheet
