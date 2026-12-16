@@ -129,6 +129,13 @@ public static class SelectionPanePlanner
         var items = new List<SelectionPaneItem>();
         AddChartItems(sheet, text, items);
         AddDrawingObjectItems(sheet, text, items);
+        for (var index = 0; index < sheet.OleObjects.Count; index++)
+        {
+            var item = sheet.OleObjects[index];
+            items.Add(new SelectionPaneItem(SelectionPaneObjectKind.OleObject, item.Id,
+                string.IsNullOrWhiteSpace(item.FileName) ? $"Object {index + 1}" : item.FileName,
+                true, false, false));
+        }
         items.Reverse();
         return items;
     }
@@ -234,8 +241,9 @@ public static class SelectionPanePlanner
     }
 
     public static bool CanReorderKinds(SelectionPaneObjectKind draggedKind, SelectionPaneObjectKind targetKind) =>
-        draggedKind == targetKind ||
-        DrawingObjectZOrder.IsSupportedKind(draggedKind) && DrawingObjectZOrder.IsSupportedKind(targetKind);
+        draggedKind != SelectionPaneObjectKind.OleObject && targetKind != SelectionPaneObjectKind.OleObject &&
+        (draggedKind == targetKind ||
+        DrawingObjectZOrder.IsSupportedKind(draggedKind) && DrawingObjectZOrder.IsSupportedKind(targetKind));
 
     public static IReadOnlyList<SelectionPaneVisibilityChange> CreateVisibilityChanges(
         IReadOnlyList<SelectionPaneItem> originalItems,

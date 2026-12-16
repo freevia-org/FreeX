@@ -302,7 +302,7 @@ public sealed class XlsxWorksheetOleObjectWriterTests
     }
 
     [Fact]
-    public void LegacyAnchor_UpdateWithinCells_SynchronizesVmlAndRejectsCrossCellChange()
+    public void LegacyAnchor_UpdateWithinCells_SynchronizesVmlAndRejectsSubpixelChange()
     {
         XNamespace sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
         XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
@@ -332,14 +332,15 @@ public sealed class XlsxWorksheetOleObjectWriterTests
             ShapeId = 1025,
             Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(1, 9525, 2, 19050), new DrawingAnchorPoint(3, 28575, 4, 38100)),
         };
-        XlsxWorksheetOleObjectAnchorWriter.Save(archive, "xl/worksheets/sheet1.xml", root, rels, item);
+        var sheet = new Workbook("LegacyAnchorTest").AddSheet("Data");
+        XlsxWorksheetOleObjectAnchorWriter.Save(archive, "xl/worksheets/sheet1.xml", root, rels, item, sheet);
         var vml = XlsxPackageXmlEditor.LoadXml(archive.GetEntry("xl/drawings/vmlDrawing1.vml")!);
         var shape = vml.Descendants(vmlNs + "shape").Single();
         shape.Element(excelNs + "ClientData")!.Element(excelNs + "Anchor")!.Value.Should().Be("1, 1, 2, 2, 3, 3, 4, 4");
         ((string?)shape.Attribute("style")).Should().Contain("margin-left:10.75pt").And.Contain("width:41.5pt");
         XlsxFormControlMapper.ReadAnchorOffsets(root.Descendants(sheetNs + "anchor").Single()).Should().Be(item.Anchor);
-        item.Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(2, 0, 2, 0), new DrawingAnchorPoint(4, 0, 4, 0));
-        Action unsupported = () => XlsxWorksheetOleObjectAnchorWriter.Save(archive, "xl/worksheets/sheet1.xml", root, rels, item);
+        item.Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(2, 1, 2, 0), new DrawingAnchorPoint(4, 0, 4, 0));
+        Action unsupported = () => XlsxWorksheetOleObjectAnchorWriter.Save(archive, "xl/worksheets/sheet1.xml", root, rels, item, sheet);
         unsupported.Should().Throw<InvalidDataException>();
     }
 

@@ -68,8 +68,8 @@ public sealed class SelectionPaneSession
     public string Filter { get; private set; } = SelectionPaneFilterValues.All;
     public Guid? DraggedId => _draggedId;
     public SelectionPaneDropVisualPlan? DropVisual { get; private set; }
-    public bool CanRename => SelectedItem is not null;
-    public bool CanToggleVisibility => SelectedItem is not null;
+    public bool CanRename => SelectedItem is { Kind: not SelectionPaneObjectKind.OleObject };
+    public bool CanToggleVisibility => SelectedItem is { Kind: not SelectionPaneObjectKind.OleObject };
     public bool CanDelete => SelectedItem is not null;
     public bool CanMoveUp => CanMoveSelected(forward: true);
     public bool CanMoveDown => CanMoveSelected(forward: false);
@@ -155,6 +155,8 @@ public sealed class SelectionPaneSession
     {
         var item = FindItem(id);
         var next = name ?? string.Empty;
+        if (item?.Kind == SelectionPaneObjectKind.OleObject)
+            return SelectionPaneSessionOutcome.Handled;
         if (item is null || string.Equals(item.Name, next, StringComparison.Ordinal))
             return item is null ? SelectionPaneSessionOutcome.NotHandled : SelectionPaneSessionOutcome.Handled;
 
@@ -173,6 +175,8 @@ public sealed class SelectionPaneSession
     public SelectionPaneSessionOutcome SetVisibility(Guid id, bool isVisible)
     {
         var item = FindItem(id);
+        if (item?.Kind == SelectionPaneObjectKind.OleObject)
+            return SelectionPaneSessionOutcome.Handled;
         if (item is null || item.IsVisible == isVisible)
             return item is null ? SelectionPaneSessionOutcome.NotHandled : SelectionPaneSessionOutcome.Handled;
 
@@ -194,6 +198,8 @@ public sealed class SelectionPaneSession
         for (var index = 0; index < _items.Count; index++)
         {
             var item = _items[index];
+            if (item.Kind == SelectionPaneObjectKind.OleObject)
+                continue;
             changed |= item.IsVisible != isVisible;
             item.IsVisible = isVisible;
         }

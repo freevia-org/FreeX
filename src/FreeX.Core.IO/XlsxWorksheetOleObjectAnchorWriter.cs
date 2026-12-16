@@ -16,14 +16,14 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
     private static readonly XNamespace VmlNs = "urn:schemas-microsoft-com:vml";
     private static readonly XNamespace ExcelVmlNs = "urn:schemas-microsoft-com:office:excel";
     private const long EmusPerPixel = 9525;
-    private const decimal EmusPerPoint = 12700;
+    private const decimal PointsPerPixel = 0.75m;
     private static readonly Regex StyleValue = new(
         @"^(\s*)([-+]?(?:\d+(?:\.\d*)?|\.\d+))(pt|px)(\s*)$",
         RegexOptions.IgnoreCase | RegexOptions.CultureInvariant);
 
     public static void Save(
         ZipArchive archive, string worksheetPath, XElement worksheetRoot, XDocument worksheetRels,
-        OleObjectModel item)
+        OleObjectModel item, Sheet sheet)
     {
         if (item.ShapeId is not { } shapeId || item.Anchor is not { } anchor)
             throw new InvalidDataException("The OLE object has no source shape or anchor.");
@@ -67,10 +67,8 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
                 if (old != anchor)
                 {
                     if (shape.Ancestors(VmlNs + "group").Any() ||
-                        old.From.Column != anchor.From.Column || old.From.Row != anchor.From.Row ||
-                        old.To.Column != anchor.To.Column || old.To.Row != anchor.To.Row ||
                         !IsPixelPoint(anchor.From) || !IsPixelPoint(anchor.To) ||
-                        !TryUpdateStyle(shape, old, anchor, out var style))
+                        !TryUpdateStyle(shape, sheet, old, anchor, out var style))
                         throw new InvalidDataException("This legacy OLE drawing cannot safely represent the requested anchor change.");
 
                     var privatePath = XlsxWorksheetOleObjectWriter.EnsurePrivateVmlPart(
@@ -109,20 +107,21 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
         marker.Element(DrawingNs + "rowOff")!.Value = point.RowOffsetEmu.ToString(CultureInfo.InvariantCulture);
     }
 
-    private static bool TryUpdateStyle(XElement shape, DrawingAnchorRange old, DrawingAnchorRange next, out string? style)
+    private static bool TryUpdateStyle(
+        XElement shape, Sheet sheet, DrawingAnchorRange old, DrawingAnchorRange next, out string? style)
     {
         style = null;
-        if ((string?)shape.Attribute("style") is not { } original)
+        if ((string?)shape.Attribute("style") is not { } original ||
+            !TryPointDelta(sheet, old.From, next.From, out var fromX, out var fromY) ||
+            !TryPointDelta(sheet, old.To, next.To, out var toX, out var toY))
             return false;
         var parts = original.Split(';');
-        var deltas = new Dictionary<string, long>(StringComparer.OrdinalIgnoreCase)
+        var deltas = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase)
         {
-            ["margin-left"] = next.From.ColumnOffsetEmu - old.From.ColumnOffsetEmu,
-            ["margin-top"] = next.From.RowOffsetEmu - old.From.RowOffsetEmu,
-            ["width"] = (next.To.ColumnOffsetEmu - old.To.ColumnOffsetEmu) -
-                        (next.From.ColumnOffsetEmu - old.From.ColumnOffsetEmu),
-            ["height"] = (next.To.RowOffsetEmu - old.To.RowOffsetEmu) -
-                         (next.From.RowOffsetEmu - old.From.RowOffsetEmu),
+            ["margin-left"] = fromX,
+            ["margin-top"] = fromY,
+            ["width"] = toX - fromX,
+            ["height"] = toY - fromY,
         };
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         for (var index = 0; index < parts.Length; index++)
@@ -131,7 +130,11 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
             if (colon < 0)
                 continue;
             var name = parts[index][..colon].Trim();
-            if (name.Equals("rotation", StringComparison.OrdinalIgnoreCase))
+            if (name.Equals("rotation", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("flip", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("left", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("top", StringComparison.OrdinalIgnoreCase) ||
+                name.StartsWith("mso-position-", StringComparison.OrdinalIgnoreCase))
                 return false;
             if (!deltas.TryGetValue(name, out var delta))
                 continue;
@@ -140,7 +143,7 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
                 !decimal.TryParse(match.Groups[2].Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value))
                 return false;
             var unit = match.Groups[3].Value;
-            value += delta / (unit.Equals("pt", StringComparison.OrdinalIgnoreCase) ? EmusPerPoint : EmusPerPixel);
+            value += delta * (unit.Equals("pt", StringComparison.OrdinalIgnoreCase) ? PointsPerPixel : 1m);
             if ((name.Equals("width", StringComparison.OrdinalIgnoreCase) || name.Equals("height", StringComparison.OrdinalIgnoreCase)) && value <= 0)
                 return false;
             parts[index] = parts[index][..(colon + 1)] + match.Groups[1].Value +
@@ -149,6 +152,36 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
         if (seen.Count != deltas.Count)
             return false;
         style = string.Join(';', parts);
+        return true;
+    }
+
+    // Measure only the span between markers. Hidden rows and columns contribute
+    // zero, using the same worksheet metrics as the drawing geometry writer.
+    private static bool TryPointDelta(
+        Sheet sheet, DrawingAnchorPoint old, DrawingAnchorPoint next, out decimal x, out decimal y)
+    {
+        x = y = 0;
+        if (old.Column >= CellAddress.MaxCol || next.Column >= CellAddress.MaxCol ||
+            old.Row >= CellAddress.MaxRow || next.Row >= CellAddress.MaxRow ||
+            old.ColumnOffsetEmu < 0 || old.RowOffsetEmu < 0)
+            return false;
+
+        var firstColumn = Math.Min(old.Column, next.Column);
+        var firstRow = Math.Min(old.Row, next.Row);
+        var columnSpan = WorksheetMetricSpanCalculator.SumColumnPixels(
+            sheet, firstColumn + 1, Math.Max(old.Column, next.Column) - firstColumn);
+        var rowSpan = WorksheetMetricSpanCalculator.SumRowPixels(
+            sheet, firstRow + 1, Math.Max(old.Row, next.Row) - firstRow);
+        if (!double.IsFinite(columnSpan) || !double.IsFinite(rowSpan) ||
+            columnSpan < 0 || rowSpan < 0 || columnSpan > 1e12 || rowSpan > 1e12)
+            return false;
+
+        var columnPixels = (decimal)Math.Round(columnSpan, 8, MidpointRounding.AwayFromZero);
+        var rowPixels = (decimal)Math.Round(rowSpan, 8, MidpointRounding.AwayFromZero);
+        x = (next.Column < old.Column ? -columnPixels : columnPixels) +
+            ((decimal)next.ColumnOffsetEmu - old.ColumnOffsetEmu) / EmusPerPixel;
+        y = (next.Row < old.Row ? -rowPixels : rowPixels) +
+            ((decimal)next.RowOffsetEmu - old.RowOffsetEmu) / EmusPerPixel;
         return true;
     }
 }
