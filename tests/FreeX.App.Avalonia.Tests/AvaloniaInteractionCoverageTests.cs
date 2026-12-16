@@ -70,14 +70,14 @@ public sealed class AvaloniaInteractionCoverageTests
         // ships that FreeX was missing. The Insert Form Controls group adds one dropdown and seven
         // menu commands. The Data tab Analysis group adds Data Analysis; Home > Copy adds Copy as Picture; Home > Underline adds its Underline and Double Underline menu.
         // Insert adds one Recommended PivotTables dropdown alongside the blank PivotTable command.
-        Assert.Equal(664, rows.Length);
-        Assert.Equal(314, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
+        Assert.Equal(665, rows.Length);
+        Assert.Equal(315, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
         Assert.Equal(350, rows.Count(row => row.Kind == nameof(RibbonMenuItem)));
-        Assert.Equal(626, rows.Select(row => row.CommandId).Distinct().Count());
+        Assert.Equal(627, rows.Select(row => row.CommandId).Distinct().Count());
         Assert.Equal(77, definition.Tabs.Sum(tab => tab.Groups.Count));
 
         var runner = File.ReadAllText(RepoFile("tools", "Run-FreeXLinuxInteractionValidation.ps1"));
-        Assert.Contains("$authoritativeRibbonBindingRowCount = 664", runner, StringComparison.Ordinal);
+        Assert.Contains("$authoritativeRibbonBindingRowCount = 665", runner, StringComparison.Ordinal);
         Assert.Contains("$authoritativeCollapsedRibbonGroupRowCount = 77", runner, StringComparison.Ordinal);
     }
 
@@ -119,7 +119,7 @@ public sealed class AvaloniaInteractionCoverageTests
                     ribbonOnly: false,
                     coreSection: "ribbon-bindings");
 
-                Assert.Equal(664, results.Count(result => result.Category == "ribbon-command"));
+                Assert.Equal(665, results.Count(result => result.Category == "ribbon-command"));
                 Assert.Equal(77, results.Count(result => result.Category == "ribbon-collapsed-group"));
                 Assert.Equal(741, results.Count);
                 Assert.All(results, result => Assert.Equal("passed", result.Status));
