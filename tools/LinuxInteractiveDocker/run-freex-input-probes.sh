@@ -4293,9 +4293,9 @@ probe_outline_column_group_physical() {
         outline_toggle_visible "$output/outline-columns-expanded.png" "$toggle_x" "$toggle_y" || controls_visible=false
     fi
 
-    column2_value="$(copy_cell_formula_by_address B2 || true)"
-    column3_value="$(copy_cell_formula_by_address C2 || true)"
-    column4_value="$(copy_cell_formula_by_address D2 || true)"
+    column2_value="$(copy_cell_formula_by_keyboard 1 1 || true)"
+    column3_value="$(copy_cell_formula_by_keyboard 2 1 || true)"
+    column4_value="$(copy_cell_formula_by_keyboard 3 1 || true)"
     if [[ "$column2_value" == "OutlineColumn2" && "$column3_value" == "OutlineColumn3" && "$column4_value" == "OutlineColumn4" ]]; then
         values_restored=true
     fi
