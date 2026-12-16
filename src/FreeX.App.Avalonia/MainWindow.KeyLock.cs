@@ -18,6 +18,7 @@ public sealed partial class MainWindow
     private bool _isCapsLockToggleOnForShell;
     private bool _isNumLockToggleOnForShell;
     private DispatcherTimer? _macOsKeyLockRefreshTimer;
+    private DispatcherTimer? _linuxKeyLockRefreshTimer;
 
     /// <summary>Flips the tracked toggle state for a CapsLock/NumLock key-down; no-op for any other key.</summary>
     private void UpdateKeyLockToggleState(Key key)
@@ -39,6 +40,17 @@ public sealed partial class MainWindow
     private void ResyncKeyLockToggleStateFromOs()
     {
         EnsureMacOsKeyLockRefresh();
+        EnsureLinuxKeyLockRefresh();
+        if (OperatingSystem.IsLinux())
+        {
+            if (X11KeyLockState.TryGetToggleStates(out var linuxCapsLockOn, out var linuxNumLockOn))
+            {
+                _isCapsLockToggleOnForShell = linuxCapsLockOn;
+                _isNumLockToggleOnForShell = linuxNumLockOn;
+            }
+            return;
+        }
+
         if (TryGetOsKeyToggleState(Key.CapsLock) is { } capsLockOn)
             _isCapsLockToggleOnForShell = capsLockOn;
         if (TryGetOsKeyToggleState(Key.NumLock) is { } numLockOn)
@@ -59,6 +71,28 @@ public sealed partial class MainWindow
         };
         timer.Tick += (_, _) => RefreshKeyLockIndicators();
         _macOsKeyLockRefreshTimer = timer;
+        Activated += (_, _) => timer.Start();
+        Deactivated += (_, _) => timer.Stop();
+        Closed += (_, _) => timer.Stop();
+        if (IsActive)
+            timer.Start();
+    }
+
+    private void EnsureLinuxKeyLockRefresh()
+    {
+        if (!OperatingSystem.IsLinux() || _linuxKeyLockRefreshTimer is not null)
+            return;
+
+        // XKB exposes the current lock state even when the lock was toggled outside this app.
+        // Poll while active so the status bar matches WPF's OS query without keeping a timer
+        // alive for background workbook windows. On Wayland sessions without XWayland, the
+        // query returns null and the existing key-down tracking remains the fallback.
+        var timer = new DispatcherTimer(DispatcherPriority.Background)
+        {
+            Interval = TimeSpan.FromMilliseconds(250),
+        };
+        timer.Tick += (_, _) => RefreshKeyLockIndicators();
+        _linuxKeyLockRefreshTimer = timer;
         Activated += (_, _) => timer.Start();
         Deactivated += (_, _) => timer.Stop();
         Closed += (_, _) => timer.Stop();

@@ -137,8 +137,13 @@ public sealed partial class MainWindow
 
     private void BlockWorksheetKeyboardShortcutsWhileBackstageVisible(object? sender, KeyEventArgs e)
     {
-        if (_backstageOverlay.IsVisible && !IsBackstageTextEntryKey(e))
-            e.Handled = true;
+        if (!_backstageOverlay.IsVisible || IsBackstageTextEntryKey(e))
+            return;
+
+        if (e.Key == Key.Escape)
+            HideBackstageOverlay();
+
+        e.Handled = true;
     }
 
     // True while the File screen is open: every key then belongs to it, never to the worksheet.
@@ -201,8 +206,8 @@ public sealed partial class MainWindow
         };
     }
 
-    // The shared Share description names the Windows share UI; this shell opens the platform share
-    // sheet (macOS Share Sheet), so the rail tooltip names that instead of "Windows Share".
+    // The shared Share description names the Windows share UI; this shell opens the platform's
+    // available share action, so the rail tooltip names that instead of "Windows Share".
     private string? ResolveLiveBackstageTooltipDescription(FreeXBackstageNavigationEntry navigation)
     {
         var description = FreeXBackstageTextValue.ResolveOptionalKey(

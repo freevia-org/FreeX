@@ -1,5 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Automation.Peers;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
 using Avalonia.Input;
@@ -237,13 +238,68 @@ public sealed partial class MainWindow
         AutomationProperties.SetAutomationId(luminositySlider, "CustomLuminositySlider");
 
         var swatchButtons = new List<(Button Button, CellColor Color)>();
+        var swatchAutomationNames = new Dictionary<Button, string>();
         Button? firstSwatchButton = null;
         Button? selectedSwatchButton = null;
+        const string SelectedSwatchItemStatus = "Selected";
+        const string NotSelectedSwatchItemStatus = "Not selected";
 
         void SetSwatchSelectionState(Button button, bool isSelected)
         {
             button.BorderBrush = isSelected ? Brushes.Black : Brushes.Gray;
             button.BorderThickness = new Thickness(isSelected ? 2 : 1);
+
+            var status = isSelected ? SelectedSwatchItemStatus : NotSelectedSwatchItemStatus;
+            var previousStatus = AutomationProperties.GetItemStatus(button);
+            if (!string.Equals(previousStatus, status, StringComparison.Ordinal))
+                AutomationProperties.SetItemStatus(button, status);
+
+            var previousName = AutomationProperties.GetName(button);
+            if (OperatingSystem.IsLinux() && swatchAutomationNames.TryGetValue(button, out var baseName))
+            {
+                // Avalonia's ItemStatus attached property is not exposed through AT-SPI, so Linux
+                // screen readers need the selection state in the accessible name itself.
+                var name = $"{baseName} ({status})";
+                if (!string.Equals(previousName, name, StringComparison.Ordinal))
+                {
+                    if (button is MoreColorsSwatchButton linuxSwatchButton)
+                        linuxSwatchButton.LinuxAccessibleName = name;
+                    AutomationProperties.SetName(button, name);
+                }
+            }
+
+            if (!button.IsLoaded)
+                return;
+
+            var currentName = AutomationProperties.GetName(button);
+            if (string.Equals(previousStatus, status, StringComparison.Ordinal) &&
+                string.Equals(previousName, currentName, StringComparison.Ordinal))
+            {
+                return;
+            }
+
+            try
+            {
+                var peer = ControlAutomationPeer.FromElement(button)
+                    ?? ControlAutomationPeer.CreatePeerForElement(button);
+                if (!string.Equals(previousStatus, status, StringComparison.Ordinal))
+                {
+                    peer?.RaisePropertyChangedEvent(
+                        AutomationElementIdentifiers.ItemStatusProperty,
+                        previousStatus,
+                        status);
+                }
+                if (!string.Equals(previousName, currentName, StringComparison.Ordinal))
+                {
+                    peer?.RaisePropertyChangedEvent(
+                        AutomationElementIdentifiers.NameProperty,
+                        previousName,
+                        currentName);
+                }
+            }
+            catch (InvalidOperationException)
+            {
+            }
         }
 
         void MarkSelectedSwatch(Button? button)
@@ -302,7 +358,7 @@ public sealed partial class MainWindow
         Button CreateSwatchButton(CellColorSwatch swatch, string groupName, bool isSpectrumSwatch)
         {
             var swatchColor = swatch.Color;
-            var swatchButton = new Button
+            var swatchButton = new MoreColorsSwatchButton
             {
                 MinHeight = swatchHeight,
                 Margin = new Thickness(2),
@@ -329,10 +385,11 @@ public sealed partial class MainWindow
             }
 
             ToolTip.SetTip(swatchButton, UiText.Format("ColorPicker_GroupSwatchToolTip", groupName, swatch.Hex));
-            AutomationProperties.SetName(
-                swatchButton,
-                UiText.Format("ColorPicker_GroupSwatchAutomationName", groupName, swatch.Hex));
+            var automationName = UiText.Format("ColorPicker_GroupSwatchAutomationName", groupName, swatch.Hex);
+            AutomationProperties.SetName(swatchButton, automationName);
+            swatchAutomationNames.Add(swatchButton, automationName);
             AutomationProperties.SetHelpText(swatchButton, UiText.Get("ColorPicker_SwatchHelpText"));
+            SetSwatchSelectionState(swatchButton, isSelected: false);
             swatchButton.Click += (_, _) =>
             {
                 MarkSelectedSwatch(swatchButton);
@@ -649,4 +706,21 @@ public sealed partial class MainWindow
 
     private static bool TryParseHex(string? text, out CellColor color) =>
         CellColorPalettePlanner.TryParseHexColor(text, out color);
+}
+
+/// <summary>Exposes the live selection suffix through Linux's AT-SPI name property.</summary>
+internal sealed class MoreColorsSwatchButton : Button
+{
+    internal string? LinuxAccessibleName { get; set; }
+
+    protected override Type StyleKeyOverride => typeof(Button);
+
+    protected override AutomationPeer OnCreateAutomationPeer() => new MoreColorsSwatchAutomationPeer(this);
+
+    private sealed class MoreColorsSwatchAutomationPeer(MoreColorsSwatchButton owner)
+        : ButtonAutomationPeer(owner)
+    {
+        protected override string? GetNameCore() =>
+            OperatingSystem.IsLinux() ? owner.LinuxAccessibleName : base.GetNameCore();
+    }
 }

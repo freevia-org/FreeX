@@ -12,6 +12,7 @@ using Avalonia.Input;
 using Avalonia.Input.Platform;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
+using Avalonia.LogicalTree;
 using Avalonia.Media;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
@@ -572,7 +573,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // from the WPF host's _functionAutocompletePopup/_functionAutocompleteListBox (MainWindow.Editing.cs)
     // so typing "=SU" shows the SUM/SUMIF/... dropdown here too, not only on Windows.
     private Popup? _functionAutocompletePopup;
-    private ListBox? _functionAutocompleteListBox;
+    private Border? _functionAutocompletePopupSurface;
+    private StackPanel? _functionAutocompleteItemsPanel;
+    private TextBox? _functionAutocompleteEditor;
+    private TopLevel? _functionAutocompletePopupTopLevel;
+    private readonly List<Button> _functionAutocompleteRowButtons = [];
+    private IReadOnlyList<string> _functionAutocompleteCandidates = [];
+    private int _functionAutocompleteSelectedIndex;
+    private int _functionAutocompleteFirstVisibleIndex;
+    private const int FunctionAutocompleteVisibleRowCount = 10;
     private bool FunctionAutocompleteIsOpen => _functionAutocompletePopup?.IsOpen == true;
     private Popup? _cellAddressAutocompletePopup;
     private Border? _cellAddressAutocompleteSurface;
@@ -1100,6 +1109,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         ApplyWindowIcon();
         Width = 1120;
         Height = 720;
+        // The WPF host's main-window XAML starts maximized. Match that first-run workspace on
+        // Linux, where this Avalonia host is the shipping desktop shell, while retaining the
+        // platform's floating-window default on macOS.
+        if (OperatingSystem.IsLinux())
+            WindowState = WindowState.Maximized;
         MinWidth = 820;
         MinHeight = 520;
         Background = WindowBackground;
@@ -1785,6 +1799,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             Body: root,
             TitleBarBackground: TitleBarSurface,
             TitleBarForeground: TitleBarForeground));
+        if (OperatingSystem.IsLinux())
+            windowFrame.TitleText.IsVisible = false;
         PopulateQuickAccessToolbar(windowFrame.QatHost, belowRibbonQatHost);
         return windowFrame.Root;
     }
@@ -3725,16 +3741,24 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formulaBox.BorderThickness = new Thickness(1);
         _formulaBox.GotFocus += FormulaBox_GotFocus;
         _formulaBox.KeyDown += FormulaBox_KeyDown;
-        _formulaBox.AddHandler(InputElement.KeyDownEvent, FormulaBox_ExpandedEnterKeyDown, RoutingStrategies.Tunnel);
+        _formulaBox.AddHandler(
+            InputElement.KeyDownEvent,
+            FormulaBox_ExpandedEnterKeyDown,
+            RoutingStrategies.Tunnel,
+            handledEventsToo: true);
         _formulaBox.PropertyChanged += (_, args) =>
         {
             if (_isApplyingFormulaBoxText ||
-                (args.Property != TextBox.SelectionStartProperty && args.Property != TextBox.SelectionEndProperty))
+                (args.Property != TextBox.CaretIndexProperty &&
+                 args.Property != TextBox.SelectionStartProperty &&
+                 args.Property != TextBox.SelectionEndProperty))
             {
                 return;
             }
 
             ClearFormulaReferenceEntrySpanIfCaretLeftReference(_formulaBox);
+            RefreshFormulaFunctionAutocomplete(_formulaBox);
+            RefreshFormulaSignatureHelp(_formulaBox);
         };
         _formulaBox.TextChanged += FormulaBox_TextChanged;
         AutomationProperties.SetAutomationId(_formulaBox, "FormulaBox");
@@ -9922,11 +9946,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
         };
         AutomationProperties.SetAutomationId(editor, "WorksheetInlineCellEditor");
+        AutomationProperties.SetName(
+            editor,
+            UiText.Format("MainWindow_AutomationName_InlineCellEditorFormat", FormatCellReference(address)));
         editor.TextInput += (_, args) => InlineCellEditor_TextInput(address, editor, args);
         editor.PropertyChanged += (_, args) =>
         {
             if (!Equals(_inlineCellEditAddress, address) || !ReferenceEquals(_inlineCellEditor, editor) ||
-                (args.Property != TextBox.SelectionStartProperty && args.Property != TextBox.SelectionEndProperty))
+                (args.Property != TextBox.CaretIndexProperty &&
+                 args.Property != TextBox.SelectionStartProperty &&
+                 args.Property != TextBox.SelectionEndProperty))
             {
                 return;
             }
@@ -9934,7 +9963,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _inlineCellEditSelectionStart = editor.SelectionStart;
             _inlineCellEditSelectionEnd = editor.SelectionEnd;
             if (!_isApplyingFormulaBoxText)
+            {
                 ClearFormulaReferenceEntrySpanIfCaretLeftReference(editor);
+                RefreshFormulaFunctionAutocomplete(editor);
+                RefreshFormulaSignatureHelp(editor);
+            }
         };
         editor.TextChanged += (_, _) =>
         {
@@ -10618,6 +10651,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var formulaCell = _session.FormulaEditAddress;
         if (editor is null || formulaCell is null)
             return false;
+
+        // Point mode can reach this route after the selected worksheet changed while the source
+        // formula edit stayed open. Keep the edit attached to its source cell, but make the
+        // referenced sheet active before applying the highlighted selection.
+        if (_session.ActiveSheet.Id != range.Start.Sheet &&
+            !_session.SelectSheetForFormulaEdit(range.Start.Sheet))
+        {
+            return false;
+        }
 
         var text = editor.Text ?? "";
         var (selectionStart, selectionLength) = GetFormulaEditorSelection(editor, text.Length);
@@ -11871,18 +11913,56 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private void ShowFormulaFunctionAutocomplete(TextBox editor, IReadOnlyList<string> candidates)
     {
         EnsureFunctionAutocompletePopup();
-        _functionAutocompleteListBox!.ItemsSource = candidates;
-        _functionAutocompleteListBox.SelectedIndex = 0;
+        _functionAutocompleteEditor = editor;
+        _functionAutocompleteCandidates = candidates;
+        _functionAutocompleteSelectedIndex = 0;
+        _functionAutocompleteFirstVisibleIndex = 0;
+        RenderFunctionAutocompleteRows(editor);
 
         _functionAutocompletePopup!.PlacementTarget = editor;
         _functionAutocompletePopup.Placement = PlacementMode.BottomEdgeAlignedLeft;
+        if (editor.GetVisualDescendants().OfType<TextPresenter>().FirstOrDefault() is { } presenter)
+        {
+            var caret = presenter.TextLayout.HitTestTextPosition(editor.CaretIndex);
+            if (presenter.TranslatePoint(new Point(caret.Right, caret.Bottom), editor) is { } caretPoint)
+            {
+                _functionAutocompletePopup.HorizontalOffset = caretPoint.X;
+                _functionAutocompletePopup.VerticalOffset = caretPoint.Y;
+            }
+        }
         _functionAutocompletePopup.IsOpen = true;
+        var popup = _functionAutocompletePopup;
+        if (_functionAutocompletePopupSurface is { } surface &&
+            TopLevel.GetTopLevel(surface) is { } popupTopLevel &&
+            !ReferenceEquals(_functionAutocompletePopupTopLevel, popupTopLevel))
+        {
+            _functionAutocompletePopupTopLevel?.RemoveHandler(
+                InputElement.KeyDownEvent,
+                FunctionAutocompletePopupTopLevel_KeyDown);
+            popupTopLevel.AddHandler(
+                InputElement.KeyDownEvent,
+                FunctionAutocompletePopupTopLevel_KeyDown,
+                RoutingStrategies.Tunnel,
+                handledEventsToo: true);
+            _functionAutocompletePopupTopLevel = popupTopLevel;
+        }
+        Dispatcher.UIThread.Post(
+            () =>
+            {
+                if (popup.IsOpen)
+                    popup.Child?.UpdateLayout();
+            },
+            DispatcherPriority.Loaded);
     }
 
     private void HideFormulaFunctionAutocomplete()
     {
         if (_functionAutocompletePopup is not null)
             _functionAutocompletePopup.IsOpen = false;
+        _functionAutocompleteEditor = null;
+        _functionAutocompleteCandidates = [];
+        _functionAutocompleteFirstVisibleIndex = 0;
+        _functionAutocompleteItemsPanel?.Children.Clear();
         _formulaRangeEditingSession.ClearFunctionAutocomplete();
     }
 
@@ -11891,21 +11971,37 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (_functionAutocompletePopup is not null)
             return;
 
-        _functionAutocompleteListBox = new ListBox
+        _functionAutocompleteItemsPanel = new StackPanel { MinWidth = 160, Spacing = 0 };
+        _functionAutocompletePopupSurface = new Border
         {
-            MaxHeight = 220,
-            Focusable = false,
+            Background = Brushes.White,
+            BorderBrush = Brushes.Gray,
+            BorderThickness = new Thickness(1),
+            MinWidth = 162,
+            Child = _functionAutocompleteItemsPanel,
         };
-        AutomationProperties.SetAutomationId(_functionAutocompleteListBox, "FormulaFunctionAutocompleteList");
+        AutomationProperties.SetAutomationId(_functionAutocompletePopupSurface, "FormulaFunctionAutocompleteList");
+        _functionAutocompletePopupSurface.PointerWheelChanged += (_, args) =>
+        {
+            if (_functionAutocompleteCandidates.Count <= FunctionAutocompleteVisibleRowCount || args.Delta.Y == 0)
+                return;
+
+            var maximumFirst = Math.Max(0, _functionAutocompleteCandidates.Count - FunctionAutocompleteVisibleRowCount);
+            var step = args.Delta.Y > 0 ? -3 : 3;
+            _functionAutocompleteFirstVisibleIndex = Math.Clamp(_functionAutocompleteFirstVisibleIndex + step, 0, maximumFirst);
+            var lastVisible = Math.Min(
+                _functionAutocompleteCandidates.Count - 1,
+                _functionAutocompleteFirstVisibleIndex + FunctionAutocompleteVisibleRowCount - 1);
+            _functionAutocompleteSelectedIndex = Math.Clamp(_functionAutocompleteSelectedIndex, _functionAutocompleteFirstVisibleIndex, lastVisible);
+            if (_functionAutocompleteEditor is { } editor)
+                RenderFunctionAutocompleteRows(editor);
+            args.Handled = true;
+        };
         _functionAutocompletePopup = new Popup
         {
-            Child = new Border
-            {
-                Background = Brushes.White,
-                BorderBrush = Brushes.Gray,
-                BorderThickness = new Thickness(1),
-                Child = _functionAutocompleteListBox,
-            },
+            Child = _functionAutocompletePopupSurface,
+            ShouldUseOverlayLayer = false,
+            WindowManagerAddShadowHint = false,
             IsLightDismissEnabled = false,
         };
     }
@@ -11922,14 +12018,96 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         return _formulaRangeEditingSession.ExecuteFunctionAutocompleteKey(
             FormulaBarAvaloniaInputAdapter.ToFormulaEditorKey(key),
-            _functionAutocompleteListBox!.SelectedIndex,
-            index => _functionAutocompleteListBox.SelectedIndex = index,
+            _functionAutocompleteSelectedIndex,
+            SetFunctionAutocompleteSelection,
             _ =>
             {
-                if (_functionAutocompleteListBox.SelectedItem is string chosen)
+                if (_functionAutocompleteSelectedIndex >= 0 &&
+                    _functionAutocompleteSelectedIndex < _functionAutocompleteCandidates.Count)
+                {
+                    var chosen = _functionAutocompleteCandidates[_functionAutocompleteSelectedIndex];
                     CommitFunctionAutocomplete(editor, chosen);
+                }
             },
             HideFormulaFunctionAutocomplete);
+    }
+
+    private void FunctionAutocompletePopupTopLevel_KeyDown(object? sender, KeyEventArgs args)
+    {
+        if (_functionAutocompleteEditor is { } editor && HandleFunctionAutocompleteKeyDown(editor, args.Key))
+            args.Handled = true;
+    }
+
+    private void SetFunctionAutocompleteSelection(int index)
+    {
+        if (index < 0 || index >= _functionAutocompleteCandidates.Count)
+            return;
+
+        _functionAutocompleteSelectedIndex = index;
+        var oldFirstVisibleIndex = _functionAutocompleteFirstVisibleIndex;
+        var lastVisibleIndex = _functionAutocompleteFirstVisibleIndex + FunctionAutocompleteVisibleRowCount - 1;
+        if (index < _functionAutocompleteFirstVisibleIndex)
+            _functionAutocompleteFirstVisibleIndex = index;
+        else if (index > lastVisibleIndex)
+            _functionAutocompleteFirstVisibleIndex = index - FunctionAutocompleteVisibleRowCount + 1;
+        if (oldFirstVisibleIndex != _functionAutocompleteFirstVisibleIndex && _functionAutocompleteEditor is { } editor)
+            RenderFunctionAutocompleteRows(editor);
+        else
+            UpdateFunctionAutocompleteSelectionVisual();
+    }
+
+    private void RenderFunctionAutocompleteRows(TextBox editor)
+    {
+        var itemsPanel = _functionAutocompleteItemsPanel;
+        if (itemsPanel is null || _functionAutocompleteCandidates.Count == 0)
+            return;
+
+        itemsPanel.Children.Clear();
+        _functionAutocompleteRowButtons.Clear();
+        var endIndex = Math.Min(
+            _functionAutocompleteCandidates.Count,
+            _functionAutocompleteFirstVisibleIndex + FunctionAutocompleteVisibleRowCount);
+        for (var index = _functionAutocompleteFirstVisibleIndex; index < endIndex; index++)
+        {
+            var candidate = _functionAutocompleteCandidates[index];
+            var row = new Button
+            {
+                Height = 22,
+                MinHeight = 22,
+                Padding = new Thickness(0),
+                BorderThickness = new Thickness(0),
+                HorizontalContentAlignment = AvaloniaHorizontalAlignment.Stretch,
+                Background = index == _functionAutocompleteSelectedIndex ? Brush(217, 234, 250) : Brushes.White,
+                Content = new TextBlock
+                {
+                    Text = candidate,
+                    FontFamily = FormulaBarFontFamily,
+                    FontSize = 13,
+                    Foreground = Brush(28, 38, 48),
+                    Padding = new Thickness(6, 0),
+                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    TextWrapping = TextWrapping.NoWrap,
+                },
+            };
+            AutomationProperties.SetAutomationId(row, $"FormulaFunctionAutocompleteItem{index}");
+            AutomationProperties.SetName(row, candidate);
+            row.PointerEntered += (_, _) => SetFunctionAutocompleteSelection(index);
+            row.Click += (_, _) => CommitFunctionAutocomplete(editor, candidate);
+            itemsPanel.Children.Add(row);
+            _functionAutocompleteRowButtons.Add(row);
+        }
+        itemsPanel.Height = (endIndex - _functionAutocompleteFirstVisibleIndex) * 22;
+    }
+
+    private void UpdateFunctionAutocompleteSelectionVisual()
+    {
+        for (var index = 0; index < _functionAutocompleteRowButtons.Count; index++)
+        {
+            var candidateIndex = _functionAutocompleteFirstVisibleIndex + index;
+            _functionAutocompleteRowButtons[index].Background = candidateIndex == _functionAutocompleteSelectedIndex
+                ? Brush(217, 234, 250)
+                : Brushes.White;
+        }
     }
 
     private void CommitFunctionAutocomplete(TextBox editor, string chosenName)
@@ -20497,8 +20675,22 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     /// </summary>
     private void FormulaBox_ExpandedEnterKeyDown(object? sender, KeyEventArgs e)
     {
-        if (e.Handled ||
-            e.Key != Key.Enter ||
+        if (e.Handled &&
+            (!FunctionAutocompleteIsOpen ||
+             e.Key is not (Key.Up or Key.Down or Key.Tab or Key.Enter or Key.Escape)))
+            return;
+
+        // Formula autocomplete lives in an Avalonia Popup, which can get its own X11 window and
+        // consume navigation keys before the TextBox's bubbling handler sees them. Claim the
+        // complete autocomplete key set in the formula box's tunnel route, matching WPF's
+        // PreviewKeyDown handling for Up/Down/Tab/Enter/Escape.
+        if (HandleFunctionAutocompleteKeyDown(_formulaBox, e.Key))
+        {
+            e.Handled = true;
+            return;
+        }
+
+        if (e.Key != Key.Enter ||
             !_formulaBox.AcceptsReturn ||
             e.KeyModifiers.HasFlag(KeyModifiers.Alt))
         {
@@ -22649,16 +22841,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AutomationProperties.SetAutomationId(changingCellBox, "GoalSeekChangingCellBox");
         AutomationProperties.SetHelpText(changingCellBox, UiText.Get("GoalSeek_ByChangingCellHelpText"));
 
-        var errorText = new TextBlock
-        {
-            Foreground = Brush(143, 74, 18),
-            TextWrapping = TextWrapping.Wrap,
-            IsVisible = false,
-        };
-        AutomationProperties.SetName(errorText, UiText.Get("GoalSeek_ValidationAutomationName"));
-        AutomationProperties.SetAutomationId(errorText, "GoalSeekErrorText");
-        AutomationProperties.SetHelpText(errorText, UiText.Get("GoalSeek_ValidationHelpText"));
-
         var okButton = new Button
         {
             Content = UiText.CreateAutomationName(UiText.Get("Common_Ok")),
@@ -22694,9 +22876,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             if (!parseResult.Success)
             {
                 var validation = GoalSeekStatusDialogPlanner.DescribeValidationError(parseResult);
-                errorText.Text = validation.Message.Resolve(UiText.Get, UiText.Format);
-                errorText.IsVisible = true;
-                ShowEditIssue(errorText.Text,
+                ShowEditIssue(validation.Message.Resolve(UiText.Get, UiText.Format),
                     GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));
                 return;
             }
@@ -22753,8 +22933,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AddGoalSeekField(body, row: 0, UiText.Get("GoalSeek_SetCell"), setCellBox, CreateGoalSeekPickerButton(setCellBox, "GoalSeekSetCellPickerButton"));
         AddGoalSeekField(body, row: 1, UiText.Get("GoalSeek_ToValue"), targetValueBox, pickerButton: null);
         AddGoalSeekField(body, row: 2, UiText.Get("GoalSeek_ByChangingCell"), changingCellBox, CreateGoalSeekPickerButton(changingCellBox, "GoalSeekChangingCellPickerButton"));
-        AddGridChild(body, errorText, 3, 0);
-        AvaloniaGrid.SetColumnSpan(errorText, 3);
         AddGridChild(body, buttonRow, 4, 0);
         AvaloniaGrid.SetColumnSpan(buttonRow, 3);
         dialog.Content = body;
@@ -28613,6 +28791,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     // that fails, a malformed hyperlink, a paste edge case) would take the app down mid-edit.
     private void MainWindow_KeyDown(object? sender, KeyEventArgs e)
     {
+        // X11 may deliver a window-targeted key event whose source is the top-level window rather
+        // than a Backstage child. Handle Escape here before the Backstage keyboard guard returns;
+        // child-originated Escape is still handled by AvaloniaBackstageFrame itself.
+        if (_backstageOverlay.IsVisible && e.Key == Key.Escape && !IsBackstageTextEntryKey(e))
+        {
+            HideBackstageOverlay();
+            e.Handled = true;
+            return;
+        }
+
         // Keys typed into the File screen's own text boxes reach here unhandled (so X11 still
         // delivers their characters); they must not drive worksheet shortcuts underneath.
         if (IsKeyForOpenBackstage())
@@ -28640,11 +28828,16 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (TryHandleWorkbookWindowSwitchShortcut(e))
             return;
 
-        if (TryHandleRibbonKeyTipInput(e))
-            return;
+        // WPF routes ribbon key tips only when focus is outside text editors. Keep the
+        // same boundary here, including standalone Alt tracking while key tip mode is active.
+        if (!IsTextEditingEventSource(e))
+        {
+            if (TryHandleRibbonKeyTipInput(e))
+                return;
 
-        if (TryHandleRibbonKeyTips(e))
-            return;
+            if (TryHandleRibbonKeyTips(e))
+                return;
+        }
 
         if (_backstageOverlay.IsVisible && e.Key == Key.Escape)
         {
@@ -28656,7 +28849,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (TryHandleSlicerTimelinePaneKey(e))
             return;
 
-        if (IsShellFocusCycleKey(e))
+        if (IsShellFocusCycleKey(e) && !IsTextEditingEventSource(e))
         {
             e.Handled = true;
             CycleShellFocus(reverse: e.KeyModifiers == KeyModifiers.Shift);
@@ -28665,7 +28858,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (IsOpenActiveDropdownShortcut(e))
         {
-            if (!_formulaBox.IsFocused)
+            if (!IsTextEditingEventSource(e))
             {
                 e.Handled = OpenActiveDropdown();
             }
@@ -28715,14 +28908,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (IsAutoSumShortcut(e))
+        if (IsAutoSumShortcut(e) && !IsTextEditingEventSource(e))
         {
             e.Handled = true;
             InsertAutoSumFormula("SUM");
             return;
         }
 
-        if (IsSelectVisibleCellsOnlyShortcut(e))
+        if (IsSelectVisibleCellsOnlyShortcut(e) && !IsTextEditingEventSource(e))
         {
             e.Handled = true;
             SelectGoToSpecial(GoToSpecialKind.VisibleCellsOnly);
@@ -28800,7 +28993,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 !e.KeyModifiers.HasFlag(KeyModifiers.Meta)) ||
             IsWorksheetNavigationKeyWithCommandModifier(e))
         {
-            if (e.Key == Key.F5)
+            if (e.Key == Key.F5 && !IsTextEditingEventSource(e))
             {
                 e.Handled = true;
                 await ShowGoToDialogAsync();
@@ -28933,11 +29126,11 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         }
 
-        if (_formulaBox.IsFocused &&
-            e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U or Key.D4 or Key.NumPad4 or Key.D5 or Key.NumPad5)
-        {
+        // WPF's MainWindow_KeyDown returns before the worksheet shortcut catalog for any focused
+        // TextBox or ComboBox. The Avalonia application-route dispatcher already applies this guard,
+        // and this fallback branch must do the same for shortcuts that it handles locally.
+        if (IsTextEditingEventSource(e))
             return;
-        }
 
         if (e.Key == Key.G && e.KeyModifiers == KeyModifiers.Meta)
         {
@@ -29035,8 +29228,17 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _formulaBox.IsFocused ||
         _inlineCellEditor?.IsFocused == true ||
         _textBoxInlineEditor?.IsFocused == true ||
-        args.Source is TextBox ||
-        args.Source is TextPresenter;
+        IsComboBoxKeyboardTarget(FocusManager?.GetFocusedElement()) ||
+        IsTextEditingEventTarget(args.Source);
+
+    private static bool IsTextEditingEventTarget(object? target) =>
+        target is TextBox or TextPresenter || IsComboBoxKeyboardTarget(target);
+
+    private static bool IsComboBoxKeyboardTarget(object? target) =>
+        target is Control control &&
+        (control is ComboBox ||
+         control.GetVisualAncestors().OfType<ComboBox>().Any() ||
+         control.GetLogicalAncestors().OfType<ComboBox>().Any());
 
     private bool OpenActiveDataValidationDropdown()
     {
@@ -29551,7 +29753,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void MainWindow_TextInput(object? sender, TextInputEventArgs e)
     {
-        if (e.Source is TextBox or TextPresenter ||
+        if (IsTextEditingEventTarget(e.Source) ||
+            IsComboBoxKeyboardTarget(FocusManager?.GetFocusedElement()) ||
             string.IsNullOrEmpty(e.Text))
             return;
 
@@ -30302,7 +30505,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         ShowShareStatus(FormatWorkbookShareStatus(refreshedPlan), isWarning: false);
         try
         {
-            var result = await _workbookShareSheetService.ShowShareSheetAsync(this, filePath);
+            var result = await _workbookShareSheetService.ShowShareSheetAsync(this, filePath, _session.Workbook.Name);
             if (result.WasShown)
             {
                 ShowShareStatus(

@@ -76,6 +76,10 @@ public sealed partial class MainWindow
             return Task.CompletedTask;
         }
 
+        // The WPF comments pane and chart-format pane share the right-hand layout column;
+        // opening Comments replaces the chart pane instead of showing both side by side.
+        CloseChartFormatPane();
+
         var surface = BuildCommentsListSurface(comments, closeRequested: null);
         _commentsPaneHost.Child = BuildCommentsPaneChrome(surface.Content);
         var hostWidth = CommentsPaneHostWidth();

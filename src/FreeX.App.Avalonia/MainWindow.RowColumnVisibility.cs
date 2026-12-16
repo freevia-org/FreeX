@@ -35,7 +35,7 @@ public sealed partial class MainWindow
     /// </summary>
     private bool TryHandleRowColumnVisibilityShortcut(KeyEventArgs e)
     {
-        if (_formulaBox.IsFocused)
+        if (IsTextEditingEventSource(e))
             return false;
 
         var control = e.KeyModifiers.HasFlag(KeyModifiers.Control);

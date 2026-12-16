@@ -2730,7 +2730,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(button, automationId);");
         source.Should().Contain("CreateGoalSeekPickerButton(setCellBox, \"GoalSeekSetCellPickerButton\")");
         source.Should().Contain("CreateGoalSeekPickerButton(changingCellBox, \"GoalSeekChangingCellPickerButton\")");
-        source.Should().Contain("AutomationProperties.SetAutomationId(errorText, \"GoalSeekErrorText\");");
+        source.Should().NotContain("GoalSeekErrorText");
+        source.Should().Contain("ShowEditIssue(validation.Message.Resolve(UiText.Get, UiText.Format),");
         source.Should().Contain("AutomationProperties.SetAutomationId(okButton, \"GoalSeekOkButton\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(cancelButton, \"GoalSeekCancelButton\");");
         source.Should().Contain("GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));");

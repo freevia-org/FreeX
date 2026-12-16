@@ -35,7 +35,7 @@ param(
 
     [string]$ExistingX11Manifest = "",
 
-    [ValidateSet("all", "inline-edit", "ribbon-formatting", "ribbon-number-format", "ribbon-font-family", "backstage-print", "sheet-tabs", "name-box-dropdown", "name-box-dropdown-parity", "pivot-field-list", "pivot-table-details-double-click", "autofilter-recalculation", "autofilter-sort-persistence", "autofilter-text-criteria-persistence", "autofilter-numeric-criteria-persistence", "autofilter-date-criteria-persistence", "autofilter-color-persistence", "autofilter-font-color-persistence", "autofilter-no-fill-persistence", "autofilter-mixed-type-persistence", "autofilter-multi-column-persistence", "autofilter-color-change-clear-persistence", "formula-whole-range-point", "formula-multi-area-point", "formula-multi-area-edit", "formula-reference-grip", "formula-3d-grip", "formula-3d-native-xlsx", "grid-drag", "grid-autofit", "split-pane-pointer", "outline-group", "outline-nested-group", "outline-nested-save-reopen", "outline-nested-filter-save-reopen")]
+    [ValidateSet("all", "inline-edit", "ribbon-formatting", "ribbon-number-format", "ribbon-font-family", "backstage-print", "native-file-picker-shortcuts", "context-clipboard", "sheet-tabs", "name-box-dropdown", "name-box-dropdown-parity", "pivot-field-list", "pivot-table-details-double-click", "autofilter-recalculation", "autofilter-sort-persistence", "autofilter-text-criteria-persistence", "autofilter-numeric-criteria-persistence", "autofilter-date-criteria-persistence", "autofilter-color-persistence", "autofilter-font-color-persistence", "autofilter-no-fill-persistence", "autofilter-mixed-type-persistence", "autofilter-multi-column-persistence", "autofilter-color-change-clear-persistence", "formula-whole-range-point", "formula-multi-area-point", "formula-multi-area-edit", "formula-reference-grip", "formula-3d-grip", "formula-3d-native-xlsx", "grid-drag", "grid-autofit", "split-pane-pointer", "outline-group", "outline-nested-group", "outline-nested-save-reopen", "outline-nested-filter-save-reopen")]
     [string]$PhysicalProbeSelector = "all",
 
     [string]$PhysicalDocumentPath = "",
@@ -1012,6 +1012,9 @@ function Start-ValidationSession {
     }
     if (-not [string]::IsNullOrWhiteSpace($DocumentPath)) {
         $startArguments.DocumentPath = $DocumentPath
+    } elseif ($HostMode -eq "Validation") {
+        # Managed probes create their own fixtures; opening the demo asynchronously races them.
+        $startArguments.NoDocument = $true
     }
     if ($SkipImageBuild -or $ReusePublishedPayload) { $startArguments.SkipImageBuild = $true }
     if ($SkipPublish -or $ReusePublishedPayload) { $startArguments.SkipPublish = $true }
@@ -1091,6 +1094,9 @@ function Read-CompletedJsonManifest {
                 }
 
                 $candidate = $raw | ConvertFrom-Json
+                if (-not [string]::IsNullOrWhiteSpace([string]$candidate.error)) {
+                    throw "interaction runner reported an error: $($candidate.error)"
+                }
                 Start-Sleep -Milliseconds 100
                 $stableInfo = Get-Item -LiteralPath $Path
                 if ($stableInfo.Length -ne $after.Length -or
@@ -1118,6 +1124,10 @@ function Read-CompletedJsonManifest {
                 }
                 return $candidate
             } catch {
+                if ($null -ne $candidate -and
+                    -not [string]::IsNullOrWhiteSpace([string]$candidate.error)) {
+                    throw "interaction runner reported an error: $($candidate.error)"
+                }
                 $lastError = $_.Exception.Message
             }
         } else {
@@ -1338,8 +1348,8 @@ function Assert-ManifestResultShape {
             }
         }
         "shortcuts" {
-            if (@($results | Where-Object category -eq "keyboard-shortcut").Count -ne 79 -or
-                @($results | Where-Object category -eq "shortcut-scenario").Count -ne 276) {
+            if (@($results | Where-Object category -eq "keyboard-shortcut").Count -ne 85 -or
+                @($results | Where-Object category -eq "shortcut-scenario").Count -ne 284) {
                 throw "Shortcut section result counts are not authoritative."
             }
         }
@@ -1789,6 +1799,8 @@ try {
 
     $requiredPhysicalProbeIds = if ($PhysicalProbeSelector -eq "inline-edit") {
         @("inline-edit-f2-enter-commit")
+    } elseif ($PhysicalProbeSelector -eq "context-clipboard") {
+        @("worksheet-context-copy-physical", "worksheet-context-clear-physical", "clipboard-copy-paste-roundtrip", "clipboard-cut-paste-roundtrip")
     } elseif ($PhysicalProbeSelector -eq "ribbon-formatting") {
         @("ribbon-home-bold-keytip-physical")
     } elseif ($PhysicalProbeSelector -eq "ribbon-number-format") {
@@ -1843,6 +1855,10 @@ try {
         @(
             "backstage-print-ctrl-shift-f12-cancel"
         )
+    } elseif ($PhysicalProbeSelector -eq "native-file-picker-shortcuts") {
+        @("native-save-as-f12-cancel", "native-open-ctrl-f12-cancel")
+    } elseif ($PhysicalProbeSelector -eq "sheet-tabs") {
+        @("sheet-tab-overflow-create-physical", "sheet-tab-overflow-navigation-physical", "sheet-tab-overflow-activate-dialog-physical", "sheet-tab-drag-reorder-physical")
     } elseif ($PhysicalProbeSelector -eq "formula-3d-grip") {
         @(
             "formula-bar-point-mode-3d-sheet-range-grip"
@@ -1950,6 +1966,8 @@ try {
     })
     $artifactRequiredPhysicalProbeIds = if ($PhysicalProbeSelector -eq "inline-edit") {
         @("inline-edit-f2-enter-commit")
+    } elseif ($PhysicalProbeSelector -eq "context-clipboard") {
+        @("worksheet-context-copy-physical", "worksheet-context-clear-physical", "clipboard-copy-paste-roundtrip", "clipboard-cut-paste-roundtrip")
     } elseif ($PhysicalProbeSelector -eq "ribbon-formatting") {
         @("ribbon-home-bold-keytip-physical")
     } elseif ($PhysicalProbeSelector -eq "ribbon-number-format") {
@@ -1960,6 +1978,10 @@ try {
         @("name-box-dropdown-parity-native-crop")
     } elseif ($PhysicalProbeSelector -eq "backstage-print") {
         @("backstage-print-ctrl-shift-f12-cancel")
+    } elseif ($PhysicalProbeSelector -eq "native-file-picker-shortcuts") {
+        @("native-save-as-f12-cancel", "native-open-ctrl-f12-cancel")
+    } elseif ($PhysicalProbeSelector -eq "sheet-tabs") {
+        @("sheet-tab-overflow-create-physical", "sheet-tab-overflow-navigation-physical", "sheet-tab-overflow-activate-dialog-physical", "sheet-tab-drag-reorder-physical")
     } elseif ($PhysicalProbeSelector -eq "name-box-dropdown") {
         @(
             "name-box-dropdown-keyboard-physical",

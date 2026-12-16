@@ -56,6 +56,12 @@ artifact_json() {
         token="${token#${token%%[![:space:]]*}}"
         token="${token%${token##*[![:space:]]}}"
         [[ -z "$token" ]] && continue
+        # A failed probe may stop before all of its planned screenshots are captured. Keep
+        # manifest artifact references truthful while still passing unsafe names through so
+        # the schema validator can reject them.
+        if [[ "$token" =~ ^[A-Za-z0-9._-]+$ && ! -s "$output/$token" ]]; then
+            continue
+        fi
         if $first; then first=false; else printf ','; fi
         printf '"%s"' "$(json_escape "$token")"
     done
@@ -150,6 +156,16 @@ focus_app() {
     fi
     xdotool windowfocus "$window_id" 2>/dev/null || true
     sleep 0.12
+}
+
+focus_formula_bar() {
+    # The formula editor sits about 2.5 calibrated grid rows above A1. Ctrl+F2 is
+    # Excel's Print Preview route, so physical probes must focus the actual editor.
+    local x="$((window_x + window_width / 3))"
+    local y="$((a1_y - cell_height * 5 / 2))"
+    focus_app
+    xdotool_mousemove_sync "$x" "$y" click 1
+    sleep 0.1
 }
 
 wait_for_expected_document() {
@@ -256,13 +272,12 @@ wait_for_clipboard() {
 set_cell_text() {
     local column_offset="$1" row_offset="$2" address="$3" value="$4"
     select_cell "$column_offset" "$row_offset" "$address" || return 1
-    send_key F2
-    send_key ctrl+a
-    # xdotool type with an empty string is a no-op; erase explicitly so an empty
-    # destination is genuinely seeded as empty.
-    send_key BackSpace
     if [[ -n "$value" ]]; then
+        # Typing into a selected cell replaces its previous value, matching normal
+        # spreadsheet entry and avoiding timing-sensitive Ctrl+A in a newly opened editor.
         type_text "$value"
+    else
+        send_key Delete
     fi
     send_key Return
 }
@@ -598,16 +613,14 @@ copy_cell_formula_by_address() {
 
     # A Go To target may be hidden by an outline/filter. Read its authoritative formula field;
     # F2 would instead attach the inline editor to the current visible slot. Go To can also leave
-    # the owner unmaximized, so restore the calibrated window geometry first. Ctrl+F2 is the
-    # production keyboard contract for focusing the formula field and avoids outline-dependent
-    # pointer coordinates.
+    # the owner unmaximized, so restore the calibrated window geometry first.
     if ! restore_calibrated_window_geometry; then
         stop_clipboard_sentinel
         send_key Escape
         send_key ctrl+Home
         return 1
     fi
-    send_key ctrl+F2
+    focus_formula_bar
     xdotool key --clearmodifiers --delay "$input_delay_ms" ctrl+a
     xdotool key --clearmodifiers --delay "$input_delay_ms" ctrl+c
     for _ in $(seq 1 10); do
@@ -708,7 +721,7 @@ probe_formula_bar_point_mode_whole_range() {
     # Whole column: physical column-header input in a live formula-bar edit.
     capture "formula-whole-range-column-before.png"
     if select_cell 6 9 G10; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM()"
         send_key Left
@@ -723,9 +736,7 @@ probe_formula_bar_point_mode_whole_range() {
         if [[ "$column_formula_bar" == "=SUM(B:B)" ]]; then
             column_active=true
         fi
-        # Ctrl+A/C can reopen function autocomplete. Close only that popup so
-        # Enter reaches the formula commit path instead of accepting BAHTTEXT.
-        send_key Escape
+        # The formula bar remains in edit mode after its text is copied; Enter commits it.
         send_key Return
         column_cell_formula="$(copy_cell_formula 6 9 G10 || true)"
         capture "formula-whole-range-column-committed.png"
@@ -737,7 +748,7 @@ probe_formula_bar_point_mode_whole_range() {
     # Whole row: use a fresh formula-bar edit so the row-header click is independently proven.
     capture "formula-whole-range-row-before.png"
     if select_cell 6 10 G11; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM()"
         send_key Left
@@ -752,7 +763,6 @@ probe_formula_bar_point_mode_whole_range() {
         if [[ "$row_formula_bar" == "=SUM(3:3)" ]]; then
             row_active=true
         fi
-        send_key Escape
         send_key Return
         row_cell_formula="$(copy_cell_formula 6 10 G11 || true)"
         capture "formula-whole-range-row-committed.png"
@@ -765,7 +775,7 @@ probe_formula_bar_point_mode_whole_range() {
     # never committed by reading the destination cell after cleanup.
     capture "formula-whole-range-select-all-before.png"
     if select_cell 6 11 G12; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM()"
         send_key Left
@@ -1620,12 +1630,57 @@ outline_gutter_size() {
 }
 
 set_expected_outline_origin() {
-    local expected_row_depth="$1" expected_column_depth="$2" evidence="${3:-}"
-    a1_x=$((worksheet_base_a1_x + $(outline_gutter_size "$expected_row_depth")))
-    a1_y=$((worksheet_base_a1_y + $(outline_gutter_size "$expected_column_depth")))
-    if [[ -n "$evidence" ]]; then
-        capture "$evidence"
+    local _expected_row_depth="$1" _expected_column_depth="$2" evidence="${3:-outline-origin-recalibration.png}"
+    local row_gutter=0 column_gutter=0
+
+    # Grouping can move A1 when the app renders outline gutters. Never synthesize the new cell
+    # origin from the depth we hoped to create; measure the real selection outline after Ctrl+Home.
+    send_key ctrl+Home
+    for _ in $(seq 1 8); do
+        if capture_selection "$evidence"; then
+            a1_x="$observed_x"
+            a1_y="$observed_y"
+            row_gutter=$((a1_x - worksheet_base_a1_x))
+            column_gutter=$((a1_y - worksheet_base_a1_y))
+            row_outline_depth=0
+            column_outline_depth=0
+            for level in $(seq 1 8); do
+                (( row_gutter >= 12 + level * 14 - 2 )) && row_outline_depth="$level"
+                (( column_gutter >= 12 + level * 14 - 2 )) && column_outline_depth="$level"
+            done
+            return 0
+        fi
+        sleep 0.12
+    done
+    return 0
+}
+
+start_fresh_outline_probe_sheet() {
+    # Keep physical outline cases independent: worksheet outline levels persist on the sheet
+    # after each case, so use a fresh real worksheet before measuring its baseline.
+    send_key shift+F11
+    sleep "$settle_seconds"
+    calibrate_geometry
+}
+
+run_fresh_outline_probe() {
+    local probe_function="$1" probe_id="$2" probe_label="$3"
+    if start_fresh_outline_probe_sheet; then
+        "$probe_function"
+    else
+        record "$probe_id" "failed" "x11-input-results.json" \
+            "Could not create and calibrate a fresh worksheet for the $probe_label physical outline probe."
     fi
+}
+
+invoke_outline_group() {
+    # Excel's Data > Outline > Group keytips expose the production command on both hosts.
+    enter_keytip_mode
+    keytip_key a
+    keytip_key g
+    # The Group split button opens a popup and transfers X11 focus to it; activate its selected
+    # first item through the popup instead of sending another keytip to the main window.
+    send_active_key Return
 }
 
 dismiss_active_popups() {
@@ -3030,13 +3085,12 @@ reset_sheet_tab_viewport() {
 set_cell_text_without_save() {
     local column_offset="$1" row_offset="$2" address="$3" value="$4" committed=""
     select_cell "$column_offset" "$row_offset" "$address" || return 1
-    send_key F2
-    send_key ctrl+a
-    send_key BackSpace
-    # Empty input must not depend on an empty xdotool packet, and an empty editor
-    # does not replace the X11 clipboard owner after Ctrl+C.
     if [[ -n "$value" ]]; then
+        # Typing into a selected cell replaces its previous value, matching normal
+        # spreadsheet entry and avoiding timing-sensitive Ctrl+A in a newly opened editor.
         type_text "$value"
+    else
+        send_key Delete
     fi
     send_key Return
     if [[ -n "$value" ]]; then
@@ -3127,7 +3181,7 @@ probe_formula_bar_point_mode_3d() {
     # physical X11 point-mode input; Shift-click makes the second sheet extend the span.
     select_sheet_tab 0
     if select_cell 6 9 G10; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM("
         send_key F2
@@ -3217,7 +3271,7 @@ probe_formula_bar_point_mode_3d_range_grip() {
     # deliberate X11 input; a literal colon would produce the invalid Sheet2!B2:Sheet3!C3 form.
     select_sheet_tab 0
     if select_cell 6 9 G10; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM("
         send_key F2
@@ -3484,7 +3538,7 @@ probe_formula_bar_point_mode_multi_area() {
     # that appends a separated second reference area. This exercises the formula-bar keyboard route
     # rather than a test-only helper.
     if select_cell 4 4 E5; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM("
         send_key F2
@@ -3526,7 +3580,7 @@ probe_formula_bar_point_mode_multi_area() {
     # Case two: the production pointer modifier route. A plain point selects the first area, then a
     # physical Ctrl+click appends a second area before the closing parenthesis is committed.
     if select_cell 6 9 G10; then
-        send_key ctrl+F2
+        focus_formula_bar
         send_key ctrl+a
         type_text "=SUM("
         send_key F2
@@ -3840,6 +3894,13 @@ probe_split_pane_pointer() {
     local scrollbar_changed_pixels=0 scrollbar_change_threshold=50
     local split_keytip_route="WSP"
 
+    # Sheet-tab overflow and reorder probes leave a blank working tab active. Return to the demo
+    # data sheet before testing pane scrolling so physical changes are visible in real cell labels.
+    focus_app
+    xdotool_mousemove_sync "$(sheet_tab_center_x 0)" "$(sheet_tab_y)" click 1
+    sleep "$settle_seconds"
+    calibrate_geometry || true
+
     # C5 gives the real View > Split command a deterministic two-axis anchor. The coordinates
     # below deliberately come from the calibrated cell pitch, so the probe remains bounded and
     # does not claim a result when the rendered split is not where the product placed it.
@@ -3930,9 +3991,9 @@ probe_split_pane_pointer() {
         crop_region "$bottom_wheel_before" "split-pane-bottom-left-wheel-before-crop.png" "$bottom_left_left" "$bottom_left_top" "$bottom_left_width" "$bottom_left_height"
         focus_app
         xdotool_mousemove_sync "$((bottom_left_left + bottom_left_width / 2))" "$((bottom_left_top + bottom_left_height / 2))"
-        # Cross the pinned row band. A single three-line wheel notch can keep the shared
+        # Cross the pinned row band. A three-line wheel notch can keep the shared
         # origin above SplitRow, where the bottom pane is expected to render identically.
-        for _ in 1 2 3; do
+        for _ in 1 2 3 4 5 6; do
             xdotool click 5
             sleep 0.12
         done
@@ -3960,8 +4021,10 @@ probe_split_pane_pointer() {
         # The upper part of this pane is an intentionally empty grid. Keep the content/scrollbar
         # band containing the moved column labels and scrollbar; the physical proof remains
         # narrow and records the exact ImageMagick AE count rather than using a whole-screen diff.
-        local scrollbar_crop_top="$((top_right_top + 40))"
-        local scrollbar_crop_height="$((top_right_height - 40))"
+        # Include the column-header row so horizontal movement has a visible label postcondition;
+        # the previous crop started below the labels and could compare an empty grid band.
+        local scrollbar_crop_top="$((top_right_top - cell_height))"
+        local scrollbar_crop_height="$((top_right_height + cell_height))"
         crop_region "$scrollbar_before" "split-pane-scrollbar-before-crop.png" "$top_right_left" "$scrollbar_crop_top" "$top_right_width" "$scrollbar_crop_height"
         focus_app
         xdotool_mousemove_sync "$scrollbar_x" "$scrollbar_y" click 1
@@ -3999,7 +4062,7 @@ probe_split_pane_pointer() {
     fi
 
     write_artifact "$postcondition" \
-        "schema-version=1\nselector=split-pane-pointer\nsplit-command-gesture=keytip-route-$split_keytip_route\nsplit-open=$split_open\ndivider-gesture=horizontal-divider-drag\ndivider-coordinate=$divider_drag_x,$split_row_y\ndivider-target-y=$drag_y\ndivider-postcondition=$divider_passed\nactive-pane-gesture=top-right-shift-wheel-down\nactive-pane-crop=$top_right_left,$top_right_top,${top_right_width}x${top_right_height}\nactive-pane-shared-column-band-postcondition=$wheel_passed\nbottom-left-gesture=bottom-left-wheel-down-three-notches\nbottom-left-crop=$bottom_left_left,$bottom_left_top,${bottom_left_width}x${bottom_left_height}\nbottom-left-shared-row-band-postcondition=$bottom_wheel_passed\nmini-scrollbar-gesture=top-right-horizontal-track-click\nmini-scrollbar-coordinate=$scrollbar_x,$scrollbar_y\nmini-scrollbar-crop=top-right-content-scrollbar-band\nmini-scrollbar-changed-pixels=$scrollbar_changed_pixels\nmini-scrollbar-change-threshold=$scrollbar_change_threshold\nmini-scrollbar-shared-column-band-postcondition=$scrollbar_passed\nsplit-cleanup-gesture=keytip-route-$split_keytip_route\nsplit-cleanup-restored=$split_cleanup_restored\n"
+        "schema-version=1\nselector=split-pane-pointer\nsplit-command-gesture=keytip-route-$split_keytip_route\nsplit-open=$split_open\ndivider-gesture=horizontal-divider-drag\ndivider-coordinate=$divider_drag_x,$split_row_y\ndivider-target-y=$drag_y\ndivider-postcondition=$divider_passed\nactive-pane-gesture=top-right-shift-wheel-down\nactive-pane-crop=$top_right_left,$top_right_top,${top_right_width}x${top_right_height}\nactive-pane-shared-column-band-postcondition=$wheel_passed\nbottom-left-gesture=bottom-left-wheel-down-six-notches\nbottom-left-crop=$bottom_left_left,$bottom_left_top,${bottom_left_width}x${bottom_left_height}\nbottom-left-shared-row-band-postcondition=$bottom_wheel_passed\nmini-scrollbar-gesture=top-right-horizontal-track-click\nmini-scrollbar-coordinate=$scrollbar_x,$scrollbar_y\nmini-scrollbar-crop=top-right-content-scrollbar-band\nmini-scrollbar-changed-pixels=$scrollbar_changed_pixels\nmini-scrollbar-change-threshold=$scrollbar_change_threshold\nmini-scrollbar-shared-column-band-postcondition=$scrollbar_passed\nsplit-cleanup-gesture=keytip-route-$split_keytip_route\nsplit-cleanup-restored=$split_cleanup_restored\n"
 
     if $divider_passed; then
         record "split-pane-divider-drag-physical" "passed" \
@@ -4085,12 +4148,12 @@ probe_outline_group_physical() {
        ! set_cell_text_without_save 1 4 B5 OutlineRowSummary; then
         write_artifact "outline-group-postcondition.txt" "seeded=false\n"
         record "outline-group-physical" "failed" "outline-group-postcondition.txt" \
-            "Could not seed the row-group fixture through real X11 inline editing." "$artifacts"
+            "Could not seed the row-group fixture through real X11 inline editing." "outline-group-postcondition.txt"
         return
     fi
 
     dismiss_active_popups
-    # Drag the real row headers so the shared row-selection context menu owns exactly rows 2:4.
+    # Drag the real row headers so the selection owns exactly rows 2:4.
     # The startup A1 origin locates the row-label area even after an outline gutter is present.
     base_row_header_width=$((worksheet_base_a1_x - window_x))
     row_header_x=$((a1_x - base_row_header_width / 2))
@@ -4102,10 +4165,7 @@ probe_outline_group_physical() {
     xdotool mouseup 1
     sleep "$settle_seconds"
     capture "outline-rows-selected.png"
-    focus_app
-    xdotool_mousemove_sync "$row_header_x" "$(cell_center_y 1)" click 3
-    sleep "$settle_seconds"
-    send_active_key End Up Up Up Return
+    invoke_outline_group
     sleep "$settle_seconds"
     capture "outline-grouped.png"
     (( row_outline_depth > expected_row_depth )) && expected_row_depth="$row_outline_depth"
@@ -4147,7 +4207,7 @@ probe_outline_group_physical() {
     fi
 
     write_artifact "outline-group-postcondition.txt" \
-        "seeded=true\nselection-gesture=row-header-drag-2:4\ngroup-gesture=row-header-right-click,End,Up,Up,Up,Enter\nrow-gutter-width=$row_gutter_width\ngroup-command=$group_command\noutline-controls-visible=$controls_visible\ncollapsed-visible-slot=$collapsed_slot\ncollapse-structural=$collapsed_structurally\nexpanded-visible-slot=$expanded_slot\nexpand-structural=$expanded_structurally\nrestored-values=$row2_value,$row3_value,$row4_value\nvalues-restored=$values_restored\n"
+        "seeded=true\nselection-gesture=row-header-drag-2:4\ngroup-gesture=Data-keytips-Alt+A,G,G\nrow-gutter-width=$row_gutter_width\ngroup-command=$group_command\noutline-controls-visible=$controls_visible\ncollapsed-visible-slot=$collapsed_slot\ncollapse-structural=$collapsed_structurally\nexpanded-visible-slot=$expanded_slot\nexpand-structural=$expanded_structurally\nrestored-values=$row2_value,$row3_value,$row4_value\nvalues-restored=$values_restored\n"
     if $group_command && $controls_visible && $collapsed_structurally && $expanded_structurally && $values_restored; then
         record "outline-group-physical" "passed" \
             "outline-rows-selected.png; outline-grouped.png; outline-collapsed.png; outline-expanded.png; rows=2:4; values=OutlineRow2,OutlineRow3,OutlineRow4" \
@@ -4178,7 +4238,7 @@ probe_outline_column_group_physical() {
        ! set_cell_text_without_save 4 1 E2 OutlineColumnSummary; then
         write_artifact "outline-columns-group-postcondition.txt" "seeded=false\n"
         record "outline-columns-group-physical" "failed" "outline-columns-group-postcondition.txt" \
-            "Could not seed the column-group fixture through real X11 inline editing." "$artifacts"
+            "Could not seed the column-group fixture through real X11 inline editing." "outline-columns-group-postcondition.txt"
         return
     fi
 
@@ -4195,10 +4255,7 @@ probe_outline_column_group_physical() {
         xdotool mouseup 1
         sleep "$settle_seconds"
         capture "outline-columns-selected.png"
-        focus_app
-        xdotool_mousemove_sync "$(cell_center_x 1)" "$column_header_y" click 3
-        sleep "$settle_seconds"
-        send_active_key End Up Up Up Return
+        invoke_outline_group
         sleep "$settle_seconds"
         capture "outline-columns-grouped.png"
         (( column_outline_depth > expected_column_depth )) && expected_column_depth="$column_outline_depth"
@@ -4244,7 +4301,7 @@ probe_outline_column_group_physical() {
     fi
 
     write_artifact "outline-columns-group-postcondition.txt" \
-        "seeded=true\nselection-gesture=column-header-drag-B:D\ngroup-gesture=column-header-right-click,End,Up,Up,Up,Enter\ncolumn-gutter-height=$column_gutter_height\ngroup-command=$group_command\noutline-controls-visible=$controls_visible\ncollapsed-visible-slot=$collapsed_slot\ncollapse-structural=$collapsed_structurally\nexpanded-visible-slot=$expanded_slot\nexpand-structural=$expanded_structurally\nrestored-values=$column2_value,$column3_value,$column4_value\nvalues-restored=$values_restored\n"
+        "seeded=true\nselection-gesture=column-header-drag-B:D\ngroup-gesture=Data-keytips-Alt+A,G,G\ncolumn-gutter-height=$column_gutter_height\ngroup-command=$group_command\noutline-controls-visible=$controls_visible\ncollapsed-visible-slot=$collapsed_slot\ncollapse-structural=$collapsed_structurally\nexpanded-visible-slot=$expanded_slot\nexpand-structural=$expanded_structurally\nrestored-values=$column2_value,$column3_value,$column4_value\nvalues-restored=$values_restored\n"
     if $group_command && $controls_visible && $collapsed_structurally && $expanded_structurally && $values_restored; then
         record "outline-columns-group-physical" "passed" \
             "outline-columns-selected.png; outline-columns-grouped.png; outline-columns-collapsed.png; outline-columns-expanded.png; columns=B:D; values=OutlineColumn2,OutlineColumn3,OutlineColumn4" \
@@ -4280,7 +4337,7 @@ probe_outline_nested_rows_physical() {
        ! set_cell_text_without_save 1 14 B15 NestedRowOuterSummary; then
         write_artifact "outline-nested-rows-postcondition.txt" "seeded=false\n"
         record "outline-nested-rows-group-physical" "failed" "outline-nested-rows-postcondition.txt" \
-            "Could not seed the nested row-group fixture through real X11 inline editing." "$artifacts"
+            "Could not seed the nested row-group fixture through real X11 inline editing." "outline-nested-rows-postcondition.txt"
         return
     fi
 
@@ -4294,10 +4351,7 @@ probe_outline_nested_rows_physical() {
     xdotool_mousemove_sync "$row_header_x" "$(cell_center_y 13)"
     xdotool mouseup 1
     sleep "$settle_seconds"
-    focus_app
-    xdotool_mousemove_sync "$row_header_x" "$(cell_center_y 9)" click 3
-    sleep "$settle_seconds"
-    send_active_key End Up Up Up Return
+    invoke_outline_group
     sleep "$settle_seconds"
     (( row_outline_depth > expected_outer_depth )) && expected_outer_depth="$row_outline_depth"
     set_expected_outline_origin "$expected_outer_depth" "$column_outline_depth" "outline-nested-rows-outer-origin.png"
@@ -4322,10 +4376,7 @@ probe_outline_nested_rows_physical() {
         xdotool_mousemove_sync "$row_header_x" "$(cell_center_y 11)"
         xdotool mouseup 1
         sleep "$settle_seconds"
-        focus_app
-        xdotool_mousemove_sync "$row_header_x" "$(cell_center_y 10)" click 3
-        sleep "$settle_seconds"
-        send_active_key End Up Up Up Return
+        invoke_outline_group
         sleep "$settle_seconds"
         (( row_outline_depth > expected_inner_depth )) && expected_inner_depth="$row_outline_depth"
         set_expected_outline_origin "$expected_inner_depth" "$column_outline_depth" "outline-nested-rows-inner-origin.png"
@@ -4351,13 +4402,12 @@ probe_outline_nested_rows_physical() {
        outline_toggle_visible "$output/outline-nested-rows-grouped.png" "$outer_toggle_x" "$outer_toggle_y"; then
         controls_visible=true
 
-        # Level 2: collapse rows 11:12. Read the visible summary by its worksheet address so
-        # the assertion cannot accidentally pass from a different visible row slot.
+        # Level 2: collapse rows 11:12. Read row 13 from its visible slot after the hidden rows.
         focus_app
         xdotool_mousemove_sync "$inner_toggle_x" "$inner_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-rows-inner-collapsed.png"
-        inner_collapsed_slot="$(copy_cell_formula_by_address B13 || true)"
+        inner_collapsed_slot="$(copy_cell_display 1 10 outline-row-inner-collapsed-visible-slot || true)"
         [[ "$inner_collapsed_slot" == "NestedRow13" ]] && inner_collapsed=true
 
         inner_collapsed_y="$(cell_center_y 10)"
@@ -4365,15 +4415,15 @@ probe_outline_nested_rows_physical() {
         xdotool_mousemove_sync "$inner_toggle_x" "$inner_collapsed_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-rows-inner-expanded.png"
-        inner_expanded_slot="$(copy_cell_formula_by_address B11 || true)"
+        inner_expanded_slot="$(copy_cell_display 1 10 outline-row-inner-expanded-visible-slot || true)"
         [[ "$inner_expanded_slot" == "NestedRow11" ]] && inner_expanded=true
 
-        # Level 1: collapse rows 10:14. Read the outer summary by its exact address.
+        # Level 1: collapse rows 10:14. Row 15 becomes visible slot 10.
         focus_app
         xdotool_mousemove_sync "$outer_toggle_x" "$outer_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-rows-outer-collapsed.png"
-        outer_collapsed_slot="$(copy_cell_formula_by_address B15 || true)"
+        outer_collapsed_slot="$(copy_cell_display 1 9 outline-row-outer-collapsed-visible-slot || true)"
         [[ "$outer_collapsed_slot" == "NestedRowOuterSummary" ]] && outer_collapsed=true
 
         outer_collapsed_y="$(cell_center_y 9)"
@@ -4381,7 +4431,7 @@ probe_outline_nested_rows_physical() {
         xdotool_mousemove_sync "$outer_toggle_x" "$outer_collapsed_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-rows-outer-expanded.png"
-        outer_expanded_slot="$(copy_cell_formula_by_address B10 || true)"
+        outer_expanded_slot="$(copy_cell_display 1 9 outline-row-outer-expanded-visible-slot || true)"
         [[ "$outer_expanded_slot" == "NestedRow10" ]] && outer_expanded=true
         if outline_toggle_visible "$output/outline-nested-rows-outer-expanded.png" "$inner_toggle_x" "$inner_toggle_y" &&
            outline_toggle_visible "$output/outline-nested-rows-outer-expanded.png" "$outer_toggle_x" "$outer_toggle_y"; then
@@ -4389,11 +4439,11 @@ probe_outline_nested_rows_physical() {
         fi
     fi
 
-    row2_value="$(copy_cell_formula_by_address B10 || true)"
-    row3_value="$(copy_cell_formula_by_address B11 || true)"
-    row4_value="$(copy_cell_formula_by_address B12 || true)"
-    row5_value="$(copy_cell_formula_by_address B13 || true)"
-    row6_value="$(copy_cell_formula_by_address B14 || true)"
+    row2_value="$(copy_cell_display 1 9 outline-row-restored-10 || true)"
+    row3_value="$(copy_cell_display 1 10 outline-row-restored-11 || true)"
+    row4_value="$(copy_cell_display 1 11 outline-row-restored-12 || true)"
+    row5_value="$(copy_cell_display 1 12 outline-row-restored-13 || true)"
+    row6_value="$(copy_cell_display 1 13 outline-row-restored-14 || true)"
     if [[ "$row2_value" == "NestedRow10" && "$row3_value" == "NestedRow11" &&
           "$row4_value" == "NestedRow12" && "$row5_value" == "NestedRow13" &&
           "$row6_value" == "NestedRow14" ]]; then
@@ -4402,11 +4452,11 @@ probe_outline_nested_rows_physical() {
 
     row_gutter_width=$((a1_x - worksheet_base_a1_x))
     write_artifact "outline-nested-rows-postcondition.txt" \
-        "seeded=true\nouter-selection=row-header-drag-10:14\ninner-selection=row-header-drag-11:12\ngroup-gesture=row-header-right-click,End,Up,Up,Up,Enter\nouter-group-command=$outer_command\ninner-group-command=$inner_command\nrow-gutter-width=$row_gutter_width\noutline-controls-visible=$controls_visible\ninner-collapsed-address-value=$inner_collapsed_slot\ninner-collapse-structural=$inner_collapsed\ninner-expanded-address-value=$inner_expanded_slot\ninner-expand-structural=$inner_expanded\nouter-collapsed-address-value=$outer_collapsed_slot\nouter-collapse-structural=$outer_collapsed\nouter-expanded-address-value=$outer_expanded_slot\nouter-expand-structural=$outer_expanded\nexpanded-outline-controls-visible=$expanded_controls_visible\nrestored-values=$row2_value,$row3_value,$row4_value,$row5_value,$row6_value\nvalues-restored=$values_restored\n"
+        "seeded=true\nouter-selection=row-header-drag-10:14\ninner-selection=row-header-drag-11:12\ngroup-gesture=Data-keytips-Alt+A,G,G\nouter-group-command=$outer_command\ninner-group-command=$inner_command\nrow-gutter-width=$row_gutter_width\noutline-controls-visible=$controls_visible\ninner-collapsed-address-value=$inner_collapsed_slot\ninner-collapse-structural=$inner_collapsed\ninner-expanded-address-value=$inner_expanded_slot\ninner-expand-structural=$inner_expanded\nouter-collapsed-address-value=$outer_collapsed_slot\nouter-collapse-structural=$outer_collapsed\nouter-expanded-address-value=$outer_expanded_slot\nouter-expand-structural=$outer_expanded\nexpanded-outline-controls-visible=$expanded_controls_visible\nrestored-values=$row2_value,$row3_value,$row4_value,$row5_value,$row6_value\nvalues-restored=$values_restored\n"
     if $outer_command && $inner_command && $controls_visible && $inner_collapsed && $inner_expanded && $outer_collapsed && $outer_expanded && $expanded_controls_visible && $values_restored; then
         record "outline-nested-rows-group-physical" "passed" \
             "outline-nested-rows-grouped.png; outline-nested-rows-inner-collapsed.png; outline-nested-rows-inner-expanded.png; outline-nested-rows-outer-collapsed.png; outline-nested-rows-outer-expanded.png; rows=10:14/inner=11:12; values=NestedRow10,NestedRow11,NestedRow12,NestedRow13,NestedRow14" \
-            "Real row-header drags and shared context-menu Group commands created two rendered levels; exact B13/B11/B15/B10 address readback proved both collapse/expand cycles, and all five detail values read back exactly." "$artifacts"
+            "Real row-header drags and Data ribbon Group commands created two rendered levels; visible-slot readback proved both collapse/expand cycles, and all five detail values read back exactly." "$artifacts"
     else
         record "outline-nested-rows-group-physical" "failed" \
             "outline-nested-rows-grouped.png; outline-nested-rows-inner-collapsed.png; outline-nested-rows-inner-expanded.png; outline-nested-rows-outer-collapsed.png; outline-nested-rows-outer-expanded.png; outline-nested-rows-postcondition.txt" \
@@ -4433,7 +4483,7 @@ probe_outline_nested_columns_physical() {
        ! set_cell_text_without_save 12 1 M2 NestedColumnOuterSummary; then
         write_artifact "outline-nested-columns-postcondition.txt" "seeded=false\n"
         record "outline-nested-columns-group-physical" "failed" "outline-nested-columns-postcondition.txt" \
-            "Could not seed the nested column-group fixture through real X11 inline editing." "$artifacts"
+            "Could not seed the nested column-group fixture through real X11 inline editing." "outline-nested-columns-postcondition.txt"
         return
     fi
 
@@ -4447,9 +4497,7 @@ probe_outline_nested_columns_physical() {
         xdotool_mousemove_sync "$(cell_center_x 11)" "$column_header_y"
         xdotool mouseup 1
         sleep "$settle_seconds"
-        xdotool_mousemove_sync "$(cell_center_x 7)" "$column_header_y" click 3
-        sleep "$settle_seconds"
-        send_active_key End Up Up Up Return
+        invoke_outline_group
         sleep "$settle_seconds"
         (( column_outline_depth > expected_outer_depth )) && expected_outer_depth="$column_outline_depth"
         set_expected_outline_origin "$row_outline_depth" "$expected_outer_depth" "outline-nested-columns-outer-origin.png"
@@ -4473,9 +4521,7 @@ probe_outline_nested_columns_physical() {
             xdotool_mousemove_sync "$(cell_center_x 10)" "$column_header_y"
             xdotool mouseup 1
             sleep "$settle_seconds"
-            xdotool_mousemove_sync "$(cell_center_x 8)" "$column_header_y" click 3
-            sleep "$settle_seconds"
-            send_active_key End Up Up Up Return
+            invoke_outline_group
             sleep "$settle_seconds"
             (( column_outline_depth > expected_inner_depth )) && expected_inner_depth="$column_outline_depth"
             set_expected_outline_origin "$row_outline_depth" "$expected_inner_depth" "outline-nested-columns-inner-origin.png"
@@ -4504,13 +4550,12 @@ probe_outline_nested_columns_physical() {
        outline_toggle_visible "$output/outline-nested-columns-grouped.png" "$outer_toggle_x" "$outer_toggle_y"; then
         controls_visible=true
 
-        # Inner I:K: the level-2 toggle is over its L summary column. Read L2 directly because
-        # its visible slot changes when I:K are hidden.
+        # Inner I:K: read summary column L from its visible slot after I:K are hidden.
         focus_app
         xdotool_mousemove_sync "$inner_toggle_x" "$inner_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-columns-inner-collapsed.png"
-        inner_collapsed_slot="$(copy_cell_formula_by_address L2 || true)"
+        inner_collapsed_slot="$(copy_cell_display 8 1 outline-column-inner-collapsed-visible-slot || true)"
         [[ "$inner_collapsed_slot" == "NestedColumnL" ]] && inner_collapsed=true
 
         inner_collapsed_x="$(cell_center_x 8)"
@@ -4518,15 +4563,15 @@ probe_outline_nested_columns_physical() {
         xdotool_mousemove_sync "$inner_collapsed_x" "$inner_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-columns-inner-expanded.png"
-        inner_expanded_slot="$(copy_cell_formula_by_address I2 || true)"
+        inner_expanded_slot="$(copy_cell_display 8 1 outline-column-inner-expanded-visible-slot || true)"
         [[ "$inner_expanded_slot" == "NestedColumnI" ]] && inner_expanded=true
 
-        # Outer H:L: the level-1 toggle is over M. Read M2 directly after the group hides H:L.
+        # Outer H:L: read summary column M from its visible slot after H:L are hidden.
         focus_app
         xdotool_mousemove_sync "$outer_toggle_x" "$outer_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-columns-outer-collapsed.png"
-        outer_collapsed_slot="$(copy_cell_formula_by_address M2 || true)"
+        outer_collapsed_slot="$(copy_cell_display 7 1 outline-column-outer-collapsed-visible-slot || true)"
         [[ "$outer_collapsed_slot" == "NestedColumnOuterSummary" ]] && outer_collapsed=true
 
         outer_collapsed_x="$(cell_center_x 7)"
@@ -4534,7 +4579,7 @@ probe_outline_nested_columns_physical() {
         xdotool_mousemove_sync "$outer_collapsed_x" "$outer_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-nested-columns-outer-expanded.png"
-        outer_expanded_slot="$(copy_cell_formula_by_address H2 || true)"
+        outer_expanded_slot="$(copy_cell_display 7 1 outline-column-outer-expanded-visible-slot || true)"
         [[ "$outer_expanded_slot" == "NestedColumnH" ]] && outer_expanded=true
         if outline_toggle_visible "$output/outline-nested-columns-outer-expanded.png" "$inner_toggle_x" "$inner_toggle_y" &&
            outline_toggle_visible "$output/outline-nested-columns-outer-expanded.png" "$outer_toggle_x" "$outer_toggle_y"; then
@@ -4542,11 +4587,11 @@ probe_outline_nested_columns_physical() {
         fi
     fi
 
-    column2_value="$(copy_cell_formula_by_address H2 || true)"
-    column3_value="$(copy_cell_formula_by_address I2 || true)"
-    column4_value="$(copy_cell_formula_by_address J2 || true)"
-    column5_value="$(copy_cell_formula_by_address K2 || true)"
-    column6_value="$(copy_cell_formula_by_address L2 || true)"
+    column2_value="$(copy_cell_display 7 1 outline-column-restored-H || true)"
+    column3_value="$(copy_cell_display 8 1 outline-column-restored-I || true)"
+    column4_value="$(copy_cell_display 9 1 outline-column-restored-J || true)"
+    column5_value="$(copy_cell_display 10 1 outline-column-restored-K || true)"
+    column6_value="$(copy_cell_display 11 1 outline-column-restored-L || true)"
     if [[ "$column2_value" == "NestedColumnH" && "$column3_value" == "NestedColumnI" &&
           "$column4_value" == "NestedColumnJ" && "$column5_value" == "NestedColumnK" &&
           "$column6_value" == "NestedColumnL" ]]; then
@@ -4555,11 +4600,11 @@ probe_outline_nested_columns_physical() {
 
     column_gutter_height=$((a1_y - worksheet_base_a1_y))
     write_artifact "outline-nested-columns-postcondition.txt" \
-        "seeded=true\nouter-selection=column-header-drag-H:L\ninner-selection=column-header-drag-I:K\ngroup-gesture=column-header-right-click,End,Up,Up,Up,Enter\nouter-group-command=$outer_command\ninner-group-command=$inner_command\ncolumn-gutter-height=$column_gutter_height\noutline-controls-visible=$controls_visible\ninner-collapsed-address-value=$inner_collapsed_slot\ninner-collapse-structural=$inner_collapsed\ninner-expanded-address-value=$inner_expanded_slot\ninner-expand-structural=$inner_expanded\nouter-collapsed-address-value=$outer_collapsed_slot\nouter-collapse-structural=$outer_collapsed\nouter-expanded-address-value=$outer_expanded_slot\nouter-expand-structural=$outer_expanded\nexpanded-outline-controls-visible=$expanded_controls_visible\nrestored-values=$column2_value,$column3_value,$column4_value,$column5_value,$column6_value\nvalues-restored=$values_restored\n"
+        "seeded=true\nouter-selection=column-header-drag-H:L\ninner-selection=column-header-drag-I:K\ngroup-gesture=Data-keytips-Alt+A,G,G\nouter-group-command=$outer_command\ninner-group-command=$inner_command\ncolumn-gutter-height=$column_gutter_height\noutline-controls-visible=$controls_visible\ninner-collapsed-address-value=$inner_collapsed_slot\ninner-collapse-structural=$inner_collapsed\ninner-expanded-address-value=$inner_expanded_slot\ninner-expand-structural=$inner_expanded\nouter-collapsed-address-value=$outer_collapsed_slot\nouter-collapse-structural=$outer_collapsed\nouter-expanded-address-value=$outer_expanded_slot\nouter-expand-structural=$outer_expanded\nexpanded-outline-controls-visible=$expanded_controls_visible\nrestored-values=$column2_value,$column3_value,$column4_value,$column5_value,$column6_value\nvalues-restored=$values_restored\n"
     if $outer_command && $inner_command && $controls_visible && $inner_collapsed && $inner_expanded && $outer_collapsed && $outer_expanded && $expanded_controls_visible && $values_restored; then
         record "outline-nested-columns-group-physical" "passed" \
             "outline-nested-columns-grouped.png; outline-nested-columns-inner-collapsed.png; outline-nested-columns-inner-expanded.png; outline-nested-columns-outer-collapsed.png; outline-nested-columns-outer-expanded.png; columns=H:L/inner=I:K; values=NestedColumnH,NestedColumnI,NestedColumnJ,NestedColumnK,NestedColumnL" \
-            "Real column-header drags and shared context-menu Group commands created two rendered levels; exact L2/I2/M2/H2 address readback proved both collapse/expand cycles, and all five detail values read back exactly." "$artifacts"
+            "Real column-header drags and Data ribbon Group commands created two rendered levels; visible-slot readback proved both collapse/expand cycles, and all five detail values read back exactly." "$artifacts"
     else
         record "outline-nested-columns-group-physical" "failed" \
             "outline-nested-columns-grouped.png; outline-nested-columns-inner-collapsed.png; outline-nested-columns-inner-expanded.png; outline-nested-columns-outer-collapsed.png; outline-nested-columns-outer-expanded.png; outline-nested-columns-postcondition.txt" \
@@ -4971,7 +5016,7 @@ probe_formula_bar_point_mode_multi_area_edit() {
     focus_app
     xdotool_mousemove_sync "$(cell_center_x 6)" "$(cell_center_y 9)" click 1
     sleep "$settle_seconds"
-    send_key ctrl+F2
+    focus_formula_bar
     send_key ctrl+a
     type_text "=SUM("
     send_key F2
@@ -5149,7 +5194,9 @@ probe_sheet_tabs() {
     local left_changed=false right_changed=false viewport_changed=false returned_to_origin=false
     local plus_x created_count
     local plus_click_count=1
-    local shortcut_create_count=9
+    # Ten narrow SheetN tabs still fit in the Linux harness viewport beside the long CSV tab.
+    # Add enough real sheets to force both overflow controls to become usable.
+    local shortcut_create_count=12
 
     tab_y="$(sheet_tab_y)"
     left_nav_x="$(sheet_tab_left_nav_x)"
@@ -5181,7 +5228,7 @@ probe_sheet_tabs() {
         create_ready=true
     fi
     write_artifact "sheet-tabs-create-postcondition.txt" \
-        "plus-clicks=$plus_click_count\nshift-f11-insertions=$shortcut_create_count\nexpected-visible-sheets=11\nplus-center-derived-from-a1=true\nleft-nav-region-changed=$left_changed\nright-nav-region-changed=$right_changed\nleft-nav-x=$left_nav_x\nright-nav-x=$right_nav_x\n"
+        "plus-clicks=$plus_click_count\nshift-f11-insertions=$shortcut_create_count\nexpected-visible-sheets=14\nplus-center-derived-from-a1=true\nleft-nav-region-changed=$left_changed\nright-nav-region-changed=$right_changed\nleft-nav-x=$left_nav_x\nright-nav-x=$right_nav_x\n"
     if $create_ready; then
         record "sheet-tab-overflow-create-physical" "passed" \
             "sheet-tabs-before-overflow.png; sheet-tabs-after-overflow.png; left/right navigation affordances became visible after one real + click and $shortcut_create_count physical Shift+F11 insertions" \
@@ -5199,21 +5246,27 @@ probe_sheet_tabs() {
         xdotool_mousemove_sync "$first_tab_x" "$tab_y" click 1
         sleep "$settle_seconds"
         before_value="$(copy_cell_display 0 0 A1 || true)"
+        xdotool_mousemove_sync "$((a1_x + cell_width / 2))" "$((a1_y + cell_height / 2))"
         capture_sheet_tab_strip "sheet-tabs-navigation-before.png"
+        capture_sheet_tab_strip "sheet-tabs-navigation-before-neutral.png"
         focus_app
         xdotool_mousemove_sync "$right_nav_x" "$tab_y" click 1
         sleep "$settle_seconds"
         capture_sheet_tab_strip "sheet-tabs-navigation-after-right.png"
         right_value="$(copy_cell_display 0 0 A1 || true)"
+        xdotool_mousemove_sync "$((a1_x + cell_width / 2))" "$((a1_y + cell_height / 2))"
+        capture_sheet_tab_strip "sheet-tabs-navigation-after-right-neutral.png"
         focus_app
         xdotool_mousemove_sync "$left_nav_x" "$tab_y" click 1
         sleep "$settle_seconds"
         capture_sheet_tab_strip "sheet-tabs-navigation-after-left.png"
         left_value="$(copy_cell_display 0 0 A1 || true)"
+        xdotool_mousemove_sync "$((a1_x + cell_width / 2))" "$((a1_y + cell_height / 2))"
+        capture_sheet_tab_strip "sheet-tabs-navigation-after-left-neutral.png"
         viewport_changed=false
         returned_to_origin=false
-        screen_changed "$output/sheet-tabs-navigation-before-strip.png" "$output/sheet-tabs-navigation-after-right-strip.png" 40 && viewport_changed=true
-        regions_match "$output/sheet-tabs-navigation-before-strip.png" "$output/sheet-tabs-navigation-after-left-strip.png" 180 && returned_to_origin=true
+        screen_changed "$output/sheet-tabs-navigation-before-neutral-strip.png" "$output/sheet-tabs-navigation-after-right-neutral-strip.png" 40 && viewport_changed=true
+        regions_match "$output/sheet-tabs-navigation-before-neutral-strip.png" "$output/sheet-tabs-navigation-after-left-neutral-strip.png" 180 && returned_to_origin=true
         if $viewport_changed && $returned_to_origin &&
            [[ "$before_value" == "Region" && "$right_value" == "Region" && "$left_value" == "Region" ]]; then
             navigation_passed=true
@@ -6071,6 +6124,16 @@ if [[ "$probe_selector" == "backstage-print" ]]; then
     exit 0
 fi
 
+if [[ "$probe_selector" == "native-file-picker-shortcuts" ]]; then
+    probe_cancelable_window "native-save-as-f12-cancel" "F12" "native-save-as.png"
+    probe_cancelable_window "native-open-ctrl-f12-cancel" "ctrl+F12" "native-open.png"
+    write_manifest
+    if (( $(printf '%s\n' "${results[@]}" | grep -c '"status":"failed"' || true) > 0 )); then
+        exit 1
+    fi
+    exit 0
+fi
+
 if [[ "$probe_selector" == "ribbon-formatting" ]]; then
     # Focused Wave196 lane: drive a real Home ribbon key-tip command and inspect the persisted XLSX style.
     probe_ribbon_home_bold_keytip
@@ -6106,6 +6169,18 @@ if [[ "$probe_selector" == "ribbon-font-family" ]]; then
         record "x11-bounded-mousemove-timeout" "failed" "x11-input-results.json; timeout-count=$mousemove_timeout_count" \
             "A synchronous X11 pointer move reached the ${mousemove_timeout_seconds}s bound during the focused ribbon-font-family probe."
     fi
+    write_manifest
+    if (( $(printf '%s\n' "${results[@]}" | grep -c '"status":"failed"' || true) > 0 )); then
+        exit 1
+    fi
+    exit 0
+fi
+
+if [[ "$probe_selector" == "context-clipboard" ]]; then
+    # Focused iteration mode for worksheet context-menu and clipboard persistence routes.
+    probe_worksheet_context_copy
+    probe_worksheet_context_clear
+    probe_clipboard_roundtrips
     write_manifest
     if (( $(printf '%s\n' "${results[@]}" | grep -c '"status":"failed"' || true) > 0 )); then
         exit 1
@@ -7747,6 +7822,13 @@ shift_f12_saved=false
 if $shift_f12_committed && [[ -n "$shift_f12_before_hash" ]]; then
     send_key shift+F12
     for _ in $(seq 1 20); do
+        conflict_dialog="$(xdotool search --onlyvisible --name 'File Changed' 2>/dev/null | tail -n 1 || true)"
+        if [[ -n "$conflict_dialog" ]]; then
+            # The harness-owned CSV can be rewritten while FreeX is open. Confirm its
+            # overwrite prompt so this independent save check can observe the file hash.
+            xdotool key --clearmodifiers --window "$conflict_dialog" Return
+            sleep "$settle_seconds"
+        fi
         current_document_hash="$(sha256sum "$document_path" | awk '{print $1}')"
         if [[ "$current_document_hash" != "$shift_f12_before_hash" ]]; then
             shift_f12_saved=true
@@ -7831,13 +7913,13 @@ else
     record "inline-point-mode-drag-range" "failed" "selection-G12.png" "Could not physically select calibrated cell G12."
 fi
 
-# G10: use the physical Ctrl+F2 formula-bar focus route, exercise F2 Edit/Point toggling,
+# G10: focus the physical formula bar, exercise F2 Edit/Point toggling,
 # click calibrated B2, and commit the resulting formula.
 select_cell 0 0 A1
 capture "formula-point-before.png"
 crop_cell "$output/formula-point-before.png" "$output/formula-point-before-cell.png" 6 9
 if select_cell 6 9 G10; then
-    send_key ctrl+F2
+    focus_formula_bar
     send_key ctrl+a
     type_text "="
     send_key F2
@@ -7859,7 +7941,7 @@ if select_cell 6 9 G10; then
        [[ "$formula_bar_formula" == "=B2" ]]; then
         record "formula-bar-point-mode-click" "passed" "selection-G10.png; formula-point-address.png; X11 clipboard formula='=B2'"
     else
-        record "formula-bar-point-mode-click" "failed" "selection-G10.png; formula-point-address.png; formula-point-committed-cell.png" "Ctrl+F2, F2 Edit/Point toggling, and calibrated B2 click did not commit '=B2' in G10 (clipboard='${formula_bar_formula}')."
+        record "formula-bar-point-mode-click" "failed" "selection-G10.png; formula-point-address.png; formula-point-committed-cell.png" "Formula-bar focus, F2 Edit/Point toggling, and calibrated B2 click did not commit '=B2' in G10 (clipboard='${formula_bar_formula}')."
         dismiss_overlays
     fi
 else
@@ -7950,10 +8032,13 @@ probe_clipboard_roundtrips
 probe_sheet_tabs
 probe_window_management
 probe_split_pane_pointer
-probe_outline_group_physical
-probe_outline_column_group_physical
+# Nested row and column groups share a clean workbook. The simple row group is independent of
+# those column levels; give both simple outline probes their own clean sheets so prior group
+# levels cannot change their expected control gutters.
 probe_outline_nested_rows_physical
 probe_outline_nested_columns_physical
+run_fresh_outline_probe probe_outline_group_physical outline-group-physical "simple row"
+run_fresh_outline_probe probe_outline_column_group_physical outline-columns-group-physical "simple column"
 
 # Real shortcut-to-dialog path, followed by paced focus traversal and Escape cancellation.
 send_key ctrl+1

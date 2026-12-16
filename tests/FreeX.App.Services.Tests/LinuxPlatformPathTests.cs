@@ -4,17 +4,54 @@ using FreeX.App.Services;
 namespace FreeX.App.Services.Tests;
 
 /// <summary>
-/// Verifies that on Linux (and any non-macOS Unix), FreeX stores options and
-/// diagnostics under the XDG-aligned base directories that .NET maps to
-/// <see cref="Environment.SpecialFolder.ApplicationData"/> (~/.config) and
-/// <see cref="Environment.SpecialFolder.LocalApplicationData"/> (~/.local/share),
-/// rather than the macOS ~/Library locations.
+/// Verifies that Linux app settings and diagnostics use the XDG config and data
+/// base directories rather than the macOS ~/Library locations.
 /// </summary>
 public sealed class LinuxPlatformPathTests
 {
     private const string XdgConfigHome = "/home/tester/.config";
     private const string XdgDataHome = "/home/tester/.local/share";
     private const string UserProfile = "/home/tester";
+
+    [Fact]
+    public void LinuxBasePath_UsesAbsoluteXdgOverride()
+    {
+        PlatformApplicationDataPathProvider.ResolveLinuxBasePath(
+            "/mnt/config",
+            UserProfile,
+            ".config",
+            "/fallback")
+            .Should().Be("/mnt/config");
+    }
+
+    [Fact]
+    public void LinuxBasePath_FallsBackToUserProfileWhenXdgOverrideIsMissingOrRelative()
+    {
+        PlatformApplicationDataPathProvider.ResolveLinuxBasePath(
+            "relative/config",
+            UserProfile,
+            ".config",
+            "/fallback")
+            .Should().Be(Path.Combine(UserProfile, ".config"));
+
+        PlatformApplicationDataPathProvider.ResolveLinuxBasePath(
+            null,
+            UserProfile,
+            Path.Combine(".local", "share"),
+            "/fallback")
+            .Should().Be(Path.Combine(UserProfile, ".local", "share"));
+    }
+
+    [Fact]
+    public void LinuxBasePath_UsesPlatformFallbackWhenUserProfileIsUnavailable()
+    {
+        PlatformApplicationDataPathProvider.ResolveLinuxBasePath(
+            null,
+            null,
+            ".config",
+            "/fallback")
+            .Should().Be("/fallback");
+    }
 
     [Fact]
     public void ApplicationDataDirectory_OnLinux_UsesXdgConfigBase()
