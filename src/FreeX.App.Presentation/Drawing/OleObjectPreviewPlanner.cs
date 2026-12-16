@@ -50,7 +50,9 @@ public static class OleObjectPreviewPlanner
 
     private static OleObjectPreviewPlan CreatePlan(OleObjectModel oleObject)
     {
-        var label = GetLabel(oleObject.ProgId);
+        var label = !string.IsNullOrWhiteSpace(oleObject.FileName)
+            ? oleObject.FileName
+            : GetLabel(oleObject.ProgId);
         var bytes = oleObject.PreviewImageBytes;
         if (bytes is not { Length: > 0 })
             return new OleObjectPreviewPlan(OleObjectPreviewKind.Placeholder, null, null, label);

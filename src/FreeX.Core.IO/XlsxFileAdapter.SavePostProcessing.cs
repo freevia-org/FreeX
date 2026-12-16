@@ -411,6 +411,12 @@ public sealed partial class XlsxFileAdapter
             XlsxWorksheetFormControlWriter.Save(packageStream, workbook, GetWorksheetPathMap());
         }
 
+        if (!hasSourcePackage && featurePlan.HasNewOleObjects)
+        {
+            packageStream.Position = 0;
+            XlsxWorksheetOleObjectWriter.Save(packageStream, workbook, GetWorksheetPathMap(), sourcePackageCaptured: false);
+        }
+
         if (!hasSourcePackage)
         {
             SaveSourcePackageIndependentPostProcessingMetadata();
@@ -484,6 +490,12 @@ public sealed partial class XlsxFileAdapter
         {
             packageStream.Position = 0;
             XlsxWorksheetFormControlWriter.Save(packageStream, workbook, GetWorksheetPathMap());
+        }
+
+        if (featurePlan.HasNewOleObjects)
+        {
+            packageStream.Position = 0;
+            XlsxWorksheetOleObjectWriter.Save(packageStream, workbook, GetWorksheetPathMap(), sourcePackageCaptured: true);
         }
 
         // Re-apply after source-part preservation: PreserveSourcePackageParts restores Excel's
@@ -653,7 +665,7 @@ public sealed partial class XlsxFileAdapter
         SourcePackages.Add(workbook, XlsxSourcePackage.Capture(
             packageStream,
             workbook,
-            currentModelFingerprint,
+            featurePlan.HasNewOleObjects ? CreateSourceModelFingerprint(workbook) : currentModelFingerprint,
             sourcePackage?.WorksheetsWithPreservableSourceMetadata,
             sourcePackage?.HasUnsupportedConditionalFormatting) with
             {
@@ -2312,6 +2324,7 @@ public sealed partial class XlsxFileAdapter
         public bool HasCellFormulas;
         public bool HasLegacyNotes;
         public bool HasFormControls;
+        public bool HasNewOleObjects;
         /// <summary>
         /// True when any sheet has a rich-text run with <see cref="CellRunColorKind.Auto"/> color.
         /// The full-save (ClosedXML) path cannot emit <c>&lt;color auto="1"/&gt;</c> directly;
@@ -2398,6 +2411,8 @@ public sealed partial class XlsxFileAdapter
             HasSourceIndependentMetadata |= XlsxWorksheetSourceIndependentMetadataBatchWriter.HasMetadata(sheet);
             HasLegacyNotes |= sheet.Comments.Count > 0;
             HasFormControls |= XlsxWorksheetFormControlWriter.HasPersistableControls(sheet.FormControls);
+            HasNewOleObjects |= sheet.OleObjects.Any(item => !item.IsSourceLoaded) ||
+                sheet.DeletedAuthoredOleObjectShapeIds.Count > 0;
             HasStyleOnlyCells |= sheet.HasStyleOnlyCells;
             if (!HasRichAutoColorRuns)
                 HasRichAutoColorRuns = HasRichTextAutoColorRuns(sheet);

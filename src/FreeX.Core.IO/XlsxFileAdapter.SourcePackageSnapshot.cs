@@ -125,6 +125,8 @@ public sealed partial class XlsxFileAdapter
             WriteFingerprintToken(stream, "\n");
             foreach (var shape in sheet.DrawingShapes)
                 WriteDrawingShapeFingerprint(stream, shape);
+
+            WriteOleObjectFingerprint(stream, sheet.OleObjects);
         }
 
         stream.Flush();
@@ -353,6 +355,7 @@ public sealed partial class XlsxFileAdapter
         // picture, text box or chart) left the fingerprint identical and took the source-copy path,
         // which replays the original package bytes and silently discards the edit.
         WriteDrawingObjectHyperlinkModelFingerprint(workbook, stream);
+        WriteOleObjectFingerprint(workbook, stream);
         stream.Flush();
         cryptoStream.FlushFinalBlock();
         return Convert.ToHexString(hash.Hash ?? []);
@@ -405,6 +408,57 @@ public sealed partial class XlsxFileAdapter
             WriteFingerprintToken(stream, ";");
             foreach (var shape in sheet.DrawingShapes)
                 WriteDrawingObjectHyperlinkFingerprint(stream, shape.Hyperlink);
+        }
+    }
+
+    private static void WriteOleObjectFingerprint(Workbook workbook, Stream stream)
+    {
+        WriteFingerprintToken(stream, "\nfreex-ole-object-fingerprint-v1\n");
+        WriteFingerprintNumber(stream, workbook.Sheets.Count);
+        foreach (var sheet in workbook.Sheets)
+        {
+            WriteFingerprintString(stream, sheet.Name);
+            WriteOleObjectFingerprint(stream, sheet.OleObjects);
+            foreach (var shapeId in sheet.DeletedAuthoredOleObjectShapeIds.Order())
+                WriteFingerprintNumber(stream, shapeId);
+        }
+    }
+
+    private static void WriteOleObjectFingerprint(Stream stream, IReadOnlyList<OleObjectModel> objects)
+    {
+        WriteFingerprintToken(stream, "\noleObjects\t");
+        WriteFingerprintNumber(stream, objects.Count);
+        foreach (var item in objects)
+        {
+            WriteFingerprintString(stream, item.Id.ToString("D"));
+            WriteFingerprintString(stream, item.ProgId);
+            WriteFingerprintString(stream, item.FileName);
+            WriteFingerprintBoolean(stream, item.IsSourceLoaded);
+            WriteFingerprintBoolean(stream, item.DisplayAsIcon);
+            WriteFingerprintBoolean(stream, item.IsLinked);
+            if (item.Anchor is { } anchor)
+            {
+                WriteFingerprintNumber(stream, anchor.From.Column);
+                WriteFingerprintNumber(stream, anchor.From.ColumnOffsetEmu);
+                WriteFingerprintNumber(stream, anchor.From.Row);
+                WriteFingerprintNumber(stream, anchor.From.RowOffsetEmu);
+                WriteFingerprintNumber(stream, anchor.To.Column);
+                WriteFingerprintNumber(stream, anchor.To.ColumnOffsetEmu);
+                WriteFingerprintNumber(stream, anchor.To.Row);
+                WriteFingerprintNumber(stream, anchor.To.RowOffsetEmu);
+            }
+            else
+            {
+                WriteFingerprintToken(stream, "no-anchor");
+            }
+
+            WriteFingerprintString(stream, item.PreviewContentType);
+            WriteFingerprintString(stream, item.PreviewImageBytes is { Length: > 0 } preview
+                ? Convert.ToHexString(SHA256.HashData(preview))
+                : null);
+            WriteFingerprintString(stream, item.EmbeddedPackageBytes is { Length: > 0 } payload
+                ? Convert.ToHexString(SHA256.HashData(payload))
+                : null);
         }
     }
 
@@ -3254,6 +3308,9 @@ public sealed partial class XlsxFileAdapter
 
         private static bool SheetHasPatchUnsafeDrawingObjects(Sheet sheet)
         {
+            if (sheet.OleObjects.Any(item => !item.IsSourceLoaded) || sheet.DeletedAuthoredOleObjectShapeIds.Count > 0)
+                return true;
+
             // R121-io-drawing-delete-1: an outright-deleted drawing object (DeleteDrawingObjectCommand)
             // is invisible to every check below -- they all walk the LIVE Pictures/TextBoxes/DrawingShapes
             // collections, and a deleted object is, by definition, gone from all of them. The cell-patch
