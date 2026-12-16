@@ -26,7 +26,7 @@ public class FinancialScalarArrayTests
         Assert.Equal(ErrorValue.Num, Eval("=IRR(A1)"));
         Assert.Equal(ErrorValue.DivByZero, Eval("=MIRR(5,0.1,0.1)"));
         Assert.Equal(ErrorValue.DivByZero, Eval("=MIRR(A1,0.1,0.1)"));
-        Assert.Equal(ErrorValue.NA, Eval("=XIRR(5,45000)"));
-        Assert.Equal(ErrorValue.NA, Eval("=XIRR(A1,C1)"));
+        Assert.Equal(ErrorValue.Num, Eval("=XIRR(5,45000)"));
+        Assert.Equal(ErrorValue.Num, Eval("=XIRR(A1,C1)"));
     }
 }

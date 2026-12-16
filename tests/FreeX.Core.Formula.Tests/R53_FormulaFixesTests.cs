@@ -29,13 +29,9 @@ namespace FreeX.Core.Formula.Tests;
 /// pair (e.g. a literal FALSE at argument 0) was silently replaced by a later range condition for
 /// every row/column of the array result. Fixed by seeding the cache at the actual argument index.
 ///
-/// R53-formula-npv-irr-schedule-3-1: SKIPPED. The finding argues XIRR should return #NUM! (not
-/// #N/A) for a too-short values/dates pair, matching Excel's documented XIRR error surface and
-/// FreeX's own IRR's identical count&lt;2 guard. However, changing XirrScalar's count&lt;2 branch to
-/// ErrorValue.Num directly conflicts with the pre-existing, deliberately-authored
-/// FinancialScalarArrayTests.FinancialFunctions_TreatScalarArraysAsSingleCellArrays (asserts
-/// Assert.Equal(ErrorValue.NA, Eval("=XIRR(5,45000)")) and the A1/C1 sibling) — a file outside this
-/// bucket's edit set, so it cannot be updated here. No fix/test is included for this finding.
+/// R53-formula-npv-irr-schedule-3-1: XIRR now returns #NUM! when fewer than two cash flows are
+/// supplied, because such a series cannot contain both the positive and negative flows required
+/// by Excel. The existing scalar-array expectations were corrected accordingly.
 ///
 /// R53-formula-stat-distribution-3-1: BINOM.DIST/BINOM.INV/NEGBINOM.DIST/HYPGEOM.DIST truncated
 /// their trials/successes/population-size arguments via a plain (int) cast, which SATURATES to
@@ -136,7 +132,6 @@ public class R53_FormulaFixesTests
     }
 
     // ── R53-formula-npv-irr-schedule-3-1 ────────────────────────────────────────────────────
-    // SKIPPED — see the class-level doc comment above for the blocking pre-existing test.
 
     // ── R53-formula-stat-distribution-3-1 ───────────────────────────────────────────────────
 

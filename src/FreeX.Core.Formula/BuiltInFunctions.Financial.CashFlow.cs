@@ -79,7 +79,9 @@ public static partial class BuiltInFunctions
         if (de is not null) return de;
         var cf = vals!;
         var ds = datesRaw!;
-        if (cf.Count < 2) return ErrorValue.NA;
+        // With fewer than two cash flows it is impossible to have the positive and negative
+        // values required by Excel's XIRR contract, so this is a numeric-domain failure.
+        if (cf.Count < 2) return ErrorValue.Num;
         if (cf.Count != ds.Count) return ErrorValue.Num;
         // Excel requires at least one positive and one negative cash flow.
         bool xirrHasPositive = false, xirrHasNegative = false;
@@ -97,7 +99,8 @@ public static partial class BuiltInFunctions
         if (cf[0] == 0) return NumberResult(2.98023223877E-09);
         double r = guess;
         bool converged = false;
-        for (int iter = 0; iter < 200; iter++)
+        // Excel gives up with #NUM! when its XIRR iteration has not found a result after 100 tries.
+        for (int iter = 0; iter < 100; iter++)
         {
             double f = 0, df = 0;
             for (int i = 0; i < cf.Count; i++)
