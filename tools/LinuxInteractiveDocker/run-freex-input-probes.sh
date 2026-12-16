@@ -521,6 +521,16 @@ copy_cell_formula_by_keyboard() {
     printf '%s' "$value"
 }
 
+verify_cell_formula_by_keyboard() {
+    local column="$1" row="$2" expected="$3" value=""
+    for _ in 1 2 3; do
+        value="$(copy_cell_formula_by_keyboard "$column" "$row" || true)"
+        [[ "$value" == "$expected" ]] && break
+        sleep "$settle_seconds"
+    done
+    printf '%s' "$value"
+}
+
 restore_calibrated_window_geometry() {
     local geometry="" current_x="" current_y="" current_width="" current_height=""
 
@@ -4185,7 +4195,7 @@ probe_outline_group_physical() {
         xdotool_mousemove_sync "$toggle_x" "$toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-collapsed.png"
-        collapsed_slot="$(copy_cell_formula 1 1 outline-row-collapsed-visible-slot || true)"
+        collapsed_slot="$(verify_cell_formula_by_keyboard 1 1 OutlineRowSummary)"
         [[ "$collapsed_slot" == "OutlineRowSummary" ]] && collapsed_structurally=true
 
         # Rows 2:4 are hidden only if summary row 5 occupies visible slot 2.
@@ -4194,7 +4204,7 @@ probe_outline_group_physical() {
         xdotool_mousemove_sync "$toggle_x" "$collapsed_toggle_y" click 1
         sleep "$settle_seconds"
         capture "outline-expanded.png"
-        expanded_slot="$(copy_cell_formula 1 1 outline-row-expanded-visible-slot || true)"
+        expanded_slot="$(verify_cell_formula_by_keyboard 1 1 OutlineRow2)"
         [[ "$expanded_slot" == "OutlineRow2" ]] && expanded_structurally=true
         outline_toggle_visible "$output/outline-expanded.png" "$toggle_x" "$toggle_y" || controls_visible=false
     fi
