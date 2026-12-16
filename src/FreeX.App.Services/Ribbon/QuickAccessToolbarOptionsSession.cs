@@ -10,18 +10,28 @@ public sealed class QuickAccessToolbarOptionsSession
 
     public QuickAccessToolbarOptionsSession(
         IEnumerable<string>? commandIds,
-        bool quickAccessToolbarBelowRibbon)
+        bool quickAccessToolbarBelowRibbon,
+        bool showQuickAccessToolbar = true,
+        bool showCommandLabels = false)
     {
         _commandIds = QuickAccessToolbarCatalog.NormalizeCommandIds(commandIds).ToList();
         QuickAccessToolbarBelowRibbon = quickAccessToolbarBelowRibbon;
+        ShowQuickAccessToolbar = showQuickAccessToolbar;
+        ShowCommandLabels = showCommandLabels;
     }
 
     public IReadOnlyList<string> CommandIds => _commandIds;
 
     public bool QuickAccessToolbarBelowRibbon { get; private set; }
+    public bool ShowQuickAccessToolbar { get; private set; }
+    public bool ShowCommandLabels { get; private set; }
 
     public void SetPlacement(bool belowRibbon) =>
         QuickAccessToolbarBelowRibbon = belowRibbon;
+
+    public void SetVisible(bool visible) => ShowQuickAccessToolbar = visible;
+
+    public void SetCommandLabels(bool show) => ShowCommandLabels = show;
 
     public void Apply(string commandId, QuickAccessToolbarCustomizationAction action) =>
         Replace(QuickAccessToolbarCustomizationPlanner.Apply(_commandIds, commandId, action));
@@ -56,6 +66,8 @@ public sealed class QuickAccessToolbarOptionsSession
             path,
             _commandIds,
             QuickAccessToolbarBelowRibbon,
+            ShowQuickAccessToolbar,
+            ShowCommandLabels,
             out errorMessage);
 
     public void Adopt(QuickAccessToolbarCustomization customization)
@@ -63,6 +75,8 @@ public sealed class QuickAccessToolbarOptionsSession
         ArgumentNullException.ThrowIfNull(customization);
         Replace(customization.CommandIds);
         QuickAccessToolbarBelowRibbon = customization.QuickAccessToolbarBelowRibbon;
+        ShowQuickAccessToolbar = customization.ShowQuickAccessToolbar;
+        ShowCommandLabels = customization.ShowCommandLabels;
     }
 
     private void Replace(IEnumerable<string>? commandIds) =>

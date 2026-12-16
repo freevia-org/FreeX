@@ -931,7 +931,7 @@ public sealed partial class XlsxFileAdapter
     private static double? ReadDefaultColumnWidth(System.Xml.Linq.XElement? sheetFormatPr)
     {
         if (XlsxWorksheetXmlValueParser.ParsePositiveFiniteDouble(sheetFormatPr?.Attribute("defaultColWidth")?.Value) is { } explicitWidth)
-            return explicitWidth;
+            return ExcelColumnWidthConverter.FileWidthToColumnWidth(explicitWidth);
         if (!uint.TryParse(sheetFormatPr?.Attribute("baseColWidth")?.Value, System.Globalization.NumberStyles.None,
                 System.Globalization.CultureInfo.InvariantCulture, out var baseWidth) || baseWidth == 8 || baseWidth > 255)
             return null;

@@ -12258,7 +12258,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var menu = BuildWorksheetCellContextMenuFor(clickedCell);
         // The mini toolbar floats above the pointer-opened cell menu and shares its lifetime; the
         // keyboard-opened menu and whole row/column selections go without it, as in the WPF host.
-        if (showMiniToolbar && ShouldShowWorksheetContextMiniToolbar(_session.SelectedRange))
+        if (showMiniToolbar &&
+            _optionsRuntimeSession.LiveOptions.ShowWorksheetContextMiniToolbar &&
+            ShouldShowWorksheetContextMiniToolbar(_session.SelectedRange))
             ShowWorksheetContextMiniToolbar(menu);
         else
             CloseWorksheetContextMiniToolbar();

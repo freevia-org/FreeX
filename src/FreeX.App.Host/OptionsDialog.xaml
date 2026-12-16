@@ -101,6 +101,14 @@
                         <CheckBox x:Name="OptShowScreenTips"
                                   Content="{local:Loc Key=Options_ShowFeatureDescriptionsInScreenTips}"
                                   Margin="0,0,0,4" FontSize="12"/>
+                        <CheckBox x:Name="OptShowQuickAnalysis"
+                                  AutomationProperties.AutomationId="OptionsShowQuickAnalysisOnSelectionCheckBox"
+                                  Content="{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}"
+                                  IsChecked="True" Margin="0,0,0,6" FontSize="12"/>
+                        <CheckBox x:Name="OptShowWorksheetContextMiniToolbar"
+                                  AutomationProperties.AutomationId="OptionsShowWorksheetContextMiniToolbarCheckBox"
+                                  Content="{local:Loc Key=Options_ShowWorksheetContextMiniToolbar}"
+                                  IsChecked="True" Margin="0,0,0,6" FontSize="12"/>
 
                         <!-- When creating new workbooks -->
                         <TextBlock Text="{local:Loc Key=Options_WhenCreatingNewWorkbooks}"
@@ -413,10 +421,6 @@
                                   Content="{local:Loc Key=Options_ProvideFeedbackWithSound}"
                                   IsEnabled="False"
                                   FontSize="12" Margin="0,0,0,6"/>
-                        <CheckBox x:Name="OptEaseQuickAnalysis"
-                                  AutomationProperties.AutomationId="OptionsShowQuickAnalysisOnSelectionCheckBox"
-                                  Content="{local:Loc Key=Options_ShowQuickAnalysisOptionsOnSelection}"
-                                  IsChecked="True" FontSize="12" Margin="0,0,0,6"/>
                         <CheckBox x:Name="OptEaseAccessibilityDisplay"
                                   Content="{local:Loc Key=Options_OptimizeDisplayForAccessibility}"
                                   IsEnabled="False"
@@ -548,11 +552,21 @@
                         <TextBlock Text="{local:Loc Key=Options_CustomizeTheQuickAccessToolbar}"
                                    FontWeight="SemiBold" FontSize="13" Margin="0,0,0,5"/>
                         <Rectangle Height="1" Fill="#D4D4D4" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="QuickAccessVisibleCheckBox"
+                                  Content="{local:Loc Key=Options_ShowQuickAccessToolbar}"
+                                  FontSize="12" Margin="0,0,0,10"
+                                  AutomationProperties.AutomationId="QuickAccessToolbarVisibleCheckBox"
+                                  AutomationProperties.HelpText="{local:Loc Key=Options_ShowQuickAccessToolbarHelpText}"/>
                         <CheckBox x:Name="QuickAccessBelowRibbonCheckBox"
                                   Content="{local:Loc Key=Options_ShowQuickAccessToolbarBelowTheRibbon}"
                                   FontSize="12" Margin="0,0,0,10"
                                   AutomationProperties.AutomationId="QuickAccessToolbarBelowRibbonCheckBox"
                                   AutomationProperties.HelpText="{local:Loc Key=Options_QuickAccessBelowRibbonHelpText}"/>
+                        <CheckBox x:Name="QuickAccessCommandLabelsCheckBox"
+                                  Content="{local:Loc Key=Options_ShowQuickAccessToolbarCommandLabels}"
+                                  FontSize="12" Margin="0,0,0,10"
+                                  AutomationProperties.AutomationId="QuickAccessToolbarCommandLabelsCheckBox"
+                                  AutomationProperties.HelpText="{local:Loc Key=Options_ShowQuickAccessToolbarCommandLabelsHelpText}"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

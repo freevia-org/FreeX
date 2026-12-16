@@ -141,6 +141,28 @@ public sealed partial class MainWindow
         screenTipsBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
         screenTipsBox.Margin = new Thickness(0, 0, 0, 4);
         AutomationProperties.SetAutomationId(screenTipsBox, "OptionsShowScreenTipsCheckBox");
+        var quickAnalysisSelectionOptionsBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
+            IsChecked = current.ShowQuickAnalysisOptionsOnSelection,
+        };
+        ApplyOptionsCheckBoxChrome(quickAnalysisSelectionOptionsBox);
+        quickAnalysisSelectionOptionsBox.Height = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        quickAnalysisSelectionOptionsBox.MinHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        quickAnalysisSelectionOptionsBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        quickAnalysisSelectionOptionsBox.Margin = new Thickness(0, 0, 0, 6);
+        AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, "OptionsShowQuickAnalysisOnSelectionCheckBox");
+        var worksheetContextMiniToolbarBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowWorksheetContextMiniToolbar"),
+            IsChecked = current.ShowWorksheetContextMiniToolbar,
+        };
+        ApplyOptionsCheckBoxChrome(worksheetContextMiniToolbarBox);
+        worksheetContextMiniToolbarBox.Height = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        worksheetContextMiniToolbarBox.MinHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        worksheetContextMiniToolbarBox.MaxHeight = OptionsDialogPlanner.GeneralCheckBoxHeight;
+        worksheetContextMiniToolbarBox.Margin = new Thickness(0, 0, 0, 6);
+        AutomationProperties.SetAutomationId(worksheetContextMiniToolbarBox, "OptionsShowWorksheetContextMiniToolbarCheckBox");
         var collapseRibbonBox = new CheckBox
         {
             Content = OptionsText("Options_CollapseTheRibbonAutomatically"),
@@ -158,6 +180,8 @@ public sealed partial class MainWindow
             OptionsSectionHeader(OptionsText("Options_UserInterfaceOptions"), topMargin: 0, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             collapseRibbonBox,
             screenTipsBox,
+            quickAnalysisSelectionOptionsBox,
+            worksheetContextMiniToolbarBox,
             OptionsSectionHeader(OptionsText("Options_WhenCreatingNewWorkbooks"), topMargin: OptionsDialogPlanner.GeneralSectionTopMargin, bottomMargin: OptionsDialogPlanner.GeneralSectionBottomMargin),
             OptionsLabeled(OptionsText("Options_DefaultFont"), fontBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralFontFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
             OptionsLabeled(OptionsText("Options_FontSize"), fontSizeBox, labelWidth: OptionsDialogPlanner.GeneralLabelWidth, fieldWidth: OptionsDialogPlanner.GeneralSmallFieldWidth, spacing: OptionsDialogPlanner.GeneralFieldSpacing, margin: new Thickness(0, 0, 0, OptionsDialogPlanner.GeneralFieldBottomMargin)),
@@ -692,11 +716,6 @@ public sealed partial class MainWindow
                 new Thickness(0, OptionsDialogPlanner.LanguageDescriptionTopMargin, 0, 0)));
         languagePanel.Spacing = 0;
 
-        var quickAnalysisSelectionOptionsBox = OptionsCheckBox(
-            OptionsText("Options_ShowQuickAnalysisOptionsOnSelection"),
-            isChecked: current.ShowQuickAnalysisOptionsOnSelection,
-            height: OptionsDialogPlanner.EaseCheckBoxHeight);
-        AutomationProperties.SetAutomationId(quickAnalysisSelectionOptionsBox, "OptionsShowQuickAnalysisOnSelectionCheckBox");
         var easePanel = OptionsCategoryPanel(
             OptionsSectionHeader(
                 OptionsText("Options_EaseOfAccessOptions"),
@@ -706,9 +725,6 @@ public sealed partial class MainWindow
                 ruleBottomMargin: OptionsDialogPlanner.EaseSectionRuleBottomMargin),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_ProvideFeedbackWithSound"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
-                new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
-            WithMargin(
-                quickAnalysisSelectionOptionsBox,
                 new Thickness(0, 0, 0, OptionsDialogPlanner.EaseCheckBoxBottomMargin)),
             WithMargin(
                 OptionsCheckBox(OptionsText("Options_OptimizeDisplayForAccessibility"), isEnabled: false, height: OptionsDialogPlanner.EaseCheckBoxHeight, preserveDisabledContrast: true),
@@ -832,6 +848,27 @@ public sealed partial class MainWindow
         ApplyOptionsCheckBoxChrome(quickAccessBelowRibbonBox);
         AutomationProperties.SetAutomationId(quickAccessBelowRibbonBox, "QuickAccessToolbarBelowRibbonCheckBox");
         AutomationProperties.SetHelpText(quickAccessBelowRibbonBox, OptionsText("Options_QuickAccessBelowRibbonHelpText"));
+
+        var quickAccessVisibleBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowQuickAccessToolbar"),
+            IsChecked = current.ShowQuickAccessToolbar,
+        };
+        ApplyOptionsCheckBoxChrome(quickAccessVisibleBox);
+        AutomationProperties.SetAutomationId(quickAccessVisibleBox, "QuickAccessToolbarVisibleCheckBox");
+        AutomationProperties.SetHelpText(quickAccessVisibleBox, OptionsText("Options_ShowQuickAccessToolbarHelpText"));
+
+        var quickAccessCommandLabelsBox = new CheckBox
+        {
+            Content = OptionsText("Options_ShowQuickAccessToolbarCommandLabels"),
+            IsChecked = current.ShowQuickAccessToolbarCommandLabels,
+            IsEnabled = quickAccessBelowRibbonBox.IsChecked == true,
+        };
+        ApplyOptionsCheckBoxChrome(quickAccessCommandLabelsBox);
+        AutomationProperties.SetAutomationId(quickAccessCommandLabelsBox, "QuickAccessToolbarCommandLabelsCheckBox");
+        AutomationProperties.SetHelpText(quickAccessCommandLabelsBox, OptionsText("Options_ShowQuickAccessToolbarCommandLabelsHelpText"));
+        quickAccessBelowRibbonBox.IsCheckedChanged += (_, _) =>
+            quickAccessCommandLabelsBox.IsEnabled = quickAccessBelowRibbonBox.IsChecked == true;
 
         var quickAccessSearchBox = new TextBox { Height = 24 };
         ApplyOptionsTextBoxChrome(quickAccessSearchBox);
@@ -1019,6 +1056,9 @@ public sealed partial class MainWindow
                         return;
                     }
                     quickAccessBelowRibbonBox.IsChecked = quickAccessSession.QuickAccessToolbarBelowRibbon;
+                    quickAccessVisibleBox.IsChecked = quickAccessSession.ShowQuickAccessToolbar;
+                    quickAccessCommandLabelsBox.IsChecked = quickAccessSession.ShowCommandLabels;
+                    quickAccessCommandLabelsBox.IsEnabled = quickAccessBelowRibbonBox.IsChecked == true;
                     RefreshQuickAccessLists(selectedCommandId: quickAccessSession.CommandIds[0]);
                 }
             }
@@ -1050,6 +1090,8 @@ public sealed partial class MainWindow
                 {
                     string? errorMessage = null;
                     quickAccessSession.SetPlacement(quickAccessBelowRibbonBox.IsChecked == true);
+                    quickAccessSession.SetVisible(quickAccessVisibleBox.IsChecked == true);
+                    quickAccessSession.SetCommandLabels(quickAccessCommandLabelsBox.IsChecked == true);
                     if (string.IsNullOrWhiteSpace(picker.LocalPath) ||
                         !quickAccessSession.TryExport(picker.LocalPath, out errorMessage))
                     {
@@ -1132,7 +1174,9 @@ public sealed partial class MainWindow
 
         var quickAccessPanel = OptionsCategoryPanel(
             OptionsSectionHeader(OptionsText("Options_CustomizeTheQuickAccessToolbar"), topMargin: 0),
+            OptionsToggleRow(quickAccessVisibleBox, new Thickness(0, 0, 0, 10)),
             OptionsToggleRow(quickAccessBelowRibbonBox, new Thickness(0, 0, 0, 10)),
+            OptionsToggleRow(quickAccessCommandLabelsBox, new Thickness(0, 0, 0, 10)),
             quickAccessGrid,
             WithMargin(quickAccessImportExportButton, new Thickness(0, 12, 0, 0)));
         // WPF spaces this page with control margins only: 10 px under the check box and 12 px
@@ -1426,6 +1470,7 @@ public sealed partial class MainWindow
                     formulaAutoComplete: formulaAutoCompleteBox.IsChecked == true,
                     proofingFlagRepeatedWords: flagRepeatedWordsBox.IsChecked == true,
                     showQuickAnalysisOptionsOnSelection: quickAnalysisSelectionOptionsBox.IsChecked == true,
+                    showWorksheetContextMiniToolbar: worksheetContextMiniToolbarBox.IsChecked == true,
                     newPivotTableReportLayout: PivotOptionsPlanner.ReportLayouts[
                         Math.Clamp(newPivotReportLayoutBox.SelectedIndex, 0, PivotOptionsPlanner.ReportLayouts.Count - 1)].Value,
                     newPivotTableAutofitColumnsOnUpdate: newPivotAutofitColumnsBox.IsChecked == true))
@@ -1498,7 +1543,9 @@ public sealed partial class MainWindow
                 enableAutoCompleteForCellValues: advancedAutoCompleteBox.IsChecked == true,
                 quickAccessToolbarBelowRibbon: quickAccessBelowRibbonBox.IsChecked == true,
                 formulaBarExpanded: formulaBarExpandedBox.IsChecked == true,
-                automaticallyFlashFill: advancedAutomaticFlashFillBox.IsChecked == true);
+                automaticallyFlashFill: advancedAutomaticFlashFillBox.IsChecked == true,
+                showQuickAccessToolbar: quickAccessVisibleBox.IsChecked == true,
+                showQuickAccessToolbarCommandLabels: quickAccessCommandLabelsBox.IsChecked == true);
             if (!saveResult.IsPersisted)
             {
                 await AvaloniaUserMessageDialog.ShowErrorAsync(

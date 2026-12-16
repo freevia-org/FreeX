@@ -13,6 +13,7 @@ using Avalonia.Headless;
 using Avalonia.Interactivity;
 using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.Avalonia;
+using FreeX.App.Services;
 using FreeX.App.Services.Ribbon;
 using FreeX.Core.Model;
 using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
@@ -344,6 +345,30 @@ public sealed class AvaloniaWorksheetContextMenuSearchAndMiniToolbarTests
             first.IsOpen.Should().BeFalse();
             MiniToolbarField<ContextMenu>(window, "_worksheetContextMiniToolbarMenu")!.Close();
             Dispatcher.UIThread.RunJobs();
+            MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeNull();
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task MiniToolbar_HonorsDisabledPreference() => Session.Dispatch(() =>
+    {
+        var options = new AppOptions { ShowWorksheetContextMiniToolbar = false };
+        var window = new MainWindow([], null!, new FreeXOptionsRuntimeSession(
+            load: () => options,
+            save: static _ => true));
+        try
+        {
+            window.Show();
+            window.UpdateLayout();
+            var cell = MiniToolbarField<Control>(window, "_activeCellBorder");
+            cell.Should().NotBeNull();
+            RaiseMiniToolbarPress(cell!, window, right: true);
+
             MiniToolbarField<Popup>(window, "_worksheetContextMiniToolbar").Should().BeNull();
         }
         finally

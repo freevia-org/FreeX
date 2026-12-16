@@ -186,7 +186,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
     public void AutoFitColumnWidth_HorizontalText_StillWidensToFullTextLength()
     {
         // Sibling no-regression: an unrotated cell with the same text must still widen the column
-        // to its full character length, exactly as before the rotation-aware estimate was added.
+        // to its full measured text width.
         var workbook = CreateWorkbook();
         var sheet = workbook.Sheets.Single();
         sheet.DefaultColumnWidth = 3.0;
@@ -197,7 +197,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
         session.AutoFitSelectedColumnWidth().Success.Should().BeTrue();
 
         sheet.ColumnWidths.Should().ContainKey(2u);
-        sheet.ColumnWidths[2].Should().BeApproximately(18.0, 0.01); // 16 chars + 2.0 padding
+        sheet.ColumnWidths[2].Should().BeApproximately(17.81, 0.01); // measured in Calibri widths, as Excel AutoFits
     }
 
     [Fact]

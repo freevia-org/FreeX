@@ -34,7 +34,9 @@ public sealed class QuickAccessToolbarOptionsSessionTests
             importPath,
             QuickAccessToolbarCustomizationFile.Serialize(
                 ["Save", "Redo"],
-                quickAccessToolbarBelowRibbon: true));
+                quickAccessToolbarBelowRibbon: true,
+                showQuickAccessToolbar: false,
+                showCommandLabels: true));
         var session = new QuickAccessToolbarOptionsSession(["Save"], false);
 
         var import = session.TryImport(importPath);
@@ -43,11 +45,15 @@ public sealed class QuickAccessToolbarOptionsSessionTests
         import.Success.Should().BeTrue();
         session.CommandIds.Should().Equal("Save", "Redo");
         session.QuickAccessToolbarBelowRibbon.Should().BeTrue();
+        session.ShowQuickAccessToolbar.Should().BeFalse();
+        session.ShowCommandLabels.Should().BeTrue();
         exported.Should().BeTrue();
         errorMessage.Should().BeNull();
         var roundTrip = QuickAccessToolbarCustomizationFile.TryLoad(exportPath);
         roundTrip.Success.Should().BeTrue();
         roundTrip.Customization!.CommandIds.Should().Equal("Save", "Redo");
         roundTrip.Customization.QuickAccessToolbarBelowRibbon.Should().BeTrue();
+        roundTrip.Customization.ShowQuickAccessToolbar.Should().BeFalse();
+        roundTrip.Customization.ShowCommandLabels.Should().BeTrue();
     }
 }

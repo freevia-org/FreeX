@@ -227,7 +227,7 @@ public sealed class RowColumnSizingPlannerTests
 
         plan.Should().HaveCount(2);
         plan[0].Index.Should().Be(1u);
-        plan[0].Size.Should().BeApproximately(18.0, 0.01); // 16 chars + 2.0 padding
+        plan[0].Size.Should().BeApproximately(17.81, 0.01); // measured in Calibri widths, as Excel AutoFits
         plan[1].Index.Should().Be(2u);
         plan[1].Size.Should().BeApproximately(3.0, 0.01); // stacked: ~1 char + padding, clamped to defaultWidth
         plan[1].Size.Should().BeLessThan(plan[0].Size);
@@ -255,7 +255,7 @@ public sealed class RowColumnSizingPlannerTests
             },
             defaultWidth: 3.0);
 
-        plan[0].Size.Should().BeApproximately(18.0, 0.01);
+        plan[0].Size.Should().BeApproximately(17.81, 0.01);
         plan[1].Size.Should().BeLessThan(plan[0].Size);
     }
 

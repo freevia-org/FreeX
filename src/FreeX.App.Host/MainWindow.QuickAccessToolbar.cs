@@ -35,15 +35,23 @@ public partial class MainWindow
         _options.QuickAccessToolbarCommands = commands.Select(command => command.Id).ToList();
 
         var showBelowRibbon = _options.QuickAccessToolbarBelowRibbon;
+        var showToolbar = _options.ShowQuickAccessToolbar;
+        var showCommandLabels = showBelowRibbon && _options.ShowQuickAccessToolbarCommandLabels;
         var targetPanel = showBelowRibbon ? BelowRibbonQatPanel : TitleBarQatPanel;
-        BelowRibbonQatRoot.Visibility = showBelowRibbon ? Visibility.Visible : Visibility.Collapsed;
-        TitleBarQatPanel.Visibility = showBelowRibbon ? Visibility.Collapsed : Visibility.Visible;
+        BelowRibbonQatRoot.Visibility = showToolbar && showBelowRibbon ? Visibility.Visible : Visibility.Collapsed;
+        TitleBarQatPanel.Visibility = showToolbar && !showBelowRibbon ? Visibility.Visible : Visibility.Collapsed;
+
+        if (!showToolbar)
+        {
+            RefreshQuickAccessToolbarCommandStates(force: true);
+            return;
+        }
 
         for (var index = 0; index < commands.Count; index++)
         {
             var command = commands[index];
             var hasHistoryFlyout = IsQuickAccessHistoryCommand(command.Id);
-            var button = CreateQuickAccessToolbarButton(command, index + 1, showBelowRibbon, hasHistoryFlyout);
+            var button = CreateQuickAccessToolbarButton(command, index + 1, showBelowRibbon, showCommandLabels, hasHistoryFlyout);
             var availability = QuickAccessCommandStateResolver.GetAvailability(command.Id);
             targetPanel.Children.Add(button);
             _quickAccessToolbarButtons.Add(button);
@@ -74,6 +82,7 @@ public partial class MainWindow
         QuickAccessToolbarCommandDefinition command,
         int visibleIndex,
         bool showBelowRibbon,
+        bool showCommandLabel,
         bool hasHistoryFlyout)
     {
         var title = UiText.Get(command.TitleResourceKey);
@@ -90,6 +99,30 @@ public partial class MainWindow
                 showBelowRibbon,
                 width: hasHistoryFlyout ? 24 : 26,
                 margin: hasHistoryFlyout ? new Thickness(0) : new Thickness(0, 0, 2, 0)));
+
+        if (showCommandLabel && !hasHistoryFlyout && button.Content is FrameworkElement icon)
+        {
+            button.Content = null;
+            button.Content = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                VerticalAlignment = VerticalAlignment.Center,
+                Children =
+                {
+                    icon,
+                    new TextBlock
+                    {
+                        Text = title,
+                        VerticalAlignment = VerticalAlignment.Center,
+                        Margin = new Thickness(5, 0, 1, 0)
+                    }
+                }
+            };
+            button.Width = double.NaN;
+            button.MinWidth = 48;
+            button.Height = 26;
+            button.Padding = new Thickness(5, 2, 6, 2);
+        }
 
         RibbonTooltip.SetTitle(button, title);
         RibbonTooltip.SetKeyTip(button, QuickAccessToolbarCatalog.FormatKeyTip(visibleIndex));

@@ -783,7 +783,7 @@ public sealed class XlsxLoadedWorkbookPatchSaveTests
             .Be("1");
         ReadColumnAttribute(savedBytes, "xl/worksheets/sheet1.xml", 2, "width")
             .Should()
-            .Be("18.5");
+            .Be("19.2142857142857"); // 18.5 shown, plus 5px of padding
         ReadColumnAttribute(savedBytes, "xl/worksheets/sheet1.xml", 2, "customWidth")
             .Should()
             .Be("1");

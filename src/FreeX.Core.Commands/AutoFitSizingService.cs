@@ -25,15 +25,14 @@ public static class AutoFitSizingService
     public const double MaximumRowHeight = 409.5 * (96.0 / 72.0);
 
     /// <summary>
-    /// Pixels of line height per point of font size, derived from the sheet's own default
-    /// mapping: an untouched row defaults to <see cref="Sheet.DefaultRowHeight"/> = 20px for
-    /// Calibri 11 (Excel's real 15pt default line height at 96 DPI), i.e. ~1.818 px/pt. Used to
-    /// scale a cell's own <see cref="AutoFitCellText.FontSize"/> into a line height when it
+    /// Pixels of line height per point of font size, from the line Excel 365 uses for Calibri 11:
+    /// 14.5pt (19.33px at 96 DPI), so two Alt+Enter lines make a 29pt row as in Excel and a 16pt
+    /// font about 21pt, i.e. ~1.758 px/pt. Used to scale a cell's own <see cref="AutoFitCellText.FontSize"/> into a line height when it
     /// differs from the row's default font, so a large-font cell grows the row even when
     /// unwrapped and unrotated.
     /// </summary>
     private const double DefaultFontSizePoints = 11.0;
-    private const double DefaultLineHeightPixels = 20.0;
+    private const double DefaultLineHeightPixels = 14.5 * 96.0 / 72.0;
     private const double LineHeightPixelsPerFontPoint = DefaultLineHeightPixels / DefaultFontSizePoints;
 
     /// <summary>Characters of usable width per column-width unit, mirroring the "+2.0" padding used by <see cref="EstimateColumnWidth"/>.</summary>
@@ -46,8 +45,63 @@ public static class AutoFitSizingService
     /// </summary>
     private const double CharacterWidthToLineHeightRatio = 0.6;
 
-    /// <summary>Average Calibri character width as a fraction of its line height, as Excel's AutoFit measures turned text.</summary>
-    private const double RotatedCharacterWidthToLineHeightRatio = 0.28;
+    private const double ExcelLinePoints = 14.5;
+    private const double RotatedMarginPoints = 2.75;
+
+    // Calibri advance widths in 1/2048 em for ASCII letters and space; digits and anything else
+    // use the digit width (1038), which is close for most punctuation and wide for i/l-like ones.
+    private static readonly Dictionary<char, int> CalibriAdvanceWidths = new()
+    {
+        [' '] = 463,
+        ['a'] = 981, ['b'] = 1076, ['c'] = 866, ['d'] = 1076, ['e'] = 1019, ['f'] = 625, ['g'] = 964,
+        ['h'] = 1076, ['i'] = 470, ['j'] = 490, ['k'] = 931, ['l'] = 470, ['m'] = 1636, ['n'] = 1076,
+        ['o'] = 1080, ['p'] = 1076, ['q'] = 1076, ['r'] = 714, ['s'] = 801, ['t'] = 686, ['u'] = 1076,
+        ['v'] = 925, ['w'] = 1464, ['x'] = 887, ['y'] = 927, ['z'] = 809,
+        ['A'] = 1185, ['B'] = 1114, ['C'] = 1092, ['D'] = 1260, ['E'] = 1000, ['F'] = 941, ['G'] = 1292,
+        ['H'] = 1276, ['I'] = 516, ['J'] = 653, ['K'] = 1064, ['L'] = 861, ['M'] = 1751, ['N'] = 1322,
+        ['O'] = 1356, ['P'] = 1058, ['Q'] = 1378, ['R'] = 1112, ['S'] = 941, ['T'] = 998, ['U'] = 1314,
+        ['V'] = 1162, ['W'] = 1822, ['X'] = 1063, ['Y'] = 998, ['Z'] = 959,
+        ['.'] = 517, [','] = 511, [':'] = 548, [';'] = 548, ['\''] = 452, ['-'] = 627, ['('] = 621, [')'] = 621,
+    };
+
+    /// <summary>
+    /// The column width Excel widens a default-width column to when a typed, auto-formatted number
+    /// would not fit ("$1,234.50" in an 8.43 column becomes 8.71), or null when it fits.
+    /// </summary>
+    public static double? EstimateEntryColumnWidth(string displayText, string numberFormat, double fontSize, double currentWidth)
+    {
+        if (string.IsNullOrEmpty(displayText))
+            return null;
+
+        // A "_)" in the format pads the text by the width of ")" (rendered here as a space).
+        var text = displayText;
+        if (numberFormat.Contains("_)", StringComparison.Ordinal) && text.EndsWith(' '))
+            text = text[..^1] + ")";
+
+        var points = fontSize > 0 ? fontSize : DefaultFontSizePoints;
+        var neededPixels = Math.Ceiling(MeasureCalibriEm(text) * points * 96.0 / 72.0) + 2.0;
+        var currentPixels = FreeX.Core.Model.ExcelColumnWidthConverter.ColumnWidthToPixels(currentWidth);
+        if (neededPixels <= currentPixels)
+            return null;
+
+        return Math.Round(FreeX.Core.Model.ExcelColumnWidthConverter.PixelsToColumnWidth(neededPixels), 2);
+    }
+
+    private static double MeasuredTextColumnWidth(double em, double fontSize)
+    {
+        var points = fontSize > 0 ? fontSize : DefaultFontSizePoints;
+        var pixels = em * points * 96.0 / 72.0;
+        return Math.Round(Math.Max(0, (pixels - 2.0) / 7.0), 2);
+    }
+
+    /// <summary>Width of a line of Calibri text in em (multiply by the font size in points).</summary>
+    private static double MeasureCalibriEm(string line)
+    {
+        var units = 0;
+        foreach (var ch in line)
+            units += CalibriAdvanceWidths.TryGetValue(ch, out var width) ? width : ch > 0x2E7F ? 2048 : 1038;
+        return units / 2048.0;
+    }
 
     /// <summary>
     /// Estimates AutoFit column width from each cell's display text, narrowing the estimate for
@@ -63,11 +117,18 @@ public static class AutoFitSizingService
         foreach (var cellText in displayTexts)
         {
             var longestLine = 0;
+            var longestEm = 0.0;
             foreach (var line in EnumerateLines(cellText.Text))
+            {
                 longestLine = Math.Max(longestLine, line.Length);
+                longestEm = Math.Max(longestEm, MeasureCalibriEm(line));
+            }
 
+            // Unrotated text is measured in Calibri advance widths and converted to Excel's
+            // column width (7px per character plus 5px of padding), leaving the 3px Excel adds:
+            // "A much longer item name" AutoFits to 21.7 (157px).
             var widthUnits = cellText.TextRotation == 0
-                ? longestLine
+                ? (longestLine == 0 ? 0 : MeasuredTextColumnWidth(longestEm, cellText.FontSize) - ColumnWidthPadding)
                 : EstimateRotatedWidthUnits(longestLine, cellText.TextRotation);
             longestUnits = Math.Max(longestUnits, widthUnits);
         }
@@ -187,20 +248,20 @@ public static class AutoFitSizingService
 
         // Angled text (Format Cells > Alignment > Angle, -90..90 degrees): project the run's
         // rotated bounding box, the same trig used by CellTextOrientationLayoutPlanner.CalculateLayout
-        // for rendering. Character width is approximated as a fraction of line height
-        // (CharacterWidthToLineHeightRatio) since this service has no real font metrics.
+        // for rendering, with the run measured in Calibri advance widths.
         //
-        // Fitted to Excel's own AutoFit for Calibri 11 (row heights in points, 14.5pt line):
+        // Checked against Excel's own AutoFit for Calibri 11 (row heights in points, 14.5pt line):
         //   45 deg: "Item" 27, "Price" 29, "Quantity" 39.5, "A longer header text" 74.5
         //   90 deg: "Item" 24.5, "Quantity" 42.5, "A longer header text" 92.5
         //   30 deg: "Quantity" 34, "A longer header text" 59
-        // An average character is about 0.28 of a line height wide, and Excel adds a margin that
-        // grows with the angle (about a third of a line at 30 deg, two thirds at 90 deg).
-        var degrees = Math.Abs(textRotation);
-        var radians = degrees * Math.PI / 180.0;
-        var runWidthUnits = longestLine * RotatedCharacterWidthToLineHeightRatio;
-        var marginUnits = 0.17 + 0.005 * degrees;
-        var projectedHeightUnits = runWidthUnits * Math.Sin(radians) + Math.Cos(radians) + marginUnits;
+        // Excel adds a margin of about 2pt to the projected box.
+        var longestEm = 0.0;
+        foreach (var line in EnumerateLines(text))
+            longestEm = Math.Max(longestEm, MeasureCalibriEm(line));
+
+        var radians = Math.Abs(textRotation) * Math.PI / 180.0;
+        var runWidthUnits = longestEm * DefaultFontSizePoints / ExcelLinePoints;
+        var projectedHeightUnits = runWidthUnits * Math.Sin(radians) + Math.Cos(radians) + RotatedMarginPoints / ExcelLinePoints;
         return Math.Max(1, projectedHeightUnits);
     }
 

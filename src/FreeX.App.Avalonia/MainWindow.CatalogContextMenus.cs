@@ -12,6 +12,7 @@ using FreeX.App.Presentation.Backstage;
 using FreeX.App.Presentation.Shell;
 using FreeX.App.Services;
 using FreeX.App.Services.Ribbon;
+using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
 
 namespace FreeX.App.Avalonia;
 
@@ -77,7 +78,15 @@ public sealed partial class MainWindow
         if (ReferenceEquals(_avaloniaQuickAccessBelowRibbonHost.Child, _avaloniaQuickAccessToolbar))
             _avaloniaQuickAccessBelowRibbonHost.Child = null;
 
+        var showToolbar = _avaloniaQuickAccessOptions?.ShowQuickAccessToolbar != false;
         var showBelowRibbon = _avaloniaQuickAccessOptions?.QuickAccessToolbarBelowRibbon == true;
+        if (!showToolbar)
+        {
+            _avaloniaQuickAccessBelowRibbonHost.Height = 0;
+            _avaloniaQuickAccessBelowRibbonHost.IsVisible = false;
+            return;
+        }
+
         if (showBelowRibbon)
         {
             _avaloniaQuickAccessBelowRibbonHost.Child = _avaloniaQuickAccessToolbar;
@@ -104,12 +113,20 @@ public sealed partial class MainWindow
         var commands = QuickAccessToolbarCatalog.Normalize(_avaloniaQuickAccessOptions.QuickAccessToolbarCommands);
         _avaloniaQuickAccessOptions.QuickAccessToolbarCommands = commands.Select(command => command.Id).ToList();
         var showBelowRibbon = _avaloniaQuickAccessOptions.QuickAccessToolbarBelowRibbon;
+        var showCommandLabels = showBelowRibbon && _avaloniaQuickAccessOptions.ShowQuickAccessToolbarCommandLabels;
+
+        if (!_avaloniaQuickAccessOptions.ShowQuickAccessToolbar)
+        {
+            RefreshAvaloniaQuickAccessToolbarState();
+            RefreshAvaloniaQuickAccessKeyTipBadges();
+            return;
+        }
 
         for (var index = 0; index < commands.Count; index++)
         {
             var command = commands[index];
             var keyTip = QuickAccessToolbarCatalog.FormatKeyTip(index + 1);
-            var button = CreateAvaloniaQuickAccessButton(command, showBelowRibbon, keyTip);
+            var button = CreateAvaloniaQuickAccessButton(command, showBelowRibbon, showCommandLabels, keyTip);
             _avaloniaQuickAccessToolbar.Children.Add(button);
             _avaloniaQuickAccessButtons[command.Id] = button;
             _avaloniaQuickAccessKeyTipButtons[keyTip] = button;
@@ -125,11 +142,12 @@ public sealed partial class MainWindow
     private Button CreateAvaloniaQuickAccessButton(
         QuickAccessToolbarCommandDefinition command,
         bool showBelowRibbon,
+        bool showCommandLabel,
         string keyTip)
     {
         var foreground = showBelowRibbon ? PrimaryInk : TitleBarForeground;
         var keyTipBadge = CreateAvaloniaQuickAccessKeyTipBadge(keyTip);
-        var content = new Grid
+        var iconSurface = new Grid
         {
             IsHitTestVisible = false,
             Children =
@@ -138,11 +156,27 @@ public sealed partial class MainWindow
                 keyTipBadge,
             },
         };
+        var content = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Spacing = showCommandLabel ? 5 : 0,
+            IsHitTestVisible = false,
+            Children = { iconSurface },
+        };
+        if (showCommandLabel)
+        {
+            content.Children.Add(new TextBlock
+            {
+                Text = UiText.Get(command.TitleResourceKey),
+                VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            });
+        }
         var button = new Button
         {
-            Width = IsAvaloniaQuickAccessHistoryCommand(command.Id) ? 24 : 26,
-            Height = 24,
-            Padding = new Thickness(3),
+            Width = showCommandLabel ? double.NaN : IsAvaloniaQuickAccessHistoryCommand(command.Id) ? 24 : 26,
+            Height = showCommandLabel ? 30 : 24,
+            MinWidth = showCommandLabel ? 48 : 0,
+            Padding = showCommandLabel ? new Thickness(6, 3) : new Thickness(3),
             Background = Brushes.Transparent,
             BorderThickness = new Thickness(0),
             Foreground = foreground,

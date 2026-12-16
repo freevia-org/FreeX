@@ -17,6 +17,29 @@ public sealed class TableCreationPlannerTests
         range.Should().Be(new GridRange(Address(sheet, 1, 1), Address(sheet, 4, 3)));
     }
 
+    // Checked against desktop Excel's Create Table guess: a last row totalling the columns above
+    // (=SUM(B2:B3), =AVERAGE, =MAX) is left out; =B2+B3 or plain values stay in.
+    [Theory]
+    [InlineData("SUM(B2:B4)", 4u)]
+    [InlineData("AVERAGE(B2:B4)", 4u)]
+    [InlineData("SUBTOTAL(9,B2:B4)", 4u)]
+    [InlineData("B2+B3+B4", 5u)]
+    [InlineData(null, 5u)]
+    public void PlanSourceRange_LeavesOutATrailingTotalsRowLikeExcel(string? totalsFormula, uint expectedLastRow)
+    {
+        var sheet = CreateSheetWithList();
+        sheet.SetCell(Address(sheet, 5, 1), new TextValue("Total"));
+        if (totalsFormula is null)
+            sheet.SetCell(Address(sheet, 5, 2), new NumberValue(9));
+        else
+            sheet.SetCell(Address(sheet, 5, 2), Cell.FromFormula(totalsFormula));
+        var selectedCell = Address(sheet, 2, 2);
+
+        TableCreationPlanner.PlanSourceRange(sheet, new GridRange(selectedCell, selectedCell))
+            .Should()
+            .Be(new GridRange(Address(sheet, 1, 1), Address(sheet, expectedLastRow, 3)));
+    }
+
     [Fact]
     public void PlanSourceRange_KeepsExplicitRange()
     {

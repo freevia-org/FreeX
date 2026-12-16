@@ -6,7 +6,9 @@ namespace FreeX.App.Services.Ribbon;
 
 public sealed record QuickAccessToolbarCustomization(
     bool QuickAccessToolbarBelowRibbon,
-    IReadOnlyList<string> CommandIds);
+    IReadOnlyList<string> CommandIds,
+    bool ShowQuickAccessToolbar = true,
+    bool ShowCommandLabels = false);
 
 public sealed record QuickAccessToolbarCustomizationFileResult(
     bool Success,
@@ -41,13 +43,22 @@ public static class QuickAccessToolbarCustomizationFile
 
     public static string Serialize(
         IEnumerable<string>? commandIds,
-        bool quickAccessToolbarBelowRibbon)
+        bool quickAccessToolbarBelowRibbon) =>
+        Serialize(commandIds, quickAccessToolbarBelowRibbon, showQuickAccessToolbar: true, showCommandLabels: false);
+
+    public static string Serialize(
+        IEnumerable<string>? commandIds,
+        bool quickAccessToolbarBelowRibbon,
+        bool showQuickAccessToolbar,
+        bool showCommandLabels)
     {
         var payload = new Payload
         {
             Format = FileFormat,
             Version = CurrentVersion,
             QuickAccessToolbarBelowRibbon = quickAccessToolbarBelowRibbon,
+            ShowQuickAccessToolbar = showQuickAccessToolbar,
+            ShowCommandLabels = showCommandLabels,
             Commands = QuickAccessToolbarCatalog.NormalizeCommandIds(commandIds)
                 .Select(commandId => (string?)commandId)
                 .ToList()
@@ -60,6 +71,15 @@ public static class QuickAccessToolbarCustomizationFile
         string path,
         IEnumerable<string>? commandIds,
         bool quickAccessToolbarBelowRibbon,
+        out string? errorMessage) =>
+        TrySave(path, commandIds, quickAccessToolbarBelowRibbon, true, false, out errorMessage);
+
+    public static bool TrySave(
+        string path,
+        IEnumerable<string>? commandIds,
+        bool quickAccessToolbarBelowRibbon,
+        bool showQuickAccessToolbar,
+        bool showCommandLabels,
         out string? errorMessage)
     {
         if (string.IsNullOrWhiteSpace(path))
@@ -72,7 +92,7 @@ public static class QuickAccessToolbarCustomizationFile
         {
             AtomicFileWriter.WriteAllText(
                 path,
-                Serialize(commandIds, quickAccessToolbarBelowRibbon));
+                Serialize(commandIds, quickAccessToolbarBelowRibbon, showQuickAccessToolbar, showCommandLabels));
             errorMessage = null;
             return true;
         }
@@ -150,7 +170,9 @@ public static class QuickAccessToolbarCustomizationFile
         return QuickAccessToolbarCustomizationFileResult.Ok(
             new QuickAccessToolbarCustomization(
                 payload.QuickAccessToolbarBelowRibbon,
-                commandIds));
+                commandIds,
+                payload.ShowQuickAccessToolbar,
+                payload.ShowCommandLabels));
     }
 
     private static IReadOnlyList<string> NormalizeImportedCommandIds(
@@ -191,6 +213,8 @@ public static class QuickAccessToolbarCustomizationFile
         public string? Format { get; set; } = FileFormat;
         public int Version { get; set; } = CurrentVersion;
         public bool QuickAccessToolbarBelowRibbon { get; set; }
+        public bool ShowQuickAccessToolbar { get; set; } = true;
+        public bool ShowCommandLabels { get; set; }
         public List<string?>? Commands { get; set; }
     }
 }

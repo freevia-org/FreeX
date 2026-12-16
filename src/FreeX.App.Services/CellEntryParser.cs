@@ -211,6 +211,15 @@ public static class CellEntryParser
             return new NumberValue(currencyValue);
         }
 
+        if (TryParseEuroPrefixed(text, out var euroValue))
+        {
+            // Typed "€5" in desktop Excel (en-US) becomes 5 shown with the generic euro format.
+            inferredNumberFormat = HasDecimalDigits(text)
+                ? "[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00"
+                : "[$€-2] #,##0;[Red]-[$€-2] #,##0";
+            return new NumberValue(euroValue);
+        }
+
         if (TryParseMixedFraction(text, out var fractionValue))
         {
             inferredNumberFormat = "# ?/?";
@@ -419,6 +428,38 @@ public static class CellEntryParser
         }
 
         value = ExcelNumericPrecision.CapSignificantDigits(value);
+        return true;
+    }
+
+    // "€5", "€5.50", "€1,234", "-€5" and "€-5": Excel en-US reads a leading euro sign as currency.
+    private static bool TryParseEuroPrefixed(string text, out double value)
+    {
+        value = default;
+        var negative = false;
+        var body = text;
+        if (body.StartsWith('-'))
+        {
+            negative = true;
+            body = body[1..];
+        }
+
+        if (!body.StartsWith('€'))
+            return false;
+
+        body = body[1..];
+        if (body.Length == 0 || body.Contains('€') || body.Contains('$'))
+            return false;
+
+        if (!double.TryParse(body, NumberStyles.AllowLeadingSign | NumberStyles.AllowThousands | NumberStyles.AllowDecimalPoint,
+                CultureInfo.GetCultureInfo("en-US"), out value) ||
+            !double.IsFinite(value) ||
+            (negative && value < 0))
+        {
+            value = default;
+            return false;
+        }
+
+        value = ExcelNumericPrecision.CapSignificantDigits(negative ? -value : value);
         return true;
     }
 

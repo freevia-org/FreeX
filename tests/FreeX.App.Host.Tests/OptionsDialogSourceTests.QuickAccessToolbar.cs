@@ -71,6 +71,8 @@ public sealed partial class OptionsDialogSourceTests
         source.Should().Contain("_quickAccessSession = _dialogSession.QuickAccessToolbar;");
 
         source.Should().Contain("_quickAccessSession.SetPlacement(QuickAccessBelowRibbonCheckBox.IsChecked == true)");
+        source.Should().Contain("_quickAccessSession.SetVisible(QuickAccessVisibleCheckBox.IsChecked == true)");
+        source.Should().Contain("_quickAccessSession.SetCommandLabels(QuickAccessCommandLabelsCheckBox.IsChecked == true)");
 
         source.Should().Contain("_quickAccessSession.FilterAvailable(");
         source.Should().Contain("_quickAccessSession.Apply(");
@@ -147,6 +149,14 @@ public sealed partial class OptionsDialogSourceTests
         {
 
             "AutomationProperties.AutomationId=\"QuickAccessToolbarBelowRibbonCheckBox\"",
+
+            "AutomationProperties.AutomationId=\"QuickAccessToolbarVisibleCheckBox\"",
+
+            "AutomationProperties.HelpText=\"Show or hide the Quick Access Toolbar in the window chrome.\"",
+
+            "AutomationProperties.AutomationId=\"QuickAccessToolbarCommandLabelsCheckBox\"",
+
+            "AutomationProperties.HelpText=\"Display command names beside their icons when the Quick Access Toolbar is below the Ribbon.\"",
 
             "AutomationProperties.HelpText=\"Show the Quick Access Toolbar below the ribbon instead of above it.\"",
 

@@ -49,7 +49,9 @@ public partial class MainWindow
         };
         SheetGrid.ContextMenu = menu;
         PositionWorksheetContextMenu(menu, gridPos);
-        if (!_suppressWorksheetContextMiniToolbar)
+        if (!_options.ShowWorksheetContextMiniToolbar)
+            CloseWorksheetContextMiniToolbar();
+        else if (!_suppressWorksheetContextMiniToolbar)
             ShowWorksheetContextMiniToolbar(targetKind, gridPos);
         menu.IsOpen = true;
     }

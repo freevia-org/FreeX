@@ -3638,6 +3638,8 @@ public sealed partial class WorkbookSession : IDisposable
         var editCommand = address.Sheet.Equals(ActiveSheet.Id)
             ? CreateEditCellsCommand(edits)
             : new EditCellsCommand(address.Sheet, edits);
+        if (WorkbookCellEditService.PlanEntryColumnWiden(Workbook, address, edits) is { } widen)
+            editCommand = new CompositeWorkbookCommand(editCommand.Label, [editCommand, widen]);
         var result = _cellEditService.ExecuteEditCommand(Workbook, editCommand);
 
         if (!result.Success)
