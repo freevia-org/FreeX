@@ -75,3 +75,57 @@ public sealed class InsertOleObjectCommand : IWorkbookCommand
         _added = false;
     }
 }
+
+/// <summary>Changes the worksheet anchor of an OLE object without changing its payload.</summary>
+public sealed class SetOleObjectAnchorCommand(SheetId sheetId, Guid objectId, DrawingAnchorRange anchor) : IWorkbookCommand
+{
+    private DrawingAnchorRange? _previous;
+    private bool _applied;
+
+    public string Label => "Move or Resize Object";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        var sheet = ctx.GetSheet(sheetId);
+        if (PictureCommandGuards.RejectIfEditObjectsBlocked(sheet) is { } blocked)
+            return blocked;
+        var item = sheet.OleObjects.Find(o => o.Id == objectId);
+        if (item is null)
+            return new CommandOutcome(false, "Object not found.");
+        if (!IsValid(anchor))
+            return new CommandOutcome(false, "Invalid object anchor.");
+        if (item.Anchor == anchor)
+            return new CommandOutcome(true, IsNoOp: true);
+
+        _previous = item.Anchor;
+        item.Anchor = anchor;
+        item.IsAnchorDirty = true;
+        _applied = true;
+        return new CommandOutcome(true);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (!_applied)
+            return;
+        var item = ctx.GetSheet(sheetId).OleObjects.Find(o => o.Id == objectId);
+        if (item is not null)
+        {
+            item.Anchor = _previous;
+            item.IsAnchorDirty = true;
+        }
+        _applied = false;
+    }
+
+    private static bool IsValid(DrawingAnchorRange? range) =>
+        range is not null &&
+        IsPointValid(range.From) && IsPointValid(range.To) &&
+        (range.To.Column > range.From.Column ||
+         range.To.Column == range.From.Column && range.To.ColumnOffsetEmu > range.From.ColumnOffsetEmu) &&
+        (range.To.Row > range.From.Row ||
+         range.To.Row == range.From.Row && range.To.RowOffsetEmu > range.From.RowOffsetEmu);
+
+    private static bool IsPointValid(DrawingAnchorPoint point) =>
+        point.Column < CellAddress.MaxCol && point.Row < CellAddress.MaxRow &&
+        point.ColumnOffsetEmu >= 0 && point.RowOffsetEmu >= 0;
+}

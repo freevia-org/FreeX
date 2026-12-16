@@ -524,6 +524,14 @@ public class ProtectionGuardCoverageTests
                     new CellAddress(sheet.Id, 1, 1),
                     FormControlKind.CheckBox),
 
+            ["SetOleObjectAnchorCommand"] = (wb, sheet) =>
+            {
+                var item = new OleObjectModel();
+                sheet.OleObjects.Add(item);
+                return new SetOleObjectAnchorCommand(sheet.Id, item.Id,
+                    new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(1, 0, 1, 0)));
+            },
+
             ["InsertOleObjectCommand"] = (wb, sheet) =>
                 new InsertOleObjectCommand(sheet.Id, new CellAddress(sheet.Id, 1, 1),
                     new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(1, 0, 1, 0)),

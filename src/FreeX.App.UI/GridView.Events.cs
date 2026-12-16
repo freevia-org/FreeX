@@ -170,6 +170,9 @@ public partial class GridView
     /// <summary>Fired when the user finishes dragging a drawing object to a new anchor cell.</summary>
     public event Action<Guid, ObjectKind, CellAddress>? ObjectMoved;
 
+    /// <summary>Fired after an OLE object is moved or resized.</summary>
+    public event Action<Guid, DrawingAnchorRange>? OleObjectAnchorChanged;
+
     /// <summary>Fired when the user finishes moving or resizing an embedded chart object.</summary>
     public event Action<Guid, double, double, double, double>? ChartBoundsChanged;
 

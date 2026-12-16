@@ -282,7 +282,7 @@ public partial class GridView
         return default;
     }
 
-    internal void DrawObjectSelectionHandles(DrawingContext dc, Rect r, double rotationDegrees)
+    internal void DrawObjectSelectionHandles(DrawingContext dc, Rect r, double rotationDegrees, bool showRotation = true)
     {
         var rotated = Math.Abs(rotationDegrees) > 0.0001;
         if (rotated)
@@ -297,8 +297,11 @@ public partial class GridView
 
         var topCenter = new Point(r.Left + r.Width / 2, r.Top);
         var gripCenter = new Point(topCenter.X, r.Top - GridObjectDragPlanner.RotationGripOffset);
-        dc.DrawLine(HandlePen, topCenter, new Point(gripCenter.X, gripCenter.Y + RotationGripDiameter / 2));
-        DrawRotationGrip(dc, gripCenter);
+        if (showRotation)
+        {
+            dc.DrawLine(HandlePen, topCenter, new Point(gripCenter.X, gripCenter.Y + RotationGripDiameter / 2));
+            DrawRotationGrip(dc, gripCenter);
+        }
 
         double hs = HandleSize;
         double hh = hs / 2;
@@ -490,7 +493,7 @@ public partial class GridView
         _selectedObjectId != Guid.Empty &&
         _selectedObjectKind switch
         {
-            ObjectKind.None or ObjectKind.OleObject => false,
+            ObjectKind.None => false,
             ObjectKind.Chart => _objectDragKind != ObjectDragKind.Rotate,
             _ => true
         };
