@@ -121,6 +121,8 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
 
     public string DefaultFormat { get; set; } = XlsxDefaultFormat;
 
+    public bool ShowQuickAccessToolbar { get; set; } = true;
+    public bool ShowQuickAccessToolbarCommandLabels { get; set; }
     public bool QuickAccessToolbarBelowRibbon { get; set; }
     public List<string> QuickAccessToolbarCommands { get; set; } =
         DefaultQuickAccessToolbarCommands.ToList();
@@ -189,6 +191,8 @@ public sealed class AppOptions : INormalizableApplicationOptions, IStatusBarOpti
         StatusBarShowZoom = source.StatusBarShowZoom;
         StatusBarShowZoomSlider = source.StatusBarShowZoomSlider;
         DefaultFormat = source.DefaultFormat;
+        ShowQuickAccessToolbar = source.ShowQuickAccessToolbar;
+        ShowQuickAccessToolbarCommandLabels = source.ShowQuickAccessToolbarCommandLabels;
         QuickAccessToolbarBelowRibbon = source.QuickAccessToolbarBelowRibbon;
         QuickAccessToolbarCommands = source.QuickAccessToolbarCommands.ToList();
         CrashAnalyticsEnabled = source.CrashAnalyticsEnabled;

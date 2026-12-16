@@ -76,6 +76,8 @@ public partial class OptionsDialog : Window
         _initialSection = initialSection;
         Result = opts;
         InitializeComponent();
+        QuickAccessBelowRibbonCheckBox.Checked += (_, _) => UpdateQuickAccessLabelsEnabledState();
+        QuickAccessBelowRibbonCheckBox.Unchecked += (_, _) => UpdateQuickAccessLabelsEnabledState();
         Width = OptionsDialogPlanner.WindowWidth;
         Height = OptionsDialogPlanner.WindowHeight;
         ApplySharedOptionsLayoutMetrics();
@@ -333,9 +335,15 @@ public partial class OptionsDialog : Window
 
     private void PopulateQuickAccessToolbarOptions()
     {
+        QuickAccessVisibleCheckBox.IsChecked = _quickAccessSession.ShowQuickAccessToolbar;
         QuickAccessBelowRibbonCheckBox.IsChecked = _quickAccessSession.QuickAccessToolbarBelowRibbon;
+        QuickAccessCommandLabelsCheckBox.IsChecked = _quickAccessSession.ShowCommandLabels;
+        UpdateQuickAccessLabelsEnabledState();
         RefreshQuickAccessToolbarCommandLists();
     }
+
+    private void UpdateQuickAccessLabelsEnabledState() =>
+        QuickAccessCommandLabelsCheckBox.IsEnabled = QuickAccessBelowRibbonCheckBox.IsChecked == true;
 
     private void RefreshQuickAccessToolbarCommandLists(string? selectedAvailableId = null, string? selectedQatId = null)
     {
@@ -619,7 +627,9 @@ public partial class OptionsDialog : Window
             enableAutoCompleteForCellValues: OptAdvancedAutoComplete.IsChecked == true,
             quickAccessToolbarBelowRibbon: QuickAccessBelowRibbonCheckBox.IsChecked == true,
             formulaBarExpanded: OptShowFormulaBar.IsChecked == true && OptFormulaBarExpanded.IsChecked == true,
-            automaticallyFlashFill: OptAdvancedAutomaticFlashFill.IsChecked == true);
+            automaticallyFlashFill: OptAdvancedAutomaticFlashFill.IsChecked == true,
+            showQuickAccessToolbar: QuickAccessVisibleCheckBox.IsChecked == true,
+            showQuickAccessToolbarCommandLabels: QuickAccessCommandLabelsCheckBox.IsChecked == true);
         if (!saveResult.IsPersisted)
         {
             DialogMessageHelper.ShowError(this, saveResult.PersistenceError, Title);
@@ -831,6 +841,9 @@ public partial class OptionsDialog : Window
         }
 
         QuickAccessBelowRibbonCheckBox.IsChecked = _quickAccessSession.QuickAccessToolbarBelowRibbon;
+        QuickAccessVisibleCheckBox.IsChecked = _quickAccessSession.ShowQuickAccessToolbar;
+        QuickAccessCommandLabelsCheckBox.IsChecked = _quickAccessSession.ShowCommandLabels;
+        UpdateQuickAccessLabelsEnabledState();
         RefreshQuickAccessToolbarCommandLists(selectedQatId: _quickAccessSession.CommandIds[0]);
         DialogMessageHelper.ShowInfo(
             this,
@@ -851,6 +864,8 @@ public partial class OptionsDialog : Window
             return;
 
         _quickAccessSession.SetPlacement(QuickAccessBelowRibbonCheckBox.IsChecked == true);
+        _quickAccessSession.SetVisible(QuickAccessVisibleCheckBox.IsChecked == true);
+        _quickAccessSession.SetCommandLabels(QuickAccessCommandLabelsCheckBox.IsChecked == true);
         if (!_quickAccessSession.TryExport(pickerResult.FileName!, out var errorMessage))
         {
             DialogMessageHelper.ShowError(this, errorMessage, UiText.Get("Options_QuickAccessToolbar"));

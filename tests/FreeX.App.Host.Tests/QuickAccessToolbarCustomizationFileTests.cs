@@ -32,6 +32,8 @@ public sealed class QuickAccessToolbarCustomizationFileTests
         root.GetProperty("format").GetString().Should().Be(QuickAccessToolbarCustomizationFile.FileFormat);
         root.GetProperty("version").GetInt32().Should().Be(QuickAccessToolbarCustomizationFile.CurrentVersion);
         root.GetProperty("quickAccessToolbarBelowRibbon").GetBoolean().Should().BeTrue();
+        root.GetProperty("showQuickAccessToolbar").GetBoolean().Should().BeTrue();
+        root.GetProperty("showCommandLabels").GetBoolean().Should().BeFalse();
         root.GetProperty("commands")
             .EnumerateArray()
             .Select(element => element.GetString())
@@ -56,6 +58,8 @@ public sealed class QuickAccessToolbarCustomizationFileTests
         result.Success.Should().BeTrue();
         result.Customization.Should().NotBeNull();
         result.Customization!.QuickAccessToolbarBelowRibbon.Should().BeTrue();
+        result.Customization.ShowQuickAccessToolbar.Should().BeTrue("version 1 files without display fields preserve the visible default");
+        result.Customization.ShowCommandLabels.Should().BeFalse();
         result.Customization.CommandIds.Should().Equal(
             QuickAccessToolbarCommandIds.Save,
             QuickAccessToolbarCommandIds.Bold,

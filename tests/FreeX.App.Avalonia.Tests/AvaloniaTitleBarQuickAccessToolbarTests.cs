@@ -78,6 +78,7 @@ public sealed class AvaloniaTitleBarQuickAccessToolbarTests
             var options = new AppOptions
             {
                 QuickAccessToolbarBelowRibbon = true,
+                ShowQuickAccessToolbarCommandLabels = true,
                 QuickAccessToolbarCommands = [QuickAccessToolbarCommandIds.Save, QuickAccessToolbarCommandIds.Bold],
             };
             AppOptionsStore.SaveToPath(options, tempPath).Should().BeTrue();
@@ -102,6 +103,9 @@ public sealed class AvaloniaTitleBarQuickAccessToolbarTests
                 titleHost!.Children.Should().NotContain(toolbar);
                 var belowButtons = toolbar.Children.OfType<Button>().ToArray();
                 belowButtons.Should().NotBeEmpty();
+                belowButtons.Any(button => button.Content is StackPanel content &&
+                    content.Children.OfType<TextBlock>().Any(label => label.Text == "Save"))
+                    .Should().BeTrue();
                 foreach (var button in belowButtons)
                 {
                     button.Foreground.Should().BeOfType<ImmutableSolidColorBrush>();
@@ -115,6 +119,10 @@ public sealed class AvaloniaTitleBarQuickAccessToolbarTests
                 belowHost.IsVisible.Should().BeFalse();
                 belowHost.Height.Should().Be(0);
                 titleHost.Children.Should().ContainSingle().Which.Should().BeSameAs(toolbar);
+                toolbar.Children.OfType<Button>().All(button =>
+                    button.Content is StackPanel content &&
+                    content.Children.OfType<TextBlock>().All(label => label.Text != "Save"))
+                    .Should().BeTrue();
                 foreach (var button in toolbar.Children.OfType<Button>())
                 {
                     button.Foreground.Should().BeOfType<ImmutableSolidColorBrush>();
@@ -123,6 +131,55 @@ public sealed class AvaloniaTitleBarQuickAccessToolbarTests
 
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
 
+                window.Close();
+            }, CancellationToken.None);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, previousEnv);
+            if (File.Exists(tempPath))
+                File.Delete(tempPath);
+        }
+    }
+
+    [Fact]
+    public async Task MainWindowHidesQatHostsAndKeyTipsWhenToolbarIsDisabled()
+    {
+        var previousEnv = Environment.GetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable);
+        var tempPath = Path.Combine(Path.GetTempPath(), $"freex-qat-hidden-{Guid.NewGuid():N}.json");
+        try
+        {
+            var options = new AppOptions
+            {
+                ShowQuickAccessToolbar = false,
+                QuickAccessToolbarBelowRibbon = true,
+                QuickAccessToolbarCommands = [QuickAccessToolbarCommandIds.Save],
+            };
+            AppOptionsStore.SaveToPath(options, tempPath).Should().BeTrue();
+            Environment.SetEnvironmentVariable(AppOptionsStore.OptionsPathEnvironmentVariable, tempPath);
+
+            await Session.Dispatch(() =>
+            {
+                var window = new MainWindow([]);
+                window.Show();
+                window.Measure(new Size(1120, 720));
+                window.Arrange(new Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
+
+                var toolbar = window.AvaloniaQuickAccessToolbarForTest;
+                var titleHost = window.AvaloniaQuickAccessTitleBarHostForTest;
+                var belowHost = window.AvaloniaQuickAccessBelowRibbonHostForTest;
+                titleHost.Should().NotBeNull();
+                belowHost.Should().NotBeNull();
+                toolbar.Children.Should().BeEmpty();
+                titleHost!.Children.Should().NotContain(toolbar);
+                belowHost!.Child.Should().BeNull();
+                belowHost.IsVisible.Should().BeFalse();
+                belowHost.Height.Should().Be(0);
+                window.AvaloniaQuickAccessKeyTipForTest(QuickAccessToolbarCommandIds.Save)
+                    .Should().BeNull();
+
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }, CancellationToken.None);
         }

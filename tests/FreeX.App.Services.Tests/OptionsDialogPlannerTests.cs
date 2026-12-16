@@ -270,15 +270,22 @@ public sealed class OptionsDialogPlannerTests
                 QuickAccessToolbarBelowRibbon: true,
                 QuickAccessToolbarCommands: ["Save", "Undo"],
                 SpellCheckCustomDictionaryWords: ["FreeX"],
-                FormulaBarExpanded: true));
+                FormulaBarExpanded: true,
+                ShowQuickAccessToolbar: false,
+                ShowQuickAccessToolbarCommandLabels: true));
 
         projected.EnableFillHandleAndCellDragAndDrop.Should().BeFalse();
         projected.EnableAutoCompleteForCellValues.Should().BeTrue();
         projected.QuickAccessToolbarBelowRibbon.Should().BeTrue();
+        projected.ShowQuickAccessToolbar.Should().BeFalse();
+        projected.ShowQuickAccessToolbarCommandLabels.Should().BeTrue();
         projected.QuickAccessToolbarCommands.Should().Equal("Save", "Undo");
         projected.SpellCheckCustomDictionaryWords.Should().Equal("FreeX");
         projected.FormulaBarExpanded.Should().BeFalse(
             "an expanded formula bar cannot remain active when the formula bar is hidden");
+        var merged = OptionsDialogPlanner.MergeOntoFreshLoad(new AppOptions(), new AppOptions(), projected);
+        merged.ShowQuickAccessToolbar.Should().BeFalse();
+        merged.ShowQuickAccessToolbarCommandLabels.Should().BeTrue();
     }
 
     [Fact]
