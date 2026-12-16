@@ -35,6 +35,14 @@ on:
         required: true
         default: true
         type: boolean
+      draft:
+        description: >-
+          Create each release as an unpublished GitHub draft: assets are uploaded and the notes are
+          written, but no tag is created and nothing is public until an owner presses Publish
+          release. Verification then checks the draft's assets instead of its tag.
+        required: false
+        default: false
+        type: boolean
       macos_unsigned:
         description: >-
           Build UNSIGNED macOS packages when no Developer ID secrets are configured. Gatekeeper
@@ -1441,8 +1449,13 @@ jobs:
             if ($tagSha -cne $env:RELEASE_SHA) {
               throw "Tag '$tag' is immutable at $tagSha; refusing to replace it with assets from $env:RELEASE_SHA. Use a new version."
             }
-          } elseif ($releaseExists) {
+          } elseif ($releaseExists -and "${{ inputs.draft }}" -ne "true") {
+            # A draft has no tag until it is published, so only a published release needs one.
             throw "Existing release '$tag' has no resolvable remote tag."
+          }
+          if ($releaseExists -and "${{ inputs.draft }}" -eq "true") {
+            # Send-ReleaseAssets reads releases/tags/<tag>, which GitHub does not serve for drafts.
+            throw "A release named '$tag' already exists. Delete the old draft (or publish it) before re-running with draft=true."
           }
           if ($releaseExists) {
             # Resumes a partial publication without silently replacing a published asset: uploads
@@ -1453,6 +1466,7 @@ jobs:
           } else {
             $releaseArgs = @()
             if ("${{ inputs.prerelease }}" -eq "true") { $releaseArgs += "--prerelease" }
+            if ("${{ inputs.draft }}" -eq "true") { $releaseArgs += "--draft" }
             $notes | gh release create $tag @assets --target $env:RELEASE_SHA --title $title --notes-file - @releaseArgs
           }
 
@@ -1556,8 +1570,13 @@ jobs:
             if ($tagSha -cne $env:RELEASE_SHA) {
               throw "Tag '$tag' is immutable at $tagSha; refusing to replace it with assets from $env:RELEASE_SHA. Use a new version."
             }
-          } elseif ($releaseExists) {
+          } elseif ($releaseExists -and "${{ inputs.draft }}" -ne "true") {
+            # A draft has no tag until it is published, so only a published release needs one.
             throw "Existing release '$tag' has no resolvable remote tag."
+          }
+          if ($releaseExists -and "${{ inputs.draft }}" -eq "true") {
+            # Send-ReleaseAssets reads releases/tags/<tag>, which GitHub does not serve for drafts.
+            throw "A release named '$tag' already exists. Delete the old draft (or publish it) before re-running with draft=true."
           }
           if ($releaseExists) {
             # Resumes a partial publication without silently replacing a published asset: uploads
@@ -1568,6 +1587,7 @@ jobs:
           } else {
             $releaseArgs = @()
             if ("${{ inputs.prerelease }}" -eq "true") { $releaseArgs += "--prerelease" }
+            if ("${{ inputs.draft }}" -eq "true") { $releaseArgs += "--draft" }
             $notes | gh release create $tag @assets --target $env:RELEASE_SHA --title $title --notes-file - @releaseArgs
           }
 
@@ -1603,15 +1623,23 @@ jobs:
             default { @("win-x64", "linux-x64", "linux-arm64", "osx-x64", "osx-arm64") }
           }
 
+          $isDraft = "${{ inputs.draft }}" -eq "true"
           function Assert-Release([string]$Tag, [string[]]$RequiredAssets) {
-            $remoteRefs = @(git ls-remote origin "refs/tags/$Tag" "refs/tags/$Tag^{}")
-            if ($LASTEXITCODE -ne 0 -or $remoteRefs.Count -eq 0) { throw "Published tag '$Tag' could not be resolved." }
-            $peeled = @($remoteRefs | Where-Object { $_ -match '\^\{\}$' })
-            $tagSha = (($peeled + $remoteRefs)[0] -split "`t")[0]
-            if ($tagSha -cne $env:RELEASE_SHA) { throw "Published tag '$Tag' targets $tagSha instead of $env:RELEASE_SHA." }
+            if ($isDraft) {
+              # A draft is not tagged yet; check that it is still a draft and holds every asset.
+              $release = gh release view $Tag --json isDraft,isPrerelease,assets,url | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw "Could not inspect draft release '$Tag'." }
+              if (-not [bool]$release.isDraft) { throw "Release '$Tag' was expected to be a draft." }
+            } else {
+              $remoteRefs = @(git ls-remote origin "refs/tags/$Tag" "refs/tags/$Tag^{}")
+              if ($LASTEXITCODE -ne 0 -or $remoteRefs.Count -eq 0) { throw "Published tag '$Tag' could not be resolved." }
+              $peeled = @($remoteRefs | Where-Object { $_ -match '\^\{\}$' })
+              $tagSha = (($peeled + $remoteRefs)[0] -split "`t")[0]
+              if ($tagSha -cne $env:RELEASE_SHA) { throw "Published tag '$Tag' targets $tagSha instead of $env:RELEASE_SHA." }
 
-            $release = gh release view $Tag --json isPrerelease,assets,url | ConvertFrom-Json
-            if ($LASTEXITCODE -ne 0) { throw "Could not inspect published release '$Tag'." }
+              $release = gh release view $Tag --json isPrerelease,assets,url | ConvertFrom-Json
+              if ($LASTEXITCODE -ne 0) { throw "Could not inspect published release '$Tag'." }
+            }
             if ([bool]$release.isPrerelease -ne $expectedPrerelease) {
               throw "Release '$Tag' prerelease state is '$($release.isPrerelease)'; expected '$expectedPrerelease'."
             }
