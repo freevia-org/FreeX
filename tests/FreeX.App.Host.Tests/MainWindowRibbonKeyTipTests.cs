@@ -169,6 +169,9 @@ public sealed partial class MainWindowRibbonKeyTipTests
         public bool? NamedButtonIsEnabled(string name) =>
             (_window.FindName(name) as Button)?.IsEnabled;
 
+        public Button? NamedButton(string name) =>
+            _window.FindName(name) as Button;
+
         public bool RibbonCommandIsEnabled(string commandId)
         {
             var field = typeof(MainWindow).GetField("_ribbonState", BindingFlags.Instance | BindingFlags.NonPublic);
@@ -484,11 +487,17 @@ public sealed partial class MainWindowRibbonKeyTipTests
                 .Select(WindowChrome.GetIsHitTestVisibleInChrome)
                 .ToList();
 
-        public void ConfigureQuickAccessToolbar(IReadOnlyList<string> commandIds, bool belowRibbon)
+        public void ConfigureQuickAccessToolbar(
+            IReadOnlyList<string> commandIds,
+            bool belowRibbon,
+            bool showToolbar = true,
+            bool showCommandLabels = false)
         {
             var options = _window.OptionsForTest;
             options.QuickAccessToolbarCommands = commandIds.ToList();
             options.QuickAccessToolbarBelowRibbon = belowRibbon;
+            options.ShowQuickAccessToolbar = showToolbar;
+            options.ShowQuickAccessToolbarCommandLabels = showCommandLabels;
             _window.RebuildQuickAccessToolbarForTest();
             _window.UpdateLayout();
             PumpDispatcher();

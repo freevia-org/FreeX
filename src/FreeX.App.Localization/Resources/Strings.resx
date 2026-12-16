@@ -12640,6 +12640,18 @@ Saved PDF file:&#xD;
   <data name="Options_ShowQuickAccessToolbarBelowTheRibbon" xml:space="preserve">
     <value>Show Quick Access Toolbar _below the Ribbon</value>
   </data>
+  <data name="Options_ShowQuickAccessToolbar" xml:space="preserve">
+    <value>Show the Quick Access Toolbar</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbarHelpText" xml:space="preserve">
+    <value>Show or hide the Quick Access Toolbar in the window chrome.</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbarCommandLabels" xml:space="preserve">
+    <value>Show command labels when the toolbar is below the Ribbon</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbarCommandLabelsHelpText" xml:space="preserve">
+    <value>Display command names beside their icons when the Quick Access Toolbar is below the Ribbon.</value>
+  </data>
   <data name="MainWindow_TooltipDescription_ShowOrHideExpandCollapseButtonsForTheSelectedPivotTable" xml:space="preserve">
     <value>Show or hide expand and collapse buttons for the selected PivotTable.</value>
   </data>

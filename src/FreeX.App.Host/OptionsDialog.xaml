@@ -552,11 +552,21 @@
                         <TextBlock Text="{local:Loc Key=Options_CustomizeTheQuickAccessToolbar}"
                                    FontWeight="SemiBold" FontSize="13" Margin="0,0,0,5"/>
                         <Rectangle Height="1" Fill="#D4D4D4" Margin="0,0,0,12"/>
+                        <CheckBox x:Name="QuickAccessVisibleCheckBox"
+                                  Content="{local:Loc Key=Options_ShowQuickAccessToolbar}"
+                                  FontSize="12" Margin="0,0,0,10"
+                                  AutomationProperties.AutomationId="QuickAccessToolbarVisibleCheckBox"
+                                  AutomationProperties.HelpText="{local:Loc Key=Options_ShowQuickAccessToolbarHelpText}"/>
                         <CheckBox x:Name="QuickAccessBelowRibbonCheckBox"
                                   Content="{local:Loc Key=Options_ShowQuickAccessToolbarBelowTheRibbon}"
                                   FontSize="12" Margin="0,0,0,10"
                                   AutomationProperties.AutomationId="QuickAccessToolbarBelowRibbonCheckBox"
                                   AutomationProperties.HelpText="{local:Loc Key=Options_QuickAccessBelowRibbonHelpText}"/>
+                        <CheckBox x:Name="QuickAccessCommandLabelsCheckBox"
+                                  Content="{local:Loc Key=Options_ShowQuickAccessToolbarCommandLabels}"
+                                  FontSize="12" Margin="0,0,0,10"
+                                  AutomationProperties.AutomationId="QuickAccessToolbarCommandLabelsCheckBox"
+                                  AutomationProperties.HelpText="{local:Loc Key=Options_ShowQuickAccessToolbarCommandLabelsHelpText}"/>
                         <Grid>
                             <Grid.ColumnDefinitions>
                                 <ColumnDefinition Width="*"/>

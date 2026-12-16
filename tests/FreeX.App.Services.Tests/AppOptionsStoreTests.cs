@@ -124,6 +124,8 @@ public sealed class AppOptionsStoreTests
             AppLanguage = "uk-UA",
             CollapseRibbonAutomatically = true,
             ShowScreenTips = false,
+            ShowQuickAccessToolbar = false,
+            ShowQuickAccessToolbarCommandLabels = true,
             QuickAccessToolbarBelowRibbon = true,
             QuickAccessToolbarCommands = ["Open", "Save", "Print"],
             SpellCheckCustomDictionaryWords = ["  TeH  ", "adn", "teh", ""]
@@ -148,6 +150,8 @@ public sealed class AppOptionsStoreTests
         reloaded.AppLanguage.Should().Be("uk-UA");
         reloaded.CollapseRibbonAutomatically.Should().BeTrue();
         reloaded.ShowScreenTips.Should().BeFalse();
+        reloaded.ShowQuickAccessToolbar.Should().BeFalse();
+        reloaded.ShowQuickAccessToolbarCommandLabels.Should().BeTrue();
         reloaded.QuickAccessToolbarBelowRibbon.Should().BeTrue();
         reloaded.QuickAccessToolbarCommands.Should().Equal("Open", "Save", "Print");
         reloaded.SpellCheckCustomDictionaryWords.Should().Equal("adn", "TeH");
@@ -164,6 +168,8 @@ public sealed class AppOptionsStoreTests
         options.UserName.Should().Be(Environment.UserName);
         options.CollapseRibbonAutomatically.Should().BeFalse();
         options.ShowScreenTips.Should().BeTrue();
+        options.ShowQuickAccessToolbar.Should().BeTrue();
+        options.ShowQuickAccessToolbarCommandLabels.Should().BeFalse();
         options.AppLanguage.Should().Be(AppOptions.SystemDefaultCultureName);
         options.SpellCheckCustomDictionaryWords.Should().BeEmpty();
         options.AutoCalculate.Should().BeTrue();

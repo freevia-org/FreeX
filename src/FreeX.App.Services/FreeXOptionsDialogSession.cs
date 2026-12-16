@@ -19,7 +19,9 @@ public sealed class FreeXOptionsDialogSession
         OpenSnapshot = openSnapshot ?? throw new ArgumentNullException(nameof(openSnapshot));
         QuickAccessToolbar = new QuickAccessToolbarOptionsSession(
             openSnapshot.QuickAccessToolbarCommands,
-            openSnapshot.QuickAccessToolbarBelowRibbon);
+            openSnapshot.QuickAccessToolbarBelowRibbon,
+            openSnapshot.ShowQuickAccessToolbar,
+            openSnapshot.ShowQuickAccessToolbarCommandLabels);
         CustomDictionary = new CustomDictionaryEditorSession(
             openSnapshot.SpellCheckCustomDictionaryWords);
         EditedCustomLists = openSnapshot.CustomLists.Select(l => (IReadOnlyList<string>)l.ToList()).ToList();
@@ -39,14 +41,18 @@ public sealed class FreeXOptionsDialogSession
         bool enableFillHandleAndCellDragAndDrop,
         bool enableAutoCompleteForCellValues,
         bool quickAccessToolbarBelowRibbon,
-        bool? formulaBarExpanded = null) =>
+        bool? formulaBarExpanded = null,
+        bool? showQuickAccessToolbar = null,
+        bool? showQuickAccessToolbarCommandLabels = null) =>
         Commit(
             input,
             enableFillHandleAndCellDragAndDrop,
             enableAutoCompleteForCellValues,
             quickAccessToolbarBelowRibbon,
             formulaBarExpanded,
-            automaticallyFlashFill: null);
+            automaticallyFlashFill: null,
+            showQuickAccessToolbar,
+            showQuickAccessToolbarCommandLabels);
 
     public FreeXOptionsPersistenceResult Commit(
         OptionsDialogPlanner.OptionsDialogInput input,
@@ -54,11 +60,17 @@ public sealed class FreeXOptionsDialogSession
         bool enableAutoCompleteForCellValues,
         bool quickAccessToolbarBelowRibbon,
         bool? formulaBarExpanded,
-        bool? automaticallyFlashFill)
+        bool? automaticallyFlashFill,
+        bool? showQuickAccessToolbar = null,
+        bool? showQuickAccessToolbarCommandLabels = null)
     {
         ArgumentNullException.ThrowIfNull(input);
 
         QuickAccessToolbar.SetPlacement(quickAccessToolbarBelowRibbon);
+        if (showQuickAccessToolbar is { } visible)
+            QuickAccessToolbar.SetVisible(visible);
+        if (showQuickAccessToolbarCommandLabels is { } showCommandLabels)
+            QuickAccessToolbar.SetCommandLabels(showCommandLabels);
         var edited = OptionsDialogPlanner.Project(
             OpenSnapshot,
             input,
@@ -68,7 +80,9 @@ public sealed class FreeXOptionsDialogSession
                 QuickAccessToolbar.QuickAccessToolbarBelowRibbon,
                 QuickAccessToolbar.CommandIds,
                 CustomDictionary.Model.Words,
-                formulaBarExpanded)
+                formulaBarExpanded,
+                QuickAccessToolbar.ShowQuickAccessToolbar,
+                QuickAccessToolbar.ShowCommandLabels)
             {
                 AutomaticallyFlashFill = automaticallyFlashFill,
             });
