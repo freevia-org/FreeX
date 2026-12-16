@@ -28849,7 +28849,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (TryHandleSlicerTimelinePaneKey(e))
             return;
 
-        if (IsShellFocusCycleKey(e) && !IsTextEditingEventSource(e))
+        if (IsShellFocusCycleKey(e))
         {
             e.Handled = true;
             CycleShellFocus(reverse: e.KeyModifiers == KeyModifiers.Shift);
