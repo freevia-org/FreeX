@@ -57,6 +57,8 @@ internal static class XlsxOleObjectPreviewReader
 
         var visibility = XlsxOleObjectVisibility.Load(archive, root!,
             id => worksheetRels.GetValueOrDefault(id));
+        var names = XlsxOleObjectName.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id));
         var legacyId = (string?)root!.Element(WorksheetNs + "legacyDrawing")?.Attribute(RelNs + "id");
         var legacyPath = legacyId is null ? null : worksheetRels.GetValueOrDefault(legacyId);
         var objects = new List<OleObjectModel>(oleElements.Count);
@@ -68,6 +70,9 @@ internal static class XlsxOleObjectPreviewReader
                 var state = visibility.Find(item.ShapeId);
                 item.IsVisible = state.IsVisible;
                 item.CanSetVisibility = state.CanSet;
+                var name = names.Find(item.ShapeId);
+                item.ShapeName = name.Name;
+                item.CanRename = name.CanRename;
                 objects.Add(item);
             }
             catch
