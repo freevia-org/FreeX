@@ -36,7 +36,8 @@ internal static class XlsxWorksheetOleObjectWriter
         {
             var pending = sheet.OleObjects.Where(item => !item.IsSourceLoaded).ToArray();
             var moved = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsAnchorDirty).ToArray();
-            if (pending.Length == 0 && moved.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
+            var visibilityChanged = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsVisibilityDirty).ToArray();
+            if (pending.Length == 0 && moved.Length == 0 && visibilityChanged.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
                 continue;
             if (!pathMap.SheetPathsByName.TryGetValue(sheet.Name, out var worksheetPath))
                 throw new InvalidDataException("The worksheet for an OLE object could not be resolved.");
@@ -92,6 +93,8 @@ internal static class XlsxWorksheetOleObjectWriter
 
             foreach (var item in moved)
                 XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
+            foreach (var item in visibilityChanged)
+                XlsxOleObjectVisibility.Save(archive, worksheetPath, root, relsXml, item);
 
             foreach (var item in pending)
             {
@@ -101,6 +104,8 @@ internal static class XlsxWorksheetOleObjectWriter
                         throw new InvalidDataException("The original OLE object package could not be restored.");
                     if (item.IsAnchorDirty)
                         XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
+                    if (item.IsVisibilityDirty)
+                        XlsxOleObjectVisibility.Save(archive, worksheetPath, root, relsXml, item);
                     item.IsSourceLoaded = sourcePackageCaptured;
                     continue;
                 }
@@ -109,6 +114,9 @@ internal static class XlsxWorksheetOleObjectWriter
                     item.PreviewImageBytes is not { Length: > 0 } preview ||
                     item.Anchor is not { } anchor)
                     continue;
+
+                if (!item.IsVisible)
+                    throw new InvalidDataException("A newly authored OLE object's visibility cannot safely be changed.");
 
                 var shapeId = item.ShapeId ?? NextShapeId(root);
                 var olePath = $"xl/embeddings/freexOleObject{objectIndex++}.bin";
@@ -324,7 +332,7 @@ internal static class XlsxWorksheetOleObjectWriter
         return copyPath;
     }
 
-    private static void CopyPart(ZipArchive archive, string sourcePath, string targetPath)
+    internal static void CopyPart(ZipArchive archive, string sourcePath, string targetPath)
     {
         using var buffer = new MemoryStream();
         using (var source = archive.GetEntry(sourcePath)!.Open())
@@ -334,7 +342,7 @@ internal static class XlsxWorksheetOleObjectWriter
         buffer.CopyTo(target);
     }
 
-    private static bool HasOtherRelationshipToPart(
+    internal static bool HasOtherRelationshipToPart(
         ZipArchive archive, string worksheetPath, XDocument worksheetRels, string target, string? excludedId = null)
     {
         foreach (var relationship in worksheetRels.Root!.Elements(PackageRelNs + "Relationship"))

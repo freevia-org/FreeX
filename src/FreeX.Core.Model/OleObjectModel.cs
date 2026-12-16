@@ -37,6 +37,14 @@ public sealed class OleObjectModel
     /// <summary>Whether the source worksheet anchor must be updated on save.</summary>
     public bool IsAnchorDirty { get; set; }
 
+    /// <summary>Whether the cached preview is visible on the worksheet.</summary>
+    public bool IsVisible { get; set; } = true;
+
+    /// <summary>Whether the package has a supported representation for visibility edits.</summary>
+    public bool CanSetVisibility { get; set; }
+
+    /// <summary>Whether the source drawing visibility must be updated on save.</summary>
+    public bool IsVisibilityDirty { get; set; }
     /// <summary>The cached preview picture bytes (EMF, WMF, PNG, JPEG...), or null when none was found.</summary>
     public byte[]? PreviewImageBytes { get; set; }
 

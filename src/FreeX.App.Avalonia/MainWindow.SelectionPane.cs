@@ -464,7 +464,7 @@ public sealed partial class MainWindow
             var visibilityBox = new CheckBox
             {
                 IsChecked = row.IsVisible,
-                IsEnabled = row.Kind != SelectionPaneObjectKind.OleObject,
+                IsEnabled = row.Item.CanSetVisibility,
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Left,

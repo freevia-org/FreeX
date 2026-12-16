@@ -55,12 +55,18 @@ internal static class XlsxOleObjectPreviewReader
             return [];
         }
 
+        var visibility = XlsxOleObjectVisibility.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id));
         var objects = new List<OleObjectModel>(oleElements.Count);
         foreach (var oleElement in oleElements)
         {
             try
             {
-                objects.Add(ReadObject(archive, worksheetPath, oleElement, worksheetRels));
+                var item = ReadObject(archive, worksheetPath, oleElement, worksheetRels);
+                var state = visibility.Find(item.ShapeId);
+                item.IsVisible = state.IsVisible;
+                item.CanSetVisibility = state.CanSet;
+                objects.Add(item);
             }
             catch
             {

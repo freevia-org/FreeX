@@ -10,7 +10,8 @@ public sealed record SelectionPaneItem(
     string Name,
     bool IsVisible,
     bool CanMoveUp,
-    bool CanMoveDown);
+    bool CanMoveDown,
+    bool CanSetVisibility = true);
 
 public sealed record SelectionPaneItemState(
     SelectionPaneObjectKind Kind,
@@ -134,7 +135,7 @@ public static class SelectionPanePlanner
             var item = sheet.OleObjects[index];
             items.Add(new SelectionPaneItem(SelectionPaneObjectKind.OleObject, item.Id,
                 string.IsNullOrWhiteSpace(item.FileName) ? $"Object {index + 1}" : item.FileName,
-                true, false, false));
+                item.IsVisible, false, false, item.CanSetVisibility));
         }
         items.Reverse();
         return items;
