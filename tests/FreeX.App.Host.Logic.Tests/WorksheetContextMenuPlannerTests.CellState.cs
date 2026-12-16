@@ -140,7 +140,7 @@ public sealed partial class WorksheetContextMenuPlannerTests
     }
 
     [Fact]
-    public void BuildCommands_ShowsPivotTableOptionsOnlyForPivotTableCells()
+    public void BuildCommands_ShowsPivotTableActionsOnlyForPivotTableCells()
     {
         var normalCellCommands = FlattenActionCommands(WorksheetContextMenuPlanner.BuildCommands(
             state: new WorksheetContextMenuState(HasPivotTableTarget: false)));
@@ -148,14 +148,24 @@ public sealed partial class WorksheetContextMenuPlannerTests
         normalCellCommands.Select(command => command.Header)
             .Should()
             .NotContain("PivotTable Options...");
+        normalCellCommands.Select(command => command.Action)
+            .Should()
+            .NotContain(WorksheetContextMenuAction.RefreshPivotTable);
 
         var pivotCellCommands = FlattenActionCommands(WorksheetContextMenuPlanner.BuildCommands(
             state: new WorksheetContextMenuState(HasPivotTableTarget: true)));
 
         pivotCellCommands.Select(command => command.Header).Should().ContainInOrder(
             "Hyperlink...",
+            "Refresh",
             "PivotTable Options...",
             "Format Cells...");
+        pivotCellCommands.Single(command => command.Header == "Refresh")
+            .Should()
+            .BeEquivalentTo(new WorksheetContextMenuCommand(
+                "Refresh",
+                WorksheetContextMenuAction.RefreshPivotTable,
+                AccessHeader: "_Refresh"));
         pivotCellCommands.Single(command => command.Header == "PivotTable Options...")
             .Should()
             .BeEquivalentTo(new WorksheetContextMenuCommand(

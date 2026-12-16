@@ -204,6 +204,40 @@ public sealed class AvaloniaClickedCellContextActionTests
     });
 
     [Fact]
+    public Task PivotRefresh_RefreshesTheClickedPivotAndPreservesSelection()
+        => Run(async window =>
+        {
+            var (sheet, activePivot) = AddTwoLevelPivot(window);
+            var clickedPivot = new PivotTableModel
+            {
+                Name = "ClickedPivot",
+                CacheId = activePivot.CacheId,
+                SourceRange = activePivot.SourceRange,
+                TargetRange = new GridRange(Address(sheet, 2, 13), Address(sheet, 12, 20)),
+            };
+            clickedPivot.RowFields.Add(new PivotFieldModel(0));
+            clickedPivot.RowFields.Add(new PivotFieldModel(1));
+            clickedPivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+            sheet.PivotTables.Add(clickedPivot);
+            PivotTableRefreshService.Refresh(window.Session.Workbook, sheet, clickedPivot);
+
+            FindPivotValue(sheet, activePivot, "East").Should().Be(25);
+            FindPivotValue(sheet, clickedPivot, "East").Should().Be(25);
+            var selection = SelectContextRange(window, Address(sheet, 3, 5));
+            sheet.SetCell(Address(sheet, 2, 3), new NumberValue(99));
+
+            await ExecuteContextAction(window, "RefreshPivotTable", Address(sheet, 3, 13));
+
+            FindPivotValue(sheet, activePivot, "East").Should().Be(25, "the active pivot was not the clicked target");
+            FindPivotValue(sheet, clickedPivot, "East").Should().Be(114);
+            AssertSelection(window, selection);
+            window.Session.UndoLastEdit().Success.Should().BeTrue();
+            FindPivotValue(sheet, clickedPivot, "East").Should().Be(25);
+            window.Session.RedoLastEdit().Success.Should().BeTrue();
+            FindPivotValue(sheet, clickedPivot, "East").Should().Be(114);
+        });
+
+    [Fact]
     public Task PivotFieldContextMenu_CollapsesTheEntireVisibleFieldAndSupportsUndo() => Run(async window =>
     {
         var (sheet, pivot) = AddTwoLevelPivot(window);
@@ -312,6 +346,27 @@ public sealed class AvaloniaClickedCellContextActionTests
         };
         sheet.PivotTables.Add(pivot);
         return pivot;
+    }
+
+    private static double? FindPivotValue(Sheet sheet, PivotTableModel pivot, string rowLabel)
+    {
+        var target = pivot.TargetRange;
+        for (var row = target.Start.Row; row <= target.End.Row; row++)
+        {
+            var labelCol = Enumerable.Range((int)target.Start.Col, (int)(target.End.Col - target.Start.Col + 1))
+                .Select(col => (uint)col)
+                .FirstOrDefault(col => sheet.GetCell(Address(sheet, row, col))?.Value is TextValue text && text.Value == rowLabel);
+            if (labelCol != 0)
+            {
+                for (var col = labelCol + 1; col <= target.End.Col; col++)
+                {
+                    if (sheet.GetCell(Address(sheet, row, col))?.Value is NumberValue value)
+                        return value.Value;
+                }
+            }
+        }
+
+        return null;
     }
 
     private static CellAddress Address(Sheet sheet, uint row, uint col) => new(sheet.Id, row, col);

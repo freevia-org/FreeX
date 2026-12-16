@@ -26,7 +26,7 @@ public sealed class WorkbookApplicationCommandRouteCoverageTests
                     not WorksheetContextMenuAction.ExpandEntirePivotField)
             .ToArray();
 
-        actions.Should().HaveCount(58);
+        actions.Should().HaveCount(59);
         foreach (var action in actions)
         {
             WorkbookApplicationCommandRouter.TryRouteWorksheetContextMenu(action.ToString(), out _)

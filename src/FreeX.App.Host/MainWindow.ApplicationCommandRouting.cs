@@ -168,6 +168,7 @@ public partial class MainWindow
             OpenHyperlink = Handled<CellAddress>(address => TryOpenHyperlink(address)),
             EditHyperlink = Handled<WorkbookApplicationCommandInvocation>(_ => InsertLinkBtn_Click(this, new RoutedEventArgs())),
             PivotTableOptions = Handled<CellAddress>(address => ShowPivotTableOptionsDialog(address)),
+            RefreshPivotTable = Handled<CellAddress>(RefreshPivotTableAtAddress),
             ClearAll = Handled(() => ClearAllMenuItem_Click(this, new RoutedEventArgs())),
             ClearFormats = Handled(() => ClearFormats()),
             ClearComments = Handled(() => ClearCommentsMenuItem_Click(this, new RoutedEventArgs())),

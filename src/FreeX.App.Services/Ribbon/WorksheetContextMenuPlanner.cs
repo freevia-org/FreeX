@@ -167,6 +167,7 @@ public static class WorksheetContextMenuPlanner
         [WorksheetContextMenuAction.RemoveHyperlinks] = SheetProtectionPermission.InsertHyperlinks,
         [WorksheetContextMenuAction.ClearHyperlinks] = SheetProtectionPermission.InsertHyperlinks,
         [WorksheetContextMenuAction.PivotTableOptions] = SheetProtectionPermission.UsePivotTableReports,
+        [WorksheetContextMenuAction.RefreshPivotTable] = SheetProtectionPermission.UsePivotTableReports,
     };
 
     // Excel greys out what a protected sheet refuses, and a submenu whose every entry is greyed out.
@@ -602,6 +603,11 @@ public static class WorksheetContextMenuPlanner
         {
             if (commands.Count > 0)
                 commands.Add(WorksheetContextMenuCommand.Separator);
+            commands.Add(new WorksheetContextMenuCommand(
+                "Refresh",
+                WorksheetContextMenuAction.RefreshPivotTable,
+                AccessHeader: "_Refresh"));
+            commands.Add(WorksheetContextMenuCommand.Separator);
             commands.Add(Submenu(
                 "PivotTable",
                 "_PivotTable",
@@ -719,6 +725,7 @@ public enum WorksheetContextMenuAction
     OpenHyperlink,
     Hyperlink,
     PivotTableOptions,
+    RefreshPivotTable,
     CollapseEntirePivotField,
     ExpandEntirePivotField,
     FormatCells,

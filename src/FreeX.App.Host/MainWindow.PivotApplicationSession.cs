@@ -51,6 +51,19 @@ public partial class MainWindow
         return false;
     }
 
+    private void RefreshPivotTableAtAddress(CellAddress address)
+    {
+        const string titleKey = "MainWindowMessage_RefreshPivotTableTitle";
+        var resolution = PivotApplication.ResolveTarget(address.Sheet, new GridRange(address, address));
+        if (resolution.Target is not { } target)
+        {
+            ShowPivotApplicationMessage(resolution.Message, UiText.Get(titleKey));
+            return;
+        }
+
+        ApplyPivotApplicationPlan(PivotApplication.PlanRefresh(target), UiText.Get(titleKey));
+    }
+
     private bool ApplyPivotApplicationPlan(PivotApplicationPlan plan, string title)
     {
         var outcome = PivotApplication.Execute(plan);

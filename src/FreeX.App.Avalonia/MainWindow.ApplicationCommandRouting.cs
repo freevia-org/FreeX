@@ -168,6 +168,7 @@ public partial class MainWindow
             EditHyperlink = Handled<WorkbookApplicationCommandInvocation>(async invocation =>
                 await ShowHyperlinkForTargetAsync(invocation.TargetAddress)),
             PivotTableOptions = Handled<CellAddress>(address => OpenPivotTableOptions(address)),
+            RefreshPivotTable = Handled<CellAddress>(RefreshPivotTableAtAddress),
             ClearAll = Handled(() => ClearSelectedRangeAll()),
             ClearFormats = Handled(() => ClearSelectedRangeFormats()),
             ClearComments = Handled(() => ClearSelectedRangeComments()),

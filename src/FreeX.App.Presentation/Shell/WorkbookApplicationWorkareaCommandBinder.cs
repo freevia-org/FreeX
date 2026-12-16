@@ -104,7 +104,8 @@ public static class WorkbookApplicationWorkareaCommandBinder
                 WithTargetAndState(invocation, handlers.ResolveTargetAddress(invocation), state: false),
             WorkbookApplicationCommandIntent.ShowHideNote
                 or WorkbookApplicationCommandIntent.OpenHyperlink
-                or WorkbookApplicationCommandIntent.PivotTableOptions =>
+                or WorkbookApplicationCommandIntent.PivotTableOptions
+                or WorkbookApplicationCommandIntent.RefreshPivotTable =>
                 WithTarget(invocation, handlers.ResolveTargetAddress(invocation)),
 
             WorkbookApplicationCommandIntent.ActivatePreviousSheet
