@@ -198,7 +198,7 @@ internal static class XlsxOleDrawingAnchor
             XlsxPackageXmlEditor.ReplaceXml(archive, XlsxPackagePath.GetRelationshipPartPath(path), rels);
     }
 
-    private static (string? Path, XDocument? Drawing) ReadDrawing(
+    internal static (string? Path, XDocument? Drawing) ReadDrawing(
         ZipArchive archive, string worksheetPath, XElement root, XDocument rels)
     {
         var marker = root.Element(SheetNs + "drawing");
@@ -218,7 +218,7 @@ internal static class XlsxOleDrawingAnchor
         return (path, drawing);
     }
 
-    private static XElement? FindAnchor(XDocument drawing, uint shapeId)
+    internal static XElement? FindAnchor(XDocument drawing, uint shapeId)
     {
         var spid = "_x0000_s" + shapeId.ToString(CultureInfo.InvariantCulture);
         var matches = drawing.Descendants(CompatNs + "compatExt").Where(e => (string?)e.Attribute("spid") == spid).ToArray();
@@ -236,7 +236,7 @@ internal static class XlsxOleDrawingAnchor
         return anchor;
     }
 
-    private static string EnsurePrivateDrawing(
+    internal static string EnsurePrivateDrawing(
         ZipArchive archive, string worksheetPath, XElement root, XDocument rels, string path)
     {
         var id = (string?)root.Element(SheetNs + "drawing")?.Attribute(RelNs + "id") ??

@@ -37,7 +37,8 @@ internal static class XlsxWorksheetOleObjectWriter
             var pending = sheet.OleObjects.Where(item => !item.IsSourceLoaded).ToArray();
             var moved = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsAnchorDirty).ToArray();
             var visibilityChanged = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsVisibilityDirty).ToArray();
-            if (pending.Length == 0 && moved.Length == 0 && visibilityChanged.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
+            var nameChanged = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsNameDirty).ToArray();
+            if (pending.Length == 0 && moved.Length == 0 && visibilityChanged.Length == 0 && nameChanged.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
                 continue;
             if (!pathMap.SheetPathsByName.TryGetValue(sheet.Name, out var worksheetPath))
                 throw new InvalidDataException("The worksheet for an OLE object could not be resolved.");
@@ -97,6 +98,8 @@ internal static class XlsxWorksheetOleObjectWriter
                 XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
             foreach (var item in visibilityChanged)
                 XlsxOleObjectVisibility.Save(archive, worksheetPath, root, relsXml, item);
+            foreach (var item in nameChanged)
+                XlsxOleObjectName.Save(archive, worksheetPath, root, relsXml, item);
 
             foreach (var item in pending)
             {
@@ -108,6 +111,8 @@ internal static class XlsxWorksheetOleObjectWriter
                         XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
                     if (item.IsVisibilityDirty)
                         XlsxOleObjectVisibility.Save(archive, worksheetPath, root, relsXml, item);
+                    if (item.IsNameDirty)
+                        XlsxOleObjectName.Save(archive, worksheetPath, root, relsXml, item);
                     item.IsSourceLoaded = sourcePackageCaptured;
                     continue;
                 }
@@ -119,6 +124,8 @@ internal static class XlsxWorksheetOleObjectWriter
 
                 if (!item.IsVisible)
                     throw new InvalidDataException("A newly authored OLE object's visibility cannot safely be changed.");
+                if (item.IsNameDirty)
+                    throw new InvalidDataException("A newly authored OLE object's drawing name cannot safely be changed.");
 
                 var shapeId = item.ShapeId ?? NextShapeId(root);
                 var olePath = $"xl/embeddings/freexOleObject{objectIndex++}.bin";
