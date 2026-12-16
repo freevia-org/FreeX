@@ -15,6 +15,33 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaPicturePickerWorkflowTests
 {
+    [Fact]
+    public Task InsertObject_UsesSelectionStartWhenActiveCellMovesWithinRange() => Run(async window =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        SelectAreaWithDifferentActiveCell(window);
+        using var file = new PickedFile("sample.dat", [1, 2, 3]);
+        window.InsertObjectFilePickerForTest = _ => Task.FromResult<MainWindow.InsertObjectPickedFile?>(file.Choice);
+        var workflow = window.ShowInsertObjectForTestAsync();
+        try
+        {
+            await Drain();
+            var dialog = ObjectDialog(window);
+            Click(Find<Button>(dialog, "WfInsertObjectBrowseButton"));
+            await Drain();
+            Click(Find<Button>(dialog, "WfInsertObjectInsertButton"));
+            await workflow;
+            var anchor = sheet.OleObjects.Should().ContainSingle().Subject.Anchor!.From;
+            anchor.Row.Should().Be(1);
+            anchor.Column.Should().Be(1);
+        }
+        finally
+        {
+            foreach (var dialog in window.OwnedWindows.ToArray()) dialog.Close();
+            await workflow;
+        }
+    });
+
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
     private static readonly byte[] Image = Convert.FromBase64String(

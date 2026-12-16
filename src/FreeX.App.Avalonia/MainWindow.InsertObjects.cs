@@ -785,7 +785,7 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit() || !CanPickInsertObjectFile())
             return;
         using var lifetime = new InsertObjectPickerLifetime(this);
-        var anchor = _session.ActiveCell;
+        var anchor = _session.SelectedRange.Start;
         var target = new PicturePickerTarget(_session, _session.ActiveSheet, anchor,
             _session.GetCurrentGroupedEditSheetIds().ToArray(), lifetime);
         using var file = await PickInsertObjectFileAsync(
