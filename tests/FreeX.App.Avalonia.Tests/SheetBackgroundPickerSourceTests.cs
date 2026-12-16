@@ -11,7 +11,8 @@ public sealed class SheetBackgroundPickerSourceTests
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.RibbonMenuWires.cs"));
 
         source.Should().Contain("SheetBackgroundPickerPlanner.BuildOpenPickerPlan()");
-        source.Should().Contain("AvaloniaFilePickerService.PickSingleOpenFileAsync(");
+        source.Should().Contain("PickInsertObjectFileAsync(");
+        source.Should().Contain("IsPicturePickerTargetCurrent(target)");
         source.Should().Contain("AvaloniaFilePickerOpenRequest.FromDescriptors(");
         source.Should().Contain("SheetBackgroundPickerPlanner.IsSupportedImagePath(file.Name)");
         source.Should().Contain("SheetBackgroundPickerPlanner.TryBuildBackgroundImage(imageBytes, file.Name, out var background)");

@@ -2798,6 +2798,12 @@
   <data name="WfInsertObject_Note" xml:space="preserve">
     <value>Image files are embedded as pictures. Other files are placed as an icon placeholder labelled with the file name; the original file content is not embedded (this build has no OLE-object model).</value>
   </data>
+  <data name="WfInsertObject_EmbeddedNote" xml:space="preserve">
+    <value>The selected file is embedded in the workbook as an object.</value>
+  </data>
+  <data name="WfInsertObject_EmbeddedObjectStatus" xml:space="preserve">
+    <value>Inserted "{0}" as an embedded object.</value>
+  </data>
   <data name="WfInsertObject_InsertButton" xml:space="preserve">
     <value>Insert</value>
   </data>
