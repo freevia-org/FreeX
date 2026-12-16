@@ -237,13 +237,20 @@ public sealed partial class MainWindow
     private bool TryPlanSelectedDrawingObjectNudge(
         Key key,
         KeyModifiers modifiers,
-        out DrawingObjectNudgePlan plan) =>
-        DrawingObjectNudgePlanner.TryPlan(
+        out DrawingObjectNudgePlan plan)
+    {
+        if (_selectedDrawingObjectKind == SelectionPaneObjectKind.OleObject)
+        {
+            plan = default!;
+            return false;
+        }
+        return DrawingObjectNudgePlanner.TryPlan(
             ToDrawingObjectNudgeDirection(key),
             ToDrawingObjectNudgeModifiers(modifiers),
             _selectedDrawingObjectKind,
             _selectedDrawingObjectId,
             out plan);
+    }
 
     private void ExecuteSelectedDrawingObjectNudge(DrawingObjectNudgePlan plan)
     {

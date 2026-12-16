@@ -87,6 +87,8 @@ public partial class GridView
 
         return SelectedObjectKind switch
         {
+            ObjectKind.OleObject when OleObjects?.FirstOrDefault(o => o.Id == SelectedObjectId) is { } ole =>
+                TryGetOleObjectRect(ole),
             ObjectKind.Picture when Pictures is not null =>
                 TryGetObjectRect(
                     Pictures,
@@ -127,6 +129,8 @@ public partial class GridView
 
         return SelectedObjectKind switch
         {
+            ObjectKind.OleObject when OleObjects?.FirstOrDefault(o => o.Id == SelectedObjectId)?.Anchor is { } oleAnchor =>
+                new CellAddress(ActiveSheetId, oleAnchor.From.Row + 1, oleAnchor.From.Column + 1),
             ObjectKind.Picture when Pictures is not null =>
                 TryGetObjectAnchor(Pictures, p => p.Id == SelectedObjectId && p.IsVisible, p => p.Anchor),
             ObjectKind.Shape when DrawingShapes is not null =>
@@ -486,7 +490,7 @@ public partial class GridView
         _selectedObjectId != Guid.Empty &&
         _selectedObjectKind switch
         {
-            ObjectKind.None => false,
+            ObjectKind.None or ObjectKind.OleObject => false,
             ObjectKind.Chart => _objectDragKind != ObjectDragKind.Rotate,
             _ => true
         };
@@ -628,6 +632,16 @@ public partial class GridView
         if (Viewport is null || ObjectDisplayMode == GridObjectDisplayMode.Nothing) return default;
 
         var metricLookups = GetRenderMetricLookups(Viewport);
+        // OLE previews are drawn above the other drawing layers.
+        if (OleObjects is not null)
+            for (var i = OleObjects.Count - 1; i >= 0; i--)
+            {
+                var ole = OleObjects[i];
+                var rect = TryGetOleObjectRect(ole);
+                if (!rect.IsEmpty && ContainsInclusive(rect, pos) && ole.Anchor is { } anchor)
+                    return (ole.Id, ObjectKind.OleObject, rect,
+                        new CellAddress(ActiveSheetId, anchor.From.Row + 1, anchor.From.Column + 1));
+            }
         if (HasExplicitDrawingObjectZOrder())
         {
             var order = GetNormalizedDrawingObjectZOrder();

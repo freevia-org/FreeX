@@ -11,6 +11,15 @@ namespace FreeX.App.UI;
 
 public partial class GridView
 {
+    private Rect TryGetOleObjectRect(OleObjectModel ole)
+    {
+        if (Viewport is null || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null)
+            return Rect.Empty;
+        var metrics = GetRenderMetricLookups(Viewport);
+        return TryCreateDrawingAnchorRect(metrics, anchor, out var rect)
+            ? rect : Rect.Empty;
+    }
+
     // Embedded/linked OLE objects: like Excel when it cannot activate the object, draw each one's
     // cached preview picture (EMF or raster) stretched to its anchor rectangle.
 

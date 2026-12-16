@@ -93,6 +93,45 @@ public sealed class XlsxWorksheetOleObjectWriterTests
     }
 
     [Fact]
+    public void DeleteLoadedPackage_RemovesObjectAndKeepsOtherPackages()
+    {
+        var adapter = new XlsxFileAdapter();
+        var original = new Workbook("OleDeleteTest");
+        var sheet = original.AddSheet("Data");
+        for (var index = 0; index < 2; index++)
+        {
+            sheet.OleObjects.Add(new OleObjectModel
+            {
+                ProgId = "Package",
+                FileName = $"sample{index}.dat",
+                EmbeddedPackageBytes = OlePackagePayloadBuilder.Create($"sample{index}.dat", $"sample{index}.dat", [1, 2, 3]),
+                PreviewImageBytes = PreviewPng,
+                PreviewContentType = "image/png",
+                DisplayAsIcon = true,
+                Anchor = new DrawingAnchorRange(new DrawingAnchorPoint((uint)index, 0, 0, 0), new DrawingAnchorPoint((uint)(index + 1), 0, 2, 0)),
+            });
+        }
+        using var source = new MemoryStream();
+        adapter.Save(original, source);
+        source.Position = 0;
+        var loaded = adapter.Load(source);
+        var loadedSheet = loaded.GetSheetAt(0);
+        var removed = loadedSheet.OleObjects[0];
+        loadedSheet.OleObjects.Remove(removed);
+        loadedSheet.DeletedOleObjectShapeIds.Add(removed.ShapeId!.Value);
+        using var result = new MemoryStream();
+        adapter.Save(loaded, result);
+        result.Position = 0;
+        var reloaded = adapter.Load(result);
+        reloaded.GetSheetAt(0).OleObjects.Should().ContainSingle()
+            .Which.FileName.Should().Be("sample1.dat");
+        result.Position = 0;
+        using var archive = new ZipArchive(result, ZipArchiveMode.Read);
+        archive.Entries.Count(entry => entry.FullName.StartsWith("xl/embeddings/freexOleObject", StringComparison.Ordinal))
+            .Should().Be(1);
+    }
+
+    [Fact]
     public void InsertUndoRedoAcrossSaves_DoesNotResurrectOrDuplicatePackage()
     {
         var adapter = new XlsxFileAdapter();
@@ -117,6 +156,159 @@ public sealed class XlsxWorksheetOleObjectWriterTests
         CountPackages(adapter, workbook).Should().Be(0);
         command.Apply(context).Success.Should().BeTrue();
         CountPackages(adapter, workbook).Should().Be(1);
+    }
+
+    [Fact]
+    public void DeleteLoadedObject_SaveUndoSave_RestoresOriginalPackageAndRelationships()
+    {
+        var adapter = new XlsxFileAdapter();
+        using var source = CreatePackageWorkbook(adapter);
+        var workbook = adapter.Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        var item = sheet.OleObjects.Single();
+        var context = new TestCommandContext(workbook);
+        var command = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, item.Id);
+        command.Apply(context).Success.Should().BeTrue();
+        using var deleted = new MemoryStream();
+        adapter.Save(workbook, deleted);
+        deleted.Position = 0;
+        adapter.Load(deleted).GetSheetAt(0).OleObjects.Should().BeEmpty();
+        item.SourceCapsule.Should().NotBeNull();
+
+        command.Revert(context);
+        using var restored = new MemoryStream();
+        adapter.Save(workbook, restored);
+        restored.Position = 0;
+        var reloaded = adapter.Load(restored).GetSheetAt(0).OleObjects.Should().ContainSingle().Subject;
+        reloaded.FileName.Should().Be("sample.dat");
+        reloaded.PreviewImageBytes.Should().Equal(PreviewPng);
+        using var originalArchive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true);
+        using var restoredArchive = new ZipArchive(restored, ZipArchiveMode.Read, leaveOpen: true);
+        ReadRelatedPayload(restoredArchive).Should().Equal(ReadRelatedPayload(originalArchive));
+        CountPackages(adapter, workbook).Should().Be(1);
+
+        command.Apply(context).Success.Should().BeTrue();
+        CountPackages(adapter, workbook).Should().Be(0);
+        command.Revert(context);
+        CountPackages(adapter, workbook).Should().Be(1);
+    }
+
+    [Fact]
+    public void DeleteLinkedObject_SaveUndoSave_PreservesExternalRelationship()
+    {
+        var adapter = new XlsxFileAdapter();
+        using var source = CreatePackageWorkbook(adapter);
+        XNamespace sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XNamespace relNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace packageNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var worksheet = XlsxPackageXmlEditor.LoadXml(archive.GetEntry("xl/worksheets/sheet1.xml")!);
+            var ole = worksheet.Descendants(sheetNs + "oleObject").Single();
+            var id = (string)ole.Attribute(relNs + "id")!;
+            ole.SetAttributeValue("link", "linked");
+            XlsxPackageXmlEditor.ReplaceXml(archive, "xl/worksheets/sheet1.xml", worksheet);
+            var path = "xl/worksheets/_rels/sheet1.xml.rels";
+            var rels = XlsxPackageXmlEditor.LoadXml(archive.GetEntry(path)!);
+            var relationship = rels.Root!.Elements(packageNs + "Relationship").Single(rel => (string?)rel.Attribute("Id") == id);
+            relationship.SetAttributeValue("Target", "https://example.invalid/object.bin");
+            relationship.SetAttributeValue("TargetMode", "External");
+            XlsxPackageXmlEditor.ReplaceXml(archive, path, rels);
+        }
+        source.Position = 0;
+        var workbook = adapter.Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        var item = sheet.OleObjects.Single();
+        var context = new TestCommandContext(workbook);
+        var command = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, item.Id);
+        command.Apply(context).Success.Should().BeTrue();
+        using var deleted = new MemoryStream();
+        adapter.Save(workbook, deleted);
+        command.Revert(context);
+        using var restored = new MemoryStream();
+        adapter.Save(workbook, restored);
+        restored.Position = 0;
+        using var result = new ZipArchive(restored, ZipArchiveMode.Read);
+        var resultSheet = XlsxPackageXmlEditor.LoadXml(result.GetEntry("xl/worksheets/sheet1.xml")!);
+        var resultId = (string)resultSheet.Descendants(sheetNs + "oleObject").Single().Attribute(relNs + "id")!;
+        var resultRels = XlsxPackageXmlEditor.LoadXml(result.GetEntry("xl/worksheets/_rels/sheet1.xml.rels")!);
+        var resultRel = resultRels.Root!.Elements(packageNs + "Relationship").Single(rel => (string?)rel.Attribute("Id") == resultId);
+        ((string?)resultRel.Attribute("Target")).Should().Be("https://example.invalid/object.bin");
+        ((string?)resultRel.Attribute("TargetMode")).Should().Be("External");
+    }
+
+    [Fact]
+    public void SharedLegacyDrawing_CopyOnWrite_PreservesOtherWorksheetAndImageRelationships()
+    {
+        XNamespace packageNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        const string vmlPath = "xl/drawings/vmlDrawing1.vml";
+        const string vmlRelsPath = "xl/drawings/_rels/vmlDrawing1.vml.rels";
+        const string target = "../drawings/vmlDrawing1.vml";
+        var worksheetRels = new XDocument(new XElement(packageNs + "Relationships",
+            new XElement(packageNs + "Relationship", new XAttribute("Id", "rId1"),
+                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"),
+                new XAttribute("Target", target))));
+        using var stream = new MemoryStream();
+        using (var archive = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+        {
+            WriteText(archive, "[Content_Types].xml", "<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\" />");
+            WriteText(archive, vmlPath, "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\"><v:shape id=\"_x0000_s1025\" /></xml>");
+            WriteText(archive, vmlRelsPath, "<Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\" />");
+            WriteText(archive, "xl/worksheets/_rels/sheet2.xml.rels", worksheetRels.ToString());
+        }
+        stream.Position = 0;
+        using var updated = new ZipArchive(stream, ZipArchiveMode.Update);
+        var privatePath = XlsxWorksheetOleObjectWriter.EnsurePrivateVmlPart(
+            updated, "xl/worksheets/sheet1.xml", worksheetRels, "rId1", vmlPath);
+        privatePath.Should().NotBe(vmlPath);
+        updated.GetEntry(vmlPath).Should().NotBeNull();
+        updated.GetEntry(privatePath).Should().NotBeNull();
+        updated.GetEntry(XlsxPackagePath.GetRelationshipPartPath(privatePath)).Should().NotBeNull();
+        var other = XlsxPackageXmlEditor.LoadXml(updated.GetEntry("xl/worksheets/_rels/sheet2.xml.rels")!);
+        ((string?)other.Root!.Element(packageNs + "Relationship")!.Attribute("Target")).Should().Be(target);
+        ((string?)worksheetRels.Root!.Element(packageNs + "Relationship")!.Attribute("Target"))
+            .Should().Be(XlsxPackagePath.GetRelationshipTarget("xl/worksheets/sheet1.xml", privatePath));
+    }
+
+    private static void WriteText(ZipArchive archive, string path, string value)
+    {
+        using var writer = new StreamWriter(archive.CreateEntry(path).Open());
+        writer.Write(value);
+    }
+
+    private static MemoryStream CreatePackageWorkbook(XlsxFileAdapter adapter)
+    {
+        var workbook = new Workbook("OleUndoTest");
+        var sheet = workbook.AddSheet("Data");
+        sheet.OleObjects.Add(new OleObjectModel
+        {
+            ProgId = "Package",
+            FileName = "sample.dat",
+            EmbeddedPackageBytes = OlePackagePayloadBuilder.Create("sample.dat", "sample.dat", [1, 2, 3]),
+            PreviewImageBytes = PreviewPng,
+            PreviewContentType = "image/png",
+            DisplayAsIcon = true,
+            Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(2, 0, 3, 0)),
+        });
+        var stream = new MemoryStream();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        return stream;
+    }
+
+    private static byte[] ReadRelatedPayload(ZipArchive archive)
+    {
+        XNamespace sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XNamespace relNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace packageNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        var worksheet = XlsxPackageXmlEditor.LoadXml(archive.GetEntry("xl/worksheets/sheet1.xml")!);
+        var id = (string)worksheet.Descendants(sheetNs + "oleObject").Single().Attribute(relNs + "id")!;
+        var rels = XlsxPackageXmlEditor.LoadXml(archive.GetEntry("xl/worksheets/_rels/sheet1.xml.rels")!);
+        var target = (string)rels.Root!.Elements(packageNs + "Relationship").Single(rel => (string?)rel.Attribute("Id") == id).Attribute("Target")!;
+        using var part = archive.GetEntry(XlsxPackagePath.ResolveRelationshipTarget("xl/worksheets/sheet1.xml", target))!.Open();
+        using var buffer = new MemoryStream();
+        part.CopyTo(buffer);
+        return buffer.ToArray();
     }
 
     private static int CountPackages(XlsxFileAdapter adapter, Workbook workbook)

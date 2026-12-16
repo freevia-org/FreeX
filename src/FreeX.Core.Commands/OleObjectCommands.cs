@@ -57,7 +57,7 @@ public sealed class InsertOleObjectCommand : IWorkbookCommand
             return new CommandOutcome(true, IsNoOp: true);
 
         if (_object.ShapeId is { } shapeId)
-            sheet.DeletedAuthoredOleObjectShapeIds.Remove(shapeId);
+            sheet.DeletedOleObjectShapeIds.Remove(shapeId);
         _object.IsSourceLoaded = false;
         sheet.OleObjects.Add(_object);
         _added = true;
@@ -71,7 +71,7 @@ public sealed class InsertOleObjectCommand : IWorkbookCommand
         var sheet = ctx.GetSheet(_sheetId);
         sheet.OleObjects.Remove(_object);
         if (_object.ShapeId is { } shapeId)
-            sheet.DeletedAuthoredOleObjectShapeIds.Add(shapeId);
+            sheet.DeletedOleObjectShapeIds.Add(shapeId);
         _added = false;
     }
 }

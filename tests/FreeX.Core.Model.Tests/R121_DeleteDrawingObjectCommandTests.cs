@@ -15,6 +15,75 @@ namespace FreeX.Core.Model.Tests;
 public sealed class R121_DeleteDrawingObjectCommandTests
 {
     [Fact]
+    public void DeleteOleObject_RecordsSourceShapeAndRestoresOriginalPositionOnUndo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var first = new OleObjectModel { ShapeId = 1025 };
+        var target = new OleObjectModel
+        {
+            ShapeId = 1026,
+            IsSourceLoaded = true,
+            Anchor = new DrawingAnchorRange(new(2, 0, 3, 0), new(4, 0, 5, 0))
+        };
+        sheet.OleObjects.AddRange([first, target]);
+        var command = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, target.Id);
+
+        var result = command.Apply(context);
+        result.Success.Should().BeTrue();
+        result.AffectedCells.Should().ContainSingle().Which.Should().Be(new CellAddress(sheet.Id, 4, 3));
+        sheet.OleObjects.Should().Equal(first);
+        sheet.DeletedOleObjectShapeIds.Should().Equal(1026u);
+
+        command.Revert(context);
+        sheet.OleObjects.Should().Equal(first, target);
+        sheet.DeletedOleObjectShapeIds.Should().BeEmpty();
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.DeletedOleObjectShapeIds.Should().Equal(1026u);
+    }
+
+    [Fact]
+    public void DeleteOleObject_MissingObjectDoesNotChangeSheet()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var result = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, Guid.NewGuid())
+            .Apply(new TestCommandContext(workbook));
+        result.Success.Should().BeFalse();
+        sheet.DeletedOleObjectShapeIds.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void DeleteOleObject_RespectsEditObjectsProtection()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var item = new OleObjectModel { ShapeId = 1025 };
+        sheet.OleObjects.Add(item);
+        sheet.IsProtected = true;
+        var command = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, item.Id);
+        command.Apply(new TestCommandContext(workbook)).Success.Should().BeFalse();
+        sheet.OleObjects.Should().ContainSingle().Which.Should().BeSameAs(item);
+        sheet.DeletedOleObjectShapeIds.Should().BeEmpty();
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditObjects);
+        command.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+    }
+
+    [Fact]
+    public void DeleteOleObject_WithoutSourceShapeIdDoesNotRemoveUnidentifiableSource()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var item = new OleObjectModel { IsSourceLoaded = true };
+        sheet.OleObjects.Add(item);
+        var result = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, item.Id)
+            .Apply(new TestCommandContext(workbook));
+        result.Success.Should().BeFalse();
+        sheet.OleObjects.Should().ContainSingle().Which.Should().BeSameAs(item);
+    }
+
+    [Fact]
     public void DeletePicture_RemovesFromSheet_UndoRestoresSameInstance()
     {
         var wb = new Workbook("test");

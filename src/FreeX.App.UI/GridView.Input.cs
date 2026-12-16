@@ -761,7 +761,7 @@ public partial class GridView
             }
 
             var dragKind = ObjectDragKind.None;
-            if (!IsSelectedPictureCropModeActive())
+            if (!IsSelectedPictureCropModeActive() && SelectedObjectKind != ObjectKind.OleObject)
                 dragKind = HitTestObjectHandle(pos, selRect);
             if (SelectedObjectKind == ObjectKind.TextBox &&
                 e.ClickCount >= 2 &&
@@ -819,6 +819,13 @@ public partial class GridView
             SelectedObjectKind = hit.Kind;
             _selectedObjectId = hit.Id;
             _selectedObjectKind = hit.Kind;
+            if (hit.Kind == ObjectKind.OleObject)
+            {
+                _objectDragKind = ObjectDragKind.None;
+                InvalidateVisual();
+                e.Handled = true;
+                return;
+            }
             if (hit.Kind == ObjectKind.Chart && TrySelectChartElementAt(pos, isDoubleClick: false))
             {
                 _objectDragKind = ObjectDragKind.None;

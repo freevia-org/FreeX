@@ -182,13 +182,14 @@ public static class DrawingObjectContextualRibbonPlanner
             ShapeEffectsEnabled: selectedShape);
     }
 
-    public static string ResolveActivationKey(SelectionPaneObjectKind kind) =>
+    public static string? ResolveActivationKey(SelectionPaneObjectKind kind) =>
         kind switch
         {
             SelectionPaneObjectKind.Chart => ChartContextKey,
             SelectionPaneObjectKind.Picture => PictureContextKey,
             SelectionPaneObjectKind.Shape => ShapeContextKey,
             SelectionPaneObjectKind.TextBox => ShapeContextKey,
+            SelectionPaneObjectKind.OleObject => null,
             _ => ShapeContextKey
         };
 }

@@ -95,6 +95,10 @@ public sealed class DrawingObjectContextualRibbonPlannerTests
         DrawingObjectContextualRibbonPlanner.ResolveActivationKey(kind).Should().Be(expected);
 
     [Fact]
+    public void ResolveActivationKey_OleObjectDoesNotActivateShapeTools() =>
+        DrawingObjectContextualRibbonPlanner.ResolveActivationKey(SelectionPaneObjectKind.OleObject).Should().BeNull();
+
+    [Fact]
     public void CreatePictureShapeCommandSpecs_OwnsContextualTabActionMetadata()
     {
         var specs = DrawingObjectContextualRibbonPlanner.CreatePictureShapeCommandSpecs();

@@ -41,6 +41,8 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
     private TextBoxModel? _removedTextBox;
     private DrawingShapeModel? _removedShape;
     private ChartModel? _removedChart;
+    private OleObjectModel? _removedOleObject;
+    private bool _addedOleTombstone;
     private int _removedIndex = -1;
     private string? _tombstonedName;
     private bool _applied;
@@ -63,6 +65,7 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
             SelectionPaneObjectKind.TextBox => ApplyTextBox(sheet),
             SelectionPaneObjectKind.Shape => ApplyShape(sheet),
             SelectionPaneObjectKind.Chart => ApplyChart(sheet),
+            SelectionPaneObjectKind.OleObject => ApplyOleObject(sheet),
             _ => new CommandOutcome(false, "Drawing object kind is not supported.")
         };
     }
@@ -139,6 +142,30 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         return new CommandOutcome(true, AffectedCells: [chart.DataRange.Start]);
     }
 
+    private CommandOutcome ApplyOleObject(Sheet sheet)
+    {
+        var index = sheet.OleObjects.FindIndex(item => item.Id == _objectId);
+        if (index < 0)
+            return new CommandOutcome(false, "Object was not found.");
+        if (PictureCommandGuards.RejectIfEditObjectsBlocked(sheet) is { } protectedOutcome)
+            return protectedOutcome;
+
+        var item = sheet.OleObjects[index];
+        if (item.IsSourceLoaded && item.ShapeId is null)
+            return new CommandOutcome(false, "The source object has no valid shape ID.");
+        sheet.OleObjects.RemoveAt(index);
+        _removedOleObject = item;
+        _removedIndex = index;
+        _addedOleTombstone = item.ShapeId is { } shapeId && sheet.DeletedOleObjectShapeIds.Add(shapeId);
+        if (_addedOleTombstone && item.ShapeId is { } deletedId)
+            sheet.DeletedOleObjects[deletedId] = item;
+        _applied = true;
+        var from = item.Anchor?.From;
+        return new CommandOutcome(true, AffectedCells: from is null ? [] :
+            [new CellAddress(sheet.Id, Math.Min(from.Row, CellAddress.MaxRow - 1) + 1,
+                Math.Min(from.Column, CellAddress.MaxCol - 1) + 1)]);
+    }
+
     private void TombstoneName(Sheet sheet, string? name)
     {
         if (string.IsNullOrWhiteSpace(name))
@@ -164,6 +191,19 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
             InsertAt(sheet.DrawingShapes, shape, index);
         else if (_removedChart is { } chart)
             InsertAt(sheet.Charts, chart, index);
+        else if (_removedOleObject is { } oleObject)
+        {
+            InsertAt(sheet.OleObjects, oleObject, index);
+            // A save consumes the tombstone and removes the original XML from the
+            // source snapshot. Restore from the captured package data on next save.
+            if (oleObject.ShapeId is { } savedId && !sheet.DeletedOleObjectShapeIds.Contains(savedId))
+                oleObject.IsSourceLoaded = false;
+            if (_addedOleTombstone && oleObject.ShapeId is { } shapeId)
+            {
+                sheet.DeletedOleObjectShapeIds.Remove(shapeId);
+                sheet.DeletedOleObjects.Remove(shapeId);
+            }
+        }
 
         if (_tombstonedName is not null)
             sheet.DeletedSourceDrawingObjectNames.Remove(_tombstonedName);
@@ -172,6 +212,8 @@ public sealed class DeleteDrawingObjectCommand : IWorkbookCommand, IDrawingObjec
         _removedTextBox = null;
         _removedShape = null;
         _removedChart = null;
+        _removedOleObject = null;
+        _addedOleTombstone = false;
         _removedIndex = -1;
         _tombstonedName = null;
         _applied = false;
