@@ -41,7 +41,7 @@ public sealed partial class MainWindow
     {
         EnsureMacOsKeyLockRefresh();
         EnsureLinuxKeyLockRefresh();
-        if (OperatingSystem.IsLinux())
+        if (OperatingSystem.IsLinux() && !HasKeyLockToggleStateOverride())
         {
             if (X11KeyLockState.TryGetToggleStates(out var linuxCapsLockOn, out var linuxNumLockOn))
             {
@@ -161,6 +161,13 @@ public sealed partial class MainWindow
     }
 
     static partial void ResolveKeyLockToggleStateOverride(ref Func<Key, bool?>? handler);
+
+    private static bool HasKeyLockToggleStateOverride()
+    {
+        Func<Key, bool?>? handler = null;
+        ResolveKeyLockToggleStateOverride(ref handler);
+        return handler is not null;
+    }
 
     private static class KeyLockNativeMethods
     {
