@@ -44,6 +44,11 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
                 throw new InvalidDataException("The OLE object has an unsupported worksheet anchor.");
         }
 
+        // A modern compatibility wrapper can coexist with objectPr and VML.
+        // Keep its markers aligned with the worksheet anchor as well.
+        var foundDrawing = XlsxOleDrawingAnchor.UpdateGeometry(
+            archive, worksheetPath, worksheetRoot, worksheetRels, shapeId, anchor);
+
         var markerId = (string?)worksheetRoot.Element(SheetNs + "legacyDrawing")?.Attribute(RelNs + "id");
         var markerRel = worksheetRels.Root?.Elements(PackageRelNs + "Relationship")
             .FirstOrDefault(element => (string?)element.Attribute("Id") == markerId);
@@ -79,7 +84,7 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
                 }
             }
         }
-        if (anchors.Length == 0 && !foundVml)
+        if (anchors.Length == 0 && !foundVml && !foundDrawing)
             throw new InvalidDataException("The OLE object has no supported anchor to update.");
 
         foreach (var xmlAnchor in anchors)

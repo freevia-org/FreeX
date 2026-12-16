@@ -49,6 +49,16 @@ internal static class XlsxOleObjectSourceCapsule
         byte[]? vmlPreview = null;
         string? vmlPreviewType = null;
         OleObjectSourceRelationship[] vmlRels = [];
+        OleDrawingAnchorCapsule? drawingAnchor = null;
+        if (model.ShapeId is { } drawingShapeId)
+        {
+            var relsPath = XlsxPackagePath.GetRelationshipPartPath(worksheetPath);
+            var worksheetRels = archive.GetEntry(relsPath) is { } relsEntry
+                ? XlsxPackageXmlEditor.LoadXml(relsEntry)
+                : new XDocument(new XElement(PackageRelNs + "Relationships"));
+            drawingAnchor = XlsxOleDrawingAnchor.Capture(
+                archive, worksheetPath, oleElement.Document!.Root!, worksheetRels, drawingShapeId);
+        }
         var legacyId = (string?)oleElement.Document?.Root?.Element(SheetNs + "legacyDrawing")?.Attribute(RelNs + "id");
         var legacyPath = InternalPath(worksheetPath, rels.FirstOrDefault(rel => rel.Id == legacyId));
         if (model.ShapeId is { } shapeId && legacyPath is not null && archive.GetEntry(legacyPath) is not null)
@@ -103,6 +113,7 @@ internal static class XlsxOleObjectSourceCapsule
             VmlRelationships = vmlRels,
             VmlPreviewBytes = vmlPreview,
             VmlPreviewContentType = vmlPreviewType,
+            DrawingAnchor = drawingAnchor,
         };
     }
 
@@ -147,6 +158,9 @@ internal static class XlsxOleObjectSourceCapsule
         if (capsule.VmlShapeXml is not null &&
             !RestoreVml(archive, worksheetPath, worksheetRoot, worksheetRels, capsule, shapeIdText))
             return false;
+
+        if (capsule.DrawingAnchor is { } drawingAnchor)
+            XlsxOleDrawingAnchor.Restore(archive, worksheetPath, worksheetRoot, worksheetRels, shapeId, drawingAnchor);
 
         oleObjects.Add(objectXml);
         return true;

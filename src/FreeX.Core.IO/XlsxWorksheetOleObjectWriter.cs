@@ -85,6 +85,8 @@ internal static class XlsxWorksheetOleObjectWriter
                     if ((string?)element.Element(WorksheetNs + "objectPr")?.Attribute(RelNs + "id") is { } previewId)
                         capturedParts.Add(previewId);
                 }
+                if (element is not null)
+                    XlsxOleDrawingAnchor.Remove(archive, worksheetPath, root, relsXml, shapeId);
                 RemoveObject(archive, worksheetPath, root, oleObjects, relsXml, shapeId, capturedParts);
             }
             foreach (var shapeId in pending.Where(item => item.SourceCapsule is null && item.ShapeId.HasValue)
