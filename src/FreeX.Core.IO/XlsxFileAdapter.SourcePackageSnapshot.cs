@@ -7776,7 +7776,7 @@ public sealed partial class XlsxFileAdapter
                 var hasWidth = TryGetFinitePositiveDimension(patch.Current.ColumnWidths, column, out var width);
                 if (hasWidth)
                 {
-                    columnElement.SetAttributeValue("width", FormatDimensionDouble(width));
+                    columnElement.SetAttributeValue("width", FormatDimensionDouble(ExcelColumnWidthConverter.ColumnWidthToFileWidth(width)));
                     columnElement.SetAttributeValue("customWidth", "1");
                     if (columnElement.Attribute("style")?.Value == "0")
                         columnElement.SetAttributeValue("style", null);

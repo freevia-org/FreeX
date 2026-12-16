@@ -59,7 +59,7 @@ internal static class XlsxWorksheetDimensionDefaultsWriter
                 changed |= XlsxXmlNormalizationHelpers.SetAttributeIfChanged(
                     sheetFormat,
                     "defaultColWidth",
-                    FormatDouble(sheet.DefaultColumnWidth));
+                    FormatDouble(ExcelColumnWidthConverter.ColumnWidthToFileWidth(sheet.DefaultColumnWidth)));
 
             var isNonDefaultRowHeight = IsNonDefaultRowHeight(sheet.DefaultRowHeight);
             if (isNonDefaultRowHeight && TryGetUnchangedSourceDefaultRowHeight(sheet) is { } sourcePoints)

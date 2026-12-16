@@ -46,7 +46,7 @@ public static class AutoFitSizingService
     private const double CharacterWidthToLineHeightRatio = 0.6;
 
     private const double ExcelLinePoints = 14.5;
-    private const double RotatedMarginPoints = 2.0;
+    private const double RotatedMarginPoints = 2.75;
 
     // Calibri advance widths in 1/2048 em for ASCII letters and space; digits and anything else
     // use the digit width (1038), which is close for most punctuation and wide for i/l-like ones.
@@ -102,8 +102,8 @@ public static class AutoFitSizingService
             }
 
             // Unrotated text is measured in Calibri advance widths and converted to Excel's
-            // column unit (7px per character of the default font, 5px of cell padding), with the
-            // couple of pixels of slack Excel leaves: "A much longer item name" AutoFits to 21.7.
+            // column width (7px per character plus 5px of padding), leaving the 3px Excel adds:
+            // "A much longer item name" AutoFits to 21.7 (157px).
             var widthUnits = cellText.TextRotation == 0
                 ? (longestLine == 0 ? 0 : MeasuredTextColumnWidth(longestEm, cellText.FontSize) - ColumnWidthPadding)
                 : EstimateRotatedWidthUnits(longestLine, cellText.TextRotation);

@@ -43,7 +43,7 @@ public sealed class R114_ColumnWidthWriterRunCompactionTests
         var run = colElements[0];
         run.Attribute("min")!.Value.Should().Be("1");
         run.Attribute("max")!.Value.Should().Be("50");
-        run.Attribute("width")!.Value.Should().Be("18");
+        run.Attribute("width")!.Value.Should().Be("18.7142857142857"); // 18 shown + 5px padding
         run.Attribute("customWidth")!.Value.Should().Be("1");
 
         // The model-level round-trip must still be exact for every column in the run.
@@ -90,15 +90,15 @@ public sealed class R114_ColumnWidthWriterRunCompactionTests
 
         colElements[0].Attribute("min")!.Value.Should().Be("1");
         colElements[0].Attribute("max")!.Value.Should().Be("3");
-        colElements[0].Attribute("width")!.Value.Should().Be("12");
+        colElements[0].Attribute("width")!.Value.Should().Be("12.7142857142857");
 
         colElements[1].Attribute("min")!.Value.Should().Be("4");
         colElements[1].Attribute("max")!.Value.Should().Be("4");
-        colElements[1].Attribute("width")!.Value.Should().Be("30");
+        colElements[1].Attribute("width")!.Value.Should().Be("30.7142857142857");
 
         colElements[2].Attribute("min")!.Value.Should().Be("5");
         colElements[2].Attribute("max")!.Value.Should().Be("6");
-        colElements[2].Attribute("width")!.Value.Should().Be("9");
+        colElements[2].Attribute("width")!.Value.Should().Be("9.71428571428571");
 
         // Model-level widths must still be exact and distinct per column.
         var reloaded = new XlsxFileAdapter().Load(RewindCopy(saved));
