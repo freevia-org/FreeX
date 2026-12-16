@@ -35,6 +35,9 @@ public sealed class SetSelectionPaneObjectVisibilityCommand : IWorkbookCommand
         if (SelectionPaneObjectAccess.RejectIfEditObjectsBlocked(sheet, target) is { } protectedOutcome)
             return protectedOutcome;
 
+        if (!target.SupportsVisibility)
+            return new CommandOutcome(false, "Object visibility cannot be edited for this object.");
+
         // r228: an equal-value setter with an eye icon on top of it. The Selection pane shows each
         // object's current visibility, and the shells also drive this from a Show All / Hide All
         // sweep that sets every object to the same value -- so the objects already in that state
@@ -208,6 +211,9 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
         if (SelectionPaneObjectAccess.RejectIfEditObjectsBlocked(sheet, target) is { } protectedOutcome)
             return protectedOutcome;
 
+        if (_kind == SelectionPaneObjectKind.OleObject)
+            return new CommandOutcome(false, "Object renaming is not supported.");
+
         // r217: this one is worse than a phantom undo entry. The R124 comment below deliberately
         // clears IsSourceLoaded so the writer regenerates the anchor under the new name -- correct
         // for a real rename, but on a rename to the SAME name (the pane edits in place, so pressing
@@ -301,6 +307,22 @@ internal static class SelectionPaneObjectAccess
     public static List<SelectionPaneObjectRef> GetList(Sheet sheet, SelectionPaneObjectKind kind) =>
         kind switch
         {
+            SelectionPaneObjectKind.OleObject => sheet.OleObjects
+                .Select(item => new SelectionPaneObjectRef(
+                    item.Id,
+                    item.Anchor is { } anchor
+                        ? new CellAddress(sheet.Id, Math.Min(anchor.From.Row, CellAddress.MaxRow - 1) + 1,
+                            Math.Min(anchor.From.Column, CellAddress.MaxCol - 1) + 1)
+                        : new CellAddress(sheet.Id, 1, 1),
+                    () => item.IsVisible,
+                    value => { item.IsVisible = value; item.IsVisibilityDirty = true; },
+                    () => null,
+                    _ => { },
+                    () => true,
+                    null,
+                    null,
+                    () => item.CanSetVisibility))
+                .ToList(),
             SelectionPaneObjectKind.Chart => sheet.Charts
                 .Select(chart => new SelectionPaneObjectRef(
                     chart.Id,
@@ -376,7 +398,8 @@ internal sealed record SelectionPaneObjectRef(
     Action<string?> SetName,
     Func<bool> GetLocked,
     Func<bool>? GetIsSourceLoaded,
-    Action<bool>? SetIsSourceLoaded)
+    Action<bool>? SetIsSourceLoaded,
+    Func<bool>? GetCanSetVisibility = null)
 {
     /// <summary>
     /// R113-model-drawing-object-lock-1-1: the underlying model's per-object Locked flag, so the
@@ -384,6 +407,8 @@ internal sealed record SelectionPaneObjectRef(
     /// <see cref="SelectionPaneObjectAccess.RejectIfEditObjectsBlocked(Sheet, SelectionPaneObjectRef)"/>.
     /// </summary>
     public bool Locked => GetLocked();
+
+    public bool SupportsVisibility => GetCanSetVisibility?.Invoke() ?? true;
 
     public bool IsVisible
     {

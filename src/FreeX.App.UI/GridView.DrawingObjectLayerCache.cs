@@ -42,7 +42,8 @@ public partial class GridView
         int FormControlCount,
         int FormControlStamp,
         IReadOnlyList<OleObjectModel>? OleObjects,
-        int OleObjectCount);
+        int OleObjectCount,
+        int OleObjectStamp);
 
     private void RenderDrawingObjectLayersWithCache(DrawingContext dc)
     {
@@ -164,7 +165,22 @@ public partial class GridView
             FormControls?.Count ?? 0,
             CalculateFormControlLayerStamp(FormControls),
             OleObjects,
-            OleObjects?.Count ?? 0);
+            OleObjects?.Count ?? 0,
+            CalculateOleObjectLayerStamp(OleObjects));
+
+    private static int CalculateOleObjectLayerStamp(IReadOnlyList<OleObjectModel>? objects)
+    {
+        if (objects is null)
+            return 0;
+        var hash = new HashCode();
+        foreach (var item in objects)
+        {
+            hash.Add(item.Id);
+            hash.Add(item.IsVisible);
+            hash.Add(item.Anchor);
+        }
+        return hash.ToHashCode();
+    }
 
     private static int CalculateFormControlLayerStamp(IReadOnlyList<FormControlModel>? controls)
     {

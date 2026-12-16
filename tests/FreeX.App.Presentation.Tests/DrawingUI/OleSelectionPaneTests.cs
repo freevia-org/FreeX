@@ -7,6 +7,26 @@ namespace FreeX.App.Presentation.Tests.DrawingUI;
 public sealed class OleSelectionPaneTests
 {
     [Fact]
+    public void VisibilityChangesOnlyForSupportedOleObjects()
+    {
+        var workbook = new Workbook("Test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var supported = new OleObjectModel { CanSetVisibility = true };
+        var unsupported = new OleObjectModel();
+        sheet.OleObjects.Add(supported);
+        sheet.OleObjects.Add(unsupported);
+        var session = SelectionPaneSession.Create(sheet, SelectionPanePlannerText.Default);
+        session.Select(supported.Id);
+        session.CanToggleVisibility.Should().BeTrue();
+        session.SetAllVisibility(false).StateChanged.Should().BeTrue();
+        session.FindItem(supported.Id)!.IsVisible.Should().BeFalse();
+        session.FindItem(unsupported.Id)!.IsVisible.Should().BeTrue();
+        session.Select(unsupported.Id);
+        session.CanToggleVisibility.Should().BeFalse();
+        session.ToggleSelectedVisibility().StateChanged.Should().BeFalse();
+    }
+
+    [Fact]
     public void OleObjectsAreListedAndCanBeDeletedWithoutUnsupportedEdits()
     {
         var workbook = new Workbook("Test");

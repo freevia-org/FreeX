@@ -15,6 +15,7 @@ internal sealed class SelectionPaneDialogItem(
 {
     public SelectionPaneItem Source => item.Source;
     public bool CanEdit => item.Kind != SelectionPaneObjectKind.OleObject;
+    public bool CanSetVisibility => item.Source.CanSetVisibility;
     public bool IsReadOnly => !CanEdit;
     public string Name
     {
@@ -258,7 +259,7 @@ public sealed partial class SelectionPaneDialog : Window
         var checkBox = new FrameworkElementFactory(typeof(CheckBox));
         checkBox.SetValue(CheckBox.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
         checkBox.SetValue(FrameworkElement.WidthProperty, 24.0);
-        checkBox.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding(nameof(SelectionPaneDialogItem.CanEdit)));
+        checkBox.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding(nameof(SelectionPaneDialogItem.CanSetVisibility)));
         checkBox.SetValue(CheckBox.ToolTipProperty, UiText.Get("SelectionPane_ItemVisibilityToolTip"));
         checkBox.SetValue(AutomationProperties.NameProperty, UiText.Get("SelectionPane_ItemVisibilityAutomationName"));
         checkBox.SetBinding(AutomationProperties.AutomationIdProperty, new System.Windows.Data.Binding(nameof(SelectionPaneDialogItem.VisibilityAutomationId)));

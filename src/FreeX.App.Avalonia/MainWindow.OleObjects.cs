@@ -30,6 +30,8 @@ public sealed partial class MainWindow
         var zoomFactor = GetActiveZoomFactor();
         foreach (var oleObject in sheet.OleObjects)
         {
+            if (!oleObject.IsVisible)
+                continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null)
                 continue;
             if (!TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
