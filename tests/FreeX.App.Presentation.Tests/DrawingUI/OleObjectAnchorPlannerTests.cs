@@ -37,6 +37,23 @@ public sealed class OleObjectAnchorPlannerTests
     }
 
     [Fact]
+    public void TryCreateRange_AtFractionalZoom_SnapsOffsetsToWholePixels()
+    {
+        // At 150% a 5-screen-pixel offset is 3.33 sheet pixels; legacy VML anchors hold whole pixels.
+        var settings = new ViewportGeometrySettings(30, 18, 1.5);
+        var ok = OleObjectAnchorPlanner.TryCreateRange(
+            Viewport(), SheetId.New(), new LayoutRect(35, 23, 100, 40), settings, out var anchor);
+
+        Assert.True(ok);
+        foreach (var point in new[] { anchor!.From, anchor.To })
+        {
+            Assert.Equal(0, point.ColumnOffsetEmu % 9525);
+            Assert.Equal(0, point.RowOffsetEmu % 9525);
+        }
+        Assert.Equal(new DrawingAnchorPoint(1, 3 * 9525, 2, 3 * 9525), anchor.From);
+    }
+
+    [Fact]
     public void TryCreateRange_RejectsUnresolvedOrNonFiniteBounds()
     {
         var settings = new ViewportGeometrySettings(30, 18);
