@@ -69,6 +69,17 @@ public sealed record OleObjectSourceCapsule(
     public byte[]? VmlPreviewBytes { get; init; }
     public string? VmlPreviewContentType { get; init; }
     public IReadOnlyList<OleObjectSourceRelationship> VmlRelationships { get; init; } = [];
+    public OleDrawingAnchorCapsule? DrawingAnchor { get; init; }
 }
 
 public sealed record OleObjectSourceRelationship(string Id, string Type, string Target, string? TargetMode);
+
+/// <summary>One OLE compatibility anchor and the resources it references.</summary>
+public sealed record OleDrawingAnchorCapsule(
+    string DrawingPartPath,
+    string AnchorXml,
+    IReadOnlyList<OleDrawingAnchorRelationship> Relationships);
+
+public sealed record OleDrawingAnchorRelationship(
+    string Id, string Type, string Target, string? TargetMode,
+    string? PartPath, byte[]? PartBytes, string? ContentType);
