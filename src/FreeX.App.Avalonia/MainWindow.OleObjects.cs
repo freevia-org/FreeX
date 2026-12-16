@@ -3,7 +3,9 @@ using System.Collections.Generic;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Controls.Shapes;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
@@ -36,11 +38,36 @@ public sealed partial class MainWindow
             {
                 Width = Math.Max(1, bounds.Width),
                 Height = Math.Max(1, bounds.Height),
-                IsHitTestVisible = false,
+                IsHitTestVisible = true,
+            };
+            var drawingObject = new DrawingObjectBounds(
+                SelectionPaneObjectKind.OleObject, oleObject.Id, "Object",
+                anchor.From.Row + 1, anchor.From.Column + 1, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+            visual.PointerPressed += (_, args) =>
+            {
+                var point = args.GetCurrentPoint(visual);
+                if (!point.Properties.IsLeftButtonPressed && !point.Properties.IsRightButtonPressed)
+                    return;
+                SelectDrawingObject(drawingObject);
+                args.Handled = true;
             };
             Canvas.SetLeft(visual, bounds.Left);
             Canvas.SetTop(visual, bounds.Top);
             overlay.Children.Add(visual);
+            if (IsSelectedDrawingObject(drawingObject))
+            {
+                var outline = new Rectangle
+                {
+                    Width = Math.Max(1, bounds.Width),
+                    Height = Math.Max(1, bounds.Height),
+                    Stroke = Brushes.DodgerBlue,
+                    StrokeThickness = 2,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(outline, bounds.Left);
+                Canvas.SetTop(outline, bounds.Top);
+                overlay.Children.Add(outline);
+            }
         }
     }
 }

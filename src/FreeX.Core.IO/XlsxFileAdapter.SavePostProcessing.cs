@@ -660,6 +660,17 @@ public sealed partial class XlsxFileAdapter
         packageStream.Position = 0;
         XlsxRootRelationshipIdNormalizer.Normalize(packageStream);
 
+        // Keep deletion tombstones until all package processing succeeds. A failed
+        // save must still remove the objects on the next attempt.
+        if (featurePlan.HasNewOleObjects)
+        {
+            foreach (var sheet in workbook.Sheets)
+            {
+                sheet.DeletedOleObjectShapeIds.Clear();
+                sheet.DeletedOleObjects.Clear();
+            }
+        }
+
         packageStream.Position = 0;
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, XlsxSourcePackage.Capture(
@@ -2412,7 +2423,7 @@ public sealed partial class XlsxFileAdapter
             HasLegacyNotes |= sheet.Comments.Count > 0;
             HasFormControls |= XlsxWorksheetFormControlWriter.HasPersistableControls(sheet.FormControls);
             HasNewOleObjects |= sheet.OleObjects.Any(item => !item.IsSourceLoaded) ||
-                sheet.DeletedAuthoredOleObjectShapeIds.Count > 0;
+                sheet.DeletedOleObjectShapeIds.Count > 0;
             HasStyleOnlyCells |= sheet.HasStyleOnlyCells;
             if (!HasRichAutoColorRuns)
                 HasRichAutoColorRuns = HasRichTextAutoColorRuns(sheet);

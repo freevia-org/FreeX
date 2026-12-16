@@ -39,4 +39,25 @@ public sealed class OleObjectModel
 
     /// <summary>The preview picture content type, such as <c>image/x-emf</c> or <c>image/png</c>.</summary>
     public string? PreviewContentType { get; set; }
+
+    /// <summary>Original package data used to restore an imported object after a save and undo.</summary>
+    public OleObjectSourceCapsule? SourceCapsule { get; set; }
 }
+
+public sealed record OleObjectSourceCapsule(
+    byte[] ObjectXml,
+    byte[]? PayloadBytes,
+    string? PayloadContentType,
+    byte[]? PreviewBytes,
+    string? PreviewContentType)
+{
+    public IReadOnlyList<OleObjectSourceRelationship> WorksheetRelationships { get; init; } = [];
+    public string? VmlShapeXml { get; init; }
+    public string? VmlPartPath { get; init; }
+    public byte[]? VmlPartBytes { get; init; }
+    public byte[]? VmlPreviewBytes { get; init; }
+    public string? VmlPreviewContentType { get; init; }
+    public IReadOnlyList<OleObjectSourceRelationship> VmlRelationships { get; init; } = [];
+}
+
+public sealed record OleObjectSourceRelationship(string Id, string Type, string Target, string? TargetMode);

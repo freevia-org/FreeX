@@ -126,7 +126,9 @@ public partial class GridView
                 var rotationDegrees = GetSelectedObjectRotationDegrees();
                 var liveRect = GetSelectedObjectLiveRect(selectedRect);
                 var liveRotationDegrees = GetSelectedObjectLiveRotationDegrees(rotationDegrees);
-                if (IsSelectedPictureCropModeActive())
+                if (SelectedObjectKind == ObjectKind.OleObject)
+                    dc.DrawRectangle(null, SelectionBorderPen, liveRect);
+                else if (IsSelectedPictureCropModeActive())
                 {
                     var crop = TryResolveLivePictureCrop(SelectedObjectId, out var liveCrop)
                         ? liveCrop

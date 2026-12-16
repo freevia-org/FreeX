@@ -443,13 +443,20 @@ public partial class MainWindow
     private bool TryPlanSelectedDrawingObjectNudge(
         Key key,
         ModifierKeys modifiers,
-        out DrawingObjectNudgePlan plan) =>
-        DrawingObjectNudgePlanner.TryPlan(
+        out DrawingObjectNudgePlan plan)
+    {
+        if (SheetGrid.SelectedObjectKind == FreeX.App.UI.ObjectKind.OleObject)
+        {
+            plan = default!;
+            return false;
+        }
+        return DrawingObjectNudgePlanner.TryPlan(
             ToDrawingObjectNudgeDirection(key),
             ToDrawingObjectNudgeModifiers(modifiers),
             ToSelectionPaneObjectKindIncludingChart(SheetGrid.SelectedObjectKind),
             SheetGrid.SelectedObjectId,
             out plan);
+    }
 
     private void ExecuteSelectedDrawingObjectNudge(DrawingObjectNudgePlan plan)
     {
@@ -485,6 +492,7 @@ public partial class MainWindow
             FreeX.App.UI.ObjectKind.Shape => SelectionPaneObjectKind.Shape,
             FreeX.App.UI.ObjectKind.TextBox => SelectionPaneObjectKind.TextBox,
             FreeX.App.UI.ObjectKind.Chart => SelectionPaneObjectKind.Chart,
+            FreeX.App.UI.ObjectKind.OleObject => SelectionPaneObjectKind.OleObject,
             _ => null
         };
 
