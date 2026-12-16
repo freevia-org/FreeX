@@ -220,6 +220,9 @@ jobs:
               $found = $null
               Write-Warning "No readiness-green commit could be selected: $($_.Exception.Message)"
             }
+            # The helper's non-zero exit code would otherwise become this step's exit code and fail
+            # the fallback path that is meant to carry on with the head.
+            $global:LASTEXITCODE = 0
 
             if ($null -ne $found) {
               $sha = [string]$found.sha
