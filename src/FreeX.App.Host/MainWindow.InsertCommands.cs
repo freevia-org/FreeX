@@ -18,11 +18,18 @@ public partial class MainWindow
         if (!TryExecuteRepeatableCurrentRangeCommand(
                 insertTime ? "Insert Time" : "Insert Date",
                 range,
-                currentRange => CreateSingleCellEditCommand(
-                    currentRange.Start,
-                    insertTime
+                currentRange =>
+                {
+                    var cell = insertTime
                         ? Cell.FromValue(DateTimeEntryService.CurrentTime(now))
-                        : DateTimeEntryService.CreateCurrentDateShortcutCell(_workbook, currentRange.Start, now)),
+                        : DateTimeEntryService.CreateCurrentDateShortcutCell(_workbook, currentRange.Start, now);
+                    var edit = CreateSingleCellEditCommand(currentRange.Start, cell);
+                    // Like a typed date, Excel widens a default-width column the date does not fit.
+                    return edit is EditCellsCommand &&
+                        WorkbookCellEditService.PlanEntryColumnWiden(_workbook, currentRange.Start, [(currentRange.Start, cell)]) is { } widen
+                        ? new CompositeWorkbookCommand(edit.Label, [edit, widen])
+                        : edit;
+                },
                 out var outcome))
             return;
 

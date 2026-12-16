@@ -366,6 +366,16 @@ public partial class MainWindow
     private void ShowRemoveDuplicatesDialog(GridRange range)
     {
         var sheet = _workbook.GetSheet(_currentSheetId);
+
+        // Like Excel, a single active cell stands for its current region, which gets selected.
+        if (sheet is not null && range.RowCount == 1 && range.ColCount == 1 &&
+            SelectionRangeService.GetCurrentRegion(sheet, range.Start) is { } region &&
+            (region.RowCount > 1 || region.ColCount > 1))
+        {
+            range = region;
+            SheetGrid.SelectedRange = region;
+        }
+
         var columns = sheet is null
             ? RemoveDuplicatesPlanner.BuildColumnChoices(range, RemoveDuplicatesText)
             : RemoveDuplicatesPlanner.BuildColumnChoices(sheet, range, hasHeaders: true, RemoveDuplicatesText);

@@ -103,6 +103,16 @@ public static class CellEntryParser
         }
 
         var value = ParseScalarValue(text, out var inferredNumberFormat);
+
+        // Excel's automatic percent entry: a plain number typed into a cell already formatted as a
+        // percentage is read as a percent ("12" becomes 12%, stored 0.12; "0.5" becomes 0.5%).
+        if (value is NumberValue { Value: var typedNumber } &&
+            workbook is not null && IsTargetFormatPercent(workbook, address) &&
+            TryParseFiniteNumber(text, out _))
+        {
+            value = new NumberValue(ExcelNumericPrecision.CapSignificantDigits(typedNumber / 100.0));
+        }
+
         var cell = Cell.FromValue(value);
 
         // Excel turns on Wrap Text for a typed entry that contains a line break, so the row grows
@@ -157,6 +167,27 @@ public static class CellEntryParser
     // "@"-format check for the paste and find/replace-re-parse paths respectively.
     private static bool IsTargetTextFormatted(Workbook workbook, CellAddress address) =>
         workbook.GetStyle(GetTargetStyleId(workbook, address)).NumberFormat == "@";
+
+    private static bool IsTargetFormatPercent(Workbook workbook, CellAddress address)
+    {
+        var format = workbook.GetStyle(GetTargetStyleId(workbook, address)).NumberFormat;
+        if (string.IsNullOrEmpty(format))
+            return false;
+
+        // Only the first (positive) section, ignoring quoted text and escaped characters.
+        var inQuotes = false;
+        for (var i = 0; i < format.Length; i++)
+        {
+            var ch = format[i];
+            if (ch == '"') inQuotes = !inQuotes;
+            else if (inQuotes) continue;
+            else if (ch is '\\' or '_' or '*') i++;
+            else if (ch == ';') return false;
+            else if (ch == '%') return true;
+        }
+
+        return false;
+    }
 
     private static bool IsTargetFormatGeneral(Workbook workbook, CellAddress address) =>
         workbook.GetStyle(GetTargetStyleId(workbook, address)).NumberFormat == "General";

@@ -35,6 +35,12 @@ internal sealed class WorkbookSnapshot
         return snap;
     }
 
+    // A new note starts with "<user name>:" on its own line; the two apps run under different
+    // user names, so compare the note body and only check that an author line is there.
+    private static string? NormalizeNoteAuthor(string? text) =>
+        text is null ? null : System.Text.RegularExpressions.Regex.Replace(
+            text.Replace("\r\n", "\n"), @"^[^\n:]{1,80}:\n", "<author>:\n");
+
     private void Add(string kind, string sheet, string where, string? value)
     {
         if (!string.IsNullOrEmpty(value))
@@ -165,7 +171,7 @@ internal sealed class WorkbookSnapshot
 
                 if (cell.HasComment)
                 {
-                    Add("comment", s, a, cell.GetComment().Text);
+                    Add("comment", s, a, NormalizeNoteAuthor(cell.GetComment().Text));
                 }
             }
         }
