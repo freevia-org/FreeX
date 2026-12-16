@@ -171,7 +171,12 @@ internal static class LegendLayoutBuilder
 
         var entries = BuildEntries(measured, bounds, isVertical, entryHeight);
         if (chart.Type == ChartType.Stock)
-            entries = entries.Select(e => e with { HideSwatch = true }).ToList();
+        {
+            var hasVolume = request.Series.FirstOrDefault()?.VolumeValues is not null;
+            entries = entries
+                .Select(e => e with { HideSwatch = !hasVolume || e.SeriesIndex != 0 })
+                .ToList();
+        }
         if (chart.Type == ChartType.Waterfall)
         {
             // Index 0/1/2 of the synthetic waterfall labels map to Increase / Decrease / Total.
@@ -247,7 +252,8 @@ internal static class LegendLayoutBuilder
         if (chart.Type == ChartType.Waterfall)
             return [(0, "Increase", null), (1, "Decrease", null), (2, "Total", null)];
 
-        // A stock legend lists the High / Low / Close (and Open) columns by name, without swatches.
+        // A stock legend lists the High / Low / Close (and Open) columns by name. Volume charts prepend
+        // a normal series swatch for the volume bars; the OHLC labels remain unswatched.
         if (chart.Type == ChartType.Stock && request.Series.Count > 0)
         {
             var stock = request.Series[0];

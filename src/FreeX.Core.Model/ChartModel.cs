@@ -728,6 +728,8 @@ public sealed class ChartModel
     /// the renderer uses these values directly instead of looking up cells by <see cref="DataRange"/>.
     /// </summary>
     public List<ChartEmbeddedSeriesData>? EmbeddedSeriesData { get; set; }
+    /// <summary>Embedded volume cache for a Stock chart's separate &lt;c:barChart&gt; series.</summary>
+    public ChartEmbeddedSeriesData? EmbeddedVolumeSeriesData { get; set; }
     public bool UseComboLineForSecondarySeries { get; set; }
     public double Left   { get; set; } = 50;
     public double Top    { get; set; } = 50;

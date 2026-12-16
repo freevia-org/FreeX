@@ -719,16 +719,33 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderStock(Canvas canvas, SeriesLayout series)
     {
+        var volumeFill = SeriesFill(series.SeriesIndex);
+        foreach (var bar in series.Bars)
+        {
+            var volumeRect = new AvaloniaRectangle
+            {
+                Width = Math.Max(0, bar.Rect.Width),
+                Height = Math.Max(0, bar.Rect.Height),
+                Fill = volumeFill,
+                StrokeThickness = 0,
+            };
+            Canvas.SetLeft(volumeRect, bar.Rect.X);
+            Canvas.SetTop(volumeRect, bar.Rect.Y);
+            canvas.Children.Add(volumeRect);
+        }
+
         // Excel draws stock charts in neutral greys, not the series colour: up bars white, down bars dark
-        // grey, both outlined (and the high-low line drawn) in tx1 65% unless the chart authors its own
-        // Up/Down Bars formatting.
+        // grey, with independent Up Bars and Down Bars outlines when those formats are customized.
         CellColor? Resolve(WorkbookThemeColorReference? themed, CellColor? plain) => themed?.Resolve(_theme) ?? plain;
-        var strokeColor = Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor)
-            ?? Resolve(_chart.DownBarBorderThemeColor, _chart.DownBarBorderColor)
-            ?? new CellColor(0x59, 0x59, 0x59);
-        var stroke = SolidBrush(strokeColor);
+        var neutralStroke = SolidBrush(new CellColor(0x59, 0x59, 0x59));
+        var upBorderColor = Resolve(_chart.UpBarBorderThemeColor, _chart.UpBarBorderColor);
+        var downBorderColor = Resolve(_chart.DownBarBorderThemeColor, _chart.DownBarBorderColor);
+        var upStroke = SolidBrush(upBorderColor ?? new CellColor(0x59, 0x59, 0x59));
+        var downStroke = SolidBrush(downBorderColor ?? new CellColor(0x59, 0x59, 0x59));
         var upFill = SolidBrush(Resolve(_chart.UpBarFillThemeColor, _chart.UpBarFillColor) ?? new CellColor(0xFF, 0xFF, 0xFF));
         var downFill = SolidBrush(Resolve(_chart.DownBarFillThemeColor, _chart.DownBarFillColor) ?? new CellColor(0x40, 0x40, 0x40));
+        var upBorderThickness = ResolveBorderThickness(_chart.UpBarBorderThickness);
+        var downBorderThickness = ResolveBorderThickness(_chart.DownBarBorderThickness);
         const double tickLength = 4;
 
         foreach (var element in series.StockElements)
@@ -738,7 +755,7 @@ public sealed class AvaloniaChartRenderer
             {
                 StartPoint = new AvaloniaPoint(element.X, element.HighY),
                 EndPoint = new AvaloniaPoint(element.X, element.LowY),
-                Stroke = stroke,
+                Stroke = neutralStroke,
                 StrokeThickness = 1,
             });
 
@@ -752,8 +769,8 @@ public sealed class AvaloniaChartRenderer
                     Width = tickLength * 2,
                     Height = Math.Max(1, bottom - top),
                     Fill = element.IsUp ? upFill : downFill,
-                    Stroke = stroke,
-                    StrokeThickness = 1,
+                    Stroke = element.IsUp ? upStroke : downStroke,
+                    StrokeThickness = element.IsUp ? upBorderThickness : downBorderThickness,
                 };
                 Canvas.SetLeft(box, element.X - tickLength);
                 Canvas.SetTop(box, top);
@@ -766,18 +783,21 @@ public sealed class AvaloniaChartRenderer
                 {
                     StartPoint = new AvaloniaPoint(element.X - tickLength, element.OpenY),
                     EndPoint = new AvaloniaPoint(element.X, element.OpenY),
-                    Stroke = stroke,
+                    Stroke = neutralStroke,
                     StrokeThickness = 1,
                 });
                 canvas.Children.Add(new Line
                 {
                     StartPoint = new AvaloniaPoint(element.X, element.CloseY),
                     EndPoint = new AvaloniaPoint(element.X + tickLength, element.CloseY),
-                    Stroke = stroke,
+                    Stroke = neutralStroke,
                     StrokeThickness = 1,
                 });
             }
         }
+
+        static double ResolveBorderThickness(double? thickness) =>
+            thickness is { } value && double.IsFinite(value) ? Math.Clamp(value, 0, 20) : 1;
     }
 
     // Box-and-whisker overlay — paired SeriesPoints encode whisker/median segments.

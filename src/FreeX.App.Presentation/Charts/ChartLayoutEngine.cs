@@ -1368,13 +1368,27 @@ public static class ChartLayoutEngine
 
         var categoryScale = AxisScale.CreateIndexAxis(-0.5, Math.Max(0.5, categoryCount - 0.5), plot, AxisSide.Bottom);
         var (dataMin, dataMax) = StockValueRange(request);
-        var valueScale = AxisScale.CreateValueAxis(dataMin, dataMax, plot, AxisSide.Left,
-            chart.YAxisMinimum, chart.YAxisMaximum, chart.YAxisMajorUnit);
+        var hasVolumeSubtype = chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose;
+        var hasVolumeAxis = hasVolumeSubtype && request.Series.Any(series => series.VolumeValues is not null);
+        var (volumeMin, volumeMax) = StockVolumeRange(request);
+        var valueScale = AxisScale.CreateValueAxis(
+            hasVolumeAxis ? volumeMin : dataMin,
+            hasVolumeAxis ? volumeMax : dataMax,
+            plot,
+            AxisSide.Left,
+            hasVolumeAxis ? null : chart.YAxisMinimum,
+            hasVolumeAxis ? null : chart.YAxisMaximum,
+            hasVolumeAxis ? null : chart.YAxisMajorUnit);
+        var priceScale = hasVolumeAxis
+            ? AxisScale.CreateValueAxis(dataMin, dataMax, plot, AxisSide.Right,
+                chart.SecondaryAxisMinimum, chart.SecondaryAxisMaximum, chart.SecondaryAxisMajorUnit)
+            : valueScale;
 
         var seriesLayouts = new List<SeriesLayout>(request.Series.Count);
         foreach (var series in request.Series)
         {
             var elements = new List<StockElement>();
+            var volumeBars = new List<SeriesBar>();
             var highs = series.HighValues;
             var lows = series.LowValues;
             var opens = series.OpenValues;
@@ -1393,6 +1407,19 @@ public static class ChartLayoutEngine
 
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)
             {
+                if (hasVolumeAxis && series.VolumeValues is { } volumeValues &&
+                    i < volumeValues.Count && volumeValues[i] is { } volume && double.IsFinite(volume))
+                {
+                    var volumeX0 = categoryScale.Transform(i - 0.2);
+                    var volumeX1 = categoryScale.Transform(i + 0.2);
+                    var volumeBaseline = valueScale.Transform(0);
+                    var volumeY = valueScale.Transform(volume);
+                    volumeBars.Add(new SeriesBar(
+                        i,
+                        volume,
+                        LayoutRect.FromCorners(volumeX0, volumeBaseline, volumeX1, volumeY)));
+                }
+
                 if (i >= highs.Count || i >= lows.Count
                     || highs[i] is not { } high || lows[i] is not { } low || series.Values[i] is not { } close)
                     continue;
@@ -1401,8 +1428,8 @@ public static class ChartLayoutEngine
                 var x = categoryScale.Transform(i);
                 elements.Add(new StockElement(
                     i, x,
-                    valueScale.Transform(high), valueScale.Transform(low),
-                    valueScale.Transform(open), valueScale.Transform(close),
+                    priceScale.Transform(high), priceScale.Transform(low),
+                    priceScale.Transform(open), priceScale.Transform(close),
                     open, high, low, close, hasOpen));
             }
 
@@ -1412,6 +1439,8 @@ public static class ChartLayoutEngine
                 Name = series.Name,
                 Kind = SeriesGeometryKind.StockBars,
                 StockElements = elements,
+                Bars = volumeBars,
+                StockElementsUseSecondaryAxis = hasVolumeAxis,
             });
         }
 
@@ -1420,7 +1449,19 @@ public static class ChartLayoutEngine
             Type = chart.Type,
             PlotArea = plot.ToRect(),
             CategoryAxis = BuildCategoryAxisLayout(request, categoryScale, AxisSide.Bottom, plot.Bottom, chart.XAxisLabelAngle),
-            ValueAxis = BuildValueAxisLayout(chart, valueScale, AxisSide.Left, plot.Left, chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle),
+            ValueAxis = BuildValueAxisLayout(chart, valueScale, AxisSide.Left, plot.Left,
+                chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle),
+            SecondaryValueAxis = hasVolumeAxis
+                ? BuildValueAxisLayout(
+                    chart,
+                    priceScale,
+                    AxisSide.Right,
+                    plot.Right,
+                    chart.SecondaryAxisNumberFormat,
+                    chart.SecondaryAxisNumberFormatCode,
+                    chart.YAxisLabelAngle,
+                    secondary: true)
+                : null,
             Series = seriesLayouts,
             Legend = legend,
         };
@@ -1454,6 +1495,26 @@ public static class ChartLayoutEngine
                 max = Math.Max(max, v);
             }
         }
+    }
+
+    private static (double Min, double Max) StockVolumeRange(ChartLayoutRequest request)
+    {
+        var min = 0d;
+        var max = 0d;
+        foreach (var series in request.Series)
+        {
+            if (series.VolumeValues is not { } values)
+                continue;
+            foreach (var value in values)
+            {
+                if (value is not { } number || !double.IsFinite(number))
+                    continue;
+                min = Math.Min(min, number);
+                max = Math.Max(max, number);
+            }
+        }
+
+        return (min, max);
     }
 
     // ---- Axis layout builders -------------------------------------------------------------

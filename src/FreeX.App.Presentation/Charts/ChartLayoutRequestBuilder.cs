@@ -378,12 +378,8 @@ public static class ChartLayoutRequestBuilder
     /// <see cref="ChartLayoutEngine"/>'s <c>LayoutStock</c> expects. Mirrors
     /// <c>ChartRenderer.Stock.cs</c>'s <c>BuildStockModel</c> column-offset convention (using
     /// <see cref="ChartModel.StockSubtype"/> to tell Open-High-Low-Close from plain High-Low-Close),
-    /// except there is no live volume column to fold in here: the volume bar series lives in a
-    /// separate <c>&lt;c:barChart&gt;</c> the embedded-cache fallback never captures (only the
-    /// <c>&lt;c:stockChart&gt;</c> OHLC series get read into <see cref="ChartModel.EmbeddedSeriesData"/>),
-    /// so a fallback-loaded Volume-Stock chart still renders its price bars correctly but without the
-    /// volume bars -- a known, separate follow-up (the portable engine also has no volume rendering
-    /// support at all yet, live or fallback).
+    /// except embedded-cache fallback data stores volume separately because it lives in a
+    /// <c>&lt;c:barChart&gt;</c>, unlike the OHLC series in <c>&lt;c:stockChart&gt;</c>.
     /// </summary>
     private static ChartLayoutRequest BuildStockRequestFromEmbeddedData(
         ChartModel chart,
@@ -423,6 +419,11 @@ public static class ChartLayoutRequestBuilder
                     HighValues = highs,
                     LowValues = lows,
                     OpenValues = opens,
+                VolumeValues = chart.EmbeddedVolumeSeriesData?.Values,
+                StockLegendNames = chart.EmbeddedVolumeSeriesData is { } volume
+                    ? [string.IsNullOrWhiteSpace(volume.SeriesName) ? "Volume" : volume.SeriesName,
+                        .. (hasOpenColumn ? new[] { "Open", "High", "Low", "Close" } : new[] { "High", "Low", "Close" })]
+                    : null,
                 }
             ];
         }
@@ -638,16 +639,18 @@ public static class ChartLayoutRequestBuilder
         var lows = new List<double?>(pointCapacity);
         var closes = new List<double?>(pointCapacity);
         List<double?>? opens = openCol is null ? null : new List<double?>(pointCapacity);
+        List<double?>? volumes = hasVolumeColumn ? new List<double?>(pointCapacity) : null;
 
         for (var r = dataStartRow; r <= endRow; r++)
         {
+            volumes?.Add(cellAccessor(r, dataStartCol, out var volume, out _) ? volume : null);
             highs.Add(cellAccessor(r, highCol, out var h, out _) ? h : null);
             lows.Add(cellAccessor(r, lowCol, out var l, out _) ? l : null);
             closes.Add(cellAccessor(r, closeCol, out var c, out _) ? c : null);
             opens?.Add(openCol is { } oc && cellAccessor(r, oc, out var o, out _) ? o : null);
         }
 
-        var legendNames = new List<string>(4);
+        var legendNames = new List<string>(hasVolumeColumn ? 5 : 4);
         var headerRow = dataStartRow > 0 ? dataStartRow - 1 : 0;
         void AddName(uint? column, string fallback)
         {
@@ -666,6 +669,8 @@ public static class ChartLayoutRequestBuilder
             legendNames.Add(name);
         }
 
+        if (hasVolumeColumn)
+            AddName(dataStartCol, "Volume");
         AddName(openCol, "Open");
         AddName(highCol, "High");
         AddName(lowCol, "Low");
@@ -681,6 +686,7 @@ public static class ChartLayoutRequestBuilder
                 HighValues = highs,
                 LowValues = lows,
                 OpenValues = opens,
+                VolumeValues = volumes,
                 StockLegendNames = legendNames,
             }
         ];

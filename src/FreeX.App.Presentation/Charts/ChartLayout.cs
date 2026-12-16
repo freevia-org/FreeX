@@ -283,9 +283,14 @@ public sealed record SeriesLayout
 
     /// <summary>
     /// True when this series is plotted against the chart's secondary value axis (combo charts).
-    /// Consumers map the series with <see cref="ChartLayout.SecondaryValueAxis"/> when set.
+    /// Consumers map ordinary series geometry with <see cref="ChartLayout.SecondaryValueAxis"/> when set.
+    /// Stock volume charts keep their volume <see cref="Bars"/> on the primary axis and use
+    /// <see cref="StockElementsUseSecondaryAxis"/> for the OHLC price geometry.
     /// </summary>
     public bool UsesSecondaryAxis { get; init; }
+
+    /// <summary>True when stock OHLC price elements use the secondary axis in a volume-stock chart.</summary>
+    public bool StockElementsUseSecondaryAxis { get; init; }
 
     /// <summary>
     /// For waterfall series: the horizontal connector lines between adjacent bars. Each entry is a

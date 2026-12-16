@@ -19,7 +19,8 @@ public static partial class XlsxChartPartReader
 
         var stockSeriesCount = stockCharts.Sum(plotChart => plotChart.Elements(ChartNs + "ser").Count());
         var volumeRanges = new List<GridRange>();
-        foreach (var series in barCharts.SelectMany(plotChart => plotChart.Elements(ChartNs + "ser")))
+        var volumeSeries = barCharts.SelectMany(plotChart => plotChart.Elements(ChartNs + "ser")).ToList();
+        foreach (var series in volumeSeries)
         {
             foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
             {
@@ -42,6 +43,13 @@ public static partial class XlsxChartPartReader
             (false, true) => StockChartSubtype.OpenHighLowClose,
             _ => StockChartSubtype.HighLowClose
         };
+
+        if (volumeSeries.Count > 0)
+        {
+            var embeddedVolume = XlsxChartSeriesRangeReader.TryReadEmbeddedSeriesData(volumeSeries, sheetId)
+                ?? XlsxChartSeriesRangeReader.TryReadCrossSheetEmbeddedData(volumeSeries, sheetId, sheetNameResolver);
+            chart.EmbeddedVolumeSeriesData = embeddedVolume?.FirstOrDefault();
+        }
 
         return true;
     }
