@@ -69,6 +69,8 @@ public sealed partial class XlsxFileAdapter
         Dictionary<uint, double> ColumnWidths,
         HashSet<uint> StyledRows,
         HashSet<uint> StyledColumns,
+        Dictionary<uint, int> RowStyleIndexes,
+        Dictionary<uint, int> ColumnStyleIndexes,
         IReadOnlyList<(uint Row, uint Col, string Text, string Author)> Comments,
         IReadOnlyList<(uint Row, uint Col)> ShownCommentAddresses,
         IReadOnlyList<(uint Row, uint Col, ThreadedComment Comment)> ThreadedComments,
@@ -464,6 +466,8 @@ public sealed partial class XlsxFileAdapter
             rowColumnLayout.ColumnWidths,
             rowColumnLayout.StyledRows ?? [],
             rowColumnLayout.StyledColumns ?? [],
+            rowColumnLayout.RowStyleIndexes ?? [],
+            rowColumnLayout.ColumnStyleIndexes ?? [],
             comments,
             shownCommentAddresses,
             threadedComments,
@@ -658,7 +662,8 @@ public sealed partial class XlsxFileAdapter
                 GroupHiddenCols = columnLayout.GroupHiddenCols,
                 CollapsedAnchorCols = columnLayout.CollapsedAnchorCols,
                 ColumnWidths = columnLayout.ColumnWidths,
-                StyledColumns = columnLayout.StyledColumns
+                StyledColumns = columnLayout.StyledColumns,
+                ColumnStyleIndexes = columnLayout.ColumnStyleIndexes
             }
         };
     }

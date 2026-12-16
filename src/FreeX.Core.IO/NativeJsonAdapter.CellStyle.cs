@@ -61,6 +61,7 @@ public sealed partial class NativeJsonAdapter
 
         return new CellStyle
         {
+            NamedStyleName = dto.NamedStyleName,
             FontName = string.IsNullOrWhiteSpace(dto.FontName) ? CellStyle.Default.FontName : dto.FontName,
             FontSize = NativeJsonValueSanitizer.PositiveFiniteOrDefault(dto.FontSize, CellStyle.Default.FontSize),
             Charset = dto.Charset,
@@ -116,6 +117,7 @@ public sealed partial class NativeJsonAdapter
 
         var safeStyle = ToCellStyle(new CellStyleDto
         {
+            NamedStyleName = style.NamedStyleName,
             FontName = style.FontName,
             FontSize = style.FontSize,
             FontScheme = style.FontScheme,
@@ -164,6 +166,7 @@ public sealed partial class NativeJsonAdapter
 
         return new CellStyleDto
         {
+            NamedStyleName = safeStyle.NamedStyleName,
             FontName = safeStyle.FontName,
             FontSize = safeStyle.FontSize,
             FontScheme = safeStyle.FontScheme,
@@ -283,7 +286,8 @@ public sealed partial class NativeJsonAdapter
             if (x is null || y is null)
                 return false;
 
-            return string.Equals(x.FontName, y.FontName, StringComparison.Ordinal)
+            return string.Equals(x.NamedStyleName, y.NamedStyleName, StringComparison.OrdinalIgnoreCase)
+                && string.Equals(x.FontName, y.FontName, StringComparison.Ordinal)
                 && x.FontSize == y.FontSize
                 && x.FontScheme == y.FontScheme
                 && x.Charset == y.Charset
@@ -332,6 +336,7 @@ public sealed partial class NativeJsonAdapter
         public int GetHashCode(CellStyleDto obj)
         {
             var hash = new HashCode();
+            hash.Add(obj.NamedStyleName, StringComparer.OrdinalIgnoreCase);
             hash.Add(obj.FontName, StringComparer.Ordinal);
             hash.Add(obj.FontSize);
             hash.Add(obj.FontScheme);

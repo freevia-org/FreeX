@@ -80,7 +80,8 @@ public static class CellStyleDiffPlanner
             BorderDiagonalDown: new CellBorder(BorderStyle.None),
             BorderDiagonalUp: new CellBorder(BorderStyle.None),
             Locked: true,
-            Hidden: false);
+            Hidden: false,
+            ClearNamedStyleName: true);
 
     public static StyleDiff UnderlineDiff(bool enabled) =>
         new(Underline: enabled, Strikethrough: enabled ? false : null);
@@ -178,8 +179,9 @@ public static class CellStyleDiffPlanner
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null),
         };
 
-    public static StyleDiff GetCellStylePresetDiff(CellStylePreset preset, WorkbookTheme theme) =>
-        preset switch
+    public static StyleDiff GetCellStylePresetDiff(CellStylePreset preset, WorkbookTheme theme)
+    {
+        var diff = preset switch
         {
             CellStylePreset.Normal => ClearFormatsDiff(),
             CellStylePreset.Good => new StyleDiff(
@@ -317,6 +319,32 @@ public static class CellStyleDiffPlanner
                 Underline: true),
             _ => throw new ArgumentOutOfRangeException(nameof(preset), preset, null)
         };
+
+        return diff with { NamedStyleName = GetCellStylePresetName(preset) };
+    }
+
+    private static string GetCellStylePresetName(CellStylePreset preset) => preset switch
+    {
+        CellStylePreset.Accent1_20 => "20% - Accent1",
+        CellStylePreset.Accent2_20 => "20% - Accent2",
+        CellStylePreset.Accent3_20 => "20% - Accent3",
+        CellStylePreset.Accent4_20 => "20% - Accent4",
+        CellStylePreset.Accent5_20 => "20% - Accent5",
+        CellStylePreset.Accent6_20 => "20% - Accent6",
+        CellStylePreset.Accent1_40 => "40% - Accent1",
+        CellStylePreset.Accent2_40 => "40% - Accent2",
+        CellStylePreset.Accent3_40 => "40% - Accent3",
+        CellStylePreset.Accent4_40 => "40% - Accent4",
+        CellStylePreset.Accent5_40 => "40% - Accent5",
+        CellStylePreset.Accent6_40 => "40% - Accent6",
+        CellStylePreset.Accent1_60 => "60% - Accent1",
+        CellStylePreset.Accent2_60 => "60% - Accent2",
+        CellStylePreset.Accent3_60 => "60% - Accent3",
+        CellStylePreset.Accent4_60 => "60% - Accent4",
+        CellStylePreset.Accent5_60 => "60% - Accent5",
+        CellStylePreset.Accent6_60 => "60% - Accent6",
+        _ => GetCellStylePresetDisplayName(preset)
+    };
 
     private static StyleDiff BoxedStyle(CellColor fillColor, CellColor fontColor, bool bold, string numberFormat)
     {

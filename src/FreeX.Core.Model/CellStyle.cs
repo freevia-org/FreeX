@@ -322,6 +322,12 @@ public sealed class CellStyle : IEquatable<CellStyle>
     /// <summary>Number format string (e.g. "General", "0.00", "#,##0").</summary>
     public string NumberFormat { get; set; } = "General";
 
+    /// <summary>
+    /// Workbook named cell style associated with this effective cell style, if any. The remaining
+    /// properties continue to carry the cell's effective format and any direct overrides.
+    /// </summary>
+    public string? NamedStyleName { get; set; }
+
     /// <summary>Horizontal alignment.</summary>
     public HorizontalAlignment HorizontalAlignment { get; set; } = HorizontalAlignment.General;
 
@@ -443,6 +449,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         BorderDiagonalDown = BorderDiagonalDown,
         BorderDiagonalUp = BorderDiagonalUp,
         NumberFormat = NumberFormat,
+        NamedStyleName = NamedStyleName,
         HorizontalAlignment = HorizontalAlignment,
         VerticalAlignment = VerticalAlignment,
         ReadingOrder = ReadingOrder,
@@ -497,6 +504,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
             && BorderDiagonalDown == other.BorderDiagonalDown
             && BorderDiagonalUp == other.BorderDiagonalUp
             && NumberFormat == other.NumberFormat
+            && string.Equals(NamedStyleName, other.NamedStyleName, StringComparison.OrdinalIgnoreCase)
             && HorizontalAlignment == other.HorizontalAlignment
             && VerticalAlignment == other.VerticalAlignment
             && ReadingOrder == other.ReadingOrder
@@ -579,6 +587,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         h.Add(BorderDiagonalDown);
         h.Add(BorderDiagonalUp);
         h.Add(NumberFormat);
+        h.Add(NamedStyleName, StringComparer.OrdinalIgnoreCase);
         h.Add(HorizontalAlignment);
         h.Add(VerticalAlignment);
         h.Add(ReadingOrder);
@@ -694,7 +703,9 @@ public record StyleDiff(
     CellColor? FillPatternColor = null,
     WorkbookThemeColorReference? FillPatternThemeColor = null,
     CellFontScheme? FontScheme  = null,
-    CellGradientFill? GradientFill = null
+    CellGradientFill? GradientFill = null,
+    string? NamedStyleName = null,
+    bool ClearNamedStyleName = false
 )
 {
     /// <summary>Create a StyleDiff that captures all properties of <paramref name="style"/> as explicit overrides.</summary>
@@ -746,7 +757,9 @@ public record StyleDiff(
             Hidden:          style.Hidden,
             ClearFill:       isFillLess ? true : null,
             FontScheme:      style.FontScheme,
-            GradientFill:    style.GradientFill?.Clone()
+            GradientFill:       style.GradientFill?.Clone(),
+            NamedStyleName:     style.NamedStyleName,
+            ClearNamedStyleName: style.NamedStyleName is null
         );
     }
 
@@ -754,6 +767,8 @@ public record StyleDiff(
     public CellStyle ApplyTo(CellStyle base_)
     {
         var s = base_.Clone();
+        if (ClearNamedStyleName) s.NamedStyleName = null;
+        if (NamedStyleName is not null) s.NamedStyleName = NamedStyleName;
         if (Bold           is not null) s.Bold          = Bold.Value;
         if (Italic         is not null) s.Italic        = Italic.Value;
         if (Underline      is not null) s.Underline     = Underline.Value;

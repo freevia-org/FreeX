@@ -28,6 +28,42 @@ internal static class XlsxNamedCellStyleCodec
         return root is null ? [] : ReadRoot(root, theme, indexedColors);
     }
 
+    /// <summary>Maps worksheet <c>cellXfs</c> indexes to their named base style.</summary>
+    internal static Dictionary<int, string> ReadCellStyleNamesByXfIndex(XDocument? stylesXml)
+    {
+        var root = stylesXml?.Root;
+        var result = new Dictionary<int, string>();
+        var cellXfs = root?.Element(Ns + "cellXfs")?.Elements(Ns + "xf").ToList();
+        var cellStyles = root?.Element(Ns + "cellStyles")?.Elements(Ns + "cellStyle").ToList();
+        if (cellXfs is null || cellStyles is null)
+            return result;
+
+        var nameByStyleXf = new Dictionary<int, string>();
+        foreach (var cellStyle in cellStyles)
+        {
+            var name = cellStyle.Attribute("name")?.Value?.Trim();
+            if (string.IsNullOrEmpty(name) || !TryParseInt(cellStyle.Attribute("xfId")?.Value, out var styleXf))
+                continue;
+
+            // Prefer the built-in entry if multiple names alias the same style XF.
+            var isBuiltIn = cellStyle.Attribute("builtinId") is not null || IsBuiltInStyleName(name);
+            if (!nameByStyleXf.ContainsKey(styleXf) || isBuiltIn)
+                nameByStyleXf[styleXf] = name;
+        }
+
+        for (var index = 0; index < cellXfs.Count; index++)
+        {
+            var xfIdText = cellXfs[index].Attribute("xfId")?.Value;
+            if (xfIdText is null)
+                xfIdText = "0";
+            if (TryParseInt(xfIdText, out var styleXf) &&
+                nameByStyleXf.TryGetValue(styleXf, out var name))
+                result[index] = name;
+        }
+
+        return result;
+    }
+
     private static List<CustomCellStyle> ReadRoot(
         XElement root,
         WorkbookTheme theme,
