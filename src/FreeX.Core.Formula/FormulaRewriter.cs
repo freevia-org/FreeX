@@ -34,7 +34,10 @@ public sealed record DeleteColsOp(
     uint Count,
     IReadOnlyList<string>? DeletedTableNames = null,
     IReadOnlyDictionary<string, IReadOnlyList<string>>? DeletedColumnNamesByTable = null) : RewriteOperation;
-public sealed record PasteOffsetOp(int RowDelta, int ColDelta)                  : RewriteOperation;
+// ClampRangeStart: a sort moves a row's formula like a paste, except that a range whose start
+// would fall above row 1 (or left of column A) while its end stays on the sheet is clipped to the
+// sheet edge instead of becoming #REF! (Excel: =SUM(B2:B4) sorted from row 5 to row 2 is =SUM(B1:B1)).
+public sealed record PasteOffsetOp(int RowDelta, int ColDelta, bool ClampRangeStart = false) : RewriteOperation;
 // Transpose paste: a relative reference's (row,col) offset from the COPIED block's own anchor
 // (SourceAnchorRow/Col) is axis-swapped and re-anchored at the DESTINATION block's anchor
 // (DestAnchorRow/Col) -- e.g. a reference 2 columns left of the source anchor becomes 2 rows
@@ -463,6 +466,23 @@ public static class FormulaRewriter
         };
     }
 
+    private static FormulaNode ClampPastedStart(CellRefNode startRef, PasteOffsetOp op)
+    {
+        var row = startRef.IsRowAbsolute ? (long)startRef.Row : startRef.Row + (long)op.RowDelta;
+        var col = (long)CellAddress.ColumnNameToNumber(startRef.ColumnName);
+        if (!startRef.IsColAbsolute)
+            col += op.ColDelta;
+
+        if (row > CellAddress.MaxRow || col > CellAddress.MaxCol)
+            return new ErrorNode(ErrorValue.Ref);
+
+        return startRef with
+        {
+            Row = (uint)Math.Max(1, row),
+            ColumnName = CellAddress.NumberToColumnName((uint)Math.Max(1, col))
+        };
+    }
+
     private static FormulaNode RewriteRange(
         RangeRefNode rr, RewriteOperation op, string hostSheetName, ref bool changed)
     {
@@ -623,6 +643,12 @@ public static class FormulaRewriter
 
         var start = RewriteCellRef(rr.Start, op, hostSheetName, ref changed);
         var end   = RewriteCellRef(endRef,   op, hostSheetName, ref changed);
+
+        if (start is ErrorNode && end is CellRefNode && op is PasteOffsetOp { ClampRangeStart: true } clampOp)
+        {
+            start = ClampPastedStart(rr.Start, clampOp);
+            changed = true;
+        }
 
         if (start is ErrorNode || end is ErrorNode)
         {

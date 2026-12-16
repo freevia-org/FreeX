@@ -11,7 +11,7 @@ public sealed class XlsxBaseColumnWidthTests
     [Theory]
     [InlineData("<sheetFormatPr baseColWidth=\"10\" defaultRowHeight=\"15\"/>", 10.71)]
     [InlineData("<sheetFormatPr baseColWidth=\"8\" defaultRowHeight=\"15\"/>", 8.43)]
-    [InlineData("<sheetFormatPr baseColWidth=\"10\" defaultColWidth=\"20\" defaultRowHeight=\"15\"/>", 20)]
+    [InlineData("<sheetFormatPr baseColWidth=\"10\" defaultColWidth=\"20\" defaultRowHeight=\"15\"/>", 19.29)] // 140px
     public void Load_SheetWithBaseColumnWidthOnly_SizesUnsetColumnsLikeExcel(string sheetFormat, double expectedWidth)
     {
         // Excel sizes unset columns from baseColWidth when defaultColWidth is absent (POI 47804.xlsx:
