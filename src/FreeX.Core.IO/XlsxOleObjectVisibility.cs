@@ -14,7 +14,6 @@ internal sealed class XlsxOleObjectVisibility
     private static readonly XNamespace DrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
     private static readonly XNamespace CompatNs = "http://schemas.microsoft.com/office/drawing/2010/main";
     private static readonly XNamespace VmlNs = "urn:schemas-microsoft-com:vml";
-    private static readonly XNamespace OfficeNs = "urn:schemas-microsoft-com:office:office";
     private readonly string? _drawingPath;
     private readonly XDocument? _drawing;
     private readonly string? _vmlPath;
@@ -72,10 +71,10 @@ internal sealed class XlsxOleObjectVisibility
             .Where(properties => (string?)properties.Attribute("id") == id ||
                 properties.Descendants(CompatNs + "compatExt").Any(ext => (string?)ext.Attribute("spid") == spid))
             .ToArray() ?? [];
-        var vmlMatches = _vml?.Descendants(VmlNs + "shape")
-            .Where(shape => (string?)shape.Attribute("id") == spid || (string?)shape.Attribute(OfficeNs + "spid") == spid)
-            .ToArray() ?? [];
-        var canSet = _resolved && drawingMatches.Length <= 1 && vmlMatches.Length <= 1 &&
+        XElement? vmlShape = null;
+        var vmlSafe = _vml is null || XlsxOleVmlIdentity.TryFind(_vml, shapeId.Value, out vmlShape);
+        XElement[] vmlMatches = vmlShape is null ? [] : [vmlShape];
+        var canSet = _resolved && vmlSafe && drawingMatches.Length <= 1 &&
                      drawingMatches.Length + vmlMatches.Length > 0;
         var visible = true;
         foreach (var properties in drawingMatches)
@@ -99,8 +98,7 @@ internal sealed class XlsxOleObjectVisibility
         {
             var inheritedHidden = shape.Ancestors().Any(parent => (string?)parent.Attribute("style") is { } parentStyle &&
                 (!TryReadVmlVisibility(parentStyle, out var parentVisible) || !parentVisible));
-            if ((string?)shape.Attribute(OfficeNs + "spid") is { } actualSpid && actualSpid != spid ||
-                shape.Ancestors(VmlNs + "group").Any() ||
+            if (shape.Ancestors(VmlNs + "group").Any() ||
                 inheritedHidden)
                 canSet = false;
             if (inheritedHidden)

@@ -69,10 +69,11 @@ internal static class XlsxOleObjectSourceCapsule
                     throw new InvalidDataException("The OLE VML drawing exceeds the restoration size limit.");
                 using var legacyStream = new MemoryStream(legacyBytes, writable: false);
                 var vml = XlsxPackageXmlEditor.LoadXml(legacyStream);
-                var shape = vml.Descendants(VmlNs + "shape").FirstOrDefault(element =>
-                    (string?)element.Attribute("id") == "_x0000_s" + shapeId.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                var shape = XlsxOleVmlIdentity.Find(vml, shapeId);
                 if (shape is not null)
                 {
+                    if (shape.Ancestors(VmlNs + "group").Any())
+                        throw new InvalidDataException("The grouped OLE VML shape cannot safely be restored.");
                     vmlPath = legacyPath;
                     shapeXml = CopyWithNamespaces(shape).ToString(SaveOptions.DisableFormatting);
                     vmlBytes = legacyBytes;
@@ -156,7 +157,7 @@ internal static class XlsxOleObjectSourceCapsule
                 attribute.Value = newId;
 
         if (capsule.VmlShapeXml is not null &&
-            !RestoreVml(archive, worksheetPath, worksheetRoot, worksheetRels, capsule, shapeIdText))
+            !RestoreVml(archive, worksheetPath, worksheetRoot, worksheetRels, capsule, shapeId))
             return false;
 
         if (capsule.DrawingAnchor is { } drawingAnchor)
@@ -168,7 +169,7 @@ internal static class XlsxOleObjectSourceCapsule
 
     private static bool RestoreVml(
         ZipArchive archive, string worksheetPath, XElement worksheetRoot, XDocument worksheetRels,
-        OleObjectSourceCapsule capsule, string shapeId)
+        OleObjectSourceCapsule capsule, uint shapeId)
     {
         var marker = worksheetRoot.Element(SheetNs + "legacyDrawing");
         var markerId = (string?)marker?.Attribute(RelNs + "id");
@@ -206,8 +207,7 @@ internal static class XlsxOleObjectSourceCapsule
             XlsxPackageXmlEditor.EnsureDefaultContentType(archive, "vml", "application/vnd.openxmlformats-officedocument.vmlDrawing");
         }
 
-        var shapeName = "_x0000_s" + shapeId;
-        if (vml.Descendants(VmlNs + "shape").Any(element => (string?)element.Attribute("id") == shapeName))
+        if (XlsxOleVmlIdentity.Find(vml, shapeId) is not null)
             return true;
         if (vml.Root is null || vmlPath is null)
             return false;

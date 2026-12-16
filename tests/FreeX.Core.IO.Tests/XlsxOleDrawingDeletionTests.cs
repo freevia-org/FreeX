@@ -14,6 +14,65 @@ public sealed class XlsxOleDrawingDeletionTests
     private static readonly XNamespace A14 = "http://schemas.microsoft.com/office/drawing/2010/main";
     private static readonly XNamespace R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
     private static readonly XNamespace P = "http://schemas.openxmlformats.org/package/2006/relationships";
+    private static readonly XNamespace V = "urn:schemas-microsoft-com:vml";
+    private static readonly XNamespace O = "urn:schemas-microsoft-com:office:office";
+
+    [Fact]
+    public void DeleteSaveUndoSave_CustomVmlIdWithMatchingSpidPreservesOtherSheet()
+    {
+        using var source = XlsxOleObjectVisibilityTests.CreateWorkbook(withDrawing: false);
+        using (var zip = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var vml = Read(zip, "xl/drawings/vmlDrawing1.vml");
+            var shape = vml.Descendants(V + "shape").First();
+            shape.SetAttributeValue("id", "customShape");
+            shape.SetAttributeValue(O + "spid", "_x0000_s1025");
+            XlsxPackageXmlEditor.ReplaceXml(zip, "xl/drawings/vmlDrawing1.vml", vml);
+        }
+
+        source.Position = 0;
+        var adapter = new XlsxFileAdapter();
+        var workbook = adapter.Load(source);
+        var sheet = workbook.GetSheetAt(0);
+        var item = sheet.OleObjects.Should().ContainSingle().Subject;
+        var context = new TestCommandContext(workbook);
+        var command = new DeleteDrawingObjectCommand(sheet.Id, SelectionPaneObjectKind.OleObject, item.Id);
+        command.Apply(context).Success.Should().BeTrue();
+        using var deleted = new MemoryStream();
+        adapter.Save(workbook, deleted);
+        deleted.Position = 0;
+        using (var zip = new ZipArchive(deleted, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var first = VmlForSheet(zip, 1);
+            var second = VmlForSheet(zip, 2);
+            first.Should().NotBe(second);
+            Read(zip, first).Descendants(V + "shape").Should().NotContain(s => (string?)s.Attribute(O + "spid") == "_x0000_s1025");
+            Read(zip, second).Descendants(V + "shape").Should().ContainSingle(s => (string?)s.Attribute(O + "spid") == "_x0000_s1025");
+        }
+
+        command.Revert(context);
+        using var restored = new MemoryStream();
+        adapter.Save(workbook, restored);
+        restored.Position = 0;
+        using (var zip = new ZipArchive(restored, ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var shape = Read(zip, VmlForSheet(zip, 1)).Descendants(V + "shape")
+                .Single(s => (string?)s.Attribute(O + "spid") == "_x0000_s1025");
+            ((string?)shape.Attribute("id")).Should().Be("customShape");
+        }
+        restored.Position = 0;
+        adapter.Load(restored).GetSheetAt(0).OleObjects.Should().ContainSingle();
+    }
+
+    private static string VmlForSheet(ZipArchive zip, int index)
+    {
+        var path = $"xl/worksheets/sheet{index}.xml";
+        var sheet = Read(zip, path);
+        var id = (string)sheet.Root!.Element(S + "legacyDrawing")!.Attribute(R + "id")!;
+        var rels = Read(zip, XlsxPackagePath.GetRelationshipPartPath(path));
+        var target = (string)rels.Root!.Elements(P + "Relationship").Single(r => (string?)r.Attribute("Id") == id).Attribute("Target")!;
+        return XlsxPackagePath.ResolveRelationshipTarget(path, target);
+    }
 
     [Fact]
     public void DeleteSaveUndoSave_RestoresHiddenWrapperWithoutChangingSharedDrawing()
