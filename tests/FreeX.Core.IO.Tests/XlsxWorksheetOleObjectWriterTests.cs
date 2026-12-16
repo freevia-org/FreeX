@@ -110,6 +110,7 @@ public sealed class XlsxWorksheetOleObjectWriterTests
             "sample.dat", OlePackagePayloadBuilder.Create("sample.dat", "sample.dat", [1, 2, 3]), PreviewPng);
 
         command.Apply(context).Success.Should().BeTrue();
+        command.Apply(context).IsNoOp.Should().BeTrue();
         CountPackages(adapter, workbook).Should().Be(1);
         CountPackages(adapter, workbook).Should().Be(1);
         command.Revert(context);

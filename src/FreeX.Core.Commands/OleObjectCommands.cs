@@ -53,6 +53,9 @@ public sealed class InsertOleObjectCommand : IWorkbookCommand
         if (PictureCommandGuards.RejectIfEditObjectsBlocked(sheet) is { } protectedOutcome)
             return protectedOutcome;
 
+        if (sheet.OleObjects.Contains(_object))
+            return new CommandOutcome(true, IsNoOp: true);
+
         if (_object.ShapeId is { } shapeId)
             sheet.DeletedAuthoredOleObjectShapeIds.Remove(shapeId);
         _object.IsSourceLoaded = false;
