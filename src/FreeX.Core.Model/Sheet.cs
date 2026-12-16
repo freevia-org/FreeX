@@ -718,8 +718,11 @@ public sealed partial class Sheet
     /// </summary>
     public List<OleObjectModel> OleObjects { get; } = [];
 
-    /// <summary>Shape IDs of authored OLE objects removed after they were saved.</summary>
-    public HashSet<uint> DeletedAuthoredOleObjectShapeIds { get; } = [];
+    /// <summary>Shape IDs of OLE objects removed from the source package.</summary>
+    public HashSet<uint> DeletedOleObjectShapeIds { get; } = [];
+
+    /// <summary>Deleted objects retained until their source data can be captured during save.</summary>
+    public Dictionary<uint, OleObjectModel> DeletedOleObjects { get; } = [];
 
     /// <summary>Conditional formatting rules applied to this sheet, ordered by priority.</summary>
     public ConditionalFormatCollection ConditionalFormats { get; } = [];

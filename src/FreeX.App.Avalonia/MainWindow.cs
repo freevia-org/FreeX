@@ -6245,6 +6245,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             SelectionPaneObjectKind.Picture => "Picture",
             SelectionPaneObjectKind.Shape => "Shape",
             SelectionPaneObjectKind.TextBox => "Text box",
+            SelectionPaneObjectKind.OleObject => "Object",
             _ => "Drawing object"
         };
 

@@ -28,16 +28,17 @@ internal static class XlsxWorksheetOleObjectWriter
     private static void Save(ZipArchive archive, Workbook workbook, XlsxWorkbookWorksheetPathMap? pathMap, bool sourcePackageCaptured)
     {
         if (pathMap is null)
-            return;
+            throw new InvalidDataException("The worksheet paths for OLE objects could not be resolved.");
 
         var objectIndex = NextIndex(archive, "xl/embeddings/freexOleObject", ".bin");
         var imageIndex = NextIndex(archive, "xl/media/freexOlePreview", ".png");
         foreach (var sheet in workbook.Sheets)
         {
             var pending = sheet.OleObjects.Where(item => !item.IsSourceLoaded).ToArray();
-            if ((pending.Length == 0 && sheet.DeletedAuthoredOleObjectShapeIds.Count == 0) ||
-                !pathMap.SheetPathsByName.TryGetValue(sheet.Name, out var worksheetPath))
+            if (pending.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
                 continue;
+            if (!pathMap.SheetPathsByName.TryGetValue(sheet.Name, out var worksheetPath))
+                throw new InvalidDataException("The worksheet for an OLE object could not be resolved.");
 
             var worksheetEntry = archive.GetEntry(worksheetPath);
             if (worksheetEntry is null)
@@ -59,12 +60,45 @@ internal static class XlsxWorksheetOleObjectWriter
             }
             root.SetAttributeValue(XNamespace.Xmlns + "r", RelNs.NamespaceName);
 
-            foreach (var shapeId in sheet.DeletedAuthoredOleObjectShapeIds.Concat(
-                         pending.Where(item => item.ShapeId.HasValue).Select(item => item.ShapeId!.Value)).Distinct())
+            foreach (var shapeId in sheet.DeletedOleObjectShapeIds)
+            {
+                var element = XlsxFormControlMapper.EnumerateDescendantsThroughAlternateContent(oleObjects, WorksheetNs + "oleObject")
+                    .FirstOrDefault(candidate => (string?)candidate.Attribute("shapeId") == shapeId.ToString(CultureInfo.InvariantCulture));
+                if (sheet.DeletedOleObjects.TryGetValue(shapeId, out var deleted) &&
+                    deleted.SourceCapsule is null)
+                {
+                    if (element is not null)
+                        deleted.SourceCapsule = XlsxOleObjectSourceCapsule.Capture(archive, worksheetPath, element, deleted);
+                    else if (deleted.IsSourceLoaded)
+                        throw new InvalidDataException("The deleted OLE object could not be located in the source package.");
+                }
+                // Other compatibility-branch resources are retained in the package
+                // because the capsule stores bytes only for the primary and preview.
+                HashSet<string>? capturedParts = null;
+                if (deleted?.SourceCapsule is not null && element is not null)
+                {
+                    capturedParts = new HashSet<string>(StringComparer.Ordinal);
+                    if ((string?)element.Attribute(RelNs + "id") is { } primaryId)
+                        capturedParts.Add(primaryId);
+                    if ((string?)element.Element(WorksheetNs + "objectPr")?.Attribute(RelNs + "id") is { } previewId)
+                        capturedParts.Add(previewId);
+                }
+                RemoveObject(archive, worksheetPath, root, oleObjects, relsXml, shapeId, capturedParts);
+            }
+            foreach (var shapeId in pending.Where(item => item.SourceCapsule is null && item.ShapeId.HasValue)
+                .Select(item => item.ShapeId!.Value).Distinct())
                 RemoveAuthoredObject(archive, worksheetPath, oleObjects, relsXml, shapeId);
 
             foreach (var item in pending)
             {
+                if (item.SourceCapsule is { } capsule)
+                {
+                    if (!XlsxOleObjectSourceCapsule.Restore(archive, worksheetPath, root, oleObjects, relsXml, item, capsule))
+                        throw new InvalidDataException("The original OLE object package could not be restored.");
+                    item.IsSourceLoaded = sourcePackageCaptured;
+                    continue;
+                }
+
                 if (item.EmbeddedPackageBytes is not { Length: > 0 } payload ||
                     item.PreviewImageBytes is not { Length: > 0 } preview ||
                     item.Anchor is not { } anchor)
@@ -105,7 +139,11 @@ internal static class XlsxWorksheetOleObjectWriter
 
             if (!oleObjects.HasElements)
                 oleObjects.Remove();
-            sheet.DeletedAuthoredOleObjectShapeIds.Clear();
+            if (!sourcePackageCaptured)
+            {
+                sheet.DeletedOleObjectShapeIds.Clear();
+                sheet.DeletedOleObjects.Clear();
+            }
             XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
             XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, relsXml);
         }
@@ -168,15 +206,154 @@ internal static class XlsxWorksheetOleObjectWriter
         var imageRelId = (string?)element.Element(WorksheetNs + "objectPr")?.Attribute(RelNs + "id");
         var imageRelationship = FindRelationship(relsXml, imageRelId);
         var imagePath = GetInternalTarget(worksheetPath, imageRelationship);
-        if (imagePath?.StartsWith("xl/media/freexOlePreview", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            archive.GetEntry(imagePath)?.Delete();
-            imageRelationship!.Remove();
-        }
-        archive.GetEntry(olePath)?.Delete();
-        OpcMediaTypes.RemoveOverrideContentTypes(archive, [olePath]);
-        oleRelationship!.Remove();
         element.Remove();
+        var root = oleObjects.Document?.Root;
+        if (imagePath?.StartsWith("xl/media/freexOlePreview", StringComparison.OrdinalIgnoreCase) == true &&
+            root?.DescendantsAndSelf().Attributes().Any(attr => attr.Name.Namespace == RelNs && attr.Value == imageRelId) != true)
+        {
+            imageRelationship!.Remove();
+            if (!HasOtherRelationshipToPart(archive, worksheetPath, relsXml, imagePath))
+            {
+                archive.GetEntry(imagePath)?.Delete();
+                OpcMediaTypes.RemoveOverrideContentTypes(archive, [imagePath]);
+            }
+        }
+        if (root?.DescendantsAndSelf().Attributes().Any(attr => attr.Name.Namespace == RelNs && attr.Value == oleRelId) != true)
+        {
+            oleRelationship!.Remove();
+            if (!HasOtherRelationshipToPart(archive, worksheetPath, relsXml, olePath))
+            {
+                archive.GetEntry(olePath)?.Delete();
+                OpcMediaTypes.RemoveOverrideContentTypes(archive, [olePath]);
+            }
+        }
+    }
+
+    private static void RemoveObject(
+        ZipArchive archive, string worksheetPath, XElement worksheetRoot, XElement oleObjects,
+        XDocument relsXml, uint shapeId, HashSet<string>? capturedParts)
+    {
+        var id = shapeId.ToString(CultureInfo.InvariantCulture);
+        var matches = oleObjects.Descendants(WorksheetNs + "oleObject")
+            .Where(element => (string?)element.Attribute("shapeId") == id).ToArray();
+        if (matches.Length == 0)
+            return;
+
+        var relationshipIds = matches.SelectMany(element => element.DescendantsAndSelf().Attributes())
+            .Where(attribute => attribute.Name.Namespace == RelNs)
+            .Select(attribute => attribute.Value).Distinct().ToArray();
+        foreach (var element in matches)
+            element.Remove();
+
+        // Excel may wrap the same object in Choice and Fallback branches. Remove the
+        // empty wrapper only when it contains no remaining worksheet objects.
+        XNamespace mc = "http://schemas.openxmlformats.org/markup-compatibility/2006";
+        foreach (var wrapper in oleObjects.Elements(mc + "AlternateContent").ToArray())
+            if (!wrapper.Descendants(WorksheetNs + "oleObject").Any())
+                wrapper.Remove();
+
+        foreach (var relationshipId in relationshipIds)
+        {
+            if (worksheetRoot.DescendantsAndSelf().Attributes()
+                .Any(attribute => attribute.Name.Namespace == RelNs && attribute.Value == relationshipId))
+                continue;
+            var relationship = FindRelationship(relsXml, relationshipId);
+            if (relationship is null)
+                continue;
+            var target = GetInternalTarget(worksheetPath, relationship);
+            var type = (string?)relationship.Attribute("Type");
+            relationship.Remove();
+            // Imported parts can be shared by other sheets or relationships. Keep
+            // their bytes; remove only parts allocated by our own writer.
+            if (target is not null &&
+                (capturedParts is null || capturedParts.Contains(relationshipId)) &&
+                ((type == OleRelationshipType && target.StartsWith("xl/embeddings/freexOleObject", StringComparison.OrdinalIgnoreCase)) ||
+                 (type == ImageRelationshipType && target.StartsWith("xl/media/freexOlePreview", StringComparison.OrdinalIgnoreCase))) &&
+                !HasOtherRelationshipToPart(archive, worksheetPath, relsXml, target))
+            {
+                archive.GetEntry(target)?.Delete();
+                OpcMediaTypes.RemoveOverrideContentTypes(archive, [target]);
+            }
+        }
+
+        // Legacy OLE previews share a VML drawing with comments and form controls.
+        // Remove only the shape whose id belongs to this OLE object.
+        if (worksheetRoot.Descendants(WorksheetNs + "control").Any(element => (string?)element.Attribute("shapeId") == id))
+            return;
+        var legacyId = (string?)worksheetRoot.Element(WorksheetNs + "legacyDrawing")?.Attribute(RelNs + "id");
+        var legacyPath = GetInternalTarget(worksheetPath, FindRelationship(relsXml, legacyId));
+        if (legacyPath is null || archive.GetEntry(legacyPath) is not { } entry)
+            return;
+        XDocument vml;
+        try { vml = XlsxPackageXmlEditor.LoadXml(entry); }
+        catch (System.Xml.XmlException) { return; }
+        XNamespace v = "urn:schemas-microsoft-com:vml";
+        var shapes = vml.Descendants(v + "shape").Where(shape => (string?)shape.Attribute("id") == "_x0000_s" + id).ToArray();
+        if (shapes.Length == 0)
+            return;
+        var privatePath = EnsurePrivateVmlPart(archive, worksheetPath, relsXml, legacyId!, legacyPath);
+        foreach (var shape in shapes)
+            shape.Remove();
+        XlsxPackageXmlEditor.ReplaceXml(archive, privatePath, vml);
+    }
+
+    internal static string EnsurePrivateVmlPart(
+        ZipArchive archive, string worksheetPath, XDocument worksheetRels, string relationshipId, string vmlPath)
+    {
+        if (!HasOtherRelationshipToPart(archive, worksheetPath, worksheetRels, vmlPath, relationshipId))
+            return vmlPath;
+
+        var directory = vmlPath[..(vmlPath.LastIndexOf('/') + 1)];
+        var index = 1;
+        string copyPath;
+        do { copyPath = directory + "freexOleVml" + index++ + ".vml"; }
+        while (archive.GetEntry(copyPath) is not null);
+        CopyPart(archive, vmlPath, copyPath);
+        var sourceRels = XlsxPackagePath.GetRelationshipPartPath(vmlPath);
+        if (archive.GetEntry(sourceRels) is not null)
+            CopyPart(archive, sourceRels, XlsxPackagePath.GetRelationshipPartPath(copyPath));
+        FindRelationship(worksheetRels, relationshipId)!.SetAttributeValue("Target",
+            XlsxPackagePath.GetRelationshipTarget(worksheetPath, copyPath));
+        XlsxPackageXmlEditor.EnsureDefaultContentType(archive, "vml", "application/vnd.openxmlformats-officedocument.vmlDrawing");
+        return copyPath;
+    }
+
+    private static void CopyPart(ZipArchive archive, string sourcePath, string targetPath)
+    {
+        using var buffer = new MemoryStream();
+        using (var source = archive.GetEntry(sourcePath)!.Open())
+            source.CopyTo(buffer);
+        using var target = archive.CreateEntry(targetPath).Open();
+        buffer.Position = 0;
+        buffer.CopyTo(target);
+    }
+
+    private static bool HasOtherRelationshipToPart(
+        ZipArchive archive, string worksheetPath, XDocument worksheetRels, string target, string? excludedId = null)
+    {
+        foreach (var relationship in worksheetRels.Root!.Elements(PackageRelNs + "Relationship"))
+            if ((string?)relationship.Attribute("Id") != excludedId &&
+                string.Equals(GetInternalTarget(worksheetPath, relationship), target, StringComparison.OrdinalIgnoreCase))
+                return true;
+        foreach (var entry in archive.Entries.Where(entry => entry.FullName.EndsWith(".rels", StringComparison.OrdinalIgnoreCase)).ToArray())
+        {
+            if (string.Equals(entry.FullName, XlsxPackagePath.GetRelationshipPartPath(worksheetPath), StringComparison.OrdinalIgnoreCase))
+                continue;
+            var path = entry.FullName;
+            var marker = path.LastIndexOf("/_rels/", StringComparison.OrdinalIgnoreCase);
+            if (marker < 0)
+                continue;
+            var source = path[..marker] + "/" + path[(marker + 7)..^5];
+            try
+            {
+                var xml = XlsxPackageXmlEditor.LoadXml(entry);
+                if (xml.Root?.Elements(PackageRelNs + "Relationship").Any(rel =>
+                    string.Equals(GetInternalTarget(source, rel), target, StringComparison.OrdinalIgnoreCase)) == true)
+                    return true;
+            }
+            catch (System.Xml.XmlException) { return true; }
+        }
+        return false;
     }
 
     private static XElement? FindRelationship(XDocument relsXml, string? id) =>
