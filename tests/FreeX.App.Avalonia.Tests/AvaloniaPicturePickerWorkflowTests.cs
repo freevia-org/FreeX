@@ -20,6 +20,54 @@ public sealed class AvaloniaPicturePickerWorkflowTests
     private static readonly byte[] Image = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l9sAAAAASUVORK5CYII=");
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task BackgroundPicker_RejectsChangedSheetAfterPickerOrRead(bool delayRead) => Run(async window =>
+    {
+        var session = window.Session;
+        var first = session.ActiveSheet;
+        var second = session.Workbook.AddSheet("Other detail");
+        var picker = new TaskCompletionSource<MainWindow.InsertObjectPickedFile?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var read = new TaskCompletionSource<Stream>(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var file = new PickedFile("background.png", Image, delayRead ? read.Task : null);
+        window.InsertObjectFilePickerForTest = _ => delayRead ? Task.FromResult<MainWindow.InsertObjectPickedFile?>(file.Choice) : picker.Task;
+        var operation = window.ChooseSheetBackgroundForTestAsync();
+        try
+        {
+            if (delayRead) await file.ReadStarted.Task;
+            session.SelectSheet(second.Id);
+        }
+        finally
+        {
+            picker.TrySetResult(file.Choice);
+            if (delayRead) read.TrySetResult(new MemoryStream(Image, writable: false));
+            await operation;
+        }
+        first.BackgroundImage.Should().BeNull();
+        second.BackgroundImage.Should().BeNull();
+        session.CanUndo.Should().BeFalse();
+        file.DisposeCount.Should().Be(1);
+    });
+
+    [Fact]
+    public Task BackgroundPicker_AppliesToGroupedSheetsWithOneUndo() => Run(async window =>
+    {
+        var session = window.Session;
+        var first = session.ActiveSheet;
+        var second = session.Workbook.AddSheet("Grouped detail");
+        session.SelectAllVisibleSheets();
+        using var file = new PickedFile("background.png", Image);
+        window.InsertObjectFilePickerForTest = _ => Task.FromResult<MainWindow.InsertObjectPickedFile?>(file.Choice);
+        await window.ChooseSheetBackgroundForTestAsync();
+        first.BackgroundImage.Should().NotBeNull();
+        second.BackgroundImage.Should().NotBeNull();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.BackgroundImage.Should().BeNull();
+        second.BackgroundImage.Should().BeNull();
+        file.DisposeCount.Should().Be(1);
+    });
+
     [Fact]
     public Task GroupedPictures_UsePrimaryAnchorOnEveryGroupedSheetWithOneUndoEntry() => Run(async window =>
     {
