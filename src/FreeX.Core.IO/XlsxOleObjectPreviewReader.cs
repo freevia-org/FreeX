@@ -79,6 +79,7 @@ internal static class XlsxOleObjectPreviewReader
     {
         var model = new OleObjectModel
         {
+            IsSourceLoaded = true,
             ProgId = NullIfWhiteSpace(oleElement.Attribute("progId")?.Value),
             DisplayAsIcon = string.Equals(oleElement.Attribute("dvAspect")?.Value, "DVASPECT_ICON", StringComparison.Ordinal),
             IsLinked = oleElement.Attribute("link") is not null,
@@ -87,6 +88,8 @@ internal static class XlsxOleObjectPreviewReader
             model.ShapeId = shapeId;
 
         var objectPr = oleElement.Element(WorksheetNs + "objectPr");
+        if (string.Equals(model.ProgId, OlePackagePayloadBuilder.ProgId, StringComparison.OrdinalIgnoreCase))
+            model.FileName = NullIfWhiteSpace(objectPr?.Attribute("altText")?.Value);
         if (objectPr?.Element(WorksheetNs + "anchor") is { } anchor)
             model.Anchor = XlsxFormControlMapper.ReadAnchorOffsets(anchor);
 

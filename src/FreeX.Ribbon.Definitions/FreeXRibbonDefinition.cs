@@ -64,6 +64,7 @@ public static class FreeXRibbonDefinition
             .Group("InsertTextGroup", "Text", null, priority: 80,
                 g => g
                 .Large("Text Box", "Text Box", Ico.TextBox, "TX")
+                .Large("Object", "Object", Ico.Insert, "J")
                 .Large("Header & Footer", "Header & Footer", Ico.HeaderFooter, "HF"))
             .Group("InsertSymbolsGroup", "Symbols", null, priority: 70,
                 g => g

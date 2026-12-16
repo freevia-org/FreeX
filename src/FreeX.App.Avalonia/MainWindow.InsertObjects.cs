@@ -899,3 +899,41 @@ public sealed partial class MainWindow
         return output.ToArray();
     }
 }
+
+public sealed partial class MainWindow
+{
+    private async Task InsertEmbeddedObjectAsync()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit() || !CanPickInsertObjectFile())
+            return;
+        using var lifetime = new InsertObjectPickerLifetime(this);
+        var anchor = _session.ActiveCell;
+        var target = new PicturePickerTarget(_session, _session.ActiveSheet, anchor,
+            _session.GetCurrentGroupedEditSheetIds().ToArray(), lifetime);
+        using var file = await PickInsertObjectFileAsync(
+            AvaloniaFilePickerOpenRequest.FromFileTypes(UiText.Get("WfInsertObject_Title"), [AnyFileType]));
+        if (file is null || !IsPicturePickerTargetCurrent(target))
+            return;
+        var read = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync, lifetime.Token);
+        if (!IsPicturePickerTargetCurrent(target) || read.Outcome == FileByteReadOutcome.Canceled)
+            return;
+        if (!read.IsReadable)
+        {
+            ShowEditIssue(UiText.Format("WfInsertObject_ErrorRead", read.FailureMessage));
+            return;
+        }
+        var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
+            .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
+                target.Session.Workbook.GetSheet(id)!, new CellAddress(id, anchor.Row, anchor.Col),
+                file.Name, file.LocalPath ?? file.Name, read.Bytes)).ToArray();
+        IWorkbookCommand command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
+        var result = target.Session.ExecuteReviewCommand(command);
+        if (!result.Success)
+        {
+            ShowEditIssue(result.ErrorMessage ?? UiText.Get("WfInsertObject_ErrorGeneric"));
+            return;
+        }
+        ClearSelectedDrawingObject();
+        RefreshShell(UiText.Get("WfInsertObject_Title"));
+    }
+}

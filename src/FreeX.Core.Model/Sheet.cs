@@ -714,10 +714,12 @@ public sealed partial class Sheet
     public List<FormControlModel> FormControls { get; } = [];
 
     /// <summary>
-    /// Embedded or linked OLE objects loaded from XLSX, kept only so their cached preview pictures
-    /// can be drawn. The OLE package parts are preserved separately and are not written from here.
+    /// Embedded or linked OLE objects, including newly inserted generic packages.
     /// </summary>
     public List<OleObjectModel> OleObjects { get; } = [];
+
+    /// <summary>Shape IDs of authored OLE objects removed after they were saved.</summary>
+    public HashSet<uint> DeletedAuthoredOleObjectShapeIds { get; } = [];
 
     /// <summary>Conditional formatting rules applied to this sheet, ordered by priority.</summary>
     public ConditionalFormatCollection ConditionalFormats { get; } = [];

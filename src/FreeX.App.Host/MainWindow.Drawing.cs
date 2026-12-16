@@ -975,3 +975,36 @@ public partial class MainWindow
     }
 
 }
+
+public partial class MainWindow
+{
+    private void InsertObjectBtn_Click(object sender, RoutedEventArgs e) =>
+        RunGuardedUiCommand("Insert Object", InsertEmbeddedObjectAsync);
+
+    private async Task InsertEmbeddedObjectAsync()
+    {
+        if (_isOpeningFile || _isSavingFile || SheetGrid.SelectedRange is not { } range)
+            return;
+        var workbook = _session.Workbook;
+        var sheetId = _currentSheetId;
+        var groupedSheets = CurrentGroupedEditSheetIds().ToHashSet();
+        var result = WpfFileDialogService.ShowOpenDialog(this, "All files (*.*)|*.*",
+            checkFileExists: true, multiselect: false, title: UiText.Get("WfInsertObject_Title"));
+        if (!result.Chosen)
+            return;
+        var read = await FileByteReadWorkflow.ReadLocalPathAsync(result.FileName!);
+        if (_isOpeningFile || _isSavingFile || !ReferenceEquals(workbook, _session.Workbook) ||
+            sheetId != _currentSheetId || !groupedSheets.SetEquals(CurrentGroupedEditSheetIds()))
+            return;
+        if (!read.IsReadable)
+        {
+            ShowOwnedMessage(UiText.Format("WfInsertObject_ErrorRead", read.FailureMessage),
+                UiText.Get("WfInsertObject_Title"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        TryExecuteGroupedSheetCommand("Insert Object", sheetId =>
+            EmbeddedObjectInsertion.Create(_session.Workbook.GetSheet(sheetId)!,
+                new CellAddress(sheetId, range.Start.Row, range.Start.Col),
+                System.IO.Path.GetFileName(result.FileName!), result.FileName!, read.Bytes));
+    }
+}
