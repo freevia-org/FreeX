@@ -22,6 +22,8 @@ public sealed class OleObjectModel
     public bool IsNameDirty { get; set; }
 
     public bool CanRename { get; set; }
+    public bool CanReorder { get; set; }
+    public int DrawingOrderIndex { get; set; } = -1;
 
     /// <summary>Valid CFB/OLE persistence bytes for a newly embedded generic Package object.</summary>
     public byte[]? EmbeddedPackageBytes { get; set; }

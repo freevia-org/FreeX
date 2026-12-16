@@ -4,6 +4,16 @@ namespace FreeX.App.Presentation.DrawingUI;
 
 public static class DrawingObjectRenderMetadataPlanner
 {
+    // Keep sheet drawing visuals below unrelated overlay UI while preserving their stack order.
+    public static int GetOverlayZIndex(
+        IReadOnlyList<DrawingObjectZOrderEntry> order, SelectionPaneObjectKind kind, Guid id)
+    {
+        for (var index = 0; index < order.Count; index++)
+            if (order[index].Kind == kind && order[index].Id == id)
+                return index - order.Count - 1;
+        return -1;
+    }
+
     private const double PointsToDip = 96.0 / 72.0;
     private const double DefaultShapeOutlineThicknessDip = 1.5;
 

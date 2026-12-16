@@ -563,6 +563,9 @@ public partial class GridView
                     // instead of always being forced behind every shape/picture/textbox.
                     RenderChart(dc, chart, visibleRight, visibleBottom, chartRenderScale);
                     break;
+                case SelectionPaneObjectKind.OleObject when OleObjects?.FirstOrDefault(item => item.Id == entry.Id) is { } ole:
+                    RenderOleObject(dc, ole);
+                    break;
             }
         }
     }
@@ -575,9 +578,30 @@ public partial class GridView
             TextBoxes,
             DrawingObjectZOrder);
 
-        return Charts is { Count: > 0 } charts
+        var drawings = Charts is { Count: > 0 } charts
             ? MergeChartsIntoDrawingObjectZOrder(normalized, charts, DrawingObjectZOrder)
             : normalized;
+        if (OleObjects is not { Count: > 0 } objects)
+            return drawings;
+
+        var available = drawings.ToHashSet();
+        foreach (var ole in objects)
+            available.Add(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, ole.Id));
+        var result = new List<DrawingObjectZOrderEntry>(available.Count);
+        if (DrawingObjectZOrder is { } raw)
+            foreach (var entry in raw)
+                if (available.Remove(entry))
+                    result.Add(entry);
+        foreach (var entry in drawings)
+            if (available.Remove(entry))
+                result.Add(entry);
+        foreach (var ole in objects)
+        {
+            var entry = new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, ole.Id);
+            if (available.Remove(entry))
+                result.Add(entry);
+        }
+        return result;
     }
 
     // R60-render-drawing-shapes-6-1: GridDrawingObjectPlanner.NormalizeDrawingObjectZOrder (shared

@@ -18,7 +18,7 @@ public sealed class SelectionPaneSessionItem
     public string Name { get; internal set; }
     public bool IsVisible { get; internal set; }
 
-    internal SelectionPaneItemState ToState() => new(Kind, Id, Name, IsVisible);
+    internal SelectionPaneItemState ToState() => new(Kind, Id, Name, IsVisible, Source.CanReorder);
 }
 
 public sealed record SelectionPaneSessionOutcome(

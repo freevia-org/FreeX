@@ -381,7 +381,6 @@ public sealed partial class XlsxFileAdapter
                 SelectionPaneObjectKind.Shape,
                 shape.Id);
         }
-        ApplyLoadedDrawingObjectZOrder(sheet, loadedDrawingObjectOrder);
         foreach (var sparklineLayout in layout.Sparklines)
         {
             var sparkline = sparklineLayout.Sparkline;
@@ -445,6 +444,9 @@ public sealed partial class XlsxFileAdapter
             sheet.FormControls.Add(formControl);
         }
         sheet.OleObjects.AddRange(layout.OleObjects);
+        foreach (var ole in sheet.OleObjects)
+            AddLoadedDrawingObjectOrder(loadedDrawingObjectOrder, ole.DrawingOrderIndex, SelectionPaneObjectKind.OleObject, ole.Id);
+        ApplyLoadedDrawingObjectZOrder(sheet, loadedDrawingObjectOrder);
         foreach (var conditionalFormat in layout.AdvancedConditionalFormats)
             sheet.ConditionalFormats.Add(RemapConditionalFormat(conditionalFormat, sheet.Id));
         // Icon AutoFilter criteria need the fully loaded conditional-format rules. Generic filter

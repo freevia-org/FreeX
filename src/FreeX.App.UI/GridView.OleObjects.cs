@@ -62,6 +62,13 @@ public partial class GridView
         }
     }
 
+    private void RenderOleObject(DrawingContext dc, OleObjectModel ole)
+    {
+        var rect = TryGetOleObjectRect(ole);
+        if (!rect.IsEmpty)
+            DrawOleObjectPreview(dc, OleObjectPreviewPlanner.GetPlan(ole), rect, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+    }
+
     private static void DrawOleObjectPreview(DrawingContext dc, OleObjectPreviewPlan plan, Rect rect, double pixelsPerDip)
     {
         switch (plan.Kind)

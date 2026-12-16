@@ -99,7 +99,7 @@ public sealed class MoveSelectionPaneObjectCommand : IWorkbookCommand
             SelectionPaneObjectKind.Chart or
                 SelectionPaneObjectKind.Picture or
                 SelectionPaneObjectKind.TextBox or
-                SelectionPaneObjectKind.Shape => MoveDrawingObject(sheet),
+                SelectionPaneObjectKind.Shape or SelectionPaneObjectKind.OleObject => MoveDrawingObject(sheet),
             // R113-model-drawing-object-lock-1-1: the per-object Locked check lives inside
             // MoveDrawingObject (it needs the resolved object); an unsupported kind has no object to
             // consult, so it keeps the original sheet-only protection check ahead of its error.
@@ -143,6 +143,10 @@ public sealed class MoveSelectionPaneObjectCommand : IWorkbookCommand
         var toIndex = _forward ? index + 1 : index - 1;
         if (toIndex < 0 || toIndex >= normalizedOrder.Count)
             return new CommandOutcome(true, IsNoOp: true); // already at the front/back: no undo entry, so redo survives
+
+        var adjacent = normalizedOrder[toIndex];
+        if (!DrawingObjectZOrder.CanExchangeAdjacent(sheet, entry, adjacent))
+            return new CommandOutcome(false, "This OLE object's drawing order cannot be changed.");
 
         _hadExplicitDrawingOrder = sheet.DrawingObjectZOrder.Count > 0;
         _previousDrawingOrder = sheet.DrawingObjectZOrder.ToList();
