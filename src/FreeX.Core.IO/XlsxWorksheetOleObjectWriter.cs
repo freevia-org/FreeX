@@ -35,7 +35,8 @@ internal static class XlsxWorksheetOleObjectWriter
         foreach (var sheet in workbook.Sheets)
         {
             var pending = sheet.OleObjects.Where(item => !item.IsSourceLoaded).ToArray();
-            if (pending.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
+            var moved = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsAnchorDirty).ToArray();
+            if (pending.Length == 0 && moved.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
                 continue;
             if (!pathMap.SheetPathsByName.TryGetValue(sheet.Name, out var worksheetPath))
                 throw new InvalidDataException("The worksheet for an OLE object could not be resolved.");
@@ -89,12 +90,17 @@ internal static class XlsxWorksheetOleObjectWriter
                 .Select(item => item.ShapeId!.Value).Distinct())
                 RemoveAuthoredObject(archive, worksheetPath, oleObjects, relsXml, shapeId);
 
+            foreach (var item in moved)
+                XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item);
+
             foreach (var item in pending)
             {
                 if (item.SourceCapsule is { } capsule)
                 {
                     if (!XlsxOleObjectSourceCapsule.Restore(archive, worksheetPath, root, oleObjects, relsXml, item, capsule))
                         throw new InvalidDataException("The original OLE object package could not be restored.");
+                    if (item.IsAnchorDirty)
+                        XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item);
                     item.IsSourceLoaded = sourcePackageCaptured;
                     continue;
                 }

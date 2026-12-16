@@ -864,6 +864,12 @@ public partial class MainWindow
         return DrawingTargetResolver.GetTargetDrawingZOrderObject(sheet, SheetGrid.SelectedRange?.Start, preferredKind);
     }
 
+    private void OnOleObjectAnchorChanged(Guid id, DrawingAnchorRange anchor)
+    {
+        TryExecuteCommand(new SetOleObjectAnchorCommand(_currentSheetId, id, anchor), "Move or Resize Object");
+        UpdateViewport();
+    }
+
     private void OnObjectMoved(Guid id, FreeX.App.UI.ObjectKind kind, Core.Model.CellAddress newAnchor)
     {
         var anchor = new Core.Model.CellAddress(_currentSheetId, newAnchor.Row, newAnchor.Col);

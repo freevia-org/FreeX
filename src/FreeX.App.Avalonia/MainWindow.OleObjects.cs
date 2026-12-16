@@ -11,6 +11,7 @@ using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.Drawing.Metafile;
+using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -48,6 +49,12 @@ public sealed partial class MainWindow
                 var point = args.GetCurrentPoint(visual);
                 if (!point.Properties.IsLeftButtonPressed && !point.Properties.IsRightButtonPressed)
                     return;
+                if (point.Properties.IsLeftButtonPressed && IsSelectedDrawingObject(drawingObject))
+                {
+                    BeginOleObjectDrag(visual, overlay, args, oleObject.Id, viewport,
+                        new LayoutRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height), ObjectDragKind.Move);
+                    return;
+                }
                 SelectDrawingObject(drawingObject);
                 args.Handled = true;
             };
@@ -67,6 +74,8 @@ public sealed partial class MainWindow
                 Canvas.SetLeft(outline, bounds.Left);
                 Canvas.SetTop(outline, bounds.Top);
                 overlay.Children.Add(outline);
+                AddOleObjectResizeHandles(overlay, viewport, oleObject.Id,
+                    new LayoutRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height));
             }
         }
     }

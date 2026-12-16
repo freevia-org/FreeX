@@ -34,6 +34,9 @@ public sealed class OleObjectModel
     /// <summary>The object's position on the sheet (0-based cells, EMU sub-cell offsets).</summary>
     public DrawingAnchorRange? Anchor { get; set; }
 
+    /// <summary>Whether the source worksheet anchor must be updated on save.</summary>
+    public bool IsAnchorDirty { get; set; }
+
     /// <summary>The cached preview picture bytes (EMF, WMF, PNG, JPEG...), or null when none was found.</summary>
     public byte[]? PreviewImageBytes { get; set; }
 

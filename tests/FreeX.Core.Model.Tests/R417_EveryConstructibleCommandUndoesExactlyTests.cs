@@ -61,6 +61,7 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         if (type == typeof(SheetId)) return sheet.Id;
         if (type == typeof(GridRange)) return GridRange.Parse("A1:D6", sheet.Id);
         if (type == typeof(CellAddress)) return new CellAddress(sheet.Id, 1, 1);
+        if (type == typeof(DrawingAnchorRange)) return new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(1, 0, 1, 0));
         if (type == typeof(uint)) return 2u;
         if (type == typeof(int)) return 2;
         if (type == typeof(bool)) return true;

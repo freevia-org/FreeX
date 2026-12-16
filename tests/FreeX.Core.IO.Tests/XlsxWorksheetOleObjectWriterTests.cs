@@ -270,6 +270,79 @@ public sealed class XlsxWorksheetOleObjectWriterTests
             .Should().Be(XlsxPackagePath.GetRelationshipTarget("xl/worksheets/sheet1.xml", privatePath));
     }
 
+    [Fact]
+    public void MoveLoadedObject_SaveUndoSave_PreservesPayloadAndUpdatesAnchor()
+    {
+        var adapter = new XlsxFileAdapter();
+        using var source = CreatePackageWorkbook(adapter);
+        var workbook = adapter.Load(source);
+        var item = workbook.GetSheetAt(0).OleObjects.Single();
+        var originalAnchor = item.Anchor!;
+        var movedAnchor = new DrawingAnchorRange(
+            new DrawingAnchorPoint(3, 9525, 4, 19050),
+            new DrawingAnchorPoint(6, 28575, 8, 38100));
+        item.Anchor = movedAnchor;
+        item.IsAnchorDirty = true;
+        using var moved = new MemoryStream();
+        adapter.Save(workbook, moved);
+        item.IsAnchorDirty.Should().BeFalse();
+        moved.Position = 0;
+        adapter.Load(moved).GetSheetAt(0).OleObjects.Single().Anchor.Should().Be(movedAnchor);
+        using (var originalArchive = new ZipArchive(source, ZipArchiveMode.Read, leaveOpen: true))
+        using (var movedArchive = new ZipArchive(moved, ZipArchiveMode.Read, leaveOpen: true))
+            ReadRelatedPayload(movedArchive).Should().Equal(ReadRelatedPayload(originalArchive));
+
+        item.Anchor = originalAnchor;
+        item.IsAnchorDirty = true;
+        using var undone = new MemoryStream();
+        adapter.Save(workbook, undone);
+        undone.Position = 0;
+        adapter.Load(undone).GetSheetAt(0).OleObjects.Single().Anchor.Should().Be(originalAnchor);
+        CountPackages(adapter, workbook).Should().Be(1);
+    }
+
+    [Fact]
+    public void LegacyAnchor_UpdateWithinCells_SynchronizesVmlAndRejectsCrossCellChange()
+    {
+        XNamespace sheetNs = "http://schemas.openxmlformats.org/spreadsheetml/2006/main";
+        XNamespace drawingNs = "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing";
+        XNamespace relNs = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+        XNamespace packageNs = "http://schemas.openxmlformats.org/package/2006/relationships";
+        XNamespace vmlNs = "urn:schemas-microsoft-com:vml";
+        XNamespace excelNs = "urn:schemas-microsoft-com:office:excel";
+        XElement Marker(string name, uint column, uint row) => new(sheetNs + name,
+            new XElement(drawingNs + "col", column), new XElement(drawingNs + "colOff", 0),
+            new XElement(drawingNs + "row", row), new XElement(drawingNs + "rowOff", 0));
+        var root = new XElement(sheetNs + "worksheet",
+            new XElement(sheetNs + "legacyDrawing", new XAttribute(relNs + "id", "rId1")),
+            new XElement(sheetNs + "oleObjects", new XElement(sheetNs + "oleObject", new XAttribute("shapeId", 1025),
+                new XElement(sheetNs + "objectPr", new XElement(sheetNs + "anchor", Marker("from", 1, 2), Marker("to", 3, 4))))));
+        var rels = new XDocument(new XElement(packageNs + "Relationships",
+            new XElement(packageNs + "Relationship", new XAttribute("Id", "rId1"),
+                new XAttribute("Type", "http://schemas.openxmlformats.org/officeDocument/2006/relationships/vmlDrawing"),
+                new XAttribute("Target", "../drawings/vmlDrawing1.vml"))));
+        using var stream = new MemoryStream();
+        using (var created = new ZipArchive(stream, ZipArchiveMode.Create, leaveOpen: true))
+            WriteText(created, "xl/drawings/vmlDrawing1.vml",
+                "<xml xmlns:v=\"urn:schemas-microsoft-com:vml\" xmlns:x=\"urn:schemas-microsoft-com:office:excel\"><v:shape id=\"_x0000_s1025\" style=\"position:absolute;margin-left:10pt;margin-top:20pt;width:40pt;height:30pt\"><x:ClientData><x:Anchor>1, 0, 2, 0, 3, 0, 4, 0</x:Anchor></x:ClientData></v:shape></xml>");
+        stream.Position = 0;
+        using var archive = new ZipArchive(stream, ZipArchiveMode.Update);
+        var item = new OleObjectModel
+        {
+            ShapeId = 1025,
+            Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(1, 9525, 2, 19050), new DrawingAnchorPoint(3, 28575, 4, 38100)),
+        };
+        XlsxWorksheetOleObjectAnchorWriter.Save(archive, "xl/worksheets/sheet1.xml", root, rels, item);
+        var vml = XlsxPackageXmlEditor.LoadXml(archive.GetEntry("xl/drawings/vmlDrawing1.vml")!);
+        var shape = vml.Descendants(vmlNs + "shape").Single();
+        shape.Element(excelNs + "ClientData")!.Element(excelNs + "Anchor")!.Value.Should().Be("1, 1, 2, 2, 3, 3, 4, 4");
+        ((string?)shape.Attribute("style")).Should().Contain("margin-left:10.75pt").And.Contain("width:41.5pt");
+        XlsxFormControlMapper.ReadAnchorOffsets(root.Descendants(sheetNs + "anchor").Single()).Should().Be(item.Anchor);
+        item.Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(2, 0, 2, 0), new DrawingAnchorPoint(4, 0, 4, 0));
+        Action unsupported = () => XlsxWorksheetOleObjectAnchorWriter.Save(archive, "xl/worksheets/sheet1.xml", root, rels, item);
+        unsupported.Should().Throw<InvalidDataException>();
+    }
+
     private static void WriteText(ZipArchive archive, string path, string value)
     {
         using var writer = new StreamWriter(archive.CreateEntry(path).Open());
