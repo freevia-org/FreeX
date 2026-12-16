@@ -303,13 +303,13 @@ internal static class XlsxWorksheetOleObjectWriter
         XDocument vml;
         try { vml = XlsxPackageXmlEditor.LoadXml(entry); }
         catch (System.Xml.XmlException) { return; }
-        XNamespace v = "urn:schemas-microsoft-com:vml";
-        var shapes = vml.Descendants(v + "shape").Where(shape => (string?)shape.Attribute("id") == "_x0000_s" + id).ToArray();
-        if (shapes.Length == 0)
+        var shape = XlsxOleVmlIdentity.Find(vml, shapeId);
+        if (shape is null)
             return;
+        if (shape.Ancestors(XName.Get("group", "urn:schemas-microsoft-com:vml")).Any())
+            throw new InvalidDataException("The grouped OLE VML shape cannot safely be removed.");
         var privatePath = EnsurePrivateVmlPart(archive, worksheetPath, relsXml, legacyId!, legacyPath);
-        foreach (var shape in shapes)
-            shape.Remove();
+        shape.Remove();
         XlsxPackageXmlEditor.ReplaceXml(archive, privatePath, vml);
     }
 

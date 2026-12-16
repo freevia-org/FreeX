@@ -60,8 +60,7 @@ internal static class XlsxWorksheetOleObjectAnchorWriter
             if (vmlPath is null || archive.GetEntry(vmlPath) is not { } entry)
                 throw new InvalidDataException("The OLE object's legacy drawing could not be resolved.");
             var vml = XlsxPackageXmlEditor.LoadXml(entry);
-            var shape = vml.Descendants(VmlNs + "shape").FirstOrDefault(element =>
-                (string?)element.Attribute("id") == "_x0000_s" + id);
+            var shape = XlsxOleVmlIdentity.Find(vml, shapeId);
             if (shape is not null)
             {
                 foundVml = true;
