@@ -6443,7 +6443,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Duplicate Values</value>
   </data>
   <data name="GoToSpecial_Objects" xml:space="preserve">
-    <value>_Objects</value>
+    <value>O_bjects</value>
   </data>
   <data name="AutoFilter_ValueForTheSecondTypedFilter" xml:space="preserve">
     <value>Value for the second typed filter</value>
@@ -8395,7 +8395,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Zoom Out</value>
   </data>
   <data name="GoTo_Special" xml:space="preserve">
-    <value>S_pecial...</value>
+    <value>_Special...</value>
   </data>
   <data name="MainWindow_Content_LegalNotices" xml:space="preserve">
     <value>Legal Notices</value>
@@ -8533,7 +8533,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>_Copies:</value>
   </data>
   <data name="GoToSpecial_RowDifferences" xml:space="preserve">
-    <value>Row _differences</value>
+    <value>Ro_w differences</value>
   </data>
   <data name="PrintPreview_NoInstalledPrintersHelpText" xml:space="preserve">
     <value>No installed printers were detected. Use Print to choose a printer in the Windows print dialog.</value>
@@ -10301,7 +10301,7 @@ Saved PDF file:&#xD;
     <value>_Prevent changes</value>
   </data>
   <data name="GoToSpecial_Dependents" xml:space="preserve">
-    <value>Depe_ndents</value>
+    <value>_Dependents</value>
   </data>
   <data name="PrintPreview_MarginsButton" xml:space="preserve">
     <value>_Margins</value>
@@ -11501,7 +11501,7 @@ Saved PDF file:&#xD;
     <value>Enter the first value for the between filter.</value>
   </data>
   <data name="GoToSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Te_xt</value>
   </data>
   <data name="MainWindow_TooltipTitle_YAxisLabelAngle" xml:space="preserve">
     <value>Y Axis Label Angle</value>
@@ -11587,7 +11587,7 @@ Saved PDF file:&#xD;
     <value>3 Traffic Lights</value>
   </data>
   <data name="GoToSpecial_Numbers" xml:space="preserve">
-    <value>_Numbers</value>
+    <value>N_umbers</value>
   </data>
   <data name="FillSeriesStep_InvalidStepMessage" xml:space="preserve">
     <value>Enter a numeric step value.</value>
@@ -12365,7 +12365,7 @@ Saved PDF file:&#xD;
     <value>Collapse dialog and select the set cell reference from the worksheet.</value>
   </data>
   <data name="GoToSpecial_Blanks" xml:space="preserve">
-    <value>_Blanks</value>
+    <value>Blan_ks</value>
   </data>
   <data name="MainWindow_ToolTip_Zoom" xml:space="preserve">
     <value>Zoom</value>
@@ -14664,7 +14664,7 @@ A new blank workbook was opened instead.</value>
     <value>_Comments and notes</value>
   </data>
   <data name="GoToSpecial_VisibleCellsOnly" xml:space="preserve">
-    <value>_Visible cells only</value>
+    <value>Visible cells onl_y</value>
   </data>
   <data name="MainWindow_TooltipTitle_Paste" xml:space="preserve">
     <value>Paste</value>
@@ -16550,7 +16550,7 @@ Continue saving?</value>
     <value>Update ready</value>
   </data>
   <data name="GoToSpecial_LastCell" xml:space="preserve">
-    <value>_Last cell</value>
+    <value>La_st cell</value>
   </data>
   <data name="MainWindow_TooltipTitle_ComboChartSeries" xml:space="preserve">
     <value>Combo Chart Series</value>
@@ -17490,7 +17490,7 @@ Continue saving?</value>
     <value>Enter a single destination cell, such as F2.</value>
   </data>
   <data name="GoToSpecial_DataValidation" xml:space="preserve">
-    <value>Data valid_ation</value>
+    <value>Data _validation</value>
   </data>
   <data name="MainWindow_TooltipDescription_ToggleBandedRowFormattingForTheSelectedPivotTable" xml:space="preserve">
     <value>Toggle banded row formatting for the selected PivotTable.</value>
@@ -17936,7 +17936,7 @@ Options: {1}</value>
     <value>_Right:</value>
   </data>
   <data name="GoToSpecial_Constants" xml:space="preserve">
-    <value>_Constants</value>
+    <value>C_onstants</value>
   </data>
   <data name="SpellCheck_IgnoreAllOccurrencesHelpText" xml:space="preserve">
     <value>Ignore all occurrences.</value>
@@ -18110,7 +18110,7 @@ Options: {1}</value>
     <value>To_p</value>
   </data>
   <data name="GoToSpecial_Comments" xml:space="preserve">
-    <value>Co_mments</value>
+    <value>_Comments</value>
   </data>
   <data name="MainWindow_TooltipDescription_ConvertDrawnInkIntoAnOfficeShapeInkConversionIsNotYetImplementedInFreeX" xml:space="preserve">
     <value>Convert drawn ink into an Office shape. Ink conversion is not yet implemented in FreeX.</value>
@@ -18119,7 +18119,7 @@ Options: {1}</value>
     <value>Select a source range with a header row before creating a PivotTable.</value>
   </data>
   <data name="GoToSpecial_ColumnDifferences" xml:space="preserve">
-    <value>Column diff_erences</value>
+    <value>Colu_mn differences</value>
   </data>
   <data name="MainWindow_TooltipDescription_BrowseAndInsertMathAndTrigonometryFunctions" xml:space="preserve">
     <value>Browse and insert math and trigonometry functions.</value>
@@ -18807,7 +18807,7 @@ and {0} more.</value>
     <value>Show Formulas</value>
   </data>
   <data name="GoToSpecial_Logicals" xml:space="preserve">
-    <value>_Logicals</value>
+    <value>Lo_gicals</value>
   </data>
   <data name="WorkbookTheme_CustomizeThemeTitle" xml:space="preserve">
     <value>Customize Theme</value>

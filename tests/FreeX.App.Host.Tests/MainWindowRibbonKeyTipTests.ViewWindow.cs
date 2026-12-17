@@ -13,7 +13,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
         {
             using var harness = MainWindowHarness.Create();
 
-            harness.OpenRibbonMenu(Key.W, Key.F, Key.P);
+            harness.OpenRibbonMenu(Key.W, Key.F);
             harness.ActiveMenuItemGestureText("Freeze Top Row").Should().Be("R");
             harness.HandleKeyTip(Key.R);
 
@@ -21,7 +21,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.KeyTipScope.Should().Be("None");
             harness.ActiveMenuIsOpen.Should().BeFalse();
 
-            harness.OpenRibbonMenu(Key.W, Key.F, Key.P);
+            harness.OpenRibbonMenu(Key.W, Key.F);
             harness.ActiveMenuItemGestureText("Freeze First Column").Should().Be("C");
             harness.HandleKeyTip(Key.C);
 
@@ -30,15 +30,21 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.ActiveMenuIsOpen.Should().BeFalse();
 
             harness.SelectRange(2, 2, 2, 2);
-            harness.OpenRibbonMenu(Key.W, Key.F, Key.P);
+            harness.OpenRibbonMenu(Key.W, Key.F);
             harness.ActiveMenuItemGestureText("Freeze Panes").Should().Be("F");
+            harness.HandleKeyTip(Key.F);
+
+            // Excel's first item reads "Unfreeze Panes" while panes are frozen, so Alt W F F unfreezes.
+            harness.ActiveSheetFrozenPanes.Should().Be((0u, 0u));
+
+            harness.OpenRibbonMenu(Key.W, Key.F);
             harness.HandleKeyTip(Key.F);
 
             harness.ActiveSheetFrozenPanes.Should().Be((1u, 1u));
             harness.KeyTipScope.Should().Be("None");
             harness.ActiveMenuIsOpen.Should().BeFalse();
 
-            harness.OpenRibbonMenu(Key.W, Key.F, Key.P);
+            harness.OpenRibbonMenu(Key.W, Key.F);
             harness.ActiveMenuItemGestureText("Unfreeze Panes").Should().Be("U");
             harness.HandleKeyTip(Key.U);
 
@@ -88,12 +94,8 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.W);
-            harness.HandleKeyTip(Key.S);
-
-            harness.KeyTipScope.Should().Be("Commands", "S is a visible prefix for the Split keytip on the View tab");
             harness.ActiveSheetSplitPanes.Should().Be((null, null));
-
-            harness.HandleKeyTip(Key.P);
+            harness.HandleKeyTip(Key.S);
 
             harness.ActiveSheetSplitPanes.Should().Be((2u, 2u));
             harness.KeyTipScope.Should().Be("None");
@@ -102,7 +104,6 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.W);
             harness.HandleKeyTip(Key.S);
-            harness.HandleKeyTip(Key.P);
 
             harness.ActiveSheetSplitPanes.Should().Be((null, null));
             harness.KeyTipScope.Should().Be("None");
@@ -128,7 +129,6 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.W);
             harness.HandleKeyTip(Key.S);
-            harness.HandleKeyTip(Key.P);
 
             harness.ActiveSheetSplitPanes.Should().Be((4u, 3u),
                 "a new split anchors at the selected cell (row 4, col 3), not the midpoint-of-viewport A1 fallback");

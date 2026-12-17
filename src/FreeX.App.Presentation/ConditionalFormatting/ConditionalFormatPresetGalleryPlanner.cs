@@ -102,8 +102,8 @@ public static class ConditionalFormatPresetGalleryPlanner
         new(
             "Gallery Families",
             [
-                new("Data Bars", ConditionalFormatPopupCatalogItemKind.DataBarGallery),
-                new("Color Scales", ConditionalFormatPopupCatalogItemKind.ColorScaleGallery),
+                new("Data Bar More Rules", ConditionalFormatPopupCatalogItemKind.DataBarGallery),
+                new("Color Scale More Rules", ConditionalFormatPopupCatalogItemKind.ColorScaleGallery),
             ]),
         new(
             "Icon Sets",
@@ -133,7 +133,8 @@ public static class ConditionalFormatPresetGalleryPlanner
                 new("More Rules", ConditionalFormatPopupCatalogItemKind.RuleDialog),
                 new("New Rule", ConditionalFormatPopupCatalogItemKind.RuleDialog),
                 new("New Formula Rule", ConditionalFormatPopupCatalogItemKind.RuleDialog),
-                new("Clear Rules", ConditionalFormatPopupCatalogItemKind.ClearRules),
+                new("Clear Rules from Selected Cells", ConditionalFormatPopupCatalogItemKind.ClearRules),
+                new("Clear Rules from Entire Sheet", ConditionalFormatPopupCatalogItemKind.ClearRules),
                 new("Manage Rules", ConditionalFormatPopupCatalogItemKind.ManageRules),
             ]),
     ];
@@ -152,6 +153,14 @@ public static class ConditionalFormatPresetGalleryPlanner
             .GroupBy(option => option.CategoryKey)
             .Select(group => new ConditionalFormatPresetGalleryGroup<ConditionalFormatColorScalePreset>(group.Key, group.ToArray()))
             .ToArray();
+
+    /// <summary>The ribbon's Data Bars gallery items are named "Data Bar &lt;style&gt;".</summary>
+    public static string? DataBarStyleForMenuId(string menuId) =>
+        menuId.StartsWith("Data Bar ", StringComparison.Ordinal) ? menuId["Data Bar ".Length..] : null;
+
+    /// <summary>The ribbon's Color Scales gallery items are named "Color Scale &lt;style&gt;".</summary>
+    public static string? ColorScaleStyleForMenuId(string menuId) =>
+        menuId.StartsWith("Color Scale ", StringComparison.Ordinal) ? menuId["Color Scale ".Length..] : null;
 
     public static ConditionalFormat? CreateDataBarRule(string? style, GridRange range)
     {

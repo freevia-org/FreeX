@@ -172,7 +172,7 @@ public partial class MainWindow
             ClearAll = Handled(() => ClearSelectedRangeAll()),
             ClearFormats = Handled(() => ClearSelectedRangeFormats()),
             ClearComments = Handled(() => ClearSelectedRangeComments()),
-            ClearHyperlinks = Handled(() => RemoveSelectedRangeHyperlinks()),
+            ClearHyperlinks = Handled(() => ClearSelectedRangeHyperlinks()),
             RemoveHyperlinks = Handled(() => ClearSelectedRangeHyperlinks()),
             ClearContents = Handled(() => ClearSelectedRangeContents()),
             FillDown = Handled(() => FillSelectedRange(FillCellsDirection.Down)),

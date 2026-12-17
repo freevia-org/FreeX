@@ -10,14 +10,14 @@ public sealed class FormulaCommandSourceTests
     // FreeXRibbonHandlerMap. The InlineData below is (declarative command id, label, key tip, handler).
     [Theory]
     [InlineData(FreeXRibbonCommandIds.FormulasAutoSum, "AutoSum", "U", "FormulasAutoSumPickerBtn_Click")]
-    [InlineData("Recently Used", "Recently Used", "RU", "FormulaRecentlyUsedBtn_Click")]
-    [InlineData("Financial", "Financial", "Y", "FormulaFinancialBtn_Click")]
+    [InlineData("Recently Used", "Recently Used", "R", "FormulaRecentlyUsedBtn_Click")]
+    [InlineData("Financial", "Financial", "I", "FormulaFinancialBtn_Click")]
     [InlineData("Logical Functions", "Logical Functions", "L", "FormulaLogicalBtn_Click")]
     [InlineData("Text Functions", "Text Functions", "TF", "FormulaTextBtn_Click")]
-    [InlineData("Date & Time", "Date & Time", "DT", "FormulaDateBtn_Click")]
-    [InlineData("Lookup & Reference", "Lookup & Reference", "K", "FormulaLookupBtn_Click")]
-    [InlineData("Math & Trig", "Math & Trig", "MT", "FormulaMathBtn_Click")]
-    [InlineData(FreeXRibbonCommandIds.FormulasMoreFunctions, "More Functions", "MF", "FormulaMoreBtn_Click")]
+    [InlineData("Date & Time", "Date & Time", "E", "FormulaDateBtn_Click")]
+    [InlineData("Lookup & Reference", "Lookup & Reference", "O", "FormulaLookupBtn_Click")]
+    [InlineData("Math & Trig", "Math & Trig", "G", "FormulaMathBtn_Click")]
+    [InlineData(FreeXRibbonCommandIds.FormulasMoreFunctions, "More Functions", "Q", "FormulaMoreBtn_Click")]
     public void FunctionLibraryCommands_ExposeExpectedTitlesKeyTipsAndHandlers(
         string commandId,
         string label,
@@ -46,11 +46,11 @@ public sealed class FormulaCommandSourceTests
     }
 
     [Theory]
-    [InlineData("Trace Precedents", "Trace Precedents", "TP", "TracePrecedentsBtn_Click")]
-    [InlineData("Trace Dependents", "Trace Dependents", "TD", "TraceDependentsBtn_Click")]
-    [InlineData(FreeXRibbonCommandIds.FormulasRemoveArrows, "Remove Arrows", "RA", "RemoveArrowsBtn_Click")]
-    [InlineData("Show Formulas", "Show Formulas", "SF", "ShowFormulasBtn_Click")]
-    [InlineData("Error Checking", "Error Checking", "EC", "ErrorCheckBtn_Click")]
+    [InlineData("Trace Precedents", "Trace Precedents", "P", "TracePrecedentsBtn_Click")]
+    [InlineData("Trace Dependents", "Trace Dependents", "D", "TraceDependentsBtn_Click")]
+    [InlineData(FreeXRibbonCommandIds.FormulasRemoveArrows, "Remove Arrows", "A", "RemoveArrowsBtn_Click")]
+    [InlineData("Show Formulas", "Show Formulas", "H", "ShowFormulasBtn_Click")]
+    [InlineData("Error Checking", "Error Checking", "K", "ErrorCheckBtn_Click")]
     [InlineData("Evaluate Formula", "Evaluate Formula", "V", "EvaluateFormulaBtn_Click")]
     [InlineData("Watch Window", "Watch Window", "W", "WatchWindowBtn_Click")]
     public void FormulaAuditingCommands_ExposeExpectedTitlesKeyTipsAndHandlers(

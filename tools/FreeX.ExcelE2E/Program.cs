@@ -80,7 +80,16 @@ internal static class Program
         Directory.CreateDirectory(options.OutputRoot);
         Console.WriteLine($"Running {scenarios.Count} scenario(s); output {options.OutputRoot}");
         var results = new List<ScenarioResult>();
+        var leftovers = StartedProcesses.EndLeftoversFromEarlierRuns();
+        if (leftovers > 0)
+        {
+            Console.WriteLine($"Ended {leftovers} Excel/FreeX process(es) left by an earlier run.");
+        }
+
         var runner = new Runner(options);
+        // End everything this run started even when it is stopped (Ctrl+C or closing the console).
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => StartedProcesses.EndAll();
+        Console.CancelKeyPress += (_, _) => StartedProcesses.EndAll();
         using var guard = new HumanInputGuard();
         HumanInputGuard.Current = guard;
         var quiet = TimeSpan.FromMinutes(2);
@@ -120,6 +129,7 @@ internal static class Program
         finally
         {
             runner.Dispose();
+            StartedProcesses.EndAll();
         }
 
         WriteSummary(options.OutputRoot, results);

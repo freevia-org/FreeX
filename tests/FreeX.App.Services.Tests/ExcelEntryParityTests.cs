@@ -47,7 +47,9 @@ public sealed class ExcelEntryParityTests
     [InlineData("=PMT(0.05/12,36,10000)", "$#,##0.00_);[Red]($#,##0.00)")]
     [InlineData("=A1+1", "$#,##0.00")]
     [InlineData("=SUM(A1,1)", "$#,##0.00")]
-    [InlineData("=A1*2", "General")]
+    [InlineData("=A1*2", "$#,##0.00")]
+    [InlineData("=DATE(2026,2,1)-DATE(2026,1,1)", "General")]
+    [InlineData("=ABS(A1)", "General")]
     [InlineData("=YEAR(DATE(2026,1,1))", "General")]
     [InlineData("=EDATE(DATE(2026,1,1),1)", "General")]
     public void TypedFormula_InAGeneralCell_TakesExcelsImpliedFormat(string formula, string expected)

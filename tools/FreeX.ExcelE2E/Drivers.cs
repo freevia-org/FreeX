@@ -97,7 +97,10 @@ internal sealed class ExcelDriver : IAppDriver
                 }
                 catch (Exception ex) when (ExcelComAutomation.LooksLikeDeadServer(ex))
                 {
+                    // Excel can stop answering (a cell left in edit mode, a stuck dialog). End that
+                    // instance before starting another, so no stray Excel window takes later keys.
                     _app = null;
+                    StartedProcesses.End(ProcessId);
                 }
             }
 
@@ -107,6 +110,7 @@ internal sealed class ExcelDriver : IAppDriver
             _app.DisplayAlerts = true;
             _app.ScreenUpdating = true;
             ProcessId = ExcelComAutomation.TryGetExcelProcessId(_app) ?? 0;
+            StartedProcesses.Record(ProcessId);
             return _app;
         }
     }
@@ -204,6 +208,13 @@ internal sealed class ExcelDriver : IAppDriver
                 }
             }
 
+            // A scenario can end with a cell still in edit mode, where Excel refuses COM calls.
+            if (Win32.IsForegroundProcess(ProcessId))
+            {
+                SendKeys.SendWait("{ESC}{ESC}");
+                Thread.Sleep(200);
+            }
+
             App.DisplayAlerts = false;
             ExcelComAutomation.WithExcelBusyRetry<object?>(() =>
             {
@@ -276,17 +287,7 @@ internal sealed class ExcelDriver : IAppDriver
 
     private void KillExcel()
     {
-        try
-        {
-            if (ProcessId != 0)
-            {
-                Process.GetProcessById(ProcessId).Kill();
-            }
-        }
-        catch
-        {
-        }
-
+        StartedProcesses.End(ProcessId);
         _app = null;
     }
 
@@ -306,6 +307,23 @@ internal sealed class ExcelDriver : IAppDriver
         {
             KillExcel();
         }
+
+        // Excel ignores Quit while a cell is in edit mode or a dialog is open. A leftover Excel
+        // window can then take the foreground in the next scenario and swallow its keys, so make
+        // sure the instance this driver started is gone.
+        try
+        {
+            if (ProcessId != 0)
+            {
+                using var process = Process.GetProcessById(ProcessId);
+                process.WaitForExit(15000);
+            }
+        }
+        catch
+        {
+        }
+
+        StartedProcesses.End(ProcessId);
 
         _app = null;
         ExcelComAutomation.CollectComReferences();
@@ -333,6 +351,7 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
         };
         psi.Environment["FREEX_CRASH_ANALYTICS"] = "0";
         _process = Process.Start(psi) ?? throw new InvalidOperationException("FreeX did not start");
+        StartedProcesses.Record(_process.Id);
         var stem = Path.GetFileNameWithoutExtension(path);
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < TimeSpan.FromSeconds(90))
@@ -461,6 +480,7 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
             _process.WaitForExit(5000);
         }
 
+        StartedProcesses.End(_process.Id);
         _process.Dispose();
         _process = null;
         MainWindow = IntPtr.Zero;

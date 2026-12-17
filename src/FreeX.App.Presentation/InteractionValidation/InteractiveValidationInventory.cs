@@ -526,7 +526,7 @@ public static class InteractiveValidationInventory
         ["R", "N"], ["R", "TP"],
         ["W", "L"], ["W", "P"], ["W", "I"],
         ["W", "VG"], ["W", "VH"], ["W", "VF"], ["W", "R"],
-        ["W", "Q", "2"], ["W", "J"], ["W", "G"],
+        ["H", "E", "R"], ["W", "J"], ["W", "G"],
         ["W", "F", "R"], ["W", "F", "C"], ["W", "F", "F"], ["W", "F", "U"],
         ["W", "S"], ["W", "A", "V"], ["W", "A", "C"],
         ["A", "W"], ["A", "G", "G"], ["A", "U", "U"],

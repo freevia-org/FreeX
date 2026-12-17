@@ -4,19 +4,27 @@ using FreeX.Core.Model;
 namespace FreeX.App.Services;
 
 /// <summary>
-/// The number format desktop Excel gives a General cell when a formula is typed into it.
-/// Verified against Excel 365 (en-US) through COM: date and time functions bring their own
-/// format (=DATE(..)+1 shows a date, =NOW() a date and time, =TIME() h:mm AM/PM), the
-/// financial PMT/PV/FV/NPV family shows currency, a reference takes the format of the cell it
-/// points to (=A3+7 under a date stays a date, =A2+0.1 under a percent stays a percent), and
-/// that format carries through + and -, unary minus, SUM, AVERAGE and ROUND but not through *,
-/// /, MAX, IF or text functions.
+/// The number format desktop Excel gives a General cell when a formula is typed into it,
+/// measured by typing formulas into Excel 365 (en-US) with the side-by-side harness. Date and
+/// time functions bring their own format, the PMT family shows currency, and a referenced cell's
+/// format carries through + and - (unless both sides are dates of the same kind, as in a date
+/// difference), through *, / and ^ (except a percent, and except a function's own format), and
+/// through SUM, AVERAGE, MAX, MIN, MEDIAN, INT and ROUND (but not ABS, IF or lookups).
 /// </summary>
 public static class FormulaEntryNumberFormatPlanner
 {
     private const string ShortDate = "m/d/yyyy";
 
-    public static string? Infer(FormulaNode formula, Workbook workbook, SheetId sheetId, int depth = 0)
+    private readonly record struct InferredFormat(string Format, bool FromReference)
+    {
+        public bool IsDate => IsDateFormat(Format);
+        public bool IsPercent => Format.Contains('%', StringComparison.Ordinal);
+    }
+
+    public static string? Infer(FormulaNode formula, Workbook workbook, SheetId sheetId) =>
+        InferCore(formula, workbook, sheetId, 0)?.Format;
+
+    private static InferredFormat? InferCore(FormulaNode formula, Workbook workbook, SheetId sheetId, int depth)
     {
         if (depth > 32)
             return null;
@@ -24,13 +32,27 @@ public static class FormulaEntryNumberFormatPlanner
         switch (formula)
         {
             case CellRefNode cell:
-                return FormatOf(workbook, sheetId, cell.SheetName, cell.ColumnNumber, cell.Row);
+                return FromReference(FormatOf(workbook, sheetId, cell.SheetName, cell.ColumnNumber, cell.Row));
             case RangeRefNode { SpanKind: SpanReferenceKind.CellRange, EndSheetName: null } range:
-                return FormatOf(workbook, sheetId, range.SheetName ?? range.Start.SheetName, range.Start.ColumnNumber, range.Start.Row);
+                return FromReference(FormatOf(workbook, sheetId, range.SheetName ?? range.Start.SheetName, range.Start.ColumnNumber, range.Start.Row));
             case UnaryOpNode { Operator: UnaryOperator.Negate } unary:
-                return Infer(unary.Operand, workbook, sheetId, depth + 1);
+                return InferCore(unary.Operand, workbook, sheetId, depth + 1);
             case BinaryOpNode { Operator: BinaryOperator.Add or BinaryOperator.Subtract } binary:
-                return Infer(binary.Left, workbook, sheetId, depth + 1) ?? Infer(binary.Right, workbook, sheetId, depth + 1);
+            {
+                var left = InferCore(binary.Left, workbook, sheetId, depth + 1);
+                var right = InferCore(binary.Right, workbook, sheetId, depth + 1);
+                if (left is { IsDate: true } l && right is { IsDate: true } r && l.FromReference == r.FromReference)
+                    return null;
+                return left ?? right;
+            }
+            case BinaryOpNode { Operator: BinaryOperator.Multiply or BinaryOperator.Divide or BinaryOperator.Power } binary:
+            {
+                var left = InferCore(binary.Left, workbook, sheetId, depth + 1);
+                if (left is { FromReference: true, IsPercent: false })
+                    return left;
+                var right = InferCore(binary.Right, workbook, sheetId, depth + 1);
+                return right is { FromReference: true, IsPercent: false } ? right : null;
+            }
             case FunctionCallNode call:
                 return InferFunction(call, workbook, sheetId, depth);
             default:
@@ -38,33 +60,70 @@ public static class FormulaEntryNumberFormatPlanner
         }
     }
 
-    private static string? InferFunction(FunctionCallNode call, Workbook workbook, SheetId sheetId, int depth)
+    private static InferredFormat? FromReference(string? format) =>
+        format is null ? null : new InferredFormat(format, FromReference: true);
+
+    private static InferredFormat? InferFunction(FunctionCallNode call, Workbook workbook, SheetId sheetId, int depth)
     {
         switch (call.FunctionName.ToUpperInvariant())
         {
             case "DATE":
             case "TODAY":
-                return ShortDate;
+                return new InferredFormat(ShortDate, false);
             case "NOW":
-                return "m/d/yyyy h:mm";
+                return new InferredFormat("m/d/yyyy h:mm", false);
             case "TIME":
-                return "h:mm AM/PM";
+                return new InferredFormat("h:mm AM/PM", false);
             case "PMT":
             case "PV":
             case "FV":
             case "NPV":
             case "IPMT":
             case "PPMT":
-                return CurrencyFormat(System.Globalization.CultureInfo.CurrentCulture);
+                return new InferredFormat(CurrencyFormat(System.Globalization.CultureInfo.CurrentCulture), false);
             case "SUM":
             case "AVERAGE":
+            case "MAX":
+            case "MIN":
+            case "MEDIAN":
+            case "INT":
             case "ROUND":
             case "ROUNDUP":
             case "ROUNDDOWN":
-                return call.Arguments.Count > 0 ? Infer(call.Arguments[0], workbook, sheetId, depth + 1) : null;
+            {
+                var formats = call.Arguments
+                    .Select(argument => InferCore(argument, workbook, sheetId, depth + 1))
+                    .Where(format => format is not null)
+                    .Select(format => format!.Value)
+                    .ToList();
+                if (formats.Count == 0)
+                    return null;
+
+                // Two or more dates in one aggregate (=MAX(A1,A2) over dates) stay General in Excel.
+                if (formats.Count > 1 && formats.All(format => format.IsDate))
+                    return null;
+
+                return formats[0];
+            }
             default:
                 return null;
         }
+    }
+
+    private static bool IsDateFormat(string format)
+    {
+        var inQuotes = false;
+        for (var i = 0; i < format.Length; i++)
+        {
+            var ch = format[i];
+            if (ch == '"') inQuotes = !inQuotes;
+            else if (inQuotes) continue;
+            else if (ch is '\\' or '_' or '*') i++;
+            else if (ch == '[') { while (i < format.Length && format[i] != ']') i++; }
+            else if (ch is 'd' or 'D' or 'y' or 'Y' or 'm' or 'M' or 'h' or 'H') return true;
+        }
+
+        return false;
     }
 
     /// <summary>

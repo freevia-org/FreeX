@@ -110,10 +110,10 @@ public static class FreeXRibbonDefinition
                 .Medium("Print Titles", "Print Titles", Ico.Print, "I"))
             .Group("PageLayoutScaleToFitGroup", "Scale To Fit", null, priority: 90,
                 g => g
-                .ComboBox("Scale Width", "Scale Width", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Scale), Width = 96, Items = new[] { "Automatic", "1 page", "2 pages" }, KeyTip = "SW" })
-                .ComboBox("Scale Height", "Scale Height", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Scale), Width = 96, Items = new[] { "Automatic", "1 page", "2 pages" }, KeyTip = "SH" })
-                .ComboBox("Scale Percent", "Scale Percent", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Percent), Width = 70, Items = new[] { "100%", "90%", "80%", "75%", "50%" }, KeyTip = "SC" })
-                .Large("Scale to Fit", "Scale to Fit", Ico.Scale, "SF"))
+                .ComboBox("Scale Width", "Scale Width", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Scale), Width = 96, Items = new[] { "Automatic", "1 page", "2 pages" }, KeyTip = "W" })
+                .ComboBox("Scale Height", "Scale Height", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Scale), Width = 96, Items = new[] { "Automatic", "1 page", "2 pages" }, KeyTip = "H" })
+                .ComboBox("Scale Percent", "Scale Percent", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Percent), Width = 70, Items = new[] { "100%", "90%", "80%", "75%", "50%" }, KeyTip = "X" })
+                .Large("Scale to Fit", "Scale to Fit", Ico.Scale, "ZC"))
             .Group("PageLayoutSheetOptionsGroup", "Sheet Options", null, priority: 80,
                 g => g
                 .CheckBox("View Gridlines", "View Gridlines", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Grid), KeyTip = "VG" })
@@ -285,7 +285,7 @@ public static class FreeXRibbonDefinition
             .Group("ViewZoomGroup", "Zoom", null, priority: 110,
                 g => g
                 .Sizing(RibbonGroupSizing.OfficeAdaptive with { CompactPresentationMaximumWidth = 1000 })
-                .Large("Zoom", "Zoom", Ico.Zoom, "Q", menu: m => m.Item(FreeXRibbonCommandIds.ViewZoomPreset200, "200%", "2").Item(FreeXRibbonCommandIds.ViewZoomPreset100, "100%", "1").Item(FreeXRibbonCommandIds.ViewZoomPreset75, "75%", "7").Item(FreeXRibbonCommandIds.ViewZoomPreset50, "50%", "5").Item(FreeXRibbonCommandIds.ViewZoomPreset25, "25%", "3").Separator().Item(FreeXRibbonCommandIds.ViewZoomCustom, "Custom...", "C"))
+                .Large("Zoom", "Zoom", Ico.Zoom, "Q")
                 .Large(FreeXRibbonCommandIds.ViewZoom100, "100%", Ico.Zoom, "J")
                 .Large("Zoom to Selection", "Zoom to Selection", Ico.Zoom, "G"))
             .Group("ViewWindowGroup", "Window", null, priority: 90,

@@ -385,7 +385,7 @@ public sealed class AvaloniaHyperlinkContextTargetTests
 
     [Theory]
     [InlineData("RemoveHyperlinks", false)]
-    [InlineData("ClearHyperlinks", true)]
+    [InlineData("ClearHyperlinks", false)]
     public Task RemovalMenus_StillCoverAllSelectedAreasAndKeepTheirDistinctFormatting(string action, bool stripsFormatting) => Run(async window =>
     {
         var sheet = window.Session.ActiveSheet;

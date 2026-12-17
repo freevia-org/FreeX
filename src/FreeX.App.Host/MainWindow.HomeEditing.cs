@@ -461,21 +461,26 @@ public partial class MainWindow
     }
 
     /// <summary>
-    /// Home&gt;Clear&gt;Clear Hyperlinks (ribbon command id "Clear Hyperlinks", see
-    /// Ribbon/FreeXRibbonHandlerMap.g.cs) and the worksheet right-click Clear submenu's own
-    /// "Clear Hyperlinks" entry (WorksheetContextMenuAction.ClearHyperlinks) both route here.
-    /// Matching Excel, this strips the hyperlink's visible formatting (blue/underline) via
-    /// RemoveHyperlinksCommand -- despite this method's historical "Clear" name, it is the
-    /// format-STRIPPING handler. It keeps this exact name because the ribbon handler map is
-    /// generated (from tools/ribgen.py + a pre-cutover XAML snapshot) and renaming it would
-    /// require regenerating that map. The distinct format-PRESERVING behavior used by the
-    /// right-click top-level "Remove Hyperlink" item lives in RemoveHyperlinkMenuItem_Click below.
+    /// Home&gt;Clear&gt;Clear Hyperlinks (Alt H E L). Excel removes the link targets and keeps the
+    /// cells' blue/underline formatting; Home&gt;Clear&gt;Remove Hyperlinks (Alt H E R) also strips
+    /// that formatting, see RemoveHyperlinksAndFormatsMenuItem_Click.
     /// </summary>
     private void ClearHyperlinksMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (SheetGrid.SelectedRange is not { } range) return;
         if (!TryExecuteRepeatableCurrentSelectionRangesCommand(
                 "Clear Hyperlinks",
+                range,
+                (sheetId, currentRange) => new ClearHyperlinksCommand(sheetId, currentRange)))
+            return;
+        UpdateViewport();
+    }
+
+    private void RemoveHyperlinksAndFormatsMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        if (SheetGrid.SelectedRange is not { } range) return;
+        if (!TryExecuteRepeatableCurrentSelectionRangesCommand(
+                "Remove Hyperlinks",
                 range,
                 (sheetId, currentRange) => new RemoveHyperlinksCommand(sheetId, currentRange)))
             return;

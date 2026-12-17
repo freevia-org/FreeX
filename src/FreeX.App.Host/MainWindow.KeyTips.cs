@@ -503,6 +503,29 @@ public partial class MainWindow
 
             comboBox.Focus();
             Keyboard.Focus(comboBox);
+            if (_renderedNumberFormatCombos.Contains(comboBox))
+            {
+                // Excel's Alt H N focuses the Number Format box with its text selected; the list
+                // opens on the first Down.
+                BeginNumberFormatKeyboardSelection(comboBox);
+                return true;
+            }
+
+            if (comboBox.IsEditable && RibbonMetadata.GetCommandName(comboBox) == "Scale Percent")
+            {
+                // Excel's Alt P X lands in the Scale spinner with its text selected.
+                comboBox.IsDropDownOpen = false;
+                Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+                {
+                    if (comboBox.Template?.FindName("PART_EditableTextBox", comboBox) is TextBox editor)
+                    {
+                        Keyboard.Focus(editor);
+                        editor.SelectAll();
+                    }
+                }));
+                return true;
+            }
+
             if (comboBox is RibbonGalleryComboBox gallery)
                 gallery.OpenGallery();
             else
@@ -598,7 +621,32 @@ public partial class MainWindow
         _ribbonKeyTipSession.ResetInput();
         RibbonMenuKeyTipScopePlanner.ApplyScopedInputGestureText(submenu);
         InvalidateActiveMenuKeyTipItems();
+        HighlightFirstGalleryItem(submenu);
         return true;
+    }
+
+    // Excel opens its Data Bars and Color Scales galleries with the first swatch selected, so
+    // Enter right after Alt H L D applies the blue data bar.
+    private void HighlightFirstGalleryItem(ItemsControl submenu)
+    {
+        if (submenu is not MenuItem owner ||
+            (RibbonMetadata.GetCommandName(owner) is not ("Data Bars" or "Color Scales") &&
+             owner.Header?.ToString() is not ("Data Bars" or "Color Scales")))
+        {
+            return;
+        }
+
+        // The submenu's popup realizes its items after layout, so focus once the dispatcher is idle.
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            if (!owner.IsSubmenuOpen)
+                return;
+            if (owner.Items.OfType<MenuItem>().FirstOrDefault(item => item.IsEnabled) is { } first)
+            {
+                first.Focus();
+                Keyboard.Focus(first);
+            }
+        }));
     }
 
     private bool TryInvokeActiveMenuItemKeyTip(string keyTip)
