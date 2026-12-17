@@ -28,7 +28,8 @@ internal static class XlsxOleObjectPreviewReader
     public static IReadOnlyList<OleObjectModel> ReadWorksheet(
         ZipArchive archive,
         string worksheetPath,
-        XDocument worksheetXml)
+        XDocument worksheetXml,
+        XlsxWorksheetDrawingPackageParts? drawingParts = null)
     {
         var root = worksheetXml.Root;
         var oleObjectsElement = root?.Element(WorksheetNs + "oleObjects");
@@ -59,6 +60,8 @@ internal static class XlsxOleObjectPreviewReader
             id => worksheetRels.GetValueOrDefault(id));
         var names = XlsxOleObjectName.Load(archive, root!,
             id => worksheetRels.GetValueOrDefault(id));
+        var stacking = XlsxOleObjectStacking.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id), drawingParts);
         var legacyId = (string?)root!.Element(WorksheetNs + "legacyDrawing")?.Attribute(RelNs + "id");
         var legacyPath = legacyId is null ? null : worksheetRels.GetValueOrDefault(legacyId);
         var objects = new List<OleObjectModel>(oleElements.Count);
@@ -73,6 +76,9 @@ internal static class XlsxOleObjectPreviewReader
                 var name = names.Find(item.ShapeId);
                 item.ShapeName = name.Name;
                 item.CanRename = name.CanRename;
+                var order = stacking.Find(item.ShapeId);
+                item.DrawingOrderIndex = order.Position;
+                item.CanReorder = order.CanReorder;
                 objects.Add(item);
             }
             catch

@@ -347,7 +347,7 @@ public sealed partial class XlsxFileAdapter
         var drawingParts = XlsxWorksheetDrawingPartReader.ReadParts(archive, worksheetPath, worksheetXml, warnings);
         var sparklines = XlsxSparklineMapper.Read(worksheetXml, workbookTheme, indexedColors);
         var formControls = XlsxFormControlMapper.ReadWorksheet(archive, worksheetPath, worksheetXml);
-        var oleObjects = XlsxOleObjectPreviewReader.ReadWorksheet(archive, worksheetPath, worksheetXml);
+        var oleObjects = XlsxOleObjectPreviewReader.ReadWorksheet(archive, worksheetPath, worksheetXml, drawingParts);
         var advancedConditionalFormats = ReadAdvancedConditionalFormats(
             worksheetXml, worksheetNs, differentialStyles, workbookTheme, indexedColors,
             out var classicConditionalFormatPriorities, out var classicConditionalFormatContainerAttributes);

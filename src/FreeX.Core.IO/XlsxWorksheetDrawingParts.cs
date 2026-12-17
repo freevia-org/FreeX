@@ -299,6 +299,9 @@ internal static partial class XlsxWorksheetDrawingPartReader
             return XlsxWorksheetDrawingPackageParts.Empty;
 
         var (drawingPath, drawingXml) = drawingContext.Value;
+        // OLE compatibility wrappers are represented by OleObjectModel, not a second
+        // ordinary shape/picture. Keep the empty anchor so sibling order indexes stay stable.
+        XlsxOleObjectStacking.HideOleWrappers(drawingXml, worksheetXml);
         var drawingRelsXml = archive.GetEntry(XlsxPackagePath.GetRelationshipPartPath(drawingPath)) is { } drawingRelsEntry
             ? XlsxPackageXmlEditor.LoadXml(drawingRelsEntry)
             : null;

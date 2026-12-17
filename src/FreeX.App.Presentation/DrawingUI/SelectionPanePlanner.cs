@@ -12,13 +12,15 @@ public sealed record SelectionPaneItem(
     bool CanMoveUp,
     bool CanMoveDown,
     bool CanSetVisibility = true,
-    bool CanRename = true);
+    bool CanRename = true,
+    bool CanReorder = true);
 
 public sealed record SelectionPaneItemState(
     SelectionPaneObjectKind Kind,
     Guid Id,
     string Name,
-    bool IsVisible);
+    bool IsVisible,
+    bool CanReorder = true);
 
 public sealed record SelectionPaneVisibilityChange(SelectionPaneObjectKind Kind, Guid Id, bool IsVisible);
 
@@ -131,14 +133,6 @@ public static class SelectionPanePlanner
         var items = new List<SelectionPaneItem>();
         AddChartItems(sheet, text, items);
         AddDrawingObjectItems(sheet, text, items);
-        for (var index = 0; index < sheet.OleObjects.Count; index++)
-        {
-            var item = sheet.OleObjects[index];
-            items.Add(new SelectionPaneItem(SelectionPaneObjectKind.OleObject, item.Id,
-                !string.IsNullOrWhiteSpace(item.ShapeName) ? item.ShapeName :
-                    string.IsNullOrWhiteSpace(item.FileName) ? $"Object {index + 1}" : item.FileName,
-                item.IsVisible, false, false, item.CanSetVisibility, item.CanRename));
-        }
         items.Reverse();
         return items;
     }
@@ -233,18 +227,15 @@ public static class SelectionPanePlanner
         if (currentIndex < 0 || currentIndex >= items.Count)
             return -1;
 
-        var step = forward ? -1 : 1;
-        for (var index = currentIndex + step; index >= 0 && index < items.Count; index += step)
-        {
-            if (CanReorderKinds(items[currentIndex].Kind, items[index].Kind))
-                return index;
-        }
-
-        return -1;
+        var index = currentIndex + (forward ? -1 : 1);
+        if (index < 0 || index >= items.Count || !items[currentIndex].CanReorder || !items[index].CanReorder)
+            return -1;
+        return CanReorderKinds(items[currentIndex].Kind, items[index].Kind) ? index : -1;
     }
 
     public static bool CanReorderKinds(SelectionPaneObjectKind draggedKind, SelectionPaneObjectKind targetKind) =>
-        draggedKind != SelectionPaneObjectKind.OleObject && targetKind != SelectionPaneObjectKind.OleObject &&
+        !(draggedKind == SelectionPaneObjectKind.OleObject && targetKind == SelectionPaneObjectKind.Chart ||
+          draggedKind == SelectionPaneObjectKind.Chart && targetKind == SelectionPaneObjectKind.OleObject) &&
         (draggedKind == targetKind ||
         DrawingObjectZOrder.IsSupportedKind(draggedKind) && DrawingObjectZOrder.IsSupportedKind(targetKind));
 
@@ -382,6 +373,17 @@ public static class SelectionPanePlanner
                 case SelectionPaneObjectKind.TextBox:
                     AddTextBoxItem(sheet, text, items, entry.Id, textBoxIndexes, canMoveUp, canMoveDown);
                     break;
+                case SelectionPaneObjectKind.OleObject:
+                    var index = sheet.OleObjects.FindIndex(item => item.Id == entry.Id);
+                    if (index >= 0)
+                    {
+                        var item = sheet.OleObjects[index];
+                        items.Add(new SelectionPaneItem(SelectionPaneObjectKind.OleObject, item.Id,
+                            !string.IsNullOrWhiteSpace(item.ShapeName) ? item.ShapeName :
+                                string.IsNullOrWhiteSpace(item.FileName) ? $"Object {index + 1}" : item.FileName,
+                            item.IsVisible, canMoveUp, canMoveDown, item.CanSetVisibility, item.CanRename, item.CanReorder));
+                    }
+                    break;
             }
         }
     }
@@ -464,6 +466,9 @@ public static class SelectionPanePlanner
 
         var dragged = items[draggedIndex];
         var target = items[targetIndex];
+        if (items.Skip(Math.Min(draggedIndex, targetIndex)).Take(Math.Abs(draggedIndex - targetIndex) + 1)
+            .Any(item => !item.CanReorder || !CanReorderKinds(dragged.Kind, item.Kind)))
+            return null;
         if (!CanReorderKinds(dragged.Kind, target.Kind))
             return null;
 

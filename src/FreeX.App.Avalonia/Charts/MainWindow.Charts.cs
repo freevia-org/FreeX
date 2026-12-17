@@ -79,6 +79,7 @@ public sealed partial class MainWindow
             // tracks the grid origin otherwise (the viewport does not expose the scrolled sheet offset).
             Canvas.SetLeft(container, headerLeft + (chart.Left * zoomFactor));
             Canvas.SetTop(container, headerTop + (chart.Top * zoomFactor));
+            container.ZIndex = GetOleAwareDrawingZIndex(overlay, SelectionPaneObjectKind.Chart, chart.Id);
             overlay.Children.Add(container);
         }
     }

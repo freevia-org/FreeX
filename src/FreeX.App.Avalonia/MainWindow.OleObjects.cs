@@ -43,6 +43,7 @@ public sealed partial class MainWindow
                 Height = Math.Max(1, bounds.Height),
                 IsHitTestVisible = true,
             };
+            visual.ZIndex = GetOleAwareDrawingZIndex(overlay, SelectionPaneObjectKind.OleObject, oleObject.Id);
             var drawingObject = new DrawingObjectBounds(
                 SelectionPaneObjectKind.OleObject, oleObject.Id, "Object",
                 anchor.From.Row + 1, anchor.From.Column + 1, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
@@ -73,6 +74,7 @@ public sealed partial class MainWindow
                     StrokeThickness = 2,
                     IsHitTestVisible = false,
                 };
+                outline.ZIndex = visual.ZIndex;
                 Canvas.SetLeft(outline, bounds.Left);
                 Canvas.SetTop(outline, bounds.Top);
                 overlay.Children.Add(outline);
