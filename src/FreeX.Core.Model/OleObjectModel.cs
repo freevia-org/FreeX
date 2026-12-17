@@ -49,6 +49,11 @@ public sealed class OleObjectModel
     /// <summary>Whether the cached preview is visible on the worksheet.</summary>
     public bool IsVisible { get; set; } = true;
 
+    /// <summary>Whether the cached object is included in worksheet printing.</summary>
+    public bool PrintObject { get; set; } = true;
+
+    internal bool? SourceXlsxPrintObject { get; set; }
+
     /// <summary>Whether the package has a supported representation for visibility edits.</summary>
     public bool CanSetVisibility { get; set; }
 

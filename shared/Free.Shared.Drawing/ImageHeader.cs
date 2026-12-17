@@ -32,7 +32,8 @@ public enum ImageHeaderFormat
 /// </summary>
 public static class ImageHeader
 {
-    private static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
+    /// <summary>The PNG signature used by readers and encoders.</summary>
+    public static ReadOnlySpan<byte> PngSignature => [0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A];
 
     /// <summary>True when <paramref name="bytes"/> starts with the full 8-byte PNG signature.</summary>
     public static bool HasPngSignature(ReadOnlySpan<byte> bytes) => bytes.StartsWith(PngSignature);

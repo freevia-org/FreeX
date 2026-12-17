@@ -1040,7 +1040,11 @@ public static class SkiaPdfWriter
     }
 
     private static SKPath ToSkPath(PdfPath pdfPath, float pageHeight)
-        => ToSkPath(pdfPath.Contours, pageHeight);
+    {
+        var path = ToSkPath(pdfPath.Contours, pageHeight);
+        if (pdfPath.EvenOddFill) path.FillType = SKPathFillType.EvenOdd;
+        return path;
+    }
 
     private static SKPath ToSkPath(IReadOnlyList<PdfPathContour> contours, float pageHeight)
     {

@@ -38,7 +38,8 @@ internal static class XlsxWorksheetOleObjectWriter
             var moved = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsAnchorDirty).ToArray();
             var visibilityChanged = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsVisibilityDirty).ToArray();
             var nameChanged = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.IsNameDirty).ToArray();
-            if (pending.Length == 0 && moved.Length == 0 && visibilityChanged.Length == 0 && nameChanged.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
+            var printChanged = sheet.OleObjects.Where(item => item.IsSourceLoaded && item.SourceXlsxPrintObject != item.PrintObject).ToArray();
+            if (pending.Length == 0 && moved.Length == 0 && visibilityChanged.Length == 0 && nameChanged.Length == 0 && printChanged.Length == 0 && sheet.DeletedOleObjectShapeIds.Count == 0)
                 continue;
             if (!pathMap.SheetPathsByName.TryGetValue(sheet.Name, out var worksheetPath))
                 throw new InvalidDataException("The worksheet for an OLE object could not be resolved.");
@@ -100,6 +101,8 @@ internal static class XlsxWorksheetOleObjectWriter
                 XlsxOleObjectVisibility.Save(archive, worksheetPath, root, relsXml, item);
             foreach (var item in nameChanged)
                 XlsxOleObjectName.Save(archive, worksheetPath, root, relsXml, item);
+            foreach (var item in printChanged)
+                XlsxOleObjectPrint.Save(archive, worksheetPath, root, relsXml, item);
 
             foreach (var item in pending)
             {
@@ -113,6 +116,8 @@ internal static class XlsxWorksheetOleObjectWriter
                         XlsxOleObjectVisibility.Save(archive, worksheetPath, root, relsXml, item);
                     if (item.IsNameDirty)
                         XlsxOleObjectName.Save(archive, worksheetPath, root, relsXml, item);
+                    if (item.SourceXlsxPrintObject != item.PrintObject)
+                        XlsxOleObjectPrint.Save(archive, worksheetPath, root, relsXml, item);
                     item.IsSourceLoaded = sourcePackageCaptured;
                     continue;
                 }
@@ -147,6 +152,7 @@ internal static class XlsxWorksheetOleObjectWriter
                         WorksheetNs + "objectPr",
                         string.IsNullOrWhiteSpace(item.FileName) ? null : new XAttribute("altText", item.FileName),
                         new XAttribute("defaultSize", "0"),
+                        item.PrintObject ? null : new XAttribute("print", "0"),
                         new XAttribute("autoFill", "0"),
                         new XAttribute("autoLine", "0"),
                         new XAttribute(RelNs + "id", imageRelId),
