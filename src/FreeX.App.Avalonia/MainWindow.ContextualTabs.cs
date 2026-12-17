@@ -107,7 +107,7 @@ public sealed partial class MainWindow
             ["Format Bubble Chart"] = () => RunGuarded(ShowChartBubbleFormatDialog),
             ["Format Stock Chart"] = () => RunGuarded(ShowChartStockFormatDialog),
             // Shape Styles ▸ Series Dash / Marker Size quick cycles; Series Marker opens the full series dialog
-            // (same ChartSeriesFormatPlanner dialog as Series Width).
+            // Series Width uses the shared quick command.
             ["Series Dash"] = CycleChartSeriesDash,
             ["Series Marker"] = () => RunGuarded(ShowChartSeriesFormatDialog),
             ["Marker Size"] = CycleChartMarkerSize,
