@@ -307,6 +307,24 @@ internal sealed class ExcelDriver : IAppDriver
             KillExcel();
         }
 
+        // Excel ignores Quit while a cell is in edit mode or a dialog is open. A leftover Excel
+        // window can then take the foreground in the next scenario and swallow its keys, so make
+        // sure the instance this driver started is gone.
+        try
+        {
+            if (ProcessId != 0)
+            {
+                using var process = Process.GetProcessById(ProcessId);
+                if (!process.WaitForExit(15000))
+                {
+                    process.Kill();
+                }
+            }
+        }
+        catch
+        {
+        }
+
         _app = null;
         ExcelComAutomation.CollectComReferences();
         _messageFilter.Dispose();
