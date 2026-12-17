@@ -284,13 +284,15 @@
   "seedPreset": "table",
   "steps": [
    {
-    "select": "A3"
+    "select": "A3",
+    "verifySelection": true
    },
    {
+    "requireSelection": "A3",
     "keys": "^-"
    },
    {
-    "wait": 400,
+    "waitForWindow": "Delete",
     "keys": "%r{ENTER}"
    },
    {
