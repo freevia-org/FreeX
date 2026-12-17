@@ -4080,11 +4080,25 @@ public sealed partial class WorkbookSession : IDisposable
                     ClipboardFeedbackPlanner.MultiRangeSelectionUnsupported(isCut: false).FallbackText);
 
             var blockText = SerializeMultiRangeCopy(layout);
-            // The combined block is copied as concatenated values through the text path; clear any
-            // FreeX-owned single-range clipboard so paste does not reuse a stale payload whose
-            // formula/format rebasing would not match the gap-collapsed block.
-            _workbookClipboardSession.Clear();
-            return WorkbookClipboardTextResult.Succeeded(blockText);
+            var areas = layout.OrderedAreas;
+            var sheetId = areas[0].Start.Sheet;
+            var bounds = new GridRange(
+                new CellAddress(sheetId, areas.Min(a => a.Start.Row), areas.Min(a => a.Start.Col)),
+                new CellAddress(sheetId, areas.Max(a => a.End.Row), areas.Max(a => a.End.Col)));
+            var cells = new List<(CellAddress Source, Cell Cell)>();
+            var pictures = new List<(CellAddress Source, PictureCellSnapshot Snapshot)>();
+            foreach (var area in areas)
+            {
+                var part = CaptureInternalClipboard(area, blockText, isCut: false, BuildFullRangeViewportForClipboard(area));
+                cells.AddRange(part.Cells);
+                pictures.AddRange(part.PictureCells);
+            }
+            var sheet = Workbook.GetSheet(sheetId);
+            var multiAreaSnapshot = _workbookClipboardSession.Capture(new WorkbookClipboardSnapshot(
+                bounds, cells, pictures, blockText, false, areas,
+                SourceSheet: sheet is null ? null : ClipboardRichContentSnapshot.Capture(sheet, bounds, areas),
+                SourceWorkbook: Workbook), owner: this);
+            return new WorkbookClipboardTextResult(true, blockText, null, ClipboardMarker: multiAreaSnapshot.Marker);
         }
 
         // R14-clipboard-formats-deep-1: Viewport only materializes the on-screen scroll position
@@ -6922,7 +6936,10 @@ public sealed partial class WorkbookSession : IDisposable
                 clipboard.Cells,
                 sheetDestination,
                 mode,
-                options);
+                options,
+                clipboard.SourceAreas,
+                sourceSheetOverride: clipboard.SourceSheet,
+                sourceWorkbookOverride: clipboard.SourceWorkbook);
             if (keepSourceColumnWidths)
             {
                 command = new CompositeWorkbookCommand(
@@ -8186,7 +8203,7 @@ public sealed partial class WorkbookSession : IDisposable
             for (var c = range.Start.Col; c <= range.End.Col; c++)
             {
                 var address = new CellAddress(range.Start.Sheet, r, c);
-                var cell = sheet?.GetCell(address)?.Clone() ?? Cell.FromValue(BlankValue.Instance);
+                var cell = sheet?.GetCell(address)?.Clone() ?? Cell.FromValue(sheet?.GetValue(address) ?? BlankValue.Instance);
                 cells.Add((address, cell));
             }
         }
