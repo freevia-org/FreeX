@@ -35,10 +35,9 @@ public sealed partial class MainWindow
             // --- Chart Design (chart.selected) — real handlers via SetChartLayoutCommand /
             // ChangeChartTypeCommand / ChangeChartSourceCommand / SetChartStyleCommand (MainWindow.ChartTabs). ---
             ["Chart Titles"] = () => RunGuarded(ShowChartTitlesDialog),
-            // The Data Labels button opens the full show/hide + position + which-values dialog
-            // (ChartDataLabelsPlanner); Data Label Position keeps its quick cycle.
+            // Both commands open the show/hide, position and value options dialog, as on Windows.
             ["Data Labels"] = () => RunGuarded(ShowChartDataLabelsDialog),
-            ["Data Label Position"] = CycleChartDataLabelPosition,
+            ["Data Label Position"] = () => RunGuarded(ShowChartDataLabelsDialog),
             // The Trendline button opens the type/period/order + equation/R-squared dialog
             // (ChartTrendlinePlanner).
             ["Trendline"] = () => RunGuarded(ShowChartTrendlineDialog),

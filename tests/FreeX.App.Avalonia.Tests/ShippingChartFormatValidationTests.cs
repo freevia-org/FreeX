@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using System.Reflection;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
@@ -14,6 +15,24 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartFormatValidationTests
 {
+    [Fact]
+    public Task DataLabelPosition_OpensTheSameOwnedEditorAsWindows() => Run(async f =>
+    {
+        var before = f.Capture();
+        var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
+            .GetMethod("BuildContextualTabCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, null)!;
+        commands["Data Label Position"]();
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        dialog.Owner.Should().BeSameAs(f.Window);
+        Find<ComboBox>(dialog, "ChartDataLabelsPositionCombo").Should().NotBeNull();
+        Click(dialog, "ChartDataLabelsCancelButton");
+        await DrainAsync();
+        f.Window.OwnedWindows.Should().BeEmpty();
+        f.AssertUnchanged(before);
+    });
+
     public enum Mode { Labels, Series, Polynomial, MovingAverage, SeriesPolynomial, Bar, Pie, Doughnut, Bubble, Stock, Area }
 
     [Theory]

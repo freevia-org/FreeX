@@ -1131,19 +1131,6 @@ public sealed partial class MainWindow
         return await dialog.ShowDialog<ChartLegendInput?>(this);
     }
 
-    private void CycleChartDataLabelPosition()
-    {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
-            return;
-        var commandLabel = UiText.Get("MainWindow_TooltipTitle_DataLabelPosition");
-        if (!TryGetSelectedChart(commandLabel, out var chart))
-            return;
-
-        ApplyChartLayout(commandLabel, chart, new ChartLayoutOptions(
-            ShowDataLabels: true,
-            DataLabelPosition: ChartQuickFormatCycler.NextDataLabelPosition(chart.DataLabelPosition)));
-    }
-
     private void CycleChartStyle()
     {
         RunGuarded(ShowChartStyleDialogAsync);
