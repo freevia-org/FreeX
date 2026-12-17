@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Free.Shared.Ribbon;
 using FreeX.App.Services.Ribbon;
+using FreeX.App.Presentation.Editing;
 using FreeX.Core.Commands;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
@@ -9,6 +10,37 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class WorkbookSessionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void InsertCopiedCells_ShiftsDestinationAndCompletesCutOnlyForMove(bool cut)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var destination = new CellAddress(sheet.Id, 3, 2);
+        var below = new CellAddress(sheet.Id, 4, 2);
+        sheet.SetCell(source, new TextValue("source"));
+        sheet.SetCell(destination, new TextValue("existing"));
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened.", IsFallback: false));
+        session.SelectCell(source);
+        if (cut)
+            session.CutSelectedRangeText();
+        else
+            session.CopySelectedRangeText();
+        session.SelectCell(destination);
+
+        var result = session.InsertCopiedCells(KeyboardInsertDeleteDialogChoice.ShiftDown);
+
+        result.Success.Should().BeTrue();
+        result.ClipboardCutMoveCompleted.Should().Be(cut);
+        session.HasPendingClipboardMarquee.Should().Be(!cut);
+        sheet.GetValue(destination).Should().Be(new TextValue("source"));
+        sheet.GetValue(below).Should().Be(new TextValue("existing"));
+        sheet.GetValue(source).Should().Be(cut ? BlankValue.Instance : new TextValue("source"));
+        session.CanUndo.Should().BeTrue();
+    }
+
     [Fact]
     public void CreateNew_CreatesCleanUnsavedDefaultWorkbookSession()
     {
