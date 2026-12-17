@@ -101,6 +101,7 @@ public sealed record WorksheetPrintDrawingLayerPlan(
     IReadOnlyList<PageTextBoxBlock> TextBoxes)
 {
     public IReadOnlyList<PageShapeBlock> Shapes { get; init; } = [];
+    public IReadOnlyList<PageOleObjectBlock> OleObjects { get; init; } = [];
 }
 
 public sealed record WorksheetPrintCommentLayerPlan(
@@ -345,6 +346,10 @@ public static class WorksheetPrintPageContentPlanner
                 Pictures: pictures,
                 TextBoxes: textBoxes)
             {
+                OleObjects = sheet.PrintDraftQuality ? [] : profile.BakeScaleIntoGeometry ? layout.OleObjects :
+                    PageOleObjectLayoutPlanner.Build(sheet.OleObjects, sheet, page.Rows, page.Columns,
+                        gridLeft, gridTop, measurement, bodyRows: page.RowPlan.BodyRows,
+                        bodyColumns: page.ColumnPlan.BodyColumns),
                 Shapes = sheet.PrintDraftQuality ? [] : profile.BakeScaleIntoGeometry ? layout.Shapes : PageShapeLayoutPlanner.Build(
                     sheet.DrawingShapes, sheet, workbook.Theme, page.Rows, page.Columns, gridLeft, gridTop, measurement,
                     bodyRows: page.RowPlan.BodyRows, bodyColumns: page.ColumnPlan.BodyColumns)

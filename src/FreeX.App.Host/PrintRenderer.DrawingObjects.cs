@@ -5,6 +5,7 @@ using Free.Shared.Drawing;
 using Free.Shared.Drawing.Wpf;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.Drawing;
 using FreeX.App.UI;
 using FreeX.Core.Model;
 
@@ -12,6 +13,35 @@ namespace FreeX.App.Host;
 
 public static partial class PrintRenderer
 {
+    private static void DrawPrintedOleObject(DrawingContext dc, PageOleObjectBlock block)
+    {
+        var rect = ToRect(block.Bounds);
+        if (rect.Width <= 0 || rect.Height <= 0)
+            return;
+        var preview = OleObjectPreviewPlanner.GetPlan(block.Model);
+        if (preview.Kind == OleObjectPreviewKind.Raster &&
+            WpfBitmapImageLoader.TryLoad(preview.RasterBytes, out var image) && image is not null)
+        {
+            dc.DrawImage(image, rect);
+            return;
+        }
+        if (preview.Kind == OleObjectPreviewKind.Metafile && preview.Metafile is { } drawing)
+        {
+            WpfMetafileRenderer.Draw(dc, drawing, rect, 1);
+            return;
+        }
+        var pen = new Pen(Brushes.Gray, 1);
+        dc.DrawRectangle(Brushes.White, pen, rect);
+        var label = new FormattedText(preview.Label, CultureInfo.CurrentUICulture, FlowDirection.LeftToRight,
+            PrintedTextBoxTypeface, 11, Brushes.DimGray, 1)
+        {
+            MaxTextWidth = Math.Max(1, rect.Width - 8),
+            MaxTextHeight = Math.Max(1, rect.Height - 8),
+            TextAlignment = TextAlignment.Center
+        };
+        dc.DrawText(label, new Point(rect.X + 4, rect.Y + Math.Max(4, (rect.Height - label.Height) / 2)));
+    }
+
     private static readonly Typeface PrintedTextBoxTypeface = new("Segoe UI");
 
     private static void DrawPrintedShapes(DrawingContext dc, ICollection<PdfTextOverlay> textOverlays, IReadOnlyList<PageShapeBlock> shapes, bool blackAndWhite)

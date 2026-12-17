@@ -285,6 +285,9 @@ public static class PageContentRenderModelBuilder
             [],
             headerFooterPictures)
         {
+            OleObjects = sheet.PrintDraftQuality ? [] : PageOleObjectLayoutPlanner.Build(sheet.OleObjects, sheet,
+                pageRows, pageColumns, gridLeft, gridTop, measurement, scaleRatio,
+                BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
             Shapes = sheet.PrintDraftQuality ? [] : PageShapeLayoutPlanner.Build(sheet.DrawingShapes, sheet, workbook.Theme, pageRows, pageColumns,
                 gridLeft, gridTop, measurement, scaleRatio, BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
             DrawingOrder = DrawingObjectZOrder.GetNormalizedOrder(sheet),

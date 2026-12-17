@@ -105,10 +105,14 @@ public static partial class PrintRenderer
         var pictures = plan.Drawings.Pictures.GroupBy(picture => picture.Id).ToDictionary(group => group.Key, group => group.First());
         var textBoxes = plan.Drawings.TextBoxes.GroupBy(textBox => textBox.Id).ToDictionary(group => group.Key, group => group.First());
         var charts = sheet.Charts.GroupBy(chart => chart.Id).ToDictionary(group => group.Key, group => group.First());
+        var oleObjects = plan.Drawings.OleObjects.ToDictionary(item => item.Id);
         foreach (var entry in DrawingObjectZOrder.GetNormalizedOrder(sheet))
         {
             switch (entry.Kind)
             {
+                case SelectionPaneObjectKind.OleObject when plan.Drawings.RenderCharts && oleObjects.TryGetValue(entry.Id, out var ole):
+                    DrawPrintedOleObject(dc, ole);
+                    break;
                 case SelectionPaneObjectKind.Chart when plan.Drawings.RenderCharts && charts.TryGetValue(entry.Id, out var chart):
                     DrawPrintedCharts(dc, textOverlays, viewport, cellLookup, sheet, [chart], workbook.Theme,
                         cells.BodyRows, cells.BodyColumns, pageRows.Count - cells.BodyRows.Count,
