@@ -12766,7 +12766,7 @@ ZX
     <value>Επικόλληση τιμών και μορφών αριθμών.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Τιμές και μορφοποίηση πηγής</value>
+    <value>Τιμές και μορφοποίηση πηγής</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Επικόλληση τιμών και μορφοποίηση πηγής</value>
@@ -12775,7 +12775,7 @@ ZX
     <value>Επικόλληση τιμών με μορφοποίηση αντιγραμμένης πηγής.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Κείμενο</value>
+    <value>Κείμενο</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Επικόλληση κειμένου</value>
@@ -12784,7 +12784,7 @@ ZX
     <value>Επικόλληση κειμένου στο πρόχειρο.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Κείμενο Unicode</value>
+    <value>Κείμενο Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Επικόλληση κειμένου Unicode</value>
@@ -12793,7 +12793,7 @@ ZX
     <value>Επικόλληση κειμένου Unicode στο πρόχειρο.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Εικόνα</value>
+    <value>Εικόνα</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Επικόλληση εικόνας</value>
@@ -12802,7 +12802,7 @@ ZX
     <value>Επικολλήστε τα αντιγραμμένα κελιά ως εικόνα.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Συνδεδεμένη εικόνα</value>
+    <value>Συνδεδεμένη εικόνα</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Επικόλληση συνδεδεμένης εικόνας</value>
@@ -12838,7 +12838,7 @@ ZX
     <value>Εναλλαγή αντιγραμμένων σειρών και στηλών κατά την επικόλληση.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Διατηρήστε τα πλάτη στηλών πηγής</value>
+    <value>Διατηρήστε τα πλάτη στηλών πηγής</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Διατηρήστε τα πλάτη στηλών πηγής</value>

@@ -50,14 +50,14 @@ public sealed partial class DataToolDialogTests
                     .Where(box => box.Content is "Region" or "Sales")
                     .ToList();
 
-                buttons["_Select All"].IsEnabled.Should().BeFalse();
+                buttons["_Select All"].IsEnabled.Should().BeTrue();
                 buttons["_Unselect All"].IsEnabled.Should().BeTrue();
 
                 DialogSourceTestSupport.ClickButton(buttons["_Unselect All"]);
 
                 boxes.Should().AllSatisfy(box => box.IsChecked.Should().BeFalse());
                 buttons["_Select All"].IsEnabled.Should().BeTrue();
-                buttons["_Unselect All"].IsEnabled.Should().BeFalse();
+                buttons["_Unselect All"].IsEnabled.Should().BeTrue();
 
                 boxes[0].IsChecked = true;
 
@@ -254,14 +254,14 @@ public sealed partial class DataToolDialogTests
     }
 
     [Fact]
-    public void RemoveDuplicatesDialogOpenedFromKeyboard_FocusesHeaderChoice()
+    public void RemoveDuplicatesDialogOpenedFromKeyboard_FocusesSelectAllLikeExcel()
     {
         var source = DialogSourceTestSupport.ReadHostSources("RemoveDuplicatesDialog.cs");
 
         source.Should().Contain("Loaded += (_, _) => FocusInitialKeyboardTarget();");
         source.Should().Contain("private void FocusInitialKeyboardTarget()");
-        source.Should().Contain("_hasHeadersBox.Focus();");
-        source.Should().Contain("Keyboard.Focus(_hasHeadersBox);");
+        source.Should().Contain("_selectAllButton.Focus();");
+        source.Should().Contain("Keyboard.Focus(_selectAllButton);");
     }
 
     [Fact]

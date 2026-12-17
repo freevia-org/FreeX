@@ -276,4 +276,29 @@ public sealed class CreateNamesFromSelectionPlannerTests
 
         plan.Single().Name.Should().Be("Sales_2");
     }
+
+    [Fact]
+    public void Plan_TopRowAndLeftColumn_NamesTheBodyAfterTheCornerLabelLikeExcel()
+    {
+        var cellText = Grid(1, 1,
+        [
+            ["Item", "Qty", "Price"],
+            ["Pear", "1", "2"],
+            ["Fig", "3", "4"],
+        ]);
+
+        var planned = CreateNamesFromSelectionPlanner.Plan(
+            Range(1, 1, 3, 3),
+            new CreateNamesFromSelectionOptions(UseTopRow: true, UseLeftColumn: true, UseBottomRow: false, UseRightColumn: false),
+            cellText);
+
+        planned.Select(p => (p.Name, p.Range.ToString())).Should().BeEquivalentTo(new[]
+        {
+            ("Item", Range(2, 2, 3, 3).ToString()),
+            ("Qty", Range(2, 2, 3, 2).ToString()),
+            ("Price", Range(2, 3, 3, 3).ToString()),
+            ("Pear", Range(2, 2, 2, 3).ToString()),
+            ("Fig", Range(3, 2, 3, 3).ToString()),
+        });
+    }
 }

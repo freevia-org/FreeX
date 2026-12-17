@@ -1,0 +1,547 @@
+[
+ {
+  "name": "more-find-replace-all",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^h"
+   },
+   {
+    "wait": 600,
+    "type": "Pear"
+   },
+   {
+    "keys": "{TAB}"
+   },
+   {
+    "type": "Kiwi"
+   },
+   {
+    "keys": "%a"
+   },
+   {
+    "wait": 400,
+    "shot": "after-replace"
+   },
+   {
+    "wait": 800,
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400,
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-paste-special-values",
+  "area": "Grid/Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "D2:D4"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "F2"
+   },
+   {
+    "keys": "^%v"
+   },
+   {
+    "wait": 600,
+    "keys": "v{ENTER}"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-paste-special-transpose",
+  "area": "Grid/Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "F1"
+   },
+   {
+    "keys": "^%v"
+   },
+   {
+    "wait": 600,
+    "keys": "e{ENTER}"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-paste-special-formats",
+  "area": "Grid/Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "B5:D5"
+   },
+   {
+    "keys": "^%v"
+   },
+   {
+    "wait": 600,
+    "keys": "t{ENTER}"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-remove-border-shortcut",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D5"
+   },
+   {
+    "keys": "^+7"
+   },
+   {
+    "select": "B2:C3"
+   },
+   {
+    "keys": "^+-"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-strikethrough-shortcut",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keys": "^5"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-note-shift-f2",
+  "area": "Review/Notes",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2"
+   },
+   {
+    "keys": "+{F2}"
+   },
+   {
+    "wait": 600,
+    "type": "Check stock"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-hyperlink-ctrl-k",
+  "area": "Insert/Links",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keys": "^k"
+   },
+   {
+    "wait": 800,
+    "type": "https://example.com/"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-names-create-from-selection",
+  "area": "Formulas/Names",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D4"
+   },
+   {
+    "keys": "^+{F3}"
+   },
+   {
+    "wait": 600,
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-group-rows",
+  "area": "Data/Outline",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:A4"
+   },
+   {
+    "keys": "+ "
+   },
+   {
+    "keys": "%+{RIGHT}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-group-columns",
+  "area": "Data/Outline",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B1:C1"
+   },
+   {
+    "keys": "^ "
+   },
+   {
+    "keys": "%+{RIGHT}"
+   },
+   {
+    "select": "A1"
+   }
+  ],
+  "ignore": [
+   "colWidth"
+  ],
+  "knownGaps": [
+   "Excel saves grouped default-width columns as width 8.7265625, which reopens at 8.0 in Excel itself"
+  ]
+ },
+ {
+  "name": "more-cf-greater-than",
+  "area": "Home/Styles",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:B4"
+   },
+   {
+    "keyTips": "H L H G"
+   },
+   {
+    "wait": 800,
+    "keys": "^a"
+   },
+   {
+    "type": "5"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-cf-duplicates",
+  "area": "Home/Styles",
+  "seed": {
+   "Sheet1": {
+    "A1": "x",
+    "A2": "y",
+    "A3": "x",
+    "A4": "z"
+   }
+  },
+  "steps": [
+   {
+    "select": "A1:A4"
+   },
+   {
+    "keyTips": "H L H D"
+   },
+   {
+    "wait": 800,
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "B1"
+   }
+  ]
+ },
+ {
+  "name": "more-remove-duplicates",
+  "area": "Data/Tools",
+  "seed": {
+   "Sheet1": {
+    "A1": "Fruit",
+    "A2": "Pear",
+    "A3": "Fig",
+    "A4": "Pear",
+    "A5": "Kiwi",
+    "A6": "Fig"
+   }
+  },
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keyTips": "A M"
+   },
+   {
+    "wait": 1500,
+    "keys": "+{TAB}+{TAB}"
+   },
+   {
+    "wait": 400,
+    "shot": "ok-focused"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 1500,
+    "shot": "result"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "B1"
+   }
+  ]
+ },
+ {
+  "name": "more-sort-dialog-two-keys",
+  "area": "Data/Sort",
+  "seed": {
+   "Sheet1": {
+    "A1": "Team",
+    "B1": "Score",
+    "A2": "B",
+    "B2": 3,
+    "A3": "A",
+    "B3": 2,
+    "A4": "B",
+    "B4": 1,
+    "A5": "A",
+    "B5": 5
+   }
+  },
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keyTips": "A S S"
+   },
+   {
+    "wait": 1500,
+    "shot": "dialog"
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "C1"
+   }
+  ]
+ },
+ {
+  "name": "more-date-shortcut",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "ignore": [
+   "value"
+  ],
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "keys": "^;{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-show-formulas",
+  "area": "Formulas/Auditing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^`"
+   },
+   {
+    "select": "D2"
+   },
+   {
+    "keys": "^`"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-fill-series-ctrl-drag-free",
+  "area": "Home/Editing",
+  "seed": {
+   "Sheet1": {
+    "A1": 1,
+    "A2": 2
+   }
+  },
+  "steps": [
+   {
+    "select": "A1:A6"
+   },
+   {
+    "keyTips": "H F I S"
+   },
+   {
+    "wait": 800,
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "B1"
+   }
+  ]
+ },
+ {
+  "name": "more-percent-entry-in-formatted-cell",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2:C4"
+   },
+   {
+    "keys": "^+5"
+   },
+   {
+    "select": "C2"
+   },
+   {
+    "type": "12"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "0.5"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "-3"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "more-select-all-clear-formats",
+  "area": "Home/Editing",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^a"
+   },
+   {
+    "keyTips": "H E F"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ }
+]

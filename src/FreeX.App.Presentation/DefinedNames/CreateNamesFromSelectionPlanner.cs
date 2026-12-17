@@ -202,9 +202,23 @@ public static class CreateNamesFromSelectionPlanner
         var hasMultipleRows = selection.RowCount > 1;
         var hasMultipleCols = selection.ColCount > 1;
 
+        // With both a top row and a left column, Excel names the body after the top-left corner
+        // label and leaves the corner out of the row and column names.
+        var usesCorner = options.UseTopRow && options.UseLeftColumn && hasMultipleRows && hasMultipleCols;
+        if (usesCorner &&
+            TryPlanName(cellText, sheet, startRow, startCol, usedNames, reservedNames, out var cornerName))
+        {
+            results.Add(new PlannedDefinedName(
+                cornerName,
+                new GridRange(
+                    new CellAddress(sheet, startRow + 1, startCol + 1),
+                    new CellAddress(sheet, endRow, endCol)),
+                CreateNamesLabelEdge.TopRow));
+        }
+
         if (options.UseTopRow && hasMultipleRows)
         {
-            for (var col = startCol; col <= endCol; col++)
+            for (var col = usesCorner ? startCol + 1 : startCol; col <= endCol; col++)
             {
                 if (TryPlanName(cellText, sheet, startRow, col, usedNames, reservedNames, out var name))
                 {
@@ -236,7 +250,7 @@ public static class CreateNamesFromSelectionPlanner
 
         if (options.UseLeftColumn && hasMultipleCols)
         {
-            for (var row = startRow; row <= endRow; row++)
+            for (var row = usesCorner ? startRow + 1 : startRow; row <= endRow; row++)
             {
                 if (TryPlanName(cellText, sheet, row, startCol, usedNames, reservedNames, out var name))
                 {

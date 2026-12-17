@@ -11914,7 +11914,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Pejst valuri u formati tan-numri.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Valuri u ifformattja_r tas-sors</value>
+    <value>Valuri u ifformattjar tas-sors</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Paste l-valuri u l-ifformattjar tas-sors</value>
@@ -11923,7 +11923,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Pejst valuri b'formattjar tas-sors ikkupjat.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>T_est</value>
+    <value>Test</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Pejst it-test</value>
@@ -11932,7 +11932,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Paste test tal-clipboard.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Test Unicode</value>
+    <value>Test Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Paste test Unicode</value>
@@ -11941,7 +11941,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Paste clipboard test Unicode.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Stampa</value>
+    <value>Stampa</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Pejst stampa</value>
@@ -11950,7 +11950,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Paste ċelluli kkupjati bħala stampa.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Stampa marbuta</value>
+    <value>Stampa marbuta</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Paste stampa marbuta</value>
@@ -11986,7 +11986,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Aqleb ringieli u kolonni kkupjati waqt li tippejstja.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>Żomm il-wisa' tal-kolonni _tas-sors</value>
+    <value>Żomm il-wisa' tal-kolonni tas-sors</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Żomm il-wisa' tal-kolonni tas-sors</value>
