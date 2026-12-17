@@ -60,7 +60,7 @@ public sealed class RibbonRuntimeCatalogPlannerTests
                 ("Top/Bottom Rules", 6),
                 ("Gallery Families", 2),
                 ("Icon Sets", 18),
-                ("Rules", 5));
+                ("Rules", 6));
 
         Surface(surfaces, "Conditional Formatting Data Bars").Groups.Select(group => (group.Name, group.Items.Count))
             .Should()
