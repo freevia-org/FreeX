@@ -53,7 +53,8 @@ public enum DrawingShapeKind
     Cylinder = 44,
     Chord = 45,
     Heart = 46,
-    QuadArrow = 47
+    QuadArrow = 47,
+    CircularArrow = 48
 }
 
 /// <summary>

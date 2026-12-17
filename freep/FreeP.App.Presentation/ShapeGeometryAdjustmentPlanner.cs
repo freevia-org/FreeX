@@ -41,7 +41,8 @@ public sealed record ShapeGeometryAdjustmentMutationPlan(
     double? Value,
     string? DisabledReason,
     ShapeGeometryCustomPointMutationPlan? CustomPoint = null,
-    ShapeGeometryArcPointMutationPlan? ArcPoint = null);
+    ShapeGeometryArcPointMutationPlan? ArcPoint = null,
+    double? SecondaryValue = null);
 
 /// <summary>
 /// Shared planning for PowerPoint-style preset-shape edit points.
@@ -93,6 +94,19 @@ public static class ShapeGeometryAdjustmentPlanner
 
         if (shape.CustomGeometry.Count > 0)
             return BuildCustomGeometryPlan(shape, boundsDip);
+
+        if (shape.Kind == SlideShapeKind.AutoShape && shape.AutoShapeKind == DrawingShapeKind.CircularArrow)
+        {
+            var handles = CircularArrowGeometry.GetHandles(boundsDip, shape.PresetGeometryAdjustments)
+                .Select(h => new ShapeGeometryAdjustmentHandlePlan(h.Name, h.Name switch
+                {
+                    "adj2" => "Arrowhead angle",
+                    "adj4" => "Start angle",
+                    "adj1" => "Shaft thickness and end angle",
+                    _ => "Arrowhead radius"
+                }, h.Position, h.Value, h.Minimum, h.Maximum)).ToArray();
+            return new(shape.Id, handles.Length > 0, handles.Length > 0 ? null : UnsupportedShapeMessage, handles);
+        }
 
         if (shape.Kind != SlideShapeKind.AutoShape ||
             shape.AutoShapeKind is not (DrawingShapeKind.Chord or DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion or
@@ -547,6 +561,22 @@ public static class ShapeGeometryAdjustmentPlanner
                 null,
                 null,
                 new ShapeGeometryCustomPointMutationPlan(pathIndex, segmentIndex, x, y, slot));
+        }
+
+        if (shape.AutoShapeKind == DrawingShapeKind.CircularArrow)
+        {
+            var handle = CircularArrowGeometry.GetHandles(boundsDip, shape.PresetGeometryAdjustments)
+                .FirstOrDefault(h => h.Name == handleName);
+            if (handle is { Name: "adj1" })
+            {
+                var (radius, angle) = CircularArrowGeometry.FindHeadHandleValues(
+                    boundsDip, shape.PresetGeometryAdjustments, handle, pointerDip);
+                return new(true, handleName, radius, null, SecondaryValue: angle);
+            }
+            return handle is null
+                ? new(false, null, null, InvalidHandleMessage)
+                : new(true, handleName, CircularArrowGeometry.FindHandleValue(
+                    boundsDip, shape.PresetGeometryAdjustments, handle, pointerDip), null);
         }
 
         if (shape.AutoShapeKind is DrawingShapeKind.RoundedRectangle or DrawingShapeKind.Triangle or DrawingShapeKind.Star5 or DrawingShapeKind.Star8 or DrawingShapeKind.Explosion ||
