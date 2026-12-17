@@ -479,9 +479,12 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (Keyboard.FocusedElement is not DependencyObject focused)
             return;
 
-        foreach (var combo in _renderedNumberFormatCombos)
+        // The open list lives in a popup, outside the combo's visual tree, so walk logical parents too.
+        for (var node = focused; node is not null;
+             node = (node is Visual or System.Windows.Media.Media3D.Visual3D ? VisualTreeHelper.GetParent(node) : null)
+                    ?? LogicalTreeHelper.GetParent(node))
         {
-            if (ReferenceEquals(focused, combo) || combo.IsAncestorOf(focused))
+            if (node is ComboBox combo && _renderedNumberFormatCombos.Contains(combo))
             {
                 NumberFormatBox_PreviewKeyDown(combo, e);
                 return;
@@ -553,6 +556,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (combo.ItemContainerGenerator.ContainerFromIndex(_numberFormatKeyboardIndex) is ComboBoxItem item)
         {
             item.BringIntoView();
+            // Focusing the row shows Excel's highlight without selecting (and applying) it.
+            item.Focus();
         }
     }
 

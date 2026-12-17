@@ -30,6 +30,8 @@ public sealed class ZoomDialog : Window
         AutomationProperties.SetAutomationId(_zoomBox, ZoomDialogVisualMetrics.CustomPercentBoxAutomationId);
         AutomationProperties.SetHelpText(_zoomBox, UiText.Get("Zoom_EnterAWholeZoomPercentageFrom10To400"));
         _zoomBox.GotKeyboardFocus += (_, _) => _customZoomButton.IsChecked = true;
+        AutomationProperties.SetName(_customZoomButton, UiText.Get("Zoom_Custom").Replace("_", string.Empty, StringComparison.Ordinal));
+        AutomationProperties.SetName(_fitSelectionButton, UiText.Get("Zoom_FitSelection").Replace("_", string.Empty, StringComparison.Ordinal));
         Content = CreateZoomContent(currentZoomPercent);
         Loaded += (_, _) => FocusInitialKeyboardTarget();
     }
@@ -161,6 +163,17 @@ public sealed class ZoomDialog : Window
         var customRow = new StackPanel { Orientation = Orientation.Horizontal };
         customRow.Children.Add(_customZoomButton);
         // As in Excel, Alt+C moves into the percent box with its text selected, ready to type over.
+        _customZoomButton.GotKeyboardFocus += (_, _) =>
+        {
+            if ((Keyboard.Modifiers & ModifierKeys.Alt) == 0)
+                return;
+            _customZoomButton.IsChecked = true;
+            Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
+            {
+                _zoomBox.Focus();
+                _zoomBox.SelectAll();
+            }));
+        };
         _customZoomButton.Click += (_, _) => Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, new Action(() =>
         {
             _zoomBox.Focus();
