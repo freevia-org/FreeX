@@ -67,6 +67,9 @@ public sealed class OleObjectModel
 
     /// <summary>Original package data used to restore an imported object after a save and undo.</summary>
     public OleObjectSourceCapsule? SourceCapsule { get; set; }
+
+    /// <summary>Original loaded object used to resolve package parts for a sheet clone.</summary>
+    public OleObjectModel? SourceObjectForClone { get; set; }
 }
 
 public sealed record OleObjectSourceCapsule(

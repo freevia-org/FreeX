@@ -129,7 +129,7 @@ internal static class XlsxOleObjectSourceCapsule
 
     public static bool Restore(
         ZipArchive archive, string worksheetPath, XElement worksheetRoot, XElement oleObjects,
-        XDocument worksheetRels, OleObjectModel model, OleObjectSourceCapsule capsule)
+        XDocument worksheetRels, OleObjectModel model, OleObjectSourceCapsule capsule, bool isSheetClone = false)
     {
         using var objectStream = new MemoryStream(capsule.ObjectXml, writable: false);
         var objectXml = XlsxPackageXmlEditor.LoadXml(objectStream).Root;
@@ -148,7 +148,8 @@ internal static class XlsxOleObjectSourceCapsule
                 relationship.Id == previewId ? capsule.PreviewBytes : null;
             var contentType = relationship.Id == primaryId ? capsule.PayloadContentType :
                 relationship.Id == previewId ? capsule.PreviewContentType : null;
-            if (!TryAddRelationship(archive, worksheetPath, worksheetRels, relationship, bytes, contentType, out var newId))
+            if (!TryAddRelationship(archive, worksheetPath, worksheetRels, relationship, bytes, contentType, out var newId,
+                    copyPart: isSheetClone && relationship.Id == primaryId))
                 return false;
             replacements[relationship.Id] = newId;
         }
@@ -157,7 +158,7 @@ internal static class XlsxOleObjectSourceCapsule
                 attribute.Value = newId;
 
         if (capsule.VmlShapeXml is not null &&
-            !RestoreVml(archive, worksheetPath, worksheetRoot, worksheetRels, capsule, shapeId))
+            !RestoreVml(archive, worksheetPath, worksheetRoot, worksheetRels, capsule, shapeId, isSheetClone))
             return false;
 
         if (capsule.DrawingAnchor is { } drawingAnchor)
@@ -169,7 +170,7 @@ internal static class XlsxOleObjectSourceCapsule
 
     private static bool RestoreVml(
         ZipArchive archive, string worksheetPath, XElement worksheetRoot, XDocument worksheetRels,
-        OleObjectSourceCapsule capsule, uint shapeId)
+        OleObjectSourceCapsule capsule, uint shapeId, bool isSheetClone)
     {
         var marker = worksheetRoot.Element(SheetNs + "legacyDrawing");
         var markerId = (string?)marker?.Attribute(RelNs + "id");
@@ -208,7 +209,7 @@ internal static class XlsxOleObjectSourceCapsule
         }
 
         if (XlsxOleVmlIdentity.Find(vml, shapeId) is not null)
-            return true;
+            return !isSheetClone;
         if (vml.Root is null || vmlPath is null)
             return false;
         if (markerId is not null && markerRel is not null)
@@ -256,7 +257,7 @@ internal static class XlsxOleObjectSourceCapsule
 
     private static bool TryAddRelationship(
         ZipArchive archive, string sourcePath, XDocument rels, OleObjectSourceRelationship relationship,
-        byte[]? bytes, string? contentType, out string id, bool allowMissingPart = false)
+        byte[]? bytes, string? contentType, out string id, bool allowMissingPart = false, bool copyPart = false)
     {
         id = "";
         var target = relationship.Target;
@@ -264,11 +265,11 @@ internal static class XlsxOleObjectSourceCapsule
         if (path is not null && !allowMissingPart)
         {
             var existing = archive.GetEntry(path);
-            if (existing is null || (bytes is not null && !PartEquals(existing, bytes)))
+            if (copyPart || existing is null || (bytes is not null && !PartEquals(existing, bytes)))
             {
                 if (bytes is null)
                     return false;
-                if (existing is not null)
+                if (copyPart || existing is not null)
                 {
                     var extension = Path.GetExtension(path);
                     path = NextPartPath(archive, "xl/embeddings/freexRestoredOle", extension.Length > 0 ? extension : ".bin");
@@ -329,7 +330,7 @@ internal static class XlsxOleObjectSourceCapsule
         rel is null || string.Equals(rel.TargetMode, "External", StringComparison.OrdinalIgnoreCase)
             ? null : XlsxPackagePath.ResolveRelationshipTarget(sourcePart, rel.Target);
 
-    private static byte[]? ReadPart(ZipArchive archive, string? path)
+    internal static byte[]? ReadPart(ZipArchive archive, string? path)
     {
         if (path is null || archive.GetEntry(path) is not { } entry)
             return null;
@@ -348,7 +349,7 @@ internal static class XlsxOleObjectSourceCapsule
         return buffer.ToArray();
     }
 
-    private static string? ReadContentType(ZipArchive archive, string? path)
+    internal static string? ReadContentType(ZipArchive archive, string? path)
     {
         if (path is null || archive.GetEntry("[Content_Types].xml") is not { } entry)
             return null;
