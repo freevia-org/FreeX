@@ -101,7 +101,7 @@ public partial class GridView
 }
 
 /// <summary>Replays a decoded <see cref="MetafileDrawing"/> onto a WPF drawing context.</summary>
-internal static class WpfMetafileRenderer
+public static class WpfMetafileRenderer
 {
     private static readonly ConditionalWeakTable<MetafileImageCommand, BitmapSource?> Bitmaps = new();
 

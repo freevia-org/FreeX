@@ -673,6 +673,7 @@ public sealed partial class XlsxFileAdapter
                     item.IsAnchorDirty = false;
                     item.IsVisibilityDirty = false;
                     item.IsNameDirty = false;
+                    item.SourceXlsxPrintObject = item.PrintObject;
                 }
             }
         }
@@ -2428,7 +2429,7 @@ public sealed partial class XlsxFileAdapter
             HasSourceIndependentMetadata |= XlsxWorksheetSourceIndependentMetadataBatchWriter.HasMetadata(sheet);
             HasLegacyNotes |= sheet.Comments.Count > 0;
             HasFormControls |= XlsxWorksheetFormControlWriter.HasPersistableControls(sheet.FormControls);
-            HasNewOleObjects |= sheet.OleObjects.Any(item => !item.IsSourceLoaded || item.IsAnchorDirty || item.IsVisibilityDirty || item.IsNameDirty) ||
+            HasNewOleObjects |= sheet.OleObjects.Any(item => !item.IsSourceLoaded || item.IsAnchorDirty || item.IsVisibilityDirty || item.IsNameDirty || item.SourceXlsxPrintObject != item.PrintObject) ||
                 sheet.DeletedOleObjectShapeIds.Count > 0;
             HasStyleOnlyCells |= sheet.HasStyleOnlyCells;
             if (!HasRichAutoColorRuns)

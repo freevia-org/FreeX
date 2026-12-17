@@ -58,6 +58,8 @@ internal static class XlsxOleObjectPreviewReader
 
         var visibility = XlsxOleObjectVisibility.Load(archive, root!,
             id => worksheetRels.GetValueOrDefault(id));
+        var print = XlsxOleObjectPrint.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id));
         var names = XlsxOleObjectName.Load(archive, root!,
             id => worksheetRels.GetValueOrDefault(id));
         var stacking = XlsxOleObjectStacking.Load(archive, root!,
@@ -70,6 +72,8 @@ internal static class XlsxOleObjectPreviewReader
             try
             {
                 var item = ReadObject(archive, legacyPath, oleElement, worksheetRels);
+                item.PrintObject = print.Read(oleElement, item.ShapeId);
+                item.SourceXlsxPrintObject = item.PrintObject;
                 var state = visibility.Find(item.ShapeId);
                 item.IsVisible = state.IsVisible;
                 item.CanSetVisibility = state.CanSet;
