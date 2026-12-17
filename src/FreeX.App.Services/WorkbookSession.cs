@@ -2946,6 +2946,17 @@ public sealed partial class WorkbookSession : IDisposable
     public double GetSelectedColumnWidth() =>
         Ribbon.RowColumnSizingPlanner.GetColumnWidthDialogValue(ActiveSheet, SelectedRange);
 
+    /// <summary>The active sheet's standard column width, as Excel's Standard Width dialog shows it.</summary>
+    public double GetDefaultColumnWidth() =>
+        Math.Round(ActiveSheet?.DefaultColumnWidth ?? 8.43, 2);
+
+    /// <summary>Excel's Format > Default Width: sets the standard width on every grouped sheet.</summary>
+    public WorkbookCellEditResult SetDefaultColumnWidth(double width) =>
+        ExecuteRepeatableStructureCommand(() =>
+            CreateGroupedSheetCommand(
+                "Standard Width",
+                sheetId => new SetDefaultColumnWidthCommand(sheetId, width)));
+
     /// <summary>Applies an explicit height (points) to every selected row on every grouped sheet.</summary>
     public WorkbookCellEditResult SetSelectedRowsHeight(double height) =>
         ExecuteRepeatableStructureCommand(() =>

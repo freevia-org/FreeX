@@ -307,6 +307,27 @@ public sealed partial class MainWindow
     /// Prompts for a column width in characters and applies it to the selected columns via the shared
     /// <c>SetColumnWidthCommand</c> (matching the Windows host's Column Width dialog).
     /// </summary>
+    private async Task ShowDefaultColumnWidthDialogAsync()
+    {
+        if (!TryCommitPendingFormulaEdit())
+            return;
+
+        var value = await ShowDimensionInputDialogAsync(
+            UiText.Get("Remaining_StandardWidth"),
+            UiText.Get("Remaining_StandardColumnWidth"),
+            _session.GetDefaultColumnWidth(),
+            WorksheetDimensionKind.ColumnWidth,
+            automationId: "StandardWidthValueBox");
+        if (value is not { } width)
+            return;
+
+        var result = _session.SetDefaultColumnWidth(width);
+        if (result.Success)
+            RefreshShell(UiText.Format("RowColumn_ColumnWidthApplied", FormatDimension(width)));
+        else
+            RefreshShell(result.ErrorMessage ?? UiText.Get("RowColumn_ColumnWidthFailed"));
+    }
+
     private async Task ShowColumnWidthDialogAsync()
     {
         if (!TryCommitPendingFormulaEdit())

@@ -14246,9 +14246,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Keine Kommentare zu diesem Blatt.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Keine versteckten Blätter.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Es sind keine Importadapter verfügbar.</value>
   </data>
@@ -15661,7 +15658,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Einfügen vor:</value>
+    <value>_Einfügen vor:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Vor Blatt</value>
@@ -15676,7 +15673,7 @@
     <value>Schließen, ohne das Blatt zu verschieben oder zu kopieren.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Das ausgewählte Blatt kopieren, statt es zu verschieben.</value>
@@ -15697,7 +15694,7 @@
     <value>Verschieben oder kopieren</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

@@ -1712,7 +1712,8 @@ public partial class MainWindow
                 editor.Text, caretIndex, anchor, _options.UseR1C1ReferenceStyle, out var edit))
             return false;
 
-        ApplyFormulaEditorTextEdit(editor, edit);
+        // Excel leaves the caret after the cycled reference (nothing selected), so typing continues the formula.
+        ApplyFormulaEditorTextEdit(editor, edit with { SelectionStart = edit.SelectionStart + edit.SelectionLength, SelectionLength = 0 });
         _formulaRangeEditingSession.TrackReferenceSpan(edit.SelectionStart, edit.SelectionLength);
         return true;
     }
