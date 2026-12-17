@@ -812,6 +812,11 @@ public static partial class BuiltInFunctions
         // AddDays(1) from serial 59 lands straight on serial 61).
         double serial = Math.Floor(ToNumber(startDate));
         int sign = days < 0 ? -1 : 1;
+        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, uses1904DateSystem);
+        // Even an all-working calendar cannot satisfy more offsets than the number of
+        // available serial days. Reject impossible offsets before walking the calendar.
+        if (Math.Abs((long)days) > (sign < 0 ? serial : maxSerial - serial))
+            return ErrorValue.Num;
         int remaining = Math.Abs(days);
         // Skip full weeks when there are no holidays — 5 workdays = 7 calendar days
         if (remaining > 5 && holidays.Count == 0)
@@ -823,6 +828,7 @@ public static partial class BuiltInFunctions
         while (remaining > 0)
         {
             serial += sign;
+            if (serial < 0 || serial > maxSerial) return ErrorValue.Num;
             if (ExcelDowToMonIndex(serial, uses1904DateSystem) < 5 && !holidays.Contains(serial))
                 remaining--;
         }

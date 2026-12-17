@@ -148,9 +148,9 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             // New Window is always live. Reset Window Position belongs to an active side-by-side pair.
             harness.CommandButtonIsEnabled("ViewNewWindowBtn").Should().BeTrue();
-            harness.VisibleCommandKeyTips("NW").Should().ContainSingle("New Window");
+            harness.VisibleCommandKeyTips("N").Should().ContainSingle("New Window");
             harness.CommandButtonIsEnabled("ViewResetWindowPositionBtn").Should().BeFalse();
-            harness.VisibleCommandKeyTips("RP").Should().BeEmpty();
+            harness.VisibleCommandKeyTips("T").Should().BeEmpty();
 
             // The remaining multi-window commands exist but are disabled in a lone-window host, with
             // owned help text explaining why, so they expose no command key tip while disabled.
@@ -172,7 +172,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.VisibleCommandKeyTips("H").Should().NotContain("Hide");
             harness.VisibleCommandKeyTips("U").Should().NotContain("Unhide");
             harness.VisibleCommandKeyTips("B").Should().NotContain("View Side by Side");
-            harness.VisibleCommandKeyTips("SS").Should().BeEmpty();
+            harness.VisibleCommandKeyTips("VS").Should().BeEmpty();
         });
     }
 }

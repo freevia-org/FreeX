@@ -28,6 +28,15 @@ public partial class MainWindow
                 range,
                 currentRange =>
                 {
+                    if (AutoSumFormulaPlanner.TryCreateBlankSelectionPlans(_workbook.GetSheet(_currentSheetId), func, currentRange, out var blankPlans))
+                    {
+                        var blankEdits = blankPlans.Select(p => (p.Target, Cell.FromFormula(p.Formula))).ToList();
+                        var groupedSheetIds = CurrentGroupedEditSheetIds();
+                        return groupedSheetIds.Count > 1
+                            ? new GroupedEditCellsCommand(groupedSheetIds, _currentSheetId, blankEdits)
+                            : new EditCellsCommand(_currentSheetId, blankEdits);
+                    }
+
                     if (!AutoSumFormulaPlanner.TryCreatePlan(_workbook.GetSheet(_currentSheetId), func, currentRange, out var plan))
                         return new FailedWorkbookCommand(UiText.Get("MainWindowMessage_AutoSumTargetOutOfBounds"));
 

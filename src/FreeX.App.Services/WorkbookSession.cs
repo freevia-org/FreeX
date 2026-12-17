@@ -3989,6 +3989,16 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
 
+        if (AutoSumFormulaPlanner.TryCreateBlankSelectionPlans(ActiveSheet, functionName, SelectedRange, out var blankPlans))
+        {
+            var blankResult = _cellEditService.ExecuteEditCommand(
+                Workbook,
+                CreateEditCellsCommand(blankPlans.Select(p => (p.Target, Cell.FromFormula(p.Formula))).ToList()));
+            if (blankResult.Success)
+                ApplySuccessfulEditResult(blankResult, SelectedRange.Start);
+            return blankResult;
+        }
+
         if (!AutoSumFormulaPlanner.TryCreatePlan(ActiveSheet, functionName, SelectedRange, out var plan))
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
 
