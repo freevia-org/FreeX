@@ -77,7 +77,7 @@ public sealed class ChartRendererWaterfallTests
             [],
             []));
 
-        model.Series.Should().HaveCount(3).And.AllBeOfType<RectangleBarSeries>();
+        model.Series.Should().HaveCount(3).And.AllBeAssignableTo<RectangleBarSeries>();
     }
 
     [Fact]
@@ -155,7 +155,7 @@ public sealed class ChartRendererWaterfallTests
             [],
             []));
 
-        var bars = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var bars = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         // Excel automatic binning (Scott, 2 significant digits): width 2.9 -> [1, 3.9] holds 1,2,3 and (3.9, 6.8] holds 4.
         bars.Items.Select(item => item.Y1).Should().Equal(3, 1);
     }

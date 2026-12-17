@@ -401,13 +401,13 @@ public sealed class GridViewPointerCursorTests
     public void PageMarginGuideMouseDownCapturesDragBeforeSplitPaneAndResize()
     {
         var source = AppUiSourceTestSupport.ReadAppUiSources("GridView.Input.cs");
-        var marginGuideStart = source.IndexOf("if (HitTestPageMarginGuide(pos) is { } marginEdge)", StringComparison.Ordinal);
+        var marginGuideStart = source.IndexOf("if (HitTestPageMarginGuide(pos) is { } marginGuide)", StringComparison.Ordinal);
         var mouseDownBlock = source[
             marginGuideStart..
-            source.IndexOf("if (Viewport is not null)", marginGuideStart, StringComparison.Ordinal)];
+            source.IndexOf("if (HitTestPageBreakLine(pos) is { } pageBreakLineHit)", marginGuideStart, StringComparison.Ordinal)];
 
-        mouseDownBlock.Should().Contain("_marginDragEdge = marginEdge;");
-        mouseDownBlock.Should().Contain("marginEdge is WorksheetPageMarginEdge.Left or WorksheetPageMarginEdge.Right");
+        mouseDownBlock.Should().Contain("_marginDragEdge = marginGuide.Edge;");
+        mouseDownBlock.Should().Contain("marginGuide.Edge is WorksheetPageMarginEdge.Left or WorksheetPageMarginEdge.Right");
         mouseDownBlock.Should().Contain("? Cursors.SizeWE");
         mouseDownBlock.Should().Contain(": Cursors.SizeNS;");
         mouseDownBlock.Should().Contain("CaptureMouse();");

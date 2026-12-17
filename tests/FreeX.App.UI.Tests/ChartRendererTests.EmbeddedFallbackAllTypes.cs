@@ -212,7 +212,7 @@ public sealed partial class ChartRendererTests
         model.Should().NotBeNull();
         model!.Series.Should().HaveCount(2, "2 cached series must produce 2 stacked bar series, not a blank chart");
         foreach (var series in model.Series)
-            series.Should().BeOfType<RectangleBarSeries>().Which.Items.Should().HaveCount(2);
+            series.Should().BeAssignableTo<RectangleBarSeries>().Which.Items.Should().HaveCount(2);
     }
 
     // -----------------------------------------------------------------------------------------

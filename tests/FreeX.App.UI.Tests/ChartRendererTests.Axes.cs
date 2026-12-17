@@ -184,7 +184,7 @@ public sealed partial class ChartRendererTests
             ]));
 
         // Should produce 1 series with 2 bars (not 1)
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(2, "both data rows must be visible as separate bars");
 
         // The x-axis must span at least 0..1 so neither bar is clipped
@@ -727,7 +727,7 @@ public sealed partial class ChartRendererTests
         var axis = model.Axes.Should().ContainSingle(a => a.Position == AxisPosition.Bottom).Which;
         axis.Should().BeOfType<DateTimeAxis>();
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(3);
 
         var expectedDay1 = DateTimeAxis.ToDouble(new DateTime(2026, 1, 1));
@@ -779,7 +779,7 @@ public sealed partial class ChartRendererTests
         var axis = model.Axes.Should().ContainSingle(a => a.Position == AxisPosition.Bottom).Which;
         axis.Should().NotBeOfType<DateTimeAxis>();
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(3);
         ((series.Items[0].X0 + series.Items[0].X1) / 2).Should().BeApproximately(0, 0.01);
         ((series.Items[1].X0 + series.Items[1].X1) / 2).Should().BeApproximately(1, 0.01);
@@ -814,7 +814,7 @@ public sealed partial class ChartRendererTests
         var axis = model.Axes.Should().ContainSingle(a => a.Position == AxisPosition.Bottom).Which;
         axis.Should().NotBeOfType<DateTimeAxis>();
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         ((series.Items[0].X0 + series.Items[0].X1) / 2).Should().BeApproximately(0, 0.01);
         ((series.Items[1].X0 + series.Items[1].X1) / 2).Should().BeApproximately(1, 0.01);
     }
