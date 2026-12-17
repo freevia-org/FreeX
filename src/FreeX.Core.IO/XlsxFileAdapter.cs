@@ -1290,6 +1290,8 @@ public sealed partial class XlsxFileAdapter : IFileAdapter, IWarningCollectingFi
             sourceHasWorkbookCustomViews: xlsxCustomViews.Count > 0,
             sourceNeedsPackageGraphNormalization: XlsxDocumentPropertiesPreserver.NeedsPackageGraphNormalization(packageStream)));
         SourcePackages.Add(workbook, sourcePackage);
+        using (var oleSource = sourcePackage.OpenRead())
+            RememberOleSourceLocations(workbook, oleSource);
         totalStopwatch.Stop();
         LastLoadDiagnostics = new XlsxLoadDiagnostics(
             totalStopwatch.Elapsed.TotalMilliseconds,

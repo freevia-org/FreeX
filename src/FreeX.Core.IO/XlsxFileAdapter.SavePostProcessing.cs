@@ -16,6 +16,7 @@ public sealed partial class XlsxFileAdapter
         bool removeSourceCalcChain = false,
         bool preserveVbaProject = true)
     {
+        PrepareOleObjectClones(workbook);
         var featurePlan = XlsxPostProcessingFeaturePlan.Create(workbook);
         XlsxWorkbookWorksheetPathMap? worksheetPathMap = null;
         SourceDrawingSaveMetadata? sourceDrawingSaveMetadata = null;
@@ -659,6 +660,8 @@ public sealed partial class XlsxFileAdapter
         // without this two saves of an unchanged workbook differ.
         packageStream.Position = 0;
         XlsxRootRelationshipIdNormalizer.Normalize(packageStream);
+        if (featurePlan.HasNewOleObjects && sourcePackage is not null)
+            RestoreCloneSharedOleVmlRelationships(workbook, packageStream, sourcePackage);
 
         // Keep deletion tombstones until all package processing succeeds. A failed
         // save must still remove the objects on the next attempt.
@@ -674,6 +677,8 @@ public sealed partial class XlsxFileAdapter
                     item.IsVisibilityDirty = false;
                     item.IsNameDirty = false;
                     item.SourceXlsxPrintObject = item.PrintObject;
+                    if (item.IsSourceLoaded)
+                        item.SourceObjectForClone = null;
                 }
             }
         }
@@ -689,6 +694,7 @@ public sealed partial class XlsxFileAdapter
             {
                 SourceNeedsPackageGraphNormalization = false
             });
+        RememberOleSourceLocations(workbook, packageStream);
 
         void SaveSourcePackageIndependentPostProcessingMetadata()
         {

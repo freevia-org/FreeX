@@ -68,6 +68,14 @@ internal static class DuplicateSheetDrawingCloner
                 new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, cloned.Id);
         }
 
+        foreach (var ole in source.OleObjects)
+        {
+            var cloned = CloneOleObject(ole);
+            copy.OleObjects.Add(cloned);
+            zOrderIdMap[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, ole.Id)] =
+                new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, cloned.Id);
+        }
+
         if (source.DrawingObjectZOrder.Count > 0)
         {
             foreach (var entry in DrawingObjectZOrder.GetNormalizedOrder(source))
@@ -83,6 +91,46 @@ internal static class DuplicateSheetDrawingCloner
         foreach (var control in source.FormControls)
             copy.FormControls.Add(CloneFormControl(control, copyId, source.Name, copy.Name));
     }
+
+    private static OleObjectModel CloneOleObject(OleObjectModel source) => new()
+    {
+        ProgId = source.ProgId,
+        FileName = source.FileName,
+        ShapeName = source.ShapeName,
+        IsNameDirty = source.IsNameDirty,
+        CanRename = source.CanRename,
+        CanReorder = source.CanReorder,
+        DrawingOrderIndex = source.DrawingOrderIndex,
+        EmbeddedPackageBytes = source.EmbeddedPackageBytes?.ToArray(),
+        IsSourceLoaded = false,
+        ShapeId = source.ShapeId,
+        DisplayAsIcon = source.DisplayAsIcon,
+        IsLinked = source.IsLinked,
+        Anchor = source.Anchor,
+        IsAnchorDirty = source.IsAnchorDirty,
+        IsVisible = source.IsVisible,
+        IsVisibilityDirty = source.IsVisibilityDirty,
+        PrintObject = source.PrintObject,
+        SourceXlsxPrintObject = source.SourceXlsxPrintObject,
+        CanSetVisibility = source.CanSetVisibility,
+        PreviewImageBytes = source.PreviewImageBytes?.ToArray(),
+        PreviewContentType = source.PreviewContentType,
+        SourceCapsule = source.SourceCapsule is { } capsule ? capsule with
+        {
+            ObjectXml = capsule.ObjectXml.ToArray(),
+            PayloadBytes = capsule.PayloadBytes?.ToArray(),
+            PreviewBytes = capsule.PreviewBytes?.ToArray(),
+            VmlPartBytes = capsule.VmlPartBytes?.ToArray(),
+            VmlPreviewBytes = capsule.VmlPreviewBytes?.ToArray(),
+            WorksheetRelationships = capsule.WorksheetRelationships.ToArray(),
+            VmlRelationships = capsule.VmlRelationships.ToArray(),
+            DrawingAnchor = capsule.DrawingAnchor is { } drawing ? drawing with
+            {
+                Relationships = drawing.Relationships.Select(rel => rel with { PartBytes = rel.PartBytes?.ToArray() }).ToArray()
+            } : null
+        } : null,
+        SourceObjectForClone = source.SourceObjectForClone ?? (source.IsSourceLoaded ? source : null)
+    };
 
     /// <summary>
     /// R103: clones every workbook-level Slicer/Timeline anchored on <paramref name="source"/> (via

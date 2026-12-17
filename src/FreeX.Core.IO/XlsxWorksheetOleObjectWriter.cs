@@ -108,7 +108,26 @@ internal static class XlsxWorksheetOleObjectWriter
             {
                 if (item.SourceCapsule is { } capsule)
                 {
-                    if (!XlsxOleObjectSourceCapsule.Restore(archive, worksheetPath, root, oleObjects, relsXml, item, capsule))
+                    if (item.SourceObjectForClone is not null && item.ShapeId is { } cloneShapeId)
+                    {
+                        // Sheet replay may already have copied the source worksheet's
+                        // OLE markup. Replace that inherited instance with an independent
+                        // payload and drawing representation for this clone.
+                        var inherited = XlsxFormControlMapper.EnumerateDescendantsThroughAlternateContent(oleObjects, WorksheetNs + "oleObject")
+                            .Where(element => (string?)element.Attribute("shapeId") == cloneShapeId.ToString(CultureInfo.InvariantCulture))
+                            .ToArray();
+                        if (inherited.Length > 1)
+                            throw new InvalidDataException("The inherited OLE object is ambiguous.");
+                        if (inherited.Length == 1)
+                        {
+                            XlsxOleDrawingAnchor.Remove(archive, worksheetPath, root, relsXml, cloneShapeId);
+                            // Do not delete any inherited package parts. Other worksheets
+                            // may still reference them.
+                            RemoveObject(archive, worksheetPath, root, oleObjects, relsXml, cloneShapeId, []);
+                        }
+                    }
+                    if (!XlsxOleObjectSourceCapsule.Restore(archive, worksheetPath, root, oleObjects, relsXml, item, capsule,
+                            isSheetClone: item.SourceObjectForClone is not null))
                         throw new InvalidDataException("The original OLE object package could not be restored.");
                     if (item.IsAnchorDirty)
                         XlsxWorksheetOleObjectAnchorWriter.Save(archive, worksheetPath, root, relsXml, item, sheet);
