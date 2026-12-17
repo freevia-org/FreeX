@@ -6,6 +6,17 @@ namespace FreeX.App.Services.Tests;
 public sealed class ImportDataFilePickerPlannerTests
 {
     [Fact]
+    public void BuildImportOpenPickerPlan_IncludesXmlAndKeepsTextTogether()
+    {
+        var plan = ImportDataFilePickerPlanner.BuildImportOpenPickerPlan(
+            "Text", WorkbookFileAdapterCatalog.CreateDefaultAdapters());
+
+        plan.FileTypes.Should().HaveCount(2);
+        plan.FileTypes[0].Patterns.Should().Equal("*.csv", "*.tsv", "*.tab", "*.txt");
+        plan.FileTypes[1].Patterns.Should().Equal("*.xml");
+    }
+
+    [Fact]
     public void BuildAdapterOpenDialogPlan_UsesGetDataAdapterScopeAndNativeGuards()
     {
         var plan = ImportDataFilePickerPlanner.BuildAdapterOpenDialogPlan(
