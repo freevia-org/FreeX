@@ -266,7 +266,9 @@ public sealed class GoToDialogsTests
         source.Should().Contain("resolveScopedName: (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null");
         source.Should().Contain("dialog.SelectedSpecialKind is { } specialKind");
         source.Should().Contain("SelectGoToSpecialMatches(specialKind, dialog.SelectedSpecialOptions, showEmptyMessage: true)");
-        source.Should().Contain("dialog.SelectedRange is { } selectedRange");
+        source.Should().Contain("dialog.SelectedRange is { } dialogRange");
+        source.Should().Contain("GoToDialogPlanner.ResolveAgainstLiveWorkbook(");
+        source.Should().Contain("is { } selectedRange)");
         source.Should().Contain("SheetGrid.SelectedRange = selectedRange");
         source.Should().Contain("CellAddressBox.Text = FormatNameBoxSelectionText(selectedRange)");
     }

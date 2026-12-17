@@ -15,7 +15,7 @@ public sealed partial class StatusBarCalculatorTests
         var source = ReadSharedCalculatorSource();
 
         source.Should().Contain("range.Start == range.End");
-        source.Should().Contain("CalculateSingleCell(sheet.GetValue(range.Start.Row, range.Start.Col))");
+        source.Should().MatchRegex(@"CalculateSingleCell\(\s*sheet\.GetValue\(range\.Start\.Row, range\.Start\.Col\)");
     }
 
     [Fact]

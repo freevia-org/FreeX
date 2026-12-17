@@ -455,7 +455,7 @@ public sealed partial class MainWindowSourceHygieneTests
 
         source.Should().Contain("new ChartDataLabelsDialog(chart)");
         source.Should().Contain("new ChartTrendlineOptionsDialog(chart, seriesIndex)");
-        source.Should().Contain("new ChartAxisFormatDialog(chart, useXAxis)");
+        source.Should().Contain("new ChartAxisFormatDialog(chart, useXAxis, useSecondaryAxis)");
         source.Should().Contain("var seriesCount = ChartSeriesFormatPlanner.GetSeriesCount(chart);");
         source.Should().Contain("new ChartSeriesFormatDialog(chart, seriesCount)");
         source.Should().Contain("var command = ChartWorkflowCommandCatalog.FormatDataLabels;");
