@@ -50,7 +50,7 @@ public sealed class R91_ChartInvertIfNegativeTests
 
         var model = BuildPlotModel(chart, BuildColumnViewport(sheetId));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(2);
         // Q1 = -10 (negative) must be painted with the invert fill (Excel's default alternate: white)
         // -- before the fix this stayed OxyColors.Automatic (falls back to the series' normal fill).
@@ -72,7 +72,7 @@ public sealed class R91_ChartInvertIfNegativeTests
 
         var model = BuildPlotModel(chart, BuildColumnViewport(sheetId));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(2);
         series.Items[0].Color.Should().Be(OxyColors.Automatic,
             "without 'Invert if negative' a negative bar must render with the series' own normal fill, same as before this fix");
@@ -95,7 +95,7 @@ public sealed class R91_ChartInvertIfNegativeTests
         // BarSeries (the horizontal Bar/ThreeDBar renderer) has a built-in NegativeFillColor OxyPlot
         // itself honors per-item against BaseValue at render time -- this IS the object the OxyPlot
         // rendering pipeline consumes, not a reimplementation of it.
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.NegativeFillColor.Should().Be(OxyColors.White,
             "before the fix NegativeFillColor was never touched, so it stayed Automatic and negative bars rendered identically to positive ones");
     }
@@ -116,7 +116,7 @@ public sealed class R91_ChartInvertIfNegativeTests
 
         var model = BuildPlotModel(chart, BuildColumnViewport(sheetId));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.NegativeFillColor.Should().Be(OxyColors.Automatic,
             "without 'Invert if negative' a negative bar must render with the series' own normal fill, same as before this fix");
     }

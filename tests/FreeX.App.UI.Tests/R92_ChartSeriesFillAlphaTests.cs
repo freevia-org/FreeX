@@ -53,7 +53,7 @@ public sealed class R92_ChartSeriesFillAlphaTests
 
         var model = BuildPlotModel(chart, SimpleViewport());
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.FillColor.A.Should().Be((byte)128, "50% authored alpha should render as a semi-transparent fill, not fully opaque");
         series.FillColor.R.Should().Be(112);
         series.FillColor.G.Should().Be(173);
@@ -76,7 +76,7 @@ public sealed class R92_ChartSeriesFillAlphaTests
 
         var model = BuildPlotModel(chart, SimpleViewport());
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.FillColor.A.Should().Be((byte)255, "no authored <a:alpha> should leave the fill fully opaque (no regression)");
     }
 
@@ -96,7 +96,7 @@ public sealed class R92_ChartSeriesFillAlphaTests
 
         var model = BuildPlotModel(chart, SimpleViewport());
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.FillColor.A.Should().Be((byte)64);
     }
 

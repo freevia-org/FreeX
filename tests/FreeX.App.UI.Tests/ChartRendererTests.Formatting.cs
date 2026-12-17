@@ -281,7 +281,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.FillColor.Should().Be(OxyColor.FromRgb(112, 173, 71));
         series.StrokeColor.Should().Be(OxyColor.FromRgb(55, 86, 35));
         series.StrokeThickness.Should().Be(2.25);
@@ -325,7 +325,7 @@ public sealed partial class ChartRendererTests
             []),
             theme);
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.FillColor.Should().Be(OxyColor.FromRgb(20, 90, 160));
         series.StrokeColor.Should().Be(OxyColor.FromRgb(40, 120, 80));
         model.Legends.Should().ContainSingle().Which.LegendTextColor.Should().Be(OxyColor.FromRgb(30, 30, 30));

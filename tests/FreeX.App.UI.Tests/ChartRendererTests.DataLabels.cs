@@ -42,7 +42,7 @@ public sealed partial class ChartRendererTests
         model.Annotations.Cast<TextAnnotation>().Select(annotation => annotation.Text)
             .Should().BeEquivalentTo("25%", "75%");
         model.Series.Should().AllSatisfy(series =>
-            series.Should().BeOfType<RectangleBarSeries>().Subject.LabelFormatString.Should().BeNull());
+            series.Should().BeAssignableTo<RectangleBarSeries>().Subject.LabelFormatString.Should().BeNull());
     }
 
     [Fact]
@@ -73,7 +73,7 @@ public sealed partial class ChartRendererTests
         model.Annotations.Cast<TextAnnotation>().Select(annotation => annotation.Text)
             .Should().BeEquivalentTo("10", "30");
         model.Series.Should().AllSatisfy(series =>
-            series.Should().BeOfType<RectangleBarSeries>().Subject.LabelFormatString.Should().BeNull());
+            series.Should().BeAssignableTo<RectangleBarSeries>().Subject.LabelFormatString.Should().BeNull());
     }
 
     [Fact]
@@ -98,7 +98,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.LabelFormatString.Should().Be("{0}");
         model.Annotations.Should().BeEmpty();
     }
@@ -158,7 +158,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.LabelFormatString.Should().BeNull();
         var annotation = model.Annotations.Should().ContainSingle().Which.Should().BeOfType<TextAnnotation>().Subject;
         annotation.Text.Should().Be("10");
@@ -190,7 +190,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject.LabelFormatString.Should().BeNull();
+        model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject.LabelFormatString.Should().BeNull();
         var annotation = model.Annotations.Should().ContainSingle().Which.Should().BeOfType<TextAnnotation>().Subject;
         annotation.Text.Should().Be("10");
         annotation.TextRotation.Should().Be(45);
@@ -489,7 +489,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.LabelFormatString.Should().Be("{0:$#,##0.00}");
     }
 
@@ -518,7 +518,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>().Subject;
         series.LabelFormatString.Should().Be("{0}");
         series.TextColor.Should().Be(OxyColor.FromRgb(192, 0, 0));
         series.FontSize.Should().Be(13);

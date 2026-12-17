@@ -163,7 +163,7 @@ public sealed partial class GridViewDrawingObjectThemeTests
         authoredEffect.Should().Contain("DrawShapeThreeDRotationEffect");
         authoredEffect.Should().Contain("DrawShapeOutlineEffect");
         authoredEffect.Should().Contain("GetInnerShadowRect(rect, thickness, offsetX: 1.5, offsetY: 1.5)");
-        authoredEffect.Should().Contain("GetReflectionRect(rect)");
+        authoredEffect.Should().Contain("DrawShapeReflectionEffect(dc, kind, rect, colors)");
     }
 
     [Fact]
