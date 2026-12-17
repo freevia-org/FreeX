@@ -1154,16 +1154,12 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
         var command = ChartWorkflowCommandCatalog.SecondaryAxis;
-        if (!TryGetSelectedChart(command, out var chart))
-            return;
-
-        if (!ChartWorkflowCommandCatalog.CanOpenDialog(chart, command))
+        ExecuteRepeatableChartLayout(ChartWorkflowCaption(command), chart =>
         {
-            RefreshUnsupportedChartWorkflow(command);
-            return;
-        }
-
-        ApplyChartLayout(command, chart, ChartAxisPlanner.PlanSecondaryAxisToggle(chart));
+            if (!ChartWorkflowCommandCatalog.CanOpenDialog(chart, command))
+                return null;
+            return ChartAxisPlanner.PlanSecondaryAxisToggle(chart);
+        }, ChartWorkflowUnsupportedStatus(command));
     }
 
     // ---- Chart Format: shape fill / outline + formatting toggles (real, SetChartLayoutCommand) --------
@@ -1241,20 +1237,13 @@ public sealed partial class MainWindow
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
-        var commandLabel = ChartWorkflowCaption(command);
-        if (!TryGetSelectedChart(commandLabel, out var chart))
-            return;
-
-        if (!ChartAxisPlanner.SupportsAxes(chart.Type))
-        {
-            RefreshShell(UiText.Get(unsupportedStatusResourceKey));
-            return;
-        }
-
         if (command.QuickCommand is not { } quickCommand)
             return;
 
-        ApplyChartLayout(commandLabel, chart, ChartAxisPlanner.PlanQuickCommand(chart, command.UseXAxis, quickCommand));
+        ExecuteRepeatableChartLayout(ChartWorkflowCaption(command), chart =>
+            ChartAxisPlanner.SupportsAxes(chart.Type)
+                ? ChartAxisPlanner.PlanQuickCommand(chart, command.UseXAxis, quickCommand)
+                : null, UiText.Get(unsupportedStatusResourceKey));
     }
 
     private void ExecuteChartAxisPlannedCommand(
@@ -1263,20 +1252,42 @@ public sealed partial class MainWindow
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
-        var commandLabel = ChartWorkflowCaption(command);
-        if (!TryGetSelectedChart(commandLabel, out var chart))
-            return;
-
-        var plan = planner(_session.ActiveSheet, chart, command.UseXAxis);
-        if (plan.Options is not { } options)
+        ExecuteRepeatableChartLayout(ChartWorkflowCaption(command), chart =>
         {
-            RefreshShell(ChartValidationPresentationPlanner
-                .DescribeAxisCommandIssue(plan.Issue, command.UseXAxis)
-                .Resolve(UiText.Get, UiText.Format));
-            return;
+            var plan = planner(_session.ActiveSheet, chart, command.UseXAxis);
+            if (plan.Options is null)
+                throw new ChartAxisPlanningException(ChartValidationPresentationPlanner
+                    .DescribeAxisCommandIssue(plan.Issue, command.UseXAxis).Resolve(UiText.Get, UiText.Format));
+            return plan.Options;
+        }, UiText.Get("ChartLoc_NoAxes"));
+    }
+
+    private sealed class ChartAxisPlanningException(string message) : Exception(message);
+
+    private void ExecuteRepeatableChartLayout(
+        string caption, Func<ChartModel, ChartLayoutOptions?> plan, string unsupportedMessage)
+    {
+        IWorkbookCommand CreateCommand()
+        {
+            var selectedId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart ? _selectedDrawingObjectId : null;
+            var chart = ChartWorkflowTargetPlanner.FindSelectedOrFirstChart(_session.ActiveSheet, selectedId);
+            if (chart is null)
+                return new FailedWorkbookCommand(UiText.Format(ChartWorkflowCommandCatalog.SelectChartBeforeUsingStatusResourceKey, caption));
+            try
+            {
+                return plan(chart) is { } options
+                    ? ChartCommandWorkflowPlanner.BuildLayoutCommand(_session.ActiveSheet.Id, chart, options)
+                    : new FailedWorkbookCommand(unsupportedMessage);
+            }
+            catch (ChartAxisPlanningException ex)
+            {
+                return new FailedWorkbookCommand(ex.Message);
+            }
         }
 
-        ApplyChartLayout(commandLabel, chart, options);
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(CreateCommand);
+        RefreshShell(ChartWorkflowCommandCatalog.DescribeCommandResult(result.Success, caption, result.ErrorMessage)
+            .Resolve(UiText.Get, UiText.Format));
     }
 
 }
