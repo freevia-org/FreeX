@@ -7,7 +7,7 @@ namespace FreeX.App.Presentation.Tests.DataTools;
 public sealed class SubtotalDialogInputParserTests
 {
     [Fact]
-    public void BuildColumnChoices_UsesHeadersFallbackLabelsAndDefaultSelection()
+    public void BuildColumnChoices_UsesHeadersFallbackLabelsAndExcelDefaultSelection()
     {
         var workbook = new Workbook();
         var sheet = workbook.AddSheet("Sheet1");
@@ -19,7 +19,7 @@ public sealed class SubtotalDialogInputParserTests
             new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 3)));
 
         choices.Select(static choice => choice.Header).Should().Equal("Region", "Column B", "Total");
-        choices.Select(static choice => choice.IsSelected).Should().Equal(false, true, true);
+        choices.Select(static choice => choice.IsSelected).Should().Equal(false, false, true); // Excel starts with only the last column checked.
     }
 
     [Fact]

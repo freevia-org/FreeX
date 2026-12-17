@@ -7356,11 +7356,11 @@
   </data>
 
 <data name="DataValidation_AnyValue" xml:space="preserve">
-    <value>Any Value</value>
+    <value>Any value</value>
   </data>
 
 <data name="DataValidation_WholeNumber" xml:space="preserve">
-    <value>Whole Number</value>
+    <value>Whole number</value>
   </data>
 
 <data name="DataValidation_Decimal" xml:space="preserve">
@@ -7380,7 +7380,7 @@
   </data>
 
 <data name="DataValidation_TextLength" xml:space="preserve">
-    <value>Text Length</value>
+    <value>Text length</value>
   </data>
 
 <data name="DataValidation_Custom" xml:space="preserve">
@@ -11964,10 +11964,10 @@
     <value>_Use function:</value>
   </data>
   <data name="Subtotal_AddSubtotalTo" xml:space="preserve">
-    <value>_Add subtotal to:</value>
+    <value>A_dd subtotal to:</value>
   </data>
   <data name="Subtotal_ReplaceCurrentSubtotals" xml:space="preserve">
-    <value>_Replace current subtotals</value>
+    <value>Replace _current subtotals</value>
   </data>
   <data name="Subtotal_PageBreakBetweenGroups" xml:space="preserve">
     <value>_Page break between groups</value>

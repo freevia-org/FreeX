@@ -140,7 +140,8 @@ public static class SubtotalDialogPlanner
             if (string.IsNullOrWhiteSpace(header))
                 header = resolvedText.FormatColumnLabel(CellAddress.NumberToColumnName(absoluteColumn));
 
-            choices.Add(new SubtotalDialogColumnChoice(offset, header, offset != 0));
+            // Excel starts with only the last column checked.
+            choices.Add(new SubtotalDialogColumnChoice(offset, header, offset != 0 && offset == range.ColCount - 1));
         }
 
         return choices.Count == 0
