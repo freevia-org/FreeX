@@ -66,7 +66,8 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         var quickSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartFormatTextTabs.cs"));
         quickSource.Should().Contain("ChartQuickCommandCatalog.SeriesWidth");
         source.Should().NotContain("[\"Series Color\"] = () => RunGuarded(ShowChartSeriesColorDialog)");
-        source.Should().Contain("ChartSeriesFormatPlanner");
+        var dialogSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartFormatDialogs.cs"));
+        dialogSource.Should().Contain("ChartSeriesFormatPlanner");
     }
 
     [Fact]
