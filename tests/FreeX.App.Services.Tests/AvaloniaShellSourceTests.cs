@@ -6025,7 +6025,7 @@ public sealed class AvaloniaShellSourceTests
 
         // The dialog gathers options and previews via the portable ImportDataPlanner.
         getDataSource.Should().Contain("private void GetDataFromText() => RunGuarded(ShowGetDataDialogAsync);");
-        getDataSource.Should().Contain("ImportDataFilePickerPlanner.BuildTextOpenPickerPlan(UiText.Get(\"GetData_FileTypeName\"))");
+        getDataSource.Should().Contain("ImportDataFilePickerPlanner.BuildImportOpenPickerPlan(UiText.Get(\"GetData_FileTypeName\"), _session.FileAdapters)");
         getDataSource.Should().Contain("AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(");
         getDataSource.Should().Contain("AvaloniaFilePickerOpenRequest.FromDescriptors(");
         getDataSource.Should().NotContain("Patterns = [\"*.csv\", \"*.tsv\", \"*.tab\", \"*.txt\"]");

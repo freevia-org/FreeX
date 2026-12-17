@@ -427,7 +427,7 @@ public sealed class FileWorkflowDedupSourceTests
         wpfSource.Should().NotContain("string[] dataExtensions");
         wpfSource.Should().NotContain("FileDialogFilterBuilder.BuildOpenFilter(adapters)");
 
-        avaloniaSource.Should().Contain("ImportDataFilePickerPlanner.BuildTextOpenPickerPlan(UiText.Get(\"GetData_FileTypeName\"))");
+        avaloniaSource.Should().Contain("ImportDataFilePickerPlanner.BuildImportOpenPickerPlan(UiText.Get(\"GetData_FileTypeName\"), _session.FileAdapters)");
         avaloniaSource.Should().Contain("AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(");
         avaloniaSource.Should().Contain("AvaloniaFilePickerOpenRequest.FromDescriptors(");
         avaloniaSource.Should().NotContain("Patterns = [\"*.csv\", \"*.tsv\", \"*.tab\", \"*.txt\"]");

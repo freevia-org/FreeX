@@ -57,6 +57,21 @@ public static class ImportDataFilePickerPlanner
         string displayName = TextDataPickerDisplayName) =>
         new([new FileDialogPickerTypeDescriptor(displayName, TextImportPatterns)]);
 
+    public static ImportDataOpenPickerPlan BuildImportOpenPickerPlan(
+        string textDisplayName, IEnumerable<IFileAdapter> adapters)
+    {
+        var formats = SelectAdapterImportAdapters(adapters)
+            .SelectMany(adapter => adapter.Formats)
+            .Where(IsAdapterImportFormat);
+        return new(formats
+            .Where(format => !TextImportPatterns.Contains("*" + FileFormatResolver.NormalizeExtension(format.Extension), StringComparer.OrdinalIgnoreCase))
+            .Select(format => new FileDialogPickerTypeDescriptor(
+                format.FormatName, ["*" + FileFormatResolver.NormalizeExtension(format.Extension)]))
+            .Prepend(new FileDialogPickerTypeDescriptor(textDisplayName, TextImportPatterns))
+            .DistinctBy(type => string.Join(";", type.Patterns), StringComparer.OrdinalIgnoreCase)
+            .ToList());
+    }
+
     public static IReadOnlyList<IFileAdapter> SelectAdapterImportAdapters(IEnumerable<IFileAdapter> adapters)
     {
         ArgumentNullException.ThrowIfNull(adapters);
