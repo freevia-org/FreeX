@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Reflection;
+using System.Text;
 using System.Text.RegularExpressions;
 using ClosedXML.Excel;
 using FreeX.Core.Model;
@@ -96,10 +97,7 @@ internal static class XlsxClosedXmlCellMapper
             ? formulaText[1..]
             : formulaText;
 
-        normalized = normalized
-            .Replace("_xlfn.", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("_xlws.", "", StringComparison.OrdinalIgnoreCase)
-            .Replace("_xleta.", "", StringComparison.OrdinalIgnoreCase);
+        normalized = RemoveFormulaPrefixes(normalized);
 
         var dataTableMatch = DataTableFormulaTextPattern.Match(normalized);
         if (dataTableMatch.Success)
@@ -109,6 +107,82 @@ internal static class XlsxClosedXmlCellMapper
 
         return normalized;
     }
+
+    // OOXML prefixes belong to formula identifiers. Quoted strings, sheet names and
+    // structured references can contain the same text as ordinary user data.
+    private static string RemoveFormulaPrefixes(string formula)
+    {
+        if (formula.IndexOf("_xl", StringComparison.OrdinalIgnoreCase) < 0)
+            return formula;
+
+        var result = new StringBuilder(formula.Length);
+        for (var i = 0; i < formula.Length;)
+        {
+            var start = i;
+            var ch = formula[i];
+            if (ch is '"' or '\'')
+            {
+                i++;
+                while (i < formula.Length)
+                {
+                    if (formula[i++] != ch)
+                        continue;
+                    if (i < formula.Length && formula[i] == ch)
+                    {
+                        i++;
+                        continue;
+                    }
+                    break;
+                }
+            }
+            else if (ch == '[')
+            {
+                var depth = 1;
+                i++;
+                while (i < formula.Length && depth > 0)
+                {
+                    var current = formula[i++];
+                    if (current == '\'' && i < formula.Length && "[]'#@".Contains(formula[i]))
+                        i++;
+                    else if (current == '[')
+                        depth++;
+                    else if (current == ']')
+                        depth--;
+                }
+            }
+            else if (IsFormulaNameCharacter(ch))
+            {
+                while (i < formula.Length && IsFormulaNameCharacter(formula[i]))
+                    i++;
+
+                var next = i;
+                while (next < formula.Length && char.IsWhiteSpace(formula[next]))
+                    next++;
+                // An unquoted sheet qualifier is also a name, and must remain intact.
+                if (next >= formula.Length || formula[next] != '!')
+                {
+                    while (start < i)
+                    {
+                        var prefixLength = formula.AsSpan(start, i - start).StartsWith("_xlfn.", StringComparison.OrdinalIgnoreCase) ? 6
+                            : formula.AsSpan(start, i - start).StartsWith("_xlws.", StringComparison.OrdinalIgnoreCase) ? 6
+                            : formula.AsSpan(start, i - start).StartsWith("_xleta.", StringComparison.OrdinalIgnoreCase) ? 7 : 0;
+                        if (prefixLength == 0 || start + prefixLength >= i)
+                            break;
+                        start += prefixLength;
+                    }
+                }
+            }
+            else
+            {
+                i++;
+            }
+            result.Append(formula, start, i - start);
+        }
+        return result.ToString();
+    }
+
+    private static bool IsFormulaNameCharacter(char ch) =>
+        char.IsLetterOrDigit(ch) || ch is '_' or '.' or '\\';
 
     /// <summary>
     /// True when a formula ClosedXML cannot evaluate should fall back to its cached value.
