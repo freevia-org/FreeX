@@ -99,7 +99,19 @@ public static class CellEntryParser
             // constraints while retaining arity-first error precedence.
             FormulaEvaluator.ValidateFormulaEntryAst(parsedFormula);
 
-            return Cell.FromFormula(formula);
+            var formulaCell = Cell.FromFormula(formula);
+
+            // Excel gives a General cell the format the formula implies (=DATE(..) a date,
+            // =PMT(..) currency, =A1+1 the format of A1).
+            if (workbook is not null && IsTargetFormatGeneral(workbook, address) &&
+                FormulaEntryNumberFormatPlanner.Infer(parsedFormula, workbook, address.Sheet) is { } formulaFormat)
+            {
+                var formulaStyle = workbook.GetStyle(GetTargetStyleId(workbook, address)).Clone();
+                formulaStyle.NumberFormat = formulaFormat;
+                formulaCell.StyleId = workbook.RegisterStyle(formulaStyle);
+            }
+
+            return formulaCell;
         }
 
         var value = ParseScalarValue(text, out var inferredNumberFormat);

@@ -120,7 +120,7 @@ public partial class MainWindow
                 await ShowGoToDialogAsync()),
             OpenSelectionPane = Handled<WorkbookApplicationCommandInvocation>(async invocation =>
                 await OpenSelectionPaneDialogAsync()),
-            InsertCopiedCells = Handled(async () => await ShowInsertCellsDialogAsync()),
+            InsertCopiedCells = Handled(async () => await InsertCopiedCellsAsync()),
             InsertCells = Handled(async () => await ShowInsertCellsDialogAsync()),
             InsertRow = Handled<uint>(index => InsertContextRow(index)),
             InsertColumn = Handled<uint>(index => InsertContextColumn(index)),

@@ -47,7 +47,8 @@ public static class InsertCopiedCellsPlanner
         KeyboardInsertDeleteDialogChoice choice,
         bool isCut = false,
         IReadOnlyList<GridRange>? sourceAreas = null,
-        Sheet? sourceSheetOverride = null)
+        Sheet? sourceSheetOverride = null,
+        Workbook? sourceWorkbookOverride = null)
     {
         var insertRange = CreateInsertRange(sheetId, destinationRange.Start, sourceRange);
         IWorkbookCommand insertCommand = choice switch
@@ -106,7 +107,8 @@ public static class InsertCopiedCellsPlanner
             default,
             sourceAreas,
             mergeConditionalFormats: false,
-            sourceSheetOverride: sourceSheetOverride);
+            sourceSheetOverride: sourceSheetOverride,
+            sourceWorkbookOverride: sourceWorkbookOverride);
 
         // Unlike the ordinary Ctrl+V-after-Cut path (ClipboardPastePlanner.ShouldClearCutSourceAfterPaste),
         // this composite always clears the source when isCut is true, with no overlap guard: the clear

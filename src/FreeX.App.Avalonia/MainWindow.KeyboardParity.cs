@@ -258,7 +258,10 @@ public sealed partial class MainWindow
                     ToggleKeyboardSelectionMode(FreeKeyModifiers.Shift);
                     break;
                 case AvaloniaLocalShortcut.InsertCells:
-                    await ShowInsertCellsDialogAsync();
+                    if (_session.HasPendingClipboardMarquee)
+                        await InsertCopiedCellsAsync();
+                    else
+                        await ShowInsertCellsDialogAsync();
                     break;
                 case AvaloniaLocalShortcut.DeleteCells:
                     await ShowDeleteCellsDialogAsync();

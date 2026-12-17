@@ -1816,6 +1816,25 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     // Worksheet structure edits
+    public GridRange? ClipboardSourceRange => _workbookClipboardSession.Content?.SourceRange;
+
+    public WorkbookCellEditResult InsertCopiedCells(KeyboardInsertDeleteDialogChoice choice)
+    {
+        if (_workbookClipboardSession.Content is not { } clipboard)
+            return new WorkbookCellEditResult(false, "Copy or cut cells first.", [], RecalcReport: null);
+
+        var result = ExecuteRepeatableCommandPreservingSelection(() =>
+            InsertCopiedCellsPlanner.CreateCommand(
+                Workbook, ActiveSheet.Id, clipboard.SourceRange, clipboard.Cells, SelectedRange, choice,
+                clipboard.IsCut, clipboard.SourceAreas, clipboard.SourceSheet, clipboard.SourceWorkbook),
+            mayShiftStructuralBoundaries: true);
+        if (result.Success && clipboard.IsCut)
+        {
+            _workbookClipboardSession.CompletePaste(clipboard);
+            result = result with { ClipboardCutMoveCompleted = true };
+        }
+        return result;
+    }
 
     public WorkbookWorksheetStructureResult InsertSelectedCells(InsertCellsShiftDirection direction) =>
         ExecuteSelectedWorksheetStructureOperation(direction == InsertCellsShiftDirection.Right
@@ -3969,6 +3988,16 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult InsertAutoSumFormula(string functionName)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
+
+        if (AutoSumFormulaPlanner.TryCreateBlankSelectionPlans(ActiveSheet, functionName, SelectedRange, out var blankPlans))
+        {
+            var blankResult = _cellEditService.ExecuteEditCommand(
+                Workbook,
+                CreateEditCellsCommand(blankPlans.Select(p => (p.Target, Cell.FromFormula(p.Formula))).ToList()));
+            if (blankResult.Success)
+                ApplySuccessfulEditResult(blankResult, SelectedRange.Start);
+            return blankResult;
+        }
 
         if (!AutoSumFormulaPlanner.TryCreatePlan(ActiveSheet, functionName, SelectedRange, out var plan))
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
@@ -8162,7 +8191,9 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
-        return new WorkbookClipboardSnapshot(range, cells, pictureCells, text, isCut);
+        return new WorkbookClipboardSnapshot(range, cells, pictureCells, text, isCut,
+            SourceSheet: sheet is null ? null : ClipboardRichContentSnapshot.Capture(sheet, range),
+            SourceWorkbook: Workbook);
     }
 
     private List<(CellAddress Source, PictureCellSnapshot Snapshot)> CapturePictureCells(

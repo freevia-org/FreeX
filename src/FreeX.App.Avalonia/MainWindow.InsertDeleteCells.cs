@@ -14,6 +14,32 @@ public sealed partial class MainWindow
 {
     private static AvaloniaCompactDialogChromeStyle InsertDeleteCellsDialogChromeStyle => new(FormulaBarFontFamily);
 
+    private async Task InsertCopiedCellsAsync()
+    {
+        if (!TryCommitPendingFormulaEdit() || _session.ClipboardSourceRange is not { } source)
+            return;
+
+        KeyboardInsertDeleteDialogChoice choice;
+        if (SelectionRangeService.IsWholeRowSelection(source))
+            choice = KeyboardInsertDeleteDialogChoice.EntireRow;
+        else if (SelectionRangeService.IsWholeColumnSelection(source))
+            choice = KeyboardInsertDeleteDialogChoice.EntireColumn;
+        else
+        {
+            var selection = await ShowShiftDirectionAsync(CellShiftDialogMode.Insert);
+            if (selection is null)
+                return;
+            choice = CellShiftDialogPlanner.ToKeyboardChoice(CellShiftDialogMode.Insert, selection.Value);
+        }
+
+        var result = _session.InsertCopiedCells(choice);
+        if (result.ClipboardCutMoveCompleted)
+            await InvalidateOsClipboardAfterCutMoveAsync();
+        if (result.Success && !_session.HasPendingClipboardMarquee)
+            SetClipboardMarquee(null, isCut: false);
+        RefreshShell(result.Success ? "Inserted copied cells" : result.ErrorMessage ?? "Could not insert copied cells.");
+    }
+
     // Home ▸ Cells ▸ Insert Cells / Delete Cells (parity gap: the ribbon buttons were no-ops). A small
     // shift-direction dialog mirrors Excel's prompt; WorkbookSession owns portable command
     // construction, grouped-sheet targeting, repeat behavior, and selection preservation.
