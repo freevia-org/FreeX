@@ -86,7 +86,10 @@ public partial class MainWindow
             }
 
             if (focused is MenuItem || (focused is ButtonBase && RibbonTabs.IsAncestorOf(focused)))
-                SheetGrid.Focus();
+            {
+                if (!TryFocusRenamingSheetTabEditor())
+                    SheetGrid.Focus();
+            }
         });
     }
 
@@ -106,7 +109,11 @@ public partial class MainWindow
 
         _returnGridFocusAfterKeyTipUntil = 0;
         e.Handled = true;
-        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () => SheetGrid.Focus());
+        Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.Input, () =>
+        {
+            if (!TryFocusRenamingSheetTabEditor())
+                SheetGrid.Focus();
+        });
     }
 
     private static T? FindAncestor<T>(DependencyObject? element) where T : DependencyObject

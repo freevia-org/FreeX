@@ -841,6 +841,17 @@ public partial class MainWindow
             return;
         }
 
+        // Like Excel, a single active cell stands for its current region, which gets selected.
+        if (range.RowCount == 1 && range.ColCount == 1 &&
+            SelectionRangeService.GetCurrentRegion(sheet, range.Start) is { } region &&
+            (region.RowCount > 1 || region.ColCount > 1))
+        {
+            range = region;
+            SetSelectedRangesIfChanged(null);
+            SheetGrid.SelectedRange = region;
+            SynchronizeWorkbookSessionSelection();
+        }
+
         if (!SubtotalPlanner.TryCreateSourceRange(
                 sheet,
                 range,

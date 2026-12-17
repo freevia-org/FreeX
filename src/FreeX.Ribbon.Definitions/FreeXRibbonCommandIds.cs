@@ -80,6 +80,7 @@ public static class FreeXRibbonCommandIds
     public const string FormulasMoreFunctions = "formulas.moreFunctions";
     public const string FormulasRemoveArrows = "formulas.removeArrows";
     public const string FormulasRemoveAllArrows = "formulas.removeArrows.all";
+    public const string FormulasDefineNameDefine = "formulas.defineName.define";
     public const string FormulasRemovePrecedentArrows = "formulas.removeArrows.precedent";
     public const string FormulasRemoveDependentArrows = "formulas.removeArrows.dependent";
     public const string FormulasErrorCheckingRun = "formulas.errorChecking.run";

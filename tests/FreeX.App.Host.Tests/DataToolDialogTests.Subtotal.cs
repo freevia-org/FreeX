@@ -72,7 +72,7 @@ public sealed partial class DataToolDialogTests
 
         SubtotalDialog.BuildColumnChoices(sheet, range).Should().Equal(
             new SubtotalColumnChoice(0, "Region", false),
-            new SubtotalColumnChoice(1, "Sales", true),
+            new SubtotalColumnChoice(1, "Sales", false),
             new SubtotalColumnChoice(2, UiText.Format("Subtotal_ColumnLabel", "D"), true));
     }
 
