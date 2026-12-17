@@ -14,9 +14,10 @@ public static partial class BuiltInFunctions
     private static ScalarValue FactScalar(ScalarValue value)
     {
         var n = ToNumber(value);
-        if (!double.IsFinite(n) || n < 0) return ErrorValue.Num;
+        // Check the double before converting to int. Large finite values can overflow
+        // the conversion and otherwise fall through the loop as if they were zero.
+        if (!double.IsFinite(n) || n < 0 || n >= 171) return ErrorValue.Num;
         int ni = (int)Math.Truncate(n);
-        if (ni > 170) return ErrorValue.Num; // Excel limit; 171! overflows double
         double result = 1;
         for (int i = 2; i <= ni; i++) result *= i;
         return new NumberValue(result);
@@ -116,10 +117,16 @@ public static partial class BuiltInFunctions
         if (dk == 0) return new NumberValue(1);
         if (dk == 1) return new NumberValue(dn);
         if (dn > int.MaxValue || dk > int.MaxValue) return ErrorValue.Num;
+        // Even the smallest possible nPk is at least k!. Beyond 170 it
+        // overflows, and looping over a large requested k can stall calculation.
+        if (dk > 170) return ErrorValue.Num;
         int n = (int)dn; int k = (int)dk;
         double result = 1;
         for (int i = 0; i < k; i++)
+        {
             result *= (n - i);
+            if (!double.IsFinite(result)) return ErrorValue.Num;
+        }
         return NumberResult(result);
     }
 
