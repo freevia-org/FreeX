@@ -25,6 +25,7 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         source.Should().Contain("ChartQuickCommandCatalog.SecondaryAxisSeries");
         source.Should().Contain("private void ExecuteChartQuickCommand(");
         source.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
+        source.Should().Contain("_session.ExecuteRepeatableCommandPreservingSelection(");
         source.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         source.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");

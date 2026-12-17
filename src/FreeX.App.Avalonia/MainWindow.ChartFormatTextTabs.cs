@@ -1,4 +1,5 @@
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -122,24 +123,28 @@ public sealed partial class MainWindow
 
         var commandLabel = UiText.Get(command.TitleResourceKey);
 
-        var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
-            ? _selectedDrawingObjectId
-            : null;
-        var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
-            _session.ActiveSheet.Id,
-            _session.ActiveSheet,
-            selectedChartId,
-            ChartWorkflowTargetPolicy.SelectedOrFirst,
-            command);
-        if (!plan.CanExecute)
+        ChartLayoutCommandPlan PlanCommand()
         {
-            RefreshShell(plan.Issue == ChartLayoutCommandIssue.MissingChart
+            var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
+                ? _selectedDrawingObjectId
+                : null;
+            return ChartCommandWorkflowPlanner.PlanQuickCommand(
+                _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                ChartWorkflowTargetPolicy.SelectedOrFirst, command);
+        }
+
+        var initialPlan = PlanCommand();
+        if (!initialPlan.CanExecute)
+        {
+            RefreshShell(initialPlan.Issue == ChartLayoutCommandIssue.MissingChart
                 ? UiText.Format(ChartWorkflowCommandCatalog.SelectChartBeforeUsingStatusResourceKey, commandLabel)
                 : unsupportedMessage ?? ChartQuickUnsupportedStatus(command));
             return;
         }
 
-        var result = _session.ExecuteReviewCommand(plan.Command!);
+        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
+            PlanCommand().Command as IWorkbookCommand ?? new FailedWorkbookCommand(
+                unsupportedMessage ?? ChartQuickUnsupportedStatus(command)));
         RefreshShell(ChartWorkflowCommandCatalog
             .DescribeCommandResult(result.Success, commandLabel, result.ErrorMessage)
             .Resolve(UiText.Get, UiText.Format));
