@@ -358,7 +358,7 @@ public sealed partial class MainWindowSourceHygieneTests
         startupSource.Should().Contain("TryApplyDeclarativeRibbon();");
         startupSource.IndexOf("TryApplyDeclarativeRibbon();", StringComparison.Ordinal).Should().BeLessThan(
             startupSource.IndexOf("ApplyOptionsToView();", StringComparison.Ordinal));
-        declarativeSource.Should().Contain("FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get)");
+        declarativeSource.Should().Contain("FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get,");
         compositionSource.Should().Contain("HomeNumberFormatGalleryPlanner.Choices");
         startupSource.Should().Contain("CreateNewWorkbook();");
         startupSource.Should().NotContain("UpdateRibbonCompactMode");

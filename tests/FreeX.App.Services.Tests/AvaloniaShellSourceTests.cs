@@ -3685,7 +3685,8 @@ public sealed class AvaloniaShellSourceTests
         dataValidationMenuIndex.Should().BeGreaterThan(subtotalMenuIndex);
 
         source.Should().Contain("private async Task ShowSubtotalDialogAsync()");
-        source.Should().Contain("var selection = await ShowSubtotalInputDialogAsync();");
+        source.Should().Contain("_session.ExpandSingleCellSelectionToCurrentRegion()");
+        source.Should().Contain("var selection = await ShowSubtotalInputDialogAsync(sourceRange);");
         source.Should().Contain("_session.RemoveSelectedRangeSubtotals()");
         source.Should().Contain("_session.ExecuteSubtotalOptions(selection.ToInputOptions())");
         source.Should().Contain("private async Task<SubtotalDialogPlanResult?> ShowSubtotalInputDialogAsync(");

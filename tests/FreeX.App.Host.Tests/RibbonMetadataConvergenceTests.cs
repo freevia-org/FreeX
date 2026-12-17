@@ -63,7 +63,7 @@ public sealed class RibbonMetadataConvergenceTests
         ribbonTabs.Elements(presentation + "TabItem").Should().BeEmpty();
 
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.RibbonDeclarative.cs");
-        source.Should().Contain("FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get)");
+        source.Should().Contain("FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get,");
         source.Should().Contain("BuildRibbonTabShells(definition)");
         source.Should().Contain("foreach (var tab in definition.Tabs)");
         source.Should().Contain("RibbonMetadata.SetCatalogId(item, tab.Id)");

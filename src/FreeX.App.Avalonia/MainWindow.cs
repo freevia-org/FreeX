@@ -23719,7 +23719,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var selection = await ShowSubtotalInputDialogAsync();
+        var range = _session.ExpandSingleCellSelectionToCurrentRegion();
+        RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+        if (!SubtotalPlanner.TryCreateSourceRange(_session.ActiveSheet, range, out var sourceRange, out var error,
+                requireCompleteTableShape: false))
+        {
+            ShowEditIssue(error ?? SubtotalPlanner.NoOccupiedDataMessage);
+            return;
+        }
+        var selection = await ShowSubtotalInputDialogAsync(sourceRange);
         if (selection is null)
             return;
 
@@ -24156,6 +24164,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
+        _session.ExpandSingleCellSelectionToCurrentRegion();
+        RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
         var plan = await ShowRemoveDuplicatesInputDialogAsync();
         if (plan is null)
             return;

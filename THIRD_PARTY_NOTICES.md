@@ -1,7 +1,7 @@
 # Third-Party Notices
 
 This file summarizes third-party NuGet packages referenced by the FreeX
-solution after restore on 2026-12-09. Each package remains governed by its own
+solution after restore on 2026-12-17. Each package remains governed by its own
 license. This notice does not change those license terms.
 
 See [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for bundled common
@@ -10,8 +10,8 @@ license text and package-provided license text found in the restored packages.
 ## Audit Status
 
 - Audit command: `dotnet restore FreeX.slnx --disable-parallel -v:minimal`.
-- Restored package inventory: 95 unique package names (100 name/version
-  identities) across 125 `project.assets.json` files (plus
+- Restored package inventory: 96 unique package names (101 name/version
+  identities) across 140 `project.assets.json` files (plus
   Microsoft.NET.ILLink.Tasks, which restores only for trimmed publishes).
 - Coverage: every restored package is listed below.
 - Runtime package posture: the publishable app dependency set is covered by
@@ -32,7 +32,7 @@ license text and package-provided license text found in the restored packages.
 
 ## Commercial-Use Note
 
-FluentAssertions 8.9.0 is a test/development dependency only; it is not part of
+FluentAssertions 8.11.0 is a test/development dependency only; it is not part of
 the application runtime publish output. Versions 8 and later require a paid
 license for commercial use. Before using the test suite in a commercial
 organization or distributing it for commercial use, replace this dependency,
@@ -69,25 +69,25 @@ obtained.
 | DocumentFormat.OpenXml.Framework | 3.1.1 | MIT | https://github.com/dotnet/Open-XML-SDK |
 | DocumentFormat.OpenXml.Framework | 3.5.1 | MIT | https://github.com/dotnet/Open-XML-SDK |
 | Enums.NET | 5.0.0 | MIT | https://github.com/TylerBrinkley/Enums.NET |
-| ExcelDataReader | 3.8.0 | MIT | https://github.com/ExcelDataReader/ExcelDataReader |
+| ExcelDataReader | 3.9.0 | MIT | https://github.com/ExcelDataReader/ExcelDataReader |
 | ExcelNumberFormat | 1.1.0 | MIT | https://github.com/andersnm/ExcelNumberFormat |
-| ExtendedNumerics.BigDecimal | 2025.1001.2.129 | MIT | https://www.nuget.org/packages/ExtendedNumerics.BigDecimal/ |
+| ExtendedNumerics.BigDecimal | 3004.0.1.330 | MIT | https://www.nuget.org/packages/ExtendedNumerics.BigDecimal/ |
 | HarfBuzzSharp | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | HarfBuzzSharp.NativeAssets.Linux | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | HarfBuzzSharp.NativeAssets.macOS | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | HarfBuzzSharp.NativeAssets.WebAssembly | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | HarfBuzzSharp.NativeAssets.Win32 | 8.3.1.3 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
-| LibVLCSharp | 3.10.0 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
-| LibVLCSharp.Avalonia | 3.10.0 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
+| LibVLCSharp | 3.10.2 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
+| LibVLCSharp.Avalonia | 3.10.2 | LGPL-2.1-or-later | https://code.videolan.org/videolan/LibVLCSharp |
 | MathNet.Numerics.Signed | 5.0.0 | MIT | https://numerics.mathdotnet.com/ |
-| Microsoft.Extensions.DependencyInjection | 10.0.7 | MIT | https://dot.net/ |
+| Microsoft.Extensions.DependencyInjection | 11.0.1 | MIT | https://dot.net/ |
 | Microsoft.Extensions.DependencyInjection.Abstractions | 8.0.2 | MIT | https://dot.net/ |
-| Microsoft.Extensions.DependencyInjection.Abstractions | 10.0.7 | MIT | https://dot.net/ |
-| Microsoft.Extensions.Logging | 10.0.7 | MIT | https://dot.net/ |
+| Microsoft.Extensions.DependencyInjection.Abstractions | 11.0.1 | MIT | https://dot.net/ |
+| Microsoft.Extensions.Logging | 11.0.1 | MIT | https://dot.net/ |
 | Microsoft.Extensions.Logging.Abstractions | 8.0.3 | MIT | https://dot.net/ |
-| Microsoft.Extensions.Logging.Abstractions | 10.0.7 | MIT | https://dot.net/ |
-| Microsoft.Extensions.Options | 10.0.7 | MIT | https://dot.net/ |
-| Microsoft.Extensions.Primitives | 10.0.7 | MIT | https://dot.net/ |
+| Microsoft.Extensions.Logging.Abstractions | 11.0.1 | MIT | https://dot.net/ |
+| Microsoft.Extensions.Options | 11.0.1 | MIT | https://dot.net/ |
+| Microsoft.Extensions.Primitives | 11.0.1 | MIT | https://dot.net/ |
 | Microsoft.IO.RecyclableMemoryStream | 4.0.1 | MIT | https://github.com/Microsoft/Microsoft.IO.RecyclableMemoryStream |
 | Microsoft.Win32.SystemEvents | 10.0.0 | MIT | https://dot.net/ |
 | MicroCom.Runtime | 0.11.4 | MIT |  |
@@ -112,6 +112,7 @@ obtained.
 | SkiaSharp.NativeAssets.macOS | 4.159.0 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | SkiaSharp.NativeAssets.WebAssembly | 3.119.4 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
 | SkiaSharp.NativeAssets.Win32 | 4.159.0 | MIT | https://go.microsoft.com/fwlink/?linkid=868515 |
+| System.Diagnostics.DiagnosticSource | 11.0.1 | MIT | https://dot.net/ |
 | System.IO.Packaging | 8.0.1 | MIT | https://dot.net/ |
 | System.IO.Packaging | 10.0.2 | MIT | https://dot.net/ |
 | System.Drawing.Common | 10.0.0 | MIT | https://dot.net/ |
@@ -134,7 +135,7 @@ obtained.
 | Package | Version | License | Project |
 | --- | --- | --- | --- |
 | coverlet.collector | 10.1.1 | MIT | https://github.com/coverlet-coverage/coverlet |
-| FluentAssertions | 8.9.0 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
+| FluentAssertions | 8.11.0 | Package license file | https://xceed.com/products/unit-testing/fluent-assertions/ |
 | Microsoft.CodeCoverage | 17.14.1 | MIT | https://github.com/microsoft/vstest |
 | Microsoft.NET.ILLink.Tasks | 10.0.8 | MIT | https://dot.net/ |
 | Microsoft.NET.Test.Sdk | 17.14.1 | MIT | https://github.com/microsoft/vstest |

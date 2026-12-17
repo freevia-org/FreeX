@@ -1112,7 +1112,7 @@ public sealed partial class MainWindowSourceHygieneTests
         ribbon.Should().Contain(".Medium(\"Column Chart\", \"Column\"");
         ribbon.Should().Contain(".Medium(\"Line Chart\", \"Line\"");
         ribbon.Should().Contain(".Medium(\"Pie Chart\", \"Pie\"");
-        source.Should().Contain("private void InsertChartOfType(ChartType type)");
+        source.Should().MatchRegex(@"private void InsertChartOfType\(\s*ChartType type[,)]");
         source.Should().Contain("ChartAuthoringPlanner.CanAuthor(type)");
         source.Should().Contain("ChartCommandWorkflowPlanner.CreateEmbeddedChartPlan(");
         source.Should().Contain("UpdateViewport();");
