@@ -29,7 +29,7 @@ public sealed partial class PivotWorkflowDialogTests
             "InsertChartDialog.CreateAllChartsPanel(_categoryList, _subtypeGallery",
             "ApplyFieldAutomation(_styleGallery, PivotChartOptionsDialogFieldId.ChartStyle)",
             "AddCombo(selectionPanel, UiText.Get(\"PivotFieldGrouping_FieldLabel\"), _fieldBox",
-            "AddCombo(groupingPanel, UiText.Get(\"PivotFieldGrouping_GroupByLabel\"), _groupingBox",
+            "PivotDialogLayout.AddLabeledControl(groupingPanel, UiText.Get(\"PivotFieldGrouping_GroupByLabel\"), _groupingBox",
             "AddTextBox(rangePanel, UiText.Get(\"PivotFieldGrouping_StartingAtLabel\"), _startBox",
             "AddTextBox(rangePanel, UiText.Get(\"PivotFieldGrouping_EndingAtLabel\"), _endBox",
             "AddTextBox(rangePanel, UiText.Get(\"PivotFieldGrouping_ByLabel\"), _intervalBox",
