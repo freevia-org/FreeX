@@ -54,8 +54,8 @@ public sealed class ConditionalFormatPresetGalleryPlannerTests
             "Bottom 10%",
             "Above Average",
             "Below Average",
-            "Data Bars",
-            "Color Scales",
+            "Data Bar More Rules",
+            "Color Scale More Rules",
             "3 Arrows",
             "3 Arrows (Gray)",
             "4 Arrows",
@@ -89,8 +89,8 @@ public sealed class ConditionalFormatPresetGalleryPlannerTests
         items.Where(item => item.Kind == ConditionalFormatPopupCatalogItemKind.IconSetGallery)
             .Should()
             .OnlyContain(item => item.IconSetStyle != null);
-        items.Single(item => item.CommandId == "Data Bars").Kind.Should().Be(ConditionalFormatPopupCatalogItemKind.DataBarGallery);
-        items.Single(item => item.CommandId == "Color Scales").Kind.Should().Be(ConditionalFormatPopupCatalogItemKind.ColorScaleGallery);
+        items.Single(item => item.CommandId == "Data Bar More Rules").Kind.Should().Be(ConditionalFormatPopupCatalogItemKind.DataBarGallery);
+        items.Single(item => item.CommandId == "Color Scale More Rules").Kind.Should().Be(ConditionalFormatPopupCatalogItemKind.ColorScaleGallery);
         items.Single(item => item.CommandId == "More Rules").Kind.Should().Be(ConditionalFormatPopupCatalogItemKind.RuleDialog);
     }
 

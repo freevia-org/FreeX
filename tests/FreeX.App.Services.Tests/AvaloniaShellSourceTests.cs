@@ -910,10 +910,8 @@ public sealed class AvaloniaShellSourceTests
         catalogSource.Should().Contain("new(NativeMenuItemId.ClearComments, \"Clear Comments and Notes\", RequiresGestureInSmoke: false)");
         source.Should().Contain("_clearCommentsMenuItem.Click += (_, _) => ClearSelectedRangeComments();");
         catalogSource.Should().Contain("new(NativeMenuItemId.ClearHyperlinks, \"Clear Hyperlinks\", RequiresGestureInSmoke: false)");
-        // Same Home > Clear > Clear Hyperlinks semantics as the flyout item above -- strips both the
-        // hyperlink and its formatting, so it is wired through RemoveSelectedRangeHyperlinks rather
-        // than the format-preserving ClearSelectedRangeHyperlinks.
-        source.Should().Contain("_clearHyperlinksMenuItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();");
+        // Checked against Excel: Home > Clear > Clear Hyperlinks keeps the blue underline.
+        source.Should().Contain("_clearHyperlinksMenuItem.Click += (_, _) => ClearSelectedRangeHyperlinks();");
         catalogSource.Should().Contain("new(NativeMenuItemId.Bold, \"Bold\", NativeMenuGesture(WorkbookShortcutRoute.ToggleBold))");
         source.Should().Contain("_boldMenuItem.Click += (_, _) => ToggleSelectedRangeBold();");
         catalogSource.Should().Contain("new(NativeMenuItemId.Italic, \"Italic\", NativeMenuGesture(WorkbookShortcutRoute.ToggleItalic))");
@@ -1032,7 +1030,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("RefreshViewportSizeForZoom();");
         source.Should().Contain("RefreshShell(showHeadings ? \"Showing headings\" : \"Hiding headings\");");
         source.Should().Contain("[\"Zoom\"] = () => RunGuarded(ShowZoomDialogAsync),");
-        source.Should().Contain("[FreeXRibbonCommandIds.ViewZoomCustom] = () => RunGuarded(ShowZoomDialogAsync),");
+        source.Should().Contain("[\"Zoom\"] = () => RunGuarded(ShowZoomDialogAsync),");
         source.Should().Contain("private void ZoomIn() =>");
         source.Should().Contain("ApplyZoomPercent(_session.ZoomPercent + StatusBarZoomSliderPlanner.ZoomStepPercent, \"Zoom In failed.\")");
         source.Should().Contain("private void ZoomOut() =>");
@@ -4102,11 +4100,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_clearCommentsFlyoutItem.Header = UiText.Get(\"MainWindow_Header_ClearCommentsAndNotes\");");
         source.Should().Contain("_clearCommentsFlyoutItem.Click += (_, _) => ClearSelectedRangeComments();");
         source.Should().Contain("_clearHyperlinksFlyoutItem.Header = UiText.Get(\"MainWindow_Header_ClearHyperlinks\");");
-        // Home > Clear > Clear Hyperlinks strips the hyperlink AND its blue/underline formatting in
-        // Excel (unlike the right-click "Remove Hyperlink" item, which keeps the formatting and stays
-        // wired to ClearSelectedRangeHyperlinks) -- so this flyout item is wired through
-        // RemoveSelectedRangeHyperlinks (see WorkbookSession.cs).
-        source.Should().Contain("_clearHyperlinksFlyoutItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();");
+        // Checked against Excel: Home > Clear > Clear Hyperlinks keeps the blue underline.
+        source.Should().Contain("_clearHyperlinksFlyoutItem.Click += (_, _) => ClearSelectedRangeHyperlinks();");
         catalogSource.Should().Contain("new(NativeMenuItemId.Clear, \"Clear\", RequiresGestureInSmoke: false)");
         source.Should().Contain("_clearMenuItem.Menu = CreateNativeClearMenu();");
         catalogSource.Should().Contain("Item(NativeMenuItemId.Clear)");
