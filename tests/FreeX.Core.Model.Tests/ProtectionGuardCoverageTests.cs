@@ -815,6 +815,9 @@ public class ProtectionGuardCoverageTests
             ["SetColumnWidthCommand"] = (wb, sheet) =>
                 new SetColumnWidthCommand(sheet.Id, 1, 1, 20),
 
+            ["SetDefaultColumnWidthCommand"] = (wb, sheet) =>
+                new SetDefaultColumnWidthCommand(sheet.Id, 12),
+
             ["SetRowsHiddenCommand"] = (wb, sheet) =>
                 new SetRowsHiddenCommand(sheet.Id, 1, 1, hidden: true),
 
