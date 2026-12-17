@@ -14284,9 +14284,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>На цьому аркуші немає коментарів.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Без прихованих аркушів.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Адаптери імпорту недоступні.</value>
   </data>
@@ -15693,7 +15690,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15708,7 +15705,7 @@
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15729,7 +15726,7 @@
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

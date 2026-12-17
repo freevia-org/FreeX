@@ -2077,14 +2077,21 @@ public partial class MainWindow
     {
         var tab = GetContextMenuTab(sender);
         if (tab == null) return;
+        MoveOrCopySheet(tab.Id);
+    }
 
-        var dialog = new MoveOrCopySheetDialog(_workbook, tab.Id) { Owner = this };
+    /// <summary>Home > Format > Move or Copy Sheet (Alt H O M) acts on the active sheet.</summary>
+    private void FormatMoveOrCopySheetMenuItem_Click(object sender, RoutedEventArgs e) => MoveOrCopySheet(_currentSheetId);
+
+    private void MoveOrCopySheet(SheetId sheetId)
+    {
+        var dialog = new MoveOrCopySheetDialog(_workbook, sheetId) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
         SynchronizeWorkbookSessionSelection();
         var result = _session.MoveOrCopySelectedSheets(
-            tab.Id,
+            sheetId,
             dialog.Result.InsertBeforeIndex,
             dialog.Result.CreateCopy);
         if (!result.Success)
@@ -2152,13 +2159,9 @@ public partial class MainWindow
     private void UnhideSheet()
     {
         var hiddenSheets = _workbook.Sheets.Where(s => s.IsHidden && !s.IsVeryHidden).ToList();
+        // Excel greys Unhide Sheet out when nothing is hidden, so the command quietly does nothing.
         if (hiddenSheets.Count == 0)
-        {
-            _messageService.ShowInfo(
-                UiText.Get("MainWindowMessage_NoHiddenSheets"),
-                UiText.Get("MainWindowMessage_UnhideSheetTitle"));
             return;
-        }
 
         var dialog = new UnhideSheetDialog(hiddenSheets.Select(sheet => sheet.Name)) { Owner = this };
         if (dialog.ShowDialog() != true)

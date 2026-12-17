@@ -1322,6 +1322,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Row Height"] = () => RunGuarded(ShowRowHeightDialogAsync),
                     ["AutoFit Row Height"] = AutoFitSelectedRowHeight,
                     ["Column Width"] = () => RunGuarded(ShowColumnWidthDialogAsync),
+                    ["Default Width"] = () => RunGuarded(ShowDefaultColumnWidthDialogAsync),
+                    ["Move or Copy Sheet"] = ShowMoveOrCopySheetDialog,
                     ["AutoFit Column Width"] = AutoFitSelectedColumnWidth,
                     // Home ▸ Cells ▸ Format ▸ Hide & Unhide (ids from HomeRibbonMenus.Format) → shared
                     // Set{Rows,Columns}HiddenCommand on the current selection.
@@ -10496,7 +10498,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _isApplyingFormulaBoxText = true;
         try
         {
-            ApplyTextBoxEdit(editor, edit);
+            // Excel leaves the caret after the cycled reference (nothing selected).
+            ApplyTextBoxEdit(editor, edit with { SelectionStart = edit.SelectionStart + edit.SelectionLength, SelectionLength = 0 });
             SynchronizeFormulaEditors(editor);
         }
         finally

@@ -7744,9 +7744,6 @@ Changing cell value: {2}</value>
   <data name="FormatCells_Style" xml:space="preserve">
     <value>_Style:</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>No hidden sheets.</value>
-  </data>
   <data name="DataValidation_ErrorAlert" xml:space="preserve">
     <value>_Error Alert</value>
   </data>
@@ -10403,7 +10400,7 @@ Saved PDF file:&#xD;
     <value>Label Filter</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="ThreadedComment_EditCommentAutomationName" xml:space="preserve">
     <value>Edit comment</value>
@@ -15962,7 +15959,7 @@ Continue saving?</value>
     <value>Angle Clockwise</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="FindReplace_FindAll" xml:space="preserve">
     <value>F_ind All</value>
@@ -17187,7 +17184,7 @@ Continue saving?</value>
     <value>4 Arrows</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>
@@ -17503,6 +17500,12 @@ Continue saving?</value>
   </data>
   <data name="Backstage_Info_ByteSizeWithUnitFormat" xml:space="preserve">
     <value>{0} {1} ({2} bytes)</value>
+  </data>
+  <data name="Remaining_StandardWidth" xml:space="preserve">
+    <value>Standard Width</value>
+  </data>
+  <data name="Remaining_StandardColumnWidth" xml:space="preserve">
+    <value>_Standard column width:</value>
   </data>
   <data name="Remaining_ColumnWidth2" xml:space="preserve">
     <value>Column _width:</value>
