@@ -133,10 +133,10 @@ public sealed class ColumnWidthDialog : Window
 
     public ColumnWidthDialogResult Result { get; private set; } = new(WorksheetDimensionDialogPlanner.DefaultColumnWidth);
 
-    public ColumnWidthDialog(double width = 8)
+    public ColumnWidthDialog(double width = 8, bool standardWidth = false)
     {
         Result = new ColumnWidthDialogResult(width);
-        Title = UiText.Get("Remaining_ColumnWidth");
+        Title = UiText.Get(standardWidth ? "Remaining_StandardWidth" : "Remaining_ColumnWidth");
         Width = 320;
         Height = 150;
         WindowStartupLocation = WindowStartupLocation.CenterOwner;
@@ -146,7 +146,7 @@ public sealed class ColumnWidthDialog : Window
         AutomationProperties.SetName(_widthBox, UiText.Get("Remaining_ColumnWidth"));
         AutomationProperties.SetAutomationId(_widthBox, "ColumnWidthBox");
         AutomationProperties.SetHelpText(_widthBox, UiText.Get("Remaining_EnterAColumnWidthFrom0To255"));
-        Content = ObjectSizeDialog.CreateSingleInputContent(UiText.Get("Remaining_ColumnWidth2"), _widthBox, Accept);
+        Content = ObjectSizeDialog.CreateSingleInputContent(UiText.Get(standardWidth ? "Remaining_StandardColumnWidth" : "Remaining_ColumnWidth2"), _widthBox, Accept);
         Loaded += (_, _) => FocusInitialKeyboardTarget();
     }
 

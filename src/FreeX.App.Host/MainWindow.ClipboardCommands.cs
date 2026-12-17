@@ -1479,7 +1479,13 @@ public partial class MainWindow
         if (_workbookClipboardSession.Content is not { } clip || SheetGrid.SelectedRange is not { } range)
             return;
 
-        if (!TryShowCellShiftDialog(CellShiftDialogMode.Insert, out var choice))
+        // Excel inserts copied whole rows/columns straight away; other shapes ask which way to shift.
+        KeyboardInsertDeleteDialogChoice choice;
+        if (SelectionRangeService.IsWholeRowSelection(clip.SourceRange))
+            choice = KeyboardInsertDeleteDialogChoice.EntireRow;
+        else if (SelectionRangeService.IsWholeColumnSelection(clip.SourceRange))
+            choice = KeyboardInsertDeleteDialogChoice.EntireColumn;
+        else if (!TryShowCellShiftDialog(CellShiftDialogMode.Insert, out choice))
             return;
 
         IWorkbookCommand CreateCommand()
