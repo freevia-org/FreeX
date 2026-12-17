@@ -1566,7 +1566,7 @@ function Test-SourceWiring {
                 "NativeMenuItemId.ClearComments => _clearCommentsMenuItem,",
                 "_clearCommentsMenuItem.Click += (_, _) => ClearSelectedRangeComments();",
                 "NativeMenuItemId.ClearHyperlinks => _clearHyperlinksMenuItem,",
-                "_clearHyperlinksMenuItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();",
+                "_clearHyperlinksMenuItem.Click += (_, _) => ClearSelectedRangeHyperlinks();",
                 "=> CreateNativeMenu(NativeMenuCatalog.ClearMenuEntries);",
                 "_clearButton.IsEnabled = isIdle;",
                 "ApplyNativeMenuAvailability(isIdle);",
