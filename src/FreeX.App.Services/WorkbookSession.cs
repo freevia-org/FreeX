@@ -1312,6 +1312,21 @@ public sealed partial class WorkbookSession : IDisposable
         return nextSelection;
     }
 
+    /// <summary>Expand a single cell to its surrounding data region for data commands.</summary>
+    public GridRange ExpandSingleCellSelectionToCurrentRegion()
+    {
+        var range = SelectedRange;
+        if (range.RowCount == 1 && range.ColCount == 1 &&
+            SelectionRangeService.GetCurrentRegion(ActiveSheet, range.Start) is { } region &&
+            (region.RowCount > 1 || region.ColCount > 1))
+        {
+            SelectRange(region);
+            return region;
+        }
+
+        return range;
+    }
+
     public WorkbookNavigationResult GoToCell(CellAddress address) =>
         GoToRange(new GridRange(address, address));
 

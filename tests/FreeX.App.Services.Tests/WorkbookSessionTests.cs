@@ -170,6 +170,32 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void ExpandSingleCellSelectionToCurrentRegion_PreservesExplicitRangesAndWorkbook()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var b2 = new CellAddress(sheet.Id, 2, 2);
+        var c3 = new CellAddress(sheet.Id, 3, 3);
+        sheet.SetCell(b2, new TextValue("Name"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new TextValue("A"));
+        sheet.SetCell(c3, new NumberValue(10));
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.SelectCell(c3);
+
+        var region = session.ExpandSingleCellSelectionToCurrentRegion();
+
+        region.Should().Be(new GridRange(b2, c3));
+        session.SelectedRange.Should().Be(region);
+        session.IsDirty.Should().BeFalse();
+        var explicitRange = new GridRange(b2, new CellAddress(sheet.Id, 3, 2));
+        session.SelectRange(explicitRange);
+        session.ExpandSingleCellSelectionToCurrentRegion().Should().Be(explicitRange);
+        session.SelectedRange.Should().Be(explicitRange);
+    }
+
+    [Fact]
     public void SelectCurrentRegionOrAll_SelectsCurrentRegionThenWholeSheetWithoutDirtyingWorkbook()
     {
         var workbook = CreateWorkbook();
