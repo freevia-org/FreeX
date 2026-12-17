@@ -327,6 +327,12 @@ public partial class MainWindow
     private void FreezeAtSelectionMenuItem_Click(object sender, RoutedEventArgs e)
     {
         if (SheetGrid.SelectedRange is null) return;
+        // Excel's first Freeze Panes item reads "Unfreeze Panes" while panes are frozen (Alt W F F twice).
+        if (_session.GetEffectiveFrozenRows() > 0 || _session.GetEffectiveFrozenCols() > 0)
+        {
+            ApplyFreezePanes(_session.UnfreezePanes);
+            return;
+        }
         ApplyFreezePanes(_session.FreezePanesAtActiveCell);
     }
     private void FreezeTopRowMenuItem_Click(object sender, RoutedEventArgs e)

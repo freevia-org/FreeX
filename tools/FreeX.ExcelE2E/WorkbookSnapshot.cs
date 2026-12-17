@@ -65,6 +65,16 @@ internal sealed class WorkbookSnapshot
             Add("sheet", s, "protected", ws.IsProtected ? "yes" : null);
             Add("sheet", s, "gridlines", ws.ShowGridLines ? null : "hidden");
             Add("sheet", s, "zoom", ws.SheetView.ZoomScale is var z && z != 100 && z != 0 ? z.ToString(CultureInfo.InvariantCulture) : null);
+            var ps = ws.PageSetup;
+            Add("page", s, "orientation", ps.PageOrientation == XLPageOrientation.Landscape ? "landscape" : null);
+            Add("page", s, "margins", $"{ps.Margins.Left:0.##},{ps.Margins.Right:0.##},{ps.Margins.Top:0.##},{ps.Margins.Bottom:0.##},{ps.Margins.Header:0.##},{ps.Margins.Footer:0.##}");
+            Add("page", s, "printArea", ps.PrintAreas.Any() ? string.Join(",", ps.PrintAreas.Select(a => a.RangeAddress.ToString())) : null);
+            Add("page", s, "printGridlines", ps.ShowGridlines ? "yes" : null);
+            Add("page", s, "printHeadings", ps.ShowRowAndColumnHeadings ? "yes" : null);
+            Add("page", s, "fitTo", ps.PagesWide > 0 || ps.PagesTall > 0 ? $"{ps.PagesWide}x{ps.PagesTall}" : null);
+            Add("page", s, "scale", ps.Scale is var sc && sc != 100 && sc != 0 ? sc.ToString(CultureInfo.InvariantCulture) : null);
+            Add("page", s, "center", (ps.CenterHorizontally ? "h" : "") + (ps.CenterVertically ? "v" : "") is { Length: > 0 } cv ? cv : null);
+            Add("page", s, "paper", ps.PaperSize == XLPaperSize.LetterPaper ? null : ps.PaperSize.ToString());
 
             foreach (var merged in ws.MergedRanges.Select(m => m.RangeAddress.ToString()).Order(StringComparer.Ordinal))
             {
