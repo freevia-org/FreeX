@@ -42,7 +42,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.M);
-            harness.HandleKeyTip(Key.I);
+            harness.HandleKeyTip(Key.S);
 
             harness.SelectedRibbonTabHeader.Should().Be("Formulas");
             harness.KeyTipScope.Should().Be("Menu");
@@ -74,14 +74,14 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.WorkbookCalculationMode.Should().Be(WorkbookCalculationMode.Automatic);
 
-            harness.OpenRibbonMenu(Key.M, Key.O);
+            harness.OpenRibbonMenu(Key.M, Key.X);
             harness.ActiveMenuItemGestureText("Manual").Should().Be("M");
             harness.HandleKeyTip(Key.M);
 
             harness.WorkbookCalculationMode.Should().Be(WorkbookCalculationMode.Manual);
             harness.KeyTipScope.Should().Be("None");
 
-            harness.OpenRibbonMenu(Key.M, Key.O);
+            harness.OpenRibbonMenu(Key.M, Key.X);
             harness.ActiveMenuItemGestureText("Automatic").Should().Be("A");
             harness.HandleKeyTip(Key.A);
 

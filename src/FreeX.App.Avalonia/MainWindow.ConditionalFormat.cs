@@ -101,6 +101,22 @@ public sealed partial class MainWindow
             preset));
     }
 
+    /// <summary>Applies a Data Bars or Color Scales gallery rule to the selection.</summary>
+    private void ApplyConditionalFormatGalleryRule(Func<GridRange, ConditionalFormat?> createRule)
+    {
+        if (!TryCommitPendingFormulaEdit())
+            return;
+
+        var ranges = ResolveConditionalFormatSelectionRanges(_session.SelectedRange);
+        if (ranges.Count == 0 || createRule(ranges[0]) is not { } rule)
+            return;
+
+        RunConditionalFormatCommand(ConditionalFormatCommandPlanner.PlanApplyGalleryRule(
+            _session.GetCurrentGroupedEditSheetIds(),
+            ranges,
+            rule));
+    }
+
     /// <summary>Applies an icon-set conditional format of the given catalog style to the selection.</summary>
     private void ApplyConditionalFormatIconSet(string iconSetStyle)
     {
@@ -144,6 +160,18 @@ public sealed partial class MainWindow
         RunConditionalFormatCommand(ConditionalFormatCommandPlanner.PlanClear(
             _session.GetCurrentGroupedEditSheetIds(),
             ResolveConditionalFormatSelectionRanges(range)));
+    }
+
+    /// <summary>Clears every conditional-format rule on the active sheet (one undo step).</summary>
+    private void ClearConditionalFormatsFromEntireSheet()
+    {
+        if (!TryCommitPendingFormulaEdit())
+            return;
+
+        var sheetId = _session.SelectedRange.Start.Sheet;
+        RunConditionalFormatCommand(ConditionalFormatCommandPlanner.PlanClear(
+            _session.GetCurrentGroupedEditSheetIds(),
+            [new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, CellAddress.MaxRow, CellAddress.MaxCol))]));
     }
 
     private IReadOnlyList<GridRange> ResolveConditionalFormatSelectionRanges(GridRange fallbackRange)

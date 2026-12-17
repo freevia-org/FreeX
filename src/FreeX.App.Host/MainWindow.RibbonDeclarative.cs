@@ -428,7 +428,16 @@ public partial class MainWindow
                 _suppressToolbarSync = false;
             }
             if (_wiredRenderedRibbonCombos.Add(numberBox))
+            {
                 numberBox.SelectionChanged += NumberFormatBox_SelectionChanged;
+                _renderedNumberFormatCombos.Add(numberBox);
+                if (!_numberFormatWindowKeyHandlerAttached)
+                {
+                    // At window level so it runs before the ribbon combo's own class key handling.
+                    AddHandler(PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler(NumberFormatWindow_PreviewKeyDown), handledEventsToo: false);
+                    _numberFormatWindowKeyHandlerAttached = true;
+                }
+            }
         }
 
     }

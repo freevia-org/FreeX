@@ -469,11 +469,102 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         return false;
     }
 
+    private readonly HashSet<ComboBox> _renderedNumberFormatCombos = [];
+    private int _numberFormatKeyboardIndex = -1;
+
+    private bool _numberFormatWindowKeyHandlerAttached;
+
+    private void NumberFormatWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (Keyboard.FocusedElement is not DependencyObject focused)
+            return;
+
+        foreach (var combo in _renderedNumberFormatCombos)
+        {
+            if (ReferenceEquals(focused, combo) || combo.IsAncestorOf(focused))
+            {
+                NumberFormatBox_PreviewKeyDown(combo, e);
+                return;
+            }
+        }
+    }
+
+    private void BeginNumberFormatKeyboardSelection(ComboBox combo)
+    {
+        _numberFormatKeyboardIndex = -1;
+        combo.IsDropDownOpen = false;
+        if (combo.Template?.FindName("PART_EditableTextBox", combo) is TextBox editor)
+        {
+            Keyboard.Focus(editor);
+            editor.SelectAll();
+        }
+    }
+
+    // Excel's Number Format box: Down opens the list without a highlight, then each Down/Up moves
+    // the highlight, Enter applies it and Escape returns to the sheet.
+    private void NumberFormatBox_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (sender is not ComboBox combo)
+            return;
+
+        var count = HomeNumberFormatDropdownPlanner.Options.Count;
+        switch (e.Key)
+        {
+            case Key.Down when !combo.IsDropDownOpen:
+                _numberFormatKeyboardIndex = -1;
+                combo.IsDropDownOpen = true;
+                e.Handled = true;
+                break;
+            case Key.Down:
+                _numberFormatKeyboardIndex = Math.Min(_numberFormatKeyboardIndex + 1, count - 1);
+                HighlightNumberFormatOption(combo);
+                e.Handled = true;
+                break;
+            case Key.Up when combo.IsDropDownOpen:
+                _numberFormatKeyboardIndex = Math.Max(_numberFormatKeyboardIndex - 1, 0);
+                HighlightNumberFormatOption(combo);
+                e.Handled = true;
+                break;
+            case Key.Enter:
+            {
+                var index = combo.IsDropDownOpen ? _numberFormatKeyboardIndex : -1;
+                combo.IsDropDownOpen = false;
+                _numberFormatKeyboardIndex = -1;
+                e.Handled = true;
+                SheetGrid.Focus();
+                if (index >= 0)
+                    ApplyNumberFormatOption(combo, index);
+                break;
+            }
+            case Key.Escape:
+                combo.IsDropDownOpen = false;
+                _numberFormatKeyboardIndex = -1;
+                e.Handled = true;
+                SheetGrid.Focus();
+                break;
+        }
+    }
+
+    private void HighlightNumberFormatOption(ComboBox combo)
+    {
+        if (_numberFormatKeyboardIndex < 0)
+            return;
+
+        if (combo.ItemContainerGenerator.ContainerFromIndex(_numberFormatKeyboardIndex) is ComboBoxItem item)
+        {
+            item.BringIntoView();
+        }
+    }
+
     private void NumberFormatBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (_suppressToolbarSync) return;
         if (sender is not ComboBox combo) return;
-        var selectedIndex = combo.SelectedIndex;
+        ApplyNumberFormatOption(combo, combo.SelectedIndex);
+    }
+
+    private void ApplyNumberFormatOption(ComboBox combo, int selectedIndex)
+    {
         if (selectedIndex < 0 || selectedIndex >= HomeNumberFormatDropdownPlanner.Options.Count) return;
 
         var option = HomeNumberFormatDropdownPlanner.Options[selectedIndex];
@@ -1076,7 +1167,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (sender is not MenuItem { Tag: string style })
             return;
 
-        ApplyDataBarPreset(style);
+        ApplyDataBarPreset(ConditionalFormatPresetGalleryPlanner.DataBarStyleForMenuId(style) ?? style);
     }
 
     private void CfColorScalePresetMenuItem_Click(object sender, RoutedEventArgs e)
@@ -1084,7 +1175,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (sender is not MenuItem { Tag: string style })
             return;
 
-        ApplyColorScalePreset(style);
+        ApplyColorScalePreset(ConditionalFormatPresetGalleryPlanner.ColorScaleStyleForMenuId(style) ?? style);
     }
 
     private void CfIconSetMenuItem_Click(object sender, RoutedEventArgs e)  => ShowCfDialog("Icon Set");
@@ -1108,6 +1199,18 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
         if (!TryExecuteRepeatableCommand(
                 CreateCommand,
+                ConditionalFormatCommandPlanner.ClearRulesCommandLabel,
+                out _))
+            return;
+        ApplyConditionalFormatRefresh(ConditionalFormatStateRefreshPolicy.WorksheetVisualState);
+    }
+    private void CfClearRulesEntireSheetMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        var wholeSheet = new GridRange(
+            new CellAddress(_currentSheetId, 1, 1),
+            new CellAddress(_currentSheetId, CellAddress.MaxRow, CellAddress.MaxCol));
+        if (!TryExecuteRepeatableCommand(
+                () => ConditionalFormatCommandPlanner.PlanClear(CurrentGroupedEditSheetIds(), [wholeSheet]).Command,
                 ConditionalFormatCommandPlanner.ClearRulesCommandLabel,
                 out _))
             return;

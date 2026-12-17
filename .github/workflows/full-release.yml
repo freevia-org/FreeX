@@ -1319,7 +1319,10 @@ jobs:
     env:
       RELEASE_SHA: ${{ needs.resolve.outputs.release_sha }}
     # A dry run rehearses packaging only; nothing is tagged or published.
-    if: ${{ !inputs.dry_run }}
+    # An app-only release skips suite-package, which publication-gate tolerates (it runs with
+    # always()). Without an explicit status check here GitHub would skip this job too, because a
+    # job whose needs chain contains a skipped job is skipped by the implicit success() check.
+    if: ${{ !cancelled() && !inputs.dry_run && needs.publication-gate.result == 'success' }}
     runs-on: ubuntu-latest
     environment: public-preview
     timeout-minutes: 20

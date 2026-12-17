@@ -10,10 +10,10 @@ namespace FreeX.App.Host;
 public sealed class GoToSpecialDialog : Window
 {
     private readonly List<RadioButton> _buttons = [];
-    private readonly CheckBox _numbersBox = new() { Content = UiText.Get("GoToSpecial_Numbers"), IsChecked = true, Margin = new Thickness(0, 0, 18, 4) };
-    private readonly CheckBox _textBox = new() { Content = UiText.Get("GoToSpecial_Text"), IsChecked = true, Margin = new Thickness(0, 0, 18, 4) };
-    private readonly CheckBox _logicalsBox = new() { Content = UiText.Get("GoToSpecial_Logicals"), IsChecked = true, Margin = new Thickness(0, 0, 18, 4) };
-    private readonly CheckBox _errorsBox = new() { Content = UiText.Get("GoToSpecial_Errors"), IsChecked = true, Margin = new Thickness(0, 0, 0, 4) };
+    private readonly CheckBox _numbersBox = new() { Content = new AccessText { Text = UiText.Get("GoToSpecial_Numbers") }, IsChecked = true, Margin = new Thickness(0, 0, 18, 4) };
+    private readonly CheckBox _textBox = new() { Content = new AccessText { Text = UiText.Get("GoToSpecial_Text") }, IsChecked = true, Margin = new Thickness(0, 0, 18, 4) };
+    private readonly CheckBox _logicalsBox = new() { Content = new AccessText { Text = UiText.Get("GoToSpecial_Logicals") }, IsChecked = true, Margin = new Thickness(0, 0, 18, 4) };
+    private readonly CheckBox _errorsBox = new() { Content = new AccessText { Text = UiText.Get("GoToSpecial_Errors") }, IsChecked = true, Margin = new Thickness(0, 0, 0, 4) };
 
     public GoToSpecialKind SelectedKind { get; private set; } = GoToSpecialKind.Blanks;
     public GoToSpecialOptions SelectedOptions { get; private set; } = new();
@@ -49,7 +49,7 @@ public sealed class GoToSpecialDialog : Window
         {
             var button = new RadioButton
             {
-                Content = choice.Label,
+                Content = new AccessText { Text = choice.Label },
                 Tag = choice.Kind,
                 Margin = new Thickness(0, 0, 12, 6)
             };

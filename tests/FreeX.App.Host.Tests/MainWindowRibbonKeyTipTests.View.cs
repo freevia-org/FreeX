@@ -33,13 +33,11 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.ActiveSheetViewOptions.Should().Be((false, false, true));
             harness.KeyTipScope.Should().Be("None");
 
-            // Outside Page Layout, Ruler (RU) is disabled and a lone window has no active pair for
-            // Reset Window Position (RP), so the shared prefix has no executable command.
+            // Outside Page Layout, Ruler (Excel: Alt W R) is disabled, so the key tip changes nothing.
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.W);
             harness.HandleKeyTip(Key.R);
 
-            harness.KeyTipScope.Should().Be("None");
             harness.ActiveSheetViewOptions.Should().Be((false, false, true));
 
             harness.EnterKeyTipScope("TopLevel");
@@ -51,11 +49,6 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.W);
             harness.HandleKeyTip(Key.R);
-
-            harness.KeyTipScope.Should().Be("Commands", "R is the prefix for the Ruler keytip RU");
-            harness.ActiveSheetViewOptions.Should().Be((false, false, true));
-
-            harness.HandleKeyTip(Key.U);
 
             harness.ActiveSheetViewOptions.Should().Be((false, false, false));
             harness.KeyTipScope.Should().Be("None");

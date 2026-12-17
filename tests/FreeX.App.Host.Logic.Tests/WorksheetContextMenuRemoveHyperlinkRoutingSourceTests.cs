@@ -55,10 +55,10 @@ public sealed class WorksheetContextMenuRemoveHyperlinkRoutingSourceTests
     }
 
     [Fact]
-    public void RibbonClearHyperlinksHandler_UsesFormatStrippingCommand()
+    public void RibbonClearHyperlinksHandler_KeepsFormattingAndRemoveHyperlinksStripsIt()
     {
-        // The generated typed ribbon map dispatches "Clear Hyperlinks" to this exact handler.
-        // Its body must continue to perform Excel's format-stripping behavior.
+        // Checked against Excel: Alt H E L (Clear Hyperlinks) keeps the blue underline, while
+        // Alt H E R (Remove Hyperlinks) strips it.
         var handlerMapSource = WorkspaceFileLocator.ReadAllText(
             "src", "FreeX.App.Host", "Ribbon", "FreeXRibbonHandlerMap.g.cs");
         handlerMapSource.Should().Contain(
@@ -75,8 +75,14 @@ public sealed class WorksheetContextMenuRemoveHyperlinkRoutingSourceTests
         closeIndex.Should().BeGreaterThan(methodIndex);
 
         source[methodIndex..closeIndex].Should().Contain(
-            "new RemoveHyperlinksCommand(",
-            "the ribbon's Clear Hyperlinks command must strip hyperlink formatting, matching Excel");
+            "new ClearHyperlinksCommand(",
+            "the ribbon's Clear Hyperlinks command keeps hyperlink formatting, matching Excel");
+
+        var removeIndex = source.IndexOf(
+            "private void RemoveHyperlinksAndFormatsMenuItem_Click(object sender, RoutedEventArgs e)", System.StringComparison.Ordinal);
+        removeIndex.Should().BeGreaterThan(-1);
+        var removeClose = source.IndexOf("\n    }", removeIndex, System.StringComparison.Ordinal);
+        source[removeIndex..removeClose].Should().Contain("new RemoveHyperlinksCommand(");
     }
 
     [Fact]

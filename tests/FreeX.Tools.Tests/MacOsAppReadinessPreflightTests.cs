@@ -2534,7 +2534,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     _clearCommentsMenuItem.Header = "Clear Comments and Notes";
                     _clearCommentsMenuItem.Click += (_, _) => ClearSelectedRangeComments();
                     _clearHyperlinksMenuItem.Header = "Clear Hyperlinks";
-                    _clearHyperlinksMenuItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();
+                    _clearHyperlinksMenuItem.Click += (_, _) => ClearSelectedRangeHyperlinks();
                     homeMenu.Items.Add(_clearMenuItem);
                     _clearButton.IsEnabled = isIdle;
                     _clearMenuItem.IsEnabled = _clearButton.IsEnabled;

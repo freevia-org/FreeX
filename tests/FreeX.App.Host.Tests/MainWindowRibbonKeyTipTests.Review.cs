@@ -16,29 +16,29 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.SelectRange(1, 1, 1, 1);
 
             harness.HandleDirectTopLevelKeyTip(Key.R).Should().BeTrue();
-            harness.HandleKeyTip(Key.N);
+            harness.HandleKeyTip(Key.T);
+            harness.HandleKeyTip(Key.X);
 
             harness.SelectedCellAddress.Should().Be((2u, 2u));
             harness.KeyTipScope.Should().Be("None");
 
             harness.HandleDirectTopLevelKeyTip(Key.R).Should().BeTrue();
-            harness.HandleKeyTip(Key.N);
+            harness.HandleKeyTip(Key.T);
+            harness.HandleKeyTip(Key.X);
 
             harness.SelectedCellAddress.Should().Be((2u, 2u), "Next Note should cycle simple notes without crossing into threaded comments");
             harness.KeyTipScope.Should().Be("None");
 
             harness.HandleDirectTopLevelKeyTip(Key.R).Should().BeTrue();
-            harness.HandleKeyTip(Key.J);
-            harness.KeyTipScope.Should().Be("Commands", "J is the shared Review prefix before Next Comment resolves");
-            harness.HandleKeyTip(Key.C);
+            harness.HandleKeyTip(Key.N);
 
             harness.SelectedCellAddress.Should().Be((4u, 4u));
             harness.KeyTipScope.Should().Be("None");
 
             harness.HandleDirectTopLevelKeyTip(Key.R).Should().BeTrue();
+            harness.HandleKeyTip(Key.T);
+            harness.KeyTipScope.Should().Be("Commands", "T is the Review notes prefix before Previous Note resolves");
             harness.HandleKeyTip(Key.P);
-            harness.KeyTipScope.Should().Be("Commands", "P is a shared Review prefix before Previous Note resolves");
-            harness.HandleKeyTip(Key.N);
 
             harness.SelectedCellAddress.Should().Be((2u, 2u));
             harness.KeyTipScope.Should().Be("None");
@@ -59,7 +59,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.NamedButtonIsEnabled("AllowEditRangesButton").Should().BeTrue();
             harness.HandleDirectTopLevelKeyTip(Key.R).Should().BeTrue();
-            harness.VisibleCommandKeyTips("AR").Should().Contain("Allow Users to Edit Ranges");
+            harness.VisibleCommandKeyTips("U1").Should().Contain("Allow Users to Edit Ranges");
         });
     }
 }

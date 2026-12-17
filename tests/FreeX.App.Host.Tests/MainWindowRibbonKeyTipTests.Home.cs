@@ -248,8 +248,8 @@ public sealed partial class MainWindowRibbonKeyTipTests
             using var harness = MainWindowHarness.Create();
 
             harness.OpenRibbonMenu(Key.H, Key.L);
-            harness.ActiveMenuItemIsEnabled("Data Bars...").Should().BeTrue();
-            harness.ActiveMenuItemIsEnabled("Color Scales...").Should().BeTrue();
+            harness.ActiveMenuItemIsEnabled("Data Bars").Should().BeTrue();
+            harness.ActiveMenuItemIsEnabled("Color Scales").Should().BeTrue();
             harness.ActiveMenuItemIsEnabled("Greater Than...").Should().BeTrue();
             harness.HandleKeyTip(Key.I);
             harness.ActiveMenuItemIsEnabled("3 Arrows").Should().BeTrue();

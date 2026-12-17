@@ -58,6 +58,22 @@ public static class ConditionalFormatCommandPlanner
                 FormatStatusRange(normalizedRanges[0])));
     }
 
+    public static ConditionalFormatCommandExecutionPlan PlanApplyGalleryRule(
+        IReadOnlyList<SheetId> targetSheetIds,
+        IReadOnlyList<GridRange> ranges,
+        ConditionalFormat rule)
+    {
+        var normalizedRanges = RequireRanges(ranges);
+        return PlanApplyRule(
+            targetSheetIds,
+            normalizedRanges,
+            rule,
+            new ConditionalFormatStatusPlan(
+                "InsertLoc_CfAppliedPreset",
+                rule.RuleType.ToString(),
+                FormatStatusRange(normalizedRanges[0])));
+    }
+
     public static ConditionalFormatCommandExecutionPlan PlanApplyIconSet(
         IReadOnlyList<SheetId> targetSheetIds,
         IReadOnlyList<GridRange> ranges,

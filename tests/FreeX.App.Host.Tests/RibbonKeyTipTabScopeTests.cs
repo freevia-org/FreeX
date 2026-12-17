@@ -21,7 +21,7 @@ public sealed class RibbonKeyTipTabScopeTests
             .ToArray();
 
         controls.Single(control => control.CommandId.Value == FreeXRibbonCommandIds.PivotChartInsert)
-            .KeyTip.Should().Be("PC");
+            .KeyTip.Should().Be("SZ");
         controls.Single(control => control.CommandId.Value == "100% Stacked Column Chart")
             .KeyTip.Should().Be("PCC");
     }

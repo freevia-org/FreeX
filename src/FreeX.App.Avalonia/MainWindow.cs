@@ -1259,7 +1259,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ["Clear Formats"] = ClearSelectedRangeFormats,
                     ["Clear Contents"] = ClearSelectedRangeContents,
                     ["Clear Comments and Notes"] = ClearSelectedRangeComments,
-                    ["Clear Hyperlinks"] = RemoveSelectedRangeHyperlinks,
+                    ["Clear Hyperlinks"] = ClearSelectedRangeHyperlinks,
+                    ["Remove Hyperlinks"] = RemoveSelectedRangeHyperlinks,
                     // Home ▸ Editing ▸ AutoSum dropdown items (canonical ids from HomeRibbonMenus.AutoSum; the
                     // Formulas-tab AutoSum picker shares these ids, so this covers both). Split-button face is
                     // wired above (home.autoSum). Mirrors the native AutoSum submenu handlers.
@@ -1337,9 +1338,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // HomeRibbonMenus.ConditionalFormatting). Like WPF's ShowCfDialog, the Highlight Cells, Top/Bottom,
                     // Data Bars, Color Scales and More Rules entries open their dedicated rule dialogs.
                     ["New Rule"] = () => RunGuarded(ShowConditionalFormatNewRuleDialogAsync),
-                    ["Clear Rules"] = ClearConditionalFormatsFromSelection,
-                    ["Data Bars"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.DataBarRule)),
-                    ["Color Scales"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.ColorScaleRule)),
+                    ["Clear Rules from Selected Cells"] = ClearConditionalFormatsFromSelection,
+                    ["Clear Rules from Entire Sheet"] = ClearConditionalFormatsFromEntireSheet,
+                    ["Data Bar GradientBlue"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("GradientBlue", range)),
+                    ["Data Bar GradientGreen"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("GradientGreen", range)),
+                    ["Data Bar GradientRed"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("GradientRed", range)),
+                    ["Data Bar GradientOrange"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("GradientOrange", range)),
+                    ["Data Bar GradientLightBlue"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("GradientLightBlue", range)),
+                    ["Data Bar GradientPurple"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("GradientPurple", range)),
+                    ["Data Bar SolidBlue"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("SolidBlue", range)),
+                    ["Data Bar SolidGreen"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("SolidGreen", range)),
+                    ["Data Bar SolidRed"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("SolidRed", range)),
+                    ["Data Bar SolidOrange"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("SolidOrange", range)),
+                    ["Data Bar SolidLightBlue"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("SolidLightBlue", range)),
+                    ["Data Bar SolidPurple"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateDataBarRule("SolidPurple", range)),
+                    ["Data Bar More Rules"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.DataBarRule)),
+                    ["Color Scale GreenYellowRed"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("GreenYellowRed", range)),
+                    ["Color Scale RedYellowGreen"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("RedYellowGreen", range)),
+                    ["Color Scale GreenWhiteRed"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("GreenWhiteRed", range)),
+                    ["Color Scale RedWhiteGreen"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("RedWhiteGreen", range)),
+                    ["Color Scale BlueWhiteRed"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("BlueWhiteRed", range)),
+                    ["Color Scale RedWhiteBlue"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("RedWhiteBlue", range)),
+                    ["Color Scale WhiteRed"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("WhiteRed", range)),
+                    ["Color Scale RedWhite"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("RedWhite", range)),
+                    ["Color Scale GreenWhite"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("GreenWhite", range)),
+                    ["Color Scale WhiteGreen"] = () => ApplyConditionalFormatGalleryRule(range => ConditionalFormatPresetGalleryPlanner.CreateColorScaleRule("WhiteGreen", range)),
+                    ["Color Scale More Rules"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.ColorScaleRule)),
                     ["Greater Than"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.GreaterThanRule)),
                     ["Top 10 Items"] = () => RunGuarded(() => ShowConditionalFormatRuleDialogAndApplyAsync(ConditionalFormatDialogCatalog.Top10ItemsRule)),
                     // Insert tab (Links / Text groups).
@@ -1582,12 +1606,6 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
                     // View ▸ Zoom split-button preset menu items. The "100%" menu item keeps its handler
                     // suffix in the canonical id.
-                    [FreeXRibbonCommandIds.ViewZoomPreset200] = () => ApplyZoomPercentPreset(200),
-                    [FreeXRibbonCommandIds.ViewZoomPreset100] = () => ApplyZoomPercentPreset(100),
-                    [FreeXRibbonCommandIds.ViewZoomPreset75] = () => ApplyZoomPercentPreset(75),
-                    [FreeXRibbonCommandIds.ViewZoomPreset50] = () => ApplyZoomPercentPreset(50),
-                    [FreeXRibbonCommandIds.ViewZoomPreset25] = () => ApplyZoomPercentPreset(25),
-                    [FreeXRibbonCommandIds.ViewZoomCustom] = () => RunGuarded(ShowZoomDialogAsync),
 
                     // ─────────────────────────────────────────────────────────────────────────────
                     // Re-keyed from allowlist: formerly served via native menus / parent buttons only.
@@ -2681,7 +2699,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         _clearCommentsMenuItem.Click += (_, _) => ClearSelectedRangeComments();
 
-        _clearHyperlinksMenuItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();
+        _clearHyperlinksMenuItem.Click += (_, _) => ClearSelectedRangeHyperlinks();
 
         _boldMenuItem.Click += (_, _) => ToggleSelectedRangeBold();
 
@@ -3520,7 +3538,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         _clearCommentsFlyoutItem.Click += (_, _) => ClearSelectedRangeComments();
 
         _clearHyperlinksFlyoutItem.Header = UiText.Get("MainWindow_Header_ClearHyperlinks");
-        _clearHyperlinksFlyoutItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();
+        _clearHyperlinksFlyoutItem.Click += (_, _) => ClearSelectedRangeHyperlinks();
 
         _boldButton.Content = "B";
         _boldButton.FontWeight = FontWeight.Bold;
