@@ -1639,6 +1639,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     // Menu-item variants: AutoSum "More Functions", Remove-all-arrows, Data Clear-filter.
                     [FreeXRibbonCommandIds.FormulasAutoSumMoreFunctions] = InsertFunction,
                     [FreeXRibbonCommandIds.FormulasRemoveAllArrows] = RemoveFormulaTraceArrows,
+                    [FreeXRibbonCommandIds.FormulasDefineNameDefine] = DefineName,
                     [FreeXRibbonCommandIds.DataClearFilter] = ClearActiveSheetFilters,
                 },
                 ExtraCommandStates = new Dictionary<string, Func<RibbonCommandState>>(StringComparer.Ordinal)

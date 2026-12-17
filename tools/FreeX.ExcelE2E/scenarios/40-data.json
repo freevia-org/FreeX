@@ -1,0 +1,514 @@
+[
+ {
+  "name": "data-text-to-columns-comma",
+  "area": "Data/Tools",
+  "seed": {
+   "Sheet1": {
+    "A1": "a,1,x",
+    "A2": "b,2,y",
+    "A3": "c,3,z"
+   }
+  },
+  "steps": [
+   {
+    "select": "A1:A3"
+   },
+   {
+    "keyTips": "A E"
+   },
+   {
+    "wait": 1200,
+    "shot": "step1"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 800,
+    "keys": "%c"
+   },
+   {
+    "wait": 400,
+    "shot": "step2"
+   },
+   {
+    "keys": "%f"
+   },
+   {
+    "wait": 1000,
+    "shot": "after"
+   },
+   {
+    "select": "E1"
+   }
+  ]
+ },
+ {
+  "name": "data-validation-whole-number",
+  "area": "Data/Tools",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:B4"
+   },
+   {
+    "keyTips": "A V V"
+   },
+   {
+    "wait": 1200,
+    "shot": "dialog"
+   },
+   {
+    "keys": "%a"
+   },
+   {
+    "keys": "{DOWN}"
+   },
+   {
+    "wait": 300,
+    "keys": "%m"
+   },
+   {
+    "type": "1"
+   },
+   {
+    "keys": "%x"
+   },
+   {
+    "type": "100"
+   },
+   {
+    "wait": 300,
+    "shot": "filled"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "data-subtotal-default",
+  "area": "Data/Outline",
+  "seed": {
+   "Sheet1": {
+    "A1": "Team",
+    "B1": "Score",
+    "A2": "A",
+    "B2": 1,
+    "A3": "A",
+    "B3": 2,
+    "A4": "B",
+    "B4": 3,
+    "A5": "B",
+    "B5": 4
+   }
+  },
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keyTips": "A B"
+   },
+   {
+    "wait": 1200,
+    "shot": "dialog"
+   },
+   {
+    "keys": "%d"
+   },
+   {
+    "wait": 300,
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 1000
+   },
+   {
+    "select": "D1"
+   }
+  ]
+ },
+ {
+  "name": "cells-insert-shift-down",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C2"
+   },
+   {
+    "keys": "^+="
+   },
+   {
+    "wait": 800,
+    "keys": "d{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "cells-delete-shift-up",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C2"
+   },
+   {
+    "keys": "^-"
+   },
+   {
+    "wait": 800,
+    "keys": "u{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "cells-delete-key-clears",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:C3"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "keys": "{DEL}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "flash-fill-first-names",
+  "area": "Data/Tools",
+  "seed": {
+   "Sheet1": {
+    "A1": "John Smith",
+    "A2": "Mary Jones",
+    "A3": "Ann Lee",
+    "B1": "John"
+   }
+  },
+  "steps": [
+   {
+    "select": "B2"
+   },
+   {
+    "keys": "^e"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "C1"
+   }
+  ]
+ },
+ {
+  "name": "sheet-rename-keytip",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keyTips": "H O R"
+   },
+   {
+    "wait": 600,
+    "shot": "editing"
+   },
+   {
+    "type": "Data"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "sheet-hide-unhide-insert",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "+{F11}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keyTips": "H O U S"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "formulas-define-name",
+  "area": "Formulas/Names",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B2:B4"
+   },
+   {
+    "keyTips": "M M D"
+   },
+   {
+    "wait": 1000,
+    "keys": "^a"
+   },
+   {
+    "type": "QtyList"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "formulas-autosum-average",
+  "area": "Formulas/Function Library",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B6"
+   },
+   {
+    "keyTips": "M U A"
+   },
+   {
+    "wait": 600,
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "review-protect-sheet",
+  "area": "Review/Protect",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keyTips": "R P S"
+   },
+   {
+    "wait": 1200,
+    "shot": "dialog"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "number-date-time-scientific",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C2"
+   },
+   {
+    "keys": "^+#"
+   },
+   {
+    "select": "C3"
+   },
+   {
+    "keys": "^+@"
+   },
+   {
+    "select": "C4"
+   },
+   {
+    "keys": "^+{^}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "entry-fraction-and-time",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "1 1/2"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "9:30 PM"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "2026-03-04"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "(42)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "1e3"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "data-subtotal-three-columns",
+  "area": "Data/Outline",
+  "seed": {
+   "Sheet1": {
+    "A1": "Team",
+    "B1": "Q1",
+    "C1": "Q2",
+    "A2": "A",
+    "B2": 1,
+    "C2": 5,
+    "A3": "A",
+    "B3": 2,
+    "C3": 6,
+    "A4": "B",
+    "B4": 3,
+    "C4": 7
+   }
+  },
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keyTips": "A B"
+   },
+   {
+    "wait": 1200,
+    "shot": "dialog"
+   },
+   {
+    "keys": "%d"
+   },
+   {
+    "wait": 300,
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 1000
+   },
+   {
+    "select": "E1"
+   }
+  ]
+ },
+ {
+  "name": "formulas-autosum-sum-below-total",
+  "area": "Formulas/Function Library",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B6"
+   },
+   {
+    "keys": "%="
+   },
+   {
+    "wait": 600,
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "formulas-autosum-max-plain",
+  "area": "Formulas/Function Library",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "C6"
+   },
+   {
+    "keyTips": "M U M"
+   },
+   {
+    "wait": 600,
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ }
+]
