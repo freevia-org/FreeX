@@ -146,6 +146,15 @@ internal sealed class Step
     /// <summary>Range to select through Go To (Ctrl+G, address, Enter).</summary>
     public string? Select { get; set; }
 
+    /// <summary>Wait until the selected single cell is confirmed by the application.</summary>
+    public bool VerifySelection { get; set; }
+
+    /// <summary>Fail before sending input unless this single cell is still selected.</summary>
+    public string? RequireSelection { get; set; }
+
+    /// <summary>Wait for this exact dialog title before sending input.</summary>
+    public string? WaitForWindow { get; set; }
+
     /// <summary>Raw System.Windows.Forms.SendKeys syntax, for example "^b" or "{F2}".</summary>
     public string? Keys { get; set; }
 
@@ -169,6 +178,9 @@ internal sealed class Step
     {
         var sb = new StringBuilder();
         if (Select is not null) sb.Append($"select {Select}");
+        if (VerifySelection) sb.Append(" (verify selection)");
+        if (RequireSelection is not null) sb.Append($" require selection {RequireSelection}");
+        if (WaitForWindow is not null) sb.Append($" wait for window {WaitForWindow}");
         if (Keys is not null) sb.Append($"keys {Keys}");
         if (Type is not null) sb.Append($"type \"{Type}\"");
         if (KeyTips is not null) sb.Append($"keytips {KeyTips}");

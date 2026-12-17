@@ -76,6 +76,12 @@ gives cells per sheet (strings starting with `=` are formulas; objects take `v`,
 A1:D5. `ignore` lists fact kinds to skip (for example `colWidth`), and `knownGaps` documents
 accepted differences.
 
+For destructive keyboard scenarios, set `verifySelection: true` on a single-cell
+`select` step and `requireSelection: "A3"` on the step that starts the operation.
+The runner reads the selection from Excel or FreeX and fails the step if it cannot
+confirm the address. Set `waitForWindow: "Delete"` on the confirmation step to
+require the named dialog to be in the foreground before sending its keys.
+
 End every scenario with a `select` so neither product is left in edit mode before the save.
 
 ## Gotchas

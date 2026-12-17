@@ -89,6 +89,8 @@ internal static class Win32
         return pid == processId;
     }
 
+    public static bool IsForegroundWindow(IntPtr handle) => handle != IntPtr.Zero && GetForegroundWindow() == handle;
+
     public static void PlaceWindow(IntPtr handle, Rectangle bounds)
     {
         ShowWindow(handle, SW_RESTORE);

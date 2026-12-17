@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Drawing;
 using System.Drawing.Imaging;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using FreeX.ParityCompare.Core;
 
 namespace FreeX.ExcelE2E;
@@ -200,6 +201,11 @@ internal sealed class Runner(RunOptions options)
             Input.Send(app, Step.EscapeSendKeys(step.Select));
             Input.Send(app, "{ENTER}");
             Win32.WaitUntil(() => OpenWindows(app).Count == 0, TimeSpan.FromSeconds(5), 50);
+            if (OpenWindows(app).Count != 0)
+                throw new InvalidOperationException("Go To dialog did not close after selecting " + step.Select);
+
+            if (step.VerifySelection)
+                RequireSelectedCell(app, step.Select);
         }
 
         if (step.KeyTips is not null)
@@ -228,9 +234,26 @@ internal sealed class Runner(RunOptions options)
             Input.Send(app, Step.EscapeSendKeys(step.Type));
         }
 
+        if (step.RequireSelection is not null)
+            RequireSelectedCell(app, step.RequireSelection);
+
+        if (step.WaitForWindow is not null)
+        {
+            Win32.WaitUntil(() => HasForegroundWindow(app, step.WaitForWindow), TimeSpan.FromSeconds(5), 50);
+            if (!HasForegroundWindow(app, step.WaitForWindow))
+                throw new InvalidOperationException($"Expected foreground '{step.WaitForWindow}' dialog before sending input.");
+        }
+
         if (step.Keys is not null)
         {
             Input.Send(app, step.Keys);
+        }
+
+        if (step.WaitForWindow is not null)
+        {
+            Win32.WaitUntil(() => !HasWindow(app, step.WaitForWindow), TimeSpan.FromSeconds(5), 50);
+            if (HasWindow(app, step.WaitForWindow))
+                throw new InvalidOperationException($"'{step.WaitForWindow}' dialog did not close after input.");
         }
 
         if (step.Wait is { } wait)
@@ -263,6 +286,53 @@ internal sealed class Runner(RunOptions options)
         }
 
         return windows;
+    }
+
+    private static bool HasWindow(IAppDriver app, string title) =>
+        Win32.VisibleTopWindows(app.ProcessId).Any(w =>
+            w.Handle != app.MainWindow && !w.IsPopup && string.Equals(w.Title, title, StringComparison.OrdinalIgnoreCase));
+
+    private static bool HasForegroundWindow(IAppDriver app, string title) =>
+        Win32.VisibleTopWindows(app.ProcessId).Any(w =>
+            w.Handle != app.MainWindow && !w.IsPopup &&
+            string.Equals(w.Title, title, StringComparison.OrdinalIgnoreCase) && Win32.IsForegroundWindow(w.Handle));
+
+    private static void RequireSelectedCell(IAppDriver app, string address)
+    {
+        var expected = NormalizeCell(address)
+            ?? throw new InvalidOperationException($"Selection guard requires a single cell, received '{address}'.");
+        string? observed = null;
+        string? error = null;
+        var matched = false;
+        Win32.WaitUntil(() =>
+        {
+            try
+            {
+                observed = app.ReadSelectedCell();
+                error = null;
+                matched = string.Equals(NormalizeCell(observed), expected, StringComparison.OrdinalIgnoreCase);
+                return matched;
+            }
+            catch (Exception ex)
+            {
+                error = ex.Message;
+                return false;
+            }
+        }, TimeSpan.FromSeconds(5), 100);
+
+        if (!matched)
+            throw new InvalidOperationException(
+                $"{app.Name} selection guard expected {expected}, observed '{observed ?? "(unavailable)"}'" +
+                (error is null ? "." : $": {error}"));
+    }
+
+    private static string? NormalizeCell(string? address)
+    {
+        if (address is null)
+            return null;
+
+        var match = Regex.Match(address, @"^\$?([A-Za-z]{1,3})\$?([1-9][0-9]*)$", RegexOptions.CultureInvariant);
+        return match.Success ? (match.Groups[1].Value + match.Groups[2].Value).ToUpperInvariant() : null;
     }
 
     /// <summary>Titled, non-popup top-level windows other than the main window: dialogs and task panes.</summary>

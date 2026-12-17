@@ -15,6 +15,7 @@ internal interface IAppDriver : IDisposable
     /// <summary>Saves the open workbook; false when the app wrote nothing because nothing changed.</summary>
     bool Save();
     Rectangle GridBounds();
+    string? ReadSelectedCell();
     /// <summary>Closes the open document; returns a description of any prompt that had to be dismissed.</summary>
     string? CloseDocument();
 }
@@ -163,6 +164,24 @@ internal sealed class ExcelDriver : IAppDriver
     {
         var desk = Win32.FindChildByClass(MainWindow, "EXCEL7");
         return desk == IntPtr.Zero ? Win32.GetBounds(MainWindow) : Win32.GetBounds(desk);
+    }
+
+    public string? ReadSelectedCell()
+    {
+        if (_workbook is null)
+            return null;
+
+        // Read the selection in this driver's workbook without changing it.
+        // A non-range selection (or a different active workbook) must not authorize deletion.
+        dynamic app = App;
+        if (!string.Equals((string)app.ActiveWorkbook.FullName, (string)_workbook.FullName, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        dynamic selection = app.Selection;
+        if ((double)selection.CountLarge != 1)
+            return null;
+
+        return (string)selection.Address;
     }
 
     public string? CloseDocument()
@@ -405,6 +424,22 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
         }
 
         return Win32.GetBounds(MainWindow);
+    }
+
+    public string? ReadSelectedCell()
+    {
+        var root = AutomationElement.FromHandle(MainWindow);
+        var grid = root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "SheetGrid"));
+        if (grid is null || !grid.TryGetCurrentPattern(SelectionPattern.Pattern, out var pattern))
+            return null;
+
+        var selected = ((SelectionPattern)pattern).Current.GetSelection();
+        if (selected.Length != 1)
+            return null;
+
+        var id = selected[0].Current.AutomationId;
+        return id.StartsWith("Cell_", StringComparison.Ordinal) ? id[5..] : null;
     }
 
     public string? CloseDocument()
