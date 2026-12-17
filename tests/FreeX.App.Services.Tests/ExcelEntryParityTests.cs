@@ -63,4 +63,12 @@ public sealed class ExcelEntryParityTests
 
         workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be(expected);
     }
+
+    [Theory]
+    [InlineData("en-US", "$#,##0.00_);[Red]($#,##0.00)")]
+    [InlineData("de-DE", "#,##0.00 \"€\";[Red]-#,##0.00 \"€\"")]
+    public void CurrencyFormat_FollowsTheUsersLocale(string cultureName, string expected)
+    {
+        FormulaEntryNumberFormatPlanner.CurrencyFormat(new System.Globalization.CultureInfo(cultureName)).Should().Be(expected);
+    }
 }

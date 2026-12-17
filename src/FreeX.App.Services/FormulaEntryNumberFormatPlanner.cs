@@ -15,7 +15,6 @@ namespace FreeX.App.Services;
 public static class FormulaEntryNumberFormatPlanner
 {
     private const string ShortDate = "m/d/yyyy";
-    private const string Currency = "$#,##0.00_);[Red]($#,##0.00)";
 
     public static string? Infer(FormulaNode formula, Workbook workbook, SheetId sheetId, int depth = 0)
     {
@@ -56,7 +55,7 @@ public static class FormulaEntryNumberFormatPlanner
             case "NPV":
             case "IPMT":
             case "PPMT":
-                return Currency;
+                return CurrencyFormat(System.Globalization.CultureInfo.CurrentCulture);
             case "SUM":
             case "AVERAGE":
             case "ROUND":
@@ -66,6 +65,53 @@ public static class FormulaEntryNumberFormatPlanner
             default:
                 return null;
         }
+    }
+
+    /// <summary>
+    /// Excel's currency format for the user's locale with two decimals and red negatives:
+    /// "$#,##0.00_);[Red]($#,##0.00)" in en-US, "#,##0.00 \"€\";[Red]-#,##0.00 \"€\"" in de-DE.
+    /// </summary>
+    public static string CurrencyFormat(System.Globalization.CultureInfo culture)
+    {
+        var info = culture.NumberFormat;
+        var symbol = info.CurrencySymbol;
+        if (string.IsNullOrEmpty(symbol))
+            return "#,##0.00_);[Red](#,##0.00)";
+
+        var quoted = symbol == "$" ? "$" : "\"" + symbol.Replace("\"", string.Empty, StringComparison.Ordinal) + "\"";
+        const string number = "#,##0.00";
+        var positive = info.CurrencyPositivePattern switch
+        {
+            1 => number + quoted,
+            2 => quoted + " " + number,
+            3 => number + " " + quoted,
+            _ => quoted + number,
+        };
+
+        // .NET negative currency patterns: 0 ($n), 4 (n$), 14 ($ n), 15 (n $) use parentheses.
+        var negative = info.CurrencyNegativePattern switch
+        {
+            0 => "(" + quoted + number + ")",
+            4 => "(" + number + quoted + ")",
+            14 => "(" + quoted + " " + number + ")",
+            15 => "(" + number + " " + quoted + ")",
+            1 => "-" + quoted + number,
+            2 => quoted + "-" + number,
+            3 => quoted + number + "-",
+            5 => "-" + number + quoted,
+            6 => number + "-" + quoted,
+            7 => number + quoted + "-",
+            8 => "-" + number + " " + quoted,
+            9 => "-" + quoted + " " + number,
+            10 => number + " " + quoted + "-",
+            11 => quoted + " " + number + "-",
+            12 => quoted + " -" + number,
+            13 => number + "- " + quoted,
+            _ => "-" + positive,
+        };
+
+        var pad = negative.EndsWith(')') ? "_)" : string.Empty;
+        return positive + pad + ";[Red]" + negative;
     }
 
     private static string? FormatOf(Workbook workbook, SheetId sheetId, string? sheetName, uint column, uint row)
