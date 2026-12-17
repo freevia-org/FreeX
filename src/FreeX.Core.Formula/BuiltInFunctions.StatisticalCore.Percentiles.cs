@@ -29,7 +29,7 @@ public static partial class BuiltInFunctions
         double rank = k * (sorted.Count - 1);
         int lo = (int)rank;
         if (lo >= sorted.Count - 1) return NumberResult(sorted[^1]);
-        return NumberResult(sorted[lo] + (rank - lo) * (sorted[lo + 1] - sorted[lo]));
+        return NumberResult(InterpolatePercentile(sorted[lo], sorted[lo + 1], rank - lo));
     }
 
     private static ScalarValue PercentileExc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
@@ -58,7 +58,7 @@ public static partial class BuiltInFunctions
         if (rank < 0 || rank > n - 1) return ErrorValue.Num;
         int lo = (int)rank;
         if (lo >= n - 1) return NumberResult(sorted[n - 1]);
-        return NumberResult(sorted[lo] + (rank - lo) * (sorted[lo + 1] - sorted[lo]));
+        return NumberResult(InterpolatePercentile(sorted[lo], sorted[lo + 1], rank - lo));
     }
 
     private static ScalarValue QuartileInc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
@@ -88,7 +88,26 @@ public static partial class BuiltInFunctions
         double rank = (quart / 4.0) * (sorted.Count - 1);
         int lo = (int)rank;
         if (lo >= sorted.Count - 1) return NumberResult(sorted[^1]);
-        return NumberResult(sorted[lo] + (rank - lo) * (sorted[lo + 1] - sorted[lo]));
+        return NumberResult(InterpolatePercentile(sorted[lo], sorted[lo + 1], rank - lo));
+    }
+
+    private static double InterpolatePercentile(double lower, double upper, double fraction)
+    {
+        if (fraction == 0) return lower;
+        var difference = upper - lower;
+        // Opposite-sign endpoints can overflow the difference even when the result is finite.
+        return double.IsFinite(difference)
+            ? lower + fraction * difference
+            : (1 - fraction) * lower + fraction * upper;
+    }
+
+    private static double PercentileIntervalFraction(double lower, double upper, double value)
+    {
+        if (upper <= lower) return 0;
+        var difference = upper - lower;
+        return double.IsFinite(difference)
+            ? (value - lower) / difference
+            : (value / 2 - lower / 2) / (upper / 2 - lower / 2);
     }
 
     private static ScalarValue QuartileExc(IReadOnlyList<ScalarValue> args, IEvalContext ctx)
@@ -251,7 +270,7 @@ public static partial class BuiltInFunctions
             if (lo < 0 || lo >= n - 1) return ErrorValue.NA;
             double lower = sorted[lo];
             double upper = sorted[lo + 1];
-            double frac = upper > lower ? (x - lower) / (upper - lower) : 0.0;
+            double frac = PercentileIntervalFraction(lower, upper, x);
             pctRank = ((double)lo + frac) / (n - 1);
         }
 
@@ -300,7 +319,7 @@ public static partial class BuiltInFunctions
             if (lo < 0 || lo >= n - 1) return ErrorValue.NA;
             double lower = sorted[lo];
             double upper = sorted[lo + 1];
-            double frac = upper > lower ? (x - lower) / (upper - lower) : 0.0;
+            double frac = PercentileIntervalFraction(lower, upper, x);
             pctRank = (lo + 1.0 + frac) / (n + 1.0);
         }
 
