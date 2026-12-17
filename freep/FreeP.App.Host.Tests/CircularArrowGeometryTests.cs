@@ -85,4 +85,35 @@ public sealed class CircularArrowGeometryTests
         contour.Segments.Skip(lastLine + 1).Should().NotBeEmpty();
         contour.Segments.Skip(lastLine + 1).Should().OnlyContain(s => s.Kind == ShapeSegmentKind.CubicBezier);
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CollapsedArcRetainsLimitingSweepAndExtremum(bool collapsedWidth)
+    {
+        var segments = new List<ShapeSegment>();
+        var addArc = typeof(CircularArrowGeometry).GetMethod("AddArc",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
+        // Transposition maps 260 -> 280 degrees to 190 -> 170 degrees.
+        addArc.Invoke(null, [segments, new LayoutPoint(0, 0), collapsedWidth ? 0.0 : 100.0,
+            collapsedWidth ? 50.0 : 0.0, collapsedWidth ? 260.0 * 60000 : 190.0 * 60000,
+            collapsedWidth ? 20.0 * 60000 : -20.0 * 60000]);
+
+        segments.Should().HaveCount(2);
+        var extremum = segments[0].End;
+        var end = segments[^1].End;
+        extremum.X.Should().BeApproximately(collapsedWidth ? 0 : -100, 0.00001);
+        extremum.Y.Should().BeApproximately(collapsedWidth ? -50 : 0, 0.00001);
+        end.X.Should().BeApproximately(0, 0.00001);
+        end.Y.Should().BeApproximately(0, 0.00001);
+
+        var reverse = new List<ShapeSegment>();
+        addArc.Invoke(null, [reverse, new LayoutPoint(0, 0), collapsedWidth ? 0.0 : 100.0,
+            collapsedWidth ? 50.0 : 0.0, collapsedWidth ? 280.0 * 60000 : 170.0 * 60000,
+            collapsedWidth ? -20.0 * 60000 : 20.0 * 60000]);
+        reverse[0].End.X.Should().BeApproximately(extremum.X, 0.00001);
+        reverse[0].End.Y.Should().BeApproximately(extremum.Y, 0.00001);
+        reverse[^1].End.X.Should().BeApproximately(0, 0.00001);
+        reverse[^1].End.Y.Should().BeApproximately(0, 0.00001);
+    }
 }

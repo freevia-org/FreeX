@@ -149,9 +149,12 @@ public static class CircularArrowGeometry
             if (normalized % (Turn / 4) == 0)
                 return (turns + normalized / Turn) * 2 * Math.PI;
             var radians = normalized * RadiansPerUnit;
-            var parameter = Math.Atan2(rx == 0 ? 0 : rx * Math.Sin(radians),
-                ry == 0 ? 0 : ry * Math.Cos(radians));
-            if (parameter < 0) parameter += 2 * Math.PI;
+            var sin = Math.Sin(radians);
+            var cos = Math.Cos(radians);
+            var parameter = Math.Atan2(rx * sin, ry * cos);
+            // A collapsed radius can produce negative zero. Unwrap by the
+            // polar quadrant so the limiting sweep still crosses the axis.
+            if (normalized > Turn / 2 && parameter <= 0) parameter += 2 * Math.PI;
             return turns * 2 * Math.PI + parameter;
         }
         var a = Parameter(start);
