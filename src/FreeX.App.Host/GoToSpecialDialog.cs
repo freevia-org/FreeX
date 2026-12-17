@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Input;
 using FreeX.App.Services;
@@ -54,6 +55,13 @@ public sealed class GoToSpecialDialog : Window
                 Margin = new Thickness(0, 0, 12, 6)
             };
             button.Checked += (_, _) => RefreshValueTypeOptions();
+            // WPF only focuses a radio button whose access key is pressed; Excel also selects it.
+            button.GotKeyboardFocus += (_, _) =>
+            {
+                if ((Keyboard.Modifiers & ModifierKeys.Alt) != 0)
+                    button.IsChecked = true;
+            };
+            AutomationProperties.SetName(button, choice.Label.Replace("_", string.Empty, StringComparison.Ordinal));
             _buttons.Add(button);
             AddChoice(optionGrid, button, choiceRow++);
         }
