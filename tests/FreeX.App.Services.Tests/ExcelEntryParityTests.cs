@@ -52,6 +52,8 @@ public sealed class ExcelEntryParityTests
     [InlineData("=EDATE(DATE(2026,1,1),1)", "General")]
     public void TypedFormula_InAGeneralCell_TakesExcelsImpliedFormat(string formula, string expected)
     {
+        // The implied currency format follows the current culture; the expectations are en-US.
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
         var workbook = new Workbook("Book");
         var sheet = workbook.AddSheet("Sheet1");
         var currency = workbook.GetStyle(StyleId.Default).Clone();

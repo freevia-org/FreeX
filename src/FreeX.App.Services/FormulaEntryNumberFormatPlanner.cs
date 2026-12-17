@@ -73,6 +73,11 @@ public static class FormulaEntryNumberFormatPlanner
     /// </summary>
     public static string CurrencyFormat(System.Globalization.CultureInfo culture)
     {
+        // en-US is Excel's built-in format 8 on every platform. ICU (Linux/macOS) reports the
+        // en-US negative pattern as "-$n" where Windows NLS reports "($n)", so don't derive it.
+        if (string.Equals(culture.Name, "en-US", StringComparison.OrdinalIgnoreCase))
+            return "$#,##0.00_);[Red]($#,##0.00)";
+
         var info = culture.NumberFormat;
         var symbol = info.CurrencySymbol;
         if (string.IsNullOrEmpty(symbol))
