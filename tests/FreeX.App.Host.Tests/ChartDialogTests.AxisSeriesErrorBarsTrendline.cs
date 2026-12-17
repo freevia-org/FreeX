@@ -234,7 +234,7 @@ public sealed partial class ChartDialogTests
         var source = DialogSourceTestSupport.ReadHostSources("ChartAxisFormatDialog.cs");
 
         source.Should().Contain("public ChartAxisInput Result { get; private set; }");
-        source.Should().Contain("ChartAxisPlanner.Read(chart, useXAxis)");
+        source.Should().Contain("ChartAxisPlanner.Read(chart, useXAxis, useSecondaryAxis)");
         source.Should().NotContain("public static ChartAxisInput CreateResult(");
         source.Should().NotContain("public static ChartAxisInput FromChart(");
         source.Should().Contain("ChartAxisPlanner.GetNumberFormatChoices()");

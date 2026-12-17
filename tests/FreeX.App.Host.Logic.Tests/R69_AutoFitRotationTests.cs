@@ -135,7 +135,9 @@ public sealed class R69_AutoFitRotationTests
                 R49MainWindowTestHarness.Invoke(window, "FormatAutoColMenuItem_Click", null, null);
 
                 sheet.ColumnWidths.Should().ContainKey(1u);
-                sheet.ColumnWidths[1].Should().BeApproximately(18.0, 0.01); // 16 chars + 2.0 padding
+                // AutoFit measures the text in the default font like Excel (AutoFitSizingService), rather
+                // than the old 1-unit-per-character estimate, so 16 characters fit in about 17.8.
+                sheet.ColumnWidths[1].Should().BeApproximately(17.81, 0.1);
             }
             finally
             {

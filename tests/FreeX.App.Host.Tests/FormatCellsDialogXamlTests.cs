@@ -42,7 +42,8 @@ public sealed partial class FormatCellsDialogXamlTests
         var source = DialogSourceTestSupport.ReadHostSources("FormatCellsDialog.xaml.cs");
 
         source.Should().Contain("_lastSelectedTab");
-        source.Should().Contain("initialTab == FormatCellsDialogTab.Number ? _lastSelectedTab : initialTab");
+        source.Should().Contain("FormatCellsTabRoutePlanner.ResolveInitialTabIndex(");
+        source.Should().Contain("(int)_lastSelectedTab);");
         xaml.Should().Contain("x:Name=\"DlgOrientationDial\"");
         xaml.Should().Contain("AngleChanged=\"DlgOrientationDial_AngleChanged\"");
         xaml.Should().Contain("x:Name=\"DlgTextRotationBox\"");
@@ -249,7 +250,7 @@ public sealed partial class FormatCellsDialogXamlTests
     {
         var source = ReadFormatCellsDialogSource();
 
-        source.Should().Contain("PickColorInto(DlgFontColorBox, allowNoColor: false, UiText.Get(\"FormatCells_FontColorTitle\"))");
+        source.Should().MatchRegex(@"PickColorInto\(\s*DlgFontColorBox,\s*allowNoColor: false,\s*UiText\.Get\(""FormatCells_FontColorTitle""\)");
         source.Should().Contain("PickColorInto(DlgFillColorBox, allowNoColor: true, UiText.Get(\"FormatCells_FillColorTitle\"))");
         source.Should().Contain("PickColorInto(DlgFillPatternColorBox, allowNoColor: true, UiText.Get(\"FormatCells_PatternColorTitle\"))");
         source.Should().Contain("Title = title");

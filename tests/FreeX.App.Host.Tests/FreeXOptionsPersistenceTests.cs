@@ -149,7 +149,9 @@ public sealed class AppOptionsPersistenceTests : IDisposable
     {
         var provider = new TestApplicationDataPathProvider(_temp.Path);
 
-        var path = AppOptionsStore.ResolveStorePath(provider);
+        // Pass the missing override explicitly: AppProductTestDefaults sets FREEX_OPTIONS_PATH
+        // process-wide for test isolation, so the env-reading overload is order-dependent here.
+        var path = AppOptionsStore.ResolveStorePath(provider, overridePath: null);
 
         path.Should().Be(Path.Combine(_temp.Path, "FreeX", "options.json"));
     }

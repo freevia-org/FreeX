@@ -93,7 +93,7 @@ public sealed class HomeNumberFormatCommandSourceTests
             .OfType<RibbonComboBox>()
             .Single(control => control.CommandId.Value == "Number Format");
 
-        declarativeSource.Should().Contain("FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get)");
+        declarativeSource.Should().Contain("FreeXRibbonCompositionPlanner.Compose(FreeXRibbon.Build(), UiText.Get,");
         numberFormatCombo.PresentationKind.Should().Be(RibbonComboBoxPresentationKind.Gallery);
         numberFormatCombo.Choices.Select(choice => (choice.Value, choice.Label)).Should().Equal(
             HomeNumberFormatDropdownPlanner.Options.Select(option => (option.Value, option.Label)));

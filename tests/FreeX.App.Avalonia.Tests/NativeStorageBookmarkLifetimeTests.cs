@@ -468,11 +468,13 @@ public sealed class NativeStorageBookmarkLifetimeTests
     {
         public Scratch()
         {
+            // FREEX_EXTERNAL_TMP lets a developer keep scratch files on an owned external volume; when it
+            // is unset (CI runners, other machines) the scratch root is the system temp directory.
             var parent = Environment.GetEnvironmentVariable("FREEX_EXTERNAL_TMP");
             if (string.IsNullOrWhiteSpace(parent))
-                parent = OperatingSystem.IsMacOS() ? "/Volumes/MacMini Work/Tmp" : System.IO.Path.GetTempPath();
-            if (!Directory.Exists(parent))
-                throw new InvalidOperationException("The configured scratch root is unavailable; set FREEX_EXTERNAL_TMP to an owned external directory.");
+                parent = System.IO.Path.GetTempPath();
+            else if (!Directory.Exists(parent))
+                throw new InvalidOperationException("FREEX_EXTERNAL_TMP is set but the directory does not exist; point it at an owned external directory or unset it.");
             _temporaryDirectory = new TestTemporaryDirectory("bookmark-lifetime-", parent);
             Path = _temporaryDirectory.Path;
         }

@@ -82,7 +82,8 @@ public sealed class ReviewCommandSourceTests
         source.Should().NotContain("AltTextObjectKind.");
         source.Should().Contain("ReviewSessionController.GetSelectedNoteTarget()");
         source.Should().Contain("ReviewSessionController.GetSelectedThreadedCommentTarget()");
-        source.Should().Contain("SheetGrid.BeginNoteInlineEdit(target.Address, target.Address.ToA1(), target.NoteText);");
+        source.Should().Contain("AppOptions.NormalizeUserName(_options.UserName)");
+        source.Should().Contain("SheetGrid.BeginNoteInlineEdit(target.Address, target.Address.ToA1(), initialText);");
         source.Should().Contain("ThreadedCommentCardPlanner.BuildCard(cardSheet, target.Address)");
         source.Should().Contain("SheetGrid.BeginThreadedCommentInlineEdit(target.Address, target.Address.ToA1(), target.ThreadedComment, card);");
         source.Should().Contain("SheetGrid_NoteInlineEditSubmitted");

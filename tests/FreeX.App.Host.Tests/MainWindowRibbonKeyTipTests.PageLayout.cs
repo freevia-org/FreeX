@@ -84,7 +84,9 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.ActiveSheetPageMargins.Should().Be(WorksheetPageMargins.Normal);
             harness.ActiveSheetPageOrientation.Should().Be(WorksheetPageOrientation.Portrait);
-            harness.ActiveSheetPaperSize.Should().Be(WorksheetPaperSize.A4);
+            // New workbooks take the machine's default paper size (WindowsDefaultPaperSizeResolver), so a
+            // US-locale runner starts on Letter and most other machines on A4.
+            harness.ActiveSheetPaperSize.Should().BeOneOf(WorksheetPaperSize.A4, WorksheetPaperSize.Letter);
 
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.P);
