@@ -328,7 +328,7 @@ public partial class MainWindow
     {
         if (SheetGrid.SelectedRange is null) return;
         // Excel's first Freeze Panes item reads "Unfreeze Panes" while panes are frozen (Alt W F F twice).
-        if (_session.ActiveSheet.FrozenRows > 0 || _session.ActiveSheet.FrozenCols > 0)
+        if (_session.GetEffectiveFrozenRows() > 0 || _session.GetEffectiveFrozenCols() > 0)
         {
             ApplyFreezePanes(_session.UnfreezePanes);
             return;
