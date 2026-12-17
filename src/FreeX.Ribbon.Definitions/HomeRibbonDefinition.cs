@@ -71,11 +71,13 @@ public static class HomeRibbonDefinition
                 .ComboBox("Font", "Font", c => c with
                 {
                     Width = 120,
+                    KeyTip = "FF",
                     Items = new[] { "Aptos Narrow", "Calibri", "Arial", "Times New Roman", "Segoe UI", "Verdana" }
                 })
                 .ComboBox("Font Size", "Font Size", c => c with
                 {
                     Width = 44,
+                    KeyTip = "FS",
                     Items = new[] { "8", "9", "10", "11", "12", "14", "16", "18", "20", "24", "28", "36", "48", "72" }
                 })
                 .Icon("Increase Font Size", "Increase Font Size", Ico.Font, "FG")

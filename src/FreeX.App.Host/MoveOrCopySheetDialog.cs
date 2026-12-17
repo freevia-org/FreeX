@@ -12,8 +12,8 @@ public sealed class MoveOrCopySheetDialog : Window
     private readonly ComboBox _bookBox = new();
     private readonly ListBox _beforeSheetBox = new();
     private readonly CheckBox _createCopyBox = new();
-    private readonly Button _okButton = new() { Content = UiText.Ok, Width = 72, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
-    private readonly Button _cancelButton = new() { Content = UiText.Cancel, Width = 72, IsCancel = true };
+    private readonly Button _okButton = new() { Content = UiText.Ok.Replace("_", "", StringComparison.Ordinal), Width = 72, Margin = new Thickness(0, 0, 8, 0), IsDefault = true };
+    private readonly Button _cancelButton = new() { Content = UiText.Cancel.Replace("_", "", StringComparison.Ordinal), Width = 72, IsCancel = true };
     private readonly int _sheetCount;
 
     public MoveCopySheetPlan Result { get; private set; }

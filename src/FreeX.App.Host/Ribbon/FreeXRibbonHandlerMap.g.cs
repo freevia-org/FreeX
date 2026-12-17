@@ -180,6 +180,8 @@ public partial class MainWindow
             ["Column Headers"] = new(static (owner, sender, eventArgs) => owner.PivotColumnHeadersBtn_Click(sender, eventArgs), nameof(PivotColumnHeadersBtn_Click)),
             ["Column Sparkline"] = new(static (owner, sender, eventArgs) => owner.SparklineColumnBtn_Click(sender, eventArgs), nameof(SparklineColumnBtn_Click)),
             ["Column Width"] = new(static (owner, sender, eventArgs) => owner.FormatColWidthMenuItem_Click(sender, eventArgs), nameof(FormatColWidthMenuItem_Click)),
+            ["Default Width"] = new(static (owner, sender, eventArgs) => owner.FormatDefaultWidthMenuItem_Click(sender, eventArgs), nameof(FormatDefaultWidthMenuItem_Click)),
+            ["Move or Copy Sheet"] = new(static (owner, sender, eventArgs) => owner.FormatMoveOrCopySheetMenuItem_Click(sender, eventArgs), nameof(FormatMoveOrCopySheetMenuItem_Click)),
             ["Combo Chart"] = new(static (owner, sender, eventArgs) => owner.ChartComboBtn_Click(sender, eventArgs), nameof(ChartComboBtn_Click)),
             ["Combo Chart Series"] = new(static (owner, sender, eventArgs) => owner.ChartComboSeriesBtn_Click(sender, eventArgs), nameof(ChartComboSeriesBtn_Click)),
             ["Comma Style"] = new(static (owner, sender, eventArgs) => owner.CommaStyleBtn_Click(sender, eventArgs), nameof(CommaStyleBtn_Click)),

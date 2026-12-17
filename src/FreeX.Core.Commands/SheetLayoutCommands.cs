@@ -432,3 +432,46 @@ internal static class DrawingAnchorResizeHelper
         return changed;
     }
 }
+
+/// <summary>
+/// Excel's Format > Default Width (Standard Width): changes the sheet's standard column width,
+/// which every column without its own width follows.
+/// </summary>
+public sealed class SetDefaultColumnWidthCommand : IWorkbookCommand
+{
+    private readonly SheetId _sheetId;
+    private readonly double _width;
+    private double? _previousWidth;
+
+    public SetDefaultColumnWidthCommand(SheetId sheetId, double width)
+    {
+        _sheetId = sheetId;
+        _width = width;
+    }
+
+    public string Label => "Standard Width";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        if (!double.IsFinite(_width) || _width is < 0 or > 255)
+            return new CommandOutcome(false, "Column width must be from 0 to 255.");
+
+        var sheet = ctx.GetSheet(_sheetId);
+        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.FormatColumns) is { } protectedOutcome)
+            return protectedOutcome;
+
+        _previousWidth = sheet.DefaultColumnWidth;
+        if (sheet.DefaultColumnWidth.Equals(_width))
+            return new CommandOutcome(true, IsNoOp: true);
+
+        sheet.DefaultColumnWidth = _width;
+        return new CommandOutcome(true);
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (_previousWidth is not { } previous)
+            return;
+        ctx.GetSheet(_sheetId).DefaultColumnWidth = previous;
+    }
+}

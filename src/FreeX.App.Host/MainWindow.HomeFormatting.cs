@@ -308,6 +308,8 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
         CommitFontNameBoxText(sender as ComboBox);
         e.Handled = true;
+        // Excel returns to the sheet after Enter in the Font box.
+        ReturnFocusFromRibbonCombo(sender as ComboBox);
     }
 
     private void FontNameBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)
@@ -336,6 +338,16 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
         CommitFontSizeBoxText(sender as ComboBox);
         e.Handled = true;
+        // Excel returns to the sheet after Enter in the Font Size box.
+        ReturnFocusFromRibbonCombo(sender as ComboBox);
+    }
+
+    private void ReturnFocusFromRibbonCombo(ComboBox? combo)
+    {
+        if (combo is not null)
+            combo.IsDropDownOpen = false;
+        SheetGrid.Focus();
+        Keyboard.Focus(SheetGrid);
     }
 
     private void FontSizeBox_LostKeyboardFocus(object sender, KeyboardFocusChangedEventArgs e)

@@ -1,0 +1,568 @@
+[
+ {
+  "name": "fmt-row-height-dialog",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:A3"
+   },
+   {
+    "keyTips": "H O H"
+   },
+   {
+    "wait": 800,
+    "shot": "dialog"
+   },
+   {
+    "keys": "^a"
+   },
+   {
+    "type": "30"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fmt-column-width-dialog",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B1"
+   },
+   {
+    "keyTips": "H O W"
+   },
+   {
+    "wait": 800,
+    "shot": "dialog"
+   },
+   {
+    "keys": "^a"
+   },
+   {
+    "type": "20"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fmt-default-width-dialog",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keyTips": "H O D"
+   },
+   {
+    "wait": 800,
+    "shot": "dialog"
+   },
+   {
+    "keys": "^a"
+   },
+   {
+    "type": "12"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "fmt-autofit-row-height",
+  "area": "Home/Cells",
+  "seed": {
+   "Sheet1": {
+    "A1": "x",
+    "A2": "tall"
+   }
+  },
+  "steps": [
+   {
+    "select": "A2"
+   },
+   {
+    "keyTips": "H F S"
+   },
+   {
+    "type": "24"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 300
+   },
+   {
+    "select": "A2"
+   },
+   {
+    "keyTips": "H O A"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "A1"
+   }
+  ],
+  "knownGaps": [
+   "Excel 365 at 150% DPI fits a 24pt Calibri row to 31.0pt; FreeX scales the 14.5pt line linearly (31.6pt). Excel measured: 12:16 14:18.5 16:21 18:23.5 20:26 22:28.5 24:31 26:34.5 28:37 36:47.5 48:62.5 72:93.5"
+  ]
+ },
+ {
+  "name": "fill-series-dialog-linear",
+  "area": "Home/Editing",
+  "seed": {
+   "Sheet1": {
+    "A1": 1
+   }
+  },
+  "steps": [
+   {
+    "select": "A1:A6"
+   },
+   {
+    "keyTips": "H F I S"
+   },
+   {
+    "wait": 1000,
+    "shot": "dialog"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 400
+   },
+   {
+    "select": "C1"
+   }
+  ]
+ },
+ {
+  "name": "fill-up-and-left",
+  "area": "Home/Editing",
+  "seed": {
+   "Sheet1": {
+    "A4": "up",
+    "D1": "left"
+   }
+  },
+  "steps": [
+   {
+    "select": "A1:A4"
+   },
+   {
+    "keyTips": "H F I U"
+   },
+   {
+    "wait": 300
+   },
+   {
+    "select": "A1:D1"
+   },
+   {
+    "keyTips": "H F I L"
+   },
+   {
+    "wait": 300
+   },
+   {
+    "select": "F1"
+   }
+  ]
+ },
+ {
+  "name": "paste-special-multiply",
+  "area": "Clipboard",
+  "seed": {
+   "Sheet1": {
+    "A1": 2,
+    "B1": 10,
+    "B2": 20,
+    "B3": 30
+   }
+  },
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "B1:B3"
+   },
+   {
+    "keys": "^%v"
+   },
+   {
+    "wait": 1000,
+    "shot": "dialog"
+   },
+   {
+    "keys": "m{ENTER}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "D1"
+   }
+  ]
+ },
+ {
+  "name": "paste-special-skip-blanks",
+  "area": "Clipboard",
+  "seed": {
+   "Sheet1": {
+    "A1": "x",
+    "A3": "z",
+    "C1": 1,
+    "C2": 2,
+    "C3": 3
+   }
+  },
+  "steps": [
+   {
+    "select": "A1:A3"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "C1"
+   },
+   {
+    "keys": "^%v"
+   },
+   {
+    "wait": 1000
+   },
+   {
+    "keys": "b{ENTER}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "E1"
+   }
+  ]
+ },
+ {
+  "name": "formula-f4-absolute",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F2"
+   },
+   {
+    "type": "=B2"
+   },
+   {
+    "keys": "{F4}"
+   },
+   {
+    "type": "*C2"
+   },
+   {
+    "keys": "{F4}{F4}{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "copy-value-above-shortcut",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "D6"
+   },
+   {
+    "keys": "^+'"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "select-row-col-shortcuts-delete",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "B3"
+   },
+   {
+    "keys": "+ "
+   },
+   {
+    "keys": "^-"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "C1"
+   },
+   {
+    "keys": "^ "
+   },
+   {
+    "keys": "^-"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "select-extend-bold",
+  "area": "Grid/Shortcuts",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "^+{RIGHT}"
+   },
+   {
+    "keys": "^b"
+   },
+   {
+    "select": "A2"
+   },
+   {
+    "keys": "^+{DOWN}"
+   },
+   {
+    "keys": "^i"
+   },
+   {
+    "select": "F1"
+   }
+  ]
+ },
+ {
+  "name": "sheet-move-copy-dialog",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keyTips": "H O M"
+   },
+   {
+    "wait": 1000,
+    "shot": "dialog"
+   },
+   {
+    "keys": "%c"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "wait": 800
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "sheet-unhide-none-hidden",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "+{F11}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keyTips": "H O U H"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "sheet-hide-keytip",
+  "area": "Home/Cells",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A1"
+   },
+   {
+    "keys": "+{F11}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keyTips": "H O U S"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ },
+ {
+  "name": "insert-copied-cells",
+  "area": "Clipboard",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "A2:D2"
+   },
+   {
+    "keys": "^c"
+   },
+   {
+    "select": "A4"
+   },
+   {
+    "keys": "^+="
+   },
+   {
+    "wait": 1000,
+    "shot": "dialog"
+   },
+   {
+    "keys": "d{ENTER}"
+   },
+   {
+    "wait": 600
+   },
+   {
+    "keys": "{ESC}"
+   },
+   {
+    "select": "F1"
+   }
+  ]
+ },
+ {
+  "name": "formulas-common-functions",
+  "area": "Grid/Entry",
+  "seedPreset": "table",
+  "steps": [
+   {
+    "select": "F1"
+   },
+   {
+    "type": "=ROUND(C2*1.07,1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=IF(B3>10,\"big\",\"small\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=VLOOKUP(\"Fig\",A2:D4,4,FALSE)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=SUMIF(B2:B4,\">5\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=COUNTIF(A2:A5,\"*e*\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=UPPER(LEFT(A3,3))&\"-\"&LEN(A4)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=TEXT(D2,\"0.00\")"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "type": "=EOMONTH(DATE(2026,1,31),1)"
+   },
+   {
+    "keys": "{ENTER}"
+   },
+   {
+    "select": "A1"
+   }
+  ]
+ }
+]
