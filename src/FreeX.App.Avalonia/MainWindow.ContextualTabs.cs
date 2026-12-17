@@ -71,8 +71,7 @@ public sealed partial class MainWindow
             // fill/line/marker dialog. Keep the Avalonia route on the same shared planner-backed
             // dialog so Series Color can also edit the selected series, dash, marker, and size.
             ["Series Color"] = () => RunGuarded(ShowChartSeriesFormatDialog),
-            // The Series Width button also opens the full per-series fill/line/marker dialog.
-            ["Series Width"] = () => RunGuarded(ShowChartSeriesFormatDialog),
+            ["Series Width"] = CycleChartSeriesWidth,
             // The Legend button opens the show/hide + position options dialog (ChartLegendPlanner).
             ["Legend Text"] = () => RunGuarded(ShowChartLegendDialog),
             // The Axis Bounds buttons open the per-axis min/max/format/gridlines dialog (ChartAxisPlanner);

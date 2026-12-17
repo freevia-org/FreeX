@@ -90,6 +90,11 @@ public sealed partial class MainWindow
             ChartWorkflowUnsupportedStatus(ChartWorkflowCommandCatalog.FormatDataSeries));
     }
 
+    private void CycleChartSeriesWidth() =>
+        ExecuteChartQuickCommand(
+            ChartQuickCommandCatalog.SeriesWidth,
+            ChartWorkflowUnsupportedStatus(ChartWorkflowCommandCatalog.FormatDataSeries));
+
     private void CycleChartMarkerSize()
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
@@ -124,7 +129,7 @@ public sealed partial class MainWindow
             _session.ActiveSheet.Id,
             _session.ActiveSheet,
             selectedChartId,
-            ChartWorkflowTargetPolicy.SelectedOnly,
+            ChartWorkflowTargetPolicy.SelectedOrFirst,
             command);
         if (!plan.CanExecute)
         {
