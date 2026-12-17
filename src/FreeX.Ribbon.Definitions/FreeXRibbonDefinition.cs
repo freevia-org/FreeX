@@ -127,7 +127,7 @@ public static class FreeXRibbonDefinition
                 .Sizing(new RibbonGroupSizing(
                     RibbonGroupSizing.Default.SupportedVariants,
                     Hints: new RibbonWidthHints(522, 522, 522, 64)))
-                .Large(FreeXRibbonCommandIds.FormulasAutoSum, "AutoSum", Ico.Sum, "U", menu: m => m.Item(FreeXRibbonCommandIds.FormulasAutoSumSum, "Sum", "S").Item(FreeXRibbonCommandIds.FormulasAutoSumAverage, "Average", "A").Item(FreeXRibbonCommandIds.FormulasAutoSumCountNumbers, "Count Numbers", "C").Item(FreeXRibbonCommandIds.FormulasAutoSumCountAll, "Count All", "T").Item(FreeXRibbonCommandIds.FormulasAutoSumMax, "Max", "X").Item(FreeXRibbonCommandIds.FormulasAutoSumMin, "Min", "M").Item(FreeXRibbonCommandIds.FormulasAutoSumMoreFunctions, "More Functions...", "F"))
+                .Large(FreeXRibbonCommandIds.FormulasAutoSum, "AutoSum", Ico.Sum, "U", menu: m => m.Item(FreeXRibbonCommandIds.FormulasAutoSumSum, "Sum", "S").Item(FreeXRibbonCommandIds.FormulasAutoSumAverage, "Average", "A").Item(FreeXRibbonCommandIds.FormulasAutoSumCountNumbers, "Count Numbers", "C").Item(FreeXRibbonCommandIds.FormulasAutoSumCountAll, "Count All", "T").Item(FreeXRibbonCommandIds.FormulasAutoSumMax, "Max", "M").Item(FreeXRibbonCommandIds.FormulasAutoSumMin, "Min", "I").Item(FreeXRibbonCommandIds.FormulasAutoSumMoreFunctions, "More Functions...", "F"))
                 .Medium("Recently Used", "Recently Used", Ico.Function, "RU")
                 .Medium("Financial", "Financial", Ico.Financial, "Y")
                 .Medium("Logical Functions", "Logical Functions", Ico.Logical, "L")
@@ -144,7 +144,7 @@ public static class FreeXRibbonDefinition
                     CompactPresentationMaximumWidth = 1150
                 })
                 .Large("Name Manager", "Name Manager", Ico.Label, "N")
-                .Large("Define Name", "Define Name", Ico.Label, "DN")
+                .Large("Define Name", "Define Name", Ico.Label, "M", menu: m => m.Item(FreeXRibbonCommandIds.FormulasDefineNameDefine, "Define Name...", "D"))
                 .Large("Use in Formula", "Use in Formula", Ico.Function, "I")
                 .Large("Create from Selection", "Create from Selection", Ico.Label, "CS"))
             .Group("FormulasFormulaAuditingGroup", "Formula Auditing", null, priority: 90,

@@ -349,19 +349,32 @@ public partial class MainWindow
 
         refreshedTab.EditName = refreshedTab.Name;
         refreshedTab.IsRenaming = true;
-        Dispatcher.BeginInvoke(() =>
-        {
-            var target = FindSheetTab(refreshedTab.Id);
-            var tabChrome = target is null ? null : FindSheetTabContextMenuTarget(target);
-            var editor = tabChrome is null
-                ? null
-                : FindVisualDescendant<TextBox>(tabChrome, static control => control.Name == "SheetTabRenameEditor");
-            if (editor is null)
-                return;
+        Dispatcher.BeginInvoke(() => TryFocusRenamingSheetTabEditor(), DispatcherPriority.ContextIdle);
+    }
 
+    /// <summary>
+    /// Focuses the name box of a sheet tab being renamed in place. A ribbon menu or key tip that
+    /// started the rename hands focus back once it closes; this lets that focus go to the name box
+    /// instead of the grid.
+    /// </summary>
+    private bool TryFocusRenamingSheetTabEditor()
+    {
+        var target = _sheetTabs.FirstOrDefault(static tab => tab.IsRenaming);
+        var tabChrome = target is null ? null : FindSheetTabContextMenuTarget(target);
+        var editor = tabChrome is null
+            ? null
+            : FindVisualDescendant<TextBox>(tabChrome, static control => control.Name == "SheetTabRenameEditor");
+        if (editor is null)
+            return false;
+
+        if (!editor.IsKeyboardFocusWithin)
+        {
             editor.Focus();
+            Keyboard.Focus(editor);
             editor.SelectAll();
-        }, DispatcherPriority.Input);
+        }
+
+        return true;
     }
 
     private void SheetTabRenameEditor_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1891,7 +1904,8 @@ public partial class MainWindow
     {
         var tab = GetContextMenuTab(sender);
         if (tab == null) return;
-        RenameSheet(tab.Name);
+        // Like Excel, Rename edits the name in place on the tab.
+        BeginInlineSheetTabRename(tab);
     }
 
     private void RenameCurrentSheet()
@@ -1899,6 +1913,13 @@ public partial class MainWindow
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null)
             return;
+
+        // Like Excel, Format > Rename Sheet edits the name in place on the tab.
+        if (FindSheetTab(sheet.Id) is { } tab)
+        {
+            BeginInlineSheetTabRename(tab);
+            return;
+        }
 
         RenameSheet(sheet.Name);
     }

@@ -30,10 +30,25 @@ public static class AutoSumFormulaPlanner
         if (sheet is null)
             return BuildFallbackFormula(functionName, address);
 
-        var topRow = FindTopNumericRow(sheet, address);
+        // Only SUM treats an existing total as an edge; AVERAGE, MAX and the rest take the whole run.
+        var stopAtTotals = string.Equals(functionName, "SUM", StringComparison.OrdinalIgnoreCase);
+        var topRow = FindTopNumericRow(sheet, address, stopAtTotals);
+        if (topRow == address.Row && stopAtTotals && TryBuildSumOfTotalsAbove(sheet, address) is { } sumOfTotals)
+            return sumOfTotals;
+
+        // Excel steps over one empty cell right above (a blank total row) and takes the numbers
+        // above it: =MAX(C2:C5) from C6 when C5 is empty.
+        if (topRow == address.Row && address.Row > 2 && sheet.GetValue(address.Row - 1, address.Col) is null or BlankValue)
+        {
+            var blankRow = new CellAddress(address.Sheet, address.Row - 1, address.Col);
+            var topAboveBlank = FindTopNumericRow(sheet, blankRow, stopAtTotals);
+            if (topAboveBlank < blankRow.Row)
+                return BuildFunctionFormula(functionName, address.Col, topAboveBlank, address.Col, blankRow.Row);
+        }
+
         if (topRow == address.Row)
         {
-            var leftCol = FindLeftNumericColumn(sheet, address);
+            var leftCol = FindLeftNumericColumn(sheet, address, stopAtTotals);
             if (leftCol < address.Col)
                 return BuildFunctionFormula(functionName, leftCol, address.Row, address.Col - 1, address.Row);
         }
@@ -46,7 +61,28 @@ public static class AutoSumFormulaPlanner
     private static string BuildFallbackFormula(string functionName, CellAddress address) =>
         BuildFunctionFormula(functionName, address.Col, Math.Max(1, address.Row - 1), address.Col, address.Row);
 
-    private static uint FindTopNumericRow(Sheet sheet, CellAddress address)
+    /// <summary>
+    /// Directly under a total, Excel's AutoSum adds up the totals in the numbers above
+    /// (=SUM(B5), or =SUM(B4,B7) for several), not the detail rows again.
+    /// </summary>
+    private static string? TryBuildSumOfTotalsAbove(Sheet sheet, CellAddress address)
+    {
+        if (address.Row <= 1 || !IsAggregateFormulaCell(sheet.GetCell(address.Row - 1, address.Col)))
+            return null;
+
+        var rows = new List<uint>();
+        for (var row = address.Row - 1; row >= 1 && sheet.GetValue(row, address.Col) is NumberValue; row--)
+        {
+            if (IsAggregateFormulaCell(sheet.GetCell(row, address.Col)))
+                rows.Add(row);
+        }
+
+        rows.Reverse();
+        var column = CellAddress.NumberToColumnName(address.Col);
+        return $"SUM({string.Join(",", rows.Select(row => $"{column}{row}"))})";
+    }
+
+    private static uint FindTopNumericRow(Sheet sheet, CellAddress address, bool stopAtTotals = true)
     {
         var topRow = address.Row;
         while (topRow > 1)
@@ -59,7 +95,7 @@ public static class AutoSumFormulaPlanner
             // through it and re-summing the same data twice: a cell whose own formula is itself an
             // aggregate (SUM/SUBTOTAL) becomes the boundary, matching Excel's "use the total above as
             // the edge" behavior rather than folding that total's source range into the new formula.
-            if (IsAggregateFormulaCell(sheet.GetCell(candidateRow, address.Col)))
+            if (stopAtTotals && IsAggregateFormulaCell(sheet.GetCell(candidateRow, address.Col)))
                 break;
 
             topRow--;
@@ -78,7 +114,7 @@ public static class AutoSumFormulaPlanner
             trimmed.StartsWith("SUBTOTAL(", StringComparison.OrdinalIgnoreCase);
     }
 
-    private static uint FindLeftNumericColumn(Sheet sheet, CellAddress address)
+    private static uint FindLeftNumericColumn(Sheet sheet, CellAddress address, bool stopAtTotals = true)
     {
         var leftCol = address.Col;
         while (leftCol > 1)
@@ -91,7 +127,7 @@ public static class AutoSumFormulaPlanner
             // formula cell (SUM/SUBTOTAL) instead of walking through it and re-summing the same
             // data it already totals, matching Excel's "use the total as the edge" behavior on
             // the horizontal axis too.
-            if (IsAggregateFormulaCell(sheet.GetCell(address.Row, candidateCol)))
+            if (stopAtTotals && IsAggregateFormulaCell(sheet.GetCell(address.Row, candidateCol)))
                 break;
 
             leftCol--;

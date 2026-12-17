@@ -129,6 +129,52 @@ public sealed class AutoSumFormulaPlannerTests
             .Be("SUM(B6:B7)", "AutoSum must stop at the existing subtotal row rather than re-summing B2:B4");
     }
 
+    private static Sheet SheetWithTotalRow()
+    {
+        // B2:B4 = 3, 12, 7 and B5 = SUM(B2:B4), the side-by-side harness table.
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(3));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(12));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 2), new NumberValue(7));
+        var total = Cell.FromFormula("SUM(B2:B4)");
+        total.Value = new NumberValue(22);
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 2), total);
+        return sheet;
+    }
+
+    [Fact]
+    public void BuildFormula_SumDirectlyUnderATotal_SumsTheTotalLikeExcel()
+    {
+        var sheet = SheetWithTotalRow();
+
+        AutoSumFormulaPlanner.BuildFormula(sheet, "SUM", new CellAddress(sheet.Id, 6, 2))
+            .Should().Be("SUM(B5)");
+    }
+
+    [Fact]
+    public void BuildFormula_StepsOverOneEmptyCellAboveLikeExcel()
+    {
+        // C2:C4 = 1.25, 0.5, 2.75 and C5 empty: AutoSum Max in C6 gives =MAX(C2:C5) in Excel.
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(1.25));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new NumberValue(0.5));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 3), new NumberValue(2.75));
+
+        AutoSumFormulaPlanner.BuildFormula(sheet, "MAX", new CellAddress(sheet.Id, 6, 3))
+            .Should().Be("MAX(C2:C5)");
+    }
+
+    [Theory]
+    [InlineData("AVERAGE")]
+    [InlineData("MAX")]
+    public void BuildFormula_OtherFunctionsUnderATotal_TakeTheWholeRunLikeExcel(string function)
+    {
+        var sheet = SheetWithTotalRow();
+
+        AutoSumFormulaPlanner.BuildFormula(sheet, function, new CellAddress(sheet.Id, 6, 2))
+            .Should().Be($"{function}(B2:B5)");
+    }
+
     [Fact]
     public void BuildFormula_WithoutPreExistingSubtotal_StillSumsTheFullContiguousBlock()
     {

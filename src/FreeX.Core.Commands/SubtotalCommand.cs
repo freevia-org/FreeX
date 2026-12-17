@@ -208,9 +208,14 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
         ctx.GetSheet(_sheetId).SubtotalRows.Add(subtotalRow.InsertRow);
 
         var labelAddress = new CellAddress(_sheetId, subtotalRow.InsertRow, _range.Start.Col + _groupByColumnOffset);
+        // Excel writes the "<Label> Total" text in bold, keeping the rest of the cell's format.
+        var labelCell = Cell.FromValue(new TextValue(subtotalRow.Label));
+        var labelStyle = ctx.Workbook.GetStyle(ctx.GetSheet(_sheetId).GetCell(labelAddress.Row, labelAddress.Col)?.StyleId ?? StyleId.Default).Clone();
+        labelStyle.Bold = true;
+        labelCell.StyleId = ctx.Workbook.RegisterStyle(labelStyle);
         var edits = new List<(CellAddress Address, Cell Cell)>
         {
-            (labelAddress, Cell.FromValue(new TextValue(subtotalRow.Label)))
+            (labelAddress, labelCell)
         };
         foreach (var subtotalColumnOffset in _subtotalColumnOffsets)
         {
@@ -279,6 +284,19 @@ public sealed class SubtotalCommand : IWorkbookCommand, IEstimatesMemory
             AddPlannedPageBreaks(sheet, plan);
 
         ApplyGroupOutline(sheet, plan);
+
+        // Later insertions shift rows written earlier, so the addresses collected while inserting
+        // can point at detail rows. Report the final total rows instead, so each one recalculates.
+        var insertedRowCount = (uint)plan.GroupRows.Count + (plan.GrandTotalRow is null ? 0u : 1u);
+        var finalRange = new GridRange(
+            _range.Start,
+            new CellAddress(_range.Start.Sheet, _range.End.Row + insertedRowCount, _range.End.Col));
+        affected.Clear();
+        foreach (var row in SubtotalRowFinder.Find(sheet, _sheetId, finalRange))
+        {
+            for (var col = _range.Start.Col; col <= _range.End.Col; col++)
+                affected.Add(new CellAddress(_sheetId, row, col));
+        }
 
         return new CommandOutcome(true, AffectedCells: affected);
     }

@@ -475,6 +475,7 @@ public partial class MainWindow
             [FreeXRibbonCommandIds.DrawingShapeEffectReflection] = new(static (owner, sender, eventArgs) => owner.ShapeEffectPresetMenuItem_Click(sender, eventArgs), nameof(ShapeEffectPresetMenuItem_Click)),
             ["Refresh"] = new(static (owner, sender, eventArgs) => owner.RefreshPivotTableBtn_Click(sender, eventArgs), nameof(RefreshPivotTableBtn_Click)),
             ["Refresh All"] = new(static (owner, sender, eventArgs) => owner.RefreshAllBtn_Click(sender, eventArgs), nameof(RefreshAllBtn_Click)),
+            [FreeXRibbonCommandIds.FormulasDefineNameDefine] = new(static (owner, sender, eventArgs) => owner.DefineNameBtn_Click(sender, eventArgs), nameof(DefineNameBtn_Click)),
             [FreeXRibbonCommandIds.FormulasRemoveAllArrows] = new(static (owner, sender, eventArgs) => owner.RemoveAllArrowsMenuItem_Click(sender, eventArgs), nameof(RemoveAllArrowsMenuItem_Click)),
             [FreeXRibbonCommandIds.FormulasRemoveArrows] = new(static (owner, sender, eventArgs) => owner.RemoveArrowsBtn_Click(sender, eventArgs), nameof(RemoveArrowsBtn_Click)),
             [FreeXRibbonCommandIds.FormulasRemoveDependentArrows] = new(static (owner, sender, eventArgs) => owner.RemoveDependentArrowsMenuItem_Click(sender, eventArgs), nameof(RemoveDependentArrowsMenuItem_Click)),

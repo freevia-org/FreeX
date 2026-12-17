@@ -5708,7 +5708,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Date Filters</value>
   </data>
   <data name="Subtotal_AddSubtotalTo" xml:space="preserve">
-    <value>_Add subtotal to:</value>
+    <value>A_dd subtotal to:</value>
   </data>
   <data name="PrintPreview_StatusAutomationName" xml:space="preserve">
     <value>Print status</value>
@@ -8434,7 +8434,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Pattern Color</value>
   </data>
   <data name="Subtotal_ReplaceCurrentSubtotals" xml:space="preserve">
-    <value>_Replace current subtotals</value>
+    <value>Replace _current subtotals</value>
   </data>
   <data name="ChartAxisFormat_MinorUnitLabel" xml:space="preserve">
     <value>Minor u_nit</value>
@@ -11707,7 +11707,7 @@ Saved PDF file:&#xD;
     <value>Prevent changes to the scenario when the sheet is protected.</value>
   </data>
   <data name="DataValidation_WholeNumber" xml:space="preserve">
-    <value>Whole Number</value>
+    <value>Whole number</value>
   </data>
   <data name="MainWindowMessage_OpenErrorTitle" xml:space="preserve">
     <value>Open Error</value>
@@ -14270,7 +14270,7 @@ Send crash reports for this tester build?</value>
     <value>Share Workbook</value>
   </data>
   <data name="DataValidation_AnyValue" xml:space="preserve">
-    <value>Any Value</value>
+    <value>Any value</value>
   </data>
   <data name="GoToSpecial_CurrentRegion" xml:space="preserve">
     <value>Current _region</value>
@@ -18588,7 +18588,7 @@ and {0} more.</value>
     <value>What's New</value>
   </data>
   <data name="DataValidation_TextLength" xml:space="preserve">
-    <value>Text Length</value>
+    <value>Text length</value>
   </data>
   <data name="Hyperlink_EnterAddress" xml:space="preserve">
     <value>Enter an address.</value>

@@ -579,9 +579,7 @@ public partial class MainWindow
         if (!outcome.Success)
             return;
 
-        _messageService.ShowInfo(
-            UiText.Get(outcome.SuccessMessageResourceKey),
-            UiText.Get(outcome.TitleResourceKey));
+        // Like Excel, protecting or unprotecting reports nothing; the ribbon and tabs show the new state.
         RefreshSheetTabs();
     }
 
@@ -628,9 +626,7 @@ public partial class MainWindow
             return;
         }
 
-        _messageService.ShowInfo(
-            UiText.Get(outcome.SuccessMessageResourceKey),
-            UiText.Get(outcome.TitleResourceKey));
+        // Like Excel, protecting or unprotecting reports nothing; the ribbon and tabs show the new state.
         RefreshWorkbookProtectionUi();
         RefreshSheetTabs();
     }
