@@ -373,10 +373,10 @@ public sealed class GoToDialogsTests
     {
         var source = DialogSourceTestSupport.ReadHostSources("GoToSpecialDialog.cs");
 
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Numbers\")");
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Text\")");
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Logicals\")");
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Errors\")");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Numbers\") }");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Text\") }");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Logicals\") }");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Errors\") }");
         source.Should().Contain("RefreshValueTypeOptions");
         source.Should().Contain("GoToSpecialDialogPlanner.UsesValueTypeOptions(kind)");
         source.Should().Contain("GoToSpecialDialogPlanner.BuildOptions(SelectedKind, GetSelectedValueTypes())");

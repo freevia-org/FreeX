@@ -31,7 +31,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
     }
 
     [Fact]
-    public void HomeNumberFormatKeyTip_OpensDropdownAndFocusesComboBox()
+    public void HomeNumberFormatKeyTip_FocusesComboBoxWithoutOpeningList()
     {
         RunSta(() =>
         {
@@ -50,7 +50,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.HandleKeyTip(Key.N);
 
             harness.SelectedRibbonTabHeader.Should().Be("Home");
-            harness.NumberFormatGalleryIsOpen.Should().BeTrue();
+            harness.NumberFormatGalleryIsOpen.Should().BeFalse("as in Excel, Alt H N selects the box text and the first Down opens the list");
             harness.NumberFormatBoxHasKeyboardFocus.Should().BeTrue();
             harness.KeyTipScope.Should().Be("None");
         });
