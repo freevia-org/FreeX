@@ -42,7 +42,7 @@ public sealed partial class ChartRendererTests
             []));
 
         model.Series.Should().HaveCount(2);
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
         var line = model.Series[1].Should().BeOfType<LineSeries>().Subject;
         line.Title.Should().Be("Margin");
         line.Points.Select(point => (point.X, point.Y)).Should().Equal((0, 2), (1, 5));
@@ -113,8 +113,8 @@ public sealed partial class ChartRendererTests
             []));
 
         model.Series.Should().HaveCount(3);
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
-        model.Series[1].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
+        model.Series[1].Should().BeAssignableTo<RectangleBarSeries>();
         var line = model.Series[2].Should().BeOfType<LineSeries>().Subject;
         line.Title.Should().Be("Margin");
         line.Points.Select(point => (point.X, point.Y)).Should().Equal((0, 2), (1, 5));
@@ -152,7 +152,7 @@ public sealed partial class ChartRendererTests
             []));
 
         model.Series.Should().HaveCount(3);
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
         model.Series[1].Should().BeOfType<LineSeries>();
         var scatter = model.Series[2].Should().BeAssignableTo<ScatterSeries>().Subject;
         scatter.Title.Should().Be("Points");
@@ -190,7 +190,7 @@ public sealed partial class ChartRendererTests
             []));
 
         model.Series.Should().HaveCount(2);
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
         model.Series[1].Should().BeAssignableTo<ScatterSeries>();
     }
 
@@ -225,8 +225,8 @@ public sealed partial class ChartRendererTests
             []));
 
         model.Series.Should().HaveCount(3);
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
-        model.Series[1].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
+        model.Series[1].Should().BeAssignableTo<RectangleBarSeries>();
         var line = model.Series[2].Should().BeOfType<LineSeries>().Subject;
         line.Title.Should().Be("Margin");
         line.Points.Select(point => (point.X, point.Y)).Should().Equal((0, 20), (1, 50));

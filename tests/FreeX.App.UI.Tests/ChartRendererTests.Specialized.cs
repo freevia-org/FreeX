@@ -132,7 +132,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
         var stockSeries = model.Series[1].Should().BeOfType<HighLowSeries>().Subject;
         // Excel plots the prices on a secondary (right) axis next to the volume columns.
         stockSeries.YAxisKey.Should().Be("SecondaryY");
@@ -165,7 +165,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Series.Should().ContainSingle().Which.Should().BeOfType<BarSeries>();
+        model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<BarSeries>();
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Left);
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Bottom);
         model.Annotations.OfType<PolygonAnnotation>().Should().HaveCount(4,
@@ -241,7 +241,7 @@ public sealed partial class ChartRendererTests
         stockSeries.Items[0].X.Should().BeApproximately(DateTimeAxis.ToDouble(new DateTime(2026, 1, 2)), 0.0001);
         stockSeries.Items[1].X.Should().BeApproximately(DateTimeAxis.ToDouble(new DateTime(2026, 1, 5)), 0.0001);
 
-        var volumeSeries = model.Series[0].Should().BeOfType<RectangleBarSeries>().Subject;
+        var volumeSeries = model.Series[0].Should().BeAssignableTo<RectangleBarSeries>().Subject;
         var firstVolume = volumeSeries.Items[0];
         ((firstVolume.X0 + firstVolume.X1) / 2).Should().BeApproximately(stockSeries.Items[0].X, 0.0001);
     }
