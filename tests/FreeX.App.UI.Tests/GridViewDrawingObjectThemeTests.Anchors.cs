@@ -142,9 +142,11 @@ public sealed partial class GridViewDrawingObjectThemeTests
         var renderTextBoxes = drawingObjects[
             drawingObjects.IndexOf("private void RenderTextBoxes", StringComparison.Ordinal)..
             drawingObjects.IndexOf("private void RenderDrawingShapes", StringComparison.Ordinal)];
+        // Ends before the connector-preview and z-order helpers, which look up one selected object by id
+        // rather than resolving per-object anchor metrics.
         var renderDrawingShapes = drawingObjects[
             drawingObjects.IndexOf("private void RenderDrawingShapes", StringComparison.Ordinal)..
-            drawingObjects.IndexOf("private void RenderNativeSlicerTimelineControls", StringComparison.Ordinal)];
+            drawingObjects.IndexOf("private bool TryResolveConnectedLinePreview", StringComparison.Ordinal)];
         var renderNativeControls = drawingObjects[
             drawingObjects.IndexOf("private void RenderNativeSlicerTimelineControls", StringComparison.Ordinal)..
             drawingObjects.IndexOf("public static bool TryCreateDrawingAnchorRect", StringComparison.Ordinal)];

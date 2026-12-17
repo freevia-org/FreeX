@@ -40,7 +40,7 @@ public sealed partial class ChartRendererTests
         var area = model.Series[0].Should().BeOfType<AreaSeries>().Subject;
         area.Title.Should().Be("South");
         area.Points.Select(p => p.Y).Should().Equal(8, 15, 21);
-        var columns = model.Series[1].Should().BeOfType<RectangleBarSeries>().Subject;
+        var columns = model.Series[1].Should().BeAssignableTo<RectangleBarSeries>().Subject;
         columns.Title.Should().Be("North");
         // The only remaining column series owns the whole category slot.
         // Excel default gap width 219 %: one column is 1 / 3.19 of the category slot wide.

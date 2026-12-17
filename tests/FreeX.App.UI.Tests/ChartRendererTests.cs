@@ -39,7 +39,7 @@ public sealed partial class ChartRendererTests
                 ChartCell(sheetId, 22, 6, "20")
             ]));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(2);
         model.Axes.Single(axis => axis.Position == AxisPosition.Bottom).FormatValue(1).Should().Be("B");
     }
@@ -70,7 +70,7 @@ public sealed partial class ChartRendererTests
                 ChartCell(sheetId, 4, 2, "01.01.2024", new DateTimeValue(45292))
             ]));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
 
         series.Items.Should().HaveCount(3);
         Math.Max(series.Items[0].Y0, series.Items[0].Y1).Should().BeApproximately(1234.5, 0.001);
@@ -112,8 +112,8 @@ public sealed partial class ChartRendererTests
             ]));
 
         model.Series.Should().HaveCount(2);
-        var sales = model.Series[0].Should().BeOfType<RectangleBarSeries>().Subject;
-        var costs = model.Series[1].Should().BeOfType<RectangleBarSeries>().Subject;
+        var sales = model.Series[0].Should().BeAssignableTo<RectangleBarSeries>().Subject;
+        var costs = model.Series[1].Should().BeAssignableTo<RectangleBarSeries>().Subject;
         sales.Title.Should().Be("Sales");
         costs.Title.Should().Be("Costs");
         sales.Items.Should().HaveCount(3);

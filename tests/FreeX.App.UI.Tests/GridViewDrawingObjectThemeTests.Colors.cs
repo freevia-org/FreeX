@@ -22,8 +22,8 @@ public sealed partial class GridViewDrawingObjectThemeTests
 
         var colors = GridView.ResolveDrawingShapeColors(shape, theme);
 
-        colors.Fill.Should().Be(new CellColor(178, 202, 227));
-        colors.Outline.Should().Be(new CellColor(5, 10, 15));
+        colors.Fill.Should().Be(new CellColor(176, 202, 227)); // Excel integer-HLS tint (2a5e9027be)
+        colors.Outline.Should().Be(new CellColor(4, 10, 15));
     }
 
     [Fact]
@@ -59,8 +59,8 @@ public sealed partial class GridViewDrawingObjectThemeTests
 
         var colors = GridView.ResolveTextBoxColors(textBox, theme);
 
-        colors.Fill.Should().Be(new CellColor(178, 202, 227));
-        colors.Outline.Should().Be(new CellColor(5, 10, 15));
+        colors.Fill.Should().Be(new CellColor(176, 202, 227)); // Excel integer-HLS tint (2a5e9027be)
+        colors.Outline.Should().Be(new CellColor(4, 10, 15));
     }
 
     [Fact]
