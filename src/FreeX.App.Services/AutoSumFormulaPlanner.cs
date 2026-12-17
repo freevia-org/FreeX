@@ -23,6 +23,31 @@ public static class AutoSumFormulaPlanner
         return false;
     }
 
+    /// <summary>
+    /// Excel's AutoSum over a selection of blank cells fills every one of them: a blank row
+    /// under numbers gets a total per column, a blank column beside numbers a total per row.
+    /// </summary>
+    public static bool TryCreateBlankSelectionPlans(Sheet? sheet, string functionName, GridRange selection, out IReadOnlyList<AutoSumFormulaPlan> plans)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
+        plans = [];
+        if (sheet is null || selection.CellCount < 2 || selection.CellCount > 4096)
+            return false;
+
+        var built = new List<AutoSumFormulaPlan>();
+        foreach (var cell in selection.AllCells())
+        {
+            if (sheet.GetCell(cell) is { } existing && (existing.HasFormula || existing.Value is not BlankValue))
+                return false;
+            if (TryBuildFormula(sheet, functionName, cell) is not { } formula)
+                return false;
+            built.Add(new AutoSumFormulaPlan(cell, formula));
+        }
+
+        plans = built;
+        return true;
+    }
+
     public static string BuildFormula(Sheet? sheet, string functionName, CellAddress address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
@@ -30,6 +55,11 @@ public static class AutoSumFormulaPlanner
         if (sheet is null)
             return BuildFallbackFormula(functionName, address);
 
+        return TryBuildFormula(sheet, functionName, address) ?? BuildFallbackFormula(functionName, address);
+    }
+
+    private static string? TryBuildFormula(Sheet sheet, string functionName, CellAddress address)
+    {
         // Only SUM treats an existing total as an edge; AVERAGE, MAX and the rest take the whole run.
         var stopAtTotals = string.Equals(functionName, "SUM", StringComparison.OrdinalIgnoreCase);
         var topRow = FindTopNumericRow(sheet, address, stopAtTotals);
@@ -55,7 +85,7 @@ public static class AutoSumFormulaPlanner
 
         return topRow < address.Row
             ? BuildFunctionFormula(functionName, address.Col, topRow, address.Col, address.Row - 1)
-            : BuildFallbackFormula(functionName, address);
+            : null;
     }
 
     private static string BuildFallbackFormula(string functionName, CellAddress address) =>

@@ -14,9 +14,9 @@ public static class FreeXRibbonDefinition
         .Tab("InsertTab", "Insert", "N", tab => tab
             .Group("InsertTablesGroup", "Tables", null, priority: 200,
                 g => g
-                .Large("PivotTable", "PivotTable", Ico.PivotTable, "PT", menu: m => m
+                .Large("PivotTable", "PivotTable", Ico.PivotTable, "V", menu: m => m
                     .Item(FreeXRibbonCommandIds.InsertRecommendedPivotTables, "Recommended PivotTables", "RP"))
-                .Large(FreeXRibbonCommandIds.PivotChartInsert, "PivotChart", Ico.ChartColumn, "PC")
+                .Large(FreeXRibbonCommandIds.PivotChartInsert, "PivotChart", Ico.ChartColumn, "SZ")
                 .Large("Table", "Table", Ico.Table, "T"))
             .Group("InsertChartsGroup", "Charts", null, priority: 60,
                 g => g
@@ -60,15 +60,15 @@ public static class FreeXRibbonDefinition
                 .Large("Insert Link", "Insert Link", Ico.Link, "K"))
             .Group("InsertCommentsGroup", "Comments", null, priority: 90,
                 g => g
-                .Large("Comment", "Comment", Ico.Comment, "C2"))
+                .Large("Comment", "Comment", Ico.Comment, "CM"))
             .Group("InsertTextGroup", "Text", null, priority: 80,
                 g => g
-                .Large("Text Box", "Text Box", Ico.TextBox, "TX")
+                .Large("Text Box", "Text Box", Ico.TextBox, "X")
                 .Large("Object", "Object", Ico.Insert, "J")
-                .Large("Header & Footer", "Header & Footer", Ico.HeaderFooter, "HF"))
+                .Large("Header & Footer", "Header & Footer", Ico.HeaderFooter, "H1"))
             .Group("InsertSymbolsGroup", "Symbols", null, priority: 70,
                 g => g
-                .Large("Symbol", "Symbol", Ico.Symbol, "SY"))
+                .Large("Symbol", "Symbol", Ico.Symbol, "U"))
         )
         .Tab("DrawTab", "Draw", "J", tab => tab
             .Group("DrawIllustrationsGroup", "Illustrations", null, priority: 180,
@@ -102,12 +102,12 @@ public static class FreeXRibbonDefinition
                 .Sizing(RibbonGroupSizing.Default with { MaximumRowsPerColumn = 2 })
                 .DialogLauncher("Page Setup", "Page Setup", "Open the Page Setup dialog.")
                 .Medium("Margins", "Margins", Ico.Margins, "M", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutMarginsNormal, "Normal", "N").Item(FreeXRibbonCommandIds.PageLayoutMarginsWide, "Wide", "W").Item(FreeXRibbonCommandIds.PageLayoutMarginsNarrow, "Narrow", "A").Item(FreeXRibbonCommandIds.PageLayoutMarginsCustom, "Custom Margins...", "C"))
-                .Medium("Page Orientation", "Orientation", Ico.Orientation, "OR", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutOrientationPortrait, "Portrait", "P").Item(FreeXRibbonCommandIds.PageLayoutOrientationLandscape, "Landscape", "L"))
+                .Medium("Page Orientation", "Orientation", Ico.Orientation, "O", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutOrientationPortrait, "Portrait", "P").Item(FreeXRibbonCommandIds.PageLayoutOrientationLandscape, "Landscape", "L"))
                 .Medium("Paper Size", "Size", Ico.Page, "SZ", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutPaperSizeLetter, "Letter", "L").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeLegal, "Legal", "G").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeExecutive, "Executive", "E").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeStatement, "Statement", "S").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeTabloid, "Tabloid", "T").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeA4, "A4", "A").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeA3, "A3", "3").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeA5, "A5", "5").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeB4Jis, "B4 (JIS)", "B4").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeB5Jis, "B5 (JIS)", "B5").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeMore, "More Paper Sizes...", "M"))
-                .Medium("Print Area", "Print Area", Ico.Print, "PA", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutPrintAreaSet, "Set Print Area", "S").Item(FreeXRibbonCommandIds.PageLayoutPrintAreaClear, "Clear Print Area", "C"))
-                .Medium("Breaks", "Breaks", Ico.PageBreak, "BK", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutBreakInsert, "Insert Page Break", "I").Item(FreeXRibbonCommandIds.PageLayoutBreakRemove, "Remove Page Break", "R").Item(FreeXRibbonCommandIds.PageLayoutBreakResetAll, "Reset All Page Breaks", "A"))
-                .Medium("Background", "Background", Ico.Picture, "BG", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutBackgroundChoose, "Choose Background...", "C").Item(FreeXRibbonCommandIds.PageLayoutBackgroundDelete, "Delete Background", "D"))
-                .Medium("Print Titles", "Print Titles", Ico.Print, "PT"))
+                .Medium("Print Area", "Print Area", Ico.Print, "R", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutPrintAreaSet, "Set Print Area", "S").Item(FreeXRibbonCommandIds.PageLayoutPrintAreaClear, "Clear Print Area", "C"))
+                .Medium("Breaks", "Breaks", Ico.PageBreak, "B", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutBreakInsert, "Insert Page Break", "I").Item(FreeXRibbonCommandIds.PageLayoutBreakRemove, "Remove Page Break", "R").Item(FreeXRibbonCommandIds.PageLayoutBreakResetAll, "Reset All Page Breaks", "A"))
+                .Medium("Background", "Background", Ico.Picture, "G", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutBackgroundChoose, "Choose Background...", "C").Item(FreeXRibbonCommandIds.PageLayoutBackgroundDelete, "Delete Background", "D"))
+                .Medium("Print Titles", "Print Titles", Ico.Print, "I"))
             .Group("PageLayoutScaleToFitGroup", "Scale To Fit", null, priority: 90,
                 g => g
                 .ComboBox("Scale Width", "Scale Width", c => c with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Scale), Width = 96, Items = new[] { "Automatic", "1 page", "2 pages" }, KeyTip = "SW" })
@@ -128,14 +128,14 @@ public static class FreeXRibbonDefinition
                     RibbonGroupSizing.Default.SupportedVariants,
                     Hints: new RibbonWidthHints(522, 522, 522, 64)))
                 .Large(FreeXRibbonCommandIds.FormulasAutoSum, "AutoSum", Ico.Sum, "U", menu: m => m.Item(FreeXRibbonCommandIds.FormulasAutoSumSum, "Sum", "S").Item(FreeXRibbonCommandIds.FormulasAutoSumAverage, "Average", "A").Item(FreeXRibbonCommandIds.FormulasAutoSumCountNumbers, "Count Numbers", "C").Item(FreeXRibbonCommandIds.FormulasAutoSumCountAll, "Count All", "T").Item(FreeXRibbonCommandIds.FormulasAutoSumMax, "Max", "M").Item(FreeXRibbonCommandIds.FormulasAutoSumMin, "Min", "I").Item(FreeXRibbonCommandIds.FormulasAutoSumMoreFunctions, "More Functions...", "F"))
-                .Medium("Recently Used", "Recently Used", Ico.Function, "RU")
-                .Medium("Financial", "Financial", Ico.Financial, "Y")
+                .Medium("Recently Used", "Recently Used", Ico.Function, "R")
+                .Medium("Financial", "Financial", Ico.Financial, "I")
                 .Medium("Logical Functions", "Logical Functions", Ico.Logical, "L")
                 .Medium("Text Functions", "Text Functions", Ico.TextFunction, "TF")
-                .Medium("Date & Time", "Date & Time", Ico.Date, "DT")
-                .Medium("Lookup & Reference", "Lookup & Reference", Ico.Search, "K")
-                .Medium("Math & Trig", "Math & Trig", Ico.Math, "MT")
-                .Medium(FreeXRibbonCommandIds.FormulasMoreFunctions, "More Functions", Ico.Function, "MF"))
+                .Medium("Date & Time", "Date & Time", Ico.Date, "E")
+                .Medium("Lookup & Reference", "Lookup & Reference", Ico.Search, "O")
+                .Medium("Math & Trig", "Math & Trig", Ico.Math, "G")
+                .Medium(FreeXRibbonCommandIds.FormulasMoreFunctions, "More Functions", Ico.Function, "Q"))
             .Group("FormulasDefinedNamesGroup", "Defined Names", null, priority: 130,
                 g => g
                 .Sizing(RibbonGroupSizing.OfficeIconAdaptive with
@@ -145,15 +145,15 @@ public static class FreeXRibbonDefinition
                 })
                 .Large("Name Manager", "Name Manager", Ico.Label, "N")
                 .Large("Define Name", "Define Name", Ico.Label, "M", menu: m => m.Item(FreeXRibbonCommandIds.FormulasDefineNameDefine, "Define Name...", "D"))
-                .Large("Use in Formula", "Use in Formula", Ico.Function, "I")
-                .Large("Create from Selection", "Create from Selection", Ico.Label, "CS"))
+                .Large("Use in Formula", "Use in Formula", Ico.Function, "S")
+                .Large("Create from Selection", "Create from Selection", Ico.Label, "C"))
             .Group("FormulasFormulaAuditingGroup", "Formula Auditing", null, priority: 90,
                 g => g
-                .Medium("Trace Precedents", "Trace Precedents", Ico.Link, "TP")
-                .Medium("Trace Dependents", "Trace Dependents", Ico.Link, "TD")
-                .Medium(FreeXRibbonCommandIds.FormulasRemoveArrows, "Remove Arrows", Ico.Clear, "RA", menu: m => m.Item(FreeXRibbonCommandIds.FormulasRemoveAllArrows, "Remove Arrows", "A").Item(FreeXRibbonCommandIds.FormulasRemovePrecedentArrows, "Remove Precedent Arrows", "P").Item(FreeXRibbonCommandIds.FormulasRemoveDependentArrows, "Remove Dependent Arrows", "D"))
-                .IconToggle("Show Formulas", "Show Formulas", Ico.Function, "SF")
-                .Medium("Error Checking", "Error Checking", Ico.Warning, "EC", menu: m => m.Item(FreeXRibbonCommandIds.FormulasErrorCheckingRun, "Error Checking...", "E").Item(FreeXRibbonCommandIds.FormulasErrorCheckingOptions, "Error Checking Options...", "O"))
+                .Medium("Trace Precedents", "Trace Precedents", Ico.Link, "P")
+                .Medium("Trace Dependents", "Trace Dependents", Ico.Link, "D")
+                .Medium(FreeXRibbonCommandIds.FormulasRemoveArrows, "Remove Arrows", Ico.Clear, "A", menu: m => m.Item(FreeXRibbonCommandIds.FormulasRemoveAllArrows, "Remove Arrows", "A").Item(FreeXRibbonCommandIds.FormulasRemovePrecedentArrows, "Remove Precedent Arrows", "P").Item(FreeXRibbonCommandIds.FormulasRemoveDependentArrows, "Remove Dependent Arrows", "D"))
+                .IconToggle("Show Formulas", "Show Formulas", Ico.Function, "H")
+                .Medium("Error Checking", "Error Checking", Ico.Warning, "K", menu: m => m.Item(FreeXRibbonCommandIds.FormulasErrorCheckingRun, "Error Checking...", "E").Item(FreeXRibbonCommandIds.FormulasErrorCheckingOptions, "Error Checking Options...", "O"))
                 .Medium("Evaluate Formula", "Evaluate Formula", Ico.Function, "V")
                 .Medium("Watch Window", "Watch Window", Ico.Watch, "W"))
             .Group("FormulasCalculationGroup", "Calculation", null, priority: 120,
@@ -163,9 +163,9 @@ public static class FreeXRibbonDefinition
                     CompactPresentationMinimumWidth = 900,
                     CompactPresentationMaximumWidth = 1150
                 })
-                .Large("Calculate Now", "Calculate Now", Ico.Refresh, "CN")
-                .Large("Calculate Sheet", "Calculate Sheet", Ico.Refresh, "SC")
-                .Large("Calculation Options", "Calculation Options", Ico.Refresh, "O", menu: m => m.Item(FreeXRibbonCommandIds.FormulasCalculationAutomatic, "Automatic", "A", isChecked: false).Item(FreeXRibbonCommandIds.FormulasCalculationAutomaticExceptDataTables, "Automatic Except Data Tables", "E", isChecked: false).Item(FreeXRibbonCommandIds.FormulasCalculationManual, "Manual", "M", isChecked: false)))
+                .Large("Calculate Now", "Calculate Now", Ico.Refresh, "B")
+                .Large("Calculate Sheet", "Calculate Sheet", Ico.Refresh, "J")
+                .Large("Calculation Options", "Calculation Options", Ico.Refresh, "X", menu: m => m.Item(FreeXRibbonCommandIds.FormulasCalculationAutomatic, "Automatic", "A", isChecked: false).Item(FreeXRibbonCommandIds.FormulasCalculationAutomaticExceptDataTables, "Automatic Except Data Tables", "E", isChecked: false).Item(FreeXRibbonCommandIds.FormulasCalculationManual, "Manual", "M", isChecked: false)))
         )
         .Tab("DataTab", "Data", "A", tab => tab
             .Group("DataGetTransformGroup", "Get Transform", null, priority: 180,
@@ -173,7 +173,7 @@ public static class FreeXRibbonDefinition
                 .Large("Get Data", "Get Data", Ico.GetData, "D"))
             .Group("DataQueriesConnectionsGroup", "Queries Connections", null, priority: 170,
                 g => g
-                .Large("Refresh All", "Refresh All", Ico.Refresh, "FA"))
+                .Large("Refresh All", "Refresh All", Ico.Refresh, "R"))
             .Group("DataSortFilterGroup", "Sort Filter", null, priority: 160,
                 g => g
                 .Medium(FreeXRibbonCommandIds.DataSortAscending, "Sort A to Z", Ico.SortAscending, "SA")
@@ -194,7 +194,7 @@ public static class FreeXRibbonDefinition
             .Group("DataForecastGroup", "Forecast", null, priority: 80,
                 g => g
                 .Large("What-If Analysis", "What-If Analysis", Ico.Function, "W", menu: m => m.Item(FreeXRibbonCommandIds.DataWhatIfGoalSeek, "Goal Seek...", "G").Item(FreeXRibbonCommandIds.DataWhatIfScenarioManager, "Scenario Manager...", "S").Item(FreeXRibbonCommandIds.DataWhatIfDataTable, "Data Table...", "D"))
-                .Large("Forecast Sheet", "Forecast Sheet", Ico.ChartLine, "FS"))
+                .Large("Forecast Sheet", "Forecast Sheet", Ico.ChartLine, "FC"))
             .Group("DataOutlineGroup", "Outline", null, priority: 70,
                 g => g
                 .SplitButton(
@@ -234,39 +234,39 @@ public static class FreeXRibbonDefinition
         .Tab("ReviewTab", "Review", "R", tab => tab
             .Group("ReviewProofingGroup", "Proofing", null, priority: 200,
                 g => g
-                .Large("Spelling", "Spelling", Ico.Spelling, "SP")
-                .Large(FreeXRibbonCommandIds.ReviewTranslate, "Translate", Ico.Translate, "TR")
-                .Large(FreeXRibbonCommandIds.ReviewCheckPerformance, "Check Performance", Ico.Warning, "CP")
-                .Large("Workbook Statistics", "Workbook Statistics", Ico.Info, "W"))
+                .Large("Spelling", "Spelling", Ico.Spelling, "S")
+                .Large(FreeXRibbonCommandIds.ReviewTranslate, "Translate", Ico.Translate, "L")
+                .Large(FreeXRibbonCommandIds.ReviewCheckPerformance, "Check Performance", Ico.Warning, "K")
+                .Large("Workbook Statistics", "Workbook Statistics", Ico.Info, "B"))
             .Group("ReviewAccessibilityGroup", "Accessibility", null, priority: 120,
                 g => g
-                .Large("Check Accessibility", "Check Accessibility", Ico.Accessibility, "CA")
-                .Medium("Alt Text", "Alt Text", Ico.Label, "T"))
+                .Large("Check Accessibility", "Check Accessibility", Ico.Accessibility, "A")
+                .Medium("Alt Text", "Alt Text", Ico.Label, "Y"))
             .Group("ReviewChangesGroup", "Changes", null, priority: 110,
                 g => g
-                .Large(FreeXRibbonCommandIds.ReviewShowChanges, "Show Changes", Ico.History, "CH"))
+                .Large(FreeXRibbonCommandIds.ReviewShowChanges, "Show Changes", Ico.History, "G"))
             .Group("ReviewCommentsGroup", "Comments", null, priority: 90,
                 g => g
-                .Large("New Comment", "New Comment", Ico.Comment, "CM")
-                .Medium("Delete Comment", "Delete Comment", Ico.Comment, "XC")
-                .Medium("Previous Comment", "Previous Comment", Ico.Comment, "PC")
-                .Medium("Next Comment", "Next Comment", Ico.Comment, "JC")
-                .Large("Show Comments", "Show Comments", Ico.Comment, "SC"))
+                .Large("New Comment", "New Comment", Ico.Comment, "C")
+                .Medium("Delete Comment", "Delete Comment", Ico.Comment, "D")
+                .Medium("Previous Comment", "Previous Comment", Ico.Comment, "V")
+                .Medium("Next Comment", "Next Comment", Ico.Comment, "N")
+                .Large("Show Comments", "Show Comments", Ico.Comment, "H1"))
             .Group("ReviewNotesGroup", "Notes", null, priority: 80,
                 g => g
-                .Medium("New Note", "New Note", Ico.Comment, "O")
-                .Medium("Edit Note", "Edit Note", Ico.Comment, "E")
-                .Medium("Delete Note", "Delete Note", Ico.Comment, "D")
-                .Medium("Previous Note", "Previous Note", Ico.Comment, "PN")
-                .Medium("Next Note", "Next Note", Ico.Comment, "N")
-                .Medium("Show Notes", "Show Notes", Ico.Comment, "H")
-                .Medium("Convert to Comments", "Convert to Comments", Ico.Comment, "CV"))
+                .Medium("New Note", "New Note", Ico.Comment, "TN")
+                .Medium("Edit Note", "Edit Note", Ico.Comment, "TE")
+                .Medium("Delete Note", "Delete Note", Ico.Comment, "TD")
+                .Medium("Previous Note", "Previous Note", Ico.Comment, "TP")
+                .Medium("Next Note", "Next Note", Ico.Comment, "TX")
+                .Medium("Show Notes", "Show Notes", Ico.Comment, "TA")
+                .Medium("Convert to Comments", "Convert to Comments", Ico.Comment, "TC"))
             .Group("ReviewProtectGroup", "Protect", null, priority: 70,
                 g => g
                 .Large(FreeXRibbonCommandIds.ReviewProtectSheet, "Protect Sheet", Ico.Protect, "PS")
                 .Large("Protect Workbook", "Protect Workbook", Ico.Protect, "PW")
-                .Medium("Allow Users to Edit Ranges", "Allow Users to Edit Ranges", Ico.Protect, "AR")
-                .Medium("Share", "Share", Ico.Share, "SH"))
+                .Medium("Allow Users to Edit Ranges", "Allow Users to Edit Ranges", Ico.Protect, "U1")
+                .Medium("Share", "Share", Ico.Share, "I"))
         )
         .Tab("ViewTab", "View", "W", tab => tab
             .Group("ViewWorkbookViewsGroup", "Workbook Views", null, priority: 200,
@@ -280,26 +280,26 @@ public static class FreeXRibbonDefinition
                 g => g
                 .CheckBox("Gridlines", "Gridlines", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Grid), KeyTip = "VG" })
                 .CheckBox("Headings", "Headings", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Grid), KeyTip = "VH" })
-                .CheckBox("Ruler", "Ruler", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Ruler), KeyTip = "RU" })
+                .CheckBox("Ruler", "Ruler", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Ruler), KeyTip = "R" })
                 .CheckBox("Formula Bar", "Formula Bar", b => b with { Icon = new RibbonCommandIcon(RibbonCommandIconKind.Function), KeyTip = "VF" }))
             .Group("ViewZoomGroup", "Zoom", null, priority: 110,
                 g => g
                 .Sizing(RibbonGroupSizing.OfficeAdaptive with { CompactPresentationMaximumWidth = 1000 })
                 .Large("Zoom", "Zoom", Ico.Zoom, "Q", menu: m => m.Item(FreeXRibbonCommandIds.ViewZoomPreset200, "200%", "2").Item(FreeXRibbonCommandIds.ViewZoomPreset100, "100%", "1").Item(FreeXRibbonCommandIds.ViewZoomPreset75, "75%", "7").Item(FreeXRibbonCommandIds.ViewZoomPreset50, "50%", "5").Item(FreeXRibbonCommandIds.ViewZoomPreset25, "25%", "3").Separator().Item(FreeXRibbonCommandIds.ViewZoomCustom, "Custom...", "C"))
-                .Large(FreeXRibbonCommandIds.ViewZoom100, "100%", Ico.Zoom, "Z1")
-                .Large("Zoom to Selection", "Zoom to Selection", Ico.Zoom, "ZS"))
+                .Large(FreeXRibbonCommandIds.ViewZoom100, "100%", Ico.Zoom, "J")
+                .Large("Zoom to Selection", "Zoom to Selection", Ico.Zoom, "G"))
             .Group("ViewWindowGroup", "Window", null, priority: 90,
                 g => g
-                .Medium("New Window", "New Window", Ico.Window, "NW")
+                .Medium("New Window", "New Window", Ico.Window, "N")
                 .Medium("Arrange All", "Arrange All", Ico.Grid, "A", menu: m => m.Item(FreeXRibbonCommandIds.ViewArrangeTiled, "Tiled", Ico.Grid, "T").Item(FreeXRibbonCommandIds.ViewArrangeHorizontal, "Horizontal", "H").Item(FreeXRibbonCommandIds.ViewArrangeVertical, "Vertical", "V").Item(FreeXRibbonCommandIds.ViewArrangeCascade, "Cascade", Ico.Window, "C"))
-                .Medium(FreeXRibbonCommandIds.ViewFreezePanes, "Freeze Panes", Ico.Freeze, "FP", menu: m => m.Item(FreeXRibbonCommandIds.ViewFreezeAtSelection, "Freeze Panes", "F").Item(FreeXRibbonCommandIds.ViewFreezeTopRow, "Freeze Top Row", "R").Item(FreeXRibbonCommandIds.ViewFreezeFirstColumn, "Freeze First Column", "C").Separator().Item(FreeXRibbonCommandIds.ViewUnfreezePanes, "Unfreeze Panes", "U"))
-                .IconToggle("Split", "Split", Ico.Window, "SP")
+                .Medium(FreeXRibbonCommandIds.ViewFreezePanes, "Freeze Panes", Ico.Freeze, "F", menu: m => m.Item(FreeXRibbonCommandIds.ViewFreezeAtSelection, "Freeze Panes", "F").Item(FreeXRibbonCommandIds.ViewFreezeTopRow, "Freeze Top Row", "R").Item(FreeXRibbonCommandIds.ViewFreezeFirstColumn, "Freeze First Column", "C").Separator().Item(FreeXRibbonCommandIds.ViewUnfreezePanes, "Unfreeze Panes", "U"))
+                .IconToggle("Split", "Split", Ico.Window, "S")
                 .IconToggle("View Side by Side", "View Side by Side", Ico.Window, "B")
-                .IconToggle("Synchronous Scrolling", "Synchronous Scrolling", Ico.Window, "SS")
+                .IconToggle("Synchronous Scrolling", "Synchronous Scrolling", Ico.Window, "VS")
                 .Medium("Switch Windows", "Switch Windows", Ico.Window, "W")
                 .Medium("Hide", "Hide", Ico.View, "H")
                 .Medium("Unhide", "Unhide", Ico.View, "U")
-                .Medium("Reset Window Position", "Reset Window Position", Ico.Window, "RP"))
+                .Medium("Reset Window Position", "Reset Window Position", Ico.Window, "T"))
         )
         .Tab("HelpTab", "Help", "Y", tab => tab
             .Group("HelpHelpGroup", "Help", null, priority: 200,

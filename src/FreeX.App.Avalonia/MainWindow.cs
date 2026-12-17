@@ -28427,6 +28427,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private void FreezePanesAtActiveCell()
     {
+        // Excel's first Freeze Panes item reads "Unfreeze Panes" while panes are frozen.
+        if (_session.ActiveSheet.FrozenRows > 0 || _session.ActiveSheet.FrozenCols > 0)
+        {
+            UnfreezePanes();
+            return;
+        }
+
         ApplyFreezePaneCommand(
             _session.FreezePanesAtActiveCell,
             UiText.Get("FreezePanes_FrozePanesSuccessAction"),
