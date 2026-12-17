@@ -10,7 +10,7 @@ public static class DrawingObjectZOrder
         kind is SelectionPaneObjectKind.Shape or
             SelectionPaneObjectKind.Picture or
             SelectionPaneObjectKind.TextBox or
-            SelectionPaneObjectKind.Chart;
+            SelectionPaneObjectKind.Chart or SelectionPaneObjectKind.OleObject;
 
     public static IReadOnlyList<DrawingObjectZOrderEntry> GetNormalizedOrder(Sheet sheet)
     {
@@ -38,8 +38,21 @@ public static class DrawingObjectZOrder
             // entry point (AddNormalizedEntries below), permanently discarding a chart's recorded
             // z-order slot and forcing it to always render/hit-test as topmost.
             SelectionPaneObjectKind.Chart => sheet.Charts.Any(item => item.Id == entry.Id),
+            SelectionPaneObjectKind.OleObject => sheet.OleObjects.Any(item => item.Id == entry.Id),
             _ => false
         };
+
+    /// <summary>Whether adjacent objects can exchange positions without losing their source representation.</summary>
+    public static bool CanExchangeAdjacent(Sheet sheet, DrawingObjectZOrderEntry first, DrawingObjectZOrderEntry second)
+    {
+        bool IsFixedOle(DrawingObjectZOrderEntry entry) =>
+            entry.Kind == SelectionPaneObjectKind.OleObject &&
+            sheet.OleObjects.Find(item => item.Id == entry.Id)?.CanReorder != true;
+
+        return !IsFixedOle(first) && !IsFixedOle(second) &&
+            !(first.Kind == SelectionPaneObjectKind.OleObject && second.Kind == SelectionPaneObjectKind.Chart ||
+              first.Kind == SelectionPaneObjectKind.Chart && second.Kind == SelectionPaneObjectKind.OleObject);
+    }
 
     private static void AddNormalizedEntries(Sheet sheet, List<DrawingObjectZOrderEntry> normalized)
     {
@@ -61,6 +74,8 @@ public static class DrawingObjectZOrder
         AddMissingPictures(sheet, normalized, seen);
         AddMissingTextBoxes(sheet, normalized, seen);
         AddMissingCharts(sheet, normalized, seen);
+        foreach (var item in sheet.OleObjects)
+            AddMissing(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, item.Id), normalized, seen);
     }
 
     private static HashSet<DrawingObjectZOrderEntry> BuildPresentObjectSet(Sheet sheet)
@@ -74,6 +89,8 @@ public static class DrawingObjectZOrder
             present.Add(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, textBox.Id));
         foreach (var chart in sheet.Charts)
             present.Add(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, chart.Id));
+        foreach (var item in sheet.OleObjects)
+            present.Add(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, item.Id));
         return present;
     }
 
@@ -123,5 +140,5 @@ public static class DrawingObjectZOrder
     }
 
     private static int SupportedObjectCount(Sheet sheet) =>
-        sheet.DrawingShapes.Count + sheet.Pictures.Count + sheet.TextBoxes.Count + sheet.Charts.Count;
+        sheet.DrawingShapes.Count + sheet.Pictures.Count + sheet.TextBoxes.Count + sheet.Charts.Count + sheet.OleObjects.Count;
 }

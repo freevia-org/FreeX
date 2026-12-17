@@ -68,8 +68,21 @@ internal static class XlsxWorksheetDrawingZOrderRewriter
             if (drawingXml.Root is null)
                 continue;
 
-            if (XlsxWorksheetDrawingPartMerger.ReorderAnchorsByZOrder(drawingXml.Root, sheet, SpreadsheetDrawingNs))
-                XlsxPackageXmlEditor.ReplaceXml(archive, drawingPath, drawingXml);
+            if (!XlsxWorksheetDrawingPartMerger.ReorderAnchorsByZOrder(drawingXml.Root, sheet, SpreadsheetDrawingNs))
+                continue;
+
+            var worksheetEntry = archive.GetEntry(worksheetPath) ??
+                throw new InvalidDataException("The worksheet drawing could not be isolated.");
+            var worksheet = XlsxPackageXmlEditor.LoadXml(worksheetEntry);
+            var relsPath = XlsxPackagePath.GetRelationshipPartPath(worksheetPath);
+            var relsEntry = archive.GetEntry(relsPath) ??
+                throw new InvalidDataException("The worksheet drawing relationships could not be isolated.");
+            var rels = XlsxPackageXmlEditor.LoadXml(relsEntry);
+            var privatePath = XlsxOleDrawingAnchor.EnsurePrivateDrawing(
+                archive, worksheetPath, worksheet.Root!, rels, drawingPath);
+            XlsxPackageXmlEditor.ReplaceXml(archive, privatePath, drawingXml);
+            if (privatePath != drawingPath)
+                XlsxPackageXmlEditor.ReplaceXml(archive, relsPath, rels);
         }
     }
 

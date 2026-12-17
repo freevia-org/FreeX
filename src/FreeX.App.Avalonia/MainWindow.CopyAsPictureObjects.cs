@@ -70,6 +70,7 @@ public sealed partial class MainWindow
             Canvas.SetTop(visual, bounds.Top * zoomFactor);
             objectVisuals[new DrawingObjectZOrderEntry(bounds.Kind, bounds.Id)] = visual;
         }
+        AddScreenPictureOleObjectVisuals(objectVisuals, viewport, zoomFactor, ownedResources);
 
         var sheet = _session.ActiveSheet;
         if (sheet.DrawingObjectZOrder.Count > 0)
@@ -82,9 +83,9 @@ public sealed partial class MainWindow
             AddObjectsOfKind(overlay, objectVisuals, SelectionPaneObjectKind.Chart, SelectionPaneObjectKind.Shape);
             AddScreenPictureSlicerTimelineVisuals(overlay, viewport, zoomFactor);
             AddObjectsOfKind(overlay, objectVisuals, SelectionPaneObjectKind.Picture, SelectionPaneObjectKind.TextBox);
+            AddObjectsOfKind(overlay, objectVisuals, SelectionPaneObjectKind.OleObject);
         }
 
-        AddScreenPictureOleObjectVisuals(overlay, viewport, zoomFactor, ownedResources);
         AddScreenPictureFormControlVisuals(overlay, viewport, zoomFactor);
         return overlay;
     }
@@ -408,7 +409,7 @@ public sealed partial class MainWindow
     }
 
     private void AddScreenPictureOleObjectVisuals(
-        Canvas overlay,
+        IDictionary<DrawingObjectZOrderEntry, Control> visuals,
         ViewportModel viewport,
         double zoomFactor,
         ICollection<IDisposable> ownedResources)
@@ -432,7 +433,7 @@ public sealed partial class MainWindow
             ownedResources.Add(visual);
             Canvas.SetLeft(visual, bounds.Left);
             Canvas.SetTop(visual, bounds.Top);
-            overlay.Children.Add(visual);
+            visuals[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, oleObject.Id)] = visual;
         }
     }
 

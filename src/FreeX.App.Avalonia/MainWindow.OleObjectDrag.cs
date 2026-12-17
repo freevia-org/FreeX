@@ -26,6 +26,7 @@ public sealed partial class MainWindow
                 StrokeThickness = 1,
                 Cursor = DrawingObjectDragCursor(kind),
             };
+            handle.ZIndex = GetOleAwareDrawingZIndex(overlay, SelectionPaneObjectKind.OleObject, id);
             Canvas.SetLeft(handle, center.X - DrawingObjectHandleSize / 2);
             Canvas.SetTop(handle, center.Y - DrawingObjectHandleSize / 2);
             handle.PointerPressed += (_, args) =>

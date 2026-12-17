@@ -636,7 +636,7 @@ public partial class GridView
 
         var metricLookups = GetRenderMetricLookups(Viewport);
         // OLE previews are drawn above the other drawing layers.
-        if (OleObjects is not null)
+        if (!HasExplicitDrawingObjectZOrder() && OleObjects is not null)
             for (var i = OleObjects.Count - 1; i >= 0; i--)
             {
                 var ole = OleObjects[i];
@@ -651,6 +651,15 @@ public partial class GridView
             for (var index = order.Count - 1; index >= 0; index--)
             {
                 var entry = order[index];
+                if (entry.Kind == SelectionPaneObjectKind.OleObject &&
+                    OleObjects?.FirstOrDefault(item => item.Id == entry.Id) is { } orderedOle &&
+                    orderedOle.Anchor is { } oleAnchor)
+                {
+                    var rect = TryGetOleObjectRect(orderedOle);
+                    if (!rect.IsEmpty && ContainsInclusive(rect, pos))
+                        return (orderedOle.Id, ObjectKind.OleObject, rect,
+                            new CellAddress(ActiveSheetId, oleAnchor.From.Row + 1, oleAnchor.From.Column + 1));
+                }
                 if (entry.Kind == SelectionPaneObjectKind.TextBox &&
                     FindTextBox(entry.Id) is { } textBox &&
                     TryHitTextBox(metricLookups, textBox, pos, out var textBoxHit))

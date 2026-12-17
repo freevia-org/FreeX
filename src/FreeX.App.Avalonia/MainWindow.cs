@@ -5824,12 +5824,32 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
             var selected = IsSelectedDrawingObject(drawingObject);
             var visual = CreateSelectableDrawingObjectVisual(renderPlan, width, height);
+            visual.ZIndex = GetOleAwareDrawingZIndex(overlay, drawingObject.Kind, drawingObject.Id);
             Canvas.SetLeft(visual, left - (selected ? DrawingObjectSelectionHorizontalPadding : 0));
             Canvas.SetTop(visual, top - (selected ? DrawingObjectSelectionTopPadding : 0));
             overlay.Children.Add(visual);
         }
 
         return overlay;
+    }
+
+    private readonly System.Runtime.CompilerServices.ConditionalWeakTable<Canvas, Dictionary<DrawingObjectZOrderEntry, int>>
+        _overlayDrawingZIndices = new();
+
+    private int GetOleAwareDrawingZIndex(Canvas overlay, SelectionPaneObjectKind kind, Guid id)
+    {
+        var sheet = _session.ActiveSheet;
+        if (sheet.OleObjects.Count == 0)
+            return 0;
+        var indices = _overlayDrawingZIndices.GetValue(overlay, _ =>
+        {
+            var order = DrawingObjectZOrder.GetNormalizedOrder(sheet);
+            var map = new Dictionary<DrawingObjectZOrderEntry, int>(order.Count);
+            for (var index = 0; index < order.Count; index++)
+                map[order[index]] = index - order.Count - 1;
+            return map;
+        });
+        return indices.GetValueOrDefault(new DrawingObjectZOrderEntry(kind, id), -1);
     }
 
     /// <summary>

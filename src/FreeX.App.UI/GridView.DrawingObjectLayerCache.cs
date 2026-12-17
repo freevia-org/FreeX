@@ -38,6 +38,7 @@ public partial class GridView
         int NativeTimelineCount,
         IReadOnlyList<DrawingObjectZOrderEntry>? DrawingObjectZOrder,
         int DrawingObjectZOrderCount,
+        int DrawingObjectZOrderStamp,
         IReadOnlyList<FormControlModel>? FormControls,
         int FormControlCount,
         int FormControlStamp,
@@ -130,7 +131,8 @@ public partial class GridView
             RenderTextBoxes(dc);
         }
 
-        RenderOleObjects(dc);
+        if (!HasExplicitDrawingObjectZOrder())
+            RenderOleObjects(dc);
         RenderFormControls(dc);
     }
 
@@ -161,12 +163,23 @@ public partial class GridView
             NativeTimelines?.Count ?? 0,
             DrawingObjectZOrder,
             DrawingObjectZOrder?.Count ?? 0,
+            CalculateDrawingObjectZOrderStamp(DrawingObjectZOrder),
             FormControls,
             FormControls?.Count ?? 0,
             CalculateFormControlLayerStamp(FormControls),
             OleObjects,
             OleObjects?.Count ?? 0,
             CalculateOleObjectLayerStamp(OleObjects));
+
+    private static int CalculateDrawingObjectZOrderStamp(IReadOnlyList<DrawingObjectZOrderEntry>? order)
+    {
+        if (order is null)
+            return 0;
+        var hash = new HashCode();
+        foreach (var entry in order)
+            hash.Add(entry);
+        return hash.ToHashCode();
+    }
 
     private static int CalculateOleObjectLayerStamp(IReadOnlyList<OleObjectModel>? objects)
     {

@@ -69,6 +69,9 @@ internal static class DrawingShapeCommandGuards
         if (targetIndex < 0 || targetIndex >= normalizedOrder.Count)
             return new CommandOutcome(true, IsNoOp: true); // already at the front/back
 
+        if (!DrawingObjectZOrder.CanExchangeAdjacent(sheet, entry, normalizedOrder[targetIndex]))
+            return new CommandOutcome(false, "This OLE object's drawing order cannot be changed.");
+
         hadExplicitOrder = sheet.DrawingObjectZOrder.Count > 0;
         previousOrder = sheet.DrawingObjectZOrder.ToList();
         sheet.DrawingObjectZOrder.Clear();
