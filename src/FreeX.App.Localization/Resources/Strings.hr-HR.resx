@@ -12756,7 +12756,7 @@
     <value>Zalijepite vrijednosti i formate brojeva.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Vrijednosti i formatiranje izvora</value>
+    <value>Vrijednosti i formatiranje izvora</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Zalijepite vrijednosti i izvorno oblikovanje</value>
@@ -12765,7 +12765,7 @@
     <value>Zalijepite vrijednosti s kopiranim izvornim oblikovanjem.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Zalijepi tekst</value>
@@ -12774,7 +12774,7 @@
     <value>Zalijepi tekst međuspremnika.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode tekst</value>
+    <value>Unicode tekst</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Zalijepi Unicode tekst</value>
@@ -12783,7 +12783,7 @@
     <value>Zalijepi Unicode tekst međuspremnika.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Slika</value>
+    <value>Slika</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Zalijepi sliku</value>
@@ -12792,7 +12792,7 @@
     <value>Zalijepite kopirane ćelije kao sliku.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Povezana slika</value>
+    <value>Povezana slika</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Zalijepi povezanu sliku</value>
@@ -12828,7 +12828,7 @@
     <value>Mijenjajte kopirane retke i stupce tijekom lijepljenja.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Zadržite širine izvornih stupaca</value>
+    <value>Zadržite širine izvornih stupaca</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Zadržite širine izvornih stupaca</value>

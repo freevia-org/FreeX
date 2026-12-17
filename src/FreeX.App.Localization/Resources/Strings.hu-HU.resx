@@ -12766,7 +12766,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Értékek és számformátumok beillesztése.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Értékek és forrásformázás</value>
+    <value>Értékek és forrásformázás</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Illessze be az értékeket és a forrás formázását</value>
@@ -12775,7 +12775,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Értékek beillesztése a másolt forrásformázással.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Szöveg</value>
+    <value>Szöveg</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Szöveg beillesztése</value>
@@ -12784,7 +12784,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Vágólapszöveg beillesztése.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode szöveg</value>
+    <value>Unicode szöveg</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Unicode szöveg beillesztése</value>
@@ -12793,7 +12793,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Vágólap beillesztése Unicode-szöveg.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Kép</value>
+    <value>Kép</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Kép beillesztése</value>
@@ -12802,7 +12802,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>A másolt cellák beillesztése képként.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linkelt kép</value>
+    <value>Linkelt kép</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Kapcsolt kép beillesztése</value>
@@ -12838,7 +12838,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>A másolt sorok és oszlopok váltása beillesztés közben.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_A forrásoszlop szélességének megőrzése</value>
+    <value>A forrásoszlop szélességének megőrzése</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>A forrásoszlop szélességének megőrzése</value>

@@ -30,7 +30,7 @@ public sealed class FindReplaceDialogXamlTests
             new[] { "FindAllBtn", "FindNextBtn", "ReplaceBtn", "ReplaceAllBtn", "CloseBtn" }
                 .Select(name => GetPrivateControl<Button>(dialog, name).Content)
                 .Should()
-                .Equal("Find _All", "_Find Next", "_Replace", "_Replace All", "_Close");
+                .Equal("F_ind All", "_Find Next", "_Replace", "Replace _All", "_Close");
         });
 
         static void AssertLabelTargets(XDocument document, XNamespace presentation, string name, string target)

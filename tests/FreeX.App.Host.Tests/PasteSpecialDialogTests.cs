@@ -48,15 +48,15 @@ public sealed class PasteSpecialDialogTests
     [InlineData("_rbValidation", "Validatio_n")]
     [InlineData("_rbAllUsingSourceTheme", "All using source t_heme")]
     [InlineData("_rbAllExceptBorders", "All e_xcept borders")]
-    [InlineData("_rbAllMergingConditionalFormats", "All merging conditional _formats")]
+    [InlineData("_rbAllMergingConditionalFormats", "All mer_ging conditional formats")]
     [InlineData("_rbColumnWidths", "Column _widths")]
     [InlineData("_rbFormulasAndNumberFormats", "Formulas and number fo_rmats")]
-    [InlineData("_rbValuesAndNumberFormats", "Values and number for_mats")]
-    [InlineData("_rbValuesAndSourceFormatting", "Values & Source F_ormatting")]
-    [InlineData("_rbText", "T_ext")]
-    [InlineData("_rbUnicodeText", "_Unicode Text")]
-    [InlineData("_rbPicture", "_Picture")]
-    [InlineData("_rbLinkedPicture", "_Linked Picture")]
+    [InlineData("_rbValuesAndNumberFormats", "Values and n_umber formats")]
+    [InlineData("_rbValuesAndSourceFormatting", "Values & Source Formatting")]
+    [InlineData("_rbText", "Text")]
+    [InlineData("_rbUnicodeText", "Unicode Text")]
+    [InlineData("_rbPicture", "Picture")]
+    [InlineData("_rbLinkedPicture", "Linked Picture")]
     public void Choices_ExposeKeyboardAccessKeys(string fieldName, string expectedContent)
     {
         StaTestRunner.Run(() =>

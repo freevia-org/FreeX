@@ -319,6 +319,9 @@ public partial class ConditionalFormatDialog : Window
     {
         Control target =
             _formulaBox is { IsVisible: true } formulaBox ? formulaBox :
+            // Excel's Greater Than / Less Than / Between / Equal To / Text that Contains dialogs
+            // open with the value box focused, so typing a value and pressing Enter adds the rule.
+            this is HighlightCellsRuleDialog && _value1Box.IsVisible ? _value1Box :
             _conditionKindBox.IsVisible ? _conditionKindBox :
             _value1Box.IsVisible ? _value1Box :
             _topBottomRankBox.IsVisible ? _topBottomRankBox :

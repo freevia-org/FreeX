@@ -192,4 +192,27 @@ public sealed class CellEntryExcelEntryCorrectionsTests
 
         workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("General");
     }
+
+    [Theory]
+    [InlineData("12", 0.12d)]
+    [InlineData("150", 1.5d)]
+    [InlineData("-3", -0.03d)]
+    [InlineData("0.5", 0.005d)]
+    [InlineData("25%", 0.25d)]
+    public void CreateCell_ReadsANumberTypedIntoAPercentCellAsAPercent(string typed, double expected)
+    {
+        // Excel automatic percent entry: every plain number is read as a percent (checked in Excel).
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var style = workbook.GetStyle(StyleId.Default).Clone();
+        style.NumberFormat = "0%";
+        var formatted = Cell.FromValue(BlankValue.Instance);
+        formatted.StyleId = workbook.RegisterStyle(style);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), formatted);
+
+        var cell = CellEntryParser.CreateCell(typed, new CellAddress(sheet.Id, 1, 1), useR1C1ReferenceStyle: false, workbook);
+
+        ((NumberValue)cell.Value).Value.Should().BeApproximately(expected, 1e-12);
+    }
 }

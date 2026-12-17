@@ -13,6 +13,7 @@ public sealed class EntryColumnWidenTests
 {
     [Theory]
     [InlineData("$1,234.50", 8.71)]
+    [InlineData("12/16/2026", 9.71)]
     [InlineData("$123.50", null)]
     [InlineData("1,234", null)]
     [InlineData("Some long text here", null)]
