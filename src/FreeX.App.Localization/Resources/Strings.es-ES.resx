@@ -12766,7 +12766,7 @@ Opciones: {1}</value>
     <value>Pegar valores y formatos de números.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Valores y formato fuente</value>
+    <value>Valores y formato fuente</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Pegar valores y formato fuente</value>
@@ -12775,7 +12775,7 @@ Opciones: {1}</value>
     <value>Pegar valores con el formato fuente copiado.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Texto</value>
+    <value>Texto</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Pegar texto</value>
@@ -12784,7 +12784,7 @@ Opciones: {1}</value>
     <value>Pegar texto del Portapapeles.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Texto Unicode</value>
+    <value>Texto Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Pegar texto Unicode</value>
@@ -12793,7 +12793,7 @@ Opciones: {1}</value>
     <value>Pegar texto Unicode del Portapapeles.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Imagen</value>
+    <value>Imagen</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Pegar imagen</value>
@@ -12802,7 +12802,7 @@ Opciones: {1}</value>
     <value>Pega las celdas copiadas como una imagen.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Imagen vinculada</value>
+    <value>Imagen vinculada</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Pegar imagen vinculada</value>
@@ -12838,7 +12838,7 @@ Opciones: {1}</value>
     <value>Cambia las filas y columnas copiadas mientras las pegas.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Mantener el ancho de las columnas de origen</value>
+    <value>Mantener el ancho de las columnas de origen</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Mantener el ancho de las columnas de origen</value>

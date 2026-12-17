@@ -7644,7 +7644,7 @@
   </data>
 
 <data name="FindReplace_FindAll" xml:space="preserve">
-    <value>Find _All</value>
+    <value>F_ind All</value>
   </data>
 
 <data name="FindReplace_FindNext" xml:space="preserve">
@@ -7652,7 +7652,7 @@
   </data>
 
 <data name="FindReplace_ReplaceAll" xml:space="preserve">
-    <value>_Replace All</value>
+    <value>Replace _All</value>
   </data>
 
 <data name="FindReplace_Close" xml:space="preserve">
@@ -12705,7 +12705,7 @@
     <value>Paste all content and formatting except cell borders.</value>
   </data>
   <data name="PasteSpecial_AllMergingConditionalFormats" xml:space="preserve">
-    <value>All merging conditional _formats</value>
+    <value>All mer_ging conditional formats</value>
   </data>
   <data name="PasteSpecial_AllMergingConditionalFormatsAutomationName" xml:space="preserve">
     <value>Paste all merging conditional formats</value>
@@ -12732,7 +12732,7 @@
     <value>Paste formulas and number formats.</value>
   </data>
   <data name="PasteSpecial_ValuesAndNumberFormats" xml:space="preserve">
-    <value>Values and number for_mats</value>
+    <value>Values and n_umber formats</value>
   </data>
   <data name="PasteSpecial_ValuesAndNumberFormatsAutomationName" xml:space="preserve">
     <value>Paste values and number formats</value>
@@ -12741,7 +12741,7 @@
     <value>Paste values and number formats.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Values and source f_ormatting</value>
+    <value>Values and source formatting</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Paste values and source formatting</value>
@@ -12750,7 +12750,7 @@
     <value>Paste values with copied source formatting.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>T_ext</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Paste text</value>
@@ -12759,7 +12759,7 @@
     <value>Paste clipboard text.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Text</value>
+    <value>Unicode Text</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Paste Unicode text</value>
@@ -12768,7 +12768,7 @@
     <value>Paste clipboard Unicode text.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Picture</value>
+    <value>Picture</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Paste picture</value>
@@ -12777,7 +12777,7 @@
     <value>Paste copied cells as a picture.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linked picture</value>
+    <value>Linked picture</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Paste linked picture</value>
@@ -12795,7 +12795,7 @@
     <value>Paste formulas that link to the copied cells.</value>
   </data>
   <data name="PasteSpecial_SkipBlanks" xml:space="preserve">
-    <value>S_kip blanks</value>
+    <value>Skip _blanks</value>
   </data>
   <data name="PasteSpecial_SkipBlanksAutomationName" xml:space="preserve">
     <value>Skip blanks</value>
@@ -12813,7 +12813,7 @@
     <value>Switch copied rows and columns while pasting.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>Keep source column _widths</value>
+    <value>Keep source column widths</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Keep source column widths</value>
@@ -13290,7 +13290,7 @@ Changing cell value: {2}</value>
     <value>_Row:</value>
   </data>
   <data name="PasteSpecial_OperationAdd" xml:space="preserve">
-    <value>_Add</value>
+    <value>A_dd</value>
   </data>
   <data name="PasteSpecial_OperationAddAutomationName" xml:space="preserve">
     <value>Operation add</value>
@@ -13299,7 +13299,7 @@ Changing cell value: {2}</value>
     <value>Add copied values to destination values.</value>
   </data>
   <data name="PasteSpecial_OperationDivide" xml:space="preserve">
-    <value>_Divide</value>
+    <value>D_ivide</value>
   </data>
   <data name="PasteSpecial_OperationDivideAutomationName" xml:space="preserve">
     <value>Operation divide</value>
@@ -13320,7 +13320,7 @@ Changing cell value: {2}</value>
     <value>Multiply destination values by copied values.</value>
   </data>
   <data name="PasteSpecial_OperationNone" xml:space="preserve">
-    <value>_None</value>
+    <value>N_one</value>
   </data>
   <data name="PasteSpecial_OperationNoneAutomationName" xml:space="preserve">
     <value>Operation none</value>
