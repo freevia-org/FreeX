@@ -156,7 +156,9 @@ public sealed class ReleaseAutomationWorkflowTests
         // Everything downstream still needs the gate, and the gate must still be green to publish.
         publicationGate.Should().Contain("needs: [resolve, prepare, release-gate, package, suite-package]");
         publicationGate.Should().Contain("$releaseGateResult -ne 'success'");
-        ExtractWorkflowJob(workflow, "publish").Should().Contain("if: ${{ !inputs.dry_run }}");
+        // An app-only release skips suite-package; publish must still run once publication-gate passes.
+        ExtractWorkflowJob(workflow, "publish").Should().Contain(
+            "if: ${{ !cancelled() && !inputs.dry_run && needs.publication-gate.result == 'success' }}");
         ExtractWorkflowJob(workflow, "publish").Should().Contain("needs: [resolve, prepare, publication-gate]");
         ExtractWorkflowJob(workflow, "publish-suite").Should().Contain("needs: [resolve, suite-package, publication-gate]");
 
