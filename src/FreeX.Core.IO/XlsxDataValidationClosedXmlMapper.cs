@@ -81,9 +81,12 @@ internal static class XlsxDataValidationClosedXmlMapper
                     var raw = xlDv.MinValue ?? "";
                     if (raw.StartsWith('"') && raw.EndsWith('"') && raw.Length > 1)
                     {
-                        // Inline literal list, e.g. <formula1>"Yes,No,Maybe"</formula1> -- strip
-                        // the quotes and keep as a literal comma-separated item list (no '=').
-                        dv.Formula1 = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"");
+                        // Inline literal list, e.g. <formula1>"Yes,No,Maybe"</formula1>.
+                        // Retain quotes when the first item starts with the formula marker.
+                        var literal = raw.Substring(1, raw.Length - 2).Replace("\"\"", "\"");
+                        // Keep the OOXML quotes for a literal beginning with '='. An unquoted
+                        // leading '=' is the in-memory marker for a formula-backed list.
+                        dv.Formula1 = literal.StartsWith('=') ? raw : literal;
                     }
                     else if (raw.Length == 0)
                     {
