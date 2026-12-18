@@ -293,6 +293,12 @@ public sealed partial class FormulaEvaluator
             return DirectRangeFastPathState.Unsupported;
         }
 
+        if (BuiltInFunctions.IsConditionalCriteriaTooLong(criteriaValue))
+        {
+            result = ErrorValue.Value;
+            return DirectRangeFastPathState.Error;
+        }
+
         criteria = BuiltInFunctions.CompileCriteriaAllowingErrors(criteriaValue);
         result = BlankValue.Instance;
         return DirectRangeFastPathState.Success;
