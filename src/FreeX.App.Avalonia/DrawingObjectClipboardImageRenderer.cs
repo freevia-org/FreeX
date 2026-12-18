@@ -65,7 +65,7 @@ internal static class DrawingObjectClipboardImageRenderer
     private static PlatformClipboardImage? RenderChart(Sheet sheet, Workbook workbook, Guid objectId)
     {
         var chart = sheet.Charts.Find(c => c.Id == objectId);
-        if (chart is null || CreateChartVisual(workbook, chart) is not { } visual)
+        if (chart is null || CreateChartVisual(workbook, chart, hostSheetId: sheet.Id) is not { } visual)
             return null;
 
         var size = new Size(visual.Width, visual.Height);
@@ -79,28 +79,35 @@ internal static class DrawingObjectClipboardImageRenderer
 
     // A fresh visual excludes selection handles and other on-sheet interaction chrome. Read the
     // workbook directly: a chart may reference another sheet or cells outside the viewport sample.
-    internal static Canvas? CreateChartVisual(Workbook workbook, ChartModel chart)
+    internal static Canvas? CreateChartVisual(
+        Workbook workbook,
+        ChartModel chart,
+        double? renderWidth = null,
+        double? renderHeight = null,
+        SheetId? hostSheetId = null)
     {
         if (!ChartLayoutEngine.IsSupported(chart.Type))
             return null;
 
-        var readCell = ViewportService.CreateChartDataCellReader(workbook, chart);
+        var readCell = ViewportService.CreateChartDataCellReader(workbook, chart, includeHiddenCells: true);
         bool ReadCell(uint row, uint col, out ScalarValue? rawValue, out double value, out string text)
         {
             (rawValue, text) = readCell(row, col);
             return ChartRenderPolicyPlanner.TryGetNumericValue(rawValue, text, out value);
         }
 
-        var width = Math.Max(1, chart.Width);
-        var height = Math.Max(1, chart.Height);
+        var width = Math.Max(1, renderWidth ?? chart.Width);
+        var height = Math.Max(1, renderHeight ?? chart.Height);
         var inset = Math.Min(28, Math.Min(width, height) / 4);
         var plotArea = new PlotRect(inset, inset, Math.Max(1, width - (2 * inset)), Math.Max(1, height - (2 * inset)));
-        var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, ReadCell, new AvaloniaTextMeasurer());
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, ReadCell, new AvaloniaTextMeasurer(),
+            workbook.GetSheet(chart.DataRange.Start.Sheet), FreeX.App.Services.ChartSeriesNameResolver.Create(workbook, chart), FreeX.App.Services.ChartSeriesValueResolver.Create(workbook, chart));
         if (request is null)
             return null;
 
-        var layout = ChartLayoutEngine.Layout(request.WithChartSize(width, height));
-        return new AvaloniaChartRenderer(chart, workbook.Theme).Render(layout, width, height);
+        request = FreeX.App.Services.ChartErrorBarRangeResolver.Apply(workbook, request, hostSheetId);
+        request = FreeX.App.Services.ChartRangeDataLabelResolver.Apply(workbook, request, hostSheetId);
+        return AvaloniaChartVisualFactory.Render(chart, request, workbook.Theme, width, height).Canvas;
     }
 
     private static PlatformClipboardImage? RenderShapeStandIn(Sheet sheet, WorkbookTheme theme, Guid objectId)
@@ -161,7 +168,7 @@ internal static class DrawingObjectClipboardImageRenderer
         text,
         System.Globalization.CultureInfo.CurrentCulture,
         FlowDirection.LeftToRight,
-        new Typeface("Segoe UI"),
+        new Typeface(AvaloniaChartRenderer.ChartUiFontFamily),
         12,
         Brushes.Black)
     {

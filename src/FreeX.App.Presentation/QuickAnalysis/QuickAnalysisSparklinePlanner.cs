@@ -30,9 +30,29 @@ public static class QuickAnalysisSparklinePlanner
         GridRange range,
         bool hasHeaderRow,
         SparklineKind kind,
-        IEnumerable<SparklineModel>? existingSparklines = null)
+        IEnumerable<SparklineModel>? existingSparklines = null,
+        IReadOnlyList<QuickAnalysisColumnKind>? columnKinds = null,
+        int? allocatedGroupId = null)
     {
         if (range.ColCount < 2)
+            return [];
+
+        var firstDataColumn = range.Start.Col;
+        var lastDataColumn = range.End.Col;
+        if (columnKinds is { Count: > 0 })
+        {
+            var numericColumns = columnKinds
+                .Select((columnKind, offset) => (columnKind, offset))
+                .Where(entry => entry.columnKind == QuickAnalysisColumnKind.Numeric)
+                .Select(entry => entry.offset)
+                .ToArray();
+            if (numericColumns.Length < 2)
+                return [];
+
+            firstDataColumn = range.Start.Col + (uint)numericColumns[0];
+            lastDataColumn = range.Start.Col + (uint)numericColumns[^1];
+        }
+        if (lastDataColumn <= firstDataColumn)
             return [];
 
         var targetCol = range.End.Col + 1;
@@ -45,15 +65,15 @@ public static class QuickAnalysisSparklinePlanner
 
         var rowCount = (int)(range.End.Row - firstDataRow + 1);
         var groupId = rowCount > 1
-            ? SparklineGroupIdAllocator.NextGroupId(existingSparklines ?? [])
+            ? allocatedGroupId ?? SparklineGroupIdAllocator.NextGroupId(existingSparklines ?? [])
             : 0;
 
         var commands = new List<AddSparklineCommand>(rowCount);
         for (var row = firstDataRow; row <= range.End.Row; row++)
         {
             var dataRange = new GridRange(
-                new CellAddress(sheetId, row, range.Start.Col),
-                new CellAddress(sheetId, row, range.End.Col));
+                new CellAddress(sheetId, row, firstDataColumn),
+                new CellAddress(sheetId, row, lastDataColumn));
             var location = new CellAddress(sheetId, row, targetCol);
             commands.Add(groupId == 0
                 ? new AddSparklineCommand(sheetId, dataRange, location, kind)

@@ -31,11 +31,7 @@ public static partial class XlsxChartPartReader
                 var modelSeriesIndex = XlsxChartSeriesRangeReader.ReadSeriesIndex(series, fallbackSeriesIndex);
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, modelSeriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series, "tx", "xVal", "yVal"))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 // Secondary-axis membership follows the series' own <c:scatterChart> value axis, so
                 // it is authoritative even for series index 0 — Excel allows Format Data Series >

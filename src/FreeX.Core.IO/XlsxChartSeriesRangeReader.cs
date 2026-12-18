@@ -73,6 +73,41 @@ internal static class XlsxChartSeriesRangeReader
     public static IEnumerable<string> ReadSeriesRangeFormulas(XElement series) =>
         ReadSeriesRangeFormulas(series, "tx", "cat", "val");
 
+    /// <summary>Reads the plotted source footprint, keeping a custom series title outside it.</summary>
+    public static IEnumerable<GridRange> ReadSeriesSourceRanges(
+        XElement series, SheetId sheetId, IReadOnlyDictionary<string, SheetId>? sheetNameResolver)
+    {
+        var scatter = ElementByLocalName(series, "yVal") is not null;
+        var valueContainer = scatter ? "yVal" : "val";
+        var containers = scatter ? new[] { "yVal", "xVal", "bubbleSize" } : new[] { "val", "cat" };
+        foreach (var formula in ReadSeriesRangeFormulas(series, containers))
+            if (TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
+                yield return range;
+
+        // The layout model includes a header strip when a title reference is present. The
+        // reference can point anywhere, including another sheet, so derive that strip from
+        // the value range instead of expanding the data footprint to the title cell.
+        var valueFormula = ReadFirstFormula(series, valueContainer);
+        if (!HasSeriesRangeFormula(series, "tx") || valueFormula is null ||
+            !TryParseFormulaRange(valueFormula, sheetId, sheetNameResolver, out var values))
+            yield break;
+        var start = values.Start;
+        var horizontal = start.Row == values.End.Row && start.Col < values.End.Col;
+        if (start == values.End && ReadFirstFormula(series, "tx") is { } titleFormula &&
+            TryParseFormulaRange(titleFormula, sheetId, sheetNameResolver, out var title))
+            horizontal = title.Start.Sheet == start.Sheet && title.Start.Row == start.Row && title.Start.Col + 1 == start.Col;
+        if (horizontal && start.Col > 1)
+        {
+            var header = new CellAddress(start.Sheet, start.Row, start.Col - 1);
+            yield return new GridRange(header, header);
+        }
+        else if (!horizontal && start.Row > 1)
+        {
+            var header = new CellAddress(start.Sheet, start.Row - 1, start.Col);
+            yield return new GridRange(header, header);
+        }
+    }
+
     public static bool HasSeriesRangeFormula(XElement series, string containerName) =>
         ElementByLocalName(series, containerName)?
             .Descendants()
@@ -617,6 +652,29 @@ internal static class XlsxChartSeriesRangeReader
     /// chart type except Bubble, which passes "bubbleSize" so each series' cached point sizes are
     /// captured into <see cref="ChartEmbeddedSeriesData.SizeValues"/> alongside its X/Y cache.
     /// </summary>
+    /// <summary>Reads series identities and cached points for an independently addressed chart.</summary>
+    public static List<ChartEmbeddedSeriesData> ReadSeriesCache(
+        IReadOnlyList<XElement> seriesElements, bool xy = false, bool bubble = false)
+    {
+        var result = new List<ChartEmbeddedSeriesData>(seriesElements.Count);
+        for (var i = 0; i < seriesElements.Count; i++)
+        {
+            var series = seriesElements[i];
+            var categories = xy
+                ? ReadEmbeddedNumericCacheValues(series, "xVal")
+                    .Select(value => value?.ToString("R", CultureInfo.InvariantCulture) ?? "").ToArray()
+                : ReadEmbeddedStringCacheValues(series, "cat");
+            var values = ReadEmbeddedNumericCacheValues(series, xy ? "yVal" : "val");
+            // A direct reference can have no cached points. Retain the series for live resolution
+            // and subsequent export even when the file omitted its numeric cache.
+            if (xy && values.Count == 0 && ReadFirstFormula(series, "yVal") is not null)
+                values = [null];
+            result.Add(new(ReadSeriesIndex(series, i), ReadEmbeddedStringCacheFirstValue(series, "tx"),
+                categories, values, bubble ? ReadEmbeddedNumericCacheValues(series, "bubbleSize") : null));
+        }
+        return result;
+    }
+
     public static List<ChartEmbeddedSeriesData>? TryReadEmbeddedSeriesData(
         IReadOnlyList<XElement> seriesElements,
         SheetId sheetId,

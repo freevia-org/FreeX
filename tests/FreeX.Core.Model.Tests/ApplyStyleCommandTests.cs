@@ -6,6 +6,54 @@ namespace FreeX.Core.Model.Tests;
 
 public class ApplyStyleCommandTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void UndoBlankCellFormat_RestoresInheritance(bool rowStyle)
+    {
+        var (wb, sheet, ctx) = Setup();
+        var address = new CellAddress(sheet.Id, 2, 3);
+        var bold = wb.RegisterStyle(new CellStyle { Bold = true });
+        var italic = wb.RegisterStyle(new CellStyle { Italic = true });
+        var defaults = rowStyle ? sheet.RowStyles : sheet.ColumnStyles;
+        var index = rowStyle ? address.Row : address.Col;
+        defaults[index] = bold;
+        var command = new ApplyStyleCommand(sheet.Id, new GridRange(address, address),
+            new StyleDiff(FillColor: new CellColor(255, 0, 0)));
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        command.Revert(ctx);
+        sheet.StyleOnlyCellCount.Should().Be(0);
+        sheet.GetStyleOnly(address.Row, address.Col).Should().Be(bold);
+        defaults[index] = italic;
+        sheet.GetStyleOnly(address.Row, address.Col).Should().Be(italic);
+    }
+
+    [Fact]
+    public void UndoBlankCellFormat_RestoresRunTombstoneAndProvenance()
+    {
+        var (wb, sheet, ctx) = Setup();
+        var address = new CellAddress(sheet.Id, 2, 3);
+        var bold = wb.RegisterStyle(new CellStyle { Bold = true });
+        sheet.SetStyleOnlyRuns([new StyleOnlyRun(2, 2, 4, bold)]);
+        sheet.ClearStyleOnly(2, 3);
+        sheet.RowStyles[2] = bold;
+        var command = new ApplyStyleCommand(sheet.Id, new GridRange(address, address),
+            new StyleDiff(FillColor: new CellColor(255, 0, 0)));
+        command.Apply(ctx).Success.Should().BeTrue();
+        command.Revert(ctx);
+        sheet.GetStyleOnly(2, 3).Should().BeNull();
+        sheet.StyleOnlyCellCount.Should().Be(2);
+        sheet.GetStyleOnly(2, 2).Should().Be(bold);
+
+        sheet.SetStyleOnly(2, 3, wb.RegisterStyle(new CellStyle { Italic = true }));
+        sheet.SetStyleOnlySource(2, 3, StyleOnlySource.Row);
+        var before = sheet.CaptureStyleOnlyState(2, 3);
+        command.Apply(ctx).Success.Should().BeTrue();
+        command.Revert(ctx);
+        sheet.CaptureStyleOnlyState(2, 3).Should().Be(before);
+    }
+
     private static (Workbook wb, Sheet sheet, ICommandContext ctx) Setup()
     {
         var wb = new Workbook("test");

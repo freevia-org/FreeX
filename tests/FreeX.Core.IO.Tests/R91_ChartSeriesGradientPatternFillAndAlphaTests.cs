@@ -224,6 +224,64 @@ public sealed class R91_ChartSeriesGradientPatternFillAndAlphaTests
             .Should().BeNull();
     }
 
+    [Fact]
+    public void LineChart_ExplicitStrokeAlpha_SurvivesOpenThenSaveRoundTrip()
+    {
+        var workbook = new Workbook("AlphaStroke");
+        var sheet = workbook.AddSheet("Data");
+        for (uint row = 2; row <= 4; row++)
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row));
+
+        var chartXml = XDocument.Parse("""
+            <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
+                          xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+              <c:chart>
+                <c:plotArea>
+                  <c:lineChart>
+                    <c:ser>
+                      <c:idx val="0"/>
+                      <c:order val="0"/>
+                      <c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f></c:strRef></c:cat>
+                      <c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f></c:numRef></c:val>
+                      <c:spPr>
+                        <a:ln w="19050">
+                          <a:solidFill><a:srgbClr val="4472C4"><a:alpha val="25000"/></a:srgbClr></a:solidFill>
+                          <a:prstDash val="dash"/>
+                        </a:ln>
+                      </c:spPr>
+                    </c:ser>
+                  </c:lineChart>
+                </c:plotArea>
+              </c:chart>
+            </c:chartSpace>
+            """);
+
+        XlsxChartPartReader.TryReadSupportedChart(chartXml, sheet.Id, out var chart).Should().BeTrue();
+        var format = chart.SeriesFormats.Should().ContainSingle().Which;
+        format.StrokeColor.Should().Be(new CellColor(0x44, 0x72, 0xC4));
+        format.StrokeAlpha.Should().Be(0.25, "the stroke's alpha is distinct from its series fill alpha");
+        format.FillAlpha.Should().BeNull();
+
+        sheet.Charts.Add(chart);
+        var saved = SaveToBytes(workbook);
+        var lineFill = LoadChartXml(saved).Descendants(ChartNs + "ser").Single()
+            .Element(ChartNs + "spPr")?
+            .Element(DrawingNs + "ln")?
+            .Element(DrawingNs + "solidFill")?
+            .Element(DrawingNs + "srgbClr");
+        lineFill.Should().NotBeNull();
+        lineFill!.Attribute("val")!.Value.Should().Be("4472C4");
+        lineFill.Element(DrawingNs + "alpha")?.Attribute("val")!.Value.Should().Be("25000");
+
+        using var nativeJson = new MemoryStream();
+        var nativeAdapter = new NativeJsonAdapter();
+        nativeAdapter.Save(workbook, nativeJson);
+        nativeJson.Position = 0;
+        var nativeChart = nativeAdapter.Load(nativeJson).Sheets.SelectMany(candidate => candidate.Charts).Single();
+        nativeChart.SeriesFormats.Should().ContainSingle().Which.StrokeAlpha.Should().Be(0.25,
+            "native workbook persistence must retain opacity-only series formats through sanitization");
+    }
+
     private static byte[] SaveToBytes(Workbook workbook)
     {
         using var stream = new MemoryStream();

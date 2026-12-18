@@ -405,22 +405,42 @@ public static class ViewportGeometryPlanner
             : null;
     }
 
+    /// <summary>Identifies the first visible cell of each uninterrupted merge fragment.</summary>
+    public static bool IsVisibleMergeFragmentAnchor(
+        GridRange merge, int rowIndex, int columnIndex,
+        IReadOnlyList<RowMetric> rows, IReadOnlyList<ColMetric> columns,
+        Func<uint, bool>? isRowHidden = null, Func<uint, bool>? isColumnHidden = null)
+    {
+        var row = rows[rowIndex].Row;
+        var column = columns[columnIndex].Col;
+        if (row < merge.Start.Row || row > merge.End.Row || column < merge.Start.Col || column > merge.End.Col)
+            return false;
+
+        var startsRow = rowIndex == 0 || rows[rowIndex - 1].Row < merge.Start.Row ||
+            !AllInterveningItemsHidden(rows[rowIndex - 1].Row, row, isRowHidden);
+        var startsColumn = columnIndex == 0 || columns[columnIndex - 1].Col < merge.Start.Col ||
+            !AllInterveningItemsHidden(columns[columnIndex - 1].Col, column, isColumnHidden);
+        return startsRow && startsColumn;
+    }
+
     public static ViewportMergeSpan CalculateVisibleMergeSpan(
         GridRange merge,
         int rowIndex,
         int columnIndex,
         IReadOnlyList<RowMetric> rows,
         IReadOnlyList<ColMetric> columns,
-        ViewportGeometrySettings settings)
+        ViewportGeometrySettings settings,
+        Func<uint, bool>? isRowHidden = null,
+        Func<uint, bool>? isColumnHidden = null)
     {
-        var renderedRow = rows[rowIndex].Row;
-        var renderedColumn = columns[columnIndex].Col;
         var rowSpan = 1;
         var height = settings.GetRowHeight(rows[rowIndex]);
         while (rowIndex + rowSpan < rows.Count)
         {
             var next = rows[rowIndex + rowSpan];
-            if (next.Row != renderedRow + (uint)rowSpan || next.Row > merge.End.Row)
+            var previous = rows[rowIndex + rowSpan - 1].Row;
+            if (next.Row <= previous || next.Row > merge.End.Row ||
+                !AllInterveningItemsHidden(previous, next.Row, isRowHidden))
                 break;
             height += settings.GetRowHeight(next);
             rowSpan++;
@@ -431,13 +451,31 @@ public static class ViewportGeometryPlanner
         while (columnIndex + columnSpan < columns.Count)
         {
             var next = columns[columnIndex + columnSpan];
-            if (next.Col != renderedColumn + (uint)columnSpan || next.Col > merge.End.Col)
+            var previous = columns[columnIndex + columnSpan - 1].Col;
+            if (next.Col <= previous || next.Col > merge.End.Col ||
+                !AllInterveningItemsHidden(previous, next.Col, isColumnHidden))
                 break;
             width += settings.GetColumnWidth(next);
             columnSpan++;
         }
 
         return new ViewportMergeSpan(rowSpan, columnSpan, height, width);
+    }
+
+    private static bool AllInterveningItemsHidden(uint previous, uint next, Func<uint, bool>? isHidden)
+    {
+        if (next == previous + 1)
+            return true;
+        if (isHidden is null)
+            return false;
+
+        for (var item = previous + 1; item < next; item++)
+        {
+            if (!isHidden(item))
+                return false;
+        }
+
+        return true;
     }
 
     public static CellAddress? HitTestCell(

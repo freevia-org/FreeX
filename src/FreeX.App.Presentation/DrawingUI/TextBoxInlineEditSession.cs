@@ -25,13 +25,16 @@ public sealed record TextBoxInlineEditCancelPlan(
 public sealed class TextBoxInlineEditSession
 {
     private Guid? _editingTextBoxId;
+    private Guid? _editingShapeId;
     private string? _originalText;
 
     public const string CommitCommandTitle = TextBoxInlineEditPlanner.CommitCommandTitle;
 
     public Guid? EditingTextBoxId => _editingTextBoxId;
+    public Guid? EditingShapeId => _editingShapeId;
+    public Guid? EditingObjectId => _editingTextBoxId ?? _editingShapeId;
 
-    public bool IsActive => _editingTextBoxId is not null;
+    public bool IsActive => EditingObjectId is not null;
 
     public bool IsEditing(Guid textBoxId) => _editingTextBoxId == textBoxId;
 
@@ -40,31 +43,45 @@ public sealed class TextBoxInlineEditSession
         ArgumentNullException.ThrowIfNull(textBox);
 
         _editingTextBoxId = textBox.Id;
+        _editingShapeId = null;
         _originalText = textBox.Text;
         return new TextBoxInlineEditStartPlan(textBox.Id, textBox.Text);
+    }
+
+    public void BeginShape(DrawingShapeModel shape)
+    {
+        ArgumentNullException.ThrowIfNull(shape);
+        _editingTextBoxId = null;
+        _editingShapeId = shape.Id;
+        _originalText = shape.ShapeText ?? string.Empty;
     }
 
     public TextBoxInlineEditCommandPlan? CreateCommitPlan(
         SheetId sheetId,
         string? editedText)
     {
-        if (_editingTextBoxId is not { } textBoxId)
+        if (EditingObjectId is not { } textBoxId)
             return null;
 
+        var value = editedText ?? string.Empty;
+        if (_editingShapeId is not null)
+            value = value.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         var plan = TextBoxInlineEditPlanner.CreateCommitPlan(
             _originalText,
-            editedText ?? string.Empty);
+            value);
         return new TextBoxInlineEditCommandPlan(
             textBoxId,
             plan.Text,
             plan.TextChanged,
             plan.TextChanged
-                ? new SetTextBoxTextCommand(sheetId, textBoxId, plan.Text)
+                ? _editingShapeId is not null
+                    ? new SetDrawingShapeTextCommand(sheetId, textBoxId, plan.Text, preserveFormatting: true)
+                    : new SetTextBoxTextCommand(sheetId, textBoxId, plan.Text)
                 : null);
     }
 
     public TextBoxInlineEditCancelPlan? CreateCancelPlan() =>
-        _editingTextBoxId is { } textBoxId
+        EditingObjectId is { } textBoxId
             ? new TextBoxInlineEditCancelPlan(textBoxId, _originalText ?? string.Empty)
             : null;
 
@@ -85,6 +102,7 @@ public sealed class TextBoxInlineEditSession
     public void Complete()
     {
         _editingTextBoxId = null;
+        _editingShapeId = null;
         _originalText = null;
     }
 }

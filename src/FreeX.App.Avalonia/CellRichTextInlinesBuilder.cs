@@ -75,7 +75,7 @@ internal static class CellRichTextInlinesBuilder
                 Foreground        = brushFactory(run.FontColor),
                 TextDecorations   = BuildTextDecorations(run),
                 BaselineAlignment = MapVertAlign(run.VertAlign),
-                FontFamily        = new FontFamily(run.FontName),
+                FontFamily        = MainWindow.CreateWorksheetFontFamily(run.FontName),
             };
             inlines.Add(inline);
         }
@@ -85,11 +85,22 @@ internal static class CellRichTextInlinesBuilder
 
     private static TextDecorationCollection? BuildTextDecorations(ResolvedCellTextRun run)
     {
-        if (!run.Underline && !run.Strikethrough) return null;
+        if (!run.Underline && !run.DoubleUnderline && !run.Strikethrough) return null;
 
         var list = new TextDecorationCollection();
-        if (run.Underline)
+        if (run.Underline || run.DoubleUnderline)
+        {
             list.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
+            if (run.DoubleUnderline)
+                list.Add(new TextDecoration
+                {
+                    Location = TextDecorationLocation.Underline,
+                    StrokeThickness = 1,
+                    StrokeThicknessUnit = TextDecorationUnit.Pixel,
+                    StrokeOffset = 2,
+                    StrokeOffsetUnit = TextDecorationUnit.Pixel
+                });
+        }
         if (run.Strikethrough)
             list.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
         return list;

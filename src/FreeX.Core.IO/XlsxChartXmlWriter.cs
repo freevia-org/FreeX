@@ -333,13 +333,60 @@ internal static partial class XlsxChartXmlWriter
         Workbook workbook,
         Sheet sheet,
         XNamespace chartNs,
-        XNamespace drawingNs) =>
-        new(chartNs + "barChart",
+        XNamespace drawingNs)
+    {
+        if (chart.StockDataReferences.FirstOrDefault(item => item.Dimension == StockChartDimension.Volume) is { } volume)
+        {
+            var updated = BuildStockReferenceSeries(chart, workbook, sheet, volume, chartNs, drawingNs, forceLine: false);
+            var volumeElement = TryParseChartXml(chart.StockVolumeSeriesXml) ?? updated;
+            if (volumeElement != updated)
+            {
+                foreach (var tag in new[] { "idx", "order", "tx", "cat", "val" })
+                {
+                    var original = volumeElement.Element(chartNs + tag);
+                    var replacement = updated.Element(chartNs + tag);
+                    if (original is not null && replacement is not null) original.ReplaceWith(replacement);
+                    else if (original is not null) original.Remove();
+                    else if (replacement is not null)
+                    {
+                        if (tag != "val" && volumeElement.Element(chartNs + "val") is { } val) val.AddBeforeSelf(replacement);
+                        else volumeElement.Add(replacement);
+                    }
+                }
+            }
+            return new XElement(chartNs + "barChart",
+                new XElement(chartNs + "barDir", new XAttribute("val", "col")),
+                new XElement(chartNs + "grouping", new XAttribute("val", "clustered")),
+                volumeElement, ToBarGapWidthXml(chart, chartNs), ToBarOverlapXml(chart, chartNs));
+        }
+
+        var result = new XElement(chartNs + "barChart",
             new XElement(chartNs + "barDir", new XAttribute("val", "col")),
             new XElement(chartNs + "grouping", new XAttribute("val", "clustered")),
-            BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, index => index == 0),
+            TryParseChartXml(chart.StockVolumeSeriesXml) is { } cachedVolume
+                ? cachedVolume
+                : BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, index => index == 0),
             ToBarGapWidthXml(chart, chartNs),
             ToBarOverlapXml(chart, chartNs));
+        if (chart.StockVolumeNameFormula is { Length: > 0 } formula && result.Element(chartNs + "ser") is { } series)
+        {
+            var title = series.Element(chartNs + "tx");
+            var formulaElement = title?.Descendants(chartNs + "f").FirstOrDefault();
+            if (formulaElement is not null)
+                formulaElement.Value = formula;
+            else
+            {
+                var replacement = new XElement(chartNs + "tx", new XElement(chartNs + "strRef", new XElement(chartNs + "f", formula)));
+                if (title is not null)
+                    title.ReplaceWith(replacement);
+                else if (series.Element(chartNs + "order") is { } order)
+                    order.AddAfterSelf(replacement);
+                else
+                    series.AddFirst(replacement);
+            }
+        }
+        return result;
+    }
 
     private static XElement CreateStockPlotChart(
         ChartModel chart,
@@ -349,6 +396,13 @@ internal static partial class XlsxChartXmlWriter
         XNamespace drawingNs,
         Func<int, bool>? includeSeries = null)
     {
+        if (chart.StockDataReferences.Count > 0)
+            return new XElement(chartNs + "stockChart",
+                chart.StockDataReferences.Where(item => item.Dimension != StockChartDimension.Volume &&
+                    (includeSeries?.Invoke(item.SeriesIndex) ?? true))
+                    .Select(item => BuildStockReferenceSeries(chart, workbook, sheet, item, chartNs, drawingNs, forceLine: true)),
+                ToChartGuideLineXml(chart, chartNs, drawingNs));
+
         var stockSeries = IsVolumeStockSubtype(chart.StockSubtype)
             ? new Func<int, bool>(index => index > 0 && (includeSeries?.Invoke(index) ?? true))
             : includeSeries;
@@ -356,6 +410,37 @@ internal static partial class XlsxChartXmlWriter
         return new XElement(chartNs + "stockChart",
             BuildChartSeries(chart, workbook, sheet, chartNs, drawingNs, stockSeries, forceLineShapeProperties: true),
             ToChartGuideLineXml(chart, chartNs, drawingNs));
+    }
+
+    private static XElement BuildStockReferenceSeries(
+        ChartModel chart, Workbook workbook, Sheet sheet, ChartStockDataReference reference,
+        XNamespace chartNs, XNamespace drawingNs, bool forceLine)
+    {
+        // Use the ordinary series writer for formatting and live worksheet caches.
+        var single = chart.ShallowClone();
+        single.DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1));
+        single.FirstRowIsHeader = true;
+        single.FirstColIsCategories = false;
+        single.SeriesInRows = false;
+        single.SeriesColumnMappings = [];
+        single.EmbeddedSeriesData = [new(reference.SeriesIndex, null, [], [null])];
+        single.VerbatimSeriesFormulas = [new(reference.SeriesIndex, reference.ValuesFormula,
+            reference.CategoryFormula, reference.NameFormula,
+            ValCacheXml: reference.ValuesCacheXml, CatCacheXml: reference.CategoryCacheXml)];
+        single.SeriesNameOverrides = [];
+        var series = BuildChartSeries(single, workbook, sheet, chartNs, drawingNs,
+            forceLineShapeProperties: forceLine).Single();
+        if (reference.NameFormula is null)
+        {
+            var title = new XElement(chartNs + "tx", new XElement(chartNs + "v", reference.LiteralName ?? reference.Dimension.ToString()));
+            if (series.Element(chartNs + "tx") is { } existing) existing.ReplaceWith(title);
+        }
+        else if (reference.LiteralName is { Length: > 0 } cachedName &&
+                 series.Element(chartNs + "tx")?.Element(chartNs + "strRef") is { } nameRef)
+        {
+            nameRef.Add(BuildStrCacheXml([new TextValue(cachedName)], chartNs));
+        }
+        return series;
     }
 
     private static bool IsVolumeStockSubtype(StockChartSubtype subtype) =>

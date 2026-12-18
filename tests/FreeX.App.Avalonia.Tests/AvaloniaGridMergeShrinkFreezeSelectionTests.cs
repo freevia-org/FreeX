@@ -29,8 +29,8 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         // merge keeps rendering instead of leaving a blank hole. See
         // AvaloniaMainWindowGridRenderStage1Tests for full J4 coverage.
         source.Should().Contain(
-            "ViewportGeometryPlanner.ResolveVisibleMergeAnchor(merge, rowMetrics, colMetrics) is { } visibleAnchor",
-            "non-anchor member cells of a merge must be detected via the visible-anchor resolver (which falls back past a scrolled-off true anchor), not a plain merge.Start comparison");
+            "ViewportGeometryPlanner.ResolveVisibleMergeAnchor(fragmentMerge, rowMetrics, colMetrics) is { } primary",
+            "visible merge fragments must share the resolved primary anchor when frozen and scrolled bands overlap");
         source.Should().Contain(
             "continue;",
             "the loop must skip adding a separate grid child for non-anchor merge members");
@@ -83,7 +83,7 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         var source = MainWindowSource();
 
         source.Should().Contain(
-            "private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true)");
+            "private Border CreateCell(DisplayCell cell, uint row, uint col, double zoomFactor, double cellWidth, double cellHeight, GridRange? mergeRegion = null, bool includeSelection = true, bool trackActiveCell = true)");
         source.Should().Contain("var selected = includeSelection && IsSelectedCell(address, mergeRegion);");
     }
 
@@ -95,21 +95,21 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         var source = MainWindowSource();
 
         source.Should().Contain(
-            "if (style?.ShrinkToFit == true && textWrapping != TextWrapping.Wrap && !isFillAlign && !textMaterialization.HasRichText)",
-            "Shrink to fit must be gated the same way Excel gates it: off when WrapText is on, and independent of Fill alignment / rich runs");
-        source.Should().Contain("adjustedFontSize = ResolveShrinkToFitFontSize(effectiveText, fontWeight, fontStyle, adjustedFontSize, availableWidth);");
+            "if (style?.ShrinkToFit == true && textWrapping != TextWrapping.Wrap && !isFillAlign)",
+            "Shrink to fit is disabled for wrapping and Fill alignment");
+        source.Should().Contain("adjustedFontSize = ResolveShrinkToFitFontSize(effectiveText, fontWeight, fontStyle, adjustedFontSize, availableWidth, fontFamily);");
     }
 
     [Fact]
     public void ResolveShrinkToFitFontSize_ShrinksInWholeStepsDownToTheFloor()
     {
         var method = ExtractMethod(
-            "private static double ResolveShrinkToFitFontSize(",
+            "internal static double ResolveShrinkToFitFontSize(",
             "private void AddSelectionOverlayToGrid(");
 
         method.Should().Contain("ShrinkToFitMinimumFontSize");
         method.Should().Contain("CellTextShrinkPlanner.ResolveFontSize(");
-        method.Should().Contain("size => MeasureInlineCellTextWidth(text, size, fontWeight, fontStyle)");
+        method.Should().Contain("size => MeasureInlineCellTextWidth(text, size, fontWeight, fontStyle, fontFamily)");
         method.Should().NotContain("while (fontSize > ShrinkToFitMinimumFontSize");
     }
 

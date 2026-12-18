@@ -132,11 +132,13 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
     private readonly ChartType _chartType;
     private readonly ChartLineGrouping? _lineGrouping;
     private readonly bool? _lineMarkers;
+    private readonly StockChartSubtype? _stockSubtype;
     private ChartType? _previousType;
     private bool? _previousFirstColIsCategories;
     private bool? _previousShowSeriesLines;
     private ChartLineGrouping? _previousLineGrouping;
     private List<ChartSeriesFormat>? _previousSeriesFormats;
+    private ChartStockTypeConversion? _stockConversion;
 
     public string Label => "Change Chart Type";
 
@@ -153,12 +155,14 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         Guid chartId,
         ChartType chartType,
         ChartLineGrouping? lineGrouping = null,
-        bool? lineMarkers = null)
+        bool? lineMarkers = null,
+        StockChartSubtype? stockSubtype = null)
     {
         _sheetId = sheetId;
         _chartId = chartId;
         _chartType = Enum.IsDefined(chartType) ? chartType : ChartType.Column;
         _lineGrouping = lineGrouping;
+        _stockSubtype = _chartType == ChartType.Stock && stockSubtype is { } subtype && Enum.IsDefined(subtype) ? subtype : null;
         _lineMarkers = _chartType is ChartType.Line or ChartType.ThreeDLine ? lineMarkers : null;
     }
 
@@ -177,9 +181,34 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         if (ChartAuthoringPlanner.RejectIfUnsupported(_chartType) is { } unsupportedOutcome)
             return unsupportedOutcome;
 
+        if (chart.Type == ChartType.Stock && _chartType == ChartType.Stock &&
+            (_stockSubtype is null || _stockSubtype == ChartStockReferencePlanner.EffectiveSubtype(chart)))
+            return new CommandOutcome(true, IsNoOp: true);
+
         var firstColIsCategories = _chartType is not (ChartType.Scatter or ChartType.Bubble);
-        if (!HasUsableChartData(_chartType, chart.DataRange, chart.FirstRowIsHeader, firstColIsCategories, chart.SeriesInRows))
+        var toCategory = chart.Type == ChartType.Stock && ChartStockTypeConversion.SupportsCategoryTarget(_chartType);
+        var changeStockSubtype = chart.Type == ChartType.Stock && _chartType == ChartType.Stock &&
+            _stockSubtype is { } requested && requested != ChartStockReferencePlanner.EffectiveSubtype(chart);
+        var stockReferences = toCategory || changeStockSubtype
+            ? ChartStockReferencePlanner.GetReferences(ctx.Workbook, chart) : [];
+        var toStock = _chartType == ChartType.Stock && ChartStockTypeConversion.SupportsCategoryTarget(chart.Type);
+        if (changeStockSubtype && stockReferences.Count != ChartStockReferencePlanner.Dimensions(_stockSubtype!.Value).Count)
+            return new CommandOutcome(false, "The selected stock subtype requires a matching number of data series.");
+        if (toStock && _stockSubtype is { } selectedSubtype &&
+            ChartTypeSupport.GetDataSeriesCount(chart) != ChartStockReferencePlanner.Dimensions(selectedSubtype).Count)
+            return new CommandOutcome(false, "The selected stock subtype requires a matching number of data series.");
+        if (toStock && ChartTypeSupport.GetDataSeriesCount(chart) is < 3 or > 5)
+            return new CommandOutcome(false, "A stock chart requires three to five data series.");
+        if (toStock && chart.EmbeddedSeriesData is { Count: > 0 } embedded &&
+            chart.DataRange.RowCount <= (chart.FirstRowIsHeader ? 1u : 0u) &&
+            embedded.Any(item => string.IsNullOrWhiteSpace(chart.VerbatimSeriesFormulas?
+                .LastOrDefault(formula => formula.SeriesIndex == item.SeriesIndex)?.ValFormula)))
+            return new CommandOutcome(false, "Stock chart source references are unavailable.");
+        if (!toCategory && !toStock && !changeStockSubtype &&
+            !HasUsableChartData(_chartType, chart.DataRange, chart.FirstRowIsHeader, firstColIsCategories, chart.SeriesInRows))
             return new CommandOutcome(false, "Chart data range is not valid for the selected chart type.");
+        if ((toCategory || changeStockSubtype) && stockReferences.Count == 0)
+            return new CommandOutcome(false, "Stock chart source references are unavailable.");
 
         // r230: the Change Chart Type gallery highlights the chart's current type, so clicking the
         // highlighted tile is an ordinary gesture. Two writes, two clauses -- and the second is not
@@ -187,10 +216,19 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         // was set by hand can differ from what this type implies, and that is a real edit even
         // though the type matches.
         var lineGrouping = ChartLineSubtypeApplier.ResolveGrouping(_chartType, chart.Type, chart.LineGrouping, _lineGrouping);
+        if (toCategory)
+            _stockConversion = ChartStockTypeConversion.ToCategory(chart, sheet.Id, stockReferences, _chartType);
+        else if (toStock)
+            _stockConversion = ChartStockTypeConversion.ToStock(chart, ctx.GetSheet(chart.DataRange.Start.Sheet), sheet, _stockSubtype);
+        else if (changeStockSubtype)
+        {
+            _stockConversion = ChartStockTypeConversion.ToCategory(chart, sheet.Id, stockReferences);
+            ChartStockTypeConversion.ToStock(chart, sheet, sheet, _stockSubtype);
+        }
         var seriesFormats = _lineMarkers is { } showMarkers
             ? ChartLineSubtypeApplier.WithSeriesMarkers(chart, showMarkers)
             : null;
-        if (chart.Type == _chartType
+        if (!changeStockSubtype && chart.Type == _chartType
             && chart.FirstColIsCategories == firstColIsCategories
             && chart.LineGrouping == lineGrouping
             && seriesFormats is null)
@@ -209,7 +247,7 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         if (ChartTypeSupport.IsOfPie(_chartType) && !ChartTypeSupport.IsOfPie(chart.Type))
             chart.ShowSeriesLines = true;
         chart.Type = _chartType;
-        chart.FirstColIsCategories = firstColIsCategories;
+        chart.FirstColIsCategories = toStock || changeStockSubtype ? false : firstColIsCategories;
         return new CommandOutcome(true, AffectedCells: [chart.DataRange.Start]);
     }
 
@@ -227,6 +265,8 @@ public sealed class ChangeChartTypeCommand : IWorkbookCommand
         chart.LineGrouping = _previousLineGrouping ?? chart.LineGrouping;
         if (_previousSeriesFormats is not null)
             chart.SeriesFormats = _previousSeriesFormats;
+        _stockConversion?.Restore(chart);
+        _stockConversion = null;
         _previousType = null;
         _previousFirstColIsCategories = null;
         _previousShowSeriesLines = null;
@@ -269,6 +309,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
     private bool? _previousSeriesInRows;
     private List<ChartSeriesColumnMapping>? _previousSeriesColumnMappings;
     private List<ChartSeriesVerbatimFormulas>? _previousVerbatimSeriesFormulas;
+    private List<ChartEmbeddedSeriesData>? _previousEmbeddedSeriesData;
+    private string? _previousStockVolumeSeriesXml;
+    private List<int>? _previousStockPriceSeriesIndexes;
+    private string? _previousStockVolumeNameFormula;
+    private List<ChartStockDataReference>? _previousStockDataReferences;
     private List<ChartSeriesOrderOverride>? _previousSeriesOrderOverrides;
     private List<ChartSeriesRawXmlEntry>? _previousMultiLevelCategoryXml;
     private List<ChartPointMarkerFormat>? _previousPointMarkerFormats;
@@ -381,6 +426,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
             // whichever series now sits at that index.
             _previousSeriesColumnMappings = chart.SeriesColumnMappings;
             _previousVerbatimSeriesFormulas = chart.VerbatimSeriesFormulas;
+            _previousEmbeddedSeriesData = chart.EmbeddedSeriesData;
+            _previousStockVolumeSeriesXml = chart.StockVolumeSeriesXml;
+            _previousStockPriceSeriesIndexes = chart.StockPriceSeriesIndexes;
+            _previousStockVolumeNameFormula = chart.StockVolumeNameFormula;
+            _previousStockDataReferences = chart.StockDataReferences;
             _previousSeriesOrderOverrides = chart.SeriesOrderOverrides;
             _previousMultiLevelCategoryXml = chart.MultiLevelCategoryXml;
             _previousPointMarkerFormats = chart.PointMarkerFormats;
@@ -409,6 +459,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
             _clearedMappingsForSourceChange = true;
             chart.SeriesColumnMappings = [];
             chart.VerbatimSeriesFormulas = null;
+            chart.EmbeddedSeriesData = null;
+            chart.StockVolumeSeriesXml = null;
+            chart.StockPriceSeriesIndexes = [];
+            chart.StockVolumeNameFormula = null;
+            chart.StockDataReferences = [];
             chart.SeriesOrderOverrides = [];
             chart.MultiLevelCategoryXml = [];
             chart.PointMarkerFormats = [];
@@ -459,6 +514,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
         {
             chart.SeriesColumnMappings = _previousSeriesColumnMappings ?? [];
             chart.VerbatimSeriesFormulas = _previousVerbatimSeriesFormulas;
+            chart.EmbeddedSeriesData = _previousEmbeddedSeriesData;
+            chart.StockVolumeSeriesXml = _previousStockVolumeSeriesXml;
+            chart.StockPriceSeriesIndexes = _previousStockPriceSeriesIndexes ?? [];
+            chart.StockVolumeNameFormula = _previousStockVolumeNameFormula;
+            chart.StockDataReferences = _previousStockDataReferences ?? [];
             chart.SeriesOrderOverrides = _previousSeriesOrderOverrides ?? [];
             chart.MultiLevelCategoryXml = _previousMultiLevelCategoryXml ?? [];
             chart.PointMarkerFormats = _previousPointMarkerFormats ?? [];
@@ -492,6 +552,11 @@ public sealed class ChangeChartSourceCommand : IWorkbookCommand
         _previousSeriesInRows = null;
         _previousSeriesColumnMappings = null;
         _previousVerbatimSeriesFormulas = null;
+        _previousEmbeddedSeriesData = null;
+        _previousStockVolumeSeriesXml = null;
+        _previousStockPriceSeriesIndexes = null;
+        _previousStockVolumeNameFormula = null;
+        _previousStockDataReferences = null;
         _previousSeriesOrderOverrides = null;
         _previousMultiLevelCategoryXml = null;
         _previousPointMarkerFormats = null;

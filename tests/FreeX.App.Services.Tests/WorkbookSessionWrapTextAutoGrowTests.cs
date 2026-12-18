@@ -11,6 +11,70 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionWrapTextAutoGrowTests
 {
     [Fact]
+    public void RotationGrowsGroupedSheetsWithoutChangingCustomOrHiddenRows()
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Second");
+        foreach (var sheet in new[] { first, second })
+        {
+            for (uint row = 1; row <= 3; row++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, 1), new TextValue("Item"));
+            sheet.RowHeights[2] = 18;
+            sheet.HiddenRows.Add(3);
+        }
+        using var session = CreateSession(workbook);
+        session.SelectAllVisibleSheets();
+        session.SelectRange(Range(first.Id, 1, 1, 3, 1));
+
+        session.SetSelectedRangeTextRotation(45).Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight);
+            sheet.RowHeights[2].Should().Be(18);
+            sheet.IsRowEffectivelyHidden(3).Should().BeTrue();
+            sheet.RowHeights.Should().NotContainKey(3u);
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+            sheet.RowHeights.Should().NotContainKey(1u);
+    }
+
+    [Fact]
+    public void WrapAcrossGroupedSheetsAndAreasUsesLargestHeightAndKeepsHiddenRowsHidden()
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Second");
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.DefaultColumnWidth = 8.43;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue(new string('A', 48)));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue(new string('B', 12)));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue(new string('C', 48)));
+            sheet.RowHeights[2] = 45;
+            sheet.HiddenRows.Add(2);
+        }
+        using var session = CreateSession(workbook);
+        session.SelectAllVisibleSheets();
+        var a = Range(first.Id, 1, 1, 2, 1);
+        var c = Range(first.Id, 1, 3, 1, 3);
+        session.SelectRanges(c, [a, c]);
+
+        session.SetSelectedRangeWrapText(true).Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.RowHeights[1].Should().BeGreaterThan(60);
+            sheet.RowHeights[2].Should().Be(45);
+            sheet.IsRowEffectivelyHidden(2).Should().BeTrue();
+            workbook.GetStyle(sheet.GetCell(1, 3)!.StyleId).WrapText.Should().BeTrue();
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+            sheet.RowHeights.Should().NotContainKey(1u);
+    }
+
+    [Fact]
     public void EnablingWrapText_OnContentNeedingFourLines_GrowsRowHeight()
     {
         var workbook = CreateWorkbook();

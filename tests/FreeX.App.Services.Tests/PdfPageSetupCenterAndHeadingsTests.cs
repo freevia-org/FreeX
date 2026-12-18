@@ -60,6 +60,22 @@ public sealed class PdfPageSetupCenterAndHeadingsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_ScaledPrintHeadings_ScalesGuttersAndLabels()
+    {
+        var workbook = new Workbook("Scaled headings");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintHeadings = true;
+        sheet.ScaleToFit = new WorksheetScaleToFit(50, null, null);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), Cell.FromValue(new NumberValue(42)));
+
+        var page = BuildPage(workbook);
+        page.Ops.OfType<PdfText>().Single(t => t.Text == "A").FontSize.Should().BeApproximately(4.5, 0.01);
+        page.Ops.OfType<PdfText>().Single(t => t.Text == "1").FontSize.Should().BeApproximately(4.5, 0.01);
+        page.Ops.OfType<PdfFillRect>().Should().Contain(r =>
+            Math.Abs(r.Width - 15) < 0.01 && Math.Abs(r.Height - 7.5) < 0.01);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_PrintHeadingsDisabled_DrawsNoHeadingLabels()
     {
         // No-regression sibling: leaving the setting off (the default) must not draw the heading

@@ -2622,6 +2622,21 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void QuickCommand_ComboToggle_EnablesAVisibleLineSeriesAndClearsItWhenDisabled()
+    {
+        var chart = MakeChartWithSeries(ChartType.Column, columns: 4);
+        var enabled = ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.ComboToggle);
+        enabled.UseComboLineForSecondarySeries.Should().BeTrue();
+        enabled.ComboLineSeriesIndexes.Should().Equal(1);
+
+        chart.UseComboLineForSecondarySeries = true;
+        chart.ComboLineSeriesIndexes = [1];
+        var disabled = ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.ComboToggle);
+        disabled.UseComboLineForSecondarySeries.Should().BeFalse();
+        disabled.ComboLineSeriesIndexes.Should().BeEmpty();
+    }
+
+    [Fact]
     public void QuickCommand_SecondaryComboAndSeriesCommands_ReuseSharedPolicy()
     {
         var chart = MakeChartWithSeries(ChartType.Column, columns: 4);

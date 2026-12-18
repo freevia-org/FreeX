@@ -155,7 +155,7 @@ public sealed partial class NativeJsonAdapter
         public double XAxisLabelAngle { get; set; }
         public int XAxisLabelSkip { get; set; }
         public int XAxisTickMarkSkip { get; set; }
-        public int XAxisLabelOffset { get; set; }
+        public int XAxisLabelOffset { get; set; } = 100;
         public bool XAxisNoMultiLevelLabels { get; set; }
         public ChartAxisLabelAlignment XAxisLabelAlignment { get; set; } = ChartAxisLabelAlignment.Center;
         public ChartDateAxisUnit? XAxisBaseTimeUnit { get; set; }
@@ -206,6 +206,9 @@ public sealed partial class NativeJsonAdapter
         public bool ShowNegativeBubbles { get; set; }
         public ChartBubbleSizeRepresents BubbleSizeRepresents { get; set; } = ChartBubbleSizeRepresents.Area;
         public StockChartSubtype StockSubtype { get; set; } = StockChartSubtype.HighLowClose;
+        public List<int>? StockPriceSeriesIndexes { get; set; }
+        public string? StockVolumeNameFormula { get; set; }
+        public List<ChartStockDataReference>? StockDataReferences { get; set; }
         public ChartLegendPosition LegendPosition { get; set; } = ChartLegendPosition.Right;
         public bool LegendOverlay { get; set; }
         public bool ShowLegend { get; set; } = true;
@@ -319,6 +322,7 @@ public sealed partial class NativeJsonAdapter
         public List<ChartSeriesErrorBars>? SeriesErrorBars { get; set; }
         public List<ChartSeriesDataLabelFormat>? SeriesDataLabelFormats { get; set; }
         public List<ChartPointDataLabelFormat>? PointDataLabelFormats { get; set; }
+        public List<ChartPointFillFormat>? PointFillColors { get; set; }
         public List<ChartSeriesRangeDataLabels>? SeriesRangeDataLabels { get; set; }
 
         /// <summary>R82-io-chart-series-5-1: see <see cref="ChartModel.SeriesOrderOverrides"/>.</summary>

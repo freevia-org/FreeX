@@ -33,6 +33,7 @@ public sealed class WorkbookSessionCutMoveActiveCellTests
         var paste = session.PasteClipboardTextAtActiveCell(clipboardText);
 
         paste.Success.Should().BeTrue();
+        paste.InvalidatesFormulaTraceArrows.Should().BeTrue();
         // Excel selects the pasted destination after a cut+paste move, not the blank source.
         session.ActiveCell.Should().Be(d1);
         session.ActiveSheet.ActiveRow.Should().Be(d1.Row);
@@ -40,6 +41,12 @@ public sealed class WorkbookSessionCutMoveActiveCellTests
         session.SelectedRange.Should().Be(new GridRange(d1, d1));
         sheet.GetCell(b1).Should().BeNull();
         sheet.GetCell(d1)!.Value.Should().Be(new NumberValue(5));
+        var undo = session.UndoLastEdit();
+        undo.Success.Should().BeTrue();
+        undo.InvalidatesFormulaTraceArrows.Should().BeTrue();
+        var redo = session.RedoLastEdit();
+        redo.Success.Should().BeTrue();
+        redo.InvalidatesFormulaTraceArrows.Should().BeTrue();
     }
 
     [Fact]

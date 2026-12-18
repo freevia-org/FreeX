@@ -50,6 +50,68 @@ public sealed class AutofillOptionsTests
         session.ApplyAutofillOption(AutofillMode.FillSeries).IsNoOp.Should().BeTrue("a stale button must not undo someone's later edit");
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChangingSheetGroup_HidesOptionsWithoutChangingEitherSheet(bool initiallyGrouped)
+    {
+        var (session, first) = CreateSession();
+        var second = session.Workbook.AddSheet("Sheet2");
+        first.SetCell(new CellAddress(first.Id, 1, 1), new NumberValue(5));
+        second.SetCell(new CellAddress(second.Id, 1, 1), new NumberValue(20));
+        if (initiallyGrouped)
+            session.SelectAllVisibleSheets();
+        var source = new GridRange(new CellAddress(first.Id, 1, 1), new CellAddress(first.Id, 1, 1));
+        var fill = new GridRange(new CellAddress(first.Id, 2, 1), new CellAddress(first.Id, 3, 1));
+        session.AutofillDragRange(source, fill).Success.Should().BeTrue();
+        session.AutofillOptions.Should().NotBeNull();
+        var depth = session.UndoStackDepth;
+        if (initiallyGrouped)
+            session.UngroupSheets();
+        else
+            session.SelectAllVisibleSheets();
+
+        session.AutofillOptions.Should().BeNull();
+        session.ApplyAutofillOption(AutofillMode.FillSeries).IsNoOp.Should().BeTrue();
+        session.UndoStackDepth.Should().Be(depth);
+        first.GetValue(3, 1).Should().Be(new NumberValue(5));
+        if (initiallyGrouped)
+            second.GetValue(3, 1).Should().Be(new NumberValue(20));
+        else
+            second.GetValue(3, 1).Should().Be(BlankValue.Instance);
+    }
+
+    [Fact]
+    public void SwitchingSheets_HidesOptions()
+    {
+        var (session, first) = CreateSession();
+        var second = session.Workbook.AddSheet("Sheet2");
+        first.SetCell(new CellAddress(first.Id, 1, 1), new NumberValue(5));
+        var source = new GridRange(new CellAddress(first.Id, 1, 1), new CellAddress(first.Id, 1, 1));
+        var fill = new GridRange(new CellAddress(first.Id, 2, 1), new CellAddress(first.Id, 3, 1));
+        session.AutofillDragRange(source, fill).Success.Should().BeTrue();
+        session.SelectSheet(second.Id);
+        session.AutofillOptions.Should().BeNull();
+        session.ApplyAutofillOption(AutofillMode.FillSeries).IsNoOp.Should().BeTrue();
+        first.GetValue(3, 1).Should().Be(new NumberValue(5));
+    }
+
+    [Fact]
+    public void ProtectedDestination_RejectsReplacementWithoutUndoingOriginalFill()
+    {
+        var (session, sheet) = CreateSession();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(5));
+        var source = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 1));
+        var fill = new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 3, 1));
+        session.AutofillDragRange(source, fill).Success.Should().BeTrue();
+        var version = session.UndoStackVersion;
+        sheet.IsProtected = true;
+
+        session.ApplyAutofillOption(AutofillMode.FillSeries).Success.Should().BeFalse();
+        session.UndoStackVersion.Should().Be(version);
+        sheet.GetValue(3, 1).Should().Be(new NumberValue(5));
+    }
+
     [Fact]
     public void DraggingBackInsideTheSource_OffersNoOptions()
     {

@@ -17,6 +17,7 @@ public sealed partial class MainWindow
 {
     private TextBox? _textBoxInlineEditor;
     private Border? _textBoxInlineEditorChrome;
+    private (Guid Id, DrawingPaneClip? Clip)? _drawingTextEditPane;
     private readonly TextBoxInlineEditSession _textBoxInlineEditSession = new();
 
     private bool IsTextBoxInlineEditorVisible =>
@@ -54,6 +55,25 @@ public sealed partial class MainWindow
         RefreshTableContextualTab();
         RefreshPivotContextualTab();
         RequestOptionalTextBoxInlineLayoutObservation();
+        RefreshShell(UiText.Get("MainLoc_Ready"));
+        FocusTextBoxInlineEditor();
+    }
+
+    private void BeginShapeInlineEdit(Guid shapeId)
+    {
+        if (!TryCommitPendingFormulaEdit()) return;
+        var shape = _session.ActiveSheet.DrawingShapes.FirstOrDefault(item => item.Id == shapeId);
+        if (shape is null || !shape.CanContainText) return;
+        if (IsTextBoxInlineEditorVisible && !HideTextBoxInlineEditor(commit: true)) return;
+        HideDataValidationDropdown();
+        EnsureTextBoxInlineEditor();
+        _textBoxInlineEditSession.BeginShape(shape);
+        _textBoxInlineEditor!.Text = shape.ShapeText ?? string.Empty;
+        _selectedDrawingObjectKind = SelectionPaneObjectKind.Shape;
+        _selectedDrawingObjectId = shape.Id;
+        _ribbonContextSource.OnDrawingObjectSelected(SelectionPaneObjectKind.Shape);
+        RefreshTableContextualTab();
+        RefreshPivotContextualTab();
         RefreshShell(UiText.Get("MainLoc_Ready"));
         FocusTextBoxInlineEditor();
     }
@@ -111,16 +131,25 @@ public sealed partial class MainWindow
         bool showHeadings,
         double zoomFactor)
     {
-        if (_textBoxInlineEditSession.EditingTextBoxId is not { } textBoxId ||
-            GetCurrentSheetTextBox(textBoxId) is not { } textBox)
+        var textBox = _textBoxInlineEditSession.EditingTextBoxId is { } textBoxId ? GetCurrentSheetTextBox(textBoxId) : null;
+        var shape = _textBoxInlineEditSession.EditingShapeId is { } shapeId
+            ? _session.ActiveSheet.DrawingShapes.FirstOrDefault(item => item.Id == shapeId) : null;
+        if (textBox is null && shape is null)
         {
+            HideTextBoxInlineEditor(commit: false, refresh: false);
             return;
         }
 
         EnsureTextBoxInlineEditor();
         var editor = _textBoxInlineEditor!;
         var chrome = _textBoxInlineEditorChrome!;
-        if (!TryGetDisplayedTextBoxLayout(viewport, textBox, showHeadings, zoomFactor, out var layout))
+        var id = textBox?.Id ?? shape!.Id;
+        var projected = FindDrawingTextEditProjection(viewport, id);
+        TextBoxFrameLayout layout = default;
+        var hasLayout = projected is not null && (textBox is not null
+            ? TryGetDisplayedTextBoxLayout(viewport, textBox, projected, showHeadings, zoomFactor, out layout)
+            : TryGetDisplayedShapeTextLayout(viewport, shape!, projected, showHeadings, zoomFactor, out layout));
+        if (!hasLayout)
         {
             HideTextBoxInlineEditor(commit: true, refresh: false);
             return;
@@ -134,12 +163,53 @@ public sealed partial class MainWindow
         Canvas.SetTop(editor, layout.TextBounds.Top);
         editor.Width = layout.TextBounds.Width;
         editor.Height = layout.TextBounds.Height;
+        var firstParagraph = shape?.ShapeTextDocument is { } document
+            ? ShapeTextStyleResolver.Resolve(document, _session.Workbook.Theme).FirstOrDefault() : null;
+        var shapeStyle = firstParagraph?.Inlines.FirstOrDefault()?.Style ?? firstParagraph?.DefaultStyle;
+        var family = textBox?.TextFontFamily ?? shapeStyle?.FontFamily;
+        var points = textBox?.TextFontSizePoints ?? shapeStyle?.FontSizePoints ?? shape?.ShapeTextFontSizePoints ?? 0;
+        var color = textBox?.ResolveTextColor(_session.Workbook.Theme) ?? shapeStyle?.Color ?? shape?.ResolveShapeTextColor(_session.Workbook.Theme);
+        editor.FontFamily = CreateWorksheetFontFamily(string.IsNullOrWhiteSpace(family) ? _session.Workbook.Theme.MinorFontName : family);
+        editor.FontSize = (double.IsFinite(points) && points > 0 ? points * (96.0 / 72.0) : 12) * zoomFactor;
+        editor.FontWeight = (textBox?.TextBold ?? shapeStyle?.Bold ?? shape?.ShapeTextBold ?? false) ? FontWeight.Bold : FontWeight.Normal;
+        editor.FontStyle = (textBox?.TextItalic ?? shapeStyle?.Italic ?? shape?.ShapeTextItalic ?? false) ? FontStyle.Italic : FontStyle.Normal;
+        editor.TextWrapping = shape?.ShapeTextWrap == false ? TextWrapping.NoWrap : TextWrapping.Wrap;
+        editor.Foreground = color is { } resolvedColor ? Brush(resolvedColor) : Brushes.Black;
+        editor.TextAlignment = (textBox?.TextHAlign ?? firstParagraph?.Alignment ?? shape?.ShapeTextHAlign) switch
+        {
+            DrawingShapeTextHAlign.Center => TextAlignment.Center,
+            DrawingShapeTextHAlign.Right => TextAlignment.Right,
+            _ => TextAlignment.Left
+        };
+        editor.VerticalContentAlignment = (textBox?.TextVAnchor ?? shape?.ShapeTextVAnchor) switch
+        {
+            DrawingShapeTextVAnchor.Middle => global::Avalonia.Layout.VerticalAlignment.Center,
+            DrawingShapeTextVAnchor.Bottom => global::Avalonia.Layout.VerticalAlignment.Bottom,
+            _ => global::Avalonia.Layout.VerticalAlignment.Top
+        };
+
+        // Editing follows the rotated text frame. Flips apply to the outline only, so the
+        // insertion point and text remain readable. Clear transforms when reusing the editor.
+        chrome.RenderTransform = null;
+        editor.RenderTransform = null;
+        var rotation = textBox?.RotationDegrees ?? shape?.RotationDegrees ?? 0;
+        ApplyDrawingObjectTransform(chrome, rotation, false, false);
+        if (double.IsFinite(rotation) && Math.Abs(rotation % 360) > 0.0001)
+        {
+            editor.RenderTransformOrigin = new RelativePoint(
+                layout.Bounds.Left + layout.Bounds.Width / 2 - layout.TextBounds.Left,
+                layout.Bounds.Top + layout.Bounds.Height / 2 - layout.TextBounds.Top, RelativeUnit.Absolute);
+            editor.RenderTransform = new RotateTransform(rotation);
+        }
         chrome.IsVisible = true;
         editor.IsVisible = true;
         DetachInlineEditorControl(chrome);
         DetachInlineEditorControl(editor);
-        overlay.Children.Add(chrome);
-        overlay.Children.Add(editor);
+        DetachInlineEditorControl(chrome);
+        DetachInlineEditorControl(editor);
+        var layer = GetDrawingPaneLayer(overlay, viewport, projected?.PaneClip, showHeadings, zoomFactor);
+        layer.Children.Add(chrome);
+        layer.Children.Add(editor);
     }
 
     private static void DetachInlineEditorControl(Control control)
@@ -148,34 +218,61 @@ public sealed partial class MainWindow
             parent.Children.Remove(control);
     }
 
-    private bool TryGetDisplayedTextBoxLayout(
-        ViewportModel viewport,
-        TextBoxModel textBox,
-        bool showHeadings,
-        double zoomFactor,
-        out TextBoxFrameLayout layout)
+    private DrawingObjectBounds? FindDrawingTextEditProjection(ViewportModel viewport, Guid id)
     {
-        layout = default;
-        if (!DrawingObjectViewportPlanner.TryCreateAnchoredObjectRect(
-                viewport,
-                textBox.Anchor,
-                showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
-                showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
-                textBox.Width,
-                textBox.Height,
-                TextBoxFrameLayoutPlanner.MinimumWidth,
-                TextBoxFrameLayoutPlanner.MinimumHeight,
-                out var bounds,
-                textBox.AnchorOffsetX,
-                textBox.AnchorOffsetY))
+        var candidates = viewport.DrawingObjects?.Where(item => item.Id == id).ToArray();
+        if (candidates is not { Length: > 0 })
+            return null;
+
+        if (_drawingTextEditPane is { } preferred && preferred.Id == id && preferred.Clip is { } clip)
         {
-            return false;
+            var match = candidates.FirstOrDefault(item =>
+                item.PaneClip is { } candidate && candidate.Left == clip.Left && candidate.Top == clip.Top);
+            if (match is not null)
+                return match;
         }
 
-        layout = TextBoxFrameLayoutPlanner.CreateScaled(bounds, zoomFactor);
-        return DrawingObjectViewportPlanner.ShouldDisplayObjectRect(
-            layout.Bounds,
-            textBox.RotationDegrees,
+        return candidates.OrderByDescending(item =>
+        {
+            if (item.PaneClip is not { } pane)
+                return item.Width * item.Height;
+            var width = Math.Max(0, Math.Min(item.Left + item.Width, pane.Left + pane.Width) - Math.Max(item.Left, pane.Left));
+            var height = Math.Max(0, Math.Min(item.Top + item.Height, pane.Top + pane.Height) - Math.Max(item.Top, pane.Top));
+            return width * height;
+        }).First();
+    }
+
+    private bool TryGetDisplayedTextBoxLayout(
+        ViewportModel viewport, TextBoxModel textBox, DrawingObjectBounds projected,
+        bool showHeadings, double zoomFactor, out TextBoxFrameLayout layout)
+    {
+        layout = default;
+        if (!TryGetDisplayedDrawingObjectBounds(viewport, projected, showHeadings, zoomFactor,
+                out var x, out var y, out var width, out var height))
+            return false;
+
+        layout = TextBoxFrameLayoutPlanner.CreateScaled(new Free.Shared.Drawing.LayoutRect(x, y, width, height), zoomFactor);
+        return DrawingObjectViewportPlanner.ShouldDisplayObjectRect(layout.Bounds, textBox.RotationDegrees,
+            CalculateDisplayedGridWidth(viewport, showHeadings, zoomFactor),
+            CalculateDisplayedGridHeight(viewport, showHeadings, zoomFactor));
+    }
+
+    private bool TryGetDisplayedShapeTextLayout(ViewportModel viewport, DrawingShapeModel shape,
+        DrawingObjectBounds projected, bool showHeadings, double zoomFactor, out TextBoxFrameLayout layout)
+    {
+        layout = default;
+        if (!TryGetDisplayedDrawingObjectBounds(viewport, projected, showHeadings, zoomFactor,
+                out var x, out var y, out var width, out var height))
+            return false;
+        var bounds = new Free.Shared.Drawing.LayoutRect(x, y, width, height);
+        var insets = shape.ShapeTextInsets;
+        var left = (insets?.Left / 9525d ?? 4) * zoomFactor;
+        var right = (insets?.Right / 9525d ?? 4) * zoomFactor;
+        var top = (insets?.Top / 9525d ?? 2) * zoomFactor;
+        var bottom = (insets?.Bottom / 9525d ?? 2) * zoomFactor;
+        layout = new TextBoxFrameLayout(bounds, new(bounds.Left + left, bounds.Top + top,
+            Math.Max(0, bounds.Width - left - right), Math.Max(0, bounds.Height - top - bottom)));
+        return DrawingObjectViewportPlanner.ShouldDisplayObjectRect(bounds, shape.RotationDegrees,
             CalculateDisplayedGridWidth(viewport, showHeadings, zoomFactor),
             CalculateDisplayedGridHeight(viewport, showHeadings, zoomFactor));
     }
@@ -219,6 +316,7 @@ public sealed partial class MainWindow
         if (_textBoxInlineEditorChrome is not null)
             _textBoxInlineEditorChrome.IsVisible = false;
         _textBoxInlineEditSession.Complete();
+        _drawingTextEditPane = null;
         if (refresh)
             RefreshShell(textChanged ? "Edit Text Box" : "Ready");
         return true;

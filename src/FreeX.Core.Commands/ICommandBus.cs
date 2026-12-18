@@ -123,6 +123,11 @@ public interface IAffectedCellsCommand
     IReadOnlyList<CellAddress> AffectedCells { get; }
 }
 
+/// <summary>Marks commands that relocate cells and invalidate existing formula trace coordinates.</summary>
+public interface IChangesFormulaTraceCoordinates
+{
+}
+
 /// <summary>
 /// Marker for commands whose Apply/Revert can change which sheets fall inside a 3-D span
 /// reference (e.g. <c>=SUM(Sheet1:Sheet3!A1)</c>) purely by adding, removing, moving, or
@@ -214,4 +219,6 @@ public sealed record CommandOutcome(
 {
     /// <summary>Worksheet view state restored by showing, undoing, or redoing a Custom View.</summary>
     public IReadOnlyList<SheetId>? RestoredCustomViewSheetIds { get; init; }
+    /// <summary>History changed cell coordinates used by formula trace arrows.</summary>
+    public bool InvalidatesFormulaTraceArrows { get; init; }
 }

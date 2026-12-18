@@ -85,6 +85,49 @@ public sealed class PrintPreviewTextInteractionTests
         });
 
     [Fact]
+    public Task FindAndCopyAcrossRichTextFormatting() => Run(async (window, clipboard) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("Hello world"));
+        sheet.RichTextRuns[address] =
+        [
+            new CellTextRun("Hello ", true, null, null, null, null, null, null),
+            new CellTextRun("world", null, true, null, null, null, null, null)
+        ];
+
+        var dialog = await OpenPreviewAsync(window);
+        Find<TextBox>(dialog, "PrintPreviewFindBox").Text = "lo wor";
+        await DrainAsync();
+        Click(Find<Button>(dialog, "PrintPreviewFindNextButton"));
+        await DrainAsync();
+        var copy = Find<Button>(dialog, "PrintPreviewCopyButton");
+        copy.IsEnabled.Should().BeTrue();
+        Click(copy);
+        clipboard.Text.Should().Be("lo wor");
+    });
+
+    [Fact]
+    public Task FindAndCopyAcrossPlainTextLines() => Run(async (window, clipboard) =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var address = new CellAddress(sheet.Id, 1, 1);
+        var cell = Cell.FromValue(new TextValue("Hello world"));
+        cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle { WrapText = true });
+        sheet.SetCell(address, cell);
+        sheet.ColumnWidths[1] = 4;
+        var dialog = await OpenPreviewAsync(window);
+        Find<TextBox>(dialog, "PrintPreviewFindBox").Text = "lo wor";
+        await DrainAsync();
+        Click(Find<Button>(dialog, "PrintPreviewFindNextButton"));
+        await DrainAsync();
+        var copy = Find<Button>(dialog, "PrintPreviewCopyButton");
+        copy.IsEnabled.Should().BeTrue();
+        Click(copy);
+        clipboard.Text.Should().Be("lo wor");
+    });
+
+    [Fact]
     public Task FindOptionsDropDownListsTheWpfRowsAndMatchCaseChangesTheSearch() =>
         Run(async (window, _) =>
         {
@@ -125,6 +168,98 @@ public sealed class PrintPreviewTextInteractionTests
             var run = SelectedRun(dialog);
             run.SelectedText.Should().Be("needle");
             run.SelectionStart.Should().Be(7);
+        });
+
+    [Fact]
+    public Task BackstagePreviewShortcuts_FindAndCopyWithoutEditingWorksheet() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            var address = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(address, new TextValue("Preview needle"));
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+
+            var query = Find<TextBox>(window, "BackstagePrintFindBox");
+            var canvas = window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().First();
+            canvas.Focus();
+            window.KeyPress(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
+            window.KeyRelease(Key.F, RawInputModifiers.Meta, PhysicalKey.F, null);
+            query.IsFocused.Should().BeTrue();
+            query.Text = "needle";
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await DrainAsync();
+            canvas.HasSelection.Should().BeTrue();
+
+            canvas.Focus();
+            window.KeyPress(Key.C, RawInputModifiers.Meta, PhysicalKey.C, null);
+            window.KeyRelease(Key.C, RawInputModifiers.Meta, PhysicalKey.C, null);
+            await DrainAsync();
+            clipboard.Text.Should().Be("needle");
+            sheet.GetValue(address).Should().Be(new TextValue("Preview needle"));
+        });
+
+    [Fact]
+    public Task BackstagePreviewReleasesResourcesOnDetachAndRebuildsOnAttach() =>
+        Run(async (window, _) =>
+        {
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+            var workspace = Find<Grid>(window, "BackstagePrintWorkspace");
+            var parent = workspace.Parent.Should().BeOfType<StackPanel>().Subject;
+            var canvas = workspace.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().First();
+            var resource = new TrackingDisposable();
+            canvas.Own(resource);
+            var index = parent.Children.IndexOf(workspace);
+            parent.Children.Remove(workspace);
+            await DrainAsync();
+            resource.Disposed.Should().BeTrue();
+            parent.Children.Insert(index, workspace);
+            await DrainAsync();
+            workspace.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Should()
+                .NotContain(canvas);
+        });
+
+    private sealed class TrackingDisposable : IDisposable
+    {
+        public bool Disposed { get; private set; }
+        public void Dispose() => Disposed = true;
+    }
+
+    [Fact]
+    public Task BackstageFindAcrossPagesClearsPreviousSelectionBeforeCopy() =>
+        Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("needle first"));
+            sheet.SetCell(new CellAddress(sheet.Id, 100, 1), new TextValue("needle second"));
+            typeof(MainWindow).GetMethod("ShowBackstagePrintPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, null);
+            await DrainAsync();
+
+            var query = Find<TextBox>(window, "BackstagePrintFindBox");
+            query.Focus();
+            query.Text = "needle";
+            await DrainAsync();
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await DrainAsync();
+            var first = window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single(canvas => canvas.HasSelection);
+
+            window.KeyPress(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            window.KeyRelease(Key.Enter, RawInputModifiers.None, PhysicalKey.Enter, null);
+            await DrainAsync();
+            first.HasSelection.Should().BeFalse();
+            var selected = window.GetVisualDescendants().OfType<PrintPreviewTextCanvas>().Single(canvas => canvas.HasSelection);
+            selected.GetSelectedText().Should().Be("needle");
+            selected.Focus();
+            window.KeyPress(Key.C, RawInputModifiers.Meta, PhysicalKey.C, null);
+            window.KeyRelease(Key.C, RawInputModifiers.Meta, PhysicalKey.C, null);
+            await DrainAsync();
+            clipboard.Text.Should().Be("needle");
         });
 
     [Fact]

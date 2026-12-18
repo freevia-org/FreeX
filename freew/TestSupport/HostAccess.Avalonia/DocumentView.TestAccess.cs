@@ -21,6 +21,7 @@ namespace FreeW.App.Avalonia.Editing;
 
 public sealed partial class DocumentView
 {
+    internal IReadOnlyList<(double X, double Y, string Text, RunFormatting Fmt)> LayoutMarkersForTest => _markers;
 
     /// <summary>
     /// Opens the date-picker calendar for a body field and hands back the flyout, so a test can inspect

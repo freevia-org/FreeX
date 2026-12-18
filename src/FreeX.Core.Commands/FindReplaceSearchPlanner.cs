@@ -139,6 +139,27 @@ internal static class FindReplaceSearchPlanner
                 yield return new SearchText(addr, text);
         }
 
+        // Dynamic-array members live in the spill overlay and have no stored Cell. Values
+        // searches must include the values visible in those cells, with their own formatting.
+        HashSet<CellAddress>? spillTargets = null;
+        if (lookIn == FindLookIn.Values)
+        {
+            foreach (var address in sheet.EnumerateSpillTargetCells())
+            {
+                (spillTargets ??= []).Add(address);
+                if (sheet.GetCell(address) is not null ||
+                    sheet.IsRowEffectivelyHidden(address.Row) || sheet.IsColEffectivelyHidden(address.Col))
+                    continue;
+
+                var cell = Cell.FromValue(sheet.GetValue(address));
+                var style = sheet.GetStyleOnly(address.Row, address.Col);
+                cell.StyleId = style ?? StyleId.Default;
+                var text = workbook is null ? GetDisplayText(cell.Value) : GetDisplayTextFormatted(cell, workbook);
+                if (text is not null || style is not null)
+                    yield return new SearchText(address, text ?? string.Empty);
+            }
+        }
+
         // R87-commands-find-replace-5-3: a style-only cell (Sheet.StyleOnly.cs -- an empty cell
         // that was never given a value but carries a fill/font/etc. override) has no Cell entry in
         // _cells, so the loop above never visits it and a blank-"Find what" + Format-criterion
@@ -149,6 +170,9 @@ internal static class FindReplaceSearchPlanner
         foreach (var ((row, col), _) in sheet.GetStyleOnlyEntries())
         {
             var addr = new CellAddress(sheet.Id, row, col);
+
+            if (spillTargets?.Contains(addr) == true)
+                continue;
 
             if (lookIn == FindLookIn.Values &&
                 (sheet.IsRowEffectivelyHidden(addr.Row) || sheet.IsColEffectivelyHidden(addr.Col)))
@@ -197,9 +221,7 @@ internal static class FindReplaceSearchPlanner
         if (requiredFormat is null)
             return true;
 
-        var styleId = sheet.GetCell(address)?.StyleId
-            ?? sheet.GetStyleOnly(address.Row, address.Col)
-            ?? StyleId.Default;
+        var styleId = sheet.GetEffectiveStyleId(address.Row, address.Col);
         var style = workbook.GetStyle(styleId);
 
         return Matches(requiredFormat.Bold, style.Bold)

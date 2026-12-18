@@ -4,13 +4,14 @@ namespace FreeX.App.Presentation.Charts;
 
 /// <summary>
 /// Turns the points of a smooth line / smooth scatter series into the dense polyline the hosts stroke.
-/// Excel smooths with a cubic spline through the data points; a Catmull-Rom spline (converted to cubic
-/// Beziers with the usual 1/6 tangent scale) passes through every point the same way and is sampled
-/// finely enough that both hosts draw an identical curve from plain line segments.
+/// Excel smooths with a cubic spline through the data points. The uniform Catmull-Rom form used here
+/// matches OxyPlot's canonical spline (tension 0.5); sampling follows its screen-space tolerance so
+/// the Avalonia polyline stays as smooth as the WPF/OxyPlot curve on long spans.
 /// </summary>
 public static class ChartCurveSmoother
 {
-    private const int StepsPerSegment = 16;
+    private const double ScreenTolerance = 0.25;
+    private const int MaximumSamplesPerSegment = 1000;
 
     /// <summary>
     /// Smooths <paramref name="points"/>. A point with a non-finite Y is a gap: the curve is built per
@@ -60,9 +61,15 @@ public static class ChartCurveSmoother
                 var p3 = run[Math.Min(i + 2, run.Count - 1)];
                 var c1 = new LayoutPoint(p1.X + (p2.X - p0.X) / 6.0, p1.Y + (p2.Y - p0.Y) / 6.0);
                 var c2 = new LayoutPoint(p2.X - (p3.X - p1.X) / 6.0, p2.Y - (p3.Y - p1.Y) / 6.0);
-                for (var step = 1; step <= StepsPerSegment; step++)
+                // OxyPlot's CanonicalSpline samples a segment in screen space at 0.25 px tolerance,
+                // capped at 1000 samples. The same count keeps the shared Avalonia geometry close to
+                // the WPF renderer while avoiding unbounded work for extreme coordinates.
+                var span = Math.Abs(p1.X - p2.X) + Math.Abs(p1.Y - p2.Y);
+                var sampleCount = (int)Math.Clamp(span / ScreenTolerance, 2, MaximumSamplesPerSegment);
+                var steps = sampleCount - 1;
+                for (var step = 1; step <= steps; step++)
                 {
-                    var t = step / (double)StepsPerSegment;
+                    var t = step / (double)steps;
                     var u = 1 - t;
                     var x = u * u * u * p1.X + 3 * u * u * t * c1.X + 3 * u * t * t * c2.X + t * t * t * p2.X;
                     var y = u * u * u * p1.Y + 3 * u * u * t * c1.Y + 3 * u * t * t * c2.Y + t * t * t * p2.Y;

@@ -83,6 +83,130 @@ public sealed class ExcelWorksheetNavigationResolveTargetTests
         Target(sheet, At(sheet, 5, 5), key, Shift).Should().Be(At(sheet, row, col));
     }
 
+    [Theory]
+    [InlineData(ExcelWorksheetNavigationKey.Down, 8u, 5u)]
+    [InlineData(ExcelWorksheetNavigationKey.Up, 2u, 5u)]
+    [InlineData(ExcelWorksheetNavigationKey.Right, 5u, 8u)]
+    [InlineData(ExcelWorksheetNavigationKey.Left, 5u, 2u)]
+    [InlineData(ExcelWorksheetNavigationKey.Enter, 8u, 5u)]
+    [InlineData(ExcelWorksheetNavigationKey.Tab, 5u, 8u)]
+    public void PlainSteps_SkipHiddenDimensions(ExcelWorksheetNavigationKey key, uint row, uint col)
+    {
+        var (_, sheet) = NewSheet();
+        sheet.HiddenRows.UnionWith([3u, 4u, 6u]);
+        sheet.FilterHiddenRows.Add(7);
+        sheet.GroupHiddenRows.Add(6);
+        sheet.HiddenCols.UnionWith([3u, 6u]);
+        sheet.GroupHiddenCols.UnionWith([4u, 7u]);
+
+        Target(sheet, At(sheet, 5, 5), key).Should().Be(At(sheet, row, col));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DataBoundaryJumps_IgnoreHiddenDataAndGaps(bool vertical)
+    {
+        var (_, sheet) = NewSheet();
+        for (uint index = 1; index <= 6; index++)
+        {
+            if (index == 4) continue;
+            sheet.SetCell(vertical ? At(sheet, index, 1) : At(sheet, 1, index), new NumberValue(index));
+        }
+        if (vertical)
+        {
+            sheet.HiddenRows.UnionWith([2u, 4u]);
+            ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, At(sheet, 1, 1), 1)
+                .Should().Be(At(sheet, 6, 1));
+            ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, At(sheet, 1, 2), 1)
+                .Should().Be(At(sheet, CellAddress.MaxRow, 2));
+            ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, At(sheet, 6, 1), -1)
+                .Should().Be(At(sheet, 1, 1));
+        }
+        else
+        {
+            sheet.HiddenCols.UnionWith([2u, 4u]);
+            ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, At(sheet, 1, 1), 1)
+                .Should().Be(At(sheet, 1, 6));
+            ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, At(sheet, 2, 1), 1)
+                .Should().Be(At(sheet, 2, CellAddress.MaxCol));
+            ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, At(sheet, 1, 6), -1)
+                .Should().Be(At(sheet, 1, 1));
+        }
+    }
+
+    [Fact]
+    public void DataBoundaryJumps_SkipHiddenValuesWhenStartingInABlankCell()
+    {
+        var (_, sheet) = NewSheet();
+        sheet.SetCell(At(sheet, 2, 1), new NumberValue(2));
+        sheet.SetCell(At(sheet, 4, 1), new NumberValue(4));
+        sheet.SetCell(At(sheet, 1, 2), new NumberValue(2));
+        sheet.SetCell(At(sheet, 1, 4), new NumberValue(4));
+        sheet.HiddenRows.Add(2);
+        sheet.HiddenCols.Add(2);
+        ExcelWorksheetNavigationPlanner.FindVerticalDataBoundary(sheet, At(sheet, 1, 1), 1).Should().Be(At(sheet, 4, 1));
+        ExcelWorksheetNavigationPlanner.FindHorizontalDataBoundary(sheet, At(sheet, 1, 1), 1).Should().Be(At(sheet, 1, 4));
+    }
+
+    [Fact]
+    public void PlainSteps_StopAtCurrentCellWhenRemainingDimensionsAreHidden()
+    {
+        var (_, sheet) = NewSheet();
+        sheet.HiddenRows.UnionWith([1u, 2u]);
+        sheet.HiddenCols.Add(CellAddress.MaxCol);
+        Target(sheet, At(sheet, 3, 5), ExcelWorksheetNavigationKey.Up).Should().Be(At(sheet, 3, 5));
+        Target(sheet, At(sheet, 5, CellAddress.MaxCol - 1), ExcelWorksheetNavigationKey.Right)
+            .Should().Be(At(sheet, 5, CellAddress.MaxCol - 1));
+    }
+
+    [Fact]
+    public void HomeAndEnd_JumpToVisibleBoundaryCells()
+    {
+        var (_, sheet) = NewSheet();
+        sheet.SetCell(At(sheet, 8, 8), new NumberValue(1));
+        sheet.HiddenRows.UnionWith([1u, 2u, 8u]);
+        sheet.HiddenCols.UnionWith([1u, 2u, 8u]);
+        Target(sheet, At(sheet, 5, 5), ExcelWorksheetNavigationKey.Home).Should().Be(At(sheet, 5, 3));
+        Target(sheet, At(sheet, 5, 5), ExcelWorksheetNavigationKey.Home, Ctrl).Should().Be(At(sheet, 3, 3));
+        Target(sheet, At(sheet, 5, 5), ExcelWorksheetNavigationKey.End, Ctrl).Should().Be(At(sheet, 7, 7));
+    }
+
+    [Theory]
+    [InlineData(GridSelectionCycleKey.Tab, true, 1u, 4u)]
+    [InlineData(GridSelectionCycleKey.Tab, false, 4u, 4u)]
+    [InlineData(GridSelectionCycleKey.Enter, true, 4u, 1u)]
+    [InlineData(GridSelectionCycleKey.Enter, false, 4u, 4u)]
+    public void SelectionCycle_SkipsHiddenRowsAndColumns(
+        GridSelectionCycleKey key, bool forward, uint row, uint col)
+    {
+        var (workbook, sheet) = NewSheet();
+        sheet.HiddenRows.Add(2);
+        sheet.FilterHiddenRows.Add(3);
+        sheet.HiddenCols.Add(2);
+        sheet.GroupHiddenCols.Add(3);
+        var range = new GridRange(At(sheet, 1, 1), At(sheet, 4, 4));
+        var current = At(sheet, 1, 1);
+
+        var plan = GridSelectionNavigationPlanner.PlanSelectableCycle(
+            workbook, sheet, range, [range], current, key, forward);
+
+        plan!.Value.Target.Should().Be(At(sheet, row, col));
+    }
+
+    [Fact]
+    public void SelectionCycle_SkipsEntirelyHiddenAreas()
+    {
+        var (workbook, sheet) = NewSheet();
+        sheet.HiddenRows.Add(3);
+        var first = new GridRange(At(sheet, 1, 1), At(sheet, 1, 2));
+        var hidden = new GridRange(At(sheet, 3, 1), At(sheet, 3, 2));
+        var last = new GridRange(At(sheet, 5, 1), At(sheet, 5, 2));
+        var plan = GridSelectionNavigationPlanner.PlanSelectableCycle(
+            workbook, sheet, last, [first, hidden, last], At(sheet, 1, 2), GridSelectionCycleKey.Tab, true);
+        plan!.Value.Target.Should().Be(At(sheet, 5, 1));
+    }
+
     [Fact]
     public void PlainArrow_ClampsAtSheetEdges()
     {

@@ -254,9 +254,11 @@ public sealed class AvaloniaMainWindowChromeSourceTests
     {
         var chartTabsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartTabs.cs"));
 
-        chartTabsSource.Should().Contain("SelectDataSourcePlanner.InferPreviewEntries(");
+        chartTabsSource.Should().Contain("SelectDataSourcePlanner.BuildCellPreview(");
+        chartTabsSource.Should().Contain("ViewportService.CreateChartDataCellReader(");
+        chartTabsSource.Should().Contain("(row, col) => readCell(row, col).DisplayText");
         chartTabsSource.Should().Contain("SelectDataSourcePlanner.FormatSeriesListItem");
-        chartTabsSource.Should().Contain("SelectDataSourcePlanner.FormatNewSeriesItem");
+        chartTabsSource.Should().Contain("SelectDataSourcePlanner.FormatSeriesListItem(added.Name, added.Values)");
         chartTabsSource.Should().Contain("SelectDataSourcePlanner.CreateResult(");
         chartTabsSource.Should().Contain("ChartTypePickerPlanner.GetAllChartsPanel()");
         chartTabsSource.Should().Contain("SelectDataSourcePlanner.GetChartDataRangeField()");
@@ -511,8 +513,8 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         // The landing cell then goes through GridSelectionNavigationPlanner.PlanEditCommitMove
         // (cycle within the selection, else the merge-adjusted target), shared with the WPF host.
         source.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
-        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, move.Target.Row);");
-        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, move.Target.Col);");
+        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, target.Row);");
+        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, target.Col);");
         source.Should().Contain("_session.MoveActiveCell(rowDelta, colDelta);");
         source.Should().Contain("FocusShellRegion(ShellFocusTarget.Worksheet);");
         source.Should().Contain("private bool IsFormulaRangeEntryActiveForPointMode()");
@@ -1269,7 +1271,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         launchSmokeSource.Should().Contain("!string.IsNullOrWhiteSpace(statusText.Text) ||");
         launchSmokeSource.Should().Contain("selectionStatisticTexts.Any(text => !string.IsNullOrWhiteSpace(text.Text));");
         statusBarSource.Should().Contain("FreeXStatusBarRendererPlanner.BuildRendererPlan(model, _statusBarOptionVisibility);");
-        statusBarSource.Should().Contain("_statusText.IsVisible = rendererPlan.ReadyTextVisible;");
+        statusBarSource.Should().Contain("_statusText.IsVisible = showTransientStatus || rendererPlan.ReadyTextVisible;");
         statusBarSource.Should().Contain("ApplySelectionStatisticReadouts(rendererPlan);");
         statusBarSource.Should().Contain("_selectionStatsPanel.IsVisible = rendererPlan.VisibleReadoutTextVisible;");
         statusBarSource.Should().Contain("AutomationProperties.SetLiveSetting(textBlock, AutomationLiveSetting.Polite);");

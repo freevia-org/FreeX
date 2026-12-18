@@ -62,6 +62,38 @@ public static class GridResizePreviewPlanner
         return (row, row);
     }
 
+    /// <summary>Returns the selected whole-dimension bands when the pointer is on one of them.</summary>
+    public static IReadOnlyList<(uint Start, uint End)> GetSelectedResizeBands(
+        IReadOnlyList<GridRange> ranges, GridResizeAxis axis, uint index)
+    {
+        if (ranges.Count < 2)
+            return [];
+
+        var bands = new List<(uint Start, uint End)>();
+        foreach (var range in ranges)
+        {
+            if (axis == GridResizeAxis.Column && range.RowCount == CellAddress.MaxRow)
+                bands.Add((range.Start.Col, range.End.Col));
+            else if (axis == GridResizeAxis.Row && range.ColCount == CellAddress.MaxCol)
+                bands.Add((range.Start.Row, range.End.Row));
+            else
+                return [];
+        }
+
+        if (!bands.Any(band => band.Start <= index && index <= band.End))
+            return [];
+
+        var merged = new List<(uint Start, uint End)>();
+        foreach (var band in bands.OrderBy(band => band.Start))
+        {
+            if (merged.Count > 0 && band.Start <= merged[^1].End + 1)
+                merged[^1] = (merged[^1].Start, Math.Max(merged[^1].End, band.End));
+            else
+                merged.Add(band);
+        }
+        return merged;
+    }
+
     public static bool SnapshotMatches(
         GridResizePreviewSnapshot? snapshot,
         Sheet sheet,

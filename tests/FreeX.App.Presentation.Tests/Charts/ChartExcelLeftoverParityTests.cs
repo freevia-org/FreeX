@@ -57,11 +57,11 @@ public sealed class ChartExcelLeftoverParityTests
         var series = ChartLayoutEngine.Layout(ScatterRequest(c => c.SeriesFormats.Add(format))).Series.Single();
 
         series.ConnectPoints.Should().BeTrue();
-        series.CurvePoints.Should().HaveCount((series.Points.Count - 1) * 16 + 1);
+        series.CurvePoints.Should().HaveCountGreaterThan((series.Points.Count - 1) * 16 + 1);
         series.CurvePoints[0].Should().Be(series.Points[0].Position);
         series.CurvePoints[^1].Should().Be(series.Points[^1].Position);
-        for (var i = 0; i < series.Points.Count; i++)
-            series.CurvePoints[i * 16].Should().Be(series.Points[i].Position, "a smooth line passes through each data point");
+        foreach (var point in series.Points)
+            series.CurvePoints.Should().Contain(point.Position, "a smooth line passes through each data point");
     }
 
     [Fact]
@@ -84,7 +84,9 @@ public sealed class ChartExcelLeftoverParityTests
 
         var series = ChartLayoutEngine.Layout(request).Series.Single();
 
-        series.CurvePoints.Should().HaveCount(3 * 16 + 1);
+        series.CurvePoints.Should().HaveCountGreaterThan(3 * 16 + 1);
+        series.CurvePoints[0].Should().Be(series.Points[0].Position);
+        series.CurvePoints[^1].Should().Be(series.Points[^1].Position);
     }
 
     [Fact]

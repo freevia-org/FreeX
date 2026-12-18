@@ -16,6 +16,44 @@ namespace FreeX.App.Presentation.Tests.Charts;
 /// </summary>
 public sealed class ChartGapBreakLayoutTests
 {
+    [Theory]
+    [InlineData(ChartType.Line, ChartLineGrouping.Standard)]
+    [InlineData(ChartType.Area, ChartLineGrouping.Standard)]
+    [InlineData(ChartType.Line, ChartLineGrouping.Stacked)]
+    [InlineData(ChartType.Line, ChartLineGrouping.PercentStacked)]
+    public void Span_connects_real_points_across_blanks_without_a_marker_or_label(ChartType type, ChartLineGrouping grouping)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.BlankDisplayMode = ChartBlankDisplayMode.Span;
+            c.LineGrouping = grouping;
+            c.ShowDataLabels = true;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"],
+            [Series(0, "Series", null, 10, null, 30)]));
+        layout.Series[0].Points.Select(point => point.PointIndex).Should().Equal(1, 3);
+        layout.Series[0].Points.Should().OnlyContain(point => double.IsFinite(point.Position.Y));
+        layout.DataLabels.Select(label => label.PointIndex).Should().Equal(1, 3);
+    }
+
+    [Fact]
+    public void Span_preserves_smooth_line_and_combo_series_category_positions()
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.BlankDisplayMode = ChartBlankDisplayMode.Span;
+            c.UseComboLineForSecondarySeries = true;
+            c.ComboLineSeriesIndexes = [1];
+            c.SeriesFormats.Add(new ChartSeriesFormat(1, Smooth: true));
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"],
+            [Series(0, "Bars", 10, 20, 30, 40), Series(1, "Line", 5, null, 12, 8)]));
+        var line = layout.Series.Single(series => series.SeriesIndex == 1);
+        line.Points.Select(point => point.PointIndex).Should().Equal(0, 2, 3);
+        line.CurvePoints.Count.Should().BeGreaterThan(3);
+        line.CurvePoints.Should().OnlyContain(point => double.IsFinite(point.Y));
+    }
+
     [Fact]
     public void Combo_scatter_overlay_still_omits_blank_points_under_gap_mode()
     {

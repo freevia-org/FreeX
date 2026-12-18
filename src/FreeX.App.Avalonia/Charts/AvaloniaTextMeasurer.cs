@@ -13,7 +13,7 @@ namespace FreeX.App.Avalonia.Charts;
 /// </summary>
 public sealed class AvaloniaTextMeasurer : ITextMeasurer
 {
-    /// <summary>The fallback font family used when a request supplies no explicit family.</summary>
+    /// <summary>The legacy fallback used by PDF preview font matching.</summary>
     public const string DefaultFontFamily = "Calibri";
 
     private static readonly IBrush MeasurementBrush = Brushes.Black;
@@ -29,7 +29,7 @@ public sealed class AvaloniaTextMeasurer : ITextMeasurer
         var emSize = fontSize > 0 ? fontSize : 1;
 
         var typeface = new Typeface(
-            string.IsNullOrWhiteSpace(fontFamily) ? DefaultFontFamily : fontFamily,
+            string.IsNullOrWhiteSpace(fontFamily) ? AvaloniaChartRenderer.ChartUiFontFamily : new FontFamily(fontFamily),
             italic ? FontStyle.Italic : FontStyle.Normal,
             bold ? FontWeight.Bold : FontWeight.Normal);
 

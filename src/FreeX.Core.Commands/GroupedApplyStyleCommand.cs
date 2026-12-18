@@ -12,7 +12,7 @@ public sealed class GroupedApplyStyleCommand : IWorkbookCommand, IEstimatesMemor
     private readonly IReadOnlyList<SheetId> _sheetIds;
     private readonly GridRange _sourceRange;
     private readonly StyleDiff _diff;
-    private List<(SheetId SheetId, CellAddress Address, Cell? OldCell, StyleId? OldStyleOnly, StyleOnlySource? OldStyleOnlySource)>? _snapshot;
+    private List<(SheetId SheetId, CellAddress Address, Cell? OldCell, StyleOnlyCellState StyleState)>? _snapshot;
     private List<(SheetId SheetId, CellAddress Address, IReadOnlyList<CellTextRun> OldRuns)>? _richTextSnapshot;
 
     private const int BytesPerCell = 200;
@@ -68,7 +68,7 @@ public sealed class GroupedApplyStyleCommand : IWorkbookCommand, IEstimatesMemor
                 if (col < _sourceRange.Start.Col || col > _sourceRange.End.Col) continue;
 
                 var address = new CellAddress(sheetId, row, col);
-                _snapshot.Add((sheetId, address, cell.Clone(), null, null));
+                _snapshot.Add((sheetId, address, cell.Clone(), default));
                 cell.StyleId = StyleDiffStyleCache.GetOrRegister(
                     ctx.Workbook, _diff, cell.StyleId, styleCache);
 
@@ -104,7 +104,7 @@ public sealed class GroupedApplyStyleCommand : IWorkbookCommand, IEstimatesMemor
                             continue;
 
                         var address = new CellAddress(sheetId, r, c);
-                        _snapshot.Add((sheetId, address, null, oldStyleOnly, oldSource));
+                        _snapshot.Add((sheetId, address, null, sheet.CaptureStyleOnlyState(r, c)));
 
                         // A row-format op overtaking a column-sourced entry REPLACES it outright
                         // (matching ApplyStyleCommand / real Excel) rather than merging on top.
@@ -156,7 +156,7 @@ public sealed class GroupedApplyStyleCommand : IWorkbookCommand, IEstimatesMemor
                         continue;
 
                     var addr = new CellAddress(sheetId, row, col);
-                    _snapshot.Add((sheetId, addr, null, existingStyleId, existingSource));
+                    _snapshot.Add((sheetId, addr, null, sheet.CaptureStyleOnlyState(row, col)));
 
                     var updatedBaseStyleId = commandSource == StyleOnlySource.Row && existingSource == StyleOnlySource.Column
                         ? StyleId.Default
@@ -194,30 +194,15 @@ public sealed class GroupedApplyStyleCommand : IWorkbookCommand, IEstimatesMemor
         if (_snapshot is null)
             return;
 
-        foreach (var (sheetId, address, oldCell, oldStyleOnly, oldStyleOnlySource) in _snapshot)
+        foreach (var (sheetId, address, oldCell, styleState) in _snapshot)
         {
             var sheet = ctx.GetSheet(sheetId);
             if (oldCell is null)
-            {
-                if (oldStyleOnly.HasValue)
-                {
-                    sheet.SetStyleOnly(address.Row, address.Col, oldStyleOnly.Value);
-                    // Restore the pre-existing entry's provenance tag too, so undoing this command
-                    // doesn't leave a stale Row/Column tag (or lose one) at this address.
-                    if (oldStyleOnlySource.HasValue)
-                        sheet.SetStyleOnlySource(address.Row, address.Col, oldStyleOnlySource.Value);
-                    else
-                        sheet.ClearStyleOnlySource(address.Row, address.Col);
-                }
-                else
-                {
-                    sheet.ClearStyleOnly(address.Row, address.Col);
-                }
-            }
+                sheet.RestoreStyleOnlyState(address.Row, address.Col, styleState);
+            else if (sheet.GetCell(address) is { } cell)
+                cell.StyleId = oldCell.StyleId;
             else
-            {
                 sheet.SetCell(address, oldCell.Clone());
-            }
         }
 
         if (_richTextSnapshot is not null)
@@ -237,15 +222,14 @@ public sealed class GroupedApplyStyleCommand : IWorkbookCommand, IEstimatesMemor
     {
         if (_snapshot is not null)
         {
-            foreach (var (sheetId, address, oldCell, oldStyleOnly, oldStyleOnlySource) in _snapshot)
+            foreach (var (sheetId, address, oldCell, styleState) in _snapshot)
             {
                 var sheet = ctx.GetSheet(sheetId);
                 if (!CellEditCompanionSnapshot.SameCellOrAbsent(sheet, address, oldCell))
                     return false;
 
                 if (oldCell is null
-                    && (!Nullable.Equals(oldStyleOnly, sheet.GetStyleOnly(address.Row, address.Col))
-                        || !Nullable.Equals(oldStyleOnlySource, sheet.GetStyleOnlySource(address.Row, address.Col))))
+                    && styleState != sheet.CaptureStyleOnlyState(address.Row, address.Col))
                 {
                     return false;
                 }

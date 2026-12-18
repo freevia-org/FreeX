@@ -50,11 +50,32 @@ public sealed partial class NativeJsonAdapter
             scaleToFit,
             sheetDto.FitToPage)
         {
+            FilterState = ReadCustomViewFilterState(sheetDto),
+            GroupHiddenRows = SanitizeRows(sheetDto.GroupHiddenRows),
+            GroupHiddenCols = SanitizeColumns(sheetDto.GroupHiddenCols),
+            CollapsedAnchorRows = SanitizeRows(sheetDto.CollapsedAnchorRows),
+            CollapsedAnchorCols = SanitizeColumns(sheetDto.CollapsedAnchorCols),
             PrintSettings = ToCustomViewPrintSettings(sheetDto.PrintSettings),
             PrintAreaReferenceForms = ParsePrintAreaForms(sheetDto.PrintAreaReferenceForms, sheetId),
             OpaquePrintAreaExpression = sheetDto.OpaquePrintAreaExpression,
             OpaquePrintTitlesExpression = sheetDto.OpaquePrintTitlesExpression
         };
+    }
+
+    private static WorksheetCustomViewFilterState? ReadCustomViewFilterState(CustomViewSheetDto dto)
+    {
+        if (dto.ActiveValueFilterColumns is null && dto.ValueFilterHiddenRows is null && dto.ColumnFilterOwnedRows is null)
+            return null;
+        return new WorksheetCustomViewFilterState(
+            (dto.ActiveValueFilterColumns ?? []).Where(entry => entry is not null &&
+                    NativeJsonValueSanitizer.IsValidColumnIndex(entry.Index))
+                .GroupBy(entry => entry.Index).ToDictionary(group => group.Key,
+                    IReadOnlyList<string> (group) => [.. (group.Last().Values ?? [])]),
+            SanitizeRows(dto.ValueFilterHiddenRows) ?? [],
+            (dto.ColumnFilterOwnedRows ?? []).Where(entry => entry is not null &&
+                    NativeJsonValueSanitizer.IsValidColumnIndex(entry.Index))
+                .GroupBy(entry => entry.Index).ToDictionary(group => group.Key,
+                    IReadOnlyList<uint> (group) => SanitizeRows(group.Last().Values) ?? []));
     }
 
     private static WorksheetCustomViewState? ToWorksheetCustomViewState(
@@ -99,6 +120,22 @@ public sealed partial class NativeJsonAdapter
             HiddenRows = SanitizeRows(state.HiddenRows)?.ToList(),
             HiddenCols = SanitizeColumns(state.HiddenCols)?.ToList(),
             FilterHiddenRows = SanitizeRows(state.FilterHiddenRows)?.ToList(),
+            ActiveValueFilterColumns = state.FilterState?.ActiveValueFilterColumns
+                .Where(pair => NativeJsonValueSanitizer.IsValidColumnIndex(pair.Key))
+                .OrderBy(pair => pair.Key)
+                .Select(pair => new UIntStringListDto { Index = pair.Key, Values = [.. pair.Value] }).ToList(),
+            ValueFilterHiddenRows = SanitizeRows(state.FilterState?.ValueFilterHiddenRows)?.ToList(),
+            ColumnFilterOwnedRows = state.FilterState?.ColumnFilterOwnedRows
+                .Where(pair => NativeJsonValueSanitizer.IsValidColumnIndex(pair.Key))
+                .OrderBy(pair => pair.Key)
+                .Select(pair => new UIntUintListDto
+                {
+                    Index = pair.Key, Values = [.. pair.Value.Where(NativeJsonValueSanitizer.IsValidRowIndex)]
+                }).ToList(),
+            GroupHiddenRows = SanitizeRows(state.GroupHiddenRows)?.ToList(),
+            GroupHiddenCols = SanitizeColumns(state.GroupHiddenCols)?.ToList(),
+            CollapsedAnchorRows = SanitizeRows(state.CollapsedAnchorRows)?.ToList(),
+            CollapsedAnchorCols = SanitizeColumns(state.CollapsedAnchorCols)?.ToList(),
             AutoFilter = ToWorksheetAutoFilterDto(state.AutoFilter, serializedSheetId),
             PrintAreas = state.PrintAreas?.Select(range => range.ToString()).ToArray(),
             OpaquePrintAreaExpression = state.OpaquePrintAreaExpression,

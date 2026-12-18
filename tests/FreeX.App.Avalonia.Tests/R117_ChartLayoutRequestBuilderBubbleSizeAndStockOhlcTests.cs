@@ -138,6 +138,33 @@ public sealed class R117_ChartLayoutRequestBuilderBubbleSizeAndStockOhlcTests
     }
 
     [Fact]
+    public void TryBuild_StockEmbeddedFallback_PreservesAuthoredDimensionNames()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock,
+            StockSubtype = StockChartSubtype.VolumeOpenHighLowClose,
+            ShowLegend = true,
+            LegendPosition = ChartLegendPosition.Right,
+            DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+            EmbeddedSeriesData =
+            [
+                new ChartEmbeddedSeriesData(0, "Opening price", ["D1"], [10], StockVolumeValues: [100], StockVolumeName: "Trades"),
+                new ChartEmbeddedSeriesData(1, "Peak", ["D1"], [15]),
+                new ChartEmbeddedSeriesData(2, "Floor", ["D1"], [8]),
+                new ChartEmbeddedSeriesData(3, "Closing price", ["D1"], [12])
+            ]
+        };
+
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, Plot, NeverCalled, new FakeTextMeasurer())!;
+        var stock = request.Series.Should().ContainSingle().Subject;
+        stock.StockVolumeName.Should().Be("Trades");
+        stock.StockLegendNames.Should().Equal("Opening price", "Peak", "Floor", "Closing price");
+        ChartLayoutEngine.Layout(request).Legend.Entries.Select(entry => entry.Label)
+            .Should().Equal("Trades", "Opening price", "Peak", "Floor", "Closing price");
+    }
+
+    [Fact]
     public void TryBuild_StockEmbeddedFallback_HighLowCloseWithoutOpen_LeavesOpenValuesNull()
     {
         var chart = new ChartModel

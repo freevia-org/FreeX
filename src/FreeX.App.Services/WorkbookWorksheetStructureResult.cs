@@ -29,9 +29,15 @@ public sealed record WorkbookWorksheetStructureResult(
 
     public bool IsNoOp => EditResult.IsNoOp;
 
+    // Cell shifts also relocate formulas and referenced cells within a band. Their old trace
+    // coordinates become stale just as they do after whole-row and whole-column edits.
     public bool InvalidatesFormulaTraceArrows => Operation is
+        WorkbookWorksheetStructureOperation.InsertCellsShiftRight or
+        WorkbookWorksheetStructureOperation.InsertCellsShiftDown or
         WorkbookWorksheetStructureOperation.InsertRows or
         WorkbookWorksheetStructureOperation.InsertColumns or
+        WorkbookWorksheetStructureOperation.DeleteCellsShiftLeft or
+        WorkbookWorksheetStructureOperation.DeleteCellsShiftUp or
         WorkbookWorksheetStructureOperation.DeleteRows or
         WorkbookWorksheetStructureOperation.DeleteColumns;
 

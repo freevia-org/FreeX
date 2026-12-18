@@ -139,7 +139,7 @@ public sealed class DataValidationDropdownPlannerTests
     }
 
     [Fact]
-    public void TryPlan_RejectsValidationListPastExcelMaximumWithoutEnumeratingIt()
+    public void TryPlan_ShowsExcelMaximumForLongerValidationSource()
     {
         var workbook = CreateWorkbook();
         var sheet = workbook.Sheets.Single();
@@ -152,14 +152,27 @@ public sealed class DataValidationDropdownPlannerTests
             ShowDropdown = true
         });
 
-        DataValidationDropdownPlanner.HasDropdownList(workbook, sheet, target).Should().BeFalse();
+        sheet.SetCell(new CellAddress(sheet.Id, 32767, 1), new TextValue("Last shown"));
+        sheet.SetCell(new CellAddress(sheet.Id, 32768, 1), new TextValue("Beyond limit"));
+        sheet.SetCell(target, new TextValue("Last shown"));
+        DataValidationDropdownPlanner.HasDropdownList(workbook, sheet, target).Should().BeTrue();
         DataValidationDropdownPlanner.TryPlan(
                 workbook,
                 sheet,
                 target,
                 new DataValidationDropdownCellBounds(0, 0, 64, 20),
-                out _)
-            .Should().BeFalse();
+                out var plan)
+            .Should().BeTrue();
+        plan.Items.Count.Should().Be(32767);
+        var indexed = plan.Items.Should().BeAssignableTo<System.Collections.IList>().Subject;
+        indexed.IsReadOnly.Should().BeTrue();
+        indexed[32766].Should().Be("Last shown");
+        plan.Items[32766].Should().Be("Last shown");
+        plan.SelectedItem.Should().Be("Last shown");
+        FreeX.Core.Commands.DataValidationService.GetListItems(sheet.DataValidations.Single(), sheet, target, workbook)[32767]
+            .Should().Be("Beyond limit");
+        FreeX.Core.Commands.DataValidationService.Validate(sheet.DataValidations.Single(), new TextValue("Beyond limit"), sheet, target, workbook)
+            .Should().BeNull();
     }
 
     [Fact]

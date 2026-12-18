@@ -19,6 +19,14 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private readonly HashSet<Window> _errorCheckingDialogs = [];
+
+    private void CloseErrorCheckingDialogs()
+    {
+        foreach (var dialog in _errorCheckingDialogs.ToArray())
+            dialog.Close();
+    }
+
     private static AvaloniaCompactDialogChromeStyle ErrorCheckingDialogChromeStyle => new(FormulaBarFontFamily)
     {
         ForegroundBrush = Brushes.Black,
@@ -86,11 +94,13 @@ public sealed partial class MainWindow
         helpButton.Click += (_, _) => ShowSelectedIssueHelp();
         showStepsButton.Click += (_, _) => RunGuarded(ShowCalculationStepsForSelectedAsync);
         sideIgnoreButton.Click += (_, _) => IgnoreSelected();
-        editFormulaButton.Click += (_, _) => NavigateSelected();
+        AutomationProperties.SetAutomationId(editFormulaButton, "ErrorCheckingEditFormulaButton");
+        editFormulaButton.Click += (_, _) => EditSelectedFormula();
         goToButton.Click += (_, _) => NavigateSelected();
         previousButton.Click += (_, _) => MoveSelection(-1);
         nextButton.Click += (_, _) => MoveSelection(1);
         ignoreButton.Click += (_, _) => IgnoreSelected();
+        AutomationProperties.SetAutomationId(traceButton, "ErrorCheckingTraceErrorButton");
         traceButton.Click += (_, _) => TraceSelected();
         optionsButton.Click += (_, _) => RunGuarded(ShowOptionsDialogAsync);
         closeButton.Click += (_, _) => dialog.Close();
@@ -226,11 +236,12 @@ public sealed partial class MainWindow
         RefreshHeader();
         RenderRows();
         UpdateCommandStates();
+        _errorCheckingDialogs.Add(dialog);
         ShowOwnedModelessWindow(dialog, () =>
         {
             NavigateSelected();
             rowsPanel.Focus();
-        });
+        }, () => _errorCheckingDialogs.Remove(dialog));
         return Task.CompletedTask;
 
         Label CreateErrorCheckingLabel()
@@ -270,6 +281,19 @@ public sealed partial class MainWindow
 
             _session.SelectCell(issue.Address);
             RefreshShell(UiText.Format("MainLoc_SelectedX", issue.Cell));
+        }
+
+        void EditSelectedFormula()
+        {
+            if (GetSelectedIssue() is not { } issue)
+                return;
+
+            if (!TryCommitPendingFormulaEdit())
+                return;
+
+            _session.SelectCell(issue.Address);
+            Activate();
+            BeginFormulaEdit(issue.Address);
         }
 
         void IgnoreSelected()
@@ -330,7 +354,7 @@ public sealed partial class MainWindow
                 return;
 
             _session.SelectCell(issue.Address);
-            TraceFormulaPrecedents();
+            TraceFormulaPrecedentsForCell(issue.Address);
         }
 
         void ShowSelectedIssueHelp()

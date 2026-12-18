@@ -37,11 +37,7 @@ public static partial class XlsxChartPartReader
         {
             hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
             hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-            foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-            {
-                if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                    ranges.Add(range);
-            }
+            ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
             var modelSeriesIndex = XlsxChartSeriesRangeReader.ReadSeriesIndex(series, seriesIndex);
             XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, modelSeriesIndex, result);
@@ -216,11 +212,7 @@ public static partial class XlsxChartPartReader
             var modelSeriesIndex = XlsxChartSeriesRangeReader.ReadSeriesIndex(series, seriesIndex);
             XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, modelSeriesIndex, result);
             hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
-            foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series, "tx", "xVal", "yVal", "bubbleSize"))
-            {
-                if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                    ranges.Add(range);
-            }
+            ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
             if (XlsxChartSeriesFormatReader.TryReadSeriesFill(series, modelSeriesIndex, out var format))
                 result.SeriesFormats.Add(format);

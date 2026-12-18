@@ -12,17 +12,16 @@ public static partial class PrintRenderer
 
     private static void AddPrintedChartTextOverlays(
         ICollection<PdfTextOverlay> textOverlays,
+        Workbook workbook,
         ChartModel chart,
         WorkbookTheme workbookTheme,
         Rect chartRect,
         ViewportModel viewport,
-        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> pageCellLookup,
-        Sheet sheet)
+        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> pageCellLookup)
     {
-        // `sheet` lets the planner drop hidden-row/column cells that reach it through pageCellLookup
-        // (built from ViewportModel.Cells, which deliberately retains hidden merge-anchor rows) when the
-        // chart has "Show data in hidden rows and columns" off -- viewport.ChartDataCells suppresses
-        // those by omission, which on its own just falls through to the un-filtered page value.
+        var dataSheet = workbook.GetSheet(chart.DataRange.Start.Sheet);
+        // The printed page's seed may be the chart host sheet, while chart data may come from another
+        // sheet. Resolve the actual source so hidden-row/column filtering follows the chart's data.
         var overlayPlans = PrintChartTextOverlayPlanner.Build(
             chart,
             workbookTheme,
@@ -30,7 +29,7 @@ public static partial class PrintRenderer
             viewport.ChartDataCells,
             pageCellLookup,
             MeasurePrintedChartOverlayText,
-            sheet);
+            dataSheet);
 
         foreach (var overlay in overlayPlans)
             textOverlays.Add(CreatePrintedChartTextOverlay(overlay));

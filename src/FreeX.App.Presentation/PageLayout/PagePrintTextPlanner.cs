@@ -30,7 +30,7 @@ public static class PagePrintTextPlanner
     ///   <item><c>&amp;nnn</c> – set font size (1–3 digit number; Excel supports sizes up to 409)</item>
     ///   <item><c>&amp;KRRGGBB</c> – set RGB color (6 hex digits)</item>
     ///   <item><c>&amp;&amp;</c> – literal <c>&amp;</c></item>
-    ///   <item><c>&amp;+</c> / <c>&amp;-</c> / <c>&amp;X</c> / <c>&amp;Y</c> – super/subscript (state tracked; no geometry change here)</item>
+    ///   <item><c>&amp;+</c> / <c>&amp;-</c> / <c>&amp;X</c> / <c>&amp;Y</c> – legacy script codes</item>
     ///   <item><c>&amp;P</c> / <c>&amp;[Page]</c> – current page number</item>
     ///   <item><c>&amp;N</c> / <c>&amp;[Pages]</c> – total pages</item>
     ///   <item><c>&amp;D</c> / <c>&amp;[Date]</c> – short date</item>
@@ -69,6 +69,7 @@ public static class PagePrintTextPlanner
         string? fontName = null;
         double? fontSize = null;
         PresentationRgb? color = null;
+        var script = HeaderFooterScript.Normal;
 
         var sb = new StringBuilder();
 
@@ -78,7 +79,7 @@ public static class PagePrintTextPlanner
             runs.Add(new HeaderFooterFormattedRun(
                 sb.ToString(),
                 bold, italic, underline, doubleUnderline, strikethrough,
-                fontName, fontSize, color));
+                fontName, fontSize, color, script));
             sb.Clear();
         }
 
@@ -236,15 +237,22 @@ public static class PagePrintTextPlanner
                     i += 2;
                     continue;
 
-                // Picture/superscript/subscript — suppress or no-op
                 case 'G':
-                    i += 2; // strip picture placeholder
+                    i += 2;
+                    continue;
+                case 'X':
+                case 'Y':
+                    FlushRun();
+                    var requestedScript = next == 'X' ? HeaderFooterScript.Superscript : HeaderFooterScript.Subscript;
+                    if (script == HeaderFooterScript.Normal)
+                        script = requestedScript;
+                    else if (script == requestedScript)
+                        script = HeaderFooterScript.Normal;
+                    i += 2;
                     continue;
                 case '+':
                 case '-':
-                case 'X':
-                case 'Y':
-                    i += 2; // super/subscript — state not tracked geometrically here
+                    i += 2;
                     continue;
 
                 // Numeric font size: &nnn (Excel allows 1-3 decimal digits, sizes up to 409)

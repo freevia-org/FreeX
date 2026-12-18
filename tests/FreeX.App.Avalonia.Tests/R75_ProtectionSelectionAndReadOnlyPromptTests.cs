@@ -8,6 +8,7 @@ using FluentAssertions;
 
 using Free.Shared.AppServices;
 using FreeX.App.Services;
+using FreeX.App.Presentation.GridInteraction;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -33,6 +34,139 @@ public sealed class R75_ProtectionSelectionAndReadOnlyPromptTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task DragSelection_RejectsLockedEndpointAndAcceptsUnlockedEndpoint()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ProtectedDrag");
+                window.Session.SelectSheet(sheet.Id);
+                var start = new CellAddress(sheet.Id, 1, 1);
+                var unlocked = new CellAddress(sheet.Id, 1, 3);
+                var locked = new CellAddress(sheet.Id, 1, 2);
+                var style = window.Session.Workbook.RegisterStyle(new CellStyle { Locked = false });
+                sheet.SetStyleOnly(start.Row, start.Col, style);
+                sheet.SetStyleOnly(unlocked.Row, unlocked.Col, style);
+                sheet.IsProtected = true;
+                sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+                window.Session.SelectCell(start);
+                var drag = typeof(MainWindow).GetMethod("SelectRangeFromAnchor",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!;
+                drag.Invoke(window, [start, unlocked]);
+                window.Session.SelectedRange.Should().Be(new GridRange(start, unlocked));
+                drag.Invoke(window, [start, locked]);
+                window.Session.SelectedRange.Should().Be(new GridRange(start, unlocked));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditCommit_TabSkipsLockedDestinationOnProtectedSheet()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ProtectedEditMove");
+                window.Session.SelectSheet(sheet.Id);
+                var start = new CellAddress(sheet.Id, 1, 1);
+                var locked = new CellAddress(sheet.Id, 1, 2);
+                var destination = new CellAddress(sheet.Id, 1, 3);
+                var style = window.Session.Workbook.RegisterStyle(new CellStyle { Locked = false });
+                sheet.SetStyleOnly(start.Row, start.Col, style);
+                sheet.SetStyleOnly(destination.Row, destination.Col, style);
+                sheet.IsProtected = true;
+                sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+                window.Session.SelectCell(start);
+                window.MoveActiveCellAfterEditCommit(start, locked, Key.Tab, false);
+                window.Session.ActiveCell.Should().Be(destination);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task EditCommit_TabCyclesToNextSelectableCellWithinSelection()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ProtectedCycle");
+                window.Session.SelectSheet(sheet.Id);
+                var start = new CellAddress(sheet.Id, 1, 1);
+                var locked = new CellAddress(sheet.Id, 1, 2);
+                var destination = new CellAddress(sheet.Id, 1, 3);
+                var style = window.Session.Workbook.RegisterStyle(new CellStyle { Locked = false });
+                sheet.SetStyleOnly(start.Row, start.Col, style);
+                sheet.SetStyleOnly(destination.Row, destination.Col, style);
+                sheet.IsProtected = true;
+                sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+                window.Session.SelectAnchoredRange(start, destination);
+                window.MoveActiveCellAfterEditCommit(start, locked, Key.Tab, false);
+                window.Session.ActiveCell.Should().Be(destination);
+                window.Session.SelectedRange.Should().Be(new GridRange(start, destination));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SelectionBorderJump_SkipsLockedDestinationOnProtectedSheet(bool extend)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ProtectedBorderJump");
+                window.Session.SelectSheet(sheet.Id);
+                var unlocked = window.Session.Workbook.RegisterStyle(new CellStyle { Locked = false });
+                sheet.SetStyleOnly(1, 1, unlocked);
+                sheet.SetStyleOnly(1, 3, unlocked);
+                var start = new CellAddress(sheet.Id, 1, 1);
+                var destination = new CellAddress(sheet.Id, 1, 3);
+                sheet.SetCell(start, new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(2));
+                sheet.IsProtected = true;
+                sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+                window.Session.SelectCell(start);
+
+                window.JumpFromSelectionBorder(GridSelectionBorderEdge.Right, extend);
+
+                if (extend)
+                    window.Session.SelectedRange.Should().Be(new GridRange(start, destination));
+                else
+                    window.Session.ActiveCell.Should().Be(destination);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
 
     // ── SelectClickedCell (plain click) ───────────────────────────────────────
 

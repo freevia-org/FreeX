@@ -116,7 +116,7 @@ public sealed partial class MainWindow
         var grid = new global::Avalonia.Controls.Grid
         {
             ClipToBounds = true,
-            Background = (global::Avalonia.Media.IBrush?)BuildWorksheetBackgroundBrush(sheet.BackgroundImage) ?? global::Avalonia.Media.Brushes.White
+            Background = global::Avalonia.Media.Brushes.White
         };
 
         foreach (var metric in colMetrics)
@@ -129,6 +129,9 @@ public sealed partial class MainWindow
             {
                 Height = new global::Avalonia.Controls.GridLength(GetDisplayedRowHeight(metric, zoomFactor))
             });
+
+        AddWorksheetBackgroundTiles(grid, BuildWorksheetBackgroundBrush(sheet.BackgroundImage),
+            sheet, rowMetrics, colMetrics, zoomFactor, headerOffset: 0);
 
         for (var rowIndex = 0; rowIndex < rowMetrics.Count; rowIndex++)
         {
@@ -162,6 +165,7 @@ public sealed partial class MainWindow
 
                 var rowSpan = 1;
                 var colSpan = 1;
+                var cellHeight = rowHeight;
                 if (mergeRegion is { } visibleMerge)
                 {
                     var span = ViewportGeometryPlanner.CalculateVisibleMergeSpan(
@@ -170,11 +174,13 @@ public sealed partial class MainWindow
                         colIndex,
                         rowMetrics,
                         colMetrics,
-                        CreateAvaloniaViewportGeometrySettings(viewport, showHeadings: false, zoomFactor));
-                    (rowSpan, colSpan, rowHeight, colWidth) = (span.RowSpan, span.ColumnSpan, span.Height, span.Width);
+                        CreateAvaloniaViewportGeometrySettings(viewport, showHeadings: false, zoomFactor),
+                        sheet.IsRowEffectivelyHidden,
+                        sheet.IsColEffectivelyHidden);
+                    (rowSpan, colSpan, cellHeight, colWidth) = (span.RowSpan, span.ColumnSpan, span.Height, span.Width);
                 }
 
-                var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, rowHeight, mergeRegion, includeSelection: false);
+                var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, cellHeight, mergeRegion, includeSelection: false);
                 if (rowSpan > 1)
                     global::Avalonia.Controls.Grid.SetRowSpan(cellControl, rowSpan);
                 if (colSpan > 1)
@@ -182,6 +188,19 @@ public sealed partial class MainWindow
                 global::Avalonia.Controls.Grid.SetRow(cellControl, rowIndex);
                 global::Avalonia.Controls.Grid.SetColumn(cellControl, colIndex);
                 grid.Children.Add(cellControl);
+                if (mergeRegion is { } borderedMerge && borderedMerge.Start != borderedMerge.End)
+                {
+                    var perimeter = CreateMergedBorderPerimeter(
+                        borderedMerge, rowMetrics, colMetrics, rowIndex, colIndex, rowSpan, colSpan, zoomFactor);
+                    if (perimeter.Children.Count > 0)
+                    {
+                        global::Avalonia.Controls.Grid.SetRowSpan(perimeter, rowSpan);
+                        global::Avalonia.Controls.Grid.SetColumnSpan(perimeter, colSpan);
+                        global::Avalonia.Controls.Grid.SetRow(perimeter, rowIndex);
+                        global::Avalonia.Controls.Grid.SetColumn(perimeter, colIndex);
+                        grid.Children.Add(perimeter);
+                    }
+                }
             }
         }
 

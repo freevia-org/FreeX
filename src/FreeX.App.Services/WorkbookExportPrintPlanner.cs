@@ -92,6 +92,8 @@ public sealed record WorkbookExportPrintIntent(
 {
     public IReadOnlySet<SheetId>? GroupedSheetIds { get; init; }
 
+    public IReadOnlyList<GridRange>? SelectedRanges { get; init; }
+
     /// <summary>
     /// Resolves header and footer page numbers and totals independently for each worksheet.
     /// Windows PDF export of grouped active sheets uses this numbering.
@@ -154,7 +156,7 @@ public static class WorkbookExportPrintPlanner
         var supportedOutputKinds = surface.SupportedOutputKinds;
         var readiness = WorkbookExportReadinessPlanner.Create(
             workbook,
-            hasSelection: intent.SelectedRange.HasValue);
+            hasSelection: intent.SelectedRange.HasValue || intent.SelectedRanges is { Count: > 0 });
 
         if (!readiness.IsReady)
         {
@@ -231,7 +233,7 @@ public static class WorkbookExportPrintPlanner
         var supportedOutputKinds = surface.SupportedOutputKinds;
         var readiness = WorkbookExportReadinessPlanner.Create(
             workbook,
-            hasSelection: intent.SelectedRange.HasValue);
+            hasSelection: intent.SelectedRange.HasValue || intent.SelectedRanges is { Count: > 0 });
 
         if (!readiness.IsReady)
         {
@@ -336,7 +338,7 @@ public static class WorkbookExportPrintPlanner
         return intent.Scope switch
         {
             WorkbookExportPrintScope.SelectedRange =>
-                ResolveSelectedRange(workbook, intent.SelectedRange, out invalidStatus, out invalidStatusText),
+                ResolveSelectedRange(workbook, intent.SelectedRange, intent.SelectedRanges, out invalidStatus, out invalidStatusText),
             WorkbookExportPrintScope.VisibleWorkbook =>
                 ResolveVisibleWorkbookRanges(workbook, intent.IgnorePrintAreas, includeBlankSheets),
             WorkbookExportPrintScope.GroupedSheets => intent.GroupedSheetIds is { Count: > 0 } sheetIds
@@ -350,28 +352,37 @@ public static class WorkbookExportPrintPlanner
     private static IReadOnlyList<SheetRangeRequest> ResolveSelectedRange(
         Workbook workbook,
         GridRange? selectedRange,
+        IReadOnlyList<GridRange>? selectedRanges,
         out WorkbookExportPrintValidationStatus? invalidStatus,
         out string invalidStatusText)
     {
         invalidStatus = null;
         invalidStatusText = "";
 
-        if (selectedRange is not { } range)
+        IReadOnlyList<GridRange> ranges = selectedRanges is { Count: > 0 }
+            ? selectedRanges
+            : selectedRange is { } single ? [single] : [];
+        if (ranges.Count == 0)
         {
             invalidStatus = WorkbookExportPrintValidationStatus.SelectedRangeRequired;
             invalidStatusText = "Select a range before planning selected-range export.";
             return [];
         }
 
-        var sheet = workbook.GetSheet(range.Start.Sheet);
-        if (sheet is null || sheet.IsHidden)
+        var requests = new List<SheetRangeRequest>(ranges.Count);
+        foreach (var range in ranges)
         {
-            invalidStatus = WorkbookExportPrintValidationStatus.SelectedRangeUnavailable;
-            invalidStatusText = "The selected range does not belong to a visible worksheet in this workbook.";
-            return [];
+            var sheet = workbook.GetSheet(range.Start.Sheet);
+            if (sheet is null || sheet.IsHidden || sheet.IsVeryHidden || range.End.Sheet != sheet.Id ||
+                (selectedRange is { } anchor && anchor.Start.Sheet != sheet.Id))
+            {
+                invalidStatus = WorkbookExportPrintValidationStatus.SelectedRangeUnavailable;
+                invalidStatusText = "The selected range does not belong to a visible worksheet in this workbook.";
+                return [];
+            }
+            requests.Add(new SheetRangeRequest(sheet, range, WorkbookExportPrintRangeSource.SelectedRange));
         }
-
-        return [new SheetRangeRequest(sheet, range, WorkbookExportPrintRangeSource.SelectedRange)];
+        return requests;
     }
 
     private static IReadOnlyList<SheetRangeRequest> ResolveVisibleWorkbookRanges(

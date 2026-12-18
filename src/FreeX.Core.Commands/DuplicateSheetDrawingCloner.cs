@@ -647,6 +647,7 @@ internal static class DuplicateSheetDrawingCloner
             IsWordArt = shape.IsWordArt,
             ShapeTextHasNoFill = shape.ShapeTextHasNoFill,
             WarpPreset = shape.WarpPreset,
+            WarpAdjustValues = shape.WarpAdjustValues?.ToArray(),
             ShapeTextGradientEndColor = shape.ShapeTextGradientEndColor,
             ShapeTextGradientEndThemeColor = shape.ShapeTextGradientEndThemeColor,
             ShapeTextGradientAngle = shape.ShapeTextGradientAngle,
@@ -726,6 +727,7 @@ internal static class DuplicateSheetDrawingCloner
             LinkedSourceRange = linkedSourceRange,
             LinkedSourceSheetName = linkedSourceSheetName,
             ImageBytes = picture.ImageBytes?.ToArray(),
+            EmbeddedFile = picture.EmbeddedFile is { } file ? new PictureEmbeddedFile(file.FileName, file.Bytes.ToArray()) : null,
             ContentType = picture.ContentType,
             // R80-io-drawing-image-5-3: an Insert > Icons/SVG picture keeps a PNG rasterization in
             // ImageBytes as the compatibility fallback but carries the editable vector original in
@@ -738,6 +740,8 @@ internal static class DuplicateSheetDrawingCloner
             // r:link external target is the picture's ONLY image reference — dropping it here would
             // leave the duplicate with no image at all.
             LinkedImageTarget = picture.LinkedImageTarget,
+            LinkedPreview = picture.LinkedPreview is { } preview
+                ? new LinkedPicturePreview(preview.Bytes.ToArray(), preview.ContentType) : null,
             Title = picture.Title,
             AltText = picture.AltText,
             // R91-print-twin-two-tier-synthetic-sweep-2: preserve the r90 "Mark as decorative" flag
@@ -926,6 +930,10 @@ internal static class DuplicateSheetDrawingCloner
             SeriesRangeDataLabels = chart.SeriesRangeDataLabels.ToList(),
             VerbatimSeriesFormulas = chart.VerbatimSeriesFormulas?.ToList(),
             EmbeddedSeriesData = chart.EmbeddedSeriesData?.ToList(),
+            StockVolumeSeriesXml = chart.StockVolumeSeriesXml,
+            StockPriceSeriesIndexes = chart.StockPriceSeriesIndexes.ToList(),
+            StockVolumeNameFormula = chart.StockVolumeNameFormula,
+            StockDataReferences = chart.StockDataReferences.ToList(),
             DoughnutHoleSize = chart.DoughnutHoleSize,
             OfPieSplitType = chart.OfPieSplitType,
             OfPieSplitPosition = chart.OfPieSplitPosition,
@@ -1132,6 +1140,16 @@ internal static class DuplicateSheetDrawingCloner
             ShowSecondaryAxis = chart.ShowSecondaryAxis,
             SecondaryAxisSeriesIndexes = chart.SecondaryAxisSeriesIndexes.ToList(),
             SecondaryAxisTitle = chart.SecondaryAxisTitle,
+            SecondaryAxisTitleLayout = chart.SecondaryAxisTitleLayout,
+            SecondaryAxisTitleVerbatimXml = chart.SecondaryAxisTitleVerbatimXml,
+            SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
+            SecondaryAxisTitleTextColor = chart.SecondaryAxisTitleTextColor,
+            SecondaryAxisTitleTextThemeColor = chart.SecondaryAxisTitleTextThemeColor,
+            SecondaryAxisTitleRotation = chart.SecondaryAxisTitleRotation,
+            SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
+            SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
+            SecondaryAxisLabelTextColor = chart.SecondaryAxisLabelTextColor,
+            SecondaryAxisLabelTextThemeColor = chart.SecondaryAxisLabelTextThemeColor,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,
             SecondaryAxisMaximum = chart.SecondaryAxisMaximum,
             SecondaryAxisMajorUnit = chart.SecondaryAxisMajorUnit,

@@ -115,12 +115,15 @@ public sealed class AvaloniaChartFormatDialogSourceTests
 
         // The Switch Row/Column checkbox must reflect the chart's current orientation when the
         // dialog opens and reach ChangeChartSourceCommand on confirm — not be a silent no-op.
-        chartTabsSource.Should().Contain("chart.SeriesInRows);");
-        chartTabsSource.Should().Contain("bool switchRowColumn = false)");
+        chartTabsSource.Should().Contain("chart.SeriesInRows,\n            chart.FirstRowIsHeader,\n            chart);");
+        chartTabsSource.Should().Contain("bool switchRowColumn = false,");
+        chartTabsSource.Should().Contain("bool firstRowIsHeader = true,");
         chartTabsSource.Should().Contain("CreateChartCheckBox(StripDisplayMnemonic(UiText.Get(switchField.LabelResourceKey)), switchRowColumn)");
         chartTabsSource.Should().Contain("switchRowColumnCheck.IsChecked == true));");
         chartTabsSource.Should().Contain("ChartCommandWorkflowPlanner.BuildChangeSourceCommand(");
         chartTabsSource.Should().Contain("choice.SwitchRowColumn));");
+        chartTabsSource.Should().Contain("supportedRemoval && realSeriesCount > 1");
+        chartTabsSource.Should().Contain("removal.ErrorMessage ?? UiText.Get(\"ChartLoc_SelectDataFailed\")");
         chartTabsSource.Should().NotContain("new ChangeChartSourceCommand(");
         workflowSource.Should().Contain("seriesInRows: switchRowColumn");
     }
@@ -300,8 +303,8 @@ public sealed class AvaloniaChartFormatDialogSourceTests
         // WPF validates the range inside the dialog and keeps it open.
         source.Should().Contain("ChartInputParser.TryParseDataRange(");
         source.Should().Contain("UiText.Get(SelectDataSourcePlanner.InvalidRangeMessageResourceKey)");
-        source.Should().Contain("seriesList.DoubleTapped += (_, _) => EditSelectedSeries();");
-        source.Should().Contain("axisLabelsList.DoubleTapped += (_, _) => EditAxisLabels();");
+        source.Should().Contain("seriesList.DoubleTapped += (_, _) => RunGuarded(EditSelectedSeriesAsync);");
+        source.Should().Contain("axisLabelsList.DoubleTapped += (_, _) => RunGuarded(EditAxisLabelsAsync);");
         source.Should().Contain("switchRowColumnCheck.IsCheckedChanged +=");
     }
 
@@ -322,7 +325,7 @@ public sealed class AvaloniaChartFormatDialogSourceTests
         source.Should().Contain("UiText.Get(\"InsertChart_UseRecommendedLayout\")");
         source.Should().Contain("BuildAllChartsPickerBody(currentType: pivotCurrentType, \"InsertChart\", includeLineSubtypes: !isPivotPicker)");
         source.Should().Contain("ConfigureChartDialogKeyboardLifecycle(dialog, recommendedGallery);");
-        source.Should().Contain("InsertChartFromSelection(choice.ChartType, choice.LineGrouping, choice.LineMarkers);");
+        source.Should().Contain("InsertChartFromSelection(choice.ChartType, choice.LineGrouping, choice.LineMarkers, choice.StockSubtype);");
 
         // The All Charts body is the one the Change Chart Type dialog shows.
         chartTabsSource.Should().Contain("BuildAllChartsPickerBody(currentChart.Type, \"ChangeChartType\", currentChart)");

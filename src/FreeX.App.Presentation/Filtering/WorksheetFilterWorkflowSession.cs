@@ -9,7 +9,8 @@ public enum WorksheetFilterMutationKind
     ClearFilter,
     SortAscending,
     SortDescending,
-    SortByColor
+    SortByColor,
+    SortByIcon
 }
 
 public enum WorksheetFilterMutationError
@@ -156,6 +157,18 @@ public sealed class WorksheetFilterWorkflowSession
                     ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
                     columnOffset,
                     ascending));
+        }
+
+        if (result.SortByIconFilter is { } sortByIcon)
+        {
+            if (string.IsNullOrWhiteSpace(sortByIcon.IconSet) ||
+                string.Equals(sortByIcon.IconSet, "NoIcons", StringComparison.OrdinalIgnoreCase) || sortByIcon.IconId < 0)
+                return Invalid(sheetId, range, columnOffset, WorksheetFilterMutationError.UnsupportedIcon);
+
+            return CreatePlan(
+                sheetId, range, columnOffset, WorksheetFilterMutationKind.SortByIcon, "Sort by Cell Icon",
+                currentRange => new SortCommand(sheetId, ExcludeAutoFilterHeaderAndTotalsRow(sheet, currentRange),
+                    [new SortKey(columnOffset, true, SortOn.CellIcon, TargetIcon: new CfIconOverride(sortByIcon.IconSet, sortByIcon.IconId))]));
         }
 
         if (result.SortByColorFilter is { } sortByColor)

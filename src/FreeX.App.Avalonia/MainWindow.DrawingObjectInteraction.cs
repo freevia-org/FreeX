@@ -1,8 +1,11 @@
 using Free.Shared.Shell;
+using Free.Shared.Shell.Avalonia;
+using Avalonia.Platform.Storage;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.VisualTree;
 
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
@@ -10,6 +13,7 @@ using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Shapes;
+using FreeX.App.Services;
 using FreeX.App.Services.Ribbon;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -35,6 +39,94 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
+    private const string EditDrawingTextCommandId = "EditDrawingText";
+    private const string OpenDrawingHyperlinkCommandId = "OpenDrawingHyperlink";
+    private const string SaveEmbeddedFileCommandId = "SaveEmbeddedFile";
+    private const string RefreshLinkedPictureCommandId = "RefreshLinkedPicture";
+    private const string FormatComboChartCommandId = "FormatComboChart";
+
+    private DrawingObjectHyperlink? GetDrawingObjectHyperlink(SelectionPaneObjectKind kind, Guid id) => kind switch
+    {
+        SelectionPaneObjectKind.Shape => _session.ActiveSheet.DrawingShapes.FirstOrDefault(item => item.Id == id)?.Hyperlink,
+        SelectionPaneObjectKind.TextBox => _session.ActiveSheet.TextBoxes.FirstOrDefault(item => item.Id == id)?.Hyperlink,
+        SelectionPaneObjectKind.Picture => _session.ActiveSheet.Pictures.FirstOrDefault(item => item.Id == id)?.Hyperlink,
+        _ => null
+    };
+
+    private static DrawingObjectHyperlink? TryGetShapeTextHyperlink(Control container, PointerEventArgs args,
+        SelectionPaneObjectKind kind)
+    {
+        if (kind != SelectionPaneObjectKind.Shape) return null;
+        foreach (var block in container.GetVisualDescendants().OfType<TextBlock>())
+        {
+            if (block.Tag is not ResolvedShapeTextParagraph paragraph || !block.IsVisible) continue;
+            var hit = block.TextLayout.HitTestPoint(args.GetPosition(block));
+            if (!hit.IsInside) continue;
+            var index = hit.CharacterHit.FirstCharacterIndex;
+            foreach (var inline in paragraph.Inlines)
+            {
+                var length = inline.Kind == DrawingShapeTextInlineKind.Break ? 1 : inline.Text.Length;
+                if (index >= 0 && index < length) return inline.Style.Hyperlink;
+                index -= length;
+            }
+        }
+        return null;
+    }
+
+    private async Task SaveEmbeddedFileAsync(PictureEmbeddedFile file)
+    {
+        if (!AvaloniaFilePickerService.CanSave(StorageProvider))
+        {
+            ShowEditIssue(UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
+            return;
+        }
+
+        // Treat the stored name as a suggestion only, even for an untrusted workbook.
+        var name = file.FileName.Split('/', '\\').LastOrDefault();
+        if (string.IsNullOrWhiteSpace(name) || name is "." or "..")
+            name = "embedded-file";
+        using var picked = await AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(
+            StorageProvider, new AvaloniaFilePickerSaveRequest(UiText.Get("WfInsertObject_SaveEmbeddedFile"), [], name, ShowOverwritePrompt: true));
+        if (picked is null)
+            return;
+        await using var stream = await picked.StorageFile.OpenWriteAsync();
+        if (stream.CanSeek)
+            stream.SetLength(0);
+        await stream.WriteAsync(file.Bytes);
+    }
+
+    private async Task OpenDrawingHyperlinkAsync(DrawingObjectHyperlink link)
+    {
+        if (!TryCommitPendingFormulaEdit() ||
+            !HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(link, _session.CurrentFilePath, out var plan) || plan is null)
+            return;
+        if (plan.Kind == HyperlinkNavigationKind.External)
+            await OpenExternalHyperlinkAsync(plan.Target);
+        else if (plan.Kind == HyperlinkNavigationKind.LocalFile)
+        {
+            if (string.IsNullOrWhiteSpace(plan.LocalPath))
+                return;
+            if (_fileWorkflow.TryResolveOpenTarget(plan.LocalPath, out var workbookTarget, out _) &&
+                workbookTarget is not null)
+            {
+                await OpenWorkbookPathAsync(workbookTarget.Path);
+                return;
+            }
+
+            var launcher = TopLevel.GetTopLevel(this)?.Launcher;
+            var result = await Free.Shared.AppServices.DesktopPathLauncher.OpenFileAsync(
+                plan.LocalPath, launcher is null ? null : target => launcher.LaunchUriAsync(target.LaunchUri));
+            if (result.Outcome != Free.Shared.AppServices.DesktopPathLaunchOutcome.Launched)
+                ShowEditIssue(result.Error?.Message ?? UiText.Get("MainLoc_OpenHyperlinkCouldNotOpen"));
+        }
+        else
+        {
+            var result = _session.GoToReference(plan.Target);
+            if (!result.Success) ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_OpenHyperlinkFailed"));
+            else RefreshShell(UiText.Format("MainLoc_SelectedX", FormatRangeReference(result.SelectedRange!.Value)));
+        }
+    }
+
     /// <summary>
     /// Right-click entry point for a drawing-object container (picture / shape / text box overlay).
     /// Selects the object first (so the menu's commands resolve against it), then opens the per-target
@@ -81,11 +173,41 @@ public sealed partial class MainWindow
     /// </summary>
     private void OpenDrawingObjectContextMenu(Control anchor, SelectionPaneObjectKind kind)
     {
+        var canEditText = kind == SelectionPaneObjectKind.TextBox ||
+            (kind == SelectionPaneObjectKind.Shape && _selectedDrawingObjectId is { } id &&
+             _session.ActiveSheet.DrawingShapes.Any(shape => shape.Id == id && shape.CanContainText));
+        var link = _selectedDrawingObjectId is { } selectedId ? GetDrawingObjectHyperlink(kind, selectedId) : null;
+        var canOpenLink = HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(link, _session.CurrentFilePath, out _);
+        var hasEmbeddedFile = kind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } pictureId &&
+            _session.ActiveSheet.Pictures.Any(picture => picture.Id == pictureId && picture.EmbeddedFile is not null);
+        var hasLinkedPicture = kind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } linkedId &&
+            _session.ActiveSheet.Pictures.Any(picture => picture.Id == linkedId && !string.IsNullOrWhiteSpace(picture.LinkedImageTarget));
+        var ribbonMenu = BuildDrawingObjectRibbonMenu(kind, canEditText, canOpenLink, hasEmbeddedFile, hasLinkedPicture);
+        BuildWorksheetContextMenu(ribbonMenu, DispatchDrawingObjectContextMenuCommand)
+            .Open(anchor);
+    }
+
+    private static RibbonMenu BuildDrawingObjectRibbonMenu(SelectionPaneObjectKind kind, bool canEditText, bool canOpenLink, bool hasEmbeddedFile, bool hasLinkedPicture)
+    {
         var targetKind = WorksheetContextMenuPlanner.TargetKindForObject(kind);
         var commands = WorksheetContextMenuPlanner.BuildCommands(targetKind);
         var ribbonMenu = WorksheetContextMenuRibbonAdapter.ToRibbonMenu(commands);
-        BuildWorksheetContextMenu(ribbonMenu, DispatchDrawingObjectContextMenuCommand)
-            .Open(anchor);
+        var items = ribbonMenu.Items.ToList();
+        var formatIndex = items.FindIndex(item => item.CommandId?.Value == nameof(WorksheetContextMenuAction.FormatDrawingObject));
+        if (kind == SelectionPaneObjectKind.Chart)
+            items.Insert(Math.Max(0, items.FindIndex(item => item.CommandId?.Value == nameof(WorksheetContextMenuAction.ChangeChartType)) + 1),
+                new RibbonMenuItem(UiText.Get("ChartCombo_Title") + "…", CommandId: new RibbonCommandId(FormatComboChartCommandId)));
+        if (canEditText && kind is SelectionPaneObjectKind.Shape or SelectionPaneObjectKind.TextBox)
+            items.Insert(formatIndex < 0 ? 0 : formatIndex, new RibbonMenuItem(
+                UiText.Get("DrawingObject_EditText"), CommandId: new RibbonCommandId(EditDrawingTextCommandId)));
+        if (hasLinkedPicture)
+            items.Insert(0, new RibbonMenuItem(UiText.Get("Picture_RefreshLinked"), CommandId: new RibbonCommandId(RefreshLinkedPictureCommandId)));
+        if (hasEmbeddedFile)
+            items.Insert(0, new RibbonMenuItem(UiText.Get("WfInsertObject_SaveEmbeddedFile"), CommandId: new RibbonCommandId(SaveEmbeddedFileCommandId)));
+        if (canOpenLink)
+            items.Insert(0, new RibbonMenuItem(UiText.Get("MainWindowMessage_OpenHyperlinkTitle"),
+                CommandId: new RibbonCommandId(OpenDrawingHyperlinkCommandId)));
+        return new RibbonMenu(items);
     }
 
     /// <summary>
@@ -95,8 +217,69 @@ public sealed partial class MainWindow
     /// Bring Forward / Send Backward, Edit Alt Text, Selection Pane. Chart: Format Chart Area, Select
     /// Data, Change Chart Type, Chart Styles, Chart Titles, Size and Properties, Move Chart, Selection Pane.
     /// </summary>
+    private async Task RefreshLinkedPictureAsync(Guid id)
+    {
+        var session = _session;
+        var sheet = session.ActiveSheet;
+        var picture = sheet.Pictures.FirstOrDefault(item => item.Id == id);
+        var target = picture?.LinkedImageTarget;
+        if (picture is null || !LinkedPicturePreviewLoader.TryResolveLocalPath(target, session.CurrentFilePath, out var path) || path is null)
+        {
+            ShowEditIssue(UiText.Get("Picture_RefreshLinkedFailed"));
+            return;
+        }
+        var preview = await LinkedPicturePreviewLoader.ReadAsync(path);
+        if (!ReferenceEquals(_session, session) || !sheet.Pictures.Contains(picture) || picture.LinkedImageTarget != target)
+            return;
+        if (preview is null || !TryCreateDrawingBitmap(preview.Bytes, out var bitmap))
+        {
+            ShowEditIssue(UiText.Get("Picture_RefreshLinkedFailed"));
+            return;
+        }
+        bitmap.Dispose();
+        picture.LinkedPreview = preview;
+        RefreshShell(UiText.Get("Picture_RefreshLinked"));
+    }
+
     private void DispatchDrawingObjectContextMenuCommand(RibbonCommandId commandId)
     {
+        if (commandId.Value == FormatComboChartCommandId)
+        {
+            if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Chart)
+                RunGuarded(ShowChartComboDialog);
+            return;
+        }
+        if (commandId.Value == RefreshLinkedPictureCommandId)
+        {
+            if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } linkedId)
+                RunGuarded(() => RefreshLinkedPictureAsync(linkedId));
+            return;
+        }
+        if (commandId.Value == SaveEmbeddedFileCommandId)
+        {
+            if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } pictureId &&
+                _session.ActiveSheet.Pictures.FirstOrDefault(picture => picture.Id == pictureId)?.EmbeddedFile is { } file)
+                RunGuarded(() => SaveEmbeddedFileAsync(file));
+            return;
+        }
+        if (commandId.Value == OpenDrawingHyperlinkCommandId)
+        {
+            if (_selectedDrawingObjectKind is { } kind && _selectedDrawingObjectId is { } selectedId &&
+                GetDrawingObjectHyperlink(kind, selectedId) is { } link)
+                RunGuarded(() => OpenDrawingHyperlinkAsync(link));
+            return;
+        }
+        if (commandId.Value == EditDrawingTextCommandId)
+        {
+            if (_selectedDrawingObjectId is { } id)
+            {
+                if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Shape)
+                    BeginShapeInlineEdit(id);
+                else if (_selectedDrawingObjectKind == SelectionPaneObjectKind.TextBox)
+                    BeginTextBoxInlineEdit(id);
+            }
+            return;
+        }
         if (!Enum.TryParse<WorksheetContextMenuAction>(commandId.Value, out var action))
             return;
 
@@ -1315,8 +1498,9 @@ public sealed partial class MainWindow
                 return;
 
             var pointer = args.GetCurrentPoint(canvas).Position;
-            var minimumChartWidth = DrawingObjectMinimumSizePlanner.MinimumWidth(DrawingObjectMinimumSizeKind.Chart);
-            var minimumChartHeight = DrawingObjectMinimumSizePlanner.MinimumHeight(DrawingObjectMinimumSizeKind.Chart);
+            var zoom = GetActiveZoomFactor();
+            var minimumChartWidth = DrawingObjectMinimumSizePlanner.MinimumWidth(DrawingObjectMinimumSizeKind.Chart) * zoom;
+            var minimumChartHeight = DrawingObjectMinimumSizePlanner.MinimumHeight(DrawingObjectMinimumSizeKind.Chart) * zoom;
             var transform = ObjectDragPlanner.CalculateDragTransform(
                 session.Kind,
                 session.StartCanvasRect,
@@ -1388,14 +1572,24 @@ public sealed partial class MainWindow
         if (zoomFactor <= 0)
             zoomFactor = 1;
 
-        var showHeadings = sheet.ShowHeadings;
+        var showHeadings = _session.IsShowingHeadings;
         var headerLeft = showHeadings ? GetRowHeaderWidth(_session.Viewport, zoomFactor) : 0;
         var headerTop = showHeadings ? GetColumnHeaderHeight(_session.Viewport, zoomFactor) : 0;
 
         var canvasLeft = AvaloniaCanvas.GetLeft(container);
         var canvasTop = AvaloniaCanvas.GetTop(container);
-        var sheetLeft = Math.Max(0, (canvasLeft - headerLeft) / zoomFactor);
-        var sheetTop = Math.Max(0, (canvasTop - headerTop) / zoomFactor);
+        var sheetLeft = (canvasLeft - headerLeft) / zoomFactor;
+        var sheetTop = (canvasTop - headerTop) / zoomFactor;
+        // The live chart preview is positioned in viewport coordinates. Convert its final origin
+        // back to sheet coordinates using the same body offset as AddChartOverlays; this also keeps
+        // a chart's stored position continuous when a drag crosses a frozen/split pane boundary.
+        var (scrollLeft, scrollTop) = GetChartScrollOffset(sheet);
+        if (scrollLeft.PinnedBand <= 0 || sheetLeft >= scrollLeft.PinnedBand)
+            sheetLeft += scrollLeft.Body;
+        if (scrollTop.PinnedBand <= 0 || sheetTop >= scrollTop.PinnedBand)
+            sheetTop += scrollTop.Body;
+        sheetLeft = Math.Max(0, sheetLeft);
+        sheetTop = Math.Max(0, sheetTop);
         var minimumChartWidth = DrawingObjectMinimumSizePlanner.MinimumWidth(DrawingObjectMinimumSizeKind.Chart);
         var minimumChartHeight = DrawingObjectMinimumSizePlanner.MinimumHeight(DrawingObjectMinimumSizeKind.Chart);
         var sheetWidth = Math.Max(minimumChartWidth, container.Width / zoomFactor);

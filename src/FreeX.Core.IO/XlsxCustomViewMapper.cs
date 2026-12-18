@@ -63,15 +63,15 @@ internal static class XlsxCustomViewMapper
                     ActiveCol: ParseCellColumn(activeCell),
                     ViewTopRow: ParseCellRow(topLeftCell),
                     ViewLeftCol: ParseCellColumn(topLeftCell),
-                    // N13: hidden-rows/cols state has no dedicated slot in CT_CustomSheetView
-                    // (ECMA-376 §18.3.1.90) — Excel itself does not snapshot per-view hidden-row/
-                    // column lists there (only the live sheetData row/col hidden attributes) — so
-                    // that is left uncaptured here rather than guessing at a non-standard
-                    // extension. FitToPage IS a real customSheetView attribute (CT_CustomSheetView.
+                    // SpreadsheetML has no dedicated hidden-row/column lists. Read FreeX's
+                    // visibility extension when present and leave other files' lists uncaptured. FitToPage IS a real customSheetView attribute (CT_CustomSheetView.
                     // FitToPage, distinct from the worksheet-level sheetPr/pageSetUpPr/@fitToPage
                     // flag) and AutoFilter/print settings also have schema support (nested
                     // autoFilter/pageMargins/pageSetup/printOptions elements), so all of those
                     // round-trip below.
+                    HiddenRows: ReadVisibilityList(customSheetView, worksheetNs, "hiddenRows", CellAddress.MaxRow),
+                    HiddenCols: ReadVisibilityList(customSheetView, worksheetNs, "hiddenCols", CellAddress.MaxCol),
+                    FilterHiddenRows: ReadVisibilityList(customSheetView, worksheetNs, "filterHiddenRows", CellAddress.MaxRow),
                     FitToPage: fitToPage,
                     AutoFilter: autoFilter,
                     PageOrientation: ParseOrientation(pageSetup?.Attribute("orientation")?.Value),
@@ -84,6 +84,11 @@ internal static class XlsxCustomViewMapper
                     PrintHeadings: printOptions is null ? null : XlsxXmlAttributeReader.ReadBoolAttribute(printOptions, "headings"),
                     ScaleToFit: ParseScaleToFit(pageSetup, fitToPage))
                 {
+                    FilterState = ReadVisibilityFilterState(customSheetView, worksheetNs),
+                    GroupHiddenRows = ReadVisibilityList(customSheetView, worksheetNs, "groupHiddenRows", CellAddress.MaxRow),
+                    GroupHiddenCols = ReadVisibilityList(customSheetView, worksheetNs, "groupHiddenCols", CellAddress.MaxCol),
+                    CollapsedAnchorRows = ReadVisibilityList(customSheetView, worksheetNs, "collapsedAnchorRows", CellAddress.MaxRow),
+                    CollapsedAnchorCols = ReadVisibilityList(customSheetView, worksheetNs, "collapsedAnchorCols", CellAddress.MaxCol),
                     PrintSettings = ReadPrintSettings(customSheetView, worksheetNs, fitToPage)
                 }));
         }
@@ -636,11 +641,8 @@ internal static class XlsxCustomViewMapper
                 new XAttribute("sqref", activeCell)));
         }
 
-        // N13: print settings and AutoFilter have dedicated slots in CT_CustomSheetView
-        // (ECMA-376 §18.3.1.90, sequence: pane?, selection*, pageMargins?, printOptions?,
-        // pageSetup?, headerFooter?, autoFilter?, extLst?) — hidden-rows/cols/FilterHiddenRows
-        // do not (Excel keeps those on the live sheetData row/col elements), so that field is
-        // intentionally not written here; see the matching read-side comment above.
+        // Print settings and AutoFilter have dedicated SpreadsheetML elements. The FreeX
+        // visibility snapshot is added to extLst after the standard elements.
         if (state.PrintSettings is { } printSettings)
         {
             if (ToPageBreaksXml(workbookNs, "rowBreaks", printSettings.RowPageBreaks, printSettings.RowPageBreaksMetadata, CellAddress.MaxRow, CellAddress.MaxCol - 1) is { } rowBreaks)
@@ -683,7 +685,58 @@ internal static class XlsxCustomViewMapper
         if (autoFilterXml is not null)
             customSheetView.Add(autoFilterXml);
 
+        AddVisibilitySnapshot(customSheetView, workbookNs, state);
         return customSheetView;
+    }
+
+    // SpreadsheetML has no per-view slots for hidden row/column lists. Preserve the FreeX
+    // snapshot in an extension so a FreeX XLSX save/reopen can restore it. Other readers may
+    // discard this extension when resaving the workbook.
+    private static readonly XNamespace VisibilityNs = "urn:freex:custom-view:visibility:1";
+    private const string VisibilityUri = "{69FAD3D4-DA91-4E0E-9E9B-6DFA3584EA67}";
+
+    private static IReadOnlyList<uint>? ReadVisibilityList(XElement view, XNamespace sheetNs, string name, uint max)
+    {
+        var element = view.Element(sheetNs + "extLst")?.Elements(sheetNs + "ext")
+            .FirstOrDefault(ext => (string?)ext.Attribute("uri") == VisibilityUri)?
+            .Element(VisibilityNs + "visibility")?.Element(VisibilityNs + name);
+        if (element is null)
+            return null;
+        return element.Value.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+            .Select(value => uint.TryParse(value, System.Globalization.NumberStyles.None,
+                System.Globalization.CultureInfo.InvariantCulture, out var index) ? index : 0)
+            .Where(index => index > 0 && index <= max).Distinct().Order().ToArray();
+    }
+
+    private static WorksheetCustomViewFilterState? ReadVisibilityFilterState(XElement view, XNamespace sheetNs)
+    {
+        var element = view.Element(sheetNs + "extLst")?.Elements(sheetNs + "ext")
+            .FirstOrDefault(ext => (string?)ext.Attribute("uri") == VisibilityUri)?
+            .Element(VisibilityNs + "visibility")?.Element(VisibilityNs + "filterState");
+        return element is null ? null : XlsxCustomViewFilterStateCodec.Read(element.Value);
+    }
+
+    private static void AddVisibilitySnapshot(XElement view, XNamespace sheetNs, WorksheetCustomViewState state)
+    {
+        var lists = new (string Name, IReadOnlyList<uint>? Values)[]
+        {
+            ("hiddenRows", state.HiddenRows), ("hiddenCols", state.HiddenCols),
+            ("filterHiddenRows", state.FilterHiddenRows), ("groupHiddenRows", state.GroupHiddenRows),
+            ("groupHiddenCols", state.GroupHiddenCols), ("collapsedAnchorRows", state.CollapsedAnchorRows),
+            ("collapsedAnchorCols", state.CollapsedAnchorCols)
+        };
+        if (lists.All(list => list.Values is null) && state.FilterState is null)
+            return;
+        var snapshot = new XElement(VisibilityNs + "visibility");
+        foreach (var (name, values) in lists)
+        {
+            if (values is not null)
+                snapshot.Add(new XElement(VisibilityNs + name, string.Join(" ", values)));
+        }
+        if (state.FilterState is { } filterState)
+            snapshot.Add(new XElement(VisibilityNs + "filterState", XlsxCustomViewFilterStateCodec.Write(filterState)));
+        view.Add(new XElement(sheetNs + "extLst", new XElement(sheetNs + "ext",
+            new XAttribute("uri", VisibilityUri), snapshot)));
     }
 
     /// <summary>

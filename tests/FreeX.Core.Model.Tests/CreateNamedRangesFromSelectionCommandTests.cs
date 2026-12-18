@@ -7,6 +7,22 @@ namespace FreeX.Core.Model.Tests;
 public sealed class CreateNamedRangesFromSelectionCommandTests
 {
     [Fact]
+    public void CreateFromTopRow_UsesSpilledLabels()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Region"));
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new TextValue("Region"), new TextValue("Net Sales") } }, 1, 1));
+        var selection = new GridRange(anchor, new CellAddress(sheet.Id, 3, 2));
+
+        new CreateNamedRangesFromSelectionCommand(selection, true, false, false, false)
+            .Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        workbook.NamedRanges["Net_Sales"].Should().Be(new GridRange(
+            new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 2)));
+    }
+
+    [Fact]
     public void CreateFromTopRowAndLeftColumn_NamesTheBodyAfterTheCornerLabelLikeExcel()
     {
         var wb = new Workbook("test");

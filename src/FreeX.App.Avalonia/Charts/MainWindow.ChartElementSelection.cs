@@ -58,6 +58,8 @@ public sealed partial class MainWindow
     {
         var layer = new AvaloniaCanvas
         {
+            Width = map.Width,
+            Height = map.Height,
             Background = Brushes.Transparent,
             IsHitTestVisible = false,
         };
@@ -215,7 +217,10 @@ public sealed partial class MainWindow
                     useSecondaryAxis: true);
                 break;
             case ChartElementFormatTarget.DataSeries:
-                await ShowChartSeriesFormatDialog();
+                if (element.Kind == ChartElementKind.DataPoint && element.SeriesIndex >= 0 && element.PointIndex >= 0)
+                    await ShowChartPointFormatDialogAsync(chart, element.SeriesIndex, element.PointIndex);
+                else
+                    await ShowChartSeriesFormatForSelectionAsync(element.SeriesIndex >= 0 ? element.SeriesIndex : null);
                 break;
             case ChartElementFormatTarget.DataLabels:
                 await ShowChartDataLabelsDialog();

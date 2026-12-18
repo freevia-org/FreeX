@@ -122,6 +122,76 @@ public sealed class R147_RealPointerPressedCellSelectionTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task RealShiftClickThenShiftArrow_PreservesTheOriginalSelectionAnchor()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var anchor = new CellAddress(sheet.Id, 1, 1);
+                var endpoint = new CellAddress(sheet.Id, 3, 3);
+                window.Session.SelectCell(anchor);
+                Refresh(window);
+                await DrainInputAsync();
+
+                ClickCell(window, endpoint, RawInputModifiers.Shift);
+                await DrainInputAsync();
+                window.Session.SelectedRange.Should().Be(new GridRange(anchor, endpoint));
+
+                var key = new KeyEventArgs { Key = Key.Right, KeyModifiers = KeyModifiers.Shift };
+                await window.RaiseKeyDownForTest(key);
+                key.Handled.Should().BeTrue();
+                window.Session.SelectedRange.Should().Be(new GridRange(anchor, new CellAddress(sheet.Id, 3, 4)));
+                window.Session.ActiveCell.Should().Be(anchor);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RealDragThenShiftArrow_ContinuesFromTheDragEndpoint()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = CreateShownWindow(out var sheet);
+            try
+            {
+                var anchor = new CellAddress(sheet.Id, 1, 1);
+                var endpoint = new CellAddress(sheet.Id, 3, 3);
+                window.Session.SelectCell(anchor);
+                Refresh(window);
+                await DrainInputAsync();
+
+                var start = CellPoint(window, anchor);
+                var end = CellPoint(window, endpoint);
+                window.MouseMove(start, RawInputModifiers.None);
+                window.MouseDown(start, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+                window.MouseMove(end, RawInputModifiers.LeftMouseButton);
+                window.MouseUp(end, MouseButton.Left, RawInputModifiers.None);
+                await DrainInputAsync();
+                window.Session.SelectedRange.Should().Be(new GridRange(anchor, endpoint));
+
+                var key = new KeyEventArgs { Key = Key.Right, KeyModifiers = KeyModifiers.Shift };
+                await window.RaiseKeyDownForTest(key);
+                key.Handled.Should().BeTrue();
+                window.Session.SelectedRange.Should().Be(new GridRange(anchor, new CellAddress(sheet.Id, 3, 4)));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
     private static MainWindow CreateShownWindow(out Sheet sheet)
     {
         var window = new MainWindow([]);
@@ -149,20 +219,21 @@ public sealed class R147_RealPointerPressedCellSelectionTests
     /// </summary>
     private static void ClickCell(MainWindow window, CellAddress address, RawInputModifiers modifiers)
     {
-        var automationId = $"Cell_{CellAddress.NumberToColumnName(address.Col)}{address.Row}";
-        var cell = window.GetVisualDescendants()
-            .OfType<Border>()
-            .Single(control => AutomationProperties.GetAutomationId(control) == automationId);
-        cell.Bounds.Width.Should().BeGreaterThan(0,
-            $"the {automationId} Border must be laid out before its center point can be clicked");
-        var translatedPoint = cell.TranslatePoint(
-            new Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2),
-            window);
-        translatedPoint.Should().NotBeNull();
-        var point = translatedPoint!.Value;
+        var point = CellPoint(window, address);
         window.MouseMove(point, RawInputModifiers.None);
         window.MouseDown(point, MouseButton.Left, modifiers | RawInputModifiers.LeftMouseButton);
         window.MouseUp(point, MouseButton.Left, modifiers);
+    }
+
+    private static Point CellPoint(MainWindow window, CellAddress address)
+    {
+        var automationId = $"Cell_{CellAddress.NumberToColumnName(address.Col)}{address.Row}";
+        var cell = window.GetVisualDescendants().OfType<Border>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == automationId);
+        cell.Bounds.Width.Should().BeGreaterThan(0);
+        var point = cell.TranslatePoint(new Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2), window);
+        point.Should().NotBeNull();
+        return point!.Value;
     }
 
     private static async Task DrainInputAsync()

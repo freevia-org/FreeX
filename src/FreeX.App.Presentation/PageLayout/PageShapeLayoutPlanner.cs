@@ -9,6 +9,9 @@ namespace FreeX.App.Presentation.PageLayout;
 /// <summary>Resolved shape text insets in page DIPs; null sides retain renderer defaults.</summary>
 public sealed record PageShapeTextInsets(double? Left, double? Right, double? Top, double? Bottom);
 
+public sealed record PageWordArtTextStyle(CellColor? Color, CellColor? GradientEndColor,
+    CellColor? OutlineColor, double OutlineWidthPoints, bool HasNoFill, long GradientAngle = 5400000);
+
 /// <summary>A shape's portable geometry and appearance on a print page.</summary>
 public sealed record PageShapeBlock(
     Guid Id,
@@ -24,7 +27,24 @@ public sealed record PageShapeBlock(
     public LayoutRect BodyClip { get; init; }
     public IReadOnlyList<ShapeGeometry> Arrowheads { get; init; } = [];
     public bool BlackAndWhite { get; init; }
+    public bool TextUnderline { get; init; }
     public PageShapeTextInsets? TextInsets { get; init; }
+    /// <summary>Resolves missing sides in the same page scale as authored insets.</summary>
+    public Free.Shared.Drawing.TextFrameInsets EffectiveTextInsets
+    {
+        get
+        {
+            var fallback = Free.Shared.Drawing.TextFrameLayoutPlanner.DefaultTextInset * TextScale;
+            return new(TextInsets?.Left ?? fallback, TextInsets?.Top ?? fallback,
+                TextInsets?.Right ?? fallback, TextInsets?.Bottom ?? fallback);
+        }
+    }
+    public IReadOnlyList<ResolvedShapeTextParagraph>? RichText { get; init; }
+    public double TextScale { get; init; } = 1;
+    public string? DefaultTextFamily { get; init; }
+    public PageWordArtTextStyle? WordArt { get; init; }
+    public string? WordArtWarpPreset { get; init; }
+    public IReadOnlyList<DrawingShapeAdjustValue>? WordArtWarpAdjustValues { get; init; }
 }
 
 /// <summary>Resolves printable drawing shapes into page-space geometry.</summary>
@@ -124,13 +144,25 @@ public static class PageShapeLayoutPlanner
             result.Add(new PageShapeBlock(shape.Id, bounds,
                 ShapeGeometryBuilder.Build(shape.Kind, bounds, ResolveAdjustments(shape.AdjustValues)),
                 appearance, shape.ShapeText,
-                new PageTextFont(PageContentRenderModelBuilder.PrintFontFamily, fontSize * scaleRatio,
+                new PageTextFont((shape.IsWordArt ? ShapeTextStyleResolver.ResolveWordArtFont(shape.ShapeTextDocument, theme) : null)
+                    ?? PageContentRenderModelBuilder.PrintFontFamily, fontSize * scaleRatio,
                     shape.ShapeTextBold, shape.ShapeTextItalic, PresentationRgb.FromCellColor(textColor)),
                 shape.ShapeTextHAlign, shape.ShapeTextVAnchor, shape.ShapeTextWrap)
             {
                 BodyClip = new LayoutRect(bodyLeft, bodyTop, bodyWidth, bodyHeight),
                 Arrowheads = BuildArrowheads(shape, bounds, appearance, scaleRatio),
                 BlackAndWhite = sheet.PrintBlackAndWhite,
+                TextUnderline = shape.ShapeTextUnderline,
+                RichText = !shape.IsWordArt && shape.ShapeTextDocument is { } document
+                    ? ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: shape.ShapeTextHAlign) : null,
+                TextScale = scaleRatio,
+                DefaultTextFamily = theme.MinorFontName,
+                WordArtWarpPreset = shape.WarpPreset,
+                WordArtWarpAdjustValues = shape.WarpAdjustValues,
+                WordArt = shape.IsWordArt ? new PageWordArtTextStyle(
+                    shape.ResolveShapeTextColor(theme), shape.ResolveShapeTextGradientEndColor(theme),
+                    shape.ResolveShapeTextOutlineColor(theme), shape.ShapeTextOutlineWidthPoints,
+                    shape.ShapeTextHasNoFill, shape.ShapeTextGradientAngle) : null,
                 TextInsets = shape.ShapeTextInsets is { } insets ? new PageShapeTextInsets(
                     insets.Left / 9525d * scaleRatio, insets.Right / 9525d * scaleRatio,
                     insets.Top / 9525d * scaleRatio, insets.Bottom / 9525d * scaleRatio) : null

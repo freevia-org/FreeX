@@ -108,6 +108,10 @@ public sealed record ChartSeriesTrendline
     }
 }
 
+/// <summary>Worksheet references and cached values for custom error bars.</summary>
+public sealed record ChartErrorBarRanges(
+    string? PlusFormula, string? MinusFormula, string? PlusCacheXml = null, string? MinusCacheXml = null);
+
 /// <summary>
 /// One series' error bars (<c>&lt;c:ser&gt;/&lt;c:errBars&gt;</c>). See <see cref="ChartSeriesTrendline"/>
 /// for how this relates to the chart-wide <c>ShowErrorBars</c>/<c>ErrorBar*</c> members.
@@ -221,7 +225,7 @@ public static class ChartSeriesAdornmentExtensions
     public static ChartModel? ResolveErrorBars(this ChartModel chart, int seriesIndex)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        if (!chart.ShowErrorBars || !ChartTypeSupport.SupportsTrendlines(chart.Type))
+        if (!chart.ShowErrorBars || !ChartTypeSupport.SupportsErrorBars(chart.Type))
             return null;
 
         if (chart.SeriesErrorBars.Count == 0)
@@ -249,7 +253,7 @@ public static class ChartSeriesAdornmentExtensions
 
     /// <summary>True when any series carries error bars.</summary>
     public static bool HasAnyErrorBars(this ChartModel chart) =>
-        chart.ShowErrorBars && ChartTypeSupport.SupportsTrendlines(chart.Type);
+        chart.ShowErrorBars && ChartTypeSupport.SupportsErrorBars(chart.Type);
 
     /// <summary>
     /// Turns the legacy chart-wide trendline (applies to every series) into explicit per-series entries so

@@ -30,7 +30,7 @@ public sealed class R79_ConditionalIconShowOnlyTests
         // Parameters: textBlock, style, conditionalDataBar, conditionalIcon, zoomFactor,
         // scaledIndentPadding, sparklineLayer, patternBrush, borderNeighbors, isRightToLeft.
         var parameters = CreateDefaultCellContentMethod.GetParameters();
-        var args = new object?[parameters.Length];
+        var args = parameters.Select(parameter => parameter.HasDefaultValue ? parameter.DefaultValue : null).ToArray();
         args[0] = textBlock;
         args[1] = null; // style
         args[2] = null; // conditionalDataBar

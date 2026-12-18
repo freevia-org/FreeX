@@ -7,6 +7,17 @@ namespace FreeX.App.Presentation.Tests.Dialogs;
 public sealed class DialogRangeSelectionFormatterTests
 {
     [Theory]
+    [InlineData(DialogRangeSelectionFormat.Range, "'O''Brien'!B2:D4")]
+    [InlineData(DialogRangeSelectionFormat.AbsoluteRange, "'O''Brien'!$B$2:$D$4")]
+    [InlineData(DialogRangeSelectionFormat.StartCell, "'O''Brien'!B2")]
+    [InlineData(DialogRangeSelectionFormat.DataValidationFormula, "='O''Brien'!$B$2:$D$4")]
+    public void Format_CrossSheetReferencesRetainThePickedSheet(DialogRangeSelectionFormat format, string expected)
+    {
+        DialogRangeSelectionFormatter.Format(CreateRange(), format,
+            new DialogRangeSelectionFormatContext("O'Brien", "Host", false)).Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(DialogRangeSelectionFormat.Range, "B2:D4")]
     [InlineData(DialogRangeSelectionFormat.StartCell, "B2")]
     [InlineData(DialogRangeSelectionFormat.PageSetupPrintArea, "$B$2:$D$4")]

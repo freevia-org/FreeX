@@ -582,6 +582,7 @@ public static partial class PivotTableRefreshService
         target.FontColor = source.FontColor;
         target.FontThemeColor = null;
         target.DoubleUnderline = source.DoubleUnderline;
+        target.AccountingUnderline = source.AccountingUnderline;
     }
 
     private static void ApplyPivotPatternStyle(CellStyle target, CellStyle source)

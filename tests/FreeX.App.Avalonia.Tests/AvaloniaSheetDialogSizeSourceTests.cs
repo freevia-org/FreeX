@@ -78,7 +78,7 @@ public sealed class AvaloniaSheetDialogSizeSourceTests
         var textToColumnsDialog = ExtractMethodSource(
             textToColumnsSource,
             "private async Task ShowTextToColumnsDialogAsync()",
-            "private static IReadOnlyList<string> ReadTextToColumnsSources(Sheet sheet, GridRange range)");
+            "private bool ApplyTextToColumnsEdits(GridRange range, TextToColumnsDialogResult options)");
         textToColumnsDialog.Should().Contain("Width = TextToColumnsDialogWidth,");
         textToColumnsDialog.Should().Contain("Height = TextToColumnsDialogHeight,");
         textToColumnsDialog.Should().Contain("MinWidth = TextToColumnsDialogMetrics.MinimumWindowWidth,");

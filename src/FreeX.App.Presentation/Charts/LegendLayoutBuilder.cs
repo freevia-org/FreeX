@@ -29,21 +29,22 @@ internal static class LegendLayoutBuilder
         return ApplyManualLayouts(request, legend, ref plot);
     }
 
-    // The legend gutter is carved out first; the axis titles then take their lines from what is left, so a
-    // bottom axis title sits between the tick labels and the legend instead of under it.
+    // The legend gutter is carved out first; axis titles then reserve space at their own plot edge,
+    // keeping them outside tick labels and clear of the legend.
     private static PlotRect ReserveAxisTitleGutters(ChartLayoutRequest request, PlotRect plot)
     {
         var left = Math.Max(0, request.AxisTitleGutterLeft);
         var right = Math.Max(0, request.AxisTitleGutterRight);
         var bottom = Math.Max(0, request.AxisTitleGutterBottom);
-        if (left + right + bottom <= 0)
+        var top = Math.Max(0, request.AxisTitleGutterTop);
+        if (left + right + bottom + top <= 0)
             return plot;
 
         return new PlotRect(
             plot.X + left,
-            plot.Y,
+            plot.Y + top,
             Math.Max(1, plot.Width - left - right),
-            Math.Max(1, plot.Height - bottom));
+            Math.Max(1, plot.Height - bottom - top));
     }
 
     private static LegendLayout ApplyManualLayouts(ChartLayoutRequest request, LegendLayout legend, ref PlotRect plot)
@@ -103,25 +104,34 @@ internal static class LegendLayoutBuilder
         var totalLabelWidth = 0.0;
         for (var i = 0; i < labels.Count; i++)
         {
-            var size = request.TextMeasurer.Measure(labels[i].Label, null, chart.LegendFontSize, false, false);
+            var entry = ChartLegendTextStyle.Entry(chart, labels[i].SeriesIndex, labels[i].Trend is not null);
+            var size = request.TextMeasurer.Measure(labels[i].Label, null, ChartLegendTextStyle.FontSize(chart, entry),
+                ChartLegendTextStyle.Bold(chart, entry), ChartLegendTextStyle.Italic(chart, entry));
             measured[i] = (labels[i].SeriesIndex, labels[i].Label, size.Width, size.Height, labels[i].Trend);
             maxLabelWidth = Math.Max(maxLabelWidth, size.Width);
             maxLabelHeight = Math.Max(maxLabelHeight, size.Height);
             totalLabelWidth += size.Width;
         }
 
-        var isVertical = chart.LegendPosition is ChartLegendPosition.Left or ChartLegendPosition.Right;
+        var isTopRight = chart.LegendPosition == ChartLegendPosition.TopRight;
+        var isVertical = chart.LegendPosition is ChartLegendPosition.Left or ChartLegendPosition.Right or ChartLegendPosition.TopRight;
         var entryHeight = Math.Max(SwatchSize, maxLabelHeight);
 
         LayoutRect bounds;
         if (isVertical)
         {
-            var width = LegendPadding * 2 + SwatchSize + SwatchLabelGap + maxLabelWidth;
+            // Keep a long series name from pushing the plot or the legend outside the chart.
+            // Side legends may use at most half the available plot width.
+            var width = Math.Min(LegendPadding * 2 + SwatchSize + SwatchLabelGap + maxLabelWidth,
+                Math.Max(0, plot.Width * 0.5));
             var height = LegendPadding * 2 + (measured.Length * entryHeight) + ((measured.Length - 1) * EntrySpacing);
             var legendHeight = Math.Min(height, plot.Height);
             // Excel centres a side legend vertically beside the plot rather than hanging it from the top.
-            var legendTop = request.ChartHeight > 0 ? plot.Y + ((plot.Height - legendHeight) / 2.0) : plot.Y;
-            if (chart.LegendPosition == ChartLegendPosition.Right)
+            // TopRight is a compact corner placement, so it remains at the top edge of the plot.
+            var legendTop = isTopRight
+                ? plot.Y
+                : request.ChartHeight > 0 ? plot.Y + ((plot.Height - legendHeight) / 2.0) : plot.Y;
+            if (chart.LegendPosition is ChartLegendPosition.Right or ChartLegendPosition.TopRight)
             {
                 bounds = new LayoutRect(plot.Right - width, legendTop, width, legendHeight);
                 if (!chart.LegendOverlay)
@@ -136,10 +146,8 @@ internal static class LegendLayoutBuilder
         }
         else
         {
-            var entryWidths = measured.Sum(m => SwatchSize + SwatchLabelGap + m.Width);
-            var width = LegendPadding * 2 + entryWidths + ((measured.Length - 1) * EntrySpacing);
-            var height = LegendPadding * 2 + entryHeight;
-            var legendWidth = Math.Min(width, plot.Width);
+            var (legendWidth, rowCount) = MeasureHorizontalLegend(measured, plot.Width);
+            var height = LegendPadding * 2 + (rowCount * entryHeight);
             // Excel centres a top/bottom legend horizontally and parks a bottom legend under the axis
             // labels at the chart's lower edge (not on top of them, inside the plot rectangle).
             var legendLeft = request.ChartWidth > 0 ? plot.X + ((plot.Width - legendWidth) / 2.0) : plot.X;
@@ -171,7 +179,9 @@ internal static class LegendLayoutBuilder
 
         var entries = BuildEntries(measured, bounds, isVertical, entryHeight);
         if (chart.Type == ChartType.Stock)
-            entries = entries.Select(e => e with { HideSwatch = true }).ToList();
+            entries = entries.Select(e => e.SeriesIndex < 0
+                ? e with { IsStockVolume = true }
+                : e with { HideSwatch = true }).ToList();
         if (SurfaceChartPlanner.IsSurface(chart.Type))
             entries = entries.Select(e => e with { IsSurfaceBand = true }).ToList();
         if (chart.Type == ChartType.Waterfall)
@@ -208,7 +218,8 @@ internal static class LegendLayoutBuilder
             foreach (var m in measured)
             {
                 var swatch = new LayoutRect(bounds.X + LegendPadding, y + (entryHeight - SwatchSize) / 2, SwatchSize, SwatchSize);
-                var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - m.Height) / 2, m.Width, m.Height);
+                var labelWidth = Math.Min(m.Width, Math.Max(0, bounds.Right - LegendPadding - swatch.Right - SwatchLabelGap));
+                var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - m.Height) / 2, labelWidth, m.Height);
                 entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend });
                 y += entryHeight + EntrySpacing;
             }
@@ -217,16 +228,56 @@ internal static class LegendLayoutBuilder
         {
             var x = bounds.X + LegendPadding;
             var y = bounds.Y + LegendPadding;
+            var availableWidth = Math.Max(0, bounds.Width - (LegendPadding * 2));
             foreach (var m in measured)
             {
+                var itemWidth = SwatchSize + SwatchLabelGap + m.Width;
+                if (x > bounds.X + LegendPadding && x + EntrySpacing + itemWidth > bounds.Right - LegendPadding)
+                {
+                    x = bounds.X + LegendPadding;
+                    y += entryHeight;
+                }
+
+                if (x > bounds.X + LegendPadding)
+                    x += EntrySpacing;
+
+                var labelWidth = Math.Min(m.Width, Math.Max(0, availableWidth - (x - bounds.X - LegendPadding) - SwatchSize - SwatchLabelGap));
                 var swatch = new LayoutRect(x, y + (entryHeight - SwatchSize) / 2, SwatchSize, SwatchSize);
-                var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - m.Height) / 2, m.Width, m.Height);
+                var label = new LayoutRect(swatch.Right + SwatchLabelGap, y + (entryHeight - m.Height) / 2, labelWidth, m.Height);
                 entries.Add(new LegendEntry(m.SeriesIndex, m.Label, swatch, label) { IsTrendline = m.Trend is not null, TrendlineStyle = m.Trend });
-                x = label.Right + EntrySpacing;
+                x = label.Right;
             }
         }
 
         return entries;
+    }
+
+    private static (double Width, int RowCount) MeasureHorizontalLegend(
+        (int SeriesIndex, string Label, double Width, double Height, ChartModel? Trend)[] measured,
+        double plotWidth)
+    {
+        var availableWidth = Math.Max(0, plotWidth - (LegendPadding * 2));
+        var rowWidth = 0.0;
+        var maxRowWidth = 0.0;
+        var rowCount = 1;
+        foreach (var entry in measured)
+        {
+            var itemWidth = Math.Min(availableWidth, SwatchSize + SwatchLabelGap + entry.Width);
+            var nextWidth = rowWidth > 0 ? rowWidth + EntrySpacing + itemWidth : itemWidth;
+            if (rowWidth > 0 && nextWidth > availableWidth)
+            {
+                maxRowWidth = Math.Max(maxRowWidth, rowWidth);
+                rowCount++;
+                rowWidth = itemWidth;
+            }
+            else
+            {
+                rowWidth = nextWidth;
+            }
+        }
+
+        maxRowWidth = Math.Max(maxRowWidth, rowWidth);
+        return (Math.Min(plotWidth, maxRowWidth + (LegendPadding * 2)), rowCount);
     }
 
     private static IReadOnlyList<(int SeriesIndex, string Label, ChartModel? Trend)> CollectLabels(ChartLayoutRequest request)
@@ -266,6 +317,8 @@ internal static class LegendLayoutBuilder
             IReadOnlyList<string> names = stock.StockLegendNames
                 ?? (stock.OpenValues is null ? new[] { "High", "Low", "Close" } : new[] { "Open", "High", "Low", "Close" });
             var stockLabels = new List<(int, string, ChartModel?)>(names.Count);
+            if (chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose)
+                stockLabels.Add((-1, string.IsNullOrWhiteSpace(stock.StockVolumeName) ? "Volume" : stock.StockVolumeName, null));
             for (var i = 0; i < names.Count; i++)
                 stockLabels.Add((i, names[i], null));
             return stockLabels;

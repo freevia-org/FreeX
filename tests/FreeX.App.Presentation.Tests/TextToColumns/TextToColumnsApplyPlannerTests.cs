@@ -8,6 +8,32 @@ namespace FreeX.App.Presentation.Tests.TextToColumns;
 public sealed class TextToColumnsApplyPlannerTests
 {
     [Fact]
+    public void WholeColumnSelection_ReadsAndEditsThroughContentWithoutLosingRowOffsets()
+    {
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, CellAddress.MaxRow, 2));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("East,1"));
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 2), new TextValue("West,2"));
+        sheet.SetCell(new CellAddress(sheet.Id, 8, 4), new TextValue("unrelated"));
+
+        TextToColumnsApplyPlanner.ReadSourceTexts(sheet, range)
+            .Should().Equal("", "East,1", "", "", "West,2");
+        var edits = TextToColumnsApplyPlanner.BuildEdits(sheet, range, ',');
+        edits.Select(edit => edit.Address).Should().Equal(
+            new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 2, 3),
+            new CellAddress(sheet.Id, 5, 2), new CellAddress(sheet.Id, 5, 3));
+    }
+
+    [Fact]
+    public void ReadSourceTexts_EmptySheet_ReturnsNoRows()
+    {
+        var sheet = new Sheet(SheetId.New(), "Sheet1");
+        var range = new GridRange(new CellAddress(sheet.Id, 10, 1), new CellAddress(sheet.Id, CellAddress.MaxRow, 1));
+        TextToColumnsApplyPlanner.ReadSourceTexts(sheet, range).Should().BeEmpty();
+        TextToColumnsApplyPlanner.BuildEdits(sheet, range, ',').Should().BeEmpty();
+    }
+
+    [Fact]
     public void BuildEdits_SplitsTextFromFirstColumnAcrossColumns()
     {
         var sheet = new Sheet(SheetId.New(), "Sheet1");
@@ -291,6 +317,24 @@ public sealed class TextToColumnsApplyPlannerTests
         TextToColumnsApplyPlanner.FindOverwriteTargets(sheet, edits, sourceRange)
             .Should()
             .Equal(new CellAddress(sheet.Id, 1, 2));
+    }
+
+    [Fact]
+    public void FindOverwriteTargets_ShiftedDestinationWarnsForOverlappingSourceRowsOnEachSheet()
+    {
+        var workbook = new Workbook("test");
+        var first = workbook.AddSheet("First");
+        var second = workbook.AddSheet("Second");
+        var range = new GridRange(new CellAddress(first.Id, 1, 1), new CellAddress(first.Id, 2, 1));
+        first.SetCell(new CellAddress(first.Id, 1, 1), new TextValue("A,B"));
+        first.SetCell(new CellAddress(first.Id, 2, 1), new TextValue("C,D"));
+        second.SetCell(new CellAddress(second.Id, 1, 1), new TextValue("E,F"));
+        second.SetCell(new CellAddress(second.Id, 2, 1), new TextValue("G,H"));
+        var result = new TextToColumnsDialogResult(TextToColumnsDelimiterKind.Comma, ",",
+            Destination: new CellAddress(first.Id, 2, 1));
+
+        TextToColumnsApplyPlanner.FindOverwriteTargets(workbook, [first.Id, second.Id], range, result)
+            .Should().Equal(new CellAddress(first.Id, 2, 1), new CellAddress(second.Id, 2, 1));
     }
 
     [Fact]

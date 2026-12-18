@@ -62,7 +62,9 @@ public static partial class ChartRenderer
         OxyColor ResolveFill(int pointIndex)
         {
             if (GetPointFillColor(chart, 0, pointIndex, theme) is { } pointFill)
-                return OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B);
+                return ApplyFillAlpha(
+                    OxyColor.FromRgb(pointFill.R, pointFill.G, pointFill.B),
+                    ChartStylePlanner.FindPointFillFormat(chart, 0, pointIndex)?.FillAlpha);
             if (pieFormat?.ResolveFillColor(theme) is { } fill)
                 return ApplyFillAlpha(OxyColor.FromRgb(fill.R, fill.G, fill.B), pieFormat?.FillAlpha);
             return palette[pointIndex % palette.Count];

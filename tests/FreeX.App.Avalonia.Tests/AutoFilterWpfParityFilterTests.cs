@@ -29,7 +29,10 @@ public sealed class AutoFilterWpfParityFilterTests
         source.Should().Contain("iconFilter: new AutoFilterIconFilter(option.IconSet, option.IconId)");
         source.Should().Contain("ConditionalFormatIconGlyphFactory.Create(instruction, 18)");
         source.Should().Contain("AutomationProperties.SetName(button, option.Label)");
-        source.Should().Contain("Text = UiText.Get(\"AutoFilter_FilterByIcon\")");
+        source.Should().Contain("string headerResourceKey = \"AutoFilter_FilterByIcon\"");
+        source.Should().Contain("Text = UiText.Get(headerResourceKey)");
+        source.Should().Contain("AutoFilterDialogCriteriaPlanner.BuildSortByIconResult(");
+        source.Should().Contain("\"AutoFilter_SortByIcon\"");
     }
 
     [Fact]

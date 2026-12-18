@@ -32,6 +32,7 @@
     <InternalsVisibleTo Include="FreeX.App.Avalonia.CaptureTests.Batch5" />
     <InternalsVisibleTo Include="FreeX.App.Avalonia.CaptureTests.Batch6" />
     <InternalsVisibleTo Include="FreeX.App.Avalonia.CaptureTests.Batch7" />
+    <InternalsVisibleTo Include="FreeX.App.Avalonia.CaptureTests.Batch8" />
     <InternalsVisibleTo Include="FreeX.ParityCapture.Avalonia.Tests" />
   </ItemGroup>
 

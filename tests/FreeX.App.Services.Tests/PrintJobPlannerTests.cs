@@ -1,4 +1,5 @@
 using FluentAssertions;
+using Free.Shared.Pdf;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services.Tests;
@@ -166,6 +167,81 @@ public sealed class PrintJobPlannerTests
 
         plan.IsReady.Should().BeFalse();
         plan.ValidationStatus.Should().Be(PrintJobValidationStatus.DocumentNotPrintable);
+    }
+
+    [Fact]
+    public void CreatePlan_DiscontiguousSelectionPrintsEachAreaSeparately()
+    {
+        var workbook = new Workbook("Budget");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintArea = GridRange.Parse("A1:Z50", sheet.Id);
+        var first = GridRange.Parse("B2:C3", sheet.Id);
+        var second = GridRange.Parse("F8:G9", sheet.Id);
+        var request = new PrintJobRequest(WorkbookExportPrintScope.SelectedRange, SelectedRange: second)
+        {
+            SelectedRanges = [first, second]
+        };
+
+        var plan = PrintJobPlanner.CreatePlan(workbook, request, Capacity(10, 10), WorkbookExportPrintSurface.MacOs);
+        plan.IsReady.Should().BeTrue();
+        plan.TotalPageCount.Should().Be(2);
+        plan.ExportPrintPlan.SheetPlans.Select(area => area.PrintRange).Should().Equal(first, second);
+    }
+
+    [Fact]
+    public void PrintWorkflow_DiscontiguousSelectionRendersOnlySelectedAreasToPdf()
+    {
+        var workbook = new Workbook("Budget");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Outside selection"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("First area"));
+        sheet.SetCell(new CellAddress(sheet.Id, 8, 6), new TextValue("Second area"));
+        var first = GridRange.Parse("B2:C3", sheet.Id);
+        var second = GridRange.Parse("F8:G9", sheet.Id);
+        var request = new PrintJobRequest(WorkbookExportPrintScope.SelectedRange, SelectedRange: second)
+        {
+            SelectedRanges = [first, second]
+        };
+        var workflow = WorkbookPrintWorkflow.CreatePlan(workbook, true, request, PrintExportHostCapabilities.AvaloniaPortable());
+        workflow.IsReady.Should().BeTrue();
+        var pages = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, workflow.PortablePdfPlan!).Pages;
+        pages.Should().HaveCount(2);
+        pages[0].Ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("First area").And.NotContain("Outside selection");
+        pages[1].Ops.OfType<PdfText>().Select(text => text.Text).Should().Contain("Second area").And.NotContain("First area");
+    }
+
+    [Fact]
+    public void CreatePlan_DiscontiguousSelectionRejectsForeignSheet()
+    {
+        var workbook = new Workbook("Budget");
+        var sheet = workbook.AddSheet("Sheet1");
+        var other = workbook.AddSheet("Sheet2");
+        var first = GridRange.Parse("B2:C3", sheet.Id);
+        var foreign = GridRange.Parse("F8:G9", other.Id);
+        var request = new PrintJobRequest(WorkbookExportPrintScope.SelectedRange, SelectedRange: first)
+        {
+            SelectedRanges = [first, foreign]
+        };
+
+        var plan = PrintJobPlanner.CreatePlan(workbook, request, Capacity(), WorkbookExportPrintSurface.MacOs);
+        plan.IsReady.Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CreatePlan_SelectedRangeRejectsHiddenWorksheets(bool veryHidden)
+    {
+        var workbook = new Workbook("Budget");
+        workbook.AddSheet("Visible");
+        var hidden = workbook.AddSheet("Hidden");
+        hidden.IsHidden = !veryHidden;
+        hidden.IsVeryHidden = veryHidden;
+        var request = new PrintJobRequest(WorkbookExportPrintScope.SelectedRange,
+            SelectedRange: GridRange.Parse("A1:B2", hidden.Id));
+
+        PrintJobPlanner.CreatePlan(workbook, request, Capacity(), WorkbookExportPrintSurface.MacOs)
+            .IsReady.Should().BeFalse();
     }
 
     [Fact]

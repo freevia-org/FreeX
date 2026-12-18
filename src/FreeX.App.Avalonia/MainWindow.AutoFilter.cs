@@ -2,11 +2,13 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Templates;
 using Avalonia.Input;
 using Avalonia.Layout;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using Avalonia.VisualTree;
+using Avalonia.Threading;
 
 using Free.Shared.Ribbon;
 using Free.Shared.Shell.Avalonia;
@@ -214,6 +216,8 @@ public sealed partial class MainWindow
         var expandedChecklistGroups = new HashSet<string>(StringComparer.Ordinal);
         var collapsedChecklistGroups = new HashSet<string>(StringComparer.Ordinal);
         var checklistPanel = new StackPanel();
+        ItemsControl? virtualChecklist = null;
+        IReadOnlyList<AutoFilterChecklistRow> checklistRows = [];
         var updatingSelectAll = false;
         Control? initialFocusTarget = null;
         var flyout = new Flyout
@@ -241,6 +245,7 @@ public sealed partial class MainWindow
             FontSize = 12,
             FontFamily = FormulaBarFontFamily,
         };
+        AutomationProperties.SetAutomationId(addSelectionBox, "AutoFilterAddCurrentSelectionBox");
         var selectAll = new CheckBox
         {
             Content = StripDisplayMnemonic(UiText.Get("AutoFilter_SelectAll2")),
@@ -269,90 +274,33 @@ public sealed partial class MainWindow
                 searchBox.Text,
                 expandedChecklistGroups,
                 collapsedChecklistGroups);
-            foreach (var row in rows)
+            checklistRows = rows;
+
+            // Large lists use a virtualizing panel so opening a filter does not create thousands
+            // of controls. Small lists retain the simple panel and its immediate keyboard focus.
+            if (rows.Count > 200)
             {
-                var rowPanel = new StackPanel
+                if (virtualChecklist is null)
                 {
-                    Orientation = Orientation.Horizontal,
-                    Spacing = 2,
-                    Margin = new Thickness(row.IndentLevel * 14, 0, 0, 0)
-                };
-                if (row.IsGroup)
-                {
-                    var expandButton = new Button
+                    virtualChecklist = new ItemsControl
                     {
-                        Content = row.IsExpanded ? "▾" : "▸",
-                        Tag = row.Key,
-                        Width = 22,
-                        Height = 22,
-                        Padding = new Thickness(0),
-                        FontSize = 11,
-                        VerticalAlignment = AvaloniaVerticalAlignment.Center
+                        ItemsPanel = new FuncTemplate<Panel?>(() => new VirtualizingStackPanel()),
+                        ItemTemplate = new FuncDataTemplate<AutoFilterChecklistRow>((row, _) =>
+                            row is null ? new Border() : CreateChecklistRow(row))
                     };
-                    AutomationProperties.SetName(expandButton, row.ExpandAutomationName);
-                    expandButton.Click += (_, _) =>
-                    {
-                        if (row.IsExpanded)
-                        {
-                            expandedChecklistGroups.Remove(row.Key);
-                            collapsedChecklistGroups.Add(row.Key);
-                        }
-                        else
-                        {
-                            collapsedChecklistGroups.Remove(row.Key);
-                            expandedChecklistGroups.Add(row.Key);
-                        }
-                        RefreshChecklist();
-                    };
-                    rowPanel.Children.Add(expandButton);
+                    checklistPanel.Children.Add(virtualChecklist);
                 }
-                else
-                {
-                    rowPanel.Children.Add(new Border { Width = 22, Height = 22 });
-                }
+                else if (!checklistPanel.Children.Contains(virtualChecklist))
+                    checklistPanel.Children.Add(virtualChecklist);
 
-                var box = new CheckBox
-                {
-                    Content = row.DisplayText,
-                    IsThreeState = row.IsGroup,
-                    IsChecked = row.IsSelected,
-                    Tag = row.Value ?? row.Key,
-                    FontSize = 12,
-                    FontFamily = FormulaBarFontFamily,
-                };
-                AutomationProperties.SetName(box, row.DisplayText);
-                box.IsCheckedChanged += (_, _) =>
-                {
-                    checklistEdited = true;
-                    if (row.IsGroup)
-                    {
-                        var updated = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
-                            allItems,
-                            row.Key,
-                            searchBox.Text,
-                            box.IsChecked == true);
-                        allItems.Clear();
-                        allItems.AddRange(updated);
-                        RefreshChecklist();
-                        return;
-                    }
-
-                    var item = visibleItems.FirstOrDefault(candidate =>
-                        string.Equals(candidate.Value, row.Value, StringComparison.OrdinalIgnoreCase));
-                    if (item is not null)
-                        item.IsSelected = box.IsChecked == true;
-                    updatingSelectAll = true;
-                    try
-                    {
-                        selectAll.IsChecked = AutoFilterMenuPlanner.SelectAllState(visibleItems);
-                    }
-                    finally
-                    {
-                        updatingSelectAll = false;
-                    }
-                };
-                rowPanel.Children.Add(box);
-                checklistPanel.Children.Add(rowPanel);
+                virtualChecklist.ItemsSource = rows;
+            }
+            else
+            {
+                if (virtualChecklist is not null)
+                    virtualChecklist.ItemsSource = null;
+                foreach (var row in rows)
+                    checklistPanel.Children.Add(CreateChecklistRow(row));
             }
 
             selectAll.IsEnabled = state.IsChecklistEnabled;
@@ -367,6 +315,132 @@ public sealed partial class MainWindow
             }
             addSelectionBox.IsVisible = state.IsAddCurrentSelectionVisible;
             addSelectionBox.IsEnabled = state.IsAddCurrentSelectionEnabled;
+            if (state.ShouldClearAddCurrentSelection)
+                addSelectionBox.IsChecked = false;
+        }
+
+        Control CreateChecklistRow(AutoFilterChecklistRow row)
+        {
+            var rowPanel = new StackPanel
+            {
+                Orientation = Orientation.Horizontal,
+                Spacing = 2,
+                Margin = new Thickness(row.IndentLevel * 14, 0, 0, 0)
+            };
+            if (row.IsGroup)
+            {
+                var expandButton = new Button
+                {
+                    Content = row.IsExpanded ? "▾" : "▸",
+                    Tag = row.Key,
+                    Width = 22,
+                    Height = 22,
+                    Padding = new Thickness(0),
+                    FontSize = 11,
+                    VerticalAlignment = AvaloniaVerticalAlignment.Center
+                };
+                AutomationProperties.SetName(expandButton, row.ExpandAutomationName);
+                expandButton.Click += (_, _) =>
+                {
+                    if (row.IsExpanded)
+                    {
+                        expandedChecklistGroups.Remove(row.Key);
+                        collapsedChecklistGroups.Add(row.Key);
+                    }
+                    else
+                    {
+                        collapsedChecklistGroups.Remove(row.Key);
+                        expandedChecklistGroups.Add(row.Key);
+                    }
+                    RefreshChecklist();
+                };
+                rowPanel.Children.Add(expandButton);
+            }
+            else
+            {
+                rowPanel.Children.Add(new Border { Width = 22, Height = 22 });
+            }
+
+            var box = new CheckBox
+            {
+                Content = row.DisplayText,
+                IsThreeState = row.IsGroup,
+                IsChecked = row.IsGroup ? row.IsSelected :
+                    visibleItems.FirstOrDefault(item => string.Equals(item.Value, row.Value, StringComparison.OrdinalIgnoreCase))?.IsSelected ?? row.IsSelected,
+                Tag = row.Value ?? row.Key,
+                FontSize = 12,
+                FontFamily = FormulaBarFontFamily,
+            };
+            AutomationProperties.SetName(box, row.DisplayText);
+            box.IsCheckedChanged += (_, _) =>
+            {
+                checklistEdited = true;
+                if (row.IsGroup)
+                {
+                    var updated = AutoFilterChecklistHierarchyPlanner.SetGroupSelection(
+                        allItems,
+                        row.Key,
+                        searchBox.Text,
+                        box.IsChecked == true);
+                    allItems.Clear();
+                    allItems.AddRange(updated);
+                    RefreshChecklist();
+                    return;
+                }
+
+                var item = visibleItems.FirstOrDefault(candidate =>
+                    string.Equals(candidate.Value, row.Value, StringComparison.OrdinalIgnoreCase));
+                if (item is not null)
+                    item.IsSelected = box.IsChecked == true;
+                updatingSelectAll = true;
+                try
+                {
+                    selectAll.IsChecked = AutoFilterMenuPlanner.SelectAllState(visibleItems);
+                }
+                finally
+                {
+                    updatingSelectAll = false;
+                }
+            };
+            rowPanel.Children.Add(box);
+            rowPanel.KeyDown += (_, e) =>
+            {
+                if (virtualChecklist?.ItemsSource is null || (row.IsGroup && e.Key == Key.Tab))
+                    return;
+
+                var direction = e.Key switch
+                {
+                    Key.Down when e.KeyModifiers == KeyModifiers.None => 1,
+                    Key.Up when e.KeyModifiers == KeyModifiers.None => -1,
+                    Key.Tab when e.KeyModifiers == KeyModifiers.None => 1,
+                    Key.Tab when e.KeyModifiers == KeyModifiers.Shift => -1,
+                    _ => 0
+                };
+                if (direction == 0)
+                    return;
+
+                var index = -1;
+                for (var i = 0; i < checklistRows.Count; i++)
+                    if (checklistRows[i].Key == row.Key)
+                    {
+                        index = i;
+                        break;
+                    }
+
+                var next = index + direction;
+                if (index < 0 || next < 0 || next >= checklistRows.Count)
+                    return;
+
+                e.Handled = true;
+                var list = virtualChecklist;
+                list.ScrollIntoView(next);
+                Dispatcher.UIThread.Post(() =>
+                {
+                    var container = list.ContainerFromIndex(next);
+                    container?.GetVisualDescendants().OfType<CheckBox>().FirstOrDefault()?.Focus();
+                }, DispatcherPriority.Loaded);
+            };
+            return rowPanel;
         }
 
         void AddMenuCommand(AutoFilterMenuItem item, Action onClick, bool isEnabled = true)
@@ -419,6 +493,14 @@ public sealed partial class MainWindow
                         RunAutoFilterResult(range, columnOffset, new AutoFilterDialogResult(
                             AutoFilterSortDirection.Descending, [], string.Empty, string.Empty));
                     });
+                    var sortableIcons = model.IconOptions?.Where(option => !option.IsNoIcon).ToArray();
+                    if (sortableIcons is { Length: > 0 })
+                        panel.Children.Add(CreateAutoFilterIconPanel(sortableIcons, option =>
+                        {
+                            flyout.Hide();
+                            RunAutoFilterResult(range, columnOffset, AutoFilterDialogCriteriaPlanner.BuildSortByIconResult(
+                                new AutoFilterIconFilter(option.IconSet, option.IconId)));
+                        }, "AutoFilter_SortByIcon"));
                     // WPF AutoFilterDialog: a column with no cell colours still shows a disabled
                     // "Sort by Color" cascade row right after the sort commands.
                     if (model.ColorOptions.Count == 0)
@@ -1034,12 +1116,13 @@ public sealed partial class MainWindow
 
     private Control CreateAutoFilterIconPanel(
         IReadOnlyList<AutoFilterIconOption> options,
-        Action<AutoFilterIconOption> apply)
+        Action<AutoFilterIconOption> apply,
+        string headerResourceKey = "AutoFilter_FilterByIcon")
     {
         var root = new StackPanel { Spacing = 4 };
         root.Children.Add(new TextBlock
         {
-            Text = UiText.Get("AutoFilter_FilterByIcon"),
+            Text = UiText.Get(headerResourceKey),
             FontSize = 12,
             FontFamily = FormulaBarFontFamily,
             Foreground = HeaderForeground,

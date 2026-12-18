@@ -4,6 +4,39 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed class PrintPageGridPlannerTests
 {
+    [Theory]
+    [InlineData(WorksheetPageOrder.DownThenOver)]
+    [InlineData(WorksheetPageOrder.OverThenDown)]
+    public void SinglePageLookupMatchesFullGridInBothDirections(WorksheetPageOrder order)
+    {
+        foreach (var expected in PrintPageGridPlanner.BuildIndexes(7, 5, order))
+        {
+            Assert.True(PrintPageGridPlanner.TryGetIndex(7, 5, order, expected.PageIndex, out var actual));
+            Assert.Equal(expected, actual);
+            Assert.True(PrintPageGridPlanner.TryGetPageIndex(7, 5, order,
+                expected.RowPageIndex, expected.ColumnPageIndex, out var index));
+            Assert.Equal(expected.PageIndex, index);
+        }
+        Assert.False(PrintPageGridPlanner.TryGetIndex(7, 5, order, 35, out _));
+        Assert.False(PrintPageGridPlanner.TryGetIndex(0, 5, order, 0, out _));
+        Assert.False(PrintPageGridPlanner.TryGetPageIndex(7, 5, order, 7, 0, out _));
+        Assert.False(PrintPageGridPlanner.TryGetPageIndex(7, 5, order, 0, -1, out _));
+    }
+
+    [Fact]
+    public void SinglePageLookupHandlesLargeGridsWithoutAllocatingTheGrid()
+    {
+        Assert.True(PrintPageGridPlanner.TryGetIndex(100_000, 10_000, WorksheetPageOrder.DownThenOver,
+            999_999_999, out var page));
+        Assert.Equal(99_999, page.RowPageIndex);
+        Assert.Equal(9_999, page.ColumnPageIndex);
+        Assert.True(PrintPageGridPlanner.TryGetPageIndex(100_000, 10_000, WorksheetPageOrder.DownThenOver,
+            page.RowPageIndex, page.ColumnPageIndex, out var index));
+        Assert.Equal(999_999_999, index);
+        Assert.False(PrintPageGridPlanner.TryGetPageIndex(int.MaxValue, 2, WorksheetPageOrder.OverThenDown,
+            int.MaxValue - 1, 1, out _));
+    }
+
     [Fact]
     public void BuildIndexes_OverThenDown_WalksColumnsWithinEachRowBand()
     {

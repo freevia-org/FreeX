@@ -174,7 +174,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
             return splitsArrayRejection;
 
         var sourceAddr = GetSourceEdgeAddress(plan);
-        var sourceCell = sheet.GetCell(sourceAddr);
+        var sourceCell = GetFillSourceCell(sheet, sourceAddr);
         var sourceHasFormula = sourceCell is { HasFormula: true, FormulaText: not null };
         var sourceLength = plan.Axis == FillAxis.Vertical ? (int)_sourceRange.RowCount : (int)_sourceRange.ColCount;
         var naturalScalarSeries = sourceHasFormula ? null : TryCreateScalarSeries(sheet, plan);
@@ -295,7 +295,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                     // an alternating copy like "A","B") repeats its whole shape every
                     // sourceLength cells, matching Excel's fill-handle behavior.
                     var patternSourceAddr = ResolvePatternSourceAddress(plan, addr, sourceLength);
-                    var patternSourceCell = sheet.GetCell(patternSourceAddr);
+                    var patternSourceCell = GetFillSourceCell(sheet, patternSourceAddr);
                     if (patternSourceCell is null)
                     {
                         sheet.ClearCell(addr);
@@ -954,13 +954,27 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         // at the edge reaches here with no Cell to fall back to. Excel itself renders a spilled
         // value with no cell-specific formatting until the user applies one, so StyleId.Default
         // (the same "no formatting" a brand-new cell starts with) is the correct last resort.
-        return sheet.GetCell(patternSourceAddr)?.StyleId ?? fallback?.StyleId ?? StyleId.Default;
+        return sheet.GetCell(patternSourceAddr)?.StyleId ?? sheet.GetStyleOnly(patternSourceAddr.Row, patternSourceAddr.Col) ?? fallback?.StyleId ?? StyleId.Default;
     }
 
     private int GetFillCellCapacity()
     {
         var count = _fillRange.CellCount;
         return count <= int.MaxValue ? (int)count : 0;
+    }
+
+    private static Cell? GetFillSourceCell(Sheet sheet, CellAddress address)
+    {
+        var cell = sheet.GetCell(address);
+        if (cell is not null)
+            return cell;
+
+        var value = sheet.GetValue(address);
+        return value is BlankValue ? null : new Cell
+        {
+            Value = value,
+            StyleId = sheet.GetStyleOnly(address.Row, address.Col) ?? StyleId.Default
+        };
     }
 
     private ScalarSeries? TryCreateScalarSeries(Sheet sheet, FillPlan plan)
@@ -1197,7 +1211,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
     private ListSeries? TryCreateListSeries(Sheet sheet, FillPlan plan)
     {
         var texts = _sourceRange.AllCells()
-            .Select(addr => sheet.GetCell(addr)?.Value)
+            .Select(addr => sheet.GetValue(addr))
             .Select(value => value is TextValue text ? text.Value : null)
             .ToList();
         if (texts.Any(text => text is null))
@@ -1209,7 +1223,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
         var lines = new Dictionary<uint, Func<int, ScalarValue>>();
         foreach (var (lineKey, cells) in EnumerateSeriesLines(plan))
         {
-            var lineValues = cells.Select(addr => ((TextValue)sheet.GetCell(addr)!.Value).Value).ToList();
+            var lineValues = cells.Select(addr => ((TextValue)sheet.GetValue(addr)).Value).ToList();
             var lineFunc = TryCreateOrdinalSeries(lineValues, plan)
                 ?? TryCreateTrailingNumberSeries(lineValues, plan)
                 ?? TryCreateBuiltInListSeries(lineValues, plan, _customLists);
@@ -1313,9 +1327,9 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
             for (var i = 0; i < cells.Count; i++)
             {
                 var cell = sheet.GetCell(cells[i]);
-                if (cell is null || cell.HasFormula)
+                if (cell?.HasFormula == true)
                     continue;
-                switch (cell.Value)
+                switch (sheet.GetValue(cells[i]))
                 {
                     case NumberValue number:
                         numeric.Add((i, number.Value, false));

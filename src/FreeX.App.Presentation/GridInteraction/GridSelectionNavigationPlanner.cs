@@ -1,4 +1,5 @@
 using System.Collections;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.GridInteraction;
@@ -48,10 +49,13 @@ public static class GridSelectionNavigationPlanner
         CellAddress current,
         GridSelectionCycleKey? cycleKey,
         bool forward,
-        CellAddress fallbackTarget)
+        CellAddress fallbackTarget,
+        Workbook? workbook = null)
     {
         var cyclePlan = cycleKey is { } key
-            ? PlanCycle(sheet, primaryRange, selectedAreas, current, key, forward)
+            ? workbook is null
+                ? PlanCycle(sheet, primaryRange, selectedAreas, current, key, forward)
+                : PlanSelectableCycle(workbook, sheet, primaryRange, selectedAreas, current, key, forward)
             : null;
 
         return cyclePlan is { } cycle
@@ -78,6 +82,13 @@ public static class GridSelectionNavigationPlanner
         var sourceAreaIndex = FindContainingAreaIndex(areas, current);
         if (sourceAreaIndex < 0)
             sourceAreaIndex = areas.Count - 1;
+
+        if (sheet is not null &&
+            (sheet.HiddenRows.Count > 0 || sheet.FilterHiddenRows.Count > 0 || sheet.GroupHiddenRows.Count > 0 ||
+             sheet.HiddenCols.Count > 0 || sheet.GroupHiddenCols.Count > 0))
+        {
+            return PlanVisibleCycle(sheet, areas, sourceAreaIndex, current, key, forward);
+        }
 
         var target = AdvanceWithinArea(
             areas[sourceAreaIndex],
@@ -106,6 +117,167 @@ public static class GridSelectionNavigationPlanner
             wrappedWithinArea,
             movedToAnotherArea,
             wrappedAcrossSelection);
+    }
+
+    private static GridSelectionCyclePlan PlanVisibleCycle(
+        Sheet sheet, IReadOnlyList<GridRange> areas, int sourceIndex, CellAddress current,
+        GridSelectionCycleKey key, bool forward)
+    {
+        var step = forward ? 1 : -1;
+        for (var offset = 0; offset <= areas.Count; offset++)
+        {
+            var index = WrapIndex(sourceIndex + offset * step, areas.Count);
+            var area = areas[index];
+            var firstRow = FindVisibleIndex(area.Start.Row, area.End.Row, 1, sheet.IsRowEffectivelyHidden);
+            var lastRow = FindVisibleIndex(area.End.Row, area.Start.Row, -1, sheet.IsRowEffectivelyHidden);
+            var firstCol = FindVisibleIndex(area.Start.Col, area.End.Col, 1, sheet.IsColEffectivelyHidden);
+            var lastCol = FindVisibleIndex(area.End.Col, area.Start.Col, -1, sheet.IsColEffectivelyHidden);
+            if (firstRow is null || lastRow is null || firstCol is null || lastCol is null)
+                continue;
+
+            CellAddress? target = null;
+            if (offset == 0 && area.Contains(current))
+            {
+                if (key == GridSelectionCycleKey.Tab)
+                {
+                    if (!sheet.IsRowEffectivelyHidden(current.Row))
+                    {
+                        var col = FindVisibleIndex((long)current.Col + step,
+                            forward ? area.End.Col : area.Start.Col, step, sheet.IsColEffectivelyHidden);
+                        if (col is not null) target = new CellAddress(sheet.Id, current.Row, col.Value);
+                    }
+                    if (target is null)
+                    {
+                        var row = FindVisibleIndex((long)current.Row + step,
+                            forward ? area.End.Row : area.Start.Row, step, sheet.IsRowEffectivelyHidden);
+                        if (row is not null) target = new CellAddress(sheet.Id, row.Value, (forward ? firstCol : lastCol).Value);
+                    }
+                }
+                else
+                {
+                    if (!sheet.IsColEffectivelyHidden(current.Col))
+                    {
+                        var row = FindVisibleIndex((long)current.Row + step,
+                            forward ? area.End.Row : area.Start.Row, step, sheet.IsRowEffectivelyHidden);
+                        if (row is not null) target = new CellAddress(sheet.Id, row.Value, current.Col);
+                    }
+                    if (target is null)
+                    {
+                        var col = FindVisibleIndex((long)current.Col + step,
+                            forward ? area.End.Col : area.Start.Col, step, sheet.IsColEffectivelyHidden);
+                        if (col is not null) target = new CellAddress(sheet.Id, (forward ? firstRow : lastRow).Value, col.Value);
+                    }
+                }
+                if (target is null) continue;
+            }
+            else
+            {
+                target = new CellAddress(sheet.Id, (forward ? firstRow : lastRow).Value, (forward ? firstCol : lastCol).Value);
+            }
+
+            var moved = index != sourceIndex;
+            var wrapped = forward ? sourceIndex + offset >= areas.Count : sourceIndex - offset < 0;
+            return new GridSelectionCyclePlan(target.Value, sourceIndex, index, offset > 0, moved, wrapped);
+        }
+
+        return new GridSelectionCyclePlan(current, sourceIndex, sourceIndex, true, false, true);
+    }
+
+    private static uint? FindVisibleIndex(long start, long end, int step, Func<uint, bool> isHidden)
+    {
+        for (var index = start; step > 0 ? index <= end : index >= end; index += step)
+        {
+            if (index is < 1 or > CellAddress.MaxRow)
+                return null;
+            if (!isHidden((uint)index))
+                return (uint)index;
+        }
+        return null;
+    }
+
+    /// <summary>Cycles within the selection while respecting protected-sheet selection permissions.</summary>
+    public static GridSelectionCyclePlan? PlanSelectableCycle(
+        Workbook workbook, Sheet? sheet, GridRange? primaryRange, IReadOnlyList<GridRange>? selectedAreas,
+        CellAddress current, GridSelectionCycleKey key, bool forward)
+    {
+        var first = PlanCycle(sheet, primaryRange, selectedAreas, current, key, forward);
+        if (first is not { } cycle || sheet is not { IsProtected: true } ||
+            CommandGuards.CanSelectCell(workbook, sheet, cycle.Target))
+            return first;
+
+        var areas = selectedAreas is { Count: > 0 } ? selectedAreas : [primaryRange!.Value];
+        // When the default style cannot be selected, only explicitly styled cells can qualify.
+        // Search those cells directly so a whole-column selection does not scan every row.
+        var defaultLocked = workbook.GetStyle(StyleId.Default).Locked;
+        var defaultSelectable = sheet.ProtectionPermissions.Contains(defaultLocked
+            ? SheetProtectionPermission.SelectLockedCells : SheetProtectionPermission.SelectUnlockedCells);
+        if (!defaultSelectable)
+        {
+            if (!sheet.ProtectionPermissions.Contains(SheetProtectionPermission.SelectLockedCells) &&
+                !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.SelectUnlockedCells))
+                return cycle with { Target = current };
+            (int Area, uint Major, uint Minor) Order(int area, CellAddress address) => key == GridSelectionCycleKey.Tab
+                ? (area, address.Row, address.Col) : (area, address.Col, address.Row);
+            var originArea = FindContainingAreaIndex(areas, current);
+            var origin = Order(originArea < 0 ? areas.Count - 1 : originArea, current);
+            CellAddress? best = null;
+            (int Area, uint Major, uint Minor) bestOrder = default;
+            var bestAfter = false;
+            void Consider(CellAddress address)
+            {
+                var area = FindContainingAreaIndex(areas, address);
+                if (area < 0 || sheet.IsRowEffectivelyHidden(address.Row) || sheet.IsColEffectivelyHidden(address.Col) ||
+                    !CommandGuards.CanSelectCell(workbook, sheet, address)) return;
+                var order = Order(area, address);
+                var after = forward ? order.CompareTo(origin) > 0 : order.CompareTo(origin) < 0;
+                if (best is null || (after && !bestAfter) || (after == bestAfter &&
+                    (forward ? order.CompareTo(bestOrder) < 0 : order.CompareTo(bestOrder) > 0)))
+                {
+                    best = address;
+                    bestOrder = order;
+                    bestAfter = after;
+                }
+            }
+            foreach (var (address, _) in sheet.EnumerateCells()) Consider(address);
+            if (sheet.TryGetCompressedStyleOnlyRuns(out var runs))
+            {
+                foreach (var run in runs)
+                foreach (var area in areas)
+                {
+                    if (run.Row < area.Start.Row || run.Row > area.End.Row) continue;
+                    var start = Math.Max(run.StartCol, area.Start.Col);
+                    var end = Math.Min(run.EndCol, area.End.Col);
+                    if (start > end) continue;
+                    Consider(new CellAddress(sheet.Id, run.Row, start));
+                    Consider(new CellAddress(sheet.Id, run.Row, end));
+                    if (current.Col >= start && current.Col <= end)
+                    {
+                        Consider(new CellAddress(sheet.Id, run.Row, current.Col));
+                        if (current.Col > start) Consider(new CellAddress(sheet.Id, run.Row, current.Col - 1));
+                        if (current.Col < end) Consider(new CellAddress(sheet.Id, run.Row, current.Col + 1));
+                    }
+                }
+            }
+            else
+            {
+                foreach (var area in areas)
+                    foreach (var (position, _) in sheet.GetStyleOnlyEntries(area))
+                        Consider(new CellAddress(sheet.Id, position.Row, position.Col));
+            }
+            return best is { } target
+                ? cycle with { Target = target, TargetAreaIndex = bestOrder.Area,
+                    MovedToAnotherArea = bestOrder.Area != originArea, WrappedAcrossSelection = !bestAfter }
+                : cycle with { Target = current };
+        }
+
+        var next = cycle;
+        var visited = new HashSet<CellAddress> { cycle.Target };
+        while (true)
+        {
+            next = PlanCycle(sheet, primaryRange, selectedAreas, next.Target, key, forward)!.Value;
+            if (!visited.Add(next.Target)) return cycle with { Target = current };
+            if (CommandGuards.CanSelectCell(workbook, sheet, next.Target)) return next;
+        }
     }
 
     public static GridRange CreateWholeRowsRange(SheetId sheetId, uint anchorRow, uint targetRow) =>

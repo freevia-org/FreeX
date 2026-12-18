@@ -1,4 +1,5 @@
 using System.Text;
+using System.Globalization;
 using FreeX.Core.Model;
 
 namespace FreeX.Core.Calc;
@@ -60,6 +61,12 @@ public static class CellTextOrientationLayoutPlanner
         };
     }
 
+    /// <summary>Resolves the special General alignment used for Boolean and error values.</summary>
+    public static HorizontalAlignment ResolveGeneralValueAlignment(HorizontalAlignment alignment, ScalarValue? value) =>
+        alignment == HorizontalAlignment.General && value is BoolValue or ErrorValue
+            ? HorizontalAlignment.Center
+            : alignment;
+
     public static bool HasTextOrientation(int textRotation) =>
         IsStackedTextRotation(textRotation) || NormalizeRotationForDisplay(textRotation) != 0;
 
@@ -76,12 +83,12 @@ public static class CellTextOrientationLayoutPlanner
             return text;
 
         var stacked = new StringBuilder(text.Length * 2 - 1);
-        foreach (var character in text)
+        var elements = StringInfo.GetTextElementEnumerator(text);
+        while (elements.MoveNext())
         {
             if (stacked.Length > 0)
                 stacked.Append('\n');
-
-            stacked.Append(character);
+            stacked.Append(elements.GetTextElement());
         }
 
         return stacked.ToString();

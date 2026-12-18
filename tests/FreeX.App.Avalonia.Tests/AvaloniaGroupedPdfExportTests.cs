@@ -115,6 +115,79 @@ public sealed class AvaloniaGroupedPdfExportTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(WorkbookExportPrintOutputKind.Pdf)]
+    [InlineData(WorkbookExportPrintOutputKind.Xps)]
+    public async Task SelectionExportIncludesEverySelectedArea(WorkbookExportPrintOutputKind outputKind)
+    {
+        await Session.Dispatch(() =>
+        {
+            using var workbookSession = new WorkbookSessionFactory().CreateNew(viewportHeight: 720, viewportWidth: 1120);
+            var window = new MainWindow([], workbookSession);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var first = GridRange.Parse("A1:B2", sheet.Id);
+                var second = GridRange.Parse("D5:E6", sheet.Id);
+                sheet.SetCell(first.Start, new TextValue("First area"));
+                sheet.SetCell(second.Start, new TextValue("Second area"));
+                sheet.SetCell(CellAddress.Parse("C3", sheet.Id), new TextValue("Outside selection"));
+                window.Session.SelectRanges(first, [first, second]);
+
+                var plan = CreateExportPlan(window,
+                    ExportOptions.ExcelLikeDefault with { Scope = ExportContentScope.Selection }, outputKind);
+
+                plan.IsReady.Should().BeTrue();
+                plan.PageRequests.Select(page => page.PrintRange).Should().Equal(first, second);
+                var pages = WorkbookPdfContentBuilder.BuildWithPageSetup(window.Session.Workbook, plan).Pages;
+                pages[0].Ops.OfType<PdfText>().Should().Contain(op => op.Text == "First area");
+                pages[1].Ops.OfType<PdfText>().Should().Contain(op => op.Text == "Second area");
+                pages.SelectMany(page => page.Ops.OfType<PdfText>())
+                    .Should().NotContain(op => op.Text == "Outside selection");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SetPrintAreaFromMultipleSelectionsPreservesAreasAndUndo()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var workbookSession = new WorkbookSessionFactory().CreateNew(viewportHeight: 720, viewportWidth: 1120);
+            var window = new MainWindow([], workbookSession);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var original = GridRange.Parse("A1:B2", sheet.Id);
+                var first = GridRange.Parse("D4:E5", sheet.Id);
+                var second = GridRange.Parse("G8:H9", sheet.Id);
+                sheet.PrintArea = original;
+                window.Session.SelectRanges(first, [first, second]);
+                typeof(MainWindow).GetMethod("SetPrintAreaFromSelection", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, null);
+
+                sheet.PrintAreas.Should().Equal(first, second);
+                var plan = CreateExportPlan(window, ExportOptions.ExcelLikeDefault with { Scope = ExportContentScope.ActiveSheet },
+                    WorkbookExportPrintOutputKind.Pdf);
+                plan.PageRequests.Select(page => page.PrintRange).Should().Equal(first, second);
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                sheet.PrintAreas.Should().Equal(original);
+                window.Session.RedoLastEdit().Success.Should().BeTrue();
+                sheet.PrintAreas.Should().Equal(first, second);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     private static PortablePdfExportPlan CreateExportPlan(
         MainWindow window,
         ExportOptions options,

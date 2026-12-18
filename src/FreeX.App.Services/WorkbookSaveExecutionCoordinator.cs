@@ -167,12 +167,24 @@ public sealed class WorkbookSaveExecution
                 _target.Path,
                 committedIdentity,
                 _completionDisplayName);
-            DateTime? savedLastWriteTimeUtc = _fileExists(_target.Path)
-                ? _getLastWriteTimeUtc(_target.Path)
-                : null;
+            DateTime? savedLastWriteTimeUtc = null;
+            IReadOnlyList<string> completionWarnings = warnings ?? [];
+            try
+            {
+                if (_fileExists(_target.Path))
+                    savedLastWriteTimeUtc = _getLastWriteTimeUtc(_target.Path);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException)
+            {
+                // Publication has already completed. Preserve the previous baseline when available
+                // so the next save still checks for a conflict until the file is reopened.
+                savedLastWriteTimeUtc = _expectedLastWriteTimeUtc;
+                completionWarnings = [.. completionWarnings,
+                    "The saved file's modification time could not be read. Reopen it to restore change detection."];
+            }
 
             return WorkbookSaveExecutionResult.Success(
-                warnings ?? [],
+                completionWarnings,
                 completionPlan,
                 savedLastWriteTimeUtc);
         }
@@ -249,8 +261,18 @@ public sealed class WorkbookSaveExecutionPreparation : IDisposable
 
     public void Dispose()
     {
-        if (Interlocked.Exchange(ref _disposed, 1) == 0)
+        if (Interlocked.Exchange(ref _disposed, 1) != 0)
+            return;
+
+        try
+        {
             _lifetime?.Dispose();
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            // Releasing a platform access scope must not mask a committed save or the
+            // original exception from a save that failed before publication.
+        }
     }
 }
 

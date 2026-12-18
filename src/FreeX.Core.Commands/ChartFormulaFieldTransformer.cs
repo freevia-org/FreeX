@@ -16,6 +16,14 @@ internal static class ChartFormulaFieldTransformer
         string? Rewrite(string? formula) => transform(formula) ?? formula;
         string RewriteRequired(string formula) => transform(formula) ?? formula;
 
+        chart.StockVolumeNameFormula = Rewrite(chart.StockVolumeNameFormula);
+        chart.StockDataReferences = chart.StockDataReferences.Select(entry => entry with
+        {
+            ValuesFormula = RewriteRequired(entry.ValuesFormula),
+            NameFormula = Rewrite(entry.NameFormula),
+            CategoryFormula = Rewrite(entry.CategoryFormula)
+        }).ToList();
+
         if (chart.VerbatimSeriesFormulas is { Count: > 0 } seriesFormulas)
         {
             for (var i = 0; i < seriesFormulas.Count; i++)

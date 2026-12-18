@@ -54,6 +54,34 @@ public sealed class FreeXWave72PivotTableDoubleClickTests
     }
 
     [Fact]
+    public async Task DoubleClickUsesPointerCellEvenWhenSelectionIsElsewhere()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.ActiveSheet;
+            SeedPivot(window.Session.Workbook, sheet);
+            try
+            {
+                var pivotCell = new CellAddress(sheet.Id, 4, 6);
+                var outside = new CellAddress(sheet.Id, 1, 1);
+                window.Session.SelectCell(outside);
+                window.TryShowPivotTableDetailsFromDoubleClick(pivotCell).Should().BeTrue();
+                window.Session.ActiveSheet.GetCell(2, 3)!.Value.Should().Be(new NumberValue(10));
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SelectCell(pivotCell);
+                window.TryShowPivotTableDetailsFromDoubleClick(outside).Should().BeFalse();
+                window.Session.Workbook.Sheets.Should().HaveCount(2);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public void DoubleClickSourceContract_PreservesWpfPivotPrecedenceAndSingleDispatch()
     {
         var avaloniaGridSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"))

@@ -10,9 +10,11 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
+using Avalonia.VisualTree;
 
 using FluentAssertions;
 
+using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Services;
 using FreeX.Core.Model;
 
@@ -23,6 +25,56 @@ public sealed class QuickAnalysisSelectionAffordanceTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Theory]
+    [InlineData("format.colorscale")]
+    [InlineData("total.sum")]
+    [InlineData("sparkline.line")]
+    public async Task QuickAnalysisPreview_PaintsEachSelectedArea(string itemId)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var first = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2));
+                var second = new GridRange(new CellAddress(sheet.Id, 5, 5), new CellAddress(sheet.Id, 6, 6));
+                foreach (var area in new[] { first, second })
+                for (var row = area.Start.Row; row <= area.End.Row; row++)
+                for (var col = area.Start.Col; col <= area.End.Col; col++)
+                    sheet.SetCell(new CellAddress(sheet.Id, row, col), new NumberValue(row * col));
+
+                window.Session.SelectRange(second);
+                window.Session.UpdateViewportSize(881, 1440);
+                var refresh = typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                refresh.Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, second,
+                    QuickAnalysisShellCapabilities.DialogBacked, itemId);
+                item.Should().NotBeNull();
+                var show = typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                show.Invoke(window, [item]);
+                var singleCount = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!.Children.Count;
+                singleCount.Should().BeGreaterThan(0);
+
+                window.Session.SelectRanges(second, [first, second]);
+                refresh.Invoke(window, ["Ready"]);
+                show.Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer");
+                layer.Should().NotBeNull();
+                layer!.Children.Count.Should().Be(singleCount * 2);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task SelectionEdgeQuickAnalysisButton_OpensMenuForSelectedData()
@@ -53,10 +105,117 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                 var button = GetPrivateField<Button>(window, "_quickAnalysisSelectionButton");
                 button.Should().NotBeNull();
                 AutomationProperties.GetAutomationId(button).Should().Be("QuickAnalysisSelectionButton");
+                var icon = button!.Content.Should().BeOfType<global::Avalonia.Controls.Shapes.Path>().Subject;
+                icon.Data.Should().NotBeNull("the icon must render without a platform symbol font");
                 button!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 await DrainAsync();
 
-                GetPrivateField<Flyout>(window, "_quickAnalysisFlyout")?.IsOpen.Should().BeTrue();
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull("the selection-edge affordance should open Quick Analysis");
+                popup!.IsOpen.Should().BeTrue();
+
+                var content = popup.Child.Should().BeOfType<Border>().Subject;
+                var escape = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Escape,
+                };
+                content.RaiseEvent(escape);
+                await DrainAsync();
+
+                escape.Handled.Should().BeTrue("Escape should be consumed by the Quick Analysis popup");
+                popup.IsOpen.Should().BeFalse("Escape should dismiss Quick Analysis");
+                GetPrivateField<Popup>(window, "_quickAnalysisPopup").Should().BeNull();
+                GetPrivateField<Control>(window, "_sheetGridHost")!.IsFocused.Should().BeTrue(
+                    "dismissal should return keyboard focus to the worksheet");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisArrowKeys_MoveFocusBetweenTilesAndRefreshThePreview()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(3));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(4));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 2)));
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                GetPrivateField<Button>(window, "_quickAnalysisSelectionButton")!
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                var buttons = popup!.Child!.GetVisualDescendants().OfType<Button>().ToArray();
+                var dataBars = buttons.Single(button => AutomationProperties.GetName(button) == "Data Bars");
+                var colorScale = buttons.Single(button => AutomationProperties.GetName(button) == "Color Scale");
+                dataBars.IsFocused.Should().BeTrue(
+                    "the first enabled Quick Analysis action should receive keyboard focus when the popup opens");
+                GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer").Should().NotBeNull(
+                    "initial keyboard focus should display the focused action's preview without requiring pointer movement");
+                var moveRight = new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Right,
+                };
+
+                dataBars.RaiseEvent(moveRight);
+                await DrainAsync();
+
+                moveRight.Handled.Should().BeTrue("the next enabled action in the same visual row should receive focus");
+                colorScale.IsFocused.Should().BeTrue("arrow navigation should move native focus to the adjacent tile");
+                dataBars.IsFocused.Should().BeFalse();
+                var colorScalePreview = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer");
+                colorScalePreview.Should().NotBeNull(
+                    "the focused tile should continue to show its Quick Analysis preview");
+
+                var moveDown = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Down };
+                colorScale.RaiseEvent(moveDown);
+                await DrainAsync();
+                moveDown.Handled.Should().BeTrue();
+                var verticalTarget = buttons.Single(button => button.IsFocused);
+                verticalTarget.Should().NotBe(colorScale, "vertical navigation should move focus to another action tile");
+                verticalTarget.Parent.Should().BeSameAs(colorScale.Parent,
+                    "vertical navigation should stay within the active category's tile grid");
+                GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer").Should().NotBeSameAs(colorScalePreview,
+                    "moving focus should replace the preview with the newly focused action's preview");
+
+                var moveUp = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Up };
+                verticalTarget.RaiseEvent(moveUp);
+                await DrainAsync();
+                moveUp.Handled.Should().BeTrue();
+                colorScale.IsFocused.Should().BeTrue();
+
+                var moveLeft = new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Left };
+                colorScale.RaiseEvent(moveLeft);
+                await DrainAsync();
+                moveLeft.Handled.Should().BeTrue();
+                dataBars.IsFocused.Should().BeTrue();
             }
             finally
             {
@@ -123,10 +282,646 @@ public sealed class QuickAnalysisSelectionAffordanceTests
         }, CancellationToken.None);
     }
 
-    private static void Layout(Window window)
+    [Theory]
+    [InlineData(1u, 1u, false, false)]
+    [InlineData(1u, 80u, true, false)]
+    [InlineData(1000u, 1u, false, true)]
+    [InlineData(1000u, 80u, true, true)]
+    public async Task QuickAnalysisPopup_AtViewportEdges_ClampsAndCapsItsScrollableContent(
+        uint topRow,
+        uint leftColumn,
+        bool expectRightClamp,
+        bool expectBottomClamp)
     {
-        window.Measure(new Size(1120, 720));
-        window.Arrange(new Rect(0, 0, 1120, 720));
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window, 900, 760);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var host = GetPrivateField<Control>(window, "_sheetGridHost");
+                host.Should().NotBeNull();
+                host!.Bounds.Width.Should().BeGreaterThan(0);
+                host.Bounds.Height.Should().BeGreaterThan(0);
+                window.Session.UpdateViewportSize(host.Bounds.Height, host.Bounds.Width);
+                window.Session.SetViewportOrigin(topRow, leftColumn);
+                var viewport = window.Session.Viewport;
+                viewport.RowMetrics.Should().HaveCountGreaterThan(2);
+                viewport.ColMetrics.Should().HaveCountGreaterThan(1);
+
+                var startRow = expectBottomClamp ? viewport.RowMetrics[^3].Row : viewport.RowMetrics[0].Row;
+                var endRow = expectBottomClamp ? viewport.RowMetrics[^1].Row : viewport.RowMetrics[2].Row;
+                var startColumn = expectRightClamp ? viewport.ColMetrics[^2].Col : viewport.ColMetrics[0].Col;
+                var endColumn = expectRightClamp ? viewport.ColMetrics[^1].Col : viewport.ColMetrics[1].Col;
+                sheet.SetCell(new CellAddress(sheet.Id, startRow, startColumn), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, startRow, endColumn), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, startRow + 1, startColumn), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, startRow + 1, endColumn), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, startRow + 2, startColumn), new TextValue("Q2"));
+                sheet.SetCell(new CellAddress(sheet.Id, startRow + 2, endColumn), new NumberValue(20));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, startRow, startColumn),
+                    new CellAddress(sheet.Id, endRow, endColumn)));
+                window.Session.UpdateViewportSize(host.Bounds.Height, host.Bounds.Width);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window, 900, 760);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull("a supported edge selection should open the palette");
+                popup!.IsOpen.Should().BeTrue();
+                var content = popup.Child.Should().BeOfType<Border>().Subject;
+                content.Width.Should().BeLessThanOrEqualTo(host.Bounds.Width);
+                content.MaxHeight.Should().BeLessThanOrEqualTo(host.Bounds.Height);
+
+                var tabs = content.GetVisualDescendants().OfType<TabControl>().Single();
+                tabs.MaxHeight.Should().BeLessThanOrEqualTo(Math.Max(0, content.MaxHeight - 92));
+                tabs.Items.OfType<TabItem>()
+                    .Select(item => item.Content)
+                    .OfType<ScrollViewer>()
+                    .Should().NotBeEmpty()
+                    .And.OnlyContain(scroll => scroll.VerticalScrollBarVisibility == ScrollBarVisibility.Auto);
+
+                popup.PlacementRect.Should().NotBeNull();
+                var placement = popup.PlacementRect!.Value;
+                placement.X.Should().BeGreaterThanOrEqualTo(0);
+                placement.Y.Should().BeGreaterThanOrEqualTo(0);
+                (placement.Right).Should().BeLessThanOrEqualTo(host.Bounds.Width + 0.1);
+                (placement.Bottom).Should().BeLessThanOrEqualTo(host.Bounds.Height + 0.1);
+                if (expectRightClamp)
+                    placement.X.Should().BeApproximately(Math.Max(0, host.Bounds.Width - content.Width), 0.1,
+                        "a right-edge selection should move the palette left when its anchor would overflow the host");
+                else
+                    placement.X.Should().BeLessThan(host.Bounds.Width - content.Width - 1,
+                        "a left-edge selection should leave available room to its right");
+
+                if (expectBottomClamp)
+                    placement.Y.Should().BeApproximately(Math.Max(0, host.Bounds.Height - content.MaxHeight), 0.1,
+                        "a bottom-edge selection should move the palette up when its anchor would overflow the host");
+                else
+                    placement.Y.Should().BeLessThanOrEqualTo(host.Bounds.Height - content.MaxHeight + 0.1,
+                        "a top-edge selection should leave available room below it");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisTotalsSum_ClickInPopup_WritesAndCalculatesAdjacentFormulas()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(3));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(4));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 2, 2)));
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                popup!.IsOpen.Should().BeTrue();
+                SelectQuickAnalysisCategory(popup, 2);
+                await DrainAsync();
+                var sumButton = GetQuickAnalysisButton(popup, "QuickAnalysis_total.sum");
+                sumButton.IsEnabled.Should().BeTrue();
+                sumButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing Sum should dismiss the Quick Analysis popup");
+                sheet.GetCell(1, 3)!.FormulaText.Should().Be("SUM(A1:B1)");
+                sheet.GetCell(2, 3)!.FormulaText.Should().Be("SUM(A2:B2)");
+                sheet.GetCell(1, 3)!.Value.Should().BeOfType<NumberValue>().Which.Value.Should().Be(3);
+                sheet.GetCell(2, 3)!.Value.Should().BeOfType<NumberValue>().Which.Value.Should().Be(7);
+                window.Session.SelectedRange.Should().Be(new GridRange(
+                    new CellAddress(sheet.Id, 2, 3),
+                    new CellAddress(sheet.Id, 2, 3)));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("QuickAnalysis_total.average", "AVERAGE(A1:B1)", "AVERAGE(A2:B2)", 1.5, 3.5)]
+    [InlineData("QuickAnalysis_total.count", "COUNT(A1:B1)", "COUNT(A2:B2)", 2, 2)]
+    [InlineData("QuickAnalysis_total.percenttotal", "SUM(A1:B1)/SUM($A$1:$B$2)", "SUM(A2:B2)/SUM($A$1:$B$2)", 0.3, 0.7)]
+    [InlineData("QuickAnalysis_total.runningtotal", "SUM($A$1:$B$1)", "SUM($A$1:$B$2)", 3, 10)]
+    public async Task QuickAnalysisTotal_ClickInPopup_WritesAndCalculatesExpectedFormulas(
+        string automationId,
+        string firstFormula,
+        string secondFormula,
+        double firstResult,
+        double secondResult)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(3));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(4));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 2, 2)));
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                SelectQuickAnalysisCategory(popup!, 2);
+                await DrainAsync();
+                var totalButton = GetQuickAnalysisButton(popup!, automationId);
+                totalButton.IsEnabled.Should().BeTrue();
+                totalButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing a total should dismiss Quick Analysis");
+                sheet.GetCell(1, 3)!.FormulaText.Should().Be(firstFormula);
+                sheet.GetCell(2, 3)!.FormulaText.Should().Be(secondFormula);
+                sheet.GetCell(1, 3)!.Value.Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(firstResult, 1e-10);
+                sheet.GetCell(2, 3)!.Value.Should().BeOfType<NumberValue>().Which.Value.Should().BeApproximately(secondResult, 1e-10);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("QuickAnalysis_chart.clusteredcolumn", ChartType.Column)]
+    [InlineData("QuickAnalysis_chart.line", ChartType.Line)]
+    [InlineData("QuickAnalysis_chart.pie", ChartType.Pie)]
+    [InlineData("QuickAnalysis_chart.bar", ChartType.Bar)]
+    public async Task QuickAnalysisChartSuggestion_ClickInPopup_InsertsExpectedChart(
+        string automationId,
+        ChartType expectedType)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                var selectedRange = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 2));
+                window.Session.SelectRange(selectedRange);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                popup!.IsOpen.Should().BeTrue();
+                SelectQuickAnalysisCategory(popup, 1);
+                await DrainAsync();
+                var chartButton = GetQuickAnalysisButton(popup, automationId);
+                chartButton.IsEnabled.Should().BeTrue();
+                chartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing a chart suggestion should dismiss Quick Analysis");
+                var chart = sheet.Charts.Should().ContainSingle().Subject;
+                chart.Type.Should().Be(expectedType);
+                chart.DataRange.Should().Be(selectedRange);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisMoreCharts_ClickInPopup_OpensFullChartPicker()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 2)));
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                SelectQuickAnalysisCategory(popup!, 1);
+                await DrainAsync();
+                var pickerButton = GetQuickAnalysisButton(popup!, "QuickAnalysis_chart.more");
+                pickerButton.IsEnabled.Should().BeTrue();
+                pickerButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup!.IsOpen.Should().BeFalse("the full chart picker opens after dismissing Quick Analysis");
+                var dialog = window.OwnedWindows.OfType<Window>().Single(candidate =>
+                    AutomationProperties.GetAutomationId(candidate) == "InsertChartDialog");
+                dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "InsertChartCancelButton")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+                window.OwnedWindows.Should().BeEmpty();
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("QuickAnalysis_format.databars", CfRuleType.DataBar)]
+    [InlineData("QuickAnalysis_format.colorscale", CfRuleType.ColorScale)]
+    [InlineData("QuickAnalysis_format.iconset", CfRuleType.IconSet)]
+    public async Task QuickAnalysisDirectConditionalFormat_ClickInPopup_AppliesRuleToSelectedRange(
+        string automationId,
+        CfRuleType expectedRuleType)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(2));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(3));
+                var selectedRange = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 1));
+                window.Session.SelectRange(selectedRange);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                var formatButton = popup!.Child!.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == automationId);
+                formatButton.IsEnabled.Should().BeTrue();
+                formatButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing a direct conditional format should dismiss Quick Analysis");
+                var rule = sheet.ConditionalFormats.Should().ContainSingle().Subject;
+                rule.RuleType.Should().Be(expectedRuleType);
+                rule.AppliesTo.Should().Be(selectedRange);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData("format.greaterthan", CfRuleType.CellValue, CfOperator.GreaterThan, 0)]
+    [InlineData("format.top10", CfRuleType.Top10, null, 10)]
+    public async Task QuickAnalysisDialogConditionalFormat_AppliesRuleToSelectedRange(
+        string itemId,
+        CfRuleType expectedRuleType,
+        CfOperator? expectedOperator,
+        int expectedRank)
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                for (var row = 1; row <= 3; row++)
+                    sheet.SetCell(new CellAddress(sheet.Id, (uint)row, 1), new NumberValue(row * 10));
+
+                var selectedRange = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 1));
+                window.Session.SelectRange(selectedRange);
+                await window.ApplyQuickAnalysisConditionalFormatItemForTestAsync(
+                    itemId,
+                    probe =>
+                    {
+                        if (itemId == "format.greaterthan")
+                        {
+                            probe.FindControl("ConditionalFormatValue1Box")
+                                .Should().BeOfType<TextBox>().Subject.Text = "15";
+                        }
+
+                        probe.OkButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, probe.OkButton));
+                    });
+
+                var rule = sheet.ConditionalFormats.Should().ContainSingle().Subject;
+                rule.RuleType.Should().Be(expectedRuleType);
+                rule.AppliesTo.Should().Be(selectedRange);
+                if (expectedRuleType == CfRuleType.CellValue)
+                {
+                    rule.Operator.Should().Be(expectedOperator!.Value);
+                    rule.Value1.Should().Be("15", "the entered dialog threshold should be applied");
+                }
+                else if (expectedRuleType == CfRuleType.Top10)
+                {
+                    rule.TopBottomRank.Should().Be(expectedRank);
+                    rule.TopBottomPercent.Should().BeFalse();
+                }
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisTable_ClickInPopup_CreatesStructuredTableForSelection()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                var selectedRange = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 2));
+                window.Session.SelectRange(selectedRange);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                SelectQuickAnalysisCategory(popup!, 3);
+                await DrainAsync();
+                var tableButton = GetQuickAnalysisButton(popup!, "QuickAnalysis_table.table");
+                tableButton.IsEnabled.Should().BeTrue();
+                tableButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing Table should dismiss Quick Analysis before opening its prompt");
+                var dialog = window.OwnedWindows.OfType<Window>().Single();
+                AutomationProperties.GetAutomationId(dialog).Should().Be("CreateTableDialog");
+                var accept = dialog.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault);
+                accept.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                window.OwnedWindows.Should().BeEmpty("accepting the suggested range should close the table prompt");
+                var table = sheet.StructuredTables.Should().ContainSingle().Subject;
+                table.Range.Should().Be(selectedRange);
+                table.HeaderRowCount.GetValueOrDefault(1).Should().Be(1);
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisLineSparklines_ClickInPopup_InsertsOneSparklinePerDataRow()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("North"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("South"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(15));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(12));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new NumberValue(9));
+                var selectedRange = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 3));
+                window.Session.SelectRange(selectedRange);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                SelectQuickAnalysisCategory(popup!, 4);
+                await DrainAsync();
+                var sparklineButton = GetQuickAnalysisButton(popup!, "QuickAnalysis_sparkline.line");
+                sparklineButton.IsEnabled.Should().BeTrue();
+                sparklineButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing Line should dismiss Quick Analysis");
+                sheet.Sparklines.Should().HaveCount(2);
+                sheet.Sparklines.Select(sparkline => sparkline.Location.Col).Should().OnlyContain(column => column == 4);
+                sheet.Sparklines.Select(sparkline => sparkline.Location.Row).Should().BeEquivalentTo([2u, 3u]);
+                sheet.Sparklines.Should().OnlyContain(sparkline => sparkline.DataRange.ColCount == 2);
+                sheet.Sparklines.Select(sparkline => sparkline.GroupId).Distinct().Should().ContainSingle().Which.Should().NotBe(0);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task QuickAnalysisPivotTable_ClickInPopup_CreatesPivotFromSelectedRange()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            Layout(window);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                var selectedRange = new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 2));
+                window.Session.SelectRange(selectedRange);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+
+                var open = typeof(MainWindow).GetMethod("ShowQuickAnalysisDialogAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                await ((Task)open.Invoke(window, null)!).ConfigureAwait(true);
+                var popup = GetPrivateField<Popup>(window, "_quickAnalysisPopup");
+                popup.Should().NotBeNull();
+                SelectQuickAnalysisCategory(popup!, 3);
+                await DrainAsync();
+                var pivotButton = GetQuickAnalysisButton(popup!, "QuickAnalysis_table.pivottable");
+                pivotButton.IsEnabled.Should().BeTrue();
+                pivotButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                popup.IsOpen.Should().BeFalse("choosing PivotTable should dismiss Quick Analysis before opening its prompt");
+                var dialog = window.OwnedWindows.OfType<Window>().Single(candidate =>
+                    AutomationProperties.GetAutomationId(candidate) == "InsertPivotTableDialog");
+                var create = dialog.GetVisualDescendants().OfType<Button>()
+                    .Single(button => AutomationProperties.GetAutomationId(button) == "InsertPivotTableOkButton");
+                create.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainAsync();
+
+                window.OwnedWindows.OfType<Window>().Should().NotContain(dialog);
+                var pivotSheet = window.Session.Workbook.Sheets
+                    .Single(candidate => candidate.Id != sheet.Id && candidate.PivotTables.Count > 0);
+                var pivot = pivotSheet.PivotTables.Should().ContainSingle().Subject;
+                pivot.SourceRange.Should().Be(selectedRange);
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToArray())
+                    owned.Close();
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    private static void Layout(Window window, double width = 1120, double height = 720)
+    {
+        window.Measure(new Size(width, height));
+        window.Arrange(new Rect(0, 0, width, height));
+    }
+
+    private static void SelectQuickAnalysisCategory(Popup popup, int categoryIndex)
+    {
+        var tabs = popup.Child!.GetVisualDescendants().OfType<TabControl>().Single();
+        tabs.Items.Count.Should().BeGreaterThan(categoryIndex,
+            "the fixture should expose the Quick Analysis category needed by this action");
+        tabs.SelectedIndex = categoryIndex;
+    }
+
+    private static Button GetQuickAnalysisButton(Popup popup, string automationId)
+    {
+        var tabs = popup.Child!.GetVisualDescendants().OfType<TabControl>().Single();
+        tabs.SelectedIndex.Should().BeGreaterThanOrEqualTo(0);
+        var selectedTab = (TabItem)tabs.Items[tabs.SelectedIndex]!;
+        var scroll = selectedTab.Content.Should().BeOfType<ScrollViewer>().Subject;
+        var row = scroll.Content.Should().BeOfType<WrapPanel>().Subject;
+        return row.Children.OfType<Button>()
+            .Single(button => AutomationProperties.GetAutomationId(button) == automationId);
     }
 
     private static T? GetPrivateField<T>(object owner, string name) where T : class =>

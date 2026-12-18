@@ -190,6 +190,12 @@ public static partial class ChartRenderer
         var strokeColor = format?.ResolveStrokeColor(theme) is { } stroke
             ? ToMediaColor(stroke)
             : Darken(fillColor, 0.68);
+        if (format?.StrokeAlpha is { } strokeAlpha)
+            strokeColor = Color.FromArgb(
+                (byte)Math.Clamp(Math.Round(strokeAlpha * byte.MaxValue), byte.MinValue, byte.MaxValue),
+                strokeColor.R,
+                strokeColor.G,
+                strokeColor.B);
         var thickness = Math.Clamp(format?.StrokeThickness ?? 1.0, 0.5, 6.0);
         return new DirectChartSeries(
             name,

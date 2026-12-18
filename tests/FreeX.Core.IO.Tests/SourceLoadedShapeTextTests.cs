@@ -10,6 +10,48 @@ namespace FreeX.Core.IO.Tests;
 public sealed class SourceLoadedShapeTextTests
 {
     [Fact]
+    public void FormattedInlineEdit_SurvivesSourcePackageSaveUndoAndRedo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Name = "Shape", Kind = DrawingShapeKind.Rectangle, Anchor = new CellAddress(sheet.Id, 1, 1),
+            ShapeTextDocument = new DrawingShapeTextDocument(
+            [
+                new([new(DrawingShapeTextInlineKind.Run, "Hello ", style: new(Bold: true,
+                         Hyperlink: new DrawingObjectHyperlink("https://example.org/", "External", "tip"))),
+                     new(DrawingShapeTextInlineKind.Run, "world", style: new(Italic: true))])
+            ])
+        });
+        var adapter = new XlsxFileAdapter();
+        using var source = new MemoryStream();
+        adapter.Save(workbook, source);
+        source.Position = 0;
+        var loaded = adapter.Load(source);
+        var loadedSheet = loaded.Sheets.Single();
+        var shape = loadedSheet.DrawingShapes.Single();
+        var context = new TestCommandContext(loaded);
+        var command = new SetDrawingShapeTextCommand(loadedSheet.Id, shape.Id, "Hello brave world", preserveFormatting: true);
+        command.Apply(context).Success.Should().BeTrue();
+        void Check(string expected)
+        {
+            using var saved = new MemoryStream();
+            adapter.Save(loaded, saved);
+            saved.Position = 0;
+            var restored = adapter.Load(saved).Sheets.Single().DrawingShapes.Single();
+            restored.ShapeText.Should().Be(expected);
+            restored.ShapeTextDocument!.Paragraphs.Single().Inlines.Last().Style!.Italic.Should().BeTrue();
+            restored.ShapeTextDocument.Paragraphs.Single().Inlines.First().Style!.Hyperlink!.Target.Should().Be("https://example.org/");
+        }
+        Check("Hello brave world");
+        command.Revert(context);
+        Check("Hello world");
+        command.Apply(context).Success.Should().BeTrue();
+        Check("Hello brave world");
+    }
+
+    [Fact]
     public void EmptyRichDocument_WritesRequiredParagraph()
     {
         var workbook = new Workbook("test");
@@ -74,6 +116,7 @@ public sealed class SourceLoadedShapeTextTests
         var loadedSheet = loaded.Sheets.Single();
         var shape = loadedSheet.DrawingShapes.Single();
         shape.Kind.Should().Be(DrawingShapeKind.Line);
+        shape.CanContainText.Should().BeTrue("the source element is a shape even when its preset is a line");
         shape.ShapeText.Should().Be("Before");
         new SetDrawingShapeTextCommand(loadedSheet.Id, shape.Id, "After").Apply(new TestCommandContext(loaded)).Success.Should().BeTrue();
         shape.IsSourceLoaded = false;

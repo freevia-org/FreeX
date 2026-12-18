@@ -136,11 +136,17 @@ public static class WorkbookPrintWorkflow
                             ? printerOptions
                             : null,
                 };
+                // A shell handoff cannot express page ranges. Prepare the selected pages in
+                // the PDF, then let the shared submission workflow clear the range for the
+                // backend. CUPS receives the full document and its original page ticket.
+                var submissionPdfPlan = printService.RangeAndOrientationHandling == PrintRangeAndOrientationHandling.PreparedPdf
+                    ? PortablePdfExportPlanner.ApplyPageRange(portablePlan, new ExportPageRange(job.FirstPage, job.LastPage))
+                    : portablePlan;
                 var portableExecution = await new PortablePrintSubmissionWorkflow(printService).ExecuteAsync(
                     static (intent, _) => Task.FromResult<PrintSelection?>(intent.RequestedSelection),
                     async (output, _, token) =>
                     {
-                        platformRenderedDocument = await renderPdfAsync(portablePlan, token).ConfigureAwait(true);
+                        platformRenderedDocument = await renderPdfAsync(submissionPdfPlan, token).ConfigureAwait(true);
                         await output.WriteAsync(platformRenderedDocument.DocumentBytes, token).ConfigureAwait(true);
                     },
                     requestedSelection,

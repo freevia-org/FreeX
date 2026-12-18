@@ -209,6 +209,7 @@ public sealed partial class XlsxFileAdapter
                     // the writer can re-emit the asvg:svgBlip extension instead of permanently downgrading
                     // the picture to a flat PNG the first time it is edited.
                     SvgImageBytes = picturePart.SvgImageBytes,
+                    EmbeddedFile = picturePart.EmbeddedFile,
                     // R97-model-drawing-hyperlink-2-2: populate the model's own hyperlink field so a later
                     // clone/paste of this picture (which clears IsSourceLoaded and so can't lean on the
                     // source-package hyperlink re-read in XlsxWorksheetDrawingObjectWriter) still has a
@@ -362,6 +363,7 @@ public sealed partial class XlsxFileAdapter
                 IsWordArt = shapePart.IsWordArt,
                 ShapeTextHasNoFill = shapePart.ShapeTextHasNoFill,
                 WarpPreset = shapePart.WarpPreset,
+                WarpAdjustValues = shapePart.WarpAdjustValues,
                 ShapeTextGradientEndColor = shapePart.ShapeTextGradientEndColor,
                 ShapeTextGradientEndThemeColor = shapePart.ShapeTextGradientEndThemeColor,
                 ShapeTextGradientAngle = shapePart.ShapeTextGradientAngle,
@@ -529,6 +531,7 @@ public sealed partial class XlsxFileAdapter
 
             states.Add(customView.State with { SheetName = sheet.Name });
         }
+        sheet.TextImportSources.AddRange(layout.TextImportSources);
         foreach (var property in layout.CustomProperties)
             sheet.CustomProperties.Add(property);
         sheet.SmartTags = layout.SmartTags;

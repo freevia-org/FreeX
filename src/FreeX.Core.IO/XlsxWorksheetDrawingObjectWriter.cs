@@ -601,6 +601,9 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     new XAttribute("Target", XlsxPackagePath.GetRelationshipTarget(drawingPath, svgMediaPath))));
             }
 
+            var embeddedFileRelId = XlsxPictureEmbeddedFile.Write(
+                archive, drawingPath, picture, drawingRelsXml.Root!, packageRelNs);
+
             LastWrittenPictureMedia.AddOrUpdate(
                 picture,
                 new PictureEmbeddedMediaRecord(mediaPath, svgMediaPath, picture.ImageBytes, contentType, picture.SvgImageBytes));
@@ -613,7 +616,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 drawingNs,
                 relNs,
                 svgRelId,
-                BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name)));
+                BuildObjectHyperlinkElement(picture.Hyperlink, picture.Name),
+                embeddedFileRelId));
         }
 
         void AddTextBoxAnchor(TextBoxModel textBox)
@@ -772,7 +776,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
         XNamespace drawingNs,
         XNamespace relNs,
         string? svgRelId = null,
-        XElement? hlinkClick = null) =>
+        XElement? hlinkClick = null,
+        string? embeddedFileRelId = null) =>
         new(spreadsheetDrawingNs + "oneCellAnchor",
             new XElement(spreadsheetDrawingNs + "from",
                 new XElement(spreadsheetDrawingNs + "col", Math.Max(0, (long)picture.Anchor.Col - 1).ToString(CultureInfo.InvariantCulture)),
@@ -796,7 +801,8 @@ internal static class XlsxWorksheetDrawingObjectWriter
                         // element order is hlinkClick?, hlinkHover?, extLst? -- must precede the decorative
                         // extLst below.
                         hlinkClick,
-                        ToDecorativeExtLst(drawingNs, picture.IsDecorative)),
+                        XlsxPictureEmbeddedFile.AddExtension(ToDecorativeExtLst(drawingNs, picture.IsDecorative),
+                            embeddedFileRelId, picture.EmbeddedFile?.FileName)),
                     new XElement(spreadsheetDrawingNs + "cNvPicPr",
                         ToPictureLocks(drawingNs, picture))),
                 new XElement(spreadsheetDrawingNs + "blipFill",
@@ -1513,7 +1519,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
             _ => "l",
         };
 
-        // bodyPr: include prstTxWarp when a warp preset is preserved (warp rendering deferred).
+        // Preserve the preset and its authored adjustment guides.
         var bodyPrElement = new XElement(drawingNs + "bodyPr",
             new XAttribute("anchor", anchorValue),
             new XAttribute("wrap", wrapValue));
@@ -1526,7 +1532,11 @@ internal static class XlsxWorksheetDrawingObjectWriter
         }
         if (!string.IsNullOrEmpty(shape.WarpPreset))
             bodyPrElement.Add(new XElement(drawingNs + "prstTxWarp",
-                new XAttribute("prst", shape.WarpPreset)));
+                new XAttribute("prst", shape.WarpPreset),
+                shape.WarpAdjustValues is { Count: > 0 } guides
+                    ? new XElement(drawingNs + "avLst", guides.Select(guide =>
+                        new XElement(drawingNs + "gd", new XAttribute("name", guide.Name),
+                            new XAttribute("fmla", guide.Formula)))) : null));
 
         // Split on the \n paragraph separators the reader joins lines with (see
         // ReadShapeTextBodyPlainText) so each line becomes its own <a:p>, preserving multi-line

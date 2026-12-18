@@ -6,6 +6,7 @@ internal sealed record CellEditCompanionSnapshot(
     CellAddress Address,
     Cell? Cell,
     StyleId? StyleOnly,
+    StyleOnlyCellState StyleState,
     bool HadRichTextRuns,
     IReadOnlyList<CellTextRun>? RichTextRuns,
     bool HadHyperlink,
@@ -26,6 +27,7 @@ internal sealed record CellEditCompanionSnapshot(
             address,
             sheet.GetCell(address)?.Clone(),
             sheet.GetStyleOnly(address.Row, address.Col),
+            sheet.CaptureStyleOnlyState(address.Row, address.Col),
             hadRichTextRuns,
             richTextRuns,
             hadHyperlink,
@@ -41,10 +43,7 @@ internal sealed record CellEditCompanionSnapshot(
         if (Cell is null)
         {
             sheet.ClearCell(Address);
-            if (StyleOnly.HasValue)
-                sheet.SetStyleOnly(Address.Row, Address.Col, StyleOnly.Value);
-            else
-                sheet.ClearStyleOnly(Address.Row, Address.Col);
+            sheet.RestoreStyleOnlyState(Address.Row, Address.Col, StyleState);
         }
         else
         {
@@ -96,7 +95,7 @@ internal sealed record CellEditCompanionSnapshot(
         if (Cell is not null && currentCell is not null && !SameCell(Cell, currentCell))
             return false;
 
-        if (Cell is null && !Nullable.Equals(StyleOnly, sheet.GetStyleOnly(Address.Row, Address.Col)))
+        if (Cell is null && StyleState != sheet.CaptureStyleOnlyState(Address.Row, Address.Col))
             return false;
 
         return SameEntry(sheet.RichTextRuns, HadRichTextRuns, RichTextRuns, SameRuns)

@@ -48,7 +48,15 @@ internal static class XlsxChartSeriesFormatReader
             var unmodeledFill = shapeProperties?.Element(DrawingNs + "gradFill")
                 ?? shapeProperties?.Element(DrawingNs + "pattFill");
             if (unmodeledFill is not null)
+            {
                 rawFillXml = unmodeledFill.ToString(SaveOptions.DisableFormatting);
+                // A uniform opacity can be edited in the series pane while retaining the
+                // original gradient or pattern. Distinct stop opacities remain in the XML.
+                var colors = unmodeledFill.Descendants().Where(element => element.Name.Namespace == DrawingNs &&
+                    element.Name.LocalName is "srgbClr" or "schemeClr" or "sysClr" or "scrgbClr" or "hslClr" or "prstClr").ToArray();
+                var opacities = colors.Select(color => XlsxDrawingColorAlpha.ReadFrom(color, DrawingNs)).Distinct().ToArray();
+                if (opacities.Length == 1) fillAlpha = opacities[0];
+            }
         }
 
         var line = shapeProperties?.Element(DrawingNs + "ln");
@@ -59,6 +67,7 @@ internal static class XlsxChartSeriesFormatReader
         var lineFill = line?.Element(DrawingNs + "solidFill");
         CellColor? strokeColor = null;
         WorkbookThemeColorReference? strokeThemeColor = null;
+        var strokeAlpha = lineFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(lineFill, DrawingNs);
         if (lineFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(lineFill, DrawingNs, out var lineThemeColor))
             strokeThemeColor = lineThemeColor;
         else if (lineFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(lineFill, DrawingNs, out var lineColor))
@@ -82,7 +91,8 @@ internal static class XlsxChartSeriesFormatReader
             dashStyle is null &&
             invertIfNegative is null &&
             rawFillXml is null &&
-            fillAlpha is null)
+            fillAlpha is null &&
+            strokeAlpha is null)
         {
             return false;
         }
@@ -99,20 +109,39 @@ internal static class XlsxChartSeriesFormatReader
             NoFill: hasNoFill,
             NoLine: hasNoLine,
             RawFillXml: rawFillXml,
-            FillAlpha: fillAlpha);
+            FillAlpha: fillAlpha,
+            StrokeAlpha: strokeAlpha);
         return true;
     }
 
     public static bool TryReadSeriesLine(XElement series, int seriesIndex, out ChartSeriesFormat format)
     {
         format = default!;
-        var line = series
-            .Element(ChartNs + "spPr")?
-            .Element(DrawingNs + "ln");
+        var shapeProperties = series.Element(ChartNs + "spPr");
+        var line = shapeProperties?.Element(DrawingNs + "ln");
+
+        // Line, scatter, and radar series can carry their fallback/palette line color as a series
+        // solid fill in <c:spPr> (separate from an explicit <a:ln> stroke). Preserve its alpha so
+        // the renderer can apply the authored opacity when no explicit line color overrides it.
+        CellColor? fillColor = null;
+        WorkbookThemeColorReference? fillThemeColor = null;
+        double? fillAlpha = null;
+        var seriesFill = shapeProperties?.Element(DrawingNs + "solidFill");
+        if (seriesFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(seriesFill, DrawingNs, out var seriesFillTheme))
+        {
+            fillThemeColor = seriesFillTheme;
+            fillAlpha = XlsxDrawingColorReader.TryReadFillAlpha(seriesFill, DrawingNs);
+        }
+        else if (seriesFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(seriesFill, DrawingNs, out var seriesFillColor))
+        {
+            fillColor = seriesFillColor;
+            fillAlpha = XlsxDrawingColorReader.TryReadFillAlpha(seriesFill, DrawingNs);
+        }
 
         CellColor? strokeColor = null;
         WorkbookThemeColorReference? strokeThemeColor = null;
         var solidFill = line?.Element(DrawingNs + "solidFill");
+        var strokeAlpha = solidFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(solidFill, DrawingNs);
         if (solidFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(solidFill, DrawingNs, out var themeColor))
             strokeThemeColor = themeColor;
         else if (solidFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
@@ -137,8 +166,6 @@ internal static class XlsxChartSeriesFormatReader
         double? markerSize = null;
         if (int.TryParse(marker?.Element(ChartNs + "size")?.Attribute("val")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var size))
             markerSize = Math.Clamp(size, 1, 30);
-        CellColor? fillColor = null;
-        WorkbookThemeColorReference? fillThemeColor = null;
         var markerFill = marker?
             .Element(ChartNs + "spPr")?
             .Element(DrawingNs + "solidFill");
@@ -146,6 +173,8 @@ internal static class XlsxChartSeriesFormatReader
             fillThemeColor = markerThemeColor;
         else if (markerFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(markerFill, DrawingNs, out var markerColor))
             fillColor = markerColor;
+        if (markerFill is not null)
+            fillAlpha = XlsxDrawingColorReader.TryReadFillAlpha(markerFill, DrawingNs) ?? fillAlpha;
 
         var markerLine = marker?
             .Element(ChartNs + "spPr")?
@@ -153,6 +182,7 @@ internal static class XlsxChartSeriesFormatReader
         CellColor? markerBorderColor = null;
         WorkbookThemeColorReference? markerBorderThemeColor = null;
         var markerLineFill = markerLine?.Element(DrawingNs + "solidFill");
+        var borderAlpha = markerLineFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(markerLineFill, DrawingNs);
         if (markerLineFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(markerLineFill, DrawingNs, out var markerBorderTheme))
             markerBorderThemeColor = markerBorderTheme;
         else if (markerLineFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(markerLineFill, DrawingNs, out var markerBorder))
@@ -174,6 +204,8 @@ internal static class XlsxChartSeriesFormatReader
             markerBorderThemeColor is null &&
             markerBorderThickness is null &&
             smooth is null &&
+            fillAlpha is null &&
+            strokeAlpha is null &&
             !hasNoLine)
         {
             return false;
@@ -193,7 +225,9 @@ internal static class XlsxChartSeriesFormatReader
             MarkerBorderColor: markerBorderColor,
             MarkerBorderThemeColor: markerBorderThemeColor,
             MarkerBorderThickness: markerBorderThickness,
-            NoLine: hasNoLine);
+            NoLine: hasNoLine,
+            FillAlpha: fillAlpha,
+            StrokeAlpha: strokeAlpha);
         return true;
     }
 
@@ -221,6 +255,7 @@ internal static class XlsxChartSeriesFormatReader
             {
                 CellColor? fillColor = null;
                 WorkbookThemeColorReference? fillThemeColor = null;
+                var fillAlpha = XlsxDrawingColorReader.TryReadFillAlpha(solidFill, DrawingNs);
                 if (XlsxDrawingColorReader.TryReadThemeColorReference(solidFill, DrawingNs, out var themeColor))
                     fillThemeColor = themeColor;
                 else if (XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
@@ -230,7 +265,7 @@ internal static class XlsxChartSeriesFormatReader
                 {
                     chart.PointFillColors.RemoveAll(existing =>
                         existing.SeriesIndex == seriesIndex && existing.PointIndex == pointIndex);
-                    chart.PointFillColors.Add(new ChartPointFillFormat(seriesIndex, pointIndex, fillColor, fillThemeColor));
+                    chart.PointFillColors.Add(new ChartPointFillFormat(seriesIndex, pointIndex, fillColor, fillThemeColor, fillAlpha));
                 }
             }
 
@@ -263,6 +298,7 @@ internal static class XlsxChartSeriesFormatReader
         CellColor? fillColor = null;
         WorkbookThemeColorReference? fillThemeColor = null;
         var markerFill = markerShapeProperties?.Element(DrawingNs + "solidFill");
+        var fillAlpha = markerFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(markerFill, DrawingNs);
         if (markerFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(markerFill, DrawingNs, out var markerThemeColor))
             fillThemeColor = markerThemeColor;
         else if (markerFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(markerFill, DrawingNs, out var markerColor))
@@ -272,6 +308,7 @@ internal static class XlsxChartSeriesFormatReader
         CellColor? borderColor = null;
         WorkbookThemeColorReference? borderThemeColor = null;
         var markerLineFill = markerLine?.Element(DrawingNs + "solidFill");
+        var borderAlpha = markerLineFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(markerLineFill, DrawingNs);
         if (markerLineFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(markerLineFill, DrawingNs, out var borderTheme))
             borderThemeColor = borderTheme;
         else if (markerLineFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(markerLineFill, DrawingNs, out var border))
@@ -287,7 +324,7 @@ internal static class XlsxChartSeriesFormatReader
             fillThemeColor is null &&
             borderColor is null &&
             borderThemeColor is null &&
-            borderThickness is null)
+            borderThickness is null && fillAlpha is null && borderAlpha is null)
         {
             return;
         }
@@ -303,7 +340,11 @@ internal static class XlsxChartSeriesFormatReader
             FillThemeColor: fillThemeColor,
             BorderColor: borderColor,
             BorderThemeColor: borderThemeColor,
-            BorderThickness: borderThickness));
+            BorderThickness: borderThickness)
+        {
+            FillAlpha = fillAlpha,
+            BorderAlpha = borderAlpha
+        });
     }
 
     private static ChartMarkerStyle FromXlsxMarkerStyle(string? value) =>

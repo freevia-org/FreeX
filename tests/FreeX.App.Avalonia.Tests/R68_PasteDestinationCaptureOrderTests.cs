@@ -23,15 +23,15 @@ namespace FreeX.App.Avalonia.Tests;
 /// </summary>
 public sealed class R68_PasteDestinationCaptureOrderTests
 {
-    private const string PasteClipboardTextAsyncSignature = "private async Task PasteClipboardTextAsync()";
-    private const string TryPasteClipboardImageAsyncSignature = "private async Task<bool> TryPasteClipboardImageAsync()";
+    private const string PasteClipboardTextAsyncSignature = "private async Task PasteClipboardTextCoreAsync(PasteReplacementContext? replacement)";
+    private const string TryPasteClipboardImageAsyncSignature = "private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)";
 
     [Fact]
     public void PasteClipboardTextAsync_CapturesDestination_AfterTheHtmlAwait_NotBeforeIt()
     {
         var body = ExtractMethodBody(PasteClipboardTextAsyncSignature);
 
-        var htmlAwaitIndex = body.IndexOf("await TryGetClipboardHtmlAsync()", StringComparison.Ordinal);
+        var htmlAwaitIndex = body.IndexOf("await TryGetClipboardHtmlAsync(replacement?.Clipboard)", StringComparison.Ordinal);
         var destinationCaptureIndex = body.IndexOf("var destination = _session.ActiveCell;", StringComparison.Ordinal);
         var pasteCallIndex = body.IndexOf("_session.PasteClipboardTextAtActiveCell(", StringComparison.Ordinal);
 
@@ -61,13 +61,10 @@ public sealed class R68_PasteDestinationCaptureOrderTests
     [Fact]
     public void TryPasteClipboardImageAsync_CapturesDestination_AfterTheBitmapAwait_NotBeforeIt()
     {
-        // ExtractMethodBody itself only matches the NEW parameterless signature -- the OLD signature
-        // accepted a clipboard and destination, so this whole
-        // test fails at signature-lookup before the fix, proving the destination PARAMETER (the
-        // caller used to capture it before awaiting the bitmap read) was removed.
+        // The replacement context carries clipboard state without capturing the destination.
         var body = ExtractMethodBody(TryPasteClipboardImageAsyncSignature);
 
-        var bitmapAwaitIndex = body.IndexOf("await _platformClipboard.ReadImageAsync()", StringComparison.Ordinal);
+        var bitmapAwaitIndex = body.IndexOf("await (replacement?.Clipboard ?? _platformClipboard).ReadImageAsync()", StringComparison.Ordinal);
         var destinationCaptureIndex = body.IndexOf("var destination = _session.ActiveCell;", StringComparison.Ordinal);
         var pasteCallIndex = body.IndexOf("_session.PasteClipboardImageAtActiveCell(", StringComparison.Ordinal);
 
@@ -87,9 +84,9 @@ public sealed class R68_PasteDestinationCaptureOrderTests
 
         body.Should().Contain("UiText.Format(\"MainLoc_PastedPictureAt\", FormatCellReference(destination))");
 
-        // Both call sites must compile against the new (destination-less) signature.
+        // Both call sites use the destination-less signature.
         var source = MainWindowSource();
-        source.Should().Contain("await TryPasteClipboardImageAsync())");
+        source.Should().Contain("await TryPasteClipboardImageAsync(replacement))");
         source.Should().Contain("return await TryPasteClipboardImageAsync();");
     }
 

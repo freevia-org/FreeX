@@ -167,6 +167,23 @@ public sealed class PrintPreviewCellTextPdfParityTests
     }
 
     [Fact]
+    public void GeneralBooleanAndError_CenterInPrintedCells()
+    {
+        var workbook = new Workbook("General alignment");
+        var sheet = workbook.AddSheet("Sheet1");
+        Set(workbook, sheet, 1, 1, new BoolValue(true));
+        Set(workbook, sheet, 2, 1, ErrorValue.DivByZero);
+
+        foreach (var cell in PageLayoutFor(workbook, sheet).Cells.Where(c => c.Row is 1 or 2))
+        {
+            var line = cell.TextLayout!.Lines.Single();
+            (line.X + line.Width / 2).Should().BeApproximately(cell.Bounds.Left + cell.Bounds.Width / 2, 0.001);
+        }
+
+        PageLayoutFor(workbook, sheet).Cells.Count(c => c.Row is 1 or 2).Should().Be(2);
+    }
+
+    [Fact]
     public void MergedArea_CentersTextAcrossTheWholeArea()
     {
         var workbook = new Workbook("Merge");
@@ -223,6 +240,28 @@ public sealed class PrintPreviewCellTextPdfParityTests
         VerticalCovers(columnB, cellA1).Should().BeFalse("the spilled label covers the A|B gridline");
         VerticalCovers(columnB, cellA2).Should().BeFalse("no gridline is printed inside a merged area");
         VerticalCovers(columnB, cellA3).Should().BeTrue("a cell whose text fits keeps its gridline");
+    }
+
+    [Fact]
+    public void DynamicArrayMembersPrintValuesAndConditionalFormatting()
+    {
+        var workbook = new Workbook("Spill");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var member = new CellAddress(sheet.Id, 1, 2);
+        sheet.SetFormula(anchor, "SEQUENCE(1,2)");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new NumberValue(1), new NumberValue(2) } }, 1, 1));
+        sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" }));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.CellValue, Operator = CfOperator.GreaterThan, Value1 = "1",
+            AppliesTo = new GridRange(member, member),
+            FormatIfTrue = new CellStyle { FillColor = new CellColor(255, 0, 0) }
+        });
+
+        var printed = PageLayoutFor(workbook, sheet).Cells.Single(c => c.Row == 1 && c.Column == 2);
+        printed.Text.Should().Be("2.00");
+        printed.Fill.Should().Be(new PresentationRgb(255, 0, 0));
     }
 
     private static PageContentLayout PageLayoutFor(Workbook workbook, Sheet sheet)

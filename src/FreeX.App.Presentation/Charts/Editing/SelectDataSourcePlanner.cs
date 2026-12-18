@@ -27,7 +27,14 @@ public readonly record struct SelectDataSourceResult(
     bool SwitchRowColumn = false,
     IReadOnlyList<int>? PendingSeriesRemovals = null,
     ChartBlankDisplayMode BlankDisplayMode = ChartBlankDisplayMode.Gap,
-    bool ShowDataInHiddenRowsAndColumns = false);
+    bool ShowDataInHiddenRowsAndColumns = false,
+    IReadOnlyDictionary<int, string>? PendingSeriesNameReferences = null,
+    IReadOnlyDictionary<int, string>? PendingSeriesValueReferences = null,
+    IReadOnlyList<(string Name, string Values)>? PendingSeriesAdditions = null,
+    string? PendingCategoryReference = null,
+    IReadOnlyDictionary<int, (string Name, string X, string Y, string? Size)>? PendingXySeriesReferences = null,
+    IReadOnlyList<(string Name, string X, string Y, string? Size)>? PendingXySeriesAdditions = null,
+    IReadOnlyList<ChartStockDataReference>? PendingStockReferences = null);
 
 /// <summary>A shell request to pick a replacement chart data range.</summary>
 public readonly record struct SelectDataSourceRangeSelectionRequest(string CurrentText, bool CollapseDialog = true);
@@ -346,6 +353,64 @@ public static class SelectDataSourcePlanner
         var start = FormatCellRef(startCol, startRow);
         var end = FormatCellRef(endCol, endRow);
         return $"{prefix}{start}:{end}";
+    }
+
+    /// <summary>Builds the dialog lists from the same header and category cells used by the chart.</summary>
+    public static SelectDataSourcePreview BuildCellPreview(
+        GridRange range, bool firstRowIsHeader, bool firstColumnIsCategories, bool seriesInRows,
+        string? sheetName, Func<uint, uint, string> readText,
+        Func<int, string> formatSeriesName, Func<int, string> formatCategoryName,
+        IReadOnlyList<uint>? seriesColumns = null)
+    {
+        ArgumentNullException.ThrowIfNull(readText);
+        var startRow = range.Start.Row;
+        var startCol = range.Start.Col;
+        var endRow = range.End.Row;
+        var endCol = range.End.Col;
+        var dataRow = startRow + (firstRowIsHeader ? 1u : 0u);
+        var dataCol = startCol + (firstColumnIsCategories ? 1u : 0u);
+        if (seriesInRows)
+        {
+            dataRow = startRow + (firstColumnIsCategories ? 1u : 0u);
+            dataCol = startCol + (firstRowIsHeader ? 1u : 0u);
+        }
+
+        if (dataRow > endRow || dataCol > endCol)
+            return new SelectDataSourcePreview([], [], string.Empty);
+
+        // Bound list construction for full-column sources while keeping the first entries usable.
+        const int maxPreviewEntries = 1000;
+        var series = new List<SelectDataSourceSeriesEntry>();
+        var categories = new List<SelectDataSourceCategoryEntry>();
+        var seriesStart = seriesInRows ? dataRow : dataCol;
+        var seriesEnd = seriesInRows ? endRow : endCol;
+        var seriesCount = seriesColumns is not null
+            ? Math.Min(seriesColumns.Count, maxPreviewEntries)
+            : (int)Math.Min((long)seriesEnd - seriesStart + 1, maxPreviewEntries);
+        for (var offset = 0; offset < seriesCount; offset++)
+        {
+            var index = seriesColumns is not null ? seriesColumns[offset] : seriesStart + (uint)offset;
+            var name = !firstRowIsHeader ? string.Empty : seriesInRows
+                ? readText(index, startCol) : readText(startRow, index);
+            var reference = seriesInRows
+                ? FormatRangeReference(sheetName, dataCol, index, endCol, index)
+                : FormatRangeReference(sheetName, index, dataRow, index, endRow);
+            series.Add(new(string.IsNullOrEmpty(name) ? formatSeriesName(series.Count + 1) : name, reference));
+        }
+
+        var categoryStart = seriesInRows ? dataCol : dataRow;
+        var categoryEnd = seriesInRows ? endCol : endRow;
+        for (var index = categoryStart; index <= categoryEnd && categories.Count < maxPreviewEntries; index++)
+        {
+            var label = !firstColumnIsCategories ? string.Empty : seriesInRows
+                ? readText(startRow, index) : readText(index, startCol);
+            categories.Add(new(string.IsNullOrEmpty(label) ? formatCategoryName(categories.Count + 1) : label));
+        }
+
+        var categoryRange = !firstColumnIsCategories ? string.Empty : seriesInRows
+            ? FormatRangeReference(sheetName, dataCol, startRow, endCol, startRow)
+            : FormatRangeReference(sheetName, startCol, dataRow, startCol, endRow);
+        return new SelectDataSourcePreview(series, categories, categoryRange);
     }
 
     // ---- Constants exposed for tests and the view ------------------------------------------------

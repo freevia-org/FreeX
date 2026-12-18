@@ -4,7 +4,7 @@ namespace FreeX.Core.Calc;
 
 public sealed partial class ViewportService
 {
-    private static ConditionalFormatIcon? EvaluateConditionalIcon(
+    internal static ConditionalFormatIcon? EvaluateConditionalIcon(
         Sheet sheet,
         CellAddress addr,
         ScalarValue value,
@@ -100,7 +100,11 @@ public sealed partial class ViewportService
             return ConditionalFormatEvaluationMath.ResolveIconBucket(value, thresholdValues, thresholdComparisons, iconCount);
         }
 
-        return ConditionalFormatEvaluationMath.ResolveInterpolatedIconBucket(value, cache.Min, cache.Max, iconCount);
+        // A rule with explicit thresholds cannot be resolved when a threshold is invalid
+        // or its formula fails. Only an entirely unspecified rule uses the default scale.
+        return rule.IconSetThresholds.Count == 0
+            ? ConditionalFormatEvaluationMath.ResolveInterpolatedIconBucket(value, cache.Min, cache.Max, iconCount)
+            : null;
     }
 
     private static bool TryResolveIconSetThresholds(

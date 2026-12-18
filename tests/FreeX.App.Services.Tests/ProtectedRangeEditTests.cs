@@ -1,0 +1,351 @@
+using FluentAssertions;
+using FreeX.Core.Commands;
+using FreeX.Core.IO;
+using FreeX.Core.Model;
+using FreeX.App.Presentation.TextToColumns;
+using FreeX.App.Presentation.DataAnalysis;
+using FreeX.App.Presentation.Consolidate;
+using FreeX.Core.Calc.AnalysisToolPak;
+
+namespace FreeX.App.Services.Tests;
+
+public sealed class ProtectedRangeEditTests
+{
+    [Fact]
+    public void DataAnalysisChart_RequiresObjectPermissionAndUnlockedOutput()
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        var output = GridRange.Parse("C1:D20", sheet.Id);
+        sheet.AllowEditRanges.Add(output);
+        sheet.AllowEditRangePasswords[output] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        for (uint row = 1; row <= 5; row++) sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+        var plan = DataAnalysisPlanner.CreatePlan(session.Workbook, sheet.Id, new DataAnalysisRequest(AnalysisToolKind.MovingAverage)
+        { InputRange = "A1:A5", Interval = "2", OutputRange = "C1", ChartOutput = true });
+        plan.IsReady.Should().BeTrue(plan.ErrorMessage);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, _) => { prompts++; return "secret"; };
+        session.ExecuteDataAnalysisPlan(plan).Success.Should().BeFalse();
+        prompts.Should().Be(0);
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.EditObjects);
+        session.ExecuteDataAnalysisPlan(plan).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.Charts.Should().NotBeEmpty();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Charts.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void GroupedSort_AuthorizesEverySheetBeforeChangingAnyRows()
+    {
+        var (session, first, original) = CreateProtectedSession();
+        var second = session.Workbook.AddSheet("Second");
+        first.AllowEditRanges.Remove(original);
+        first.AllowEditRangePasswords.Remove(original);
+        foreach (var sheet in new[] { first, second })
+        {
+            var range = GridRange.Parse("A1:A2", sheet.Id);
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+            sheet.IsProtected = true;
+            sheet.ProtectionPermissions.Add(SheetProtectionPermission.Sort);
+            sheet.SetCell(range.Start, new NumberValue(2));
+            sheet.SetCell(range.End, new NumberValue(1));
+        }
+        session.SelectAllVisibleSheets();
+        session.SelectRange(GridRange.Parse("A1:A2", first.Id));
+        var prompted = new List<SheetId>();
+        session.AllowEditRangePasswordResolver = (sheet, _) => { prompted.Add(sheet.Id); return sheet == first ? "secret" : null; };
+        session.SortSelectedRange(true).Success.Should().BeFalse();
+        prompted.Should().BeEquivalentTo(new[] { first.Id, second.Id });
+        first.GetValue(1, 1).Should().Be(new NumberValue(2));
+        second.GetValue(1, 1).Should().Be(new NumberValue(2));
+        session.AllowEditRangePasswordResolver = (_, _) => "secret";
+        session.SortSelectedRange(true).Success.Should().BeTrue();
+        first.GetValue(1, 1).Should().Be(new NumberValue(1));
+        second.GetValue(1, 1).Should().Be(new NumberValue(1));
+    }
+
+    [Fact]
+    public void Sort_RequiresSortPermissionAndUnlocksOnlyThePopulatedRange()
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        var range = GridRange.Parse("A1:A3", sheet.Id);
+        sheet.AllowEditRanges.Add(range);
+        sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        sheet.SetCell(range.Start, new NumberValue(3));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(1));
+        sheet.SetCell(range.End, new NumberValue(2));
+        session.SelectRange(range);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) => { prompts++; requested.Should().Be(range); return "secret"; };
+        session.SortSelectedRange(true).Success.Should().BeFalse();
+        prompts.Should().Be(0);
+
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.Sort);
+        session.AllowEditRangePasswordResolver = (_, _) => null;
+        session.SortSelectedRange(true).Success.Should().BeFalse();
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
+        session.AllowEditRangePasswordResolver = (_, requested) => { prompts++; requested.Should().Be(range); return "secret"; };
+        session.SortSelectedRange(true).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(1));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
+    }
+
+    [Fact]
+    public void Consolidate_UnlocksOnlyDestinationBeforeWriting()
+    {
+        var (session, sheet, destination) = CreateProtectedSession();
+        var source = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(source, new NumberValue(12));
+        var request = new ConsolidateDialogResult([new GridRange(source, source)], destination.Start, ConsolidateFunction.Sum);
+        var plan = ConsolidateApplicationWorkflow.Plan(session.Workbook, request, overwriteConfirmed: true);
+        plan.CanExecute.Should().BeTrue();
+        IWorkbookCommand CreateCommand() => new ConsolidateCommand(request.SourceRanges, request.DestinationCell,
+            request.Function, request.UseTopRowLabels, request.UseLeftColumnLabels, request.CreateLinksToSourceData);
+        session.AllowEditRangePasswordResolver = (_, _) => null;
+        session.ExecuteConsolidate(plan.ApplyPlan!, CreateCommand).Success.Should().BeFalse();
+        sheet.GetCell(destination.Start).Should().BeNull();
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, range) => { prompts++; range.Should().Be(destination); return "secret"; };
+        session.ExecuteConsolidate(plan.ApplyPlan!, CreateCommand).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(12));
+    }
+
+    [Fact]
+    public void TextToColumns_UnlocksDestinationsWithoutPromptingForSource()
+    {
+        var (session, sheet, destination) = CreateProtectedSession();
+        var sourceAddress = new CellAddress(sheet.Id, 2, 1);
+        var source = new GridRange(sourceAddress, sourceAddress);
+        sheet.SetCell(source.Start, new TextValue("East,12"));
+        var options = new TextToColumnsDialogResult(TextToColumnsDelimiterKind.Comma, ",", Destination: destination.Start);
+        session.AllowEditRangePasswordResolver = (_, requested) => { requested.Should().Be(destination); return null; };
+        session.ExecuteTextToColumns(source, options).Success.Should().BeFalse();
+        sheet.GetCell(destination.Start).Should().BeNull();
+
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) => { prompts++; requested.Should().Be(destination); return "secret"; };
+        session.ExecuteTextToColumns(source, options).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.GetValue(1, 1).Should().Be(new TextValue("East"));
+        sheet.GetValue(1, 2).Should().Be(new NumberValue(12));
+        sheet.GetValue(2, 1).Should().Be(new TextValue("East,12"));
+    }
+
+    [Fact]
+    public void DataAnalysis_UnlocksOutputSheetRangeBeforeWriting()
+    {
+        var (session, sheet, original) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(original);
+        sheet.AllowEditRangePasswords.Remove(original);
+        var output = GridRange.Parse("C1:D15", sheet.Id);
+        sheet.AllowEditRanges.Add(output);
+        sheet.AllowEditRangePasswords[output] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Sales"));
+        for (uint row = 2; row <= 5; row++) sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+        var plan = DataAnalysisPlanner.CreatePlan(session.Workbook, sheet.Id, new DataAnalysisRequest(AnalysisToolKind.DescriptiveStatistics)
+        { InputRange = "A1:A5", Labels = true, SummaryStatistics = true, OutputRange = "C1" });
+        plan.IsReady.Should().BeTrue(plan.ErrorMessage);
+        session.AllowEditRangePasswordResolver = (_, _) => "wrong";
+        session.ExecuteDataAnalysisPlan(plan).Success.Should().BeFalse();
+        sheet.GetCell(output.Start).Should().BeNull();
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) => { prompts++; requested.Should().Be(output); return "secret"; };
+        var result = session.ExecuteDataAnalysisPlan(plan);
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        prompts.Should().Be(1);
+        sheet.GetValue(1, 3).Should().Be(new TextValue("Sales"));
+    }
+
+    [Theory]
+    [InlineData(null)]
+    [InlineData("wrong")]
+    public void Entry_DoesNotChangeLockedCellWhenPasswordIsCanceledOrIncorrect(string? password)
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        session.AllowEditRangePasswordResolver = (_, _) => password;
+
+        var result = session.CommitCellText("new");
+
+        result.Success.Should().BeFalse();
+        sheet.GetCell(range.Start).Should().BeNull();
+        sheet.UnlockedAllowEditRanges.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Entry_UnlocksRangeForSessionAndDoesNotPromptAgain()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (promptSheet, promptRange) =>
+        {
+            promptSheet.Should().BeSameAs(sheet);
+            promptRange.Should().Be(range);
+            prompts++;
+            return "secret";
+        };
+
+        session.CommitCellText("first").Success.Should().BeTrue();
+        session.SelectCell(range.End);
+        session.CommitCellText("second").Success.Should().BeTrue();
+
+        prompts.Should().Be(1);
+        sheet.UnlockedAllowEditRanges.Should().Contain(range);
+        sheet.GetCell(range.End)!.Value.Should().Be(new TextValue("second"));
+    }
+
+    [Fact]
+    public void ClearAndPaste_RequestPasswordAndKeepOtherLockedCellsProtected()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, _) => { prompts++; return "secret"; };
+
+        session.PasteExternalTextAtActiveCell("one\ttwo").Success.Should().BeTrue();
+        session.ClearSelectedRangeContents().Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        var outside = new CellAddress(sheet.Id, 2, 1);
+        session.SelectCell(outside);
+        session.CommitCellText("blocked").Success.Should().BeFalse();
+        sheet.GetCell(outside).Should().BeNull();
+    }
+
+    [Fact]
+    public void Fill_RequestsPasswordOnlyForTargets()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.SetCell(range.Start, new TextValue("source"));
+        // The source is in its own protected range. Filling right only needs the target password.
+        sheet.AllowEditRanges.Remove(range);
+        sheet.AllowEditRangePasswords.Remove(range);
+        var sourceRange = new GridRange(range.Start, range.Start);
+        var targetRange = new GridRange(range.End, range.End);
+        sheet.AllowEditRanges.AddRange([sourceRange, targetRange]);
+        sheet.AllowEditRangePasswords[sourceRange] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("source");
+        sheet.AllowEditRangePasswords[targetRange] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("target");
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, requested) => { prompts.Add(requested); return "target"; };
+        session.SelectRange(range);
+
+        session.FillSelectedRange(FillCellsDirection.Right).Success.Should().BeTrue();
+        prompts.Should().Equal(targetRange);
+        sheet.GetCell(range.End)!.Value.Should().Be(new TextValue("source"));
+        sheet.UnlockedAllowEditRanges.Should().NotContain(sourceRange);
+    }
+
+    [Fact]
+    public void Autofill_RequestsPasswordBeforeWriting()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.SetCell(range.Start, new NumberValue(1));
+        var target = new GridRange(range.End, range.End);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, _) => { prompts++; return "secret"; };
+
+        session.AutofillDragRange(new GridRange(range.Start, range.Start), target).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.GetCell(range.End).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void GroupedEntry_RequiresEachSheetsPasswordBeforeEditingAnySheet()
+    {
+        var (session, first, range) = CreateProtectedSession();
+        var second = session.Workbook.AddSheet("Second");
+        var secondRange = new GridRange(
+            new CellAddress(second.Id, 1, 1), new CellAddress(second.Id, 1, 2));
+        second.AllowEditRanges.Add(secondRange);
+        second.AllowEditRangePasswords[secondRange] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("other");
+        second.IsProtected = true;
+        session.SelectAllVisibleSheets();
+        session.SelectCell(range.Start);
+        session.AllowEditRangePasswordResolver = (sheet, _) => sheet == first ? "secret" : null;
+
+        session.CommitCellText("new").Success.Should().BeFalse();
+        first.GetCell(range.Start).Should().BeNull();
+        second.GetCell(secondRange.Start).Should().BeNull();
+
+        session.AllowEditRangePasswordResolver = (sheet, _) => sheet == first ? "secret" : "other";
+        session.CommitCellText("new").Success.Should().BeTrue();
+        first.GetCell(range.Start)!.Value.Should().Be(new TextValue("new"));
+        second.GetCell(secondRange.Start)!.Value.Should().Be(new TextValue("new"));
+    }
+
+    [Fact]
+    public void FlashFill_RequestsOnlyForBlankTargetCells()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(range);
+        sheet.AllowEditRangePasswords.Remove(range);
+        var example = new CellAddress(sheet.Id, 1, 2);
+        var target = new CellAddress(sheet.Id, 2, 2);
+        var exampleRange = new GridRange(example, example);
+        var targetRange = new GridRange(target, target);
+        sheet.AllowEditRanges.AddRange([exampleRange, targetRange]);
+        sheet.AllowEditRangePasswords[exampleRange] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("example");
+        sheet.AllowEditRangePasswords[targetRange] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("target");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("John Smith"));
+        sheet.SetCell(example, new TextValue("John"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Jane Doe"));
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, requested) => { prompts.Add(requested); return "target"; };
+        session.SelectRange(new GridRange(example, target));
+
+        session.FlashFillSelectedRange().Success.Should().BeTrue();
+        prompts.Should().Equal(targetRange);
+        sheet.GetCell(target)!.Value.Should().Be(new TextValue("Jane"));
+    }
+
+    [Fact]
+    public void Move_RequiresSourceAndDestinationPasswordsBeforeChangingCells()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.AllowEditRanges.Remove(range);
+        sheet.AllowEditRangePasswords.Remove(range);
+        var source = new GridRange(range.Start, range.Start);
+        var destination = new GridRange(range.End, range.End);
+        sheet.AllowEditRanges.AddRange([source, destination]);
+        sheet.AllowEditRangePasswords[source] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("source");
+        sheet.AllowEditRangePasswords[destination] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("destination");
+        sheet.SetCell(range.Start, new TextValue("value"));
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts.Add(requested);
+            return requested == source ? "source" : null;
+        };
+
+        session.MoveSelectedRangeTo(source, destination).Success.Should().BeFalse();
+        prompts.Should().Equal(source, destination);
+        sheet.GetCell(range.Start)!.Value.Should().Be(new TextValue("value"));
+        sheet.GetCell(range.End).Should().BeNull();
+
+        session.AllowEditRangePasswordResolver = (_, _) => "destination";
+        session.MoveSelectedRangeTo(source, destination).Success.Should().BeTrue();
+        sheet.GetCell(range.Start).Should().BeNull();
+        sheet.GetCell(range.End)!.Value.Should().Be(new TextValue("value"));
+    }
+
+    private static (WorkbookSession Session, Sheet Sheet, GridRange Range) CreateProtectedSession()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        workbook.ActiveSheetIndex = 0;
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, 2));
+        sheet.AllowEditRanges.Add(range);
+        sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        sheet.IsProtected = true;
+        var session = new WorkbookSessionFactory().Create(
+            new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false),
+            viewportHeight: 240, viewportWidth: 320);
+        session.SelectCell(range.Start);
+        return (session, sheet, range);
+    }
+}

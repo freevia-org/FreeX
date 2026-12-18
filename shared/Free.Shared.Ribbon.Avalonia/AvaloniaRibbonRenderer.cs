@@ -3433,6 +3433,8 @@ public static partial class AvaloniaRibbonRenderer
             return Math.Max(presentation.DesiredSize.Width, WidthHintFor(state));
         }
 
+        public void SetAdaptiveWidth(double width) => Width = Math.Max(0, width);
+
         private bool Supports(RibbonAdaptiveGroupState state, double adaptiveAvailableWidth) =>
             state is RibbonAdaptiveGroupState.Full or RibbonAdaptiveGroupState.Collapsed ||
             _enableIntermediatePresentations &&
@@ -3895,21 +3897,33 @@ public static partial class AvaloniaRibbonRenderer
                 .OrderByDescending(entry => entry.Host.Priority)
                 .ThenBy(entry => entry.Index)
                 .ToList();
-            var states = RibbonAdaptiveLayoutPlanner.Plan(
-                available,
-                orderedHosts
-                    .Select(entry => new RibbonAdaptiveGroup(
+            var groups = orderedHosts
+                .Select(entry => new RibbonAdaptiveGroup(
                         entry.Host.GroupId,
                         entry.Host.FullWidth,
                         entry.Host.MeasureWidth(RibbonAdaptiveGroupState.SmallWithLabels, infinite, available),
                         entry.Host.MeasureWidth(RibbonAdaptiveGroupState.IconOnly, infinite, available),
                         AvaloniaRibbonGroupHost.CollapsedWidth,
                         entry.Host.GroupId))
-                    .ToList(),
+                .ToList();
+            var states = RibbonAdaptiveLayoutPlanner.Plan(
+                available,
+                groups,
                 fixedChromeWidth: nonHostWidth + spacing,
                 scalingPolicy: scalingPolicy);
             for (var index = 0; index < orderedHosts.Count; index++)
+            {
                 orderedHosts[index].Host.LayoutState = states[index];
+                var hostWidth = states[index] switch
+                {
+                    RibbonAdaptiveGroupState.Full => groups[index].FullWidth,
+                    RibbonAdaptiveGroupState.SmallWithLabels => groups[index].SmallWithLabelsWidth,
+                    RibbonAdaptiveGroupState.IconOnly => groups[index].IconOnlyWidth,
+                    RibbonAdaptiveGroupState.Collapsed => groups[index].CollapsedWidth,
+                    _ => groups[index].FullWidth,
+                };
+                orderedHosts[index].Host.SetAdaptiveWidth(hostWidth);
+            }
 
             foreach (var child in children)
                 child.Measure(infinite);

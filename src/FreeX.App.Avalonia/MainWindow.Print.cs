@@ -267,7 +267,9 @@ public sealed partial class MainWindow
             ActiveSheetIndex: ResolveActiveSheetIndex(),
             SelectedRange: selectedRange)
         {
-            GroupedSheetIds = groupedSheetIds
+            GroupedSheetIds = groupedSheetIds,
+            SelectedRanges = scope == WorkbookExportPrintScope.SelectedRange && _session.SelectedRanges.Count > 1
+                ? _session.SelectedRanges.ToArray() : null
         };
     }
 

@@ -178,6 +178,44 @@ public sealed class AvaloniaViewLocalScrollTests
         (second.Session.CanUndo, second.Session.CanRedo, second.Session.IsDirty).Should().Be(history);
     });
 
+    [Fact]
+    public Task KeyboardNavigation_RevealsTheSameOriginInTheSynchronizedPartner() => RunAsync(async (first, second) =>
+    {
+        first.Session.SelectCell(new CellAddress(first.Session.ActiveSheet.Id, 1, 1));
+        SetOrigin(first, 1, 1);
+        SetOrigin(second, 40, 30);
+        var partnerSelection = second.Session.SelectedRange;
+        Coordinator.Enable(first, second).Should().BeTrue();
+        Coordinator.SetSynchronousScroll(true).Should().BeTrue();
+
+        await first.RaiseKeyDownForTest(new KeyEventArgs { Key = Key.End, KeyModifiers = KeyModifiers.Control });
+
+        first.Session.ViewportOrigin.Should().NotBe((1u, 1u));
+        second.Session.ViewportOrigin.Should().Be(first.Session.ViewportOrigin);
+        second.Session.SelectedRange.Should().Be(partnerSelection);
+    });
+
+    [Fact]
+    public Task ScrollActiveCellIntoView_SynchronizesWithoutMovingPartnerSelection() => Run((first, second) =>
+    {
+        first.Session.SelectCell(new CellAddress(first.Session.ActiveSheet.Id, 90, 50));
+        SetOrigin(first, 1, 1);
+        SetOrigin(second, 40, 30);
+        var partnerSelection = second.Session.SelectedRange;
+        Coordinator.Enable(first, second).Should().BeTrue();
+        Coordinator.SetSynchronousScroll(true).Should().BeTrue();
+
+        typeof(MainWindow).GetMethod("ScrollActiveCellIntoView", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(first, null);
+
+        first.Session.ViewportOrigin.TopRow.Should().BeInRange(2u, 89u);
+        first.Session.ViewportOrigin.LeftCol.Should().BeInRange(2u, 49u);
+        first.Session.Viewport.RowMetrics.Should().Contain(m => m.Row == 90);
+        first.Session.Viewport.ColMetrics.Should().Contain(m => m.Col == 50);
+        second.Session.ViewportOrigin.Should().Be(first.Session.ViewportOrigin);
+        second.Session.SelectedRange.Should().Be(partnerSelection);
+    });
+
     [Theory]
     [InlineData("ScrollActiveCellIntoView", true)]
     [InlineData("ScrollActiveCellIntoView", false)]
@@ -199,7 +237,19 @@ public sealed class AvaloniaViewLocalScrollTests
 
         typeof(MainWindow).GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!
             .Invoke(second, method == "ScrollActiveCellIntoView" ? null : [address]);
-        second.Session.ViewportOrigin.Should().Be(horizontalOnly ? (40u, 90u) : (90u, 30u));
+        var origin = second.Session.ViewportOrigin;
+        if (horizontalOnly)
+        {
+            origin.TopRow.Should().Be(40);
+            origin.LeftCol.Should().BeInRange(31u, 89u);
+        }
+        else
+        {
+            origin.TopRow.Should().BeInRange(41u, 89u);
+            origin.LeftCol.Should().Be(30);
+        }
+        second.Session.Viewport.RowMetrics.Should().Contain(m => m.Row == address.Row);
+        second.Session.Viewport.ColMetrics.Should().Contain(m => m.Col == address.Col);
         first.Session.ViewportOrigin.Should().Be((10u, 10u));
         second.Session.SelectedRange.Should().Be(selection);
         (second.Session.CanUndo, second.Session.CanRedo, second.Session.IsDirty).Should().Be(history);

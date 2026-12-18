@@ -9,7 +9,8 @@ public sealed record ChartTypePickerOptionPlan(
     string FallbackDisplayName,
     bool IsRecommended = false,
     ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
-    bool? LineMarkers = null);
+    bool? LineMarkers = null,
+    StockChartSubtype? StockSubtype = null);
 
 public sealed record ChartTypePickerCategoryPlan(
     string NameKey,
@@ -138,9 +139,9 @@ public static class ChartTypePickerPlanner
     /// False drops the Stacked / 100% Stacked / "with Markers" line subtypes (see
     /// <see cref="ChartTypeChangePlanner.GetCategories(bool)"/>).
     /// </param>
-    public static IReadOnlyList<ChartTypePickerCategoryPlan> GetCategories(bool includeLineSubtypes = true)
+    public static IReadOnlyList<ChartTypePickerCategoryPlan> GetCategories(bool includeLineSubtypes = true, bool includeStockSubtypes = false)
     {
-        return ChartTypeChangePlanner.GetCategories(includeLineSubtypes)
+        return ChartTypeChangePlanner.GetCategories(includeLineSubtypes, includeStockSubtypes)
             .Select(category => new ChartTypePickerCategoryPlan(
                 category.NameKey,
                 category.Choices
@@ -225,11 +226,13 @@ public static class ChartTypePickerPlanner
     private static ChartTypePickerOptionPlan CreateOption(ChartTypeChoice choice) =>
         new(
             choice.Type,
-            ChartTypeChangePlanner.DisplayNameKey(choice.Type, choice.LineGrouping, choice.LineMarkers),
+            choice.StockSubtype is { } stock ? ChartTypeChangePlanner.StockSubtypeNameKey(stock)
+                : ChartTypeChangePlanner.DisplayNameKey(choice.Type, choice.LineGrouping, choice.LineMarkers),
             choice.DisplayName,
             RecommendedTypes.Contains(choice.Type) && choice.LineGrouping == ChartLineGrouping.Standard && choice.LineMarkers != true,
             choice.LineGrouping,
-            choice.LineMarkers);
+            choice.LineMarkers,
+            choice.StockSubtype);
 
     private static ChartTypePickerOption CreateOption(
         ChartTypePickerOptionPlan option,

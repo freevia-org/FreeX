@@ -15,6 +15,9 @@ internal sealed class PrintPreviewTextCanvas : Canvas
     private static readonly IBrush SelectionHighlight = new SolidColorBrush(Color.FromRgb(173, 214, 255));
     private readonly List<(int InstructionIndex, SelectableTextBlock Block)> _runs = [];
     private readonly List<SelectableTextBlock> _selectedRuns = [];
+    private readonly Dictionary<int, PreviewTextSource> _sources = [];
+    private string? _matchedText;
+    private readonly List<IDisposable> _ownedResources = [];
     private bool _runsOrdered;
     private TextPosition? _anchor;
     private TextPosition? _selectionEnd;
@@ -23,23 +26,34 @@ internal sealed class PrintPreviewTextCanvas : Canvas
 
     public bool HasSelection => _selectedRuns.Count > 0;
 
+    public void Own(IDisposable resource) => _ownedResources.Add(resource);
+
+    public void ReleaseOwnedResources()
+    {
+        foreach (var resource in _ownedResources)
+            resource.Dispose();
+        _ownedResources.Clear();
+    }
+
     public PrintPreviewTextCanvas()
     {
         Focusable = true;
         Cursor = new Cursor(StandardCursorType.Ibeam);
     }
 
-    public void RegisterText(int instructionIndex, SelectableTextBlock block)
+    public void RegisterText(int instructionIndex, SelectableTextBlock block, PreviewTextSource? source = null)
     {
         block.IsHitTestVisible = false;
         block.Focusable = false;
         block.SelectionBrush = SelectionHighlight;
         _runs.Add((instructionIndex, block));
+        if (source is not null) _sources[instructionIndex] = source;
         _runsOrdered = false;
     }
 
     public string GetSelectedText()
     {
+        if (_matchedText is not null) return _matchedText;
         var text = new StringBuilder();
         double? lastTop = null;
         foreach (var run in _selectedRuns)
@@ -60,7 +74,28 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (run < 0)
             return null;
 
-        SetSelection(new TextPosition(run, match.Start), new TextPosition(run, match.Start + match.Length));
+        if (match.EndInstructionIndex is { } endIndex && match.EndOffset is { } endOffset &&
+            _sources.TryGetValue(match.InstructionIndex, out var source))
+        {
+            ClearSelection();
+            var endRun = _runs.FindIndex(entry => entry.InstructionIndex == endIndex);
+            if (endRun < 0) return null;
+            _anchor = new(run, match.Start);
+            _selectionEnd = new(endRun, endOffset);
+            foreach (var entry in _runs.OrderBy(entry => entry.InstructionIndex))
+            {
+                if (entry.InstructionIndex < match.InstructionIndex || entry.InstructionIndex > endIndex ||
+                    !_sources.TryGetValue(entry.InstructionIndex, out var segment) || segment.GroupIndex != source.GroupIndex)
+                    continue;
+                entry.Block.SelectionStart = entry.InstructionIndex == match.InstructionIndex ? match.Start : 0;
+                entry.Block.SelectionEnd = entry.InstructionIndex == endIndex ? endOffset : entry.Block.Text!.Length;
+                _selectedRuns.Add(entry.Block);
+            }
+            _matchedText = source.Text.Substring(match.SourceStart ?? (source.Offset + match.Start), match.Length);
+            SelectionChanged?.Invoke(this, EventArgs.Empty);
+        }
+        else
+            SetSelection(new TextPosition(run, match.Start), new TextPosition(run, match.Start + match.Length));
         return _runs[run].Block;
     }
 
@@ -111,9 +146,12 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         var bestDistance = double.PositiveInfinity;
         for (var index = 0; index < _runs.Count; index++)
         {
-            var bounds = _runs[index].Block.Bounds;
-            var dx = Math.Max(0, Math.Max(bounds.X - point.X, point.X - bounds.Right));
-            var dy = Math.Max(0, Math.Max(bounds.Y - point.Y, point.Y - bounds.Bottom));
+            var block = _runs[index].Block;
+            var local = this.TranslatePoint(point, block);
+            if (local is not { } p) continue;
+            var bounds = block.Bounds;
+            var dx = Math.Max(0, Math.Max(-p.X, p.X - bounds.Width));
+            var dy = Math.Max(0, Math.Max(-p.Y, p.Y - bounds.Height));
             var distance = dx * dx + dy * dy;
             if (distance >= bestDistance)
                 continue;
@@ -125,8 +163,9 @@ internal sealed class PrintPreviewTextCanvas : Canvas
             return null;
 
         var run = _runs[bestRun].Block;
-        var relativePoint = new Point(point.X - run.Bounds.X, point.Y - run.Bounds.Y);
-        var hit = run.TextLayout.HitTestPoint(relativePoint);
+        var relativePoint = this.TranslatePoint(point, run);
+        if (relativePoint is null) return null;
+        var hit = run.TextLayout.HitTestPoint(relativePoint.Value);
         return new TextPosition(bestRun, hit.TextPosition);
     }
 
@@ -135,6 +174,7 @@ internal sealed class PrintPreviewTextCanvas : Canvas
         if (_anchor == anchor && _selectionEnd == end)
             return;
 
+        _matchedText = null;
         _anchor = anchor;
         _selectionEnd = end;
         foreach (var run in _selectedRuns)

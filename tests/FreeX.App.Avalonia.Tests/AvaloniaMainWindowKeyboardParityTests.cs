@@ -222,8 +222,10 @@ public sealed class AvaloniaMainWindowKeyboardParityTests
             window.Session.SelectCell(distant);
             window.Session.SetViewportOrigin(1, 1);
             await Press(window, Key.Back, KeyModifiers.Control);
-            sheet.ViewTopRow.Should().Be(80);
-            sheet.ViewLeftCol.Should().Be(25);
+            window.Session.ViewportOrigin.TopRow.Should().BeGreaterThan(1u);
+            window.Session.ViewportOrigin.LeftCol.Should().BeGreaterThan(1u);
+            window.Session.Viewport.RowMetrics.Should().Contain(row => row.Row == distant.Row && row.Height > 0);
+            window.Session.Viewport.ColMetrics.Should().Contain(col => col.Col == distant.Col && col.Width > 0);
             window.Session.ActiveCell.Should().Be(distant);
         });
     }

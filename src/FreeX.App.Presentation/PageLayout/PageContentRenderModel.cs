@@ -1,6 +1,8 @@
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.DrawingInteraction;
+using FreeX.App.Presentation.Drawing;
+using FreeX.App.Presentation.Sparklines;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PageLayout;
@@ -64,9 +66,8 @@ public enum PageTextAlignment
 /// page. <see cref="Fill"/> and <see cref="Font"/>'s color already carry the cell's conditional-format
 /// result merged over its raw style (see <see cref="ConditionalFormatRenderEvaluator"/>);
 /// <see cref="DataBar"/>/<see cref="IconSet"/> carry the resolved data-bar/icon-set conditional format
-/// (when the cell's highest-priority matching rule of that kind produced one) for a renderer to paint
-/// as its own overlay glyph -- no current renderer paints them yet, so they render as absent (fill/text
-/// only) until a PDF renderer adds that drawing step.
+/// (when the cell's highest-priority matching rule of that kind produced one) for preview and PDF
+/// renderers to paint as separate overlays.
 /// </summary>
 public sealed record PageCellBlock(
     LayoutRect Bounds,
@@ -82,13 +83,26 @@ public sealed record PageCellBlock(
     IconSetResult? IconSet = null,
     bool HasValidationCircle = false)
 {
+    /// <summary>Whether the icon gutter belongs on the right side of the cell.</summary>
+    public bool IconIsRightToLeft { get; init; }
+
+    /// <summary>Individual outline segments for a merged cell, including style-only members.</summary>
+    public IReadOnlyList<PageCellBorderSegment>? BorderSegments { get; init; }
+
+    /// <summary>Diagonals span the full visible cell or merged rectangle.</summary>
+    public IReadOnlyList<PageCellBorderSegment> DiagonalBorders { get; init; } = [];
+
     /// <summary>
     /// The printed layout of <see cref="Text"/> (lines, baselines, decorations, clip), planned by
     /// <see cref="PrintedCellTextLayoutPlanner"/> -- the same planner the PDF export uses -- in page
     /// pixels. Null when the cell has no text.
     /// </summary>
     public PrintedCellTextLayout? TextLayout { get; init; }
+    public PrintedRichCellTextLayout? RichTextLayout { get; init; }
 }
+
+/// <summary>A resolved border along one constituent cell of a merged range.</summary>
+public readonly record struct PageCellBorderSegment(LayoutPoint Start, LayoutPoint End, PageBorderEdge Edge);
 
 /// <summary>A single straight gridline segment between two pixel-space endpoints.</summary>
 public readonly record struct PageGridLine(LayoutPoint Start, LayoutPoint End);
@@ -98,7 +112,10 @@ public readonly record struct PageGridLine(LayoutPoint Start, LayoutPoint End);
 /// "A"/"AB", or the 1-based row number), and a vertically-centered text origin. Headings are only
 /// produced when print-headings is on.
 /// </summary>
-public sealed record PageHeadingCell(LayoutRect Bounds, string Label, LayoutPoint TextOrigin);
+public sealed record PageHeadingCell(LayoutRect Bounds, string Label, LayoutPoint TextOrigin)
+{
+    public double FontSize { get; init; } = PageContentRenderModelBuilder.PrintFontSize;
+}
 
 /// <summary>
 /// One formatted text run within a header or footer band section.  Each run carries its own styling
@@ -106,6 +123,13 @@ public sealed record PageHeadingCell(LayoutRect Bounds, string Label, LayoutPoin
 /// italic, <c>&amp;"Arial,Bold"</c> font override, <c>&amp;14</c> size, <c>&amp;Krrggbb</c> color).
 /// Multiple runs are concatenated left-to-right to form the visible section text.
 /// </summary>
+public enum HeaderFooterScript
+{
+    Normal,
+    Superscript,
+    Subscript
+}
+
 public sealed record HeaderFooterFormattedRun(
     string Text,
     bool Bold,
@@ -115,7 +139,19 @@ public sealed record HeaderFooterFormattedRun(
     bool Strikethrough,
     string? FontName,
     double? FontSize,
-    PresentationRgb? Color);
+    PresentationRgb? Color,
+    HeaderFooterScript Script = HeaderFooterScript.Normal)
+{
+    public double ResolveFontSize(double defaultSize) =>
+        (FontSize ?? defaultSize) * (Script == HeaderFooterScript.Normal ? 1 : 0.65);
+
+    public double ResolveBaselineShift(double defaultSize) => Script switch
+    {
+        HeaderFooterScript.Superscript => (FontSize ?? defaultSize) * 0.35,
+        HeaderFooterScript.Subscript => -(FontSize ?? defaultSize) * 0.2,
+        _ => 0
+    };
+}
 
 /// <summary>
 /// One header- or footer-band run: its pixel rectangle (one of the three left/center/right thirds),
@@ -128,7 +164,14 @@ public sealed record PageHeaderFooterRun(
     string Text,
     IReadOnlyList<HeaderFooterFormattedRun> FormattedRuns,
     PageTextAlignment Alignment,
-    LayoutPoint TextOrigin);
+    LayoutPoint TextOrigin)
+{
+    public IReadOnlyList<HeaderFooterTextSpan>? TextSpans { get; init; }
+}
+
+public sealed record HeaderFooterTextSpan(
+    string Text, PageTextFont Font, double X, double Baseline, double Width,
+    bool Underline, bool DoubleUnderline, bool Strikethrough);
 
 /// <summary>
 /// R168-presentation-preview-headerfooter-picture-1: one header/footer <c>&amp;G</c> picture resolved
@@ -165,7 +208,15 @@ public sealed record PageTextBoxBlock(
     // border Excel never drew.
     PresentationRgb? Outline,
     double OutlineThickness,
-    PageTextFont Font);
+    PageTextFont Font)
+{
+    public LayoutRect? BodyClip { get; init; }
+    public double RotationDegrees { get; init; }
+    public bool FlipHorizontal { get; init; }
+    public bool FlipVertical { get; init; }
+    public DrawingShapeTextHAlign HorizontalAlignment { get; init; }
+    public DrawingShapeTextVAnchor VerticalAlignment { get; init; }
+}
 
 /// <summary>
 /// One printed worksheet chart resolved into page-space geometry. This first portable object-layer
@@ -176,28 +227,43 @@ public sealed record PageTextBoxBlock(
 public sealed record PageChartBlock(
     Guid Id,
     LayoutRect Bounds,
-    PresentationRgb Fill,
+    PresentationRgb? Fill,
     PresentationRgb Outline,
     double OutlineThickness,
-    IReadOnlyList<PrintChartTextOverlayPlan> TextOverlays);
+    IReadOnlyList<PrintChartTextOverlayPlan> TextOverlays)
+{
+    /// <summary>The printable body on this page when a worksheet chart crosses a page boundary.</summary>
+    public LayoutRect? BodyClip { get; init; }
+}
 
 /// <summary>
-/// One printed worksheet picture (Insert &gt; Pictures, or a raster/non-linked Paste Special &gt;
-/// Picture snapshot) resolved into page-space geometry: its pixel rectangle, the crop fractions to
+/// One printed worksheet picture (Insert &gt; Pictures, or a Paste Special &gt; Picture snapshot)
+/// resolved into page-space geometry: its pixel rectangle, the crop fractions to
 /// apply against the full decoded image (see <see cref="PictureCropRatios"/> -- 0.0-1.0 cut from
 /// each edge, matching <c>PictureModel.CropLeft/Top/Right/Bottom</c>), and the raw encoded image
-/// bytes + content type a renderer paints directly so no platform image-decode type leaks through the
-/// portable model. Only <see cref="FreeX.Core.Model.PictureKind.Image"/> pictures with decoded raster
-/// bytes are resolved -- see <see cref="PagePictureLayoutPlanner"/> for the exact scope (mirrors
-/// <see cref="PageTextBoxBlock"/>'s sibling contract: sub-cell anchor offset and rotation are not
-/// applied here).
+/// bytes + content type for raster pictures, or a <see cref="DrawingPictureGrid"/> for a cell-range
+/// snapshot. No platform image-decode type leaks through the portable model.
 /// </summary>
 public sealed record PagePictureBlock(
     Guid Id,
     LayoutRect Bounds,
     PictureCropRatios Crop,
     byte[] ImageBytes,
-    string ContentType);
+    string ContentType)
+{
+    /// <summary>Cached presentation of an imported OLE object, when this block represents one.</summary>
+    public OleObjectPreviewPlan? OlePreview { get; init; }
+    public double RotationDegrees { get; init; }
+    public bool FlipHorizontal { get; init; }
+    public bool FlipVertical { get; init; }
+    public LayoutRect? BodyClip { get; init; }
+
+    /// <summary>Per-cell data for a non-linked Paste Special &gt; Picture range snapshot.</summary>
+    public DrawingPictureGrid? CellRangeSnapshot { get; init; }
+
+    /// <summary>Reading direction of the sheet containing the picture, for General-aligned snapshot text.</summary>
+    public bool IsRightToLeft { get; init; }
+}
 
 /// <summary>
 /// One "As displayed on sheet" comment annotation resolved into page-space geometry. The host only
@@ -208,6 +274,18 @@ public sealed record PageDisplayedCommentBlock(
     string Text,
     IReadOnlyList<LayoutPoint> IndicatorPoints,
     LayoutRect Bounds);
+
+/// <summary>
+/// One sparkline anchored to a printed worksheet cell. Its bounds already include the desktop
+/// renderer's three-DIP cell inset; shared value and axis-scale data let each preview renderer paint
+/// the same line/column/win-loss geometry and markers as the interactive grid and printed output.
+/// </summary>
+public sealed record PageSparklineBlock(
+    SparklineModel Sparkline,
+    IReadOnlyList<double> Values,
+    LayoutRect Bounds,
+    SparklineAxisScale AxisScale,
+    IReadOnlyList<double>? DateAxisPositions = null);
 
 /// <summary>
 /// The complete, backend-agnostic content of one printed page: the page rectangle, the printable
@@ -238,6 +316,9 @@ public sealed record PageContentLayout(
     public IReadOnlyList<PageOleObjectBlock> OleObjects { get; init; } = [];
     /// <summary>Back-to-front worksheet object order for the drawing layer.</summary>
     public IReadOnlyList<DrawingObjectZOrderEntry> DrawingOrder { get; init; } = [];
+
+    /// <summary>In-cell sparklines anchored within this printed page.</summary>
+    public IReadOnlyList<PageSparklineBlock> Sparklines { get; init; } = [];
 
     /// <summary>Page Setup > Sheet > Black and white: gridlines print black, like the PDF export.</summary>
     public bool PrintBlackAndWhite { get; init; }

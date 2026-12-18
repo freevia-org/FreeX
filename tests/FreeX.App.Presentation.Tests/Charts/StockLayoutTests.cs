@@ -8,6 +8,21 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class StockLayoutTests
 {
     [Fact]
+    public void StockAxesHonorCustomCrossingAndMaximumPlacement()
+    {
+        var chart = Chart(ChartType.Stock, c =>
+        {
+            c.XAxisCrosses = ChartAxisCrosses.Custom;
+            c.XAxisCrossesAt = 15;
+            c.YAxisCrosses = ChartAxisCrosses.Maximum;
+        });
+        var series = StockSeries(0, high: [20, 22], low: [10, 11], close: [15, 16]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [series]));
+        layout.CategoryAxis!.LinePosition.Should().BeApproximately(layout.ValueAxis!.Scale.Transform(15), 0.00001);
+        layout.ValueAxis.Side.Should().Be(AxisSide.Right);
+    }
+
+    [Fact]
     public void High_low_close_produces_one_element_per_category_without_open()
     {
         var chart = Chart(ChartType.Stock, c => c.StockSubtype = StockChartSubtype.HighLowClose);

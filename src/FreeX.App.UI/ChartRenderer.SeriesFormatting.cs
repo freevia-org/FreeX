@@ -175,7 +175,7 @@ public static partial class ChartRenderer
         if (format is null)
             return;
         if (format.ResolveStrokeColor(theme) is { } stroke)
-            series.Color = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            series.Color = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha);
         else if (format.ResolveFillColor(theme) is { } fill)
             series.Color = ApplyFillAlpha(OxyColor.FromRgb(fill.R, fill.G, fill.B), format.FillAlpha);
         if (format.StrokeThickness is { } thickness)
@@ -223,7 +223,7 @@ public static partial class ChartRenderer
         }
         else if (format.ResolveStrokeColor(theme) is { } stroke)
         {
-            series.StrokeColor = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            series.StrokeColor = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha);
         }
         if (!format.NoLine && format.StrokeThickness is { } thickness)
             series.StrokeThickness = thickness;
@@ -252,7 +252,7 @@ public static partial class ChartRenderer
         }
         else if (format.ResolveStrokeColor(theme) is { } stroke)
         {
-            series.StrokeColor = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            series.StrokeColor = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha);
         }
         if (!format.NoLine && format.StrokeThickness is { } thickness)
             series.StrokeThickness = thickness;
@@ -288,7 +288,7 @@ public static partial class ChartRenderer
         if (format is null)
             return;
         if (format.ResolveStrokeColor(theme) is { } stroke)
-            series.Stroke = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            series.Stroke = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha);
         if (format.StrokeThickness is { } thickness)
             series.StrokeThickness = thickness;
     }
@@ -447,7 +447,7 @@ public static partial class ChartRenderer
         if (format is null)
             return;
         if (format.ResolveStrokeColor(theme) is { } stroke)
-            series.Color = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            series.Color = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha);
         if (format.ResolveFillColor(theme) is { } fill)
             series.Fill = ApplyFillAlpha(OxyColor.FromRgb(fill.R, fill.G, fill.B), format.FillAlpha);
         if (format.StrokeThickness is { } thickness)
@@ -482,14 +482,16 @@ public static partial class ChartRenderer
         // Excel's legend swatch for a scatter-with-lines series is a short line through the marker.
         if (source is ConnectedScatterSeries connected)
         {
-            connected.LegendLineColor = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            connected.LegendLineColor = ApplyFillAlpha(
+                OxyColor.FromRgb(stroke.R, stroke.G, stroke.B),
+                format.StrokeAlpha);
             connected.LegendLineThickness = format.StrokeThickness ?? 2;
         }
 
         var line = new PolylineAnnotation
         {
             Layer = AnnotationLayer.BelowSeries,
-            Color = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B),
+            Color = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha),
             StrokeThickness = format.StrokeThickness ?? 2,
             LineStyle = format.DashStyle is { } dash ? ToOxyLineStyle(dash) : LineStyle.Solid,
             LineJoin = LineJoin.Round,
@@ -540,7 +542,7 @@ public static partial class ChartRenderer
         if (format.ResolveFillColor(theme) is { } fill)
             series.MarkerFill = ApplyFillAlpha(OxyColor.FromRgb(fill.R, fill.G, fill.B), format.FillAlpha);
         if (format.ResolveStrokeColor(theme) is { } stroke)
-            series.MarkerStroke = OxyColor.FromRgb(stroke.R, stroke.G, stroke.B);
+            series.MarkerStroke = ApplyFillAlpha(OxyColor.FromRgb(stroke.R, stroke.G, stroke.B), format.StrokeAlpha);
         if (format.StrokeThickness is { } thickness)
             series.MarkerStrokeThickness = thickness;
         if (format.MarkerStyle is { } markerStyle)
@@ -645,12 +647,8 @@ public static partial class ChartRenderer
         color is { } value ? OxyColor.FromRgb(value.R, value.G, value.B) : null;
 
     /// <summary>
-    /// Applies a series' authored fill transparency (<see cref="ChartSeriesFormat.FillAlpha"/> --
-    /// the &lt;a:alpha&gt; child of the series fill's &lt;a:srgbClr&gt;/&lt;a:schemeClr&gt;, a 0..1
-    /// opacity fraction) to an already-resolved fill <see cref="OxyColor"/>. R91 wired this value
-    /// through the reader and writer so it round-trips on save, but no renderer ever consumed it --
-    /// a semi-transparent series fill always drew fully opaque. Null (no authored &lt;a:alpha&gt;,
-    /// the common case) leaves the color untouched.
+    /// Applies an authored fill or stroke opacity fraction (0..1) to an already-resolved color.
+    /// Null means no authored &lt;a:alpha&gt; transform and leaves the color untouched.
     /// </summary>
     private static OxyColor ApplyFillAlpha(OxyColor color, double? fillAlpha) =>
         fillAlpha is { } alpha

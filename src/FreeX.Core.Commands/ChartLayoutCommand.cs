@@ -2,6 +2,68 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
+public sealed record ChartAxisPositionSettings(
+    ChartAxisCrosses? Crosses, double? CrossesAt, bool? ReverseOrder)
+{
+    public static ChartAxisPositionSettings Read(ChartModel chart, bool horizontal, bool secondary = false) =>
+        secondary ? new(chart.SecondaryAxisCrosses, chart.SecondaryAxisCrossesAt, chart.SecondaryAxisReverseOrder)
+        : horizontal ? new(chart.XAxisCrosses, chart.XAxisCrossesAt, chart.XAxisReverseOrder)
+        : new(chart.YAxisCrosses, chart.YAxisCrossesAt, chart.YAxisReverseOrder);
+
+    public void Apply(ChartModel chart, bool horizontal, bool secondary = false)
+    {
+        if (secondary)
+        {
+            chart.SecondaryAxisCrosses = Crosses;
+            chart.SecondaryAxisCrossesAt = CrossesAt;
+            chart.SecondaryAxisReverseOrder = ReverseOrder;
+        }
+        else if (horizontal)
+        {
+            chart.XAxisCrosses = Crosses ?? ChartAxisCrosses.AutoZero;
+            chart.XAxisCrossesAt = CrossesAt;
+            chart.XAxisReverseOrder = ReverseOrder ?? false;
+        }
+        else
+        {
+            chart.YAxisCrosses = Crosses ?? ChartAxisCrosses.AutoZero;
+            chart.YAxisCrossesAt = CrossesAt;
+            chart.YAxisReverseOrder = ReverseOrder ?? false;
+        }
+    }
+}
+
+public sealed record ChartAxisDisplayUnitSettings(
+    ChartAxisDisplayUnit? Unit, double? CustomUnit, bool ShowLabel)
+{
+    public static ChartAxisDisplayUnitSettings Read(ChartModel chart, bool horizontal, bool secondary = false) =>
+        secondary ? new(chart.SecondaryAxisDisplayUnit, chart.SecondaryAxisCustomDisplayUnit, chart.ShowSecondaryAxisDisplayUnitLabel)
+        : horizontal ? new(chart.XAxisDisplayUnit, chart.XAxisCustomDisplayUnit, chart.ShowXAxisDisplayUnitLabel)
+        : new(chart.YAxisDisplayUnit, chart.YAxisCustomDisplayUnit, chart.ShowYAxisDisplayUnitLabel);
+
+    public void Apply(ChartModel chart, bool horizontal, bool secondary = false)
+    {
+        if (secondary)
+        {
+            chart.SecondaryAxisDisplayUnit = Unit;
+            chart.SecondaryAxisCustomDisplayUnit = CustomUnit;
+            chart.ShowSecondaryAxisDisplayUnitLabel = ShowLabel;
+        }
+        else if (horizontal)
+        {
+            chart.XAxisDisplayUnit = Unit;
+            chart.XAxisCustomDisplayUnit = CustomUnit;
+            chart.ShowXAxisDisplayUnitLabel = ShowLabel;
+        }
+        else
+        {
+            chart.YAxisDisplayUnit = Unit;
+            chart.YAxisCustomDisplayUnit = CustomUnit;
+            chart.ShowYAxisDisplayUnitLabel = ShowLabel;
+        }
+    }
+}
+
 public sealed record ChartLayoutOptions(
     string? Title = null,
     string? XAxisTitle = null,
@@ -161,6 +223,7 @@ public sealed record ChartLayoutOptions(
     // itself (from options.LegendPosition being non-null), it does not read this back out of options.
     bool? LegendPositionExplicit = null)
 {
+    public ChartAxisLabelAlignment? XAxisLabelAlignment { get; init; }
     public int? ThreeDRotationX { get; init; }
     public int? ThreeDHeightPercent { get; init; }
     public int? ThreeDRotationY { get; init; }
@@ -177,6 +240,14 @@ public sealed record ChartLayoutOptions(
     public ChartDataLabelNumberFormat? SecondaryAxisNumberFormat { get; init; }
     public bool ClearSecondaryAxisBounds { get; init; }
 
+    // A settings value can explicitly clear the unit and custom divisor.
+    public ChartAxisDisplayUnitSettings? XAxisDisplayUnits { get; init; }
+    public ChartAxisDisplayUnitSettings? YAxisDisplayUnits { get; init; }
+    public ChartAxisDisplayUnitSettings? SecondaryAxisDisplayUnits { get; init; }
+    public ChartAxisPositionSettings? XAxisPosition { get; init; }
+    public ChartAxisPositionSettings? YAxisPosition { get; init; }
+    public ChartAxisPositionSettings? SecondaryAxisPosition { get; init; }
+
     /// <summary>Manual (dragged) position of the chart title; null leaves it unchanged. Init-only so the positional constructor stays binary-compatible.</summary>
     public ChartManualLayoutModel? TitleLayout { get; init; }
 
@@ -191,6 +262,11 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Manual (dragged) position of the value axis title; null leaves it unchanged.</summary>
     public ChartManualLayoutModel? YAxisTitleLayout { get; init; }
+    public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; init; }
+    internal string? SecondaryAxisTitleVerbatimXml { get; init; }
+    public double? SecondaryAxisTitleFontSize { get; init; }
+    public double? SecondaryAxisLabelFontSize { get; init; }
+    public double? SecondaryAxisLabelAngle { get; init; }
 
     /// <summary>Manual layouts to drop back to automatic placement (Excel's Reset to Match Style).</summary>
     public ChartManualLayoutTargets ClearManualLayouts { get; init; }
@@ -205,6 +281,9 @@ public sealed record ChartLayoutOptions(
 
     /// <summary>Error-bar counterpart of <see cref="TrendlineTargetSeriesIndex"/>.</summary>
     public int? ErrorBarTargetSeriesIndex { get; init; }
+
+    /// <summary>Replaces custom error-bar references and their cached values.</summary>
+    public ChartErrorBarRanges? ErrorBarRanges { get; init; }
 
     /// <summary>Replaces the per-series trendline entries wholesale (also the undo snapshot); null leaves them unchanged.</summary>
     public IReadOnlyList<ChartSeriesTrendline>? SeriesTrendlines { get; init; }
@@ -226,6 +305,7 @@ public enum ChartManualLayoutTargets
     PlotArea = 4,
     XAxisTitle = 8,
     YAxisTitle = 16,
+    SecondaryAxisTitle = 32,
 }
 
 public sealed partial class SetChartLayoutCommand : IWorkbookCommand
@@ -459,7 +539,19 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisLabelTextThemeColor: chart.YAxisLabelTextThemeColor,
             LegendPositionExplicit: chart.LegendPositionExplicit)
         {
+            XAxisPosition = ChartAxisPositionSettings.Read(chart, true),
+            YAxisPosition = ChartAxisPositionSettings.Read(chart, false),
+            SecondaryAxisPosition = ChartAxisPositionSettings.Read(chart, false, true),
+            XAxisDisplayUnits = ChartAxisDisplayUnitSettings.Read(chart, true),
+            YAxisDisplayUnits = ChartAxisDisplayUnitSettings.Read(chart, false),
+            SecondaryAxisDisplayUnits = ChartAxisDisplayUnitSettings.Read(chart, false, true),
+            XAxisLabelAlignment = chart.XAxisLabelAlignment,
             SecondaryAxisTitle = chart.SecondaryAxisTitle,
+            SecondaryAxisTitleLayout = chart.SecondaryAxisTitleLayout,
+            SecondaryAxisTitleVerbatimXml = chart.SecondaryAxisTitleVerbatimXml,
+            SecondaryAxisTitleFontSize = chart.SecondaryAxisTitleFontSize,
+            SecondaryAxisLabelFontSize = chart.SecondaryAxisLabelFontSize,
+            SecondaryAxisLabelAngle = chart.SecondaryAxisLabelAngle,
             SecondaryAxisMinimum = chart.SecondaryAxisMinimum,
             SecondaryAxisMaximum = chart.SecondaryAxisMaximum,
             SecondaryAxisMajorUnit = chart.SecondaryAxisMajorUnit,
@@ -473,6 +565,8 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             YAxisTitleLayout = chart.YAxisTitleLayout,
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
+            ErrorBarRanges = new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,
+                chart.ErrorBarPlusRangeCacheXml, chart.ErrorBarMinusRangeCacheXml),
             SurfaceBandFormats = chart.SurfaceBandFormats
                 .Select(band => new ChartSurfaceBandFormatModel(band.Index, new ChartSurfaceFormatModel
                 {

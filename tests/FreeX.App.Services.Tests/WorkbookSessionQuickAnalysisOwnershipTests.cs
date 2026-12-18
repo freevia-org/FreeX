@@ -31,6 +31,50 @@ public sealed class WorkbookSessionQuickAnalysisOwnershipTests
     }
 
     [Fact]
+    public void ExecuteQuickAnalysisTotal_AppliesToEveryAreaInOneUndo()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = Range(sheet.Id, 1, 1, 2, 2);
+        var second = Range(sheet.Id, 5, 5, 6, 6);
+        SeedNumericRange(sheet, first);
+        SeedNumericRange(sheet, second);
+        session.SelectRanges(second, [second, first]);
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, "total.sum"));
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.AppliedItemCount.Should().Be(4);
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 3))!.FormulaText.Should().Be("SUM(A2:B2)");
+        sheet.GetCell(new CellAddress(sheet.Id, 6, 7))!.FormulaText.Should().Be("SUM(E6:F6)");
+        session.ActiveCell.Should().Be(new CellAddress(sheet.Id, 6, 7));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 3)).Should().BeNull();
+        sheet.GetCell(new CellAddress(sheet.Id, 6, 7)).Should().BeNull();
+        session.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ExecuteQuickAnalysisTotal_RejectsDestinationInsideAnotherAreaWithoutEditing()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = Range(sheet.Id, 1, 1, 2, 2);
+        var second = Range(sheet.Id, 2, 3, 3, 4);
+        SeedNumericRange(sheet, first);
+        SeedNumericRange(sheet, second);
+        session.SelectRanges(first, [first, second]);
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, "total.sum"));
+
+        result.Success.Should().BeFalse();
+        result.Failure.Should().Be(QuickAnalysisWorkbookOperationFailure.InvalidOperation);
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 3)).Should().BeNull();
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 3))!.Value.Should().Be(new NumberValue(6));
+        session.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
     public void ExecuteQuickAnalysisSparklines_OwnsHeaderDetectionAndCommandSequence()
     {
         using var session = new WorkbookSessionFactory().CreateNew(240, 320);
@@ -54,6 +98,50 @@ public sealed class WorkbookSessionQuickAnalysisOwnershipTests
             new CellAddress(sheet.Id, 2, 3),
             new CellAddress(sheet.Id, 3, 3));
         sheet.Sparklines.Should().OnlyContain(sparkline => sparkline.Kind == SparklineKind.Line);
+    }
+
+    [Fact]
+    public void ExecuteQuickAnalysisSparklines_AppliesToEveryAreaWithSeparateGroupsAndOneUndo()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = Range(sheet.Id, 1, 1, 3, 2);
+        var second = Range(sheet.Id, 5, 5, 7, 6);
+        SeedNumericRange(sheet, first);
+        SeedNumericRange(sheet, second);
+        session.SelectRanges(first, [first, second]);
+
+        var result = session.ExecuteQuickAnalysisSparklines(Operation(session, "sparkline.line"));
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.AppliedItemCount.Should().Be(6);
+        var firstGroup = sheet.Sparklines.Where(item => item.Location.Col == 3).ToArray();
+        var secondGroup = sheet.Sparklines.Where(item => item.Location.Col == 7).ToArray();
+        firstGroup.Should().HaveCount(3);
+        secondGroup.Should().HaveCount(3);
+        firstGroup.Select(item => item.GroupId).Distinct().Should().ContainSingle();
+        secondGroup.Select(item => item.GroupId).Distinct().Should().ContainSingle();
+        firstGroup[0].GroupId.Should().NotBe(secondGroup[0].GroupId);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Sparklines.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ExecuteQuickAnalysisSparklines_RejectsOverlapWithoutEditing()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = Range(sheet.Id, 1, 1, 2, 2);
+        var second = Range(sheet.Id, 2, 3, 3, 4);
+        SeedNumericRange(sheet, first);
+        SeedNumericRange(sheet, second);
+        session.SelectRanges(first, [first, second]);
+
+        var result = session.ExecuteQuickAnalysisSparklines(Operation(session, "sparkline.line"));
+
+        result.Success.Should().BeFalse();
+        sheet.Sparklines.Should().BeEmpty();
+        session.CanUndo.Should().BeFalse();
     }
 
     [Fact]

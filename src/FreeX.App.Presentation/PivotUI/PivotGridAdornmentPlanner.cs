@@ -825,7 +825,7 @@ public static class PivotGridAdornmentPlanner
         {
             for (var col = pivotTable.SourceRange.Start.Col; col <= pivotTable.SourceRange.End.Col; col++)
             {
-                var value = sourceSheet.GetCell(pivotTable.SourceRange.Start.Row, col)?.Value;
+                var value = sourceSheet.GetValue(pivotTable.SourceRange.Start.Row, col);
                 headers.Add(value is TextValue text && !string.IsNullOrWhiteSpace(text.Value)
                     ? text.Value
                     : $"Field{headers.Count + 1}");

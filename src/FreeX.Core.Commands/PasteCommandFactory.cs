@@ -249,6 +249,41 @@ public static class PasteCommandFactory
             return new RejectedWorkbookCommand("Paste", "Paste destination range is outside the worksheet bounds.");
         }
 
+        if (sourceAreas is { Count: > 1 })
+        {
+            // Each selected area has its own paste footprint. Clearing validation, comments
+            // or conditional formats across the bounding rectangle would also erase the gaps.
+            if ((long)targetRows * targetCols > MaxTiledPasteCellCount &&
+                (targetRows > pasteRows || targetCols > pasteCols))
+                return new RejectedWorkbookCommand("Paste", "Paste destination is too large to fill with the copied cells.");
+
+            var areaCommands = new List<IWorkbookCommand>();
+            // Read trailing areas first when a same-sheet paste shifts into the source.
+            // Comments and validation are read from the sheet when each command applies.
+            var orderedAreas = destination.Sheet == sourceRange.Start.Sheet && !options.Transpose
+                ? sourceAreas
+                    .OrderBy(area => destination.Row > sourceRange.Start.Row ? -(long)area.Start.Row : area.Start.Row)
+                    .ThenBy(area => destination.Col > sourceRange.Start.Col ? -(long)area.Start.Col : area.Start.Col)
+                    .ToArray()
+                : sourceAreas.ToArray();
+            foreach (var tile in PastePlacementPolicy.EnumerateTileAnchors(
+                         sourceRange, destination, destinationRange, options.Transpose))
+            {
+                foreach (var area in orderedAreas)
+                {
+                    var areaDestination = PastePlacementPolicy.MapAddress(area.Start, sourceRange, tile, options.Transpose);
+                    var areaCells = sourceCells.Where(cell => area.Contains(cell.Source)).ToArray();
+                    areaCommands.Add(CreateInternalPasteCommand(
+                        workbook, targetSheetId, area, areaCells,
+                        new GridRange(areaDestination, areaDestination), mode, options,
+                        mergeConditionalFormats: mergeConditionalFormats,
+                        sourceSheetOverride: sourceSheetOverride,
+                        sourceWorkbookOverride: sourceWorkbookOverride));
+                }
+            }
+            return new CompositeWorkbookCommand("Paste", areaCommands);
+        }
+
         var targetSheet = workbook.GetSheet(targetSheetId);
         var activeSheetName = targetSheet?.Name ?? "";
         // external-refs-F1: sourceSheet stays the ORDINARY destination-workbook lookup -- it also
@@ -609,19 +644,19 @@ public static class PasteCommandFactory
                         targetSheetId, sourceRange, destination, specialFootprint, options.Transpose, sourceAreas));
                 }
 
-                var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange);
+                var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
                 if (picturesToCarry.Count > 0)
                     specialExtraCommands.Add(new PastePicturesCommand(targetSheetId, sourceRange, destination, picturesToCarry, options.Transpose));
 
-                var shapesToCarry = FindShapesAnchoredIn(sourceSheet, sourceRange);
+                var shapesToCarry = FindShapesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
                 if (shapesToCarry.Count > 0)
                     specialExtraCommands.Add(new PasteShapesCommand(targetSheetId, sourceRange, destination, shapesToCarry, options.Transpose));
 
-                var textBoxesToCarry = FindTextBoxesAnchoredIn(sourceSheet, sourceRange);
+                var textBoxesToCarry = FindTextBoxesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
                 if (textBoxesToCarry.Count > 0)
                     specialExtraCommands.Add(new PasteTextBoxesCommand(targetSheetId, sourceRange, destination, textBoxesToCarry, options.Transpose));
 
-                var chartsToCarry = FindChartsAnchoredIn(sourceSheet, sourceRange);
+                var chartsToCarry = FindChartsAnchoredIn(sourceSheet, sourceRange, sourceAreas);
                 if (chartsToCarry.Count > 0)
                 {
                     specialExtraCommands.Add(new PasteChartsCommand(
@@ -797,19 +832,19 @@ public static class PasteCommandFactory
             if (sourceSheet is not null)
                 extraCommands.Add(new PasteDataValidationCommand(targetSheetId, sourceRange, destination, transpose: false, sourceAreas));
 
-            var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange);
+            var picturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (picturesToCarry.Count > 0)
                 extraCommands.Add(new PastePicturesCommand(targetSheetId, sourceRange, destination, picturesToCarry, transpose: false));
 
-            var shapesToCarry = FindShapesAnchoredIn(sourceSheet, sourceRange);
+            var shapesToCarry = FindShapesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (shapesToCarry.Count > 0)
                 extraCommands.Add(new PasteShapesCommand(targetSheetId, sourceRange, destination, shapesToCarry, transpose: false));
 
-            var textBoxesToCarry = FindTextBoxesAnchoredIn(sourceSheet, sourceRange);
+            var textBoxesToCarry = FindTextBoxesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (textBoxesToCarry.Count > 0)
                 extraCommands.Add(new PasteTextBoxesCommand(targetSheetId, sourceRange, destination, textBoxesToCarry, transpose: false));
 
-            var chartsToCarry = FindChartsAnchoredIn(sourceSheet, sourceRange);
+            var chartsToCarry = FindChartsAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (chartsToCarry.Count > 0)
             {
                 extraCommands.Add(new PasteChartsCommand(
@@ -1216,7 +1251,7 @@ public static class PasteCommandFactory
             // comments are already tiled just above.
             // R92-cmd-paste-floating-objects: tiled counterparts for the other anchored-object kinds,
             // mirroring the non-tiled generalization above.
-            var tiledPicturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange);
+            var tiledPicturesToCarry = FindPicturesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (tiledPicturesToCarry.Count > 0)
             {
                 tiledExtraCommands.Add(new PastePicturesCommand(
@@ -1227,7 +1262,7 @@ public static class PasteCommandFactory
                     options.Transpose));
             }
 
-            var tiledShapesToCarry = FindShapesAnchoredIn(sourceSheet, sourceRange);
+            var tiledShapesToCarry = FindShapesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (tiledShapesToCarry.Count > 0)
             {
                 tiledExtraCommands.Add(new PasteShapesCommand(
@@ -1238,7 +1273,7 @@ public static class PasteCommandFactory
                     options.Transpose));
             }
 
-            var tiledTextBoxesToCarry = FindTextBoxesAnchoredIn(sourceSheet, sourceRange);
+            var tiledTextBoxesToCarry = FindTextBoxesAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (tiledTextBoxesToCarry.Count > 0)
             {
                 tiledExtraCommands.Add(new PasteTextBoxesCommand(
@@ -1249,7 +1284,7 @@ public static class PasteCommandFactory
                     options.Transpose));
             }
 
-            var tiledChartsToCarry = FindChartsAnchoredIn(sourceSheet, sourceRange);
+            var tiledChartsToCarry = FindChartsAnchoredIn(sourceSheet, sourceRange, sourceAreas);
             if (tiledChartsToCarry.Count > 0)
             {
                 tiledExtraCommands.Add(new PasteChartsCommand(
@@ -1348,28 +1383,28 @@ public static class PasteCommandFactory
     /// carry along with the copied cells/formats, matching real Excel's "copy the object anchored
     /// in the selection" behavior.
     /// </summary>
-    private static List<PictureModel> FindPicturesAnchoredIn(Sheet? sheet, GridRange sourceRange) =>
+    private static List<PictureModel> FindPicturesAnchoredIn(Sheet? sheet, GridRange sourceRange, IReadOnlyList<GridRange>? sourceAreas) =>
         sheet is null
             ? []
-            : sheet.Pictures.Where(picture => sourceRange.Contains(picture.Anchor)).ToList();
+            : sheet.Pictures.Where(picture => IsCopiedAnchor(sourceRange, sourceAreas, picture.Anchor)).ToList();
 
     /// <summary>
     /// R92-cmd-paste-floating-objects: DrawingShape (rectangle/arrow/connector/WordArt/etc) analogue
     /// of <see cref="FindPicturesAnchoredIn"/> -- DrawingShapeModel carries the same cell-anchored
     /// <c>Anchor</c> shape as PictureModel, so the same containment check applies unchanged.
     /// </summary>
-    private static List<DrawingShapeModel> FindShapesAnchoredIn(Sheet? sheet, GridRange sourceRange) =>
+    private static List<DrawingShapeModel> FindShapesAnchoredIn(Sheet? sheet, GridRange sourceRange, IReadOnlyList<GridRange>? sourceAreas) =>
         sheet is null
             ? []
-            : sheet.DrawingShapes.Where(shape => sourceRange.Contains(shape.Anchor)).ToList();
+            : sheet.DrawingShapes.Where(shape => IsCopiedAnchor(sourceRange, sourceAreas, shape.Anchor)).ToList();
 
     /// <summary>
     /// R92-cmd-paste-floating-objects: TextBox analogue of <see cref="FindPicturesAnchoredIn"/>.
     /// </summary>
-    private static List<TextBoxModel> FindTextBoxesAnchoredIn(Sheet? sheet, GridRange sourceRange) =>
+    private static List<TextBoxModel> FindTextBoxesAnchoredIn(Sheet? sheet, GridRange sourceRange, IReadOnlyList<GridRange>? sourceAreas) =>
         sheet is null
             ? []
-            : sheet.TextBoxes.Where(textBox => sourceRange.Contains(textBox.Anchor)).ToList();
+            : sheet.TextBoxes.Where(textBox => IsCopiedAnchor(sourceRange, sourceAreas, textBox.Anchor)).ToList();
 
     /// <summary>
     /// R92-cmd-paste-floating-objects: Chart analogue of <see cref="FindPicturesAnchoredIn"/>. Unlike
@@ -1378,10 +1413,14 @@ public static class PasteCommandFactory
     /// <see cref="PasteChartsCommand.IsAnchoredIn"/>'s pixel bounding-box check instead of
     /// <c>GridRange.Contains</c>.
     /// </summary>
-    private static List<ChartModel> FindChartsAnchoredIn(Sheet? sheet, GridRange sourceRange) =>
+    private static List<ChartModel> FindChartsAnchoredIn(Sheet? sheet, GridRange sourceRange, IReadOnlyList<GridRange>? sourceAreas) =>
         sheet is null
             ? []
-            : sheet.Charts.Where(chart => PasteChartsCommand.IsAnchoredIn(sheet, chart, sourceRange)).ToList();
+            : sheet.Charts.Where(chart => PasteChartsCommand.IsAnchoredIn(sheet, chart, sourceRange) &&
+                (sourceAreas is null || sourceAreas.Any(area => PasteChartsCommand.IsAnchoredIn(sheet, chart, area)))).ToList();
+
+    private static bool IsCopiedAnchor(GridRange sourceRange, IReadOnlyList<GridRange>? sourceAreas, CellAddress anchor) =>
+        sourceRange.Contains(anchor) && (sourceAreas is null || sourceAreas.Any(area => area.Contains(anchor)));
 
     /// <summary>
     /// Builds the command pair that makes a plain paste's destination comment/note state exactly
@@ -1945,9 +1984,7 @@ internal sealed class ExternalTextPasteValuesCommand : IWorkbookCommand, IAffect
 
     private static bool IsDestinationTextFormatted(ICommandContext ctx, Sheet sheet, CellAddress address)
     {
-        var styleId = sheet.GetCell(address)?.StyleId ??
-            sheet.GetStyleOnly(address.Row, address.Col) ??
-            StyleId.Default;
+        var styleId = sheet.GetEffectiveStyleId(address.Row, address.Col);
         return ctx.Workbook.GetStyle(styleId).NumberFormat == "@";
     }
 }

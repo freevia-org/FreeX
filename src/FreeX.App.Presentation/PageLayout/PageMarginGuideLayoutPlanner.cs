@@ -1,6 +1,7 @@
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Rendering;
 using FreeX.Core.Model;
+using FreeX.Core.Calc;
 
 namespace FreeX.App.Presentation.PageLayout;
 
@@ -39,16 +40,27 @@ public static class PageMarginGuideLayoutPlanner
             !ViewportMetricEndpointLookup.TryFindColumns(viewport.ColMetrics, printArea.Start.Col, printArea.End.Col, out var leftColumn, out var rightColumn))
             return null;
 
-        var guide = WorksheetPageLayout.GetMarginGuideFractions(paperSize, orientation, margins);
         var top = topRow.TopOffset + columnHeaderHeight;
         var bottom = bottomRow.TopOffset + bottomRow.Height + columnHeaderHeight;
         var left = leftColumn.LeftOffset + rowHeaderWidth;
         var right = rightColumn.LeftOffset + rightColumn.Width + rowHeaderWidth;
+        return CalculateGuide(LayoutRect.FromCorners(left, top, right, bottom), paperSize, orientation, margins);
+    }
+
+    /// <summary>Positions margin guides within one complete printed page in display coordinates.</summary>
+    public static PageMarginGuideLayout? CalculateGuide(
+        LayoutRect bounds, WorksheetPaperSize paperSize, WorksheetPageOrientation orientation, WorksheetPageMargins margins)
+    {
+        var left = bounds.Left;
+        var right = bounds.Right;
+        var top = bounds.Top;
+        var bottom = bounds.Bottom;
         var width = right - left;
         var height = bottom - top;
         if (width <= 0 || height <= 0)
             return null;
 
+        var guide = WorksheetPageLayout.GetMarginGuideFractions(paperSize, orientation, margins);
         return new PageMarginGuideLayout(
             top,
             left,
@@ -58,6 +70,53 @@ public static class PageMarginGuideLayoutPlanner
             left + width * guide.Right,
             top + height * guide.Top,
             top + height * guide.Bottom);
+    }
+
+    /// <summary>
+    /// Resolves the complete page rectangle from a visible cell on each axis. The viewport metrics
+    /// are already projected into display coordinates. Offscreen cells use the same size rules.
+    /// </summary>
+    public static LayoutRect? CalculatePageBounds(
+        ViewportModel displayViewport, Sheet sheet, GridRange range,
+        double rowHeaderWidth, double columnHeaderHeight, double zoom,
+        double minimumColumnWidth, double minimumRowHeight)
+    {
+        var row = displayViewport.RowMetrics.FirstOrDefault(m => m.Row >= range.Start.Row && m.Row <= range.End.Row);
+        var col = displayViewport.ColMetrics.FirstOrDefault(m => m.Col >= range.Start.Col && m.Col <= range.End.Col);
+        if (row is null || col is null)
+            return null;
+
+        double RowSize(uint start, uint end)
+        {
+            if (end < start) return 0;
+            var hidden = sheet.HiddenRows.Concat(sheet.FilterHiddenRows).Concat(sheet.GroupHiddenRows)
+                .Where(i => i >= start && i <= end).Distinct().Count();
+            var size = ((double)end - start + 1 - hidden) * Math.Max(minimumRowHeight, sheet.DefaultRowHeight);
+            foreach (var (index, height) in sheet.RowHeights)
+                if (index >= start && index <= end && !sheet.IsRowEffectivelyHidden(index))
+                    size += Math.Max(minimumRowHeight, height) - Math.Max(minimumRowHeight, sheet.DefaultRowHeight);
+            return size * zoom;
+        }
+
+        double ColumnSize(uint start, uint end)
+        {
+            if (end < start) return 0;
+            var hidden = sheet.HiddenCols.Concat(sheet.GroupHiddenCols)
+                .Where(i => i >= start && i <= end).Distinct().Count();
+            double Width(double chars) => Math.Max(minimumColumnWidth, Math.Max(1, ColumnWidthPixelMapper.ColumnWidthToPixels(chars)));
+            var defaultWidth = Width(sheet.DefaultColumnWidth);
+            var size = ((double)end - start + 1 - hidden) * defaultWidth;
+            foreach (var (index, width) in sheet.ColumnWidths)
+                if (index >= start && index <= end && !sheet.IsColEffectivelyHidden(index))
+                    size += Width(width) - defaultWidth;
+            return size * zoom;
+        }
+
+        var left = rowHeaderWidth + col.LeftOffset - ColumnSize(range.Start.Col, col.Col - 1);
+        var top = columnHeaderHeight + row.TopOffset - RowSize(range.Start.Row, row.Row - 1);
+        var width = ColumnSize(range.Start.Col, range.End.Col);
+        var height = RowSize(range.Start.Row, range.End.Row);
+        return width > 0 && height > 0 ? new LayoutRect(left, top, width, height) : null;
     }
 
     /// <summary>

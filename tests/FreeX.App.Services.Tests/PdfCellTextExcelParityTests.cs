@@ -45,6 +45,131 @@ public sealed class PdfCellTextExcelParityTests
     }
 
     [Fact]
+    public void DynamicArraySpillMemberIsPaintedWithItsNumberFormat()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(1,2)");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new NumberValue(1), new NumberValue(2) } }, 1, 1));
+        sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" }));
+
+        Flatten(BuildOps(workbook)).OfType<PdfText>().Should().ContainSingle(t => t.Text == "2.00");
+    }
+
+    [Fact]
+    public void DistributedText_PrintsAcrossTheCell()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.ColumnWidths[1] = 18;
+        Set(workbook, sheet, 1, 1, new TextValue("A B C"),
+            new CellStyle { HorizontalAlignment = HorizontalAlignment.Distributed });
+
+        var texts = Flatten(BuildOps(workbook)).OfType<PdfText>().ToArray();
+        texts.Select(t => t.Text).Should().Equal("A ", "B ", "C");
+        texts.Select(t => t.Y).Distinct().Should().ContainSingle();
+        texts.Select(t => t.X).Should().BeInAscendingOrder();
+        (texts[2].X - texts[1].X).Should().BeGreaterThan(10);
+    }
+
+    [Fact]
+    public void JustifiedText_PrintsExpandedSoftWrappedLines()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.RowHeights[1] = 120;
+        sheet.ColumnWidths[1] = 18;
+        Set(workbook, sheet, 1, 1, new TextValue("one two three four five six seven eight nine ten"),
+            new CellStyle { HorizontalAlignment = HorizontalAlignment.Justify, FontSize = 12 });
+
+        var rows = Flatten(BuildOps(workbook)).OfType<PdfText>().GroupBy(t => t.Y).ToArray();
+        rows.Length.Should().BeGreaterThan(1);
+        rows[0].Count().Should().BeGreaterThan(1, string.Join(" | ", rows.Select(row => string.Join("/", row.Select(t => t.Text)))));
+        rows[0].Select(t => t.X).Should().BeInAscendingOrder();
+        rows[^1].Count().Should().Be(1);
+    }
+
+    [Fact]
+    public void RichWrappedText_IsClippedToItsCell()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        Set(workbook, sheet, 1, 1, new TextValue("Small Large words"),
+            new CellStyle { WrapText = true, FontSize = 12 });
+        sheet.RichTextRuns[new CellAddress(sheet.Id, 1, 1)] =
+        [
+            new("Small ", null, null, null, null, null, 12, null),
+            new("Large words", true, null, null, null, null, 24, null)
+        ];
+        var clip = BuildOps(workbook).OfType<PdfClipGroup>()
+            .Single(c => c.Ops.OfType<PdfText>().Any());
+        clip.Width.Should().BeGreaterThan(0);
+        clip.Height.Should().BeGreaterThan(0);
+        clip.Ops.OfType<PdfText>().Select(t => t.Y).Distinct().Count().Should().BeGreaterThan(1);
+        clip.Ops.OfType<PdfText>().Should().Contain(t => t.FontSize == 24);
+    }
+
+    [Theory]
+    [InlineData(45, -45)]
+    [InlineData(-90, 90)]
+    public void RotatedText_PrintsInsideClippedRotationGroup(int rotation, double angle)
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        Set(workbook, sheet, 1, 1, new TextValue("Rotate"), new CellStyle { TextRotation = rotation });
+        var clip = BuildOps(workbook).OfType<PdfClipGroup>().Single(c => c.Ops.OfType<PdfRotationGroup>().Any());
+        var group = clip.Ops.OfType<PdfRotationGroup>().Single();
+        group.RotationDegrees.Should().Be(angle);
+        group.Ops.OfType<PdfText>().Single().Text.Should().Be("Rotate");
+    }
+
+    [Fact]
+    public void RichText_ShrinkToFitPreservesRunSizeRatiosInPdf()
+    {
+        var workbook = new Workbook("Rich shrink");
+        var sheet = workbook.AddSheet("Sheet1");
+        Set(workbook, sheet, 1, 1, new TextValue("Large small"),
+            new CellStyle { FontSize = 12, ShrinkToFit = true });
+        sheet.RichTextRuns[new CellAddress(sheet.Id, 1, 1)] =
+        [
+            new("Large ", true, null, null, null, "Arial", 36, null),
+            new("small", null, true, null, null, "Arial", 18, null)
+        ];
+
+        var texts = Flatten(BuildOps(workbook)).OfType<PdfText>().ToList();
+        texts.Should().HaveCount(2);
+        texts[0].FontSize.Should().BeLessThan(36);
+        texts[1].FontSize.Should().BeApproximately(texts[0].FontSize / 2, 0.001);
+        texts[1].X.Should().BeGreaterThan(texts[0].X);
+    }
+
+    [Fact]
+    public void RichText_PrintsRunFontsColorsAndDecorations()
+    {
+        var workbook = new Workbook("Rich");
+        var sheet = workbook.AddSheet("Sheet1");
+        Set(workbook, sheet, 1, 1, new TextValue("Hello world"), new CellStyle { FontSize = 12 });
+        sheet.RichTextRuns[new CellAddress(sheet.Id, 1, 1)] =
+        [
+            new("Hello ", true, null, true, null, "Arial", 18, CellRunColor.FromRgb(new CellColor(255, 0, 0)), DoubleUnderline: true),
+            new("world", null, true, null, true, "Arial", 12, CellRunColor.FromRgb(new CellColor(0, 0, 255)))
+        ];
+
+        var ops = Flatten(BuildOps(workbook)).ToList();
+        var texts = ops.OfType<PdfText>().ToList();
+        texts.Should().HaveCount(2);
+        texts[0].Text.Should().Be("Hello ");
+        texts[0].FontSize.Should().Be(18);
+        texts[0].Color.Should().Be(new PdfColor(255, 0, 0));
+        texts[0].Face.Should().Be(PdfFontFace.Bold);
+        texts[1].Color.Should().Be(new PdfColor(0, 0, 255));
+        texts[1].Face.Should().Be(PdfFontFace.Italic);
+        texts[1].X.Should().BeGreaterThan(texts[0].X);
+        ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(3);
+    }
+
+    [Fact]
     public void WrapText_BreaksIntoSeveralLinesInsideTheCell()
     {
         var workbook = new Workbook("Wrap");
@@ -131,6 +256,20 @@ public sealed class PdfCellTextExcelParityTests
     }
 
     [Fact]
+    public void MergeClippedByPrintArea_PrintsOriginalAnchorOnce()
+    {
+        var workbook = new Workbook("Clipped merge");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Merged heading"));
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 3, 3)));
+        sheet.PrintArea = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
+
+        Flatten(BuildOps(workbook)).OfType<PdfText>()
+            .Count(t => t.Text == "Merged heading").Should().Be(1);
+    }
+
+    [Fact]
     public void MergedArea_CentersTextAcrossTheWholeArea_AndHidesInnerBorders()
     {
         var workbook = new Workbook("Merge");
@@ -158,6 +297,72 @@ public sealed class PdfCellTextExcelParityTests
         var text = ops.OfType<PdfText>().Single();
         text.X.Should().BeGreaterThan(left + ((right - left) / 4), "the text is centered across both merged columns");
         text.X.Should().BeLessThan(left + ((right - left) / 2));
+    }
+
+    [Theory]
+    [InlineData(BorderStyle.Dashed, 2, 0.5)]
+    [InlineData(BorderStyle.Dotted, 2, 0.5)]
+    [InlineData(BorderStyle.DashDot, 4, 0.5)]
+    [InlineData(BorderStyle.DashDotDot, 6, 0.5)]
+    [InlineData(BorderStyle.MediumDashed, 2, 1.5)]
+    [InlineData(BorderStyle.MediumDashDot, 4, 1.5)]
+    [InlineData(BorderStyle.MediumDashDotDot, 6, 1.5)]
+    [InlineData(BorderStyle.SlantDashDot, 4, 1.5)]
+    public void PdfBorders_PreserveDashPatterns(BorderStyle style, int segments, double width)
+    {
+        var workbook = new Workbook("Dashes");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintGridlines = false;
+        Set(workbook, sheet, 1, 1, new TextValue("Border"), new CellStyle
+        {
+            BorderTop = new CellBorder(style, new CellColor(220, 20, 20))
+        });
+        var path = BuildOps(workbook).OfType<PdfPath>().Single(p => p.StrokeColor is { R: 220, G: 20, B: 20 });
+        path.StrokeWidth.Should().Be(width);
+        path.StrokeDash.Should().NotBeNull();
+        path.StrokeDash!.Segments.Should().HaveCount(segments);
+        path.StrokeDash.Segments.Should().OnlyContain(length => length > 0);
+        path.Contours.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void DiagonalBorders_SpanFullCellOrMergeAndPaintAboveFill(bool merge)
+    {
+        var workbook = new Workbook("Diagonal");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintGridlines = false;
+        var style = new CellStyle
+        {
+            FillColor = new CellColor(230, 230, 230),
+            BorderDiagonalDown = new CellBorder(BorderStyle.Thin, new CellColor(220, 20, 20)),
+            BorderDiagonalUp = new CellBorder(BorderStyle.Thin, new CellColor(20, 40, 220))
+        };
+        Set(workbook, sheet, 1, 1, new TextValue("Diagonal"), style);
+        if (merge)
+            sheet.AddMergedRegion(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2)));
+
+        var ops = BuildOps(workbook).ToList();
+        var down = ops.OfType<PdfLine>().Single(l => l.Color.R == 220 && l.Color.G == 20);
+        var up = ops.OfType<PdfLine>().Single(l => l.Color.R == 20 && l.Color.B == 220);
+        down.X1.Should().BeLessThan(down.X2);
+        down.Y1.Should().BeGreaterThan(down.Y2);
+        up.X1.Should().BeLessThan(up.X2);
+        up.Y1.Should().BeLessThan(up.Y2);
+        var fillIndex = ops.FindIndex(op => op is PdfFillRect rect && rect.Color.R == 230);
+        fillIndex.Should().BeGreaterThanOrEqualTo(0);
+        ops.IndexOf(down).Should().BeGreaterThan(fillIndex);
+        ops.IndexOf(up).Should().BeGreaterThan(fillIndex);
+        if (merge)
+        {
+            var single = new Workbook("Single");
+            var singleSheet = single.AddSheet("Sheet1");
+            Set(single, singleSheet, 1, 1, new TextValue("Diagonal"), style);
+            var singleDown = BuildOps(single).OfType<PdfLine>().Single(l => l.Color.R == 220 && l.Color.G == 20);
+            (down.X2 - down.X1).Should().BeGreaterThan(singleDown.X2 - singleDown.X1);
+            Math.Abs(down.Y2 - down.Y1).Should().BeGreaterThan(Math.Abs(singleDown.Y2 - singleDown.Y1));
+        }
     }
 
     [Fact]

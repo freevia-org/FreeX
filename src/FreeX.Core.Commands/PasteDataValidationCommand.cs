@@ -93,17 +93,19 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
                         // (destination anchor) so a rule that only partially overlaps the copied range
                         // still transposes relative to its own anchor rather than the whole copied
                         // block's corner.
-                        RewriteOperation pasteOp = _transpose
-                            ? new PasteTransposeOp(intersection.Start.Row, intersection.Start.Col, mappedRange.Start.Row, mappedRange.Start.Col)
-                            : new PasteOffsetOp(
-                                (int)mappedRange.Start.Row - (int)intersection.Start.Row,
-                                (int)mappedRange.Start.Col - (int)intersection.Start.Col);
-                        targetSheet.DataValidations.Add(DataValidationCopySupport.CloneValidation(
-                            rule,
-                            mappedRange,
-                            targetSheet.Name,
-                            pasteOp,
-                            includeAdditionalRanges: false));
+                        if (_transpose)
+                        {
+                            var sourcePiece = DataValidationCopySupport.CloneRebasedValidation(rule, intersection, sourceSheet.Name);
+                            var pasteOp = new PasteTransposeOp(intersection.Start.Row, intersection.Start.Col,
+                                mappedRange.Start.Row, mappedRange.Start.Col);
+                            targetSheet.DataValidations.Add(DataValidationCopySupport.CloneValidation(
+                                sourcePiece, mappedRange, targetSheet.Name, pasteOp, includeAdditionalRanges: false));
+                        }
+                        else
+                        {
+                            targetSheet.DataValidations.Add(DataValidationCopySupport.CloneRebasedValidation(
+                                rule, mappedRange, targetSheet.Name));
+                        }
                     }
                 }
             }
@@ -181,7 +183,7 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
             // ORIGINAL rule's AdditionalRanges along would silently reintroduce the very range(s)
             // this loop just subtracted out.
             for (var r = remainingRanges.Count - 1; r >= 0; r--)
-                sheet.DataValidations.Insert(i, rule.CloneWithNewIdentity(remainingRanges[r]));
+                sheet.DataValidations.Insert(i, DataValidationCopySupport.CloneRebasedValidation(rule, remainingRanges[r], sheet.Name));
         }
     }
 

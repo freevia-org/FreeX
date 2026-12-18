@@ -69,6 +69,48 @@ public sealed class ComboAndTrendlineLayoutTests
         secondaryColumn.Rect.Top.Should().BeLessThan(40);
     }
 
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void Secondary_axis_reverse_order_controls_its_own_scale(bool logarithmic, bool reverse)
+    {
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.SecondaryAxisMinimum = 1;
+            c.SecondaryAxisMaximum = 100;
+            c.SecondaryAxisLogScale = logarithmic;
+            c.YAxisReverseOrder = !reverse;
+            c.SecondaryAxisReverseOrder = reverse;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Primary", 10, 20), Series(1, "Secondary", 1, 100)]));
+
+        var scale = layout.SecondaryValueAxis!.Scale;
+        scale.IsLogarithmic.Should().Be(logarithmic);
+        (scale.Transform(1) < scale.Transform(100)).Should().Be(reverse);
+        var points = layout.Series[1].Points;
+        (points[0].Position.Y < points[1].Position.Y).Should().Be(reverse);
+    }
+
+    [Fact]
+    public void Secondary_axis_without_explicit_order_inherits_primary_order()
+    {
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.YAxisReverseOrder = true;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Primary", 10, 20), Series(1, "Secondary", 1, 100)]));
+        var scale = layout.SecondaryValueAxis!.Scale;
+        scale.Transform(scale.Minimum).Should().BeLessThan(scale.Transform(scale.Maximum));
+    }
+
     [Fact]
     public void Secondary_axis_ignored_when_only_one_series()
     {

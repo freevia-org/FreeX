@@ -1,6 +1,7 @@
 using System;
 using FluentAssertions;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Text;
 using FreeX.Core.Model;
 using static FreeX.App.Presentation.Tests.Charts.ChartLayoutTestData;
 
@@ -14,6 +15,302 @@ namespace FreeX.App.Presentation.Tests.Charts;
 // both the Avalonia shell AND PDF export actually render from.
 public sealed class R131_ChartLayoutDateAxisAndCrossesTests
 {
+    [Theory]
+    [InlineData(ChartType.Column, false)]
+    [InlineData(ChartType.Line, false)]
+    [InlineData(ChartType.Bar, false)]
+    [InlineData(ChartType.Column, true)]
+    [InlineData(ChartType.Bar, true)]
+    public void ValueAxisCustomCrossingUsesCategoryIndexOrDate(ChartType type, bool dateAxis)
+    {
+        var horizontal = type == ChartType.Bar;
+        var chart = Chart(type, c =>
+        {
+            c.XAxisIsDateAxis = dateAxis;
+            c.XAxisReverseOrder = true;
+            c.YAxisReverseOrder = true;
+            if (horizontal)
+            {
+                c.XAxisCrosses = ChartAxisCrosses.Custom;
+                c.XAxisCrossesAt = dateAxis ? new DateTime(2026, 1, 2).ToOADate() : 2;
+            }
+            else
+            {
+                c.YAxisCrosses = ChartAxisCrosses.Custom;
+                c.YAxisCrossesAt = dateAxis ? new DateTime(2026, 1, 2).ToOADate() : 2;
+            }
+        });
+        string[] labels = dateAxis ? ["2026-01-01", "2026-01-02", "2026-01-10"] : ["A", "B", "C"];
+        var layout = ChartLayoutEngine.Layout(Request(chart, labels, [Series(0, "S", 10, 20, 30)]));
+        var category = layout.CategoryAxis!;
+        var expected = category.Scale.Transform(dateAxis ? new DateTime(2026, 1, 2).ToOADate() : 1);
+        Assert.Equal(expected, layout.ValueAxis!.LinePosition, 5);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column, false)]
+    [InlineData(ChartType.Bar, false)]
+    [InlineData(ChartType.Scatter, false)]
+    [InlineData(ChartType.Scatter, true)]
+    [InlineData(ChartType.Bubble, false)]
+    [InlineData(ChartType.Bubble, true)]
+    public void CustomCrossingsUseThePerpendicularNumericScale(ChartType type, bool reversed)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.XAxisMinimum = 0;
+            c.XAxisMaximum = 40;
+            c.YAxisMinimum = 0;
+            c.YAxisMaximum = 40;
+            c.XAxisCrosses = ChartAxisCrosses.Custom;
+            c.YAxisCrosses = ChartAxisCrosses.Custom;
+            c.XAxisCrossesAt = 15;
+            c.YAxisCrossesAt = 25;
+            c.XAxisReverseOrder = reversed;
+            c.YAxisReverseOrder = reversed;
+        });
+        var xy = type is ChartType.Scatter or ChartType.Bubble;
+        var series = type == ChartType.Scatter ? ScatterSeries(0, "S", [1, 2, 3], 10, 20, 30)
+            : type == ChartType.Bubble ? BubbleSeries(0, "S", [1, 2, 3], [10, 20, 30], [5, 5, 5])
+            : Series(0, "S", 10, 20, 30);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"], [series], new PlotRect(0, 0, 300, 200)));
+        var category = layout.CategoryAxis!;
+        var value = layout.ValueAxis!;
+        if (type == ChartType.Bar)
+            Assert.Equal(value.Scale.Transform(25), category.LinePosition, 5);
+        else
+            Assert.Equal(value.Scale.Transform(15), category.LinePosition, 5);
+        if (xy)
+            Assert.Equal(category.Scale.Transform(25), value.LinePosition, 5);
+    }
+
+    [Theory]
+    [InlineData(ChartAxisCrosses.Minimum, false)]
+    [InlineData(ChartAxisCrosses.Minimum, true)]
+    [InlineData(ChartAxisCrosses.Maximum, false)]
+    [InlineData(ChartAxisCrosses.Maximum, true)]
+    public void ExplicitCrossingsUsePerpendicularBounds(ChartAxisCrosses crosses, bool reverse)
+    {
+        var chart = Chart(ChartType.Scatter, c =>
+        {
+            c.XAxisMinimum = -5;
+            c.XAxisMaximum = 10;
+            c.YAxisMinimum = -10;
+            c.YAxisMaximum = 20;
+            c.XAxisCrosses = crosses;
+            c.YAxisCrosses = crosses;
+            c.XAxisReverseOrder = reverse;
+            c.YAxisReverseOrder = reverse;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, [],
+            [ScatterSeries(0, "S", [1, 2, 3], 10, 20, 30)], new PlotRect(0, 0, 300, 200)));
+        var x = layout.CategoryAxis!;
+        var y = layout.ValueAxis!;
+        var minimum = crosses == ChartAxisCrosses.Minimum;
+        Assert.Equal(y.Scale.Transform(minimum ? y.Scale.Minimum : y.Scale.Maximum), x.LinePosition, 5);
+        Assert.Equal(x.Scale.Transform(minimum ? x.Scale.Minimum : x.Scale.Maximum), y.LinePosition, 5);
+        Assert.Equal(minimum == reverse ? AxisSide.Top : AxisSide.Bottom, x.Side);
+        Assert.Equal(minimum == reverse ? AxisSide.Right : AxisSide.Left, y.Side);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter, false)]
+    [InlineData(ChartType.Scatter, true)]
+    [InlineData(ChartType.Bubble, false)]
+    [InlineData(ChartType.Bubble, true)]
+    public void ReversedCartesianAxesMoveThePerpendicularAxisAndKeepPointsAligned(ChartType type, bool maximum)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.XAxisReverseOrder = true;
+            c.YAxisReverseOrder = true;
+            if (maximum)
+            {
+                c.XAxisCrosses = ChartAxisCrosses.Maximum;
+                c.YAxisCrosses = ChartAxisCrosses.Maximum;
+            }
+        });
+        var plot = new PlotRect(0, 0, 300, 200);
+        var series = type == ChartType.Scatter
+            ? ScatterSeries(0, "S", [1, 2, 3], 10, 20, 30)
+            : BubbleSeries(0, "S", [1, 2, 3], [10, 20, 30], [5, 5, 5]);
+        var layout = ChartLayoutEngine.Layout(Request(chart, [], [series], plot));
+        var x = layout.CategoryAxis!;
+        var y = layout.ValueAxis!;
+        Assert.Equal(maximum ? AxisSide.Bottom : AxisSide.Top, x.Side);
+        Assert.Equal(maximum ? AxisSide.Left : AxisSide.Right, y.Side);
+        Assert.Equal(maximum ? plot.Bottom : plot.Top, x.LinePosition, 5);
+        Assert.Equal(maximum ? plot.Left : plot.Right, y.LinePosition, 5);
+        Assert.True(x.Scale.Transform(1) > x.Scale.Transform(3));
+        Assert.True(y.Scale.Transform(10) < y.Scale.Transform(30));
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Bar)]
+    public void ReversedValueAxisPlacesCategoryLabelsOutsideTheBaseline(ChartType type)
+    {
+        var horizontal = type == ChartType.Bar;
+        var chart = Chart(type, c =>
+        {
+            c.XAxisReverseOrder = horizontal;
+            c.YAxisReverseOrder = !horizontal;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"], [Series(0, "S", 10, 20)]));
+        Assert.Equal(horizontal ? AxisSide.Right : AxisSide.Top, layout.CategoryAxis!.Side);
+        Assert.Equal(horizontal ? layout.PlotArea.Right : layout.PlotArea.Top, layout.CategoryAxis.LinePosition, 5);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column, false)]
+    [InlineData(ChartType.Column, true)]
+    [InlineData(ChartType.Line, true)]
+    [InlineData(ChartType.StackedColumn, false)]
+    [InlineData(ChartType.Bar, false)]
+    [InlineData(ChartType.Bar, true)]
+    [InlineData(ChartType.StackedBar, true)]
+    public void ReversedCategoryAxisMirrorsMarksAndMovesTheValueAxis(ChartType type, bool dateAxis)
+    {
+        var horizontal = type is ChartType.Bar or ChartType.StackedBar;
+        var chart = Chart(type, c =>
+        {
+            c.XAxisIsDateAxis = dateAxis;
+            c.XAxisReverseOrder = !horizontal;
+            c.YAxisReverseOrder = horizontal;
+        });
+        var labels = dateAxis ? new[] { "2026-01-01", "2026-01-02", "2026-01-10" } : ["A", "B", "C"];
+        var layout = ChartLayoutEngine.Layout(Request(chart, labels, [Series(0, "S", 10, 20, 30)]));
+        var axis = layout.CategoryAxis!.Scale;
+        Assert.True(axis.Transform(axis.Minimum) > axis.Transform(axis.Maximum) == !horizontal);
+        Assert.Equal(horizontal ? AxisSide.Top : AxisSide.Right, layout.ValueAxis!.Side);
+        if (type is ChartType.Column or ChartType.StackedColumn or ChartType.Bar or ChartType.StackedBar)
+        {
+            var bars = layout.Series[0].Bars;
+            Assert.Equal(3, bars.Count);
+            Assert.True(horizontal
+                ? bars[0].Rect.Center.Y < bars[2].Rect.Center.Y
+                : bars[0].Rect.Center.X > bars[2].Rect.Center.X);
+        }
+    }
+
+    [Theory]
+    [InlineData(ChartType.Bar)]
+    [InlineData(ChartType.StackedBar)]
+    [InlineData(ChartType.PercentStackedBar)]
+    [InlineData(ChartType.ThreeDBar)]
+    public void HorizontalDateBarsFollowTimeAndKeepErrorCapsInsideTheirSlots(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.XAxisIsDateAxis = true;
+            c.YAxisTitle = "Dates";
+            c.ShowErrorBars = true;
+            c.ErrorBarKind = ChartErrorBarKind.FixedValue;
+            c.ErrorBarValue = 1;
+            c.ShowLinearTrendline = true;
+        });
+        var request = Request(chart, ["2026-01-01 09:00", "2026-01-01 09:10", "2026-01-01 10:00"],
+            [Series(0, "S1", 10, 11, 16)]);
+        var layout = ChartLayoutEngine.Layout(request);
+        var bars = layout.Series[0].Bars;
+        Assert.Equal(3, bars.Count);
+        var firstGap = Math.Abs(bars[1].Rect.Center.Y - bars[0].Rect.Center.Y);
+        var secondGap = Math.Abs(bars[2].Rect.Center.Y - bars[1].Rect.Center.Y);
+        Assert.Equal(5 * firstGap, secondGap, 5);
+        Assert.Equal("Dates", layout.CategoryAxis!.Title);
+        Assert.All(bars, bar =>
+        {
+            Assert.True(bar.Rect.Top >= layout.PlotArea.Top - 0.001);
+            Assert.True(bar.Rect.Bottom <= layout.PlotArea.Bottom + 0.001);
+        });
+        if (layout.Series[0].ErrorBars is { } errors)
+            Assert.All(errors.Whiskers, whisker =>
+            {
+                var bar = bars.Single(item => item.PointIndex == whisker.PointIndex);
+                Assert.Equal(bar.Rect.Center.Y, whisker.Center.Y, 5);
+                Assert.True(Math.Abs(whisker.PlusCapEnd.Y - whisker.PlusCapStart.Y) < firstGap);
+            });
+        if (type == ChartType.Bar)
+        {
+            var trend = layout.Series[0].Trendline!;
+            var dates = layout.CategoryAxis.Scale;
+            Assert.Equal(dates.Transform(new DateTime(2026, 1, 1, 9, 0, 0).ToOADate()), trend.Points[0].Y, 5);
+            Assert.Equal(dates.Transform(new DateTime(2026, 1, 1, 10, 0, 0).ToOADate()), trend.Points[^1].Y, 5);
+        }
+    }
+
+    private sealed class TextMeasurer : ITextMeasurer
+    {
+        public TextSize Measure(string? text, string? fontFamily, double fontSize, bool bold, bool italic) => TextSize.Empty;
+    }
+
+    [Theory]
+    [InlineData(false, 1.5, 2.5)]
+    [InlineData(true, 0.5, 1462.5)]
+    public void DateCoordinatesRespectWorkbookDateSystem(bool date1904, double serial, double expected)
+    {
+        var chart = new ChartModel { XAxisIsDateAxis = true, Uses1904DateSystem = date1904 };
+        Assert.Equal(expected, ChartRenderPolicyPlanner.ResolveCategoryDatePosition(chart, new NumberValue(serial), "date"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void CellDatesRetainTimeWhenFormattedLabelsShowOnlyTheDay(bool transposed)
+    {
+        var sheet = new Sheet(SheetId.New(), "Data");
+        var chart = Chart(ChartType.Column, c => c.XAxisIsDateAxis = true);
+        chart.DataRange = GridRange.Parse("A1:D4", sheet.Id);
+        chart.FirstRowIsHeader = chart.FirstColIsCategories = true;
+        chart.SeriesInRows = transposed;
+        sheet.HiddenRows.Add(3);
+        bool Read(uint row, uint col, out ScalarValue? raw, out double value, out string text)
+        {
+            var index = transposed ? col : row;
+            value = index switch { 2 => 46000.375, 3 => 46000.38, 4 => 46000.42, _ => 1 };
+            raw = new NumberValue(value);
+            text = "1/1/2026";
+            return true;
+        }
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, StandardPlot,
+            (ChartLayoutRequestBuilder.ChartCellValueAccessor)Read, new TextMeasurer(), sheet)!;
+        var expected = transposed ? new[] { 46000.375, 46000.38, 46000.42 } : new[] { 46000.375, 46000.42 };
+        Assert.Equal(expected, request.CategoryDatePositions);
+        Assert.All(request.Categories, label => Assert.Equal("1/1/2026", label));
+        var layout = ChartLayoutEngine.Layout(request);
+        Assert.True(layout.CategoryAxis!.Scale.Maximum - layout.CategoryAxis.Scale.Minimum < 1);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.StackedColumn)]
+    public void IntradayDateAxisPreservesTimesAndFitsMarks(ChartType type)
+    {
+        var chart = Chart(type, c => c.XAxisIsDateAxis = true);
+        var request = Request(chart, ["2026-01-01 09:00", "2026-01-01 09:10", "2026-01-01 10:00"],
+            [Series(0, "S1", 10, 20, 30)]);
+        var layout = ChartLayoutEngine.Layout(request);
+        var axis = layout.CategoryAxis!;
+        var first = axis.Scale.Transform(new DateTime(2026, 1, 1, 9, 0, 0).ToOADate());
+        var second = axis.Scale.Transform(new DateTime(2026, 1, 1, 9, 10, 0).ToOADate());
+        var third = axis.Scale.Transform(new DateTime(2026, 1, 1, 10, 0, 0).ToOADate());
+        Assert.Equal(5 * (second - first), third - second, 5);
+        Assert.True(third - first > layout.PlotArea.Width * 0.75);
+        Assert.True(axis.Ticks.Count(tick => !string.IsNullOrWhiteSpace(tick.Label)) >= 2);
+        if (type == ChartType.Line)
+            Assert.Equal(3, layout.Series[0].Points.Count);
+        else
+        {
+            Assert.Equal(3, layout.Series[0].Bars.Count);
+            Assert.All(layout.Series[0].Bars, bar =>
+            {
+                Assert.True(bar.Rect.Left >= layout.PlotArea.Left - 0.001);
+                Assert.True(bar.Rect.Right <= layout.PlotArea.Right + 0.001);
+            });
+        }
+    }
+
     private static readonly DateTime Day1 = new(2026, 1, 1);
     private static readonly DateTime Day2 = new(2026, 1, 2);
     private static readonly DateTime Day10 = new(2026, 1, 10);

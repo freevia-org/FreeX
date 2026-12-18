@@ -7,7 +7,7 @@ namespace FreeX.App.Presentation.Tests.QuickAnalysis;
 public sealed class QuickAnalysisOperationExecutorTests
 {
     [Theory]
-    [InlineData("format.databars", "conditional-format-dialog")]
+    [InlineData("format.databars", "apply-conditional-format")]
     [InlineData("format.clear", "clear-conditional-formatting")]
     [InlineData("chart.clusteredcolumn", "insert-chart")]
     [InlineData("chart.more", "chart-picker")]

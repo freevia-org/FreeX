@@ -17,17 +17,30 @@ public sealed class InsertPictureCommand : IWorkbookCommand
         IReadOnlyCollection<byte> imageBytes,
         string contentType,
         double width = 240,
-        double height = 140)
+        double height = 140,
+        string? name = null,
+        string? title = null,
+        string? altText = null,
+        DrawingObjectHyperlink? hyperlink = null,
+        PictureEmbeddedFile? embeddedFile = null,
+        string? linkedImageTarget = null)
     {
         _sheetId = sheetId;
         _picture = new PictureModel
         {
             Anchor = anchor,
             Kind = PictureKind.Image,
-            ImageBytes = imageBytes.ToArray(),
+            ImageBytes = linkedImageTarget is null ? imageBytes.ToArray() : null,
+            LinkedImageTarget = linkedImageTarget,
+            LinkedPreview = linkedImageTarget is null ? null : new LinkedPicturePreview(imageBytes.ToArray(), contentType),
             ContentType = contentType,
             Width = width,
-            Height = height
+            Height = height,
+            Name = name,
+            Title = title,
+            AltText = altText,
+            Hyperlink = hyperlink,
+            EmbeddedFile = embeddedFile
         };
     }
 
@@ -35,7 +48,7 @@ public sealed class InsertPictureCommand : IWorkbookCommand
     {
         if (_picture.Anchor.Sheet != _sheetId)
             return PictureCommandGuards.PictureAnchorOnTargetSheet();
-        if (_picture.ImageBytes is not { Length: > 0 })
+        if (_picture.DisplayImageBytes is not { Length: > 0 })
             return new CommandOutcome(false, "Picture data cannot be empty.");
         if (PictureCommandGuards.RejectInvalidSize(_picture.Width, _picture.Height) is { } invalidSize)
             return invalidSize;

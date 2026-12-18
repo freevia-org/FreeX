@@ -34,7 +34,7 @@ public sealed partial class MainWindow
             return;
 
         var submission = await ShowChartStyleDialogCoreAsync(chart);
-        if (submission is not { Accepted: true })
+        if (submission is not { Accepted: true } || !IsCurrentChartTarget(chart))
             return;
 
         var result = _session.ExecuteReviewCommand(

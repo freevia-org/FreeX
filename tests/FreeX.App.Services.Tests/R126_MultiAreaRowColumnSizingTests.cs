@@ -114,6 +114,71 @@ public sealed class R126_MultiAreaRowColumnSizingTests
         sheet.ColumnWidths[5].Should().BeGreaterThan(sheet.DefaultColumnWidth);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void HeaderBandsResizeOnlySelectedDimensionsAcrossGroupedSheets(bool columns)
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Second");
+        using var session = CreateSession(workbook);
+        session.SelectAllVisibleSheets();
+
+        session.SetHeaderBandsSizePixels([(2u, 3u), (6u, 6u)], columns, 96).Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+        {
+            var sizes = columns ? sheet.ColumnWidths : sheet.RowHeights;
+            sizes.Keys.Should().BeEquivalentTo([2u, 3u, 6u]);
+            sizes[2].Should().Be(sizes[6]);
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+            (columns ? sheet.ColumnWidths : sheet.RowHeights).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutoFitSharedRowUsesTallestAreaRegardlessOfSelectionOrder(bool reverse)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("one\ntwo\nthree\nfour"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("short"));
+        using var session = CreateSession(workbook);
+        var a = GridRange.ParseCellOrRange("A1", sheet.Id);
+        var c = GridRange.ParseCellOrRange("C1", sheet.Id);
+        session.SelectRanges(c, reverse ? [c, a] : [a, c]);
+
+        session.AutoFitSelectedRowHeight().Success.Should().BeTrue();
+        sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight * 2);
+        session.SelectedRanges.Should().HaveCount(2);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.RowHeights.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void AutoFitSharedColumnUsesWidestAreaRegardlessOfSelectionOrder(bool reverse)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("a very long column label"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("short"));
+        using var session = CreateSession(workbook);
+        var a = GridRange.ParseCellOrRange("A1", sheet.Id);
+        var b = GridRange.ParseCellOrRange("A3", sheet.Id);
+        session.SelectRanges(b, reverse ? [b, a] : [a, b]);
+
+        session.AutoFitSelectedColumnWidth().Success.Should().BeTrue();
+        sheet.ColumnWidths[1].Should().BeGreaterThan(20);
+        session.SelectedRanges.Should().HaveCount(2);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths.Should().BeEmpty();
+    }
+
     // No-regression sibling: a plain single active-range Row Height (no Ctrl+click multi-area
     // selection) must keep resizing exactly that one row, unaffected by routing the command
     // construction through the ranges-aware plumbing.

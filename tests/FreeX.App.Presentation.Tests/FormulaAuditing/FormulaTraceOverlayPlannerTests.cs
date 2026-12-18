@@ -108,7 +108,7 @@ public sealed class FormulaTraceOverlayPlannerTests
     }
 
     [Fact]
-    public void AvaloniaProfile_HidesMarkersAndCoincidentVisibleArrows()
+    public void AvaloniaProfile_ShowsNavigationMarkersLikeWpf()
     {
         var sheetId = SheetId.New();
         var viewport = CreateViewport(
@@ -130,11 +130,13 @@ public sealed class FormulaTraceOverlayPlannerTests
             projection,
             FormulaTraceOverlayProfiles.Avalonia);
 
-        layouts.Should().BeEmpty();
+        layouts.Should().HaveCount(2);
+        layouts[0].Kind.Should().Be(FormulaTraceArrowLayoutKind.VisibleArrow);
+        layouts[1].Kind.Should().Be(FormulaTraceArrowLayoutKind.OffscreenMarker);
     }
 
     [Fact]
-    public void RendererProfiles_PinEstablishedStyleDifferences()
+    public void RendererProfiles_ShareTraceAppearanceAndNavigation()
     {
         var wpf = FormulaTraceOverlayProfiles.Wpf;
         var avalonia = FormulaTraceOverlayProfiles.Avalonia;
@@ -146,12 +148,7 @@ public sealed class FormulaTraceOverlayPlannerTests
         wpf.Style.ArrowHeadLength.Should().Be(8);
         wpf.Style.ArrowHeadHalfWidth.Should().Be(4);
 
-        avalonia.MarkerMode.Should().Be(FormulaTraceMarkerMode.None);
-        avalonia.Style.PrecedentColor.Should().Be(new FormulaTraceColor(0, 102, 51));
-        avalonia.Style.DependentColor.Should().Be(new FormulaTraceColor(0, 86, 179));
-        avalonia.Style.SourceMarkerRadius.Should().Be(3);
-        avalonia.Style.ArrowHeadLength.Should().Be(10);
-        avalonia.Style.ArrowHeadHalfWidth.Should().Be(5);
+        avalonia.Should().Be(wpf);
     }
 
     [Fact]
@@ -165,8 +162,8 @@ public sealed class FormulaTraceOverlayPlannerTests
         geometry.Should().Be(new FormulaTraceArrowHeadGeometry(
             IsVisible: true,
             Tip: new LayoutPoint(30, 10),
-            Left: new LayoutPoint(20, 15),
-            Right: new LayoutPoint(20, 5)));
+            Left: new LayoutPoint(22, 14),
+            Right: new LayoutPoint(22, 6)));
     }
 
     [Fact]

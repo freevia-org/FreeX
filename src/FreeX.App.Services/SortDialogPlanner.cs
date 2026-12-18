@@ -552,19 +552,28 @@ public static class SortDialogPlanner
         Sheet? sheet,
         GridRange range,
         uint columnOffset,
-        bool hasHeaders)
+        bool hasHeaders,
+        bool leftToRight = false)
     {
-        if (sheet is null)
+        if (sheet is null || columnOffset >= (leftToRight ? range.RowCount : range.ColCount))
             return [new SortIconChoice("")];
 
-        var col = range.Start.Col + columnOffset;
-        if (col > range.End.Col)
-            return [new SortIconChoice("")];
-
-        var columnRange = new GridRange(
-            new CellAddress(range.Start.Sheet, range.Start.Row, col),
-            new CellAddress(range.Start.Sheet, range.End.Row, col));
-        var dataRange = ExcludeHeaderRow(columnRange, hasHeaders);
+        GridRange dataRange;
+        if (leftToRight)
+        {
+            var row = range.Start.Row + columnOffset;
+            dataRange = new GridRange(
+                new CellAddress(range.Start.Sheet, row, range.Start.Col),
+                new CellAddress(range.Start.Sheet, row, range.End.Col));
+        }
+        else
+        {
+            var col = range.Start.Col + columnOffset;
+            var columnRange = new GridRange(
+                new CellAddress(range.Start.Sheet, range.Start.Row, col),
+                new CellAddress(range.Start.Sheet, range.End.Row, col));
+            dataRange = ExcludeHeaderRow(columnRange, hasHeaders);
+        }
 
         var icons = new SortedSet<string>(StringComparer.Ordinal);
         foreach (var address in ScanPopulated(sheet, dataRange))
@@ -700,8 +709,7 @@ public static class SortDialogPlanner
 
     private static CellStyle GetCellStyle(Workbook workbook, Sheet sheet, CellAddress address)
     {
-        var cell = sheet.GetCell(address);
-        return workbook.GetStyle(cell?.StyleId ?? StyleId.Default);
+        return workbook.GetStyle(sheet.GetEffectiveStyleId(address.Row, address.Col));
     }
 
     private static IReadOnlyList<SortColorChoice> BuildColorChoices(SortedSet<string> colors)
@@ -724,7 +732,7 @@ public static class SortDialogPlanner
         SortDialogPlannerText text)
     {
         var address = new CellAddress(range.Start.Sheet, range.Start.Row, range.Start.Col + offset);
-        var headerText = sheet.GetCell(address)?.Value switch
+        var headerText = sheet.GetValue(address) switch
         {
             TextValue value => value.Value.Trim(),
             NumberValue value => value.Value.ToString("G15", CultureInfo.CurrentCulture),

@@ -11,6 +11,41 @@ public sealed class PageTextBoxLayoutPlannerTests
     private static readonly WorkbookTheme Theme = WorkbookTheme.Office;
     private static readonly SheetId TestSheetId = SheetId.New();
 
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(2.0)]
+    public void Build_ScalesTextInsetsMinimumBoundsAndOutlineWithPage(double scale)
+    {
+        var box = new TextBoxModel { Anchor = new CellAddress(TestSheetId, 1, 1), Width = 5, Height = 6 };
+        var block = PageTextBoxLayoutPlanner.Build([box], Theme, [1], [1], 0, 0,
+            UniformMeasurement(100 * scale, 50 * scale), scale).Single();
+        block.Bounds.Width.Should().Be(PageTextBoxLayoutPlanner.MinimumWidth * scale);
+        block.Bounds.Height.Should().Be(PageTextBoxLayoutPlanner.MinimumHeight * scale);
+        block.TextBounds.Left.Should().Be(PageTextBoxLayoutPlanner.TextInset * scale);
+        block.TextBounds.Top.Should().Be(PageTextBoxLayoutPlanner.TextInset * scale);
+        block.TextBounds.Width.Should().Be((PageTextBoxLayoutPlanner.MinimumWidth - 2 * PageTextBoxLayoutPlanner.TextInset) * scale);
+        block.OutlineThickness.Should().Be(scale);
+    }
+
+    [Fact]
+    public void Build_PreservesAuthoredTextAndTransform()
+    {
+        var box = new TextBoxModel
+        {
+            Anchor = new CellAddress(TestSheetId, 1, 1), Text = "Formatted",
+            TextFontFamily = "Cambria", TextFontSizePoints = 18, TextBold = true, TextItalic = true,
+            TextColor = new CellColor(12, 34, 56), TextHAlign = DrawingShapeTextHAlign.Right,
+            TextVAnchor = DrawingShapeTextVAnchor.Bottom, RotationDegrees = 45, FlipHorizontal = true
+        };
+        var block = PageTextBoxLayoutPlanner.Build([box], Theme, [1], [1], 0, 0,
+            UniformMeasurement(100, 30), 0.5).Single();
+        block.Font.Should().Be(new PageTextFont("Cambria", 12, true, true, new PresentationRgb(12, 34, 56)));
+        block.HorizontalAlignment.Should().Be(DrawingShapeTextHAlign.Right);
+        block.VerticalAlignment.Should().Be(DrawingShapeTextVAnchor.Bottom);
+        block.RotationDegrees.Should().Be(45);
+        block.FlipHorizontal.Should().BeTrue();
+    }
+
     [Fact]
     public void Build_ComputesVisibleOnPageTextBoxBoundsAndTextBounds()
     {
@@ -115,7 +150,7 @@ public sealed class PageTextBoxLayoutPlannerTests
     }
 
     [Fact]
-    public void Build_PreservesInputOrderAndPrintParityIgnoresOffsetsAndRotation()
+    public void Build_PreservesInputOrderAndAppliesOffsets()
     {
         var first = new TextBoxModel
         {
@@ -143,9 +178,46 @@ public sealed class PageTextBoxLayoutPlannerTests
             measurement: UniformMeasurement(colWidth: 50, rowHeight: 20));
 
         blocks.Select(block => block.Text).Should().ContainInOrder("First", "Second");
-        blocks[0].Bounds.Left.Should().Be(100);
-        blocks[0].Bounds.Top.Should().Be(200);
+        blocks[0].Bounds.Left.Should().Be(113);
+        blocks[0].Bounds.Top.Should().Be(217);
         blocks[1].Bounds.Left.Should().Be(150);
+    }
+
+    [Fact]
+    public void Build_TextBoxCrossingPageRetainsGeometryAndClipsBothPages()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+        var box = new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), AnchorOffsetX = 10,
+            Width = 160, Height = 20, Text = "Across pages"
+        };
+        var measurement = UniformMeasurement(50, 20);
+        var first = PageTextBoxLayoutPlanner.Build([box], Theme, [1], [1, 2], 0, 0,
+            measurement, sheet: sheet, uniformGrid: true).Should().ContainSingle().Subject;
+        var second = PageTextBoxLayoutPlanner.Build([box], Theme, [1], [3, 4], 0, 0,
+            measurement, sheet: sheet, uniformGrid: true).Should().ContainSingle().Subject;
+        first.Bounds.Should().Be(new LayoutRect(10, 0, 160, 20));
+        second.Bounds.Should().Be(new LayoutRect(-90, 0, 160, 20));
+        first.BodyClip.Should().Be(new LayoutRect(0, 0, 100, 20));
+        second.BodyClip.Should().Be(first.BodyClip);
+    }
+
+    [Fact]
+    public void Build_RepeatedTitleAnchorUsesItsPrintedBand()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Data");
+        var box = new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), Width = 80, Height = 20, Text = "Title"
+        };
+        var block = PageTextBoxLayoutPlanner.Build([box], Theme, [1], [1, 4, 5], 0, 0,
+            UniformMeasurement(50, 20), sheet: sheet, bodyRows: [1], bodyColumns: [4, 5],
+            uniformGrid: true).Should().ContainSingle().Subject;
+        block.Bounds.Left.Should().Be(0);
+        block.BodyClip.Should().Be(new LayoutRect(0, 0, 50, 20));
     }
 
     // Uniform-size PrintGridMeasurement stub: no per-row/per-column offsets, so ColumnOffset/RowOffset

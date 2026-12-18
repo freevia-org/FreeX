@@ -396,7 +396,7 @@ public sealed partial class MainWindow
             acceptedPlan,
             commandFactory =>
             {
-                var result = _session.ExecuteRepeatableCommandPreservingSelection(commandFactory);
+                var result = _session.ExecuteConsolidate(acceptedPlan.ApplyPlan!, commandFactory);
                 return new ConsolidateCommandAdapterResult(result.Success, result.ErrorMessage);
             });
         if (!outcome.Success)

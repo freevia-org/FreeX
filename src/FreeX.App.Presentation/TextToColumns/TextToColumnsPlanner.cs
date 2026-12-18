@@ -42,8 +42,20 @@ public static class TextToColumnsPlanner
         TextToColumnsOptions options,
         int sampleRowLimit = 10)
     {
-        var result = Plan(sources, options);
-        return Preview(result, sampleRowLimit);
+        ArgumentNullException.ThrowIfNull(sources);
+        ArgumentNullException.ThrowIfNull(options);
+        var sample = new List<TextToColumnsRow>();
+        var limit = Math.Max(0, sampleRowLimit);
+        var columnCount = 0;
+        foreach (var source in sources)
+        {
+            var text = source ?? string.Empty;
+            var fields = Split(text, options);
+            columnCount = Math.Max(columnCount, fields.Length);
+            if (sample.Count < limit)
+                sample.Add(new TextToColumnsRow(text, fields));
+        }
+        return new TextToColumnsPreview(columnCount, sample, options.ColumnFormats);
     }
 
     /// <summary>Projects a bounded preview from an already-computed result.</summary>

@@ -75,6 +75,8 @@ internal static class MoveRangeSnapshotComparison
 
         return SameList(left.VerbatimSeriesFormulas, right.VerbatimSeriesFormulas, static (a, b) => a == b)
             && SameList(left.SeriesNameOverrides, right.SeriesNameOverrides, static (a, b) => a == b)
+            && string.Equals(left.StockVolumeNameFormula, right.StockVolumeNameFormula, StringComparison.Ordinal)
+            && SameList(left.StockDataReferences, right.StockDataReferences, static (a, b) => a == b)
             && SameList(left.DataLabelFormulas, right.DataLabelFormulas, static (a, b) => a == b)
             && SameList(left.MultiLevelCategoryXml, right.MultiLevelCategoryXml, static (a, b) => a == b)
             && SameList(left.SeriesErrorBars, right.SeriesErrorBars, static (a, b) => a == b)

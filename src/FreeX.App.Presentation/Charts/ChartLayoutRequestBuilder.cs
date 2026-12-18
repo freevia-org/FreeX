@@ -94,20 +94,26 @@ public static class ChartLayoutRequestBuilder
         ChartModel chart,
         PlotRect plotArea,
         ChartCellAccessor cellAccessor,
-        ITextMeasurer textMeasurer) =>
-        TryBuildCore(chart, plotArea, cellAccessor, null, 0, textMeasurer);
+        ITextMeasurer textMeasurer,
+        Sheet? sourceSheet = null,
+        Func<int, string?>? seriesNameResolver = null,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? seriesValues = null) =>
+        TryBuildCore(chart, plotArea, cellAccessor, null, 0, textMeasurer, sourceSheet, seriesNameResolver, seriesValues);
 
     public static ChartLayoutRequest? TryBuild(
         ChartModel chart,
         PlotRect plotArea,
         ChartCellValueAccessor cellValueAccessor,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        Sheet? sourceSheet = null,
+        Func<int, string?>? seriesNameResolver = null,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? seriesValues = null)
     {
         ArgumentNullException.ThrowIfNull(cellValueAccessor);
         ChartCellAccessor numericAccessor =
             (uint row, uint col, out double value, out string displayText) =>
                 cellValueAccessor(row, col, out _, out value, out displayText);
-        return TryBuildCore(chart, plotArea, numericAccessor, cellValueAccessor, 0, textMeasurer);
+        return TryBuildCore(chart, plotArea, numericAccessor, cellValueAccessor, 0, textMeasurer, sourceSheet, seriesNameResolver, seriesValues);
     }
 
     private static ChartLayoutRequest? TryBuildCore(
@@ -116,7 +122,10 @@ public static class ChartLayoutRequestBuilder
         ChartCellAccessor cellAccessor,
         ChartCellValueAccessor? cellValueAccessor,
         double missingScatterXOffset,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        Sheet? sourceSheet = null,
+        Func<int, string?>? seriesNameResolver = null,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? seriesValues = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(cellAccessor);
@@ -124,6 +133,67 @@ public static class ChartLayoutRequestBuilder
 
         if (!ChartLayoutEngine.IsSupported(chart.Type))
             return null;
+
+        if (chart.Type == ChartType.Stock && chart.StockDataReferences.Count > 0 && seriesValues is not null)
+        {
+            ChartSeriesValueData? Dimension(StockChartDimension dimension) =>
+                seriesValues.GetValueOrDefault((int)dimension);
+            var high = Dimension(StockChartDimension.High);
+            var low = Dimension(StockChartDimension.Low);
+            var close = Dimension(StockChartDimension.Close);
+            if (high?.Values is { } highs && low?.Values is { } lows && close?.Values is { } closes)
+            {
+                var open = Dimension(StockChartDimension.Open);
+                var volume = Dimension(StockChartDimension.Volume);
+                var stockCategories = seriesValues.Values.Select(value => value.Categories)
+                    .FirstOrDefault(labels => labels is { Count: > 0 })
+                    ?? Enumerable.Range(1, closes.Count).Select(index => index.ToString(CultureInfo.InvariantCulture)).ToArray();
+                var stockDates = CompleteDates(seriesValues.Values.Select(value => value.CategoryDatePositions)
+                    .FirstOrDefault(values => values is { Count: > 0 }));
+                var priceDimensions = open?.Values is null
+                    ? new[] { StockChartDimension.High, StockChartDimension.Low, StockChartDimension.Close }
+                    : new[] { StockChartDimension.Open, StockChartDimension.High, StockChartDimension.Low, StockChartDimension.Close };
+                var names = priceDimensions.Select(dimension =>
+                    Dimension(dimension)?.Name is { Length: > 0 } name ? name : dimension.ToString()).ToArray();
+                var stockSeries = new ChartSeriesData
+                {
+                    SeriesIndex = 0, Name = "Stock", Values = closes, DisplayValues = close.DisplayValues,
+                    HighValues = highs, LowValues = lows, OpenValues = open?.Values, VolumeValues = volume?.Values,
+                    HighDisplayValues = high.DisplayValues, LowDisplayValues = low.DisplayValues,
+                    OpenDisplayValues = open?.DisplayValues, VolumeDisplayValues = volume?.DisplayValues,
+                    StockVolumeName = volume?.Name ?? (volume is null ? null : "Volume"), StockLegendNames = names
+                };
+                var visibility = seriesValues.Values.ToArray();
+                var pointLists = visibility.Where(value => value.VisiblePointIndexes is not null)
+                    .Select(value => value.VisiblePointIndexes!).ToArray();
+                IReadOnlyList<int>? visiblePoints = null;
+                if (pointLists.Length > 0)
+                {
+                    var common = pointLists[0].ToHashSet();
+                    foreach (var points in pointLists.Skip(1)) common.IntersectWith(points);
+                    if (common.Count != closes.Count)
+                        visiblePoints = common.OrderBy(index => index).ToArray();
+                }
+                if (visiblePoints is not null)
+                {
+                    stockSeries = SelectPoints(stockSeries, visiblePoints);
+                    stockCategories = visiblePoints.Select(index => index < stockCategories.Count ? stockCategories[index] : "").ToArray();
+                    if (stockDates is not null)
+                        stockDates = visiblePoints.All(index => index < stockDates.Length)
+                            ? visiblePoints.Select(index => stockDates[index]).ToArray() : null;
+                }
+                return new ChartLayoutRequest
+                {
+                    Chart = visiblePoints is null ? chart : RemapPointFormats(chart, visiblePoints),
+                    Categories = stockCategories, PlotArea = plotArea, TextMeasurer = textMeasurer,
+                    CategoryDatePositions = stockDates,
+                    SourcePointIndexes = visiblePoints,
+                    Series = visibility.All(value => value.SourceVisible) ? [stockSeries] : [],
+                    DataTableRows = chart.DataTable is not null && visibility.All(value => value.SourceVisible)
+                        ? ChartStockDataTablePlanner.Build(chart, stockSeries, stockCategories) : null
+                };
+            }
+        }
 
         // Named-range and chartEx fallback models use a synthetic range whose shape cannot contain
         // the embedded series; in that case the cache is authoritative and the accessor must not be
@@ -133,7 +203,7 @@ public static class ChartLayoutRequestBuilder
         var canPreferLiveRange = embeddedSeries is { Count: > 0 } &&
             CanDataRangeRepresentEmbeddedSeries(chart, embeddedSeries);
         if (embeddedSeries is { Count: > 0 } && !canPreferLiveRange)
-            return BuildFromEmbeddedData(chart, embeddedSeries, plotArea, textMeasurer);
+            return ResolveEmbeddedNames(BuildFromEmbeddedData(chart, embeddedSeries, plotArea, textMeasurer));
 
         var range = chart.DataRange;
         var startRow = range.Start.Row;
@@ -195,6 +265,23 @@ public static class ChartLayoutRequestBuilder
             startCol,
             dataStartRow,
             endRow);
+        double[]? categoryDates = null;
+        if (chart.FirstColIsCategories && (chart.XAxisIsDateAxis || chart.Type == ChartType.Stock))
+        {
+            var dates = new List<double?>();
+            for (var row = dataStartRow; row <= endRow; row++)
+            {
+                ScalarValue? raw;
+                string text;
+                if (cellValueAccessor is not null)
+                    cellValueAccessor(row, startCol, out raw, out _, out text);
+                else
+                    raw = cellAccessor(row, startCol, out var value, out text) ? new NumberValue(value) : null;
+                dates.Add(ChartRenderPolicyPlanner.ResolveCategoryDatePosition(chart, raw, text));
+                if (row == endRow) break;
+            }
+            categoryDates = CompleteDates(dates);
+        }
         var series = chart.Type switch
         {
             ChartType.Scatter => ExtractScatterSeries(
@@ -219,21 +306,313 @@ public static class ChartLayoutRequestBuilder
             ChartType.Stock => ExtractStockSeries(chart, cellAccessor, dataStartRow, endRow, dataStartCol, endCol),
             _ => ExtractSeries(chart, cellAccessor, startRow, dataStartRow, endRow, dataStartCol, endCol),
         };
+        ResolveValues(series);
+        if (ResolveCategories() is { } liveCategories)
+        {
+            categories = liveCategories.ToList();
+            categoryDates = CompleteDates(seriesValues?.Values.Select(value => value.CategoryDatePositions)
+                .FirstOrDefault(values => values is { Count: > 0 }));
+        }
+        categories = PadCategories(categories, series);
+        ResolveNames(series);
 
-        if (embeddedSeries is { Count: > 0 } && !HasNumericSeriesData(series))
-            return BuildFromEmbeddedData(chart, embeddedSeries, plotArea, textMeasurer);
+        // Preserve the original source coordinates while extracting series so that chart XML
+        // mappings, stock dimensions and bubble pairs retain their identities. Remove hidden
+        // categories and series only after those coordinates have been resolved.
+        bool RowVisible(uint row) => sourceSheet is null || chart.ShowDataInHiddenRowsAndColumns ||
+            !(chart.SeriesInRows ? sourceSheet.IsColEffectivelyHidden(row - startRow + startCol) : sourceSheet.IsRowEffectivelyHidden(row));
+        bool ColumnVisible(uint col) => sourceSheet is null || chart.ShowDataInHiddenRowsAndColumns ||
+            !(chart.SeriesInRows ? sourceSheet.IsRowEffectivelyHidden(col - startCol + startRow) : sourceSheet.IsColEffectivelyHidden(col));
+
+        var visibilityFiltered = false;
+        var layoutChart = chart;
+        IReadOnlyList<int>? sourcePointIndexes = null;
+        if (sourceSheet is not null && !chart.ShowDataInHiddenRowsAndColumns)
+        {
+            var visiblePoints = new List<int>();
+            for (var row = dataStartRow; row <= endRow; row++)
+            {
+                if (RowVisible(row))
+                    visiblePoints.Add(checked((int)(row - dataStartRow)));
+                if (row == endRow)
+                    break;
+            }
+
+            visibilityFiltered = visiblePoints.Count != (long)endRow - dataStartRow + 1;
+            var visibleSeriesIndexes = new HashSet<int>();
+            if (chart.Type == ChartType.Stock)
+            {
+                // Only the columns used by the stock series determine its visibility.
+                var hasVolume = chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose;
+                var hasOpen = chart.StockSubtype is StockChartSubtype.OpenHighLowClose or StockChartSubtype.VolumeOpenHighLowClose ||
+                    (!hasVolume && endCol - dataStartCol + 1 >= 4);
+                var dimensionCount = 3u + (hasOpen ? 1u : 0u) + (hasVolume ? 1u : 0u);
+                var allVisible = true;
+                for (var offset = 0u; offset < dimensionCount && offset <= endCol - dataStartCol; offset++)
+                    allVisible &= ColumnVisible(dataStartCol + offset);
+                if (allVisible)
+                    visibleSeriesIndexes.Add(0);
+            }
+            else if (chart.Type == ChartType.Scatter)
+            {
+                // Scatter shares the first column as X, even when it is hidden. Match the
+                // Y-column indexing used by ExtractScatterSeries before filtering visibility.
+                var firstYColumn = (chart.FirstColIsCategories ? startCol : dataStartCol) + 1;
+                var seriesStartColumn = chart.FirstColIsCategories ? firstYColumn : dataStartCol;
+                for (var col = firstYColumn; col <= endCol; col++)
+                {
+                    if (ColumnVisible(col) && ChartRenderPolicyPlanner.ShouldRenderSourceColumn(chart, col, seriesStartColumn, endCol))
+                        visibleSeriesIndexes.Add(ChartRenderPolicyPlanner.ResolveSeriesIndex(chart, col, seriesStartColumn, endCol));
+                    if (col == endCol)
+                        break;
+                }
+            }
+            else if (chart.Type == ChartType.Bubble)
+            {
+                for (var col = startCol + 1; col < endCol; col += 2)
+                {
+                    if (ColumnVisible(col) && ColumnVisible(col + 1))
+                        visibleSeriesIndexes.Add(ChartRenderPolicyPlanner.ResolveSeriesIndex(chart, col, startCol + 1, endCol));
+                }
+            }
+            else
+            {
+                foreach (var mapping in ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStartCol, endCol))
+                    if (ColumnVisible(mapping.Column))
+                        visibleSeriesIndexes.Add(mapping.SeriesIndex);
+            }
+
+            var filteredSeries = series.Where(item => visibleSeriesIndexes.Contains(item.SeriesIndex)).ToList();
+            var pointsFiltered = visibilityFiltered;
+            visibilityFiltered |= filteredSeries.Count != series.Count;
+            series = pointsFiltered
+                ? filteredSeries.Select(item => SelectPoints(item, visiblePoints)).ToList()
+                : filteredSeries;
+            if (pointsFiltered && chart.FirstColIsCategories)
+            {
+                categories = visiblePoints.Select(index => index < categories.Count ? categories[index] : string.Empty).ToList();
+                if (categoryDates is not null)
+                    categoryDates = visiblePoints.All(index => index < categoryDates.Length)
+                        ? visiblePoints.Select(index => categoryDates[index]).ToArray() : null;
+            }
+            if (pointsFiltered)
+            {
+                sourcePointIndexes = visiblePoints;
+                layoutChart = RemapPointFormats(chart, visiblePoints);
+            }
+        }
+
+        if (embeddedSeries is { Count: > 0 } && !visibilityFiltered && !HasNumericSeriesData(series))
+            return ResolveEmbeddedNames(BuildFromEmbeddedData(chart, embeddedSeries, plotArea, textMeasurer));
 
         return new ChartLayoutRequest
         {
-            Chart = chart,
+            Chart = layoutChart,
             Categories = categories,
+            CategoryDatePositions = categoryDates,
             Series = series,
+            SourcePointIndexes = sourcePointIndexes,
+            DataTableRows = chart.DataTable is null
+                ? null
+                : chart.Type is ChartType.Scatter or ChartType.Bubble
+                    ? ChartXYDataTablePlanner.Build(chart, series)
+                : chart.Type == ChartType.Stock
+                    ? series.Count > 0 ? ChartStockDataTablePlanner.Build(chart, series[0], categories) : []
+                    : BuildSeriesDataTableRows(chart, series, categories),
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,
         };
+
+        List<string> PadCategories(IReadOnlyList<string> labels, IReadOnlyList<ChartSeriesData> items)
+        {
+            var result = labels.ToList();
+            if (result.Count > 0 && items.Count > 0)
+            {
+                var count = items.Max(item => item.Values.Count);
+                while (result.Count < count)
+                    result.Add(string.Empty);
+            }
+            return result;
+        }
+
+        IReadOnlyList<string>? ResolveCategories() =>
+            seriesValues?.Values.Select(value => value.Categories).FirstOrDefault(labels => labels is { Count: > 0 });
+
+        void ResolveValues(IReadOnlyList<ChartSeriesData> items)
+        {
+            if (seriesValues is null || chart.Type == ChartType.Stock)
+                return;
+            foreach (var item in items)
+            {
+                if (!seriesValues.TryGetValue(item.SeriesIndex, out var values))
+                    continue;
+                if (values.Values is { } points)
+                {
+                    item.Values = points;
+                    item.DisplayValues = values.DisplayValues;
+                }
+                if (values.XValues is { } xs)
+                {
+                    item.XValues = xs.Select((value, index) => value ?? index).ToArray();
+                    item.XDisplayValues = null;
+                }
+                if (values.SizeValues is { } sizes)
+                {
+                    item.SizeValues = sizes;
+                    item.SizeDisplayValues = null;
+                }
+            }
+        }
+
+        void ResolveNames(IReadOnlyList<ChartSeriesData> items)
+        {
+            if (seriesNameResolver is null)
+                return;
+            if (chart.Type == ChartType.Stock)
+            {
+                // Stock combines the price dimensions into one plotted series. Imported caches
+                // retain the original XML indexes even when they are non-contiguous.
+                if (items.Count == 0 || items[0].StockLegendNames is not { } stockNames)
+                    return;
+                if (items[0].VolumeValues is not null && seriesNameResolver(-1) is { Length: > 0 } volumeName)
+                    items[0].StockVolumeName = volumeName;
+                var names = stockNames.ToArray();
+                var cached = chart.EmbeddedSeriesData;
+                var offset = chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose ? 1 : 0;
+                for (var i = 0; i < names.Length; i++)
+                {
+                    var index = i < chart.StockPriceSeriesIndexes.Count ? chart.StockPriceSeriesIndexes[i]
+                        : cached is { Count: > 0 } && i < cached.Count ? cached[i].SeriesIndex : i + offset;
+                    if (seriesNameResolver(index) is { Length: > 0 } name)
+                        names[i] = name;
+                }
+                items[0].StockLegendNames = names;
+                return;
+            }
+            foreach (var item in items)
+                if (seriesNameResolver(item.SeriesIndex) is { Length: > 0 } name)
+                    item.Name = name;
+        }
+
+        ChartLayoutRequest ResolveEmbeddedNames(ChartLayoutRequest request)
+        {
+            ResolveValues(request.Series);
+            ResolveNames(request.Series);
+            var labels = PadCategories(ResolveCategories() ?? request.Categories, request.Series);
+            return new ChartLayoutRequest
+            {
+                Chart = request.Chart, Categories = labels, Series = request.Series,
+                CategoryDatePositions = ResolveCategories() is null ? request.CategoryDatePositions :
+                    CompleteDates(seriesValues?.Values.Select(value => value.CategoryDatePositions)
+                        .FirstOrDefault(values => values is { Count: > 0 })),
+                PlotArea = request.PlotArea, TextMeasurer = request.TextMeasurer,
+                SourcePointIndexes = request.SourcePointIndexes,
+                DataTableRows = chart.DataTable is null ? null
+                    : chart.Type is ChartType.Scatter or ChartType.Bubble
+                        ? ChartXYDataTablePlanner.Build(chart, request.Series)
+                    : chart.Type == ChartType.Stock
+                        ? request.Series.Count > 0 ? ChartStockDataTablePlanner.Build(chart, request.Series[0], labels) : []
+                        : BuildSeriesDataTableRows(chart, request.Series, labels)
+            };
+        }
     }
 
-    private static bool CanDataRangeRepresentEmbeddedSeries(
+    private static double[]? CompleteDates(IReadOnlyList<double?>? dates) =>
+        dates is { Count: > 0 } && dates.All(value => value is { } number && double.IsFinite(number))
+            ? dates.Select(value => value!.Value).ToArray() : null;
+
+    private static IReadOnlyList<IReadOnlyList<string>> BuildSeriesDataTableRows(
+        ChartModel chart, IReadOnlyList<ChartSeriesData> series, IReadOnlyList<string> categories)
+    {
+        if (series.Count == 0)
+            return [];
+
+        // Use the plotted series and points so hidden or removed source columns cannot reappear
+        // in the table. Series indexes retain the chart's mapping after filtering.
+        var ordered = series.ToArray();
+        var headers = new List<string> { string.Empty };
+        foreach (var item in ordered)
+        {
+            var name = string.IsNullOrWhiteSpace(item.Name) ? $"Series {item.SeriesIndex + 1}" : item.Name;
+            headers.Add(chart.DataTable?.ShowLegendKeys == true ? $"* {name}" : name);
+        }
+
+        var rows = new List<IReadOnlyList<string>> { headers };
+        var pointCount = ordered.Max(item => item.Values.Count);
+        for (var point = 0; point < pointCount; point++)
+        {
+            var row = new List<string> { ChartDataLabelTextPlanner.GetCategory(categories, point) };
+            foreach (var item in ordered)
+                row.Add(item.DisplayValues is { } display && point < display.Count ? display[point] : string.Empty);
+            rows.Add(row);
+        }
+        return rows;
+    }
+
+    private static ChartModel RemapPointFormats(ChartModel chart, IReadOnlyList<int> visiblePoints)
+    {
+        // Layout uses contiguous category positions. Remap point overrides to those positions
+        // on a rendering-only copy, leaving the workbook's chart definition unchanged.
+        var positions = visiblePoints.Select((source, position) => (source, position))
+            .ToDictionary(item => item.source, item => item.position);
+        var copy = chart.ShallowClone();
+        copy.PointDataLabelFormats = chart.PointDataLabelFormats
+            .Where(item => positions.ContainsKey(item.PointIndex))
+            .Select(item => item with { PointIndex = positions[item.PointIndex] }).ToList();
+        copy.PointFillColors = chart.PointFillColors
+            .Where(item => positions.ContainsKey(item.PointIndex))
+            .Select(item => item with { PointIndex = positions[item.PointIndex] }).ToList();
+        copy.PointMarkerFormats = chart.PointMarkerFormats
+            .Where(item => positions.ContainsKey(item.PointIndex))
+            .Select(item => item with { PointIndex = positions[item.PointIndex] }).ToList();
+        copy.RangeDataLabels = chart.RangeDataLabels
+            .Where(item => positions.ContainsKey(item.PointIndex))
+            .Select(item => item with { PointIndex = positions[item.PointIndex] }).ToList();
+        copy.ExplodedSlices = chart.ExplodedSlices
+            .Where(item => positions.ContainsKey(item.PointIndex))
+            .Select(item => item with { PointIndex = positions[item.PointIndex] }).ToList();
+        if (ChartTypeSupport.IsPieFamily(chart.Type))
+        {
+            copy.LegendEntries = chart.LegendEntries
+                .Where(item => positions.ContainsKey(item.Index))
+                .Select(item => item with { Index = positions[item.Index] }).ToList();
+        }
+        copy.OfPieCustomSplitPoints = chart.OfPieCustomSplitPoints
+            .Where(positions.ContainsKey).Select(index => positions[index]).ToList();
+        copy.WaterfallTotalPointIndices = chart.WaterfallTotalPointIndices?
+            .Where(positions.ContainsKey).Select(index => positions[index]).ToList();
+        return copy;
+    }
+
+    private static ChartSeriesData SelectPoints(ChartSeriesData series, IReadOnlyList<int> indexes)
+    {
+        IReadOnlyList<T>? Select<T>(IReadOnlyList<T>? values) =>
+            values is null ? null : indexes.Where(index => index < values.Count).Select(index => values[index]).ToArray();
+
+        return new ChartSeriesData
+        {
+            SeriesIndex = series.SeriesIndex,
+            Name = series.Name,
+            Values = Select(series.Values)!,
+            DisplayValues = Select(series.DisplayValues),
+            XValues = Select(series.XValues),
+            XDisplayValues = Select(series.XDisplayValues),
+            SizeValues = Select(series.SizeValues),
+            SizeDisplayValues = Select(series.SizeDisplayValues),
+            VolumeValues = Select(series.VolumeValues),
+            VolumeDisplayValues = Select(series.VolumeDisplayValues),
+            HighDisplayValues = Select(series.HighDisplayValues),
+            LowDisplayValues = Select(series.LowDisplayValues),
+            OpenDisplayValues = Select(series.OpenDisplayValues),
+            StockVolumeName = series.StockVolumeName,
+            HighValues = Select(series.HighValues),
+            LowValues = Select(series.LowValues),
+            OpenValues = Select(series.OpenValues),
+            StockLegendNames = series.StockLegendNames,
+        };
+    }
+
+    internal static bool CanDataRangeRepresentEmbeddedSeries(
         ChartModel chart,
         IReadOnlyList<ChartEmbeddedSeriesData> embeddedSeries)
     {
@@ -356,6 +735,7 @@ public static class ChartLayoutRequestBuilder
                 Name = embedded.SeriesName,
                 Values = embedded.Values,
                 XValues = xValues,
+                XDisplayValues = usesXValCache ? embedded.Categories : null,
                 SizeValues = chart.Type == ChartType.Bubble ? embedded.SizeValues : null,
             });
         }
@@ -380,10 +760,9 @@ public static class ChartLayoutRequestBuilder
     /// <see cref="ChartModel.StockSubtype"/> to tell Open-High-Low-Close from plain High-Low-Close),
     /// except there is no live volume column to fold in here: the volume bar series lives in a
     /// separate <c>&lt;c:barChart&gt;</c> the embedded-cache fallback never captures (only the
-    /// <c>&lt;c:stockChart&gt;</c> OHLC series get read into <see cref="ChartModel.EmbeddedSeriesData"/>),
-    /// so a fallback-loaded Volume-Stock chart still renders its price bars correctly but without the
-    /// volume bars -- a known, separate follow-up (the portable engine also has no volume rendering
-    /// support at all yet, live or fallback).
+    /// <c>&lt;c:stockChart&gt;</c> OHLC series get read into <see cref="ChartModel.EmbeddedSeriesData"/>).
+    /// The stock reader attaches the separate <c>&lt;c:barChart&gt;</c> cache to the first embedded
+    /// dimension's <see cref="ChartEmbeddedSeriesData.StockVolumeValues"/> field.
     /// </summary>
     private static ChartLayoutRequest BuildStockRequestFromEmbeddedData(
         ChartModel chart,
@@ -423,6 +802,13 @@ public static class ChartLayoutRequestBuilder
                     HighValues = highs,
                     LowValues = lows,
                     OpenValues = opens,
+                    VolumeValues = embeddedSeries[0].StockVolumeValues,
+                    StockVolumeName = embeddedSeries[0].StockVolumeName,
+                    StockLegendNames = embeddedSeries.Take(hasOpenColumn ? 4 : 3)
+                        .Select((item, position) => !string.IsNullOrWhiteSpace(item.SeriesName)
+                            ? item.SeriesName!
+                            : (hasOpenColumn ? new[] { "Open", "High", "Low", "Close" } : new[] { "High", "Low", "Close" })[position])
+                        .ToArray(),
                 }
             ];
         }
@@ -480,22 +866,34 @@ public static class ChartLayoutRequestBuilder
         uint dataStartCol,
         uint endCol)
     {
-        var series = new List<ChartSeriesData>((int)Math.Min(endCol - dataStartCol + 1, int.MaxValue));
-        for (var col = dataStartCol; col <= endCol; col++)
+        var columns = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStartCol, endCol);
+        var series = new List<ChartSeriesData>(columns.Count);
+        foreach (var column in columns)
         {
-            if (!ChartRenderPolicyPlanner.ShouldRenderSourceColumn(chart, col, dataStartCol, endCol))
-                continue;
-
-            var seriesIndex = ChartRenderPolicyPlanner.ResolveSeriesIndex(chart, col, dataStartCol, endCol);
+            var col = column.Column;
+            var seriesIndex = column.SeriesIndex;
             var values = new List<double?>((int)Math.Min(endRow - dataStartRow + 1, int.MaxValue));
+            var displayValues = new List<string>(values.Capacity);
             for (var r = dataStartRow; r <= endRow; r++)
-                values.Add(cellAccessor(r, col, out var v, out _) ? v : null);
+            {
+                if (cellAccessor(r, col, out var v, out var displayText))
+                {
+                    values.Add(v);
+                    displayValues.Add(displayText);
+                }
+                else
+                {
+                    values.Add(null);
+                    displayValues.Add(displayText);
+                }
+            }
 
             series.Add(new ChartSeriesData
             {
                 SeriesIndex = seriesIndex,
                 Name = ResolveSeriesName(chart, cellAccessor, startRow, col, seriesIndex),
                 Values = values,
+                DisplayValues = displayValues,
             });
         }
 
@@ -519,27 +917,48 @@ public static class ChartLayoutRequestBuilder
         var pointCapacity = (int)Math.Min(endRow - dataStartRow + 1, int.MaxValue);
 
         var xValues = new List<double>(pointCapacity);
+        var xDisplay = new List<string>(pointCapacity);
         var rowOffset = 0;
         for (var r = dataStartRow; r <= endRow; r++, rowOffset++)
-            xValues.Add(cellAccessor(r, xCol, out var x, out _) ? x : rowOffset + missingXOffset);
+        {
+            var found = cellAccessor(r, xCol, out var x, out var display);
+            xValues.Add(found ? x : rowOffset + missingXOffset);
+            xDisplay.Add(found ? display : string.Empty);
+        }
 
         var series = new List<ChartSeriesData>();
-        for (var col = dataStartCol; col <= endCol; col++)
+        var firstYColumn = xCol + 1;
+        var seriesStartColumn = chart.FirstColIsCategories ? firstYColumn : dataStartCol;
+        for (var col = firstYColumn; col <= endCol; col++)
         {
-            if (!ChartRenderPolicyPlanner.ShouldRenderSourceColumn(chart, col, dataStartCol, endCol))
+            if (!ChartRenderPolicyPlanner.ShouldRenderSourceColumn(chart, col, seriesStartColumn, endCol))
                 continue;
 
-            var seriesIndex = ChartRenderPolicyPlanner.ResolveSeriesIndex(chart, col, dataStartCol, endCol);
+            var seriesIndex = ChartRenderPolicyPlanner.ResolveSeriesIndex(chart, col, seriesStartColumn, endCol);
             var values = new List<double?>(pointCapacity);
+            var displayValues = new List<string>(pointCapacity);
             for (var r = dataStartRow; r <= endRow; r++)
-                values.Add(cellAccessor(r, col, out var y, out _) ? y : null);
+            {
+                if (cellAccessor(r, col, out var y, out var displayText))
+                {
+                    values.Add(y);
+                    displayValues.Add(displayText);
+                }
+                else
+                {
+                    values.Add(null);
+                    displayValues.Add(string.Empty);
+                }
+            }
 
             series.Add(new ChartSeriesData
             {
                 SeriesIndex = seriesIndex,
                 Name = ResolveSeriesName(chart, cellAccessor, startRow, col, seriesIndex),
                 Values = values,
+                DisplayValues = displayValues,
                 XValues = xValues,
+                XDisplayValues = xDisplay,
             });
         }
 
@@ -564,9 +983,14 @@ public static class ChartLayoutRequestBuilder
         var pointCapacity = (int)Math.Min(endRow - dataStartRow + 1, int.MaxValue);
 
         var xValues = new List<double>(pointCapacity);
+        var xDisplay = new List<string>(pointCapacity);
         var rowOffset = 0;
         for (var r = dataStartRow; r <= endRow; r++, rowOffset++)
-            xValues.Add(cellAccessor(r, xCol, out var x, out _) ? x : rowOffset);
+        {
+            var found = cellAccessor(r, xCol, out var x, out var display);
+            xValues.Add(found ? x : rowOffset);
+            xDisplay.Add(found ? display : string.Empty);
+        }
 
         var series = new List<ChartSeriesData>();
         for (var yCol = xCol + 1; yCol <= endCol; yCol += 2)
@@ -582,10 +1006,16 @@ public static class ChartLayoutRequestBuilder
 
             var values = new List<double?>(pointCapacity);
             var sizes = new List<double?>(pointCapacity);
+            var displayValues = new List<string>(pointCapacity);
+            var sizeDisplay = new List<string>(pointCapacity);
             for (var r = dataStartRow; r <= endRow; r++)
             {
-                values.Add(cellAccessor(r, yCol, out var y, out _) ? y : null);
-                sizes.Add(cellAccessor(r, sizeCol, out var s, out _) ? s : null);
+                var hasY = cellAccessor(r, yCol, out var y, out var yText);
+                var hasSize = cellAccessor(r, sizeCol, out var size, out var sizeText);
+                values.Add(hasY ? y : null);
+                sizes.Add(hasSize ? size : null);
+                displayValues.Add(hasY ? yText : string.Empty);
+                sizeDisplay.Add(hasSize ? sizeText : string.Empty);
             }
 
             series.Add(new ChartSeriesData
@@ -593,8 +1023,11 @@ public static class ChartLayoutRequestBuilder
                 SeriesIndex = seriesIndex,
                 Name = ResolveSeriesName(chart, cellAccessor, startRow, yCol, seriesIndex),
                 Values = values,
+                DisplayValues = displayValues,
                 XValues = xValues,
+                XDisplayValues = xDisplay,
                 SizeValues = sizes,
+                SizeDisplayValues = sizeDisplay,
             });
         }
 
@@ -638,13 +1071,29 @@ public static class ChartLayoutRequestBuilder
         var lows = new List<double?>(pointCapacity);
         var closes = new List<double?>(pointCapacity);
         List<double?>? opens = openCol is null ? null : new List<double?>(pointCapacity);
+        List<double?>? volumes = hasVolumeColumn ? new List<double?>(pointCapacity) : null;
+        var highDisplay = new List<string>(pointCapacity);
+        var lowDisplay = new List<string>(pointCapacity);
+        var closeDisplay = new List<string>(pointCapacity);
+        List<string>? openDisplay = opens is null ? null : new List<string>(pointCapacity);
+        List<string>? volumeDisplay = volumes is null ? null : new List<string>(pointCapacity);
+
+        void ReadDimension(uint row, uint column, List<double?> values, List<string> display)
+        {
+            var found = cellAccessor(row, column, out var value, out var text);
+            values.Add(found ? value : null);
+            display.Add(found ? text : string.Empty);
+        }
 
         for (var r = dataStartRow; r <= endRow; r++)
         {
-            highs.Add(cellAccessor(r, highCol, out var h, out _) ? h : null);
-            lows.Add(cellAccessor(r, lowCol, out var l, out _) ? l : null);
-            closes.Add(cellAccessor(r, closeCol, out var c, out _) ? c : null);
-            opens?.Add(openCol is { } oc && cellAccessor(r, oc, out var o, out _) ? o : null);
+            if (volumes is not null)
+                ReadDimension(r, dataStartCol, volumes, volumeDisplay!);
+            ReadDimension(r, highCol, highs, highDisplay);
+            ReadDimension(r, lowCol, lows, lowDisplay);
+            ReadDimension(r, closeCol, closes, closeDisplay);
+            if (openCol is { } oc)
+                ReadDimension(r, oc, opens!, openDisplay!);
         }
 
         var legendNames = new List<string>(4);
@@ -666,6 +1115,17 @@ public static class ChartLayoutRequestBuilder
             legendNames.Add(name);
         }
 
+        string ResolveVolumeName()
+        {
+            if (chart.FirstRowIsHeader)
+            {
+                cellAccessor(headerRow, dataStartCol, out _, out var text);
+                if (!string.IsNullOrWhiteSpace(text))
+                    return text;
+            }
+            return "Volume";
+        }
+
         AddName(openCol, "Open");
         AddName(highCol, "High");
         AddName(lowCol, "Low");
@@ -678,9 +1138,16 @@ public static class ChartLayoutRequestBuilder
                 SeriesIndex = 0,
                 Name = "Stock",
                 Values = closes,
+                DisplayValues = closeDisplay,
+                HighDisplayValues = highDisplay,
+                LowDisplayValues = lowDisplay,
+                OpenDisplayValues = openDisplay,
+                VolumeDisplayValues = volumeDisplay,
                 HighValues = highs,
                 LowValues = lows,
                 OpenValues = opens,
+                VolumeValues = volumes,
+                StockVolumeName = hasVolumeColumn ? ResolveVolumeName() : null,
                 StockLegendNames = legendNames,
             }
         ];

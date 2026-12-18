@@ -28,6 +28,22 @@ public sealed class ChartLineSubtypePickerTests
     }
 
     [Fact]
+    public void Stock_picker_exposes_all_dimensions_and_recognizes_the_current_subtype()
+    {
+        var stock = ChartTypePickerPlanner.GetCategories(includeStockSubtypes: true)
+            .Single(category => category.NameKey == "ChartTypeCategory_Stock");
+        stock.Options.Select(option => option.StockSubtype).Should().Equal(
+            StockChartSubtype.HighLowClose, StockChartSubtype.OpenHighLowClose,
+            StockChartSubtype.VolumeHighLowClose, StockChartSubtype.VolumeOpenHighLowClose);
+        stock.Options.Select(option => option.DisplayNameKey).Should().OnlyHaveUniqueItems();
+        var chart = new ChartModel { Type = ChartType.Stock, StockSubtype = StockChartSubtype.VolumeHighLowClose };
+        ChartTypeChangePlanner.MatchesSubtype(chart, ChartType.Stock, ChartLineGrouping.Standard, null,
+            StockChartSubtype.VolumeHighLowClose).Should().BeTrue();
+        ChartTypeChangePlanner.Plan(chart, ChartType.Stock, ChartLineGrouping.Standard, null,
+            StockChartSubtype.VolumeOpenHighLowClose).HasChange.Should().BeTrue();
+    }
+
+    [Fact]
     public void Gallery_choices_carry_the_line_subtype()
     {
         var choices = ChartTypePickerPlanner.GetGalleryChoices("ChartTypeCategory_Line");

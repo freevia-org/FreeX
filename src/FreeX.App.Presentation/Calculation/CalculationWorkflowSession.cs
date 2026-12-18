@@ -38,7 +38,8 @@ public sealed record FormulaErrorRuleWorkflowOutcome(
 public sealed record CalculationRecalculationOperations(
     Action RecalculateDirtyWorkbook,
     Action RecalculateFullWorkbook,
-    Action RecalculateActiveSheet);
+    Action RecalculateActiveSheet,
+    Action RecalculateWorkbookExceptDataTables);
 
 public delegate CalculationCommandExecutionResult CalculationCommandExecutor(
     IWorkbookCommand command,
@@ -66,6 +67,7 @@ public sealed class CalculationWorkflowSession
         ArgumentNullException.ThrowIfNull(_recalculation.RecalculateDirtyWorkbook);
         ArgumentNullException.ThrowIfNull(_recalculation.RecalculateFullWorkbook);
         ArgumentNullException.ThrowIfNull(_recalculation.RecalculateActiveSheet);
+        ArgumentNullException.ThrowIfNull(_recalculation.RecalculateWorkbookExceptDataTables);
     }
 
     public CalculationWorkflowOutcome ChangeMode(WorkbookCalculationMode requestedMode)
@@ -133,6 +135,8 @@ public sealed class CalculationWorkflowSession
             enabled,
             maxIterations,
             maxChange);
+        if (!plan.IsNoOp && _workbook.CalculationMode == WorkbookCalculationMode.AutomaticExceptDataTables)
+            plan = plan with { RecalculationScope = CalculationRecalculationScope.FullWorkbookExceptDataTables };
         if (plan.IsNoOp)
         {
             return new IterativeCalculationWorkflowOutcome(
@@ -237,6 +241,9 @@ public sealed class CalculationWorkflowSession
                 return;
             case CalculationRecalculationScope.FullWorkbook:
                 _recalculation.RecalculateFullWorkbook();
+                return;
+            case CalculationRecalculationScope.FullWorkbookExceptDataTables:
+                _recalculation.RecalculateWorkbookExceptDataTables();
                 return;
             case CalculationRecalculationScope.ActiveSheet:
                 _recalculation.RecalculateActiveSheet();

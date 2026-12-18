@@ -170,9 +170,7 @@ public static class CellEntryParser
         if (sheet is null)
             return StyleId.Default;
 
-        return sheet.GetCell(address)?.StyleId ??
-            sheet.GetStyleOnly(address.Row, address.Col) ??
-            StyleId.Default;
+        return sheet.GetEffectiveStyleId(address.Row, address.Col);
     }
 
     // Mirrors PasteCommandFactory.IsDestinationTextFormatted / FindReplaceService's identical

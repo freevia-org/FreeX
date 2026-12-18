@@ -49,11 +49,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 result.ComboAreaSeriesIndexes.Add(seriesIndex);
                 if (XlsxChartSeriesRangeReader.TryReadSeriesValueColumn(series, sheetId, sheetNameResolver) is { } areaValueColumn)
@@ -91,11 +87,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 if (XlsxChartSeriesFormatReader.TryReadSeriesFill(series, seriesIndex, out var format))
                     result.SeriesFormats.Add(format);
@@ -135,11 +127,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 result.ComboLineSeriesIndexes.Add(seriesIndex);
                 if (XlsxChartSeriesRangeReader.TryReadSeriesValueColumn(series, sheetId, sheetNameResolver) is { } lineValueColumn)
@@ -174,11 +162,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 // Scatter series uses xVal/yVal; read their ranges as category/value ranges
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series, "tx", "xVal", "yVal"))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 result.ComboScatterSeriesIndexes.Add(seriesIndex);
                 if (XlsxChartSeriesRangeReader.TryReadSeriesValueColumn(series, sheetId, sheetNameResolver, "yVal") is { } scatterValueColumn)
@@ -339,11 +323,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 // See the combo-chart loops above: secondary-axis membership is authoritative for
                 // any series index, including 0 (Excel allows Format Data Series > Secondary Axis

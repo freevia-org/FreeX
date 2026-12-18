@@ -59,8 +59,11 @@ public sealed class AvaloniaChartObjectInteractionTests
         }, CancellationToken.None);
     }
 
-    [Fact]
-    public async Task ChartDragCommit_UpdatesBoundsAndUndoRestoresPreviousBounds()
+    [Theory]
+    [InlineData(50)]
+    [InlineData(100)]
+    [InlineData(200)]
+    public async Task ChartDragCommit_UpdatesBoundsAndUndoRestoresPreviousBounds(int zoom)
     {
         await Session.Dispatch(() =>
         {
@@ -68,7 +71,8 @@ public sealed class AvaloniaChartObjectInteractionTests
             try
             {
                 var sheet = window.Session.ActiveSheet;
-                sheet.ShowHeadings = false;
+                window.Session.SetShowHeadings(false).Success.Should().BeTrue();
+                window.Session.SetZoomPercent(zoom).Success.Should().BeTrue();
                 var chart = new ChartModel
                 {
                     Type = ChartType.Column,
@@ -82,9 +86,10 @@ public sealed class AvaloniaChartObjectInteractionTests
                 };
                 sheet.Charts.Add(chart);
 
-                var container = new Grid { Width = 480, Height = 270 };
-                Canvas.SetLeft(container, 72);
-                Canvas.SetTop(container, 96);
+                var scale = zoom / 100d;
+                var container = new Grid { Width = 480 * scale, Height = 270 * scale };
+                Canvas.SetLeft(container, 72 * scale);
+                Canvas.SetTop(container, 96 * scale);
                 var session = CreateChartDragSession(chart, container, ObjectDragKind.ResizeSE);
 
                 InvokePrivate(window, "CommitChartDrag", session, container);

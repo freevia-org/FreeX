@@ -8,6 +8,36 @@ namespace FreeX.Core.Model.Tests;
 public sealed class PasteFormatsCommandTests
 {
     [Fact]
+    public void PasteFormats_PreservesLiveSpillAndRestoresBlankInheritance()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var member = new CellAddress(sheet.Id, 2, 1);
+        var blank = new CellAddress(sheet.Id, 3, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(2)");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new NumberValue(1) }, { new NumberValue(2) } }));
+        var bold = workbook.RegisterStyle(new CellStyle { Bold = true });
+        var italic = workbook.RegisterStyle(new CellStyle { Italic = true });
+        sheet.RowStyles[3] = bold;
+        var context = new TestCommandContext(workbook);
+        var command = new PasteFormatsCommand(sheet.Id, [(anchor, italic), (member, italic), (blank, italic)]);
+
+        command.Apply(context).Success.Should().BeTrue();
+        sheet.GetCell(anchor)!.FormulaText.Should().Be("SEQUENCE(2)");
+        sheet.GetValue(member).Should().Be(new NumberValue(2));
+        sheet.GetCell(member).Should().BeNull();
+        sheet.GetCell(blank).Should().BeNull();
+        sheet.GetStyleOnly(member.Row, member.Col).Should().Be(italic);
+        command.Revert(context);
+        sheet.GetValue(member).Should().Be(new NumberValue(2));
+        sheet.GetStyleOnly(member.Row, member.Col).Should().BeNull();
+        sheet.StyleOnlyCellCount.Should().Be(0);
+        sheet.RowStyles[3] = italic;
+        sheet.GetStyleOnly(blank.Row, blank.Col).Should().Be(italic);
+    }
+
+    [Fact]
     public void PasteFormatsCommand_ReplacesOnlyStyleAndUndoRestores()
     {
         var wb = new Workbook("test");
@@ -68,7 +98,7 @@ public sealed class PasteFormatsCommandTests
         var outcome = new PasteFormatsCommand(sheet.Id, [(addr, style)]).Apply(ctx);
 
         outcome.Success.Should().BeTrue();
-        sheet.GetCell(addr)!.StyleId.Should().Be(style);
+        sheet.GetStyleOnly(addr.Row, addr.Col).Should().Be(style);
     }
 
 }

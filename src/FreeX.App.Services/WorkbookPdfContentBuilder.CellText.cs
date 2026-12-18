@@ -1,3 +1,4 @@
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Presentation.Text;
@@ -59,12 +60,16 @@ public static partial class WorkbookPdfContentBuilder
                 ? ParseHexColor(formatColor)
                 : ToPdfColor(cfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme));
 
-        var rawValue = sheet.GetCell(cell.Row, cell.Column)?.Value;
+        var contentAddress = cell.MergeContentAddress ?? new CellAddress(sheet.Id, cell.Row, cell.Column);
+        var rawValue = sheet.GetValue(contentAddress);
 
         // The layout itself is shared with the macOS/Linux print preview
         // (PrintedCellTextLayoutPlanner), so the preview shows exactly what the PDF prints. It works
         // y-down; the PDF page is y-up, so the cell is passed with its y negated and every planned
         // y is negated back.
+        // Match print preview's icon gutter on the sheet's leading edge.
+        var gutter = Math.Min(w, iconGutterPt);
+        var textBounds = new LayoutRect(x + (sheet.IsRightToLeft ? 0 : gutter), -(y + h), Math.Max(0, w - gutter), h);
         var layout = PrintedCellTextLayoutPlanner.Plan(
             cell.DisplayText,
             style,
@@ -72,16 +77,72 @@ public static partial class WorkbookPdfContentBuilder
             cfStyle?.NumberFormat ?? style.NumberFormat,
             workbook,
             new PrintedCellTextFont(fontName, fontSize, bold, italic, underline, doubleUnderline, strikethrough),
-            new LayoutRect(x, -(y + h), w, h),
+            textBounds,
             textScale,
             unitsPerPoint: 1.0,
-            iconGutterPt,
+            0,
             isMerged,
             isEffectivelyRightToLeft,
             (toRight, edge) => pageGrid.ExtendOverEmptyCells(cell.Row, cell.Column, toRight, edge),
             measurer);
         if (layout is null)
             return null;
+
+        void AppendTextOps(IReadOnlyList<PdfDrawOp> textOps, PrintedCellTextRotation? textRotation, LayoutRect? clipBounds)
+        {
+            IReadOnlyList<PdfDrawOp> transformed = textRotation is { } rotation
+                ? [new PdfRotationGroup(rotation.Origin.X, -rotation.Origin.Y, rotation.Degrees, textOps)]
+                : textOps;
+            if (clipBounds is { } clip)
+                ops.Add(new PdfClipGroup(clip.Left, -clip.Bottom, clip.Width, clip.Height, transformed));
+            else
+                ops.AddRange(transformed);
+        }
+
+        if (sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
+        {
+            var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors);
+            var forceColor = sheet.PrintBlackAndWhite || cfStyle?.FontColor is not null ||
+                cell.NumberFormatColorHex is { Length: > 0 };
+            PresentationRgb? forced = null;
+            if (forceColor)
+            {
+                var resolved = sheet.PrintBlackAndWhite ? CellColor.Black :
+                    cfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme);
+                if (!sheet.PrintBlackAndWhite && cell.NumberFormatColorHex is { Length: > 0 } hex &&
+                    hex.TrimStart('#') is { Length: 6 } rgbHex &&
+                    uint.TryParse(rgbHex.AsSpan(), System.Globalization.NumberStyles.HexNumber,
+                        System.Globalization.CultureInfo.InvariantCulture, out var rgb))
+                    resolved = new CellColor((byte)(rgb >> 16), (byte)(rgb >> 8), (byte)rgb);
+                forced = PresentationRgb.FromCellColor(resolved);
+            }
+            var rich = PrintedRichCellTextPlanner.Plan(cell.DisplayText, runs, layout, style,
+                isEffectivelyRightToLeft, forced, measurer, textBounds, textScale, 0, cfStyle);
+            if (rich is not null)
+            {
+                var richOps = new List<PdfDrawOp>();
+                foreach (var span in rich.Spans)
+                {
+                    var spanColor = ToPdfColor(span.Font.Color);
+                    richOps.Add(new PdfText(span.X, -span.Baseline, span.Font.FontSize,
+                        ToPdfFontFace(span.Font.Bold, span.Font.Italic), spanColor, span.Text, span.Font.FontFamily));
+                    var thickness = Math.Max(0.5, span.Font.FontSize / 16);
+                    if (span.Underline || span.DoubleUnderline)
+                        richOps.Add(new PdfLine(span.X, -span.Baseline - span.Font.FontSize * 0.1,
+                            span.X + span.Width, -span.Baseline - span.Font.FontSize * 0.1, spanColor, thickness));
+                    if (span.DoubleUnderline)
+                    {
+                        var secondUnderlineY = -span.Baseline - span.Font.FontSize * 0.1 - thickness * 2.5;
+                        richOps.Add(new PdfLine(span.X, secondUnderlineY, span.X + span.Width, secondUnderlineY, spanColor, thickness));
+                    }
+                    if (span.Strikethrough)
+                        richOps.Add(new PdfLine(span.X, -span.Baseline + span.Font.FontSize * 0.3,
+                            span.X + span.Width, -span.Baseline + span.Font.FontSize * 0.3, spanColor, thickness));
+                }
+                AppendTextOps(richOps, rich.Rotation, rich.Clip);
+                return layout;
+            }
+        }
 
         var lineOps = new List<PdfDrawOp>();
         foreach (var line in layout.Lines)
@@ -91,10 +152,7 @@ public static partial class WorkbookPdfContentBuilder
 
         // Text stays inside its (possibly widened) cell, and inside the row: Excel never lets
         // text bleed into the row above or below. Only text that would cross the boundary is clipped.
-        if (layout.Clip is { } clip)
-            ops.Add(new PdfClipGroup(clip.Left, -clip.Bottom, clip.Width, clip.Height, lineOps));
-        else
-            ops.AddRange(lineOps);
+        AppendTextOps(lineOps, layout.Rotation, layout.Clip);
         return layout;
     }
 
@@ -255,7 +313,7 @@ public static partial class WorkbookPdfContentBuilder
                 (!string.IsNullOrEmpty(cell.DisplayText) || cell.IconSet is not null || cell.DataBar is not null))
                 return true;
             var raw = _sheet.GetCell(row, column);
-            return raw is not null && (raw.FormulaText is not null || raw.Value is not null and not BlankValue);
+            return raw?.FormulaText is not null || _sheet.GetValue(row, column) is not BlankValue;
         }
 
         /// <summary>

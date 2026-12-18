@@ -21,6 +21,32 @@ public sealed class R41_ChartErrorBarsTrendlineDeepTests
 {
     private static readonly XNamespace ChartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
 
+    [Theory]
+    [InlineData(ChartType.StackedColumn)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.StackedBar)]
+    [InlineData(ChartType.PercentStackedBar)]
+    [InlineData(ChartType.StackedArea)]
+    [InlineData(ChartType.PercentStackedArea)]
+    public void ErrorBars_StackedCharts_RoundTripPerSeries(ChartType type)
+    {
+        var workbook = CreateThreeSeriesColumnWorkbook();
+        var chart = workbook.GetSheetAt(0).Charts.Single();
+        chart.Type = type;
+        chart.ShowErrorBars = true;
+        chart.ErrorBarKind = ChartErrorBarKind.FixedValue;
+        chart.ErrorBarValue = 3;
+        chart.SeriesErrorBars = [ChartSeriesErrorBars.FromChart(chart, 1)];
+
+        var saved = XlsxPackageTestHelper.SaveToBytes(workbook);
+        LoadChartXml(saved).Descendants(ChartNs + "errBars").Should().ContainSingle();
+        var reloaded = ReloadSingleChart(saved);
+        reloaded.Type.Should().Be(type);
+        reloaded.ShowErrorBars.Should().BeTrue();
+        reloaded.SeriesErrorBars.Should().ContainSingle().Which.SeriesIndex.Should().Be(1);
+        reloaded.ResolveErrorBars(1)!.ErrorBarValue.Should().Be(3);
+    }
+
     [Fact]
     public void ErrorBars_StdDevKind_RoundTripsAsStdDevNotStandardError()
     {

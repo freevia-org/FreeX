@@ -78,15 +78,7 @@ public sealed class FormatPainterDataValidationCommand : IWorkbookCommand
         {
             foreach (var rule in sourceRules.Where(rule => RuleAppliesToSourceCell(rule, _sourceRange.Start)))
             {
-                var rowDelta = (int)_targetRange.Start.Row - (int)_sourceRange.Start.Row;
-                var colDelta = (int)_targetRange.Start.Col - (int)_sourceRange.Start.Col;
-                yield return DataValidationCopySupport.CloneValidation(
-                    rule,
-                    _targetRange,
-                    targetSheetName,
-                    rowDelta,
-                    colDelta,
-                    includeAdditionalRanges: false);
+                yield return DataValidationCopySupport.CloneRebasedValidation(rule, _targetRange, targetSheetName);
             }
 
             yield break;
@@ -101,15 +93,7 @@ public sealed class FormatPainterDataValidationCommand : IWorkbookCommand
 
                 foreach (var mappedRange in MapPatternRange(sourceIntersection))
                 {
-                    var rowDelta = (int)mappedRange.Start.Row - (int)sourceIntersection.Start.Row;
-                    var colDelta = (int)mappedRange.Start.Col - (int)sourceIntersection.Start.Col;
-                    yield return DataValidationCopySupport.CloneValidation(
-                        rule,
-                        mappedRange,
-                        targetSheetName,
-                        rowDelta,
-                        colDelta,
-                        includeAdditionalRanges: false);
+                    yield return DataValidationCopySupport.CloneRebasedValidation(rule, mappedRange, targetSheetName);
                 }
             }
         }
@@ -159,7 +143,7 @@ public sealed class FormatPainterDataValidationCommand : IWorkbookCommand
             var remainingRanges = DataValidationRangeOperations.Subtract(rule, _targetRange);
             for (var r = remainingRanges.Count - 1; r >= 0; r--)
             {
-                var replacement = rule.CloneWithNewIdentity(remainingRanges[r]);
+                var replacement = DataValidationCopySupport.CloneRebasedValidation(rule, remainingRanges[r], targetSheet.Name);
                 targetSheet.DataValidations.Insert(i, replacement);
             }
         }

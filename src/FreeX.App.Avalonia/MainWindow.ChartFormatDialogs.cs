@@ -9,6 +9,7 @@ using Avalonia.Media;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -42,7 +43,7 @@ public sealed partial class MainWindow
         if (result is not { } edited)
             return;
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartDataLabelsPlanner.Plan(edited));
@@ -274,7 +275,15 @@ public sealed partial class MainWindow
         }
 
         var current = ChartAxisPlanner.Read(chart, useXAxis, useSecondaryAxis);
-        var result = await ShowChartAxisFormatDialogAsync(current, commandLabel);
+        var supportsDisplayUnits = useSecondaryAxis || (useXAxis
+            ? ChartTypeSupport.SupportsXAxisBounds(chart.Type)
+            : ChartTypeSupport.SupportsYAxisBounds(chart.Type));
+        var rawPosition = current.Position ?? new ChartAxisPositionSettings(null, null, null);
+        var displayedPosition = useSecondaryAxis
+            ? new ChartAxisPositionSettings(rawPosition.Crosses ?? chart.YAxisCrosses,
+                rawPosition.CrossesAt ?? chart.YAxisCrossesAt, rawPosition.ReverseOrder ?? chart.YAxisReverseOrder)
+            : rawPosition;
+        var result = await ShowChartAxisFormatDialogAsync(current, commandLabel, supportsDisplayUnits, displayedPosition);
         if (result is not { } edited)
             return;
 
@@ -285,13 +294,14 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(commandLabel, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(commandLabel, chart, ChartAxisPlanner.Plan(edited));
     }
 
-    private async Task<ChartAxisInput?> ShowChartAxisFormatDialogAsync(ChartAxisInput current, string commandLabel)
+    private async Task<ChartAxisInput?> ShowChartAxisFormatDialogAsync(
+        ChartAxisInput current, string commandLabel, bool supportsDisplayUnits, ChartAxisPositionSettings displayedPosition)
     {
         var state = ChartAxisPlanner.Normalize(current);
         const int ControlWidth = 300;
@@ -310,6 +320,66 @@ public sealed partial class MainWindow
         minorUnitBox.PlaceholderText = UiText.Get("ChartLoc_AutoPlaceholder");
 
         var logCheck = MakeAxisDescriptorCheck(ChartAxisDialogFieldId.LogScale, state.LogScale);
+
+        var crossingChoices = ChartFormatPanePlanner.AxisCrossesChoices
+            .Select(choice => new ChartFormatChoiceItem(choice.Id, UiText.Get(choice.LabelKey))).ToList();
+        var crossingCombo = new ComboBox
+        {
+            ItemsSource = crossingChoices,
+            SelectedItem = crossingChoices.FirstOrDefault(choice =>
+                choice.Id == (displayedPosition.Crosses ?? ChartAxisCrosses.AutoZero).ToString()),
+        };
+        AutomationProperties.SetAutomationId(crossingCombo, "ChartAxisCrossesCombo");
+        var crossingBox = new TextBox { Text = (displayedPosition.CrossesAt ?? 0).ToString("R", CultureInfo.InvariantCulture) };
+        AutomationProperties.SetAutomationId(crossingBox, "ChartAxisCrossesAtBox");
+        var crossingPanel = new StackPanel
+        {
+            Children = { new TextBlock { Text = UiText.Get("ChartFormatPane_AxisCrossesAt") }, crossingBox },
+        };
+        var reverseCheck = new CheckBox
+        {
+            Content = UiText.Get("ChartFormatPane_AxisReverseOrder"),
+            IsChecked = displayedPosition.ReverseOrder == true,
+        };
+        AutomationProperties.SetAutomationId(reverseCheck, "ChartAxisReverseOrderCheck");
+        void UpdateCrossingControls() =>
+            crossingPanel.IsVisible = (crossingCombo.SelectedItem as ChartFormatChoiceItem)?.Id == nameof(ChartAxisCrosses.Custom);
+        crossingCombo.SelectionChanged += (_, _) => UpdateCrossingControls();
+        UpdateCrossingControls();
+
+        var unitSettings = state.DisplayUnits ?? new ChartAxisDisplayUnitSettings(null, null, false);
+        var unitChoices = ChartFormatPanePlanner.DisplayUnitChoices
+            .Select(choice => new ChartFormatChoiceItem(choice.Id, UiText.Get(choice.LabelKey))).ToList();
+        var displayUnitCombo = new ComboBox
+        {
+            ItemsSource = unitChoices,
+            SelectedItem = unitChoices.FirstOrDefault(choice => choice.Id == ChartFormatPanePlanner.DisplayUnitId(unitSettings)),
+        };
+        AutomationProperties.SetAutomationId(displayUnitCombo, "ChartAxisDisplayUnitCombo");
+        var customUnitBox = new TextBox
+        {
+            Text = (unitSettings.CustomUnit ?? 1000).ToString("R", CultureInfo.InvariantCulture),
+        };
+        AutomationProperties.SetAutomationId(customUnitBox, "ChartAxisCustomDisplayUnitBox");
+        var showUnitLabel = new CheckBox
+        {
+            Content = UiText.Get("ChartFormatPane_ShowDisplayUnitLabel"),
+            IsChecked = unitSettings.ShowLabel,
+        };
+        AutomationProperties.SetAutomationId(showUnitLabel, "ChartAxisShowDisplayUnitLabelCheck");
+        var customUnitPanel = new StackPanel
+        {
+            Children = { new TextBlock { Text = UiText.Get("ChartFormatPane_CustomDisplayUnit") }, customUnitBox },
+        };
+        void UpdateUnitControls()
+        {
+            var id = (displayUnitCombo.SelectedItem as ChartFormatChoiceItem)?.Id;
+            customUnitPanel.IsVisible = id == "Custom";
+            showUnitLabel.IsEnabled = id is not (null or "Auto");
+        }
+        displayUnitCombo.SelectionChanged += (_, _) => UpdateUnitControls();
+        UpdateUnitControls();
+
 
         var numberFormatChoices = ChartAxisPlanner.GetNumberFormatChoices();
         var numberFormatCombo = CreateChartComboBox(ControlWidth, numberFormatChoices);
@@ -414,7 +484,41 @@ public sealed partial class MainWindow
                 return;
             }
 
-            dialog.Close((ChartAxisInput?)(input with { UseSecondaryAxis = state.UseSecondaryAxis }));
+            var editedUnits = state.DisplayUnits;
+            if (supportsDisplayUnits && !ChartFormatPanePlanner.TryParseDisplayUnits(
+                    (displayUnitCombo.SelectedItem as ChartFormatChoiceItem)?.Id ?? "Auto",
+                    customUnitBox.Text, showUnitLabel.IsChecked == true, out editedUnits))
+            {
+                var message = UiText.Get("ChartFormatPane_InvalidCustomDisplayUnit");
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(customUnitBox);
+                return;
+            }
+
+            if (!ChartFormatPanePlanner.TryParseAxisPosition(
+                    (crossingCombo.SelectedItem as ChartFormatChoiceItem)?.Id ?? nameof(ChartAxisCrosses.AutoZero),
+                    crossingBox.Text, reverseCheck.IsChecked == true, out var selectedPosition))
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog,
+                    UiText.Get("ChartFormatPane_InvalidCrossingValue"), dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(crossingBox);
+                return;
+            }
+
+            // Preserve inherited secondary-axis values until the user changes them.
+            var position = state.Position ?? displayedPosition;
+            if (selectedPosition.Crosses != displayedPosition.Crosses ||
+                selectedPosition.Crosses == ChartAxisCrosses.Custom && selectedPosition.CrossesAt != displayedPosition.CrossesAt)
+                position = position with { Crosses = selectedPosition.Crosses, CrossesAt = selectedPosition.CrossesAt };
+            if (selectedPosition.ReverseOrder != displayedPosition.ReverseOrder)
+                position = position with { ReverseOrder = selectedPosition.ReverseOrder };
+
+            dialog.Close((ChartAxisInput?)(input with
+            {
+                UseSecondaryAxis = state.UseSecondaryAxis,
+                DisplayUnits = editedUnits,
+                Position = position,
+            }));
         });
         cancelButton.Click += (_, _) => dialog.Close((ChartAxisInput?)null);
 
@@ -479,6 +583,32 @@ public sealed partial class MainWindow
             Spacing = 0,
         };
         body.Children.Add(MakeAxisDescriptorGroup(axisOptionsSection, axisOptionsPanel));
+        body.Children.Add(new StackPanel
+        {
+            Margin = new Thickness(0, 8, 0, 8),
+            Children =
+            {
+                new TextBlock { Text = UiText.Get("ChartFormatPane_AxisCrosses") },
+                crossingCombo,
+                crossingPanel,
+                reverseCheck,
+            },
+        });
+        if (supportsDisplayUnits)
+        {
+            body.Children.Add(new StackPanel
+            {
+                Margin = new Thickness(0, 8, 0, 8),
+                Children =
+                {
+                    new TextBlock { Text = UiText.Get("ChartFormatPane_DisplayUnit") },
+                    displayUnitCombo,
+                    customUnitPanel,
+                    showUnitLabel,
+                },
+            });
+        }
+
         if (!state.UseSecondaryAxis)
         {
             body.Children.Add(MakeAxisDescriptorGroup(gridlinesSection, gridlinePanel));
@@ -565,7 +695,9 @@ public sealed partial class MainWindow
 
     // ---- Format Series (real, SetChartLayoutCommand via ChartSeriesFormatPlanner) ---------------------
 
-    private async Task ShowChartSeriesFormatDialog()
+    private Task ShowChartSeriesFormatDialog() => ShowChartSeriesFormatForSelectionAsync(null);
+
+    private async Task ShowChartSeriesFormatForSelectionAsync(int? requestedSeriesIndex)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
@@ -580,7 +712,12 @@ public sealed partial class MainWindow
         }
 
         var seriesCount = ChartSeriesFormatPlanner.GetSeriesCount(chart);
-        var current = ChartSeriesFormatPlanner.Read(chart, 0);
+        var selected = GetSelectedChartElement(chart);
+        var seriesIndex = requestedSeriesIndex ??
+            (selected is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: >= 0 } element
+                ? element.SeriesIndex
+                : 0);
+        var current = ChartSeriesFormatPlanner.Read(chart, seriesIndex);
         var result = await ShowChartSeriesFormatDialogAsync(chart, seriesCount, current);
         if (result is not { } edited)
             return;
@@ -592,7 +729,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartSeriesFormatPlanner.Plan(chart, edited));
@@ -797,7 +934,7 @@ public sealed partial class MainWindow
         if (result is not { } edited)
             return;
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartTrendlinePlanner.Plan(edited, seriesIndex));
@@ -988,7 +1125,7 @@ public sealed partial class MainWindow
         if (result is not { } edited)
             return;
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartErrorBarsPlanner.Plan(edited, seriesIndex));
@@ -1018,6 +1155,22 @@ public sealed partial class MainWindow
             ChartErrorBarsDialogFieldId.Value,
             current.Value.ToString(CultureInfo.InvariantCulture));
 
+        var valueLabel = MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Value);
+        var plusLabel = new TextBlock { Text = UiText.Get("ChartErrorBars_PlusRangeLabel"), FontSize = 12 };
+        var minusLabel = new TextBlock { Text = UiText.Get("ChartErrorBars_MinusRangeLabel"), FontSize = 12 };
+        var plusRange = CreateChartTextBox(current.Ranges?.PlusFormula ?? "", 260);
+        var minusRange = CreateChartTextBox(current.Ranges?.MinusFormula ?? "", 260);
+        AutomationProperties.SetAutomationId(plusRange, "ChartErrorBarsPlusRange");
+        AutomationProperties.SetAutomationId(minusRange, "ChartErrorBarsMinusRange");
+        void UpdateRangeVisibility()
+        {
+            var custom = kindCombo.SelectedItem is ChartErrorBarKindChoice choice && choice.Kind == ChartErrorBarKind.Custom;
+            plusLabel.IsVisible = plusRange.IsVisible = minusLabel.IsVisible = minusRange.IsVisible = custom;
+            valueLabel.IsVisible = valueBox.IsVisible = !custom;
+        }
+        kindCombo.SelectionChanged += (_, _) => UpdateRangeVisibility();
+        UpdateRangeVisibility();
+
         var endCapsCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.EndCaps, current.EndCaps);
 
         var dialog = NewChartDialog(UiText.Get("ChartErrorBars_Title"), "ChartErrorBarsDialog", showCheck);
@@ -1031,7 +1184,7 @@ public sealed partial class MainWindow
                     showCheck.IsChecked == true,
                     kind,
                     direction,
-                    valueBox.Text,
+                    kind == ChartErrorBarKind.Custom ? current.Value.ToString(CultureInfo.InvariantCulture) : valueBox.Text,
                     endCapsCheck.IsChecked == true,
                     out var input,
                     out var issue))
@@ -1042,6 +1195,39 @@ public sealed partial class MainWindow
                 AvaloniaCompactDialogChrome.FocusAndSelect(valueBox);
                 return;
             }
+
+            if (kind == ChartErrorBarKind.Custom)
+            {
+                static string? Formula(string? text)
+                {
+                    var value = text?.Trim().TrimStart('=');
+                    return string.IsNullOrWhiteSpace(value) ? null : value;
+                }
+                var plus = Formula(plusRange.Text);
+                var minus = Formula(minusRange.Text);
+                bool ValidRange(string? formula) => formula is not null && !formula.Contains(',') &&
+                    FreeX.App.Services.WorkbookReferenceNavigator.TryParseReferenceRange(formula, _session.ActiveSheet.Id,
+                        name => _session.Workbook.GetSheet(name)?.Id, _session.Workbook.NamedRanges,
+                        (name, sheet) => _session.Workbook.TryGetNamedRange(name, sheet, out var range) ? range : null,
+                        out var reference) &&
+                    (reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col);
+                var plusRequired = direction != ChartErrorBarDirection.Minus;
+                var minusRequired = direction == ChartErrorBarDirection.Minus;
+                if ((plusRequired && !ValidRange(plus)) || (minusRequired && !ValidRange(minus)) ||
+                    (plus is not null && !ValidRange(plus)) || (minus is not null && !ValidRange(minus)))
+                {
+                    await AvaloniaUserMessageDialog.ShowWarningAsync(dialog,
+                        UiText.Get("ChartErrorBars_InvalidRangeMessage"), dialog.Title ?? "");
+                    AvaloniaCompactDialogChrome.FocusAndSelect(plusRequired && !ValidRange(plus) ? plusRange : minusRange);
+                    return;
+                }
+                var old = current.Ranges;
+                input = input with { Ranges = new ChartErrorBarRanges(plus, minus,
+                    plus == old?.PlusFormula ? old?.PlusCacheXml : null,
+                    minus == old?.MinusFormula ? old?.MinusCacheXml : null) };
+            }
+            else
+                input = input with { Ranges = current.Ranges };
 
             dialog.Close((ChartErrorBarsInput?)input);
         });
@@ -1056,8 +1242,10 @@ public sealed partial class MainWindow
                 kindCombo,
                 MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Direction),
                 directionCombo,
-                MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Value),
+                valueLabel,
                 valueBox,
+                plusLabel, plusRange,
+                minusLabel, minusRange,
                 endCapsCheck,
             },
         });

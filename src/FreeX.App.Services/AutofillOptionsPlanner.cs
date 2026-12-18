@@ -18,6 +18,7 @@ public static class AutofillOptionsPlanner
 {
     public const string ButtonAutomationId = "AutoFillOptionsButton";
     public const string ButtonToolTip = "Auto Fill Options";
+    public const double ButtonWidth = 40;
     public const double ButtonHeight = 20;
 
     public static IReadOnlyList<AutofillOptionsMenuItem> Items(AutofillMode current) =>
