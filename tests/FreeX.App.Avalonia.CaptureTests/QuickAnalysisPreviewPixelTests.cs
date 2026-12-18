@@ -136,12 +136,15 @@ public sealed class QuickAnalysisPreviewPixelTests
                         "the data-bar preview should contain blue value bars, not only an empty selection frame");
                     var dataBars = layer.Children.OfType<Border>()
                         .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(156, 91, 155, 213))
+                            brush.Color == Color.FromArgb(156, 99, 142, 198))
                         .OrderBy(border => Canvas.GetTop(border))
                         .ThenBy(border => Canvas.GetLeft(border))
                         .ToArray();
                     dataBars.Should().HaveCount(2,
-                        "only the two positive values produce preview bars; negative values keep their cell backgrounds");
+                        "the two positive values use the preset's blue fill");
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(156, 255, 0, 0)).Should().Be(2,
+                        "negative values use red bars on the other side of zero");
                     var positiveBars = dataBars.OrderBy(border => Canvas.GetTop(border)).ToArray();
                     Canvas.GetLeft(positiveBars[0]).Should().BeApproximately(Canvas.GetLeft(positiveBars[1]), 0.01,
                         "positive values in the same column share the left inset");
@@ -157,24 +160,20 @@ public sealed class QuickAnalysisPreviewPixelTests
                         .ThenBy(item => Canvas.GetLeft(item.Border))
                         .Select(item => item.Color)
                         .ToArray();
-                    scaleFills.Should().HaveCount(9,
-                        "the preview cycles across every visible cell, including text and blank cells");
-                    scaleFills.Should().Equal(
-                        Color.FromArgb(176, 248, 105, 107), Color.FromArgb(176, 255, 235, 132), Color.FromArgb(176, 99, 190, 123),
-                        Color.FromArgb(176, 248, 105, 107), Color.FromArgb(176, 255, 235, 132), Color.FromArgb(176, 99, 190, 123),
-                        Color.FromArgb(176, 248, 105, 107), Color.FromArgb(176, 255, 235, 132), Color.FromArgb(176, 99, 190, 123));
+                    scaleFills.Should().HaveCount(4, "text and blank cells do not receive a color scale");
+                    scaleFills[0].Should().Be(Color.FromArgb(176, 248, 105, 107), "the maximum is red");
+                    scaleFills[1].Should().Be(Color.FromArgb(176, 99, 190, 123), "the minimum is green");
+                    scaleFills[2].Should().NotBe(scaleFills[3], "intermediate values have different interpolated colors");
                 }
                 else if (itemId == "format.iconset")
                 {
                     var iconColors = layer.Children.OfType<Ellipse>()
                         .Select(icon => ((ISolidColorBrush)icon.Fill!).Color)
                         .ToArray();
-                    iconColors.Should().HaveCount(9,
-                        "the preview cycles across every visible cell, including text and blank cells");
+                    iconColors.Should().HaveCount(4, "text and blank cells do not receive icons");
                     iconColors.Should().Equal(
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(255, 192, 0), Color.FromRgb(248, 105, 107),
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(255, 192, 0), Color.FromRgb(248, 105, 107),
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(255, 192, 0), Color.FromRgb(248, 105, 107));
+                        Color.FromRgb(99, 190, 123), Color.FromRgb(248, 105, 107),
+                        Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
                 }
                 else if (itemId == "chart.pie")
                 {
