@@ -66,14 +66,8 @@ public sealed partial class MainWindow
         if (rows.Length == 0 || columns.Length == 0)
             return;
 
-        var cells = viewport.Cells.ToDictionary(cell => (cell.Row, cell.Col));
-        var maximumValue = 0d;
-        foreach (var row in rows)
-        foreach (var column in columns)
-        {
-            if (cells.TryGetValue((row.Row, column.Col), out var cell) && TryGetQuickAnalysisNumber(cell.RawValue, out var value))
-                maximumValue = Math.Max(maximumValue, value);
-        }
+        var sheet = _session.ActiveSheet;
+        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range);
         var selectionLeft = columns.Min(metric => metric.LeftOffset * zoom) + rowHeaderWidth;
         var selectionTop = rows.Min(metric => metric.TopOffset * zoom) + columnHeaderHeight;
         var selectionRight = columns.Max(metric => metric.LeftOffset * zoom + GetDisplayedColumnWidth(metric, zoom)) + rowHeaderWidth;
@@ -123,7 +117,6 @@ public sealed partial class MainWindow
         }
         else
         {
-            var motifCellIndex = 0;
             foreach (var row in rows)
             foreach (var column in columns)
             {
@@ -138,32 +131,29 @@ public sealed partial class MainWindow
                 if (width <= 0 || height <= 0)
                     continue;
 
-                var value = 0d;
-                var hasNumber = cells.TryGetValue((row.Row, column.Col), out var cell) &&
-                                TryGetQuickAnalysisNumber(cell.RawValue, out value);
-                var motifIndex = motifCellIndex++ % 3;
-                if (!hasNumber && kind == QuickAnalysisPreviewVisualKind.DataBars)
-                    continue;
-
-                if (kind == QuickAnalysisPreviewVisualKind.DataBars && height > 2 && maximumValue > 0 && hasNumber)
+                var result = conditionalPreview?.Evaluate(sheet.GetValue(row.Row, column.Col)) ?? default;
+                if (kind == QuickAnalysisPreviewVisualKind.DataBars && result.DataBar is { } bar)
                 {
-                    var barWidth = width * Math.Clamp(Math.Max(0, value) / maximumValue, 0, 1);
-                    AddPreviewRectangle(layer, left, cellTop + 4, Math.Round(barWidth, 3), Math.Max(0, cellHeight - 8),
-                        Brush(156, 91, 155, 213), Brushes.Transparent, borderThickness: 0);
+                    AddPreviewRectangle(layer, left + width * bar.StartFraction, cellTop + 4, width * bar.Length,
+                        Math.Max(0, cellHeight - 8), Brush(156, bar.FillColor.R, bar.FillColor.G, bar.FillColor.B),
+                        Brushes.Transparent, borderThickness: 0);
+                    if (bar.AxisFraction > 0 && bar.AxisFraction < 1)
+                        AddPreviewLine(layer, new Point(left + width * bar.AxisFraction, cellTop + 4),
+                            new Point(left + width * bar.AxisFraction, cellTop + cellHeight - 4), Brush(160, 89, 89, 89), 1);
                 }
-                else if (kind == QuickAnalysisPreviewVisualKind.ColorScale)
+                else if (kind == QuickAnalysisPreviewVisualKind.ColorScale && result.ColorScale is { } scale)
                 {
                     AddPreviewRectangle(layer, left, top, width, height,
-                        ColorScaleBrush(motifIndex), Brushes.Transparent, 0);
+                        Brush(176, scale.Fill.R, scale.Fill.G, scale.Fill.B), Brushes.Transparent, 0);
                 }
-                else if (kind == QuickAnalysisPreviewVisualKind.IconSet)
+                else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {
                     var radius = Math.Min(width, height) / 4;
                     var icon = new Ellipse
                     {
                         Width = radius * 2,
                         Height = radius * 2,
-                        Fill = IconSetBrush(motifIndex),
+                        Fill = IconSetBrush(iconSet.BucketIndex),
                     };
                     Canvas.SetLeft(icon, left + 2);
                     Canvas.SetTop(icon, top + height / 2 - radius);
@@ -441,33 +431,11 @@ public sealed partial class MainWindow
         });
     }
 
-    private static IBrush ColorScaleBrush(int index) => Math.Abs(index % 3) switch
-    {
-        0 => Brush(176, 248, 105, 107),
-        1 => Brush(176, 255, 235, 132),
-        _ => Brush(176, 99, 190, 123),
-    };
-
     private static IBrush IconSetBrush(int index) => Math.Abs(index % 3) switch
     {
-        0 => Brush(255, 99, 190, 123),
+        0 => Brush(255, 248, 105, 107),
         1 => Brush(255, 255, 192, 0),
-        _ => Brush(255, 248, 105, 107),
+        _ => Brush(255, 99, 190, 123),
     };
 
-    private static bool TryGetQuickAnalysisNumber(ScalarValue? value, out double number)
-    {
-        switch (value)
-        {
-            case NumberValue numeric when double.IsFinite(numeric.Value):
-                number = numeric.Value;
-                return true;
-            case DateTimeValue dateTime when double.IsFinite(dateTime.Value):
-                number = dateTime.Value;
-                return true;
-            default:
-                number = 0;
-                return false;
-        }
-    }
 }

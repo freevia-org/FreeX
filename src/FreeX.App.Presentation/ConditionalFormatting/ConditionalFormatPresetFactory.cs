@@ -84,6 +84,7 @@ public static class ConditionalFormatPresetFactory
                 MinColor = "99,190,123",
                 MidColor = "255,235,132",
                 MaxColor = "248,105,107",
+                ColorScaleMidValue = "50",
             },
             ConditionalFormatPreset.IconSet => new CfRuleInput
             {
