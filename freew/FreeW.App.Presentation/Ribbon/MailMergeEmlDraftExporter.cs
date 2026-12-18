@@ -10,19 +10,109 @@ public sealed record MailMergeEmlExportResult(IReadOnlyList<string> Files, IRead
     public bool Success => !Cancelled && Errors.Count == 0 && Files.Count > 0;
 }
 
-public sealed record MailMergeEmlExportRequest(TextDocument Template, MergeData Data, MailMergeEmailDeliveryPlan Plan, string Directory)
+public sealed record MailMergeEmlExportRequest(TextDocument Template, MergeData Data, MailMergeEmailDeliveryIntent Intent, string Directory, FieldMapping Mapping, IReadOnlyList<int>? RecordNumbers)
 {
     public Task<MailMergeEmlExportResult> ExecuteAsync(CancellationToken cancellationToken) =>
-        Task.Run(() => MailMergeEmlDraftExporter.Export(Template, Data, Plan, Directory, cancellationToken), CancellationToken.None);
+        Task.Run(() =>
+        {
+            try
+            {
+                var plan = MailMerge.CreateEmailDeliveryPlan(Data, Intent, cancellationToken);
+                return MailMergeEmlDraftExporter.Export(Template, Data, plan, Directory, cancellationToken, Mapping, RecordNumbers);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return new MailMergeEmlExportResult([], [], [], Cancelled: true);
+            }
+        }, CancellationToken.None);
 }
 
 /// <summary>Creates unsent, portable MIME drafts. It never invokes a mail client or sends mail.</summary>
 public static class MailMergeEmlDraftExporter
 {
+    internal static void EnsureSnapshotSupported(TextDocument template)
+    {
+        foreach (var section in template.Sections)
+        {
+            var hf = section.HeadersFooters;
+            if (new[] { hf.Header, hf.Footer, hf.EvenHeader, hf.EvenFooter, hf.FirstHeader, hf.FirstFooter }
+                .Any(item => item?.Table is not null))
+                throw new InvalidOperationException("Header/footer layout tables cannot be preserved by draft export.");
+        }
+    }
+
+    private static void PrepareSafeTemplate(TextDocument template, bool attachment)
+    {
+        // Verbatim package parts and unmodelled XML can contain private data or revision markup.
+        // Do not silently drop them (which could also destroy document content).
+        if (attachment && (template.Preserved.Parts.Count != 0 || template.Preserved.WebExtensions is not null
+            || template.Preserved.OriginalSettings is not null || template.Preserved.OriginalNumbering is not null
+            || template.Sources.Count != 0))
+            throw new InvalidOperationException("This attachment contains preserved package or bibliography data that cannot be safely sanitized. Export a reviewed copy instead.");
+
+        var options = TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeNestedTables;
+        foreach (var paragraph in TextDocumentStoryTraversal.EnumerateParagraphs(template, TextDocumentStorySubset.All, options))
+        {
+            // AcceptAll does not resolve nested revision wrappers or drawing-group revisions.
+            if (paragraph.Runs.Any(run => run.NestedRevision is not null || run.DrawingGroup is not null))
+                throw new InvalidOperationException("This template contains nested revisions or grouped drawings that cannot be safely sanitized.");
+            if (paragraph.SpanningFieldStart is not null || paragraph.SpanningFieldOwner is not null)
+                throw new InvalidOperationException("Spanning fields are not supported in draft export.");
+        }
+        DocumentInspector.RemoveComments(template);
+        DocumentInspector.RemoveRevisions(template); // Accept visible insertions; remove deletions.
+        DocumentInspector.PruneOrphanedNoteAndCommentAnchors(template);
+        DocumentInspector.RemoveProperties(template);
+        template.Preserved.OriginalCoreProperties = null;
+        template.Preserved.OriginalCustomProperties = null;
+        template.RemovePersonalInformation = true;
+        template.TrackRevisions = false;
+        if (TrackChanges.HasRevisions(template))
+            throw new InvalidOperationException("The template contains revisions that could not be resolved safely.");
+
+        foreach (var paragraph in TextDocumentStoryTraversal.EnumerateParagraphs(template, TextDocumentStorySubset.All, options))
+        {
+            if (attachment && paragraph.BlockCustomXml is not null)
+                throw new InvalidOperationException("This attachment contains custom XML that cannot be safely sanitized.");
+            foreach (var run in paragraph.Runs)
+            {
+                // The merge engine advances after the record, not at the field position. Prompt
+                // fields (including \\o and nested fields) must never use cached answers.
+                if (new[] { "NEXT", "NEXTIF", "ASK", "FILLIN" }.Any(k => run.ComplexField?.ContainsKeyword(k) == true))
+                    throw new InvalidOperationException("NEXT/NEXTIF and interactive ASK/FILLIN fields are not supported in draft export.");
+                if ((run.FieldKind != RunFieldKind.None && run.FieldKind != RunFieldKind.PageNumber
+                    && run.FieldKind != RunFieldKind.NumPages)
+                    || new[] { "AUTHOR", "LASTSAVEDBY", "LASTAUTHOR", "DOCPROPERTY", "COMMENTS" }
+                        .Any(k => run.ComplexField?.ContainsKeyword(k) == true))
+                    throw new InvalidOperationException("Document-property fields cannot be safely exported from cached values.");
+            }
+
+            // Text placeholders can span runs, so inspect the combined paragraph text as well.
+            var text = string.Concat(paragraph.Runs.Select(run => run.Text));
+            var offset = 0;
+            while (offset < text.Length)
+            {
+                var open = text.IndexOf(MailMerge.FieldOpen, offset);
+                if (open < 0) break;
+                var close = text.IndexOf(MailMerge.FieldClose, open + 1);
+                if (close < 0) break;
+                var instruction = text[(open + 1)..close].Trim();
+                offset = close + 1;
+                if (instruction.Equals(MailMerge.NextRecordField, StringComparison.OrdinalIgnoreCase)
+                    || new[] { "ASK", "FILLIN", "NEXT", "NEXTIF" }.Contains(instruction, StringComparer.OrdinalIgnoreCase)
+                    || new[] { "Next Record If ", "Ask ", "Fill-in ", "ASK ", "FILLIN ", "NEXT ", "NEXTIF " }
+                        .Any(prefix => instruction.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
+                    throw new InvalidOperationException("NEXT/NEXTIF and interactive ASK/FILLIN fields are not supported in draft export.");
+            }
+        }
+    }
+
     public static MailMergeEmlExportResult Export(
         TextDocument template, MergeData data, MailMergeEmailDeliveryPlan plan, string directory,
         CancellationToken cancellationToken = default,
-        Func<MailMergeInteractivePrompt, int, string?>? promptResolver = null)
+        FieldMapping? mapping = null, IReadOnlyList<int>? recordNumbers = null)
     {
         ArgumentNullException.ThrowIfNull(template);
         ArgumentNullException.ThrowIfNull(data);
@@ -46,32 +136,37 @@ public static class MailMergeEmlDraftExporter
 
         try
         {
-            // Never reuse cached prompt results as though the user had supplied an answer.
-            var state = new MergeState { RecordPromptResolver = promptResolver ?? ((_, _) => null) };
+            cancellationToken.ThrowIfCancellationRequested();
+            if (recordNumbers is not null && recordNumbers.Count != data.Count)
+                throw new InvalidOperationException("The original recipient numbers do not match the recipient list.");
+            // Work only on a detached copy. Reject unsupported field order and opaque package data
+            // before creating any files, rather than exporting cached or private content.
+            EnsureSnapshotSupported(template);
+            var safeTemplate = MailMerge.SnapshotTemplate(template);
+            PrepareSafeTemplate(safeTemplate, plan.Intent.OutputFormat == MailMergeEmailOutputFormat.Attachment);
+            var state = new MergeState { RecordPromptResolver = (_, _) => null };
             var deliverable = plan.DeliverableRecordIndexes.ToHashSet();
             for (var cursor = 0; cursor < plan.RecordIndexes.Count; cursor++)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var index = plan.RecordIndexes[cursor];
-                var row = data.Rows[index];
+                var row = mapping is null ? data.Rows[index] : MailMergeSession.AugmentRow(data.Rows[index], mapping);
+                // SET/REF values belong to this recipient, including when a conditional SET did not run.
+                state.Bookmarks.Clear();
+                state.SkippedIndices.Clear();
                 state.SequenceNumber++;
-                var merged = MailMerge.MergeRecordWithRules(template, row, state, index + 1);
+                var merged = MailMerge.MergeRecordWithRules(safeTemplate, row, state, recordNumbers?[index] ?? index + 1);
                 if (state.CancelRequested)
                 {
-                    if (promptResolver is null)
-                        throw new InvalidOperationException("This template requires interactive merge answers; draft export was stopped.");
-                    throw new OperationCanceledException("A merge rule cancelled the export.");
+                    throw new InvalidOperationException("This template requires interactive merge answers; draft export was stopped.");
                 }
                 if (state.SkipRecordRequested)
                 {
                     state.SequenceNumber--;
-                    if (state.AdvanceRecordRequested)
-                        cursor++;
                     continue;
                 }
-                var advance = state.AdvanceRecordRequested;
-                if (advance)
-                    cursor++;
+                if (state.AdvanceRecordRequested)
+                    throw new InvalidOperationException("This template requested an unsupported record advance.");
                 if (!deliverable.Contains(index))
                     continue;
                 var address = row.FirstOrDefault(pair => pair.Key.Equals(

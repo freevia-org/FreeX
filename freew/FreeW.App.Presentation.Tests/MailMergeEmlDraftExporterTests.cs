@@ -1,6 +1,7 @@
 using Free.Shared.IO;
 using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.IO;
+using FreeW.Core.Model;
 using MimeKit;
 
 namespace FreeW.App.Presentation.Tests;
@@ -72,7 +73,6 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         template.Blocks.Clear();
         template.Blocks.Add(new Paragraph(
             Field(MergeRuleEvaluator.BuildSkipRecordIfInstruction("Type", MergeConditionOperator.Equal, "Skip")) +
-            Field(MergeRuleEvaluator.BuildNextRecordIfInstruction("Type", MergeConditionOperator.Equal, "Advance")) +
             Field(MailMerge.MergeRecordNumberField) + ":" + Field(MailMerge.MergeSequenceNumberField) + " «Name»"));
         var data = new MergeData(["Name", "Email", "Type"],
             [["Outside", "outside@example.test", ""], ["Skip", "skip@example.test", "Skip"],
@@ -83,26 +83,53 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path);
         result.Success.Should().BeTrue();
         using var first = MimeMessage.Load(result.Files[0]);
-        using var last = MimeMessage.Load(result.Files[1]);
+        using var last = MimeMessage.Load(result.Files[2]);
         first.To.Mailboxes.Single().Address.Should().Be("first@example.test");
         first.TextBody.Should().Contain("3:1 First");
+        using var middle = MimeMessage.Load(result.Files[1]);
+        middle.TextBody.Should().Contain("4:2 Consumed");
         last.To.Mailboxes.Single().Address.Should().Be("last@example.test");
-        last.TextBody.Should().Contain("5:2 Last");
-        result.Files.Should().HaveCount(2);
+        last.TextBody.Should().Contain("5:3 Last");
+        result.Files.Should().HaveCount(3);
     }
 
-    [Fact]
-    public void Export_CancelledPromptRemovesEarlierDrafts()
+    [Theory]
+    [InlineData("NEXT")]
+    [InlineData("NEXTIF Type = \"Advance\"")]
+    [InlineData("ASK Manager \"Manager?\" \\o")]
+    [InlineData("FILLIN \"Question?\" \\o")]
+    public void Export_RejectsUnsupportedNativeFieldsBeforeWriting(string instruction)
     {
         var template = TextDocument.CreateEmpty();
         template.Blocks.Clear();
-        template.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" ASK Manager \"Manager?\" ", "cached") } });
+        var paragraph = new Paragraph("«Name» ");
+        paragraph.Runs.Add(Run.ComplexFieldRun(instruction, "cached"));
+        paragraph.Runs.Add(new Run(" «Name»"));
+        template.Blocks.Add(paragraph);
         var data = new MergeData(["Email"], [["first@example.test"], ["last@example.test"]]);
         var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
             MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
         var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent),
-            _directory.Path, promptResolver: (_, index) => index == 2 ? null : "Answer");
-        result.Cancelled.Should().BeTrue();
+            _directory.Path);
+        result.Errors.Should().ContainSingle().Which.Should().Contain("not supported");
+        Directory.GetFiles(_directory.Path).Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData("Next Record")]
+    [InlineData("Next Record If Type = Advance")]
+    [InlineData("Ask Manager Question")]
+    [InlineData("Fill-in Question")]
+    public void Export_RejectsSplitTextDirectives(string instruction)
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        template.Blocks.Add(new Paragraph { Runs = { new Run("«" + instruction[..2]), new Run(instruction[2..] + "»") } });
+        var data = new MergeData(["Email"], [["ada@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
+        MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path)
+            .Errors.Should().ContainSingle();
         Directory.GetFiles(_directory.Path).Should().BeEmpty();
     }
 
@@ -144,28 +171,128 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
     [Fact]
     public void Export_ReportsWriteFailureWithoutOverwritingExistingFiles()
     {
-        var output = Path.Combine(_directory.Path, "output");
-        Directory.CreateDirectory(output);
+        var output = Path.Combine(_directory.Path, "not-a-folder");
+        File.WriteAllText(output, "existing");
         var template = TextDocument.CreateEmpty();
-        template.Blocks.Clear();
-        template.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" ASK Manager \"Manager?\" ", "cached") } });
         var data = new MergeData(["Email"], [["first@example.test"], ["last@example.test"]]);
         var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
             MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
-        var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), output,
-            promptResolver: (_, index) =>
-            {
-                if (index == 2)
-                {
-                    foreach (var file in Directory.GetFiles(output)) File.Delete(file);
-                    Directory.Delete(output);
-                    File.WriteAllText(output, "not a directory");
-                }
-                return "Answer";
-            });
+        var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), output);
         result.Success.Should().BeFalse();
         result.Errors.Should().NotBeEmpty();
-        File.ReadAllText(output).Should().Be("not a directory");
+        File.ReadAllText(output).Should().Be("existing");
+    }
+
+    [Fact]
+    public void Export_AttachmentContainsOnlySelectedVisibleContentAndNoReviewMetadata()
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        template.Properties.Author = "PrivateAuthor";
+        template.Properties.LastModifiedBy = "PrivateEditor";
+        var paragraph = new Paragraph("Hello «Name» ");
+        paragraph.Runs.Add(new Run("Visible insertion") { Revision = RevisionKind.Inserted, RevisionAuthor = "PrivateAuthor" });
+        paragraph.Runs.Add(new Run("PrivateDeleted") { Revision = RevisionKind.Deleted, RevisionAuthor = "PrivateEditor" });
+        paragraph.Runs.Add(new Run("Reviewed") { CommentId = 1 });
+        paragraph.Runs.Add(Run.CommentReference(1));
+        template.Blocks.Add(paragraph);
+        var comment = new Comment(1, "PrivateComment", "PrivateAuthor");
+        comment.AddReply(2, "PrivateReply", "PrivateEditor");
+        template.Comments[1] = comment;
+        var data = new MergeData(["Name", "Email"], [["Ada", "ada@example.test"], ["Grace", "grace@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.Attachment,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.CurrentRecord, 1);
+        var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path);
+        result.Success.Should().BeTrue();
+        using var message = MimeMessage.Load(result.Files.Should().ContainSingle().Subject);
+        using var docx = new MemoryStream();
+        message.Attachments.OfType<MimePart>().Single().Content.DecodeTo(docx);
+        docx.Position = 0;
+        using var archive = new System.IO.Compression.ZipArchive(docx, System.IO.Compression.ZipArchiveMode.Read);
+        foreach (var entry in archive.Entries.Where(e => e.FullName.EndsWith(".xml", StringComparison.OrdinalIgnoreCase)))
+        {
+            using var reader = new StreamReader(entry.Open());
+            var xml = reader.ReadToEnd();
+            xml.Should().NotContain("PrivateAuthor").And.NotContain("PrivateEditor").And.NotContain("PrivateComment")
+                .And.NotContain("PrivateReply").And.NotContain("PrivateDeleted").And.NotContain("Ada");
+        }
+        archive.GetEntry("word/comments.xml").Should().BeNull();
+        // The live template is never accepted or scrubbed in place.
+        template.Properties.Author.Should().Be("PrivateAuthor");
+        template.Comments[1].Replies.Should().HaveCount(1);
+        paragraph.Runs.Should().Contain(r => r.Revision == RevisionKind.Deleted);
+    }
+
+    [Fact]
+    public void Export_RejectsOpaqueAttachmentParts()
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Preserved.OriginalCustomProperties = new System.Xml.Linq.XElement("custom");
+        template.Preserved.OriginalSettings = new System.Xml.Linq.XElement("settings");
+        var data = new MergeData(["Email"], [["ada@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.Attachment,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
+        MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path)
+            .Errors.Should().ContainSingle().Which.Should().Contain("cannot be safely sanitized");
+        Directory.GetFiles(_directory.Path).Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task Prepare_LargeListRetainsImmutableDataAndCapturesMappingWithoutAugmentingRows()
+    {
+        var data = new MergeData(["FirstName", "Email"], Enumerable.Range(0, 100_000)
+            .Select(i => (IReadOnlyList<string>)new[] { $"Name{i}", $"person{i}@example.test" }));
+        var workflow = new MailMergeSessionWorkflow();
+        workflow.Session.Load(data);
+        workflow.Session.Mapping![FieldRole.FirstName] = "FirstName";
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        template.Blocks.Add(new Paragraph("«GreetingLine»"));
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.SelectedRecords, 0, [99999]);
+        var request = workflow.PrepareEmailDraftExport(template, intent, _directory.Path);
+        request.Data.Should().BeSameAs(data);
+        data.Rows[99999].Should().NotContainKey("GreetingLine");
+        workflow.Session.Mapping![FieldRole.FirstName] = null;
+        workflow.Session.Clear();
+        var result = await request.ExecuteAsync(CancellationToken.None);
+        result.Success.Should().BeTrue();
+        using var message = MimeMessage.Load(result.Files.Should().ContainSingle().Subject);
+        message.To.Mailboxes.Single().Address.Should().Be("person99999@example.test");
+        message.TextBody.Should().Contain("Dear Name99999,");
+    }
+
+    [Fact]
+    public void Export_UsesOriginalRecordNumbersAfterFiltering()
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        template.Blocks.Add(new Paragraph("«Merge Record #» / «Merge Sequence #» / «Name»"));
+        var data = new MergeData(["Name", "Email"], [["Grace", "grace@example.test"], ["Ada", "ada@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
+        var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent),
+            _directory.Path, recordNumbers: [8, 3]);
+        result.Success.Should().BeTrue();
+        using var first = MimeMessage.Load(result.Files[0]);
+        using var second = MimeMessage.Load(result.Files[1]);
+        first.TextBody.Should().Contain("8 / 1 / Grace");
+        second.TextBody.Should().Contain("3 / 2 / Ada");
+    }
+
+    [Fact]
+    public async Task Prepare_CancelledExportWritesNothing()
+    {
+        var workflow = new MailMergeSessionWorkflow();
+        workflow.Session.Load(new MergeData(["Email"], [["ada@example.test"]]));
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
+        var request = workflow.PrepareEmailDraftExport(TextDocument.CreateEmpty(), intent, _directory.Path);
+        using var cancellation = new CancellationTokenSource();
+        cancellation.Cancel();
+        var result = await request.ExecuteAsync(cancellation.Token);
+        result.Cancelled.Should().BeTrue();
+        Directory.GetFiles(_directory.Path).Should().BeEmpty();
     }
 
     [Fact]

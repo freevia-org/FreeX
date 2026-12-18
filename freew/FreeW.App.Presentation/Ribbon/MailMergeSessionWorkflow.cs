@@ -450,12 +450,18 @@ public sealed class MailMergeSessionWorkflow
         if (!validation.IsValid)
             throw new InvalidOperationException(validation.Message);
         var data = Session.Data!;
-        var plan = MailMerge.CreateEmailDeliveryPlan(data, intent);
         var template = Session.IsPreviewing ? Session.Template! : currentDocument;
-        // Capture the model and mapping on the UI thread; the worker never reads live editor/session state.
+        // Capture only editor state and the small role map here. MergeData is immutable; planning and
+        // per-row augmentation run on the worker, not once per recipient on the UI thread.
+        MailMergeEmlDraftExporter.EnsureSnapshotSupported(template);
         var snapshot = MailMerge.SnapshotTemplate(template);
-        var recipients = Session.BuildAugmentedData(Enumerable.Range(0, data.Count).ToArray());
-        return new(snapshot, recipients, plan, directory);
+        var mapping = new FieldMapping();
+        if (Session.Mapping is { } sourceMapping)
+            foreach (var role in sourceMapping.MappedRoles)
+                mapping[role] = sourceMapping[role];
+        var numbers = Session.OriginalRecordNumbers.Count == data.Count ? Session.OriginalRecordNumbers : null;
+        return new(snapshot, data, intent with { SelectedRecordIndexes = intent.SelectedRecordIndexes?.ToArray() }, directory, mapping,
+            numbers);
     }
 
     public static string DescribeEmailDraftExport(MailMergeEmlExportResult result) =>
