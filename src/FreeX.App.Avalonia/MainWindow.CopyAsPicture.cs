@@ -131,7 +131,7 @@ public sealed partial class MainWindow
             });
 
         AddWorksheetBackgroundTiles(grid, BuildWorksheetBackgroundBrush(sheet.BackgroundImage),
-            sheet, rowMetrics, colMetrics, zoomFactor, headerOffset: 0);
+            sheet, rowMetrics, colMetrics, zoomFactor, headerOffset: 0, showFormulas: _session.IsShowingFormulas);
 
         for (var rowIndex = 0; rowIndex < rowMetrics.Count; rowIndex++)
         {

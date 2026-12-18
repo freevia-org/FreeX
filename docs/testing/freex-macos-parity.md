@@ -593,3 +593,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Printed comment and drawing text truncation now preserves Unicode text elements, including emoji and combining marks. Focused regression cases and the full presentation suite pass. Native visual comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Pinned comments in print preview and PDF grow to fit multiline text, within the page bounds. Focused geometry and PDF checks cover scaling, page edges and truncation at the page limit. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Worksheet background tiles use the displayed column widths in Show Formulas mode, including frozen and split sections and Copy as Picture. Focused Avalonia background checks passed 7/7. Native visual comparison remains open. No WPF tests ran.
