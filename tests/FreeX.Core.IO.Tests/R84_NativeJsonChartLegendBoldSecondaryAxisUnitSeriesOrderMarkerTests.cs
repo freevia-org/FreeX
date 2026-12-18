@@ -25,6 +25,9 @@ public sealed class R84_NativeJsonChartLegendBoldSecondaryAxisUnitSeriesOrderMar
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
         sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
         sheet.SetCell(new CellAddress(sheet.Id, 2, 3), new NumberValue(4));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(12));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new NumberValue(6));
         return workbook;
     }
 
@@ -41,7 +44,7 @@ public sealed class R84_NativeJsonChartLegendBoldSecondaryAxisUnitSeriesOrderMar
         var chart = new ChartModel
         {
             Type = ChartType.Line,
-            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 3)),
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3)),
             LegendBold = true,
             LegendItalic = true,
             LegendPositionExplicit = true,
