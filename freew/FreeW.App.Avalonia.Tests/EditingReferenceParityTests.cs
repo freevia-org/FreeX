@@ -224,6 +224,36 @@ public sealed class EditingReferenceParityTests
             return true;
         }, CancellationToken.None);
 
+    [Fact]
+    public Task NotesPane_SelectionCloseAndReentrantRefresh_KeepEditsOnTheOriginalNote() =>
+        Session.Dispatch(() =>
+        {
+            var view = ViewWith(new Paragraph("body"));
+            view.Document.Footnotes[1] = new Footnote(1, "first");
+            view.Document.Footnotes[2] = new Footnote(2, "second");
+            var notes = new NotesPane(view);
+            view.DocumentChanged += notes.Refresh;
+            notes.ShowAndSelect(true, 1);
+            var sub = notes.SubEditorForTest;
+            sub.SetSelectionRangePublic(0, 0, 0, 5);
+            sub.InsertText("edited");
+            notes.SelectNoteForTest(1);
+            view.Document.Footnotes[1].PlainText.Should().Be("edited");
+            view.Document.Footnotes[2].PlainText.Should().Be("second");
+            sub.SetSelectionRangePublic(0, 0, 0, 6);
+            sub.InsertText("changed");
+            notes.Refresh();
+            view.Document.Footnotes[2].PlainText.Should().Be("changed");
+            sub.SetSelectionRangePublic(0, 0, 0, 7);
+            sub.InsertText("closed");
+            notes.Toggle();
+            view.Document.Footnotes[2].PlainText.Should().Be("closed");
+            view.Undo();
+            view.Document.Footnotes[2].PlainText.Should().Be("changed");
+            view.Redo();
+            view.Document.Footnotes[2].PlainText.Should().Be("closed");
+        }, CancellationToken.None);
+
     private static DocumentView ViewWith(params Block[] blocks)
     {
         var document = TextDocument.CreateEmpty();

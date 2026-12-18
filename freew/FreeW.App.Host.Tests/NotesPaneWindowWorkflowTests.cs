@@ -12,6 +12,37 @@ namespace FreeW.App.Host.Tests;
 public sealed class NotesPaneWindowWorkflowTests
 {
     [StaFact]
+    public void SwitchingNotes_CommitsThePreviousNoteOnce_AndKeepsUndoSeparate()
+    {
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" edited");
+                window.OpenNotesPaneAtNoteForTests(true, 2);
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote edited");
+                body.Model.Footnotes[2].PlainText.Should().Be("second footnote");
+                window.NotesPaneStateForTests.SelectedNote!.Key.Should().Be(new DocumentNoteKey(true, 2));
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+                body.Undo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote");
+                body.Redo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote edited");
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
+    [StaFact]
     public void OpeningThePaneAtANote_ThenLeavingIt_CommitsTheTypedNoteAsOneUndoUnit()
     {
         ReusableFreeWMainWindowSession.Run(window =>
