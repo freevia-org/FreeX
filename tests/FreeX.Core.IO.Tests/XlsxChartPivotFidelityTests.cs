@@ -386,7 +386,8 @@ public sealed class XlsxChartPivotFidelityTests
     {
         // A full-column reference like Sheet1!$B:$B is unparseable as a GridRange
         // (no row numbers) so it triggers the verbatim-capture path.
-        var sheetId = new SheetId(Guid.NewGuid());
+        var (workbook, sheet) = MakeWorkbook("FullColumnChart");
+        var sheetId = sheet.Id;
         const string fullColFormula = "Sheet1!$B:$B";
         var chartXml = XDocument.Parse($$"""
             <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"
@@ -418,6 +419,11 @@ public sealed class XlsxChartPivotFidelityTests
             "val formula must be stored exactly as read from XML");
         s0.CatFormula.Should().Be("Sheet1!$A:$A",
             "cat formula must also be stored verbatim when verbatim mode activates");
+
+        var savedChart = XlsxChartXmlWriter.ToChartXml(chart, workbook, sheet);
+        XNamespace chartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
+        var formulas = savedChart.Descendants(chartNs + "f").Select(element => element.Value);
+        formulas.Should().Contain(fullColFormula).And.Contain("Sheet1!$A:$A");
     }
 
     [Fact]

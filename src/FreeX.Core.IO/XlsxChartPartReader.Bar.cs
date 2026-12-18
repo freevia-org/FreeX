@@ -398,6 +398,20 @@ public static partial class XlsxChartPartReader
 
         if (ranges.Count == 0)
         {
+            // Full-column, named, or external references may have no parseable footprint
+            // and no cached points. Retain the series and its formulas for saving even
+            // when there is no local range from which to draw it.
+            if (allBarSeriesElements.Any(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val") is not null)
+                && XlsxChartSeriesRangeReader.TryCollectVerbatimFormulas(allBarSeriesElements, sheetId, sheetNameResolver) is not null)
+            {
+                result.EmbeddedSeriesData = XlsxChartSeriesRangeReader.ReadSeriesCache(allBarSeriesElements);
+                UseSnapshotForMixedSheetChart(result, allBarSeriesElements, sheetId, sheetNameResolver);
+                XlsxChartLevelReader.ApplyChartLevelProperties(chartXml, result);
+                XlsxChartSanitizer.SanitizeLoadedChart(result);
+                chart = result;
+                return true;
+            }
+
             chart = new ChartModel();
             return false;
         }
