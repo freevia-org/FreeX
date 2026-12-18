@@ -75,29 +75,45 @@ public static class PrintCommentSummaryPlanner
         IReadOnlyDictionary<CellAddress, string> comments,
         IReadOnlyDictionary<CellAddress, ThreadedComment> threadedComments,
         double pageHeight,
-        double marginTop)
+        double marginTop,
+        double pageWidth = 816,
+        double marginLeft = 72)
     {
         var entries = BuildEntries(comments, threadedComments);
         if (entries.Count == 0)
             return [];
 
-        var bodyHeight = Math.Max(
-            LineHeight,
-            pageHeight - marginTop * 2 - HeaderHeight);
-        var entriesPerPage = Math.Max(1, (int)Math.Floor(bodyHeight / LineHeight));
+        var bodyHeight = Math.Max(LineHeight, pageHeight - marginTop * 2 - HeaderHeight);
+        var textWidth = Math.Max(1, pageWidth - marginLeft * 2);
+        var pages = new List<PrintCommentSummaryPagePlan>();
+        var current = new List<PrintCommentSummaryEntry>();
+        var usedHeight = 0d;
 
-        var pageCount = (entries.Count + entriesPerPage - 1) / entriesPerPage;
-        var pages = new List<PrintCommentSummaryPagePlan>(pageCount);
-        for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
+        foreach (var entry in entries)
         {
-            var start = pageIndex * entriesPerPage;
-            var count = Math.Min(entriesPerPage, entries.Count - start);
-            var pageEntries = new List<PrintCommentSummaryEntry>(count);
-            for (var index = 0; index < count; index++)
-                pageEntries.Add(entries[start + index]);
+            // Reserve enough room for the same bounded lines the appendix renderers draw.
+            // A conservative character width accounts for wide glyphs before a host font is available.
+            var text = $"{entry.Address.ToA1()}: {entry.Text}";
+            var fontSize = PageContentRenderModelBuilder.PrintFontSize;
+            // Native text layout can break an oversized word across lines.
+            var hasOversizedWord = text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)
+                .Any(word => word.Length * fontSize > textWidth);
+            var lineCount = hasOversizedWord ? MaxOverlayLines
+                : WrapOverlayText(text, textWidth, candidate => candidate.Length * fontSize).Count;
+            var height = Math.Max(LineHeight, lineCount * 16 + 6);
+            if (current.Count > 0 && usedHeight + height > bodyHeight)
+            {
+                pages.Add(new PrintCommentSummaryPagePlan(pages.Count, current.ToArray()));
+                current.Clear();
+                usedHeight = 0;
+            }
 
-            pages.Add(new PrintCommentSummaryPagePlan(pageIndex, pageEntries));
+            current.Add(entry);
+            usedHeight += height;
         }
+
+        if (current.Count > 0)
+            pages.Add(new PrintCommentSummaryPagePlan(pages.Count, current.ToArray()));
 
         return pages;
     }

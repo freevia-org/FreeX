@@ -71,6 +71,38 @@ public sealed class MainWindowShellFrameTests
     }
 
     [Fact]
+    public async Task Quick_access_history_buttons_follow_document_undo_and_redo()
+    {
+        await OnUiThread(() =>
+        {
+            var window = new MainWindow(Array.Empty<string>());
+            try
+            {
+                var undo = window.QuickAccessButtonsForTests[1];
+                var redo = window.QuickAccessButtonsForTests[2];
+                undo.IsEnabled.Should().BeFalse();
+                redo.IsEnabled.Should().BeFalse();
+
+                window.Editor.InsertText("history");
+                undo.IsEnabled.Should().BeTrue();
+                redo.IsEnabled.Should().BeFalse();
+
+                window.Editor.Undo();
+                undo.IsEnabled.Should().BeFalse();
+                redo.IsEnabled.Should().BeTrue();
+
+                window.Editor.Redo();
+                undo.IsEnabled.Should().BeTrue();
+                redo.IsEnabled.Should().BeFalse();
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
+    [Fact]
     public async Task MainWindow_titlebar_restores_the_product_badge_before_the_qat()
     {
         string badgeId = string.Empty;
