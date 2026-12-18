@@ -1869,7 +1869,7 @@ public static partial class WorkbookPdfContentBuilder
                     AddChartRadarOps(workbook, chart, chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SeriesGeometryKind.StockBars:
-                    AddChartStockOps(workbook, chart, chartBlock.Bounds, chartLayout.CategoryAxis?.Scale, series, ops, pageHeightPoints, scaleX, scaleY);
+                    AddChartStockOps(workbook, chart, chartBlock.Bounds, chartLayout.CategoryAxis?.Scale, chartLayout.SecondaryValueAxis?.Scale ?? chartLayout.ValueAxis?.Scale, series, ops, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SeriesGeometryKind.BoxWhiskers:
                     AddChartBoxWhiskerOps(chartBlock.Bounds, series, ops, pageHeightPoints, scaleX, scaleY);
@@ -4021,6 +4021,7 @@ public static partial class WorkbookPdfContentBuilder
         ChartModel chart,
         LayoutRect chartBounds,
         AxisScale? categoryAxisScale,
+        AxisScale? priceScale,
         SeriesLayout series,
         List<PdfDrawOp> ops,
         double pageHeightPoints,
@@ -4052,6 +4053,18 @@ public static partial class WorkbookPdfContentBuilder
         var downFill = ToPdfColor(chart.DownBarFillThemeColor?.Resolve(workbook.Theme) ?? chart.DownBarFillColor ?? CellColor.Black);
         const double tickLength = 4;
 
+        if (chart.ShowDropLines && priceScale is not null)
+        {
+            var thickness = double.IsFinite(chart.DropLineThickness) ? Math.Clamp(chart.DropLineThickness, 0, 20) : 1;
+            var color = chart.DropLineThemeColor?.Resolve(workbook.Theme) ?? chart.DropLineColor ?? CellColor.Black;
+            var baseline = ChartRenderPolicyPlanner.StockDropLineBaseline(priceScale);
+            if (thickness > 0)
+                foreach (var element in series.StockElements)
+                    AddChartStyledLine(chartBounds, new LayoutPoint(element.X, baseline),
+                        new LayoutPoint(element.X, element.CloseY), color, thickness, chart.DropLineDashStyle,
+                        ops, pageHeightPoints, scaleX, scaleY);
+        }
+
         foreach (var element in series.StockElements)
         {
             var stockStrokeWidth = usesCandlesticks && element.HasOpen ? candleBorderThickness : 1.0;
@@ -4079,6 +4092,17 @@ public static partial class WorkbookPdfContentBuilder
                     ops, chartBounds, new LayoutPoint(element.X, element.CloseY), new LayoutPoint(element.X + tickLength, element.CloseY),
                     strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
             }
+        }
+
+        if (chart.ShowHighLowLines)
+        {
+            var thickness = double.IsFinite(chart.HighLowLineThickness) ? Math.Clamp(chart.HighLowLineThickness, 0, 20) : 1;
+            var color = chart.HighLowLineThemeColor?.Resolve(workbook.Theme) ?? chart.HighLowLineColor ?? CellColor.Black;
+            if (thickness > 0)
+                foreach (var element in series.StockElements)
+                    AddChartStyledLine(chartBounds, new LayoutPoint(element.X, element.HighY),
+                        new LayoutPoint(element.X, element.LowY), color, thickness, chart.HighLowLineDashStyle,
+                        ops, pageHeightPoints, scaleX, scaleY);
         }
     }
 

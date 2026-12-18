@@ -13,6 +13,10 @@ namespace FreeX.App.Presentation.Charts;
 /// </summary>
 public static class ChartRenderPolicyPlanner
 {
+    /// <summary>Maps the zero baseline into the visible price axis, including reversed and logarithmic scales.</summary>
+    public static double StockDropLineBaseline(AxisScale priceScale) =>
+        priceScale.Transform(Math.Clamp(0, priceScale.Minimum, priceScale.Maximum));
+
     private const double DefaultBarHalfWidth = 0.35;
     private const int ExcelNativeClusteredColumnGapWidth = 219;
     private const double MaximumBubbleRadius = 20.0;

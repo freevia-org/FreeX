@@ -83,6 +83,7 @@ public sealed class AvaloniaChartRenderer
     // The plot rectangle of the layout being painted ("to max" column shapes run up to its edge).
     private LayoutRect _plotArea;
     private AxisScale? _categoryAxisScale;
+    private AxisScale? _stockPriceScale;
 
     public AvaloniaChartRenderer(ChartModel chart, WorkbookTheme theme)
     {
@@ -110,6 +111,7 @@ public sealed class AvaloniaChartRenderer
         _canvasHeight = Math.Max(1, height);
         _plotArea = layout.PlotArea;
         _categoryAxisScale = layout.CategoryAxis?.Scale;
+        _stockPriceScale = layout.SecondaryValueAxis?.Scale ?? layout.ValueAxis?.Scale;
 
         // Resolve chart-area fill (canvas background).
         // R44-meta-1: "No Fill" is an explicit user choice distinct from "nothing set" -- paint
@@ -1075,6 +1077,29 @@ public sealed class AvaloniaChartRenderer
         candleBorderThickness = double.IsFinite(candleBorderThickness)
             ? Math.Clamp(candleBorderThickness, 1, 20)
             : 1.5;
+
+        if (_chart.ShowDropLines && _stockPriceScale is { } priceScale)
+        {
+            var thickness = double.IsFinite(_chart.DropLineThickness)
+                ? Math.Clamp(_chart.DropLineThickness, 0, 20) : 1;
+            var color = Resolve(_chart.DropLineThemeColor, _chart.DropLineColor) ?? CellColor.Black;
+            var baseline = ChartRenderPolicyPlanner.StockDropLineBaseline(priceScale);
+            if (thickness > 0)
+            {
+                foreach (var element in series.StockElements)
+                {
+                    var line = new Line
+                    {
+                        StartPoint = new AvaloniaPoint(element.X, baseline),
+                        EndPoint = new AvaloniaPoint(element.X, element.CloseY),
+                        Stroke = SolidBrush(color),
+                        StrokeThickness = thickness,
+                        StrokeDashArray = ToAvaloniaStrokeDashArray(_chart.DropLineDashStyle),
+                    };
+                    canvas.Children.Add(line);
+                }
+            }
+        }
 
         foreach (var element in series.StockElements)
         {
