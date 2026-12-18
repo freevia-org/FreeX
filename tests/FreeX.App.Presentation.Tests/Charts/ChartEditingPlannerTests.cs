@@ -8,6 +8,27 @@ namespace FreeX.App.Presentation.Tests.Charts;
 public sealed class ChartEditingPlannerTests
 {
     [Fact]
+    public void PointDataLabel_UpdatesOnlyTheRequestedPoint()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            DataRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("D4", sheet.Id)),
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true
+        };
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, FontSize: 13));
+        var plan = ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.PointDataLabel, 1, 2);
+        plan.PointDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 14);
+        plan.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.FontSize == 12);
+        Action invalid = () => ChartQuickCommandPlanner.Plan(chart, ChartQuickCommand.PointDataLabel, 1, 3);
+        invalid.Should().Throw<ArgumentOutOfRangeException>();
+    }
+
+    [Fact]
     public void SecondaryAxisForSeries_PreservesOtherAssignmentsAndClearsTheLastAxis()
     {
         var workbook = new Workbook("test");
