@@ -39,11 +39,24 @@ public static class PrintDisplayedCommentPlanner
         WorksheetDisplayedComment overlay,
         LayoutRect cellBounds,
         LayoutRect pageBounds,
+        ITextMeasurer textMeasurer,
         double scale = 1)
     {
-        var boxWidth = Math.Clamp(cellBounds.Width * 2.2, 80 * scale, 180 * scale);
-        var boxHeight = 48 * scale;
+        var boxWidth = Math.Min(Math.Clamp(cellBounds.Width * 2.2, 80 * scale, 180 * scale),
+            Math.Max(scale, pageBounds.Width - 16 * scale));
         var pageInset = 8 * scale;
+        var padding = 4 * scale;
+        var font = PrintPreviewInstructionBuilder.BandFont with
+        {
+            FontSize = PageContentRenderModelBuilder.PrintFontSize * scale,
+        };
+        TextSize Measure(string text) => textMeasurer.Measure(text, font.FontFamily, font.FontSize, font.Bold, font.Italic);
+        var lineHeight = Math.Max(scale, Measure("Ag").Height);
+        var availableHeight = Math.Max(scale, pageBounds.Height - 2 * pageInset);
+        var maxLines = Math.Max(1, (int)Math.Floor((availableHeight - 2 * padding) / lineHeight));
+        var lines = PrintCommentSummaryPlanner.WrapOverlayText(
+            overlay.Text, boxWidth - 2 * padding, text => Measure(text).Width, maxLines);
+        var boxHeight = Math.Min(availableHeight, Math.Max(48 * scale, lines.Count * lineHeight + 2 * padding));
         var gap = 4 * scale;
         var indicatorSize = 7 * scale;
         var boxLeft = Math.Min(pageBounds.Right - boxWidth - pageInset, cellBounds.Right + gap);
@@ -83,8 +96,9 @@ public static class PrintDisplayedCommentPlanner
         var padding = 4 * scale;
         var textWidth = block.Bounds.Width - padding * 2;
         TextSize Measure(string text) => textMeasurer.Measure(text, font.FontFamily, font.FontSize, font.Bold, font.Italic);
-        var lines = PrintCommentSummaryPlanner.WrapOverlayText(block.Text, textWidth, text => Measure(text).Width);
         var lineHeight = Math.Max(scale, Measure("Ag").Height);
+        var maxLines = Math.Max(1, (int)Math.Floor((block.Bounds.Height - 2 * padding) / lineHeight));
+        var lines = PrintCommentSummaryPlanner.WrapOverlayText(block.Text, textWidth, text => Measure(text).Width, maxLines);
         var instructions = new List<PrintPreviewPaintInstruction>(lines.Count + 2)
         {
             PrintPreviewPaintInstruction.Polygon(block.IndicatorPoints, fill: indicator),

@@ -739,6 +739,17 @@ public static partial class WorkbookPdfContentBuilder
             var fontColor = ToPdfColor(legacyCfStyle?.FontColor ?? style.ResolveFontColor(workbook.Theme));
             var displayText = PdfWinAnsiTextCapability.Truncate(cell.DisplayText, options.MaximumCellTextLength);
 
+            void AddAccountingUnderline()
+            {
+                if (!style.AccountingUnderline)
+                    return;
+                foreach (var stroke in AccountingUnderlineLayout.Plan(
+                    new LayoutRect(x, -(y + options.RowHeightPoints), columnWidth, options.RowHeightPoints),
+                    style.DoubleUnderline, 1))
+                    ops.Add(new PdfLine(stroke.X1, -stroke.Y, stroke.X2, -stroke.Y, fontColor, stroke.Thickness));
+            }
+
+
             // shared-localization-rtl-F1: resolve the cell's effective horizontal alignment the same
             // way the page-setup-aware path does above (General resolves to Right for numeric/date
             // content -- left in an RTL context -- and Left otherwise; explicit Left/Center/Right/
@@ -756,7 +767,8 @@ public static partial class WorkbookPdfContentBuilder
                 var layout = PrintedCellTextLayoutPlanner.Plan(displayText, style,
                     sheet.GetValue(cell.Row, cell.Column), legacyCfStyle?.NumberFormat ?? style.NumberFormat,
                     workbook, new PrintedCellTextFont(style.ResolveEffectiveFontName(workbook.Theme), fontSize,
-                        effectiveBold, effectiveItalic, style.Underline, style.DoubleUnderline, style.Strikethrough),
+                        effectiveBold, effectiveItalic, style.Underline && !style.AccountingUnderline,
+                        style.DoubleUnderline && !style.AccountingUnderline, style.Strikethrough),
                     bounds, 1, 1, 0, true, isEffectivelyRightToLeft, (_, edge) => edge,
                     PortablePdfTextMeasurer.Instance);
                 if (layout is not null)
@@ -775,6 +787,7 @@ public static partial class WorkbookPdfContentBuilder
                     else
                         ops.AddRange(transformed);
                 }
+                AddAccountingUnderline();
                 continue;
             }
             var textWidth = PortablePdfTextMeasurer.Instance.Measure(
@@ -799,6 +812,7 @@ public static partial class WorkbookPdfContentBuilder
                 fontColor,
                 displayText,
                 style.ResolveEffectiveFontName(workbook.Theme)));
+            AddAccountingUnderline();
         }
 
         foreach (var cellBounds in validationCircleCellBounds)
@@ -873,7 +887,7 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var comment in comments)
         {
             var block = PrintDisplayedCommentPlanner.BuildBlock(
-                comment, getCellBounds(comment.RowIndex, comment.ColumnIndex), pageBounds, geometryScale);
+                comment, getCellBounds(comment.RowIndex, comment.ColumnIndex), pageBounds, measurer, geometryScale);
             foreach (var instruction in PrintDisplayedCommentPlanner.BuildInstructions(block, blackAndWhite, measurer, geometryScale))
             {
                 switch (instruction.Kind)
@@ -2793,22 +2807,10 @@ public static partial class WorkbookPdfContentBuilder
         var width = originalPlotArea.Width;
         var top = originalPlotArea.Y + originalPlotArea.Height - height;
         var rowHeight = height / rows.Count;
-        var columnCount = Math.Max(1, rows.Max(row => row.Count));
-        var preferredWidths = Enumerable.Range(0, columnCount)
-            .Select(column => Math.Max(28, rows
-                .Select((row, index) => (row, index))
-                .Where(item => column < item.row.Count)
-                .Select(item =>
-                {
-                    var hasKey = item.index == 0 && legendKeys.ContainsKey(column);
-                    var label = ChartDataTableLegendKeyPlanner.GetLabel(item.row[column], hasKey);
-                    return textMeasurer.Measure(label, null, fontSize, false, false).Width + 10 + (hasKey ? 12 : 0);
-                })
-                .DefaultIfEmpty(28)
-                .Max()))
-            .ToArray();
-        var preferredWidthTotal = preferredWidths.Sum();
-        var columnWidths = preferredWidths.Select(value => value * width / preferredWidthTotal).ToArray();
+        var columns = ChartDataTableLayoutPlanner.PlanColumns(rows, legendKeys, width, fontSize, textMeasurer);
+        var columnWidths = columns.Widths;
+        fontSize = columns.FontSize;
+        var columnCount = columnWidths.Count;
 
         var tableFill = table.ResolveFillColor(theme) ?? CellColor.White;
         var tableText = table.ResolveTextColor(theme) ?? new CellColor(64, 64, 64);
@@ -2857,7 +2859,7 @@ public static partial class WorkbookPdfContentBuilder
         }
 
         var columnLeft = left;
-        for (var column = 0; column < columnWidths.Length - 1; column++)
+        for (var column = 0; column < columnWidths.Count - 1; column++)
         {
             columnLeft += columnWidths[column];
             if (lineWidth > 0 && showVertical)
@@ -2868,7 +2870,7 @@ public static partial class WorkbookPdfContentBuilder
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var cellLeft = left;
-            for (var column = 0; column < columnWidths.Length; column++)
+            for (var column = 0; column < columnWidths.Count; column++)
             {
                 var text = column < rows[rowIndex].Count ? rows[rowIndex][column] : string.Empty;
                 if (!string.IsNullOrEmpty(text))

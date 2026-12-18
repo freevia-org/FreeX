@@ -34,7 +34,8 @@ public sealed record FormatCellsCompactRequest(
     bool? Subscript = null,
     CellFillPatternStyle? FillPatternStyle = null,
     CellColor? FillPatternColor = null,
-    CellReadingOrder? ReadingOrder = null);
+    CellReadingOrder? ReadingOrder = null,
+    bool? AccountingUnderline = null);
 
 public readonly record struct FormatCellsCompactBorderPresetMetadata(
     CellBorderPreset Preset,
@@ -98,6 +99,7 @@ public static class FormatCellsCompactPlanner
             ShrinkToFit: request.ShrinkToFit,
             NumberFormat: request.NumberFormat,
             DoubleUnderline: request.DoubleUnderline,
+            AccountingUnderline: request.AccountingUnderline,
             IndentLevel: NormalizeIndentLevel(request.IndentLevel),
             TextRotation: NormalizeTextRotation(request.TextRotation),
             ReadingOrder: request.ReadingOrder,

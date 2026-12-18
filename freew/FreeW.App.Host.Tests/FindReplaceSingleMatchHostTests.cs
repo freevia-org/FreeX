@@ -312,6 +312,34 @@ public sealed class FindReplaceSingleMatchHostTests
     }
 
     [StaFact]
+    public void FindNext_InANestedTableOnALaterTableSegment_RevealsTheMatch()
+    {
+        var outer = TableOf("first row");
+        for (var index = 1; index < 80; index++)
+        {
+            var row = new TableRow();
+            var cell = new TableCell();
+            cell.Paragraphs.Add(new Paragraph($"row {index}"));
+            row.Cells.Add(cell);
+            outer.Rows.Add(row);
+        }
+
+        outer.Rows[^1].Cells[0].NestedTables.Add(TableOf("later nested cat"));
+        var view = Load(_ => { }, outer);
+        var segments = view.Document.Blocks.OfType<System.Windows.Documents.Section>()
+            .SelectMany(section => section.Blocks.OfType<System.Windows.Documents.Table>())
+            .ToList();
+        segments.Count.Should().BeGreaterThan(1, "the table must span multiple rendered segments");
+
+        WithDialog(view, "cat", "tiger", dialog =>
+        {
+            dialog.FindNextForTest();
+            dialog.StatusForTest.Should().Contain("nested");
+            view.NestedFindCueText.Should().Be("cat", "the nested host is on the later segment");
+        });
+    }
+
+    [StaFact]
     public void FindNext_InANestedTable_CueEndsWhenTheWalkMovesOnOrTheCaretMoves()
     {
         var view = Load(_ => { }, new Paragraph("body cat"), OuterWithNested("outer text", "nested cat"));

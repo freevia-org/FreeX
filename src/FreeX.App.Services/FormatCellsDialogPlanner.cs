@@ -162,7 +162,9 @@ public sealed record FormatCellsCompactDialogInput(
     CellBorder? BorderRight,
     CellBorder? BorderBottom,
     CellBorder? BorderLeft,
-    CellReadingOrder? ReadingOrder = null);
+    CellReadingOrder? ReadingOrder = null,
+    string? UnderlineLabel = null,
+    FormatCellsDialogFontLabels? UnderlineLabels = null);
 
 public sealed record FormatCellsCompactDialogPlan(
     FormatCellsCompactRequest Request,
@@ -272,6 +274,16 @@ public static class FormatCellsDialogPlanner
     public static bool IsSingleUnderlineSelected(string? selectedUnderline, FormatCellsDialogFontLabels labels) =>
         string.Equals(selectedUnderline, labels.UnderlineSingle, StringComparison.Ordinal) ||
         string.Equals(selectedUnderline, labels.UnderlineSingleAccounting, StringComparison.Ordinal);
+
+    private static bool? ResolveAccountingUnderline(CellStyle current, bool underline, bool doubleUnderline, bool accounting) =>
+        current.AccountingUnderline != accounting ||
+        (accounting && (current.Underline != underline || current.DoubleUnderline != doubleUnderline))
+            ? accounting
+            : null;
+
+    public static bool IsAccountingUnderlineSelected(string? selectedUnderline, FormatCellsDialogFontLabels labels) =>
+        string.Equals(selectedUnderline, labels.UnderlineSingleAccounting, StringComparison.Ordinal) ||
+        string.Equals(selectedUnderline, labels.UnderlineDoubleAccounting, StringComparison.Ordinal);
 
     public static bool IsDoubleUnderlineSelected(string? selectedUnderline, FormatCellsDialogFontLabels labels) =>
         string.Equals(selectedUnderline, labels.UnderlineDouble, StringComparison.Ordinal) ||
@@ -389,6 +401,7 @@ public static class FormatCellsDialogPlanner
                 NumberFormat: numberFormat,
                 DoubleUnderline: input.Font.DoubleUnderline == true ||
                     IsDoubleUnderlineSelected(input.Font.UnderlineLabel, input.Font.Labels),
+                AccountingUnderline: IsAccountingUnderlineSelected(input.Font.UnderlineLabel, input.Font.Labels),
                 IndentLevel: indentLevel,
                 TextRotation: textRotation,
                 ReadingOrder: Changed(current.ReadingOrder, readingOrder),
@@ -493,6 +506,11 @@ public static class FormatCellsDialogPlanner
             BorderBottom: input.BorderBottom,
             BorderLeft: input.BorderLeft,
             DoubleUnderline: Changed(current.DoubleUnderline, doubleUnderline),
+            AccountingUnderline: input.UseNormalFont
+                ? Changed(current.AccountingUnderline, false)
+                : input.UnderlineLabels is { } labels
+                    ? ResolveAccountingUnderline(current, underline, doubleUnderline, IsAccountingUnderlineSelected(input.UnderlineLabel, labels))
+                    : null,
             ShrinkToFit: Changed(current.ShrinkToFit, input.ShrinkToFit),
             IndentLevel: Changed(current.IndentLevel, indentLevel.Value),
             TextRotation: Changed(current.TextRotation, textRotation.Value),

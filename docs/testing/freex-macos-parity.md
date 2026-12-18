@@ -591,3 +591,21 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Print preview and PDF apply the cell-error print setting to actual error values, including newer errors such as #SPILL!. Literal text resembling an error remains visible. Focused checks cover all four print policies. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Printed comment and drawing text truncation now preserves Unicode text elements, including emoji and combining marks. Focused regression cases and the full presentation suite pass. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Pinned comments in print preview and PDF grow to fit multiline text, within the page bounds. Focused geometry and PDF checks cover scaling, page edges and truncation at the page limit. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Worksheet background tiles use the displayed column widths in Show Formulas mode, including frozen and split sections and Copy as Picture. Focused Avalonia background checks passed 7/7. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Cross-sheet Cut with Paste Special Values, Formulas, and Formulas and Number Formats now follows move reference updates and retains destination formatting. Focused session checks cover undo and redo. No WPF tests ran.
+
+- 2026-12-19: Cut with Values and Number Formats, Values and Source Formatting, and All Except Borders now updates dependent references and preserves the requested formatting across sheets. Session checks cover undo and redo. No WPF tests ran.
+
+- 2026-12-19: Cut with All Using Source Theme and All Merging Conditional Formats now moves references and rules across sheets, preserving destination rules for the merge option. Focused session checks cover same-sheet and cross-sheet moves and undo. No WPF tests ran.
+
+- 2026-12-19: Chart data tables reduce their font size for long headers before compressing columns, within the minimum font size limit. Avalonia aligns the table to the final plot width. Focused host checks passed 6/6 and the Skia clipboard legend-key check passed 1/1. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia chart quick formatting for series width, dash and marker size follows the selected series or data point. With no series selected it continues to target the first series. Shipping host checks passed 3/3 with undo, redo and XLSX reopen, and shared chart editing checks passed 182/182. The Windows quick buttons still target the first series. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Clear All requests passwords for editable protected ranges when the sheet permits formatting and no protected validation or comment operation blocks the edit. Clear Formats and Clear All preserve cell protection flags on protected sheets. Focused session checks passed 35/35, including canceled passwords and undo. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Embedded non-image files on macOS retain the labeled icon preview in the package, including the filename. The original file remains extractable. The Skia preview check passed 1/1 and picker workflow checks passed 43/43. Native comparison remains open. No WPF tests ran.

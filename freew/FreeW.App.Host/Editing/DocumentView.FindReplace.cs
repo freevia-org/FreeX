@@ -446,20 +446,25 @@ public sealed partial class DocumentView
             return null;
         }
 
-        var wpfTable = EnumerateRenderedTables(Document.Blocks).FirstOrDefault(table =>
+        var wpfTables = EnumerateRenderedTables(Document.Blocks).Where(table =>
             table.Tag is WpfTableTag { SourceBlockIndex: var source } && source == match.Block);
         System.Windows.Controls.RichTextBox? host = null;
         foreach (var step in path)
         {
-            if (wpfTable is null
-                || step.Row < 0
+            if (step.Row < 0
                 || step.Row >= modelTable.Rows.Count
                 || step.Cell < 0
-                || step.Cell >= modelTable.Rows[step.Row].Cells.Count
-                || RenderedCellOf(wpfTable, modelTable.Rows[step.Row], step.Row, step.Cell) is not { } wpfCell)
+                || step.Cell >= modelTable.Rows[step.Row].Cells.Count)
             {
                 return null;
             }
+
+            // A paginated table can have several rendered segments for the same source block.
+            // Find the segment containing this source row, skipping repeated header copies.
+            var wpfCell = wpfTables.Select(table => RenderedCellOf(table, modelTable.Rows[step.Row], step.Row, step.Cell))
+                .FirstOrDefault(cell => cell is not null);
+            if (wpfCell is null)
+                return null;
 
             var modelCell = modelTable.Rows[step.Row].Cells[step.Cell];
             if (step.NestedIndex >= 0)
@@ -472,7 +477,7 @@ public sealed partial class DocumentView
                     return null;
 
                 host = hosts[step.NestedIndex];
-                wpfTable = host!.Document.Blocks.OfType<WpfTable>().FirstOrDefault();
+                wpfTables = host!.Document.Blocks.OfType<WpfTable>();
                 modelTable = modelCell.NestedTables[step.NestedIndex];
                 continue;
             }

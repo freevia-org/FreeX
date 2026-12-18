@@ -253,6 +253,49 @@ public sealed class FormatCellsDialogPlannerTests
         plan.BorderColor.Should().Be(new CellColor(4, 5, 6));
     }
 
+    [Theory]
+    [InlineData("Single Accounting", true, false)]
+    [InlineData("Double Accounting", true, true)]
+    [InlineData("Double", false, true)]
+    public void CompactPlan_PreservesAccountingUnderlineVariant(string label, bool accounting, bool doubleLine)
+    {
+        var input = ValidCompactInput() with
+        {
+            Underline = !doubleLine,
+            DoubleUnderline = doubleLine,
+            UnderlineLabel = label,
+            UnderlineLabels = Labels
+        };
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out var plan, out _).Should().BeTrue();
+        var diff = FormatCellsCompactPlanner.Plan(plan!.Request);
+        var style = diff.ApplyTo(new CellStyle());
+        style.AccountingUnderline.Should().Be(accounting);
+        style.DoubleUnderline.Should().Be(doubleLine);
+    }
+
+    [Theory]
+    [InlineData(false, "Double Accounting", true)]
+    [InlineData(true, "Single Accounting", false)]
+    public void CompactPlan_SwitchingAccountingVariantsKeepsAccounting(bool wasDouble, string label, bool isDouble)
+    {
+        var current = CellStyle.Default.Clone();
+        current.Underline = !wasDouble;
+        current.DoubleUnderline = wasDouble;
+        current.AccountingUnderline = true;
+        var input = ValidCompactInput() with
+        {
+            CurrentStyle = current,
+            Underline = !isDouble,
+            DoubleUnderline = isDouble,
+            UnderlineLabel = label,
+            UnderlineLabels = Labels
+        };
+        FormatCellsDialogPlanner.TryCreateCompactPlan(input, out var plan, out _).Should().BeTrue();
+        var result = FormatCellsCompactPlanner.Plan(plan!.Request).ApplyTo(current);
+        result.AccountingUnderline.Should().BeTrue();
+        result.DoubleUnderline.Should().Be(isDouble);
+    }
+
     [Fact]
     public void TryCreateCompactPlan_CarriesChangedTextDirectionOnly()
     {
