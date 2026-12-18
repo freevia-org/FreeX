@@ -1565,7 +1565,7 @@ public sealed partial class WorkbookSession : IDisposable
         var destinations = new HashSet<CellAddress>();
         foreach (var range in areas)
         {
-            if (!QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, range, out var edits))
+            if (!QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, ActiveSheet, range, out var edits))
             {
                 return QuickAnalysisOperationFailure(
                     selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
@@ -1574,11 +1574,12 @@ public sealed partial class WorkbookSession : IDisposable
 
             foreach (var edit in edits)
             {
-                if (!destinations.Add(edit.Address) || areas.Any(area => area.Contains(edit.Address)))
+                if (!destinations.Add(edit.Address) || areas.Any(area => area.Contains(edit.Address)) ||
+                    ActiveSheet.StructuredTables.Any(table => table.Range.Contains(edit.Address)))
                 {
                     return QuickAnalysisOperationFailure(
                         selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
-                        "Quick Analysis totals would overwrite a selected area or another total.");
+                        "Quick Analysis totals would overwrite a selected area, a table, or another total.");
                 }
                 allEdits.Add(edit);
             }
@@ -1594,7 +1595,7 @@ public sealed partial class WorkbookSession : IDisposable
         }
 
         var result = ExecuteRepeatableCommandPreservingSelection(
-            () => new EditCellsCommand(ActiveSheet.Id, allEdits));
+            () => new EditCellsCommand(ActiveSheet.Id, allEdits, applyStructuredTableEffects: false));
         if (!result.Success || result.IsNoOp)
         {
             return new QuickAnalysisWorkbookOperationResult(

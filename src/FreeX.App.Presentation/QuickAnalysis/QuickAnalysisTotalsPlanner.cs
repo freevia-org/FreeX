@@ -7,11 +7,12 @@ public static class QuickAnalysisTotalsPlanner
     public static IReadOnlyList<(CellAddress Address, Cell NewCell)> BuildAggregateEdits(
         GridRange range,
         string functionName,
-        QuickAnalysisTotalOrientation orientation = QuickAnalysisTotalOrientation.Column)
+        QuickAnalysisTotalOrientation orientation = QuickAnalysisTotalOrientation.Column,
+        uint? destinationRow = null)
     {
         if (orientation == QuickAnalysisTotalOrientation.Row)
         {
-            if (range.End.Row >= CellAddress.MaxRow)
+            if (range.End.Row >= CellAddress.MaxRow || destinationRow > CellAddress.MaxRow)
                 return [];
 
             var edits = new List<(CellAddress Address, Cell NewCell)>();
@@ -19,7 +20,7 @@ public static class QuickAnalysisTotalsPlanner
             {
                 var start = new CellAddress(range.Start.Sheet, range.Start.Row, col);
                 var end = new CellAddress(range.Start.Sheet, range.End.Row, col);
-                var destination = new CellAddress(range.Start.Sheet, range.End.Row + 1, col);
+                var destination = new CellAddress(range.Start.Sheet, destinationRow ?? range.End.Row + 1, col);
                 edits.Add((destination, Cell.FromFormula($"{functionName}({RelativeAddress(start)}:{RelativeAddress(end)})")));
             }
             return edits;
