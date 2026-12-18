@@ -68,6 +68,7 @@ public partial class App : Application
 
         // Dialog access keys follow the key pressed, not the layout's character (as in Excel).
         LayoutIndependentAccessKeys.Register();
+        DialogTextBoxKeyboardFocus.Register();
 
         // Velopack is invoked earlier, from Program.Main, before the WPF Application is created,
         // so install/update/uninstall hooks are serviced before any UI initializes.
