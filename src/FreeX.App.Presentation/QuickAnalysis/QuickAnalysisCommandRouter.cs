@@ -73,7 +73,8 @@ public sealed record QuickAnalysisCommandRoute(
     QuickAnalysisTotalFormulaKind? TotalFormulaKind = null,
     string? TotalFunction = null,
     SparklineKind? SparklineKind = null,
-    string? DeferredNote = null);
+    string? DeferredNote = null,
+    QuickAnalysisTotalOrientation TotalOrientation = QuickAnalysisTotalOrientation.Column);
 
 /// <summary>Maps shared Quick Analysis models onto the neutral execution route hosts consume.</summary>
 public static class QuickAnalysisCommandRouter

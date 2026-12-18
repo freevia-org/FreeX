@@ -331,7 +331,7 @@ public sealed class QuickAnalysisModelBuilderTests
     }
 
     [Fact]
-    public void SelectionAtLastColumn_OmitsAdjacentTotalsAndSparklines()
+    public void SelectionAtLastColumn_OffersOnlyTotalsBelowAndOmitsSparklines()
     {
         var selection = Selection(
             1, CellAddress.MaxCol - 1, 5, CellAddress.MaxCol,
@@ -341,7 +341,8 @@ public sealed class QuickAnalysisModelBuilderTests
 
         var model = QuickAnalysisModelBuilder.Build(selection);
 
-        model.HasGroup(QuickAnalysisGroup.Totals).Should().BeFalse();
+        model.SuggestionsFor(QuickAnalysisGroup.Totals).Select(s => s.Id)
+            .Should().Equal("total.sum.row", "total.average.row");
         model.HasGroup(QuickAnalysisGroup.Sparklines).Should().BeFalse();
         model.HasGroup(QuickAnalysisGroup.Formatting).Should().BeTrue();
     }
