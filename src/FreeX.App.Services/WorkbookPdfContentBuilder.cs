@@ -873,7 +873,7 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var comment in comments)
         {
             var block = PrintDisplayedCommentPlanner.BuildBlock(
-                comment, getCellBounds(comment.RowIndex, comment.ColumnIndex), pageBounds, geometryScale);
+                comment, getCellBounds(comment.RowIndex, comment.ColumnIndex), pageBounds, measurer, geometryScale);
             foreach (var instruction in PrintDisplayedCommentPlanner.BuildInstructions(block, blackAndWhite, measurer, geometryScale))
             {
                 switch (instruction.Kind)

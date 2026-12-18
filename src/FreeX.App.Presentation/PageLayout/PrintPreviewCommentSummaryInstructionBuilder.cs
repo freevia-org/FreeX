@@ -48,7 +48,7 @@ public static class PrintPreviewCommentSummaryInstructionBuilder
         foreach (var entry in page.Entries)
         {
             var text = $"{entry.Address.ToA1()}: {entry.Text}";
-            var lines = PrintCommentSummaryPlanner.WrapOverlayText(
+            var lines = entry.Lines ?? PrintCommentSummaryPlanner.WrapOverlayText(
                 text,
                 maxWidth,
                 candidate => textMeasurer.Measure(
@@ -57,7 +57,7 @@ public static class PrintPreviewCommentSummaryInstructionBuilder
                     bodyFont.FontSize,
                     bodyFont.Bold,
                     bodyFont.Italic).Width);
-            var lineHeight = Math.Max(
+            var lineHeight = entry.Lines is not null ? 16 : Math.Max(
                 1,
                 textMeasurer.Measure(
                     "Ag",

@@ -20,7 +20,7 @@ public sealed class FormulaTraceBehaviorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task TraceUsesActiveCellWithinSelection(bool precedents)
+    public async Task TraceUsesSelectionStartForBothDirectionsWithinSelection(bool precedents)
     {
         await Session.Dispatch(() =>
         {
@@ -29,18 +29,25 @@ public sealed class FormulaTraceBehaviorTests
             {
                 var sheet = window.Session.ActiveSheet;
                 var source = new CellAddress(sheet.Id, 1, 1);
-                var active = new CellAddress(sheet.Id, 1, 3);
+                var start = new CellAddress(sheet.Id, 2, 2);
+                var active = new CellAddress(sheet.Id, 3, 3);
                 var dependent = new CellAddress(sheet.Id, 1, 4);
+                var otherSource = new CellAddress(sheet.Id, 1, 5);
+                var otherDependent = new CellAddress(sheet.Id, 3, 4);
                 sheet.SetCell(source, new NumberValue(1));
-                sheet.SetCell(active, Cell.FromFormula("A1+1"));
-                sheet.SetCell(dependent, Cell.FromFormula("C1+1"));
-                var selection = new GridRange(source, active);
+                sheet.SetCell(otherSource, new NumberValue(2));
+                sheet.SetCell(start, Cell.FromFormula("A1+1"));
+                sheet.SetCell(active, Cell.FromFormula("E1+1"));
+                sheet.SetCell(dependent, Cell.FromFormula("B2+1"));
+                sheet.SetCell(otherDependent, Cell.FromFormula("C3+1"));
+                var selection = new GridRange(start, active);
                 window.Session.SelectRanges(selection, [selection], active);
+                window.Session.ActiveCell.Should().Be(active);
 
                 Invoke(window, precedents ? "TraceFormulaPrecedents" : "TraceFormulaDependents");
                 Arrows(window).Should().ContainSingle().Which.Should().Be(precedents
-                    ? new FormulaTraceArrow(source, active, FormulaTraceArrowKind.Precedent)
-                    : new FormulaTraceArrow(active, dependent, FormulaTraceArrowKind.Dependent));
+                    ? new FormulaTraceArrow(source, start, FormulaTraceArrowKind.Precedent)
+                    : new FormulaTraceArrow(start, dependent, FormulaTraceArrowKind.Dependent));
             }
             finally
             {

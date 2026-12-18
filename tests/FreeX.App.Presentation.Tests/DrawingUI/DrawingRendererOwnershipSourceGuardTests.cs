@@ -44,13 +44,15 @@ public sealed class DrawingRendererOwnershipSourceGuardTests
                      "GetSpinnerButtonLayout(",
                      "GetScrollBarButtonLayout(",
                      "GetGroupBoxLayout(",
-                     "GetListRowSeparatorYCoordinates(",
                      "GetTriangleLayout(",
                  })
         {
             wpfForm.Should().Contain($"FormControlRenderPlanner.{geometryMethod}");
             avaloniaForm.Should().Contain($"FormControlRenderPlanner.{geometryMethod}");
         }
+        // WPF draws the well's separator lines; Avalonia draws selectable item rows.
+        wpfForm.Should().Contain("FormControlRenderPlanner.GetListRowSeparatorYCoordinates(");
+        avaloniaForm.Should().Contain("FormControlRenderPlanner.ListItemRowHeight");
         wpfClipboard.Should().Contain("CreatePasteSelectionPlan(");
         avaloniaClipboard.Should().Contain("CreatePasteSelectionPlan(");
         avaloniaFormat.Should().Contain("ColorInputParser.TryParseRgbColorText(");
