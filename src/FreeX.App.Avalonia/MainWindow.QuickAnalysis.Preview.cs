@@ -40,7 +40,7 @@ public sealed partial class MainWindow
             item.HoverPreview.PreviewKind is QuickAnalysisPreviewKind.ConditionalFormat or
                 QuickAnalysisPreviewKind.Total or QuickAnalysisPreviewKind.Sparkline
             ? _session.SelectedRanges.Distinct().Select(area =>
-                (Source: area, Preview: QuickAnalysisPlanner.BuildPreviewRange(area, item.HoverPreview.PreviewKind))).ToArray()
+                (Source: area, Preview: QuickAnalysisPlanner.BuildPreviewRange(area, item.HoverPreview.PreviewKind, item.HoverPreview.Route.TotalOrientation))).ToArray()
             : [(Source: _session.SelectedRange, Preview: plan.Range!.Value)];
         foreach (var area in areas)
             AddQuickAnalysisPreviewArea(layer, area.Preview, area.Source, plan.Visual, item.HoverPreview.Route.ConditionalFormat);

@@ -32,6 +32,8 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("chart.pie")]
     [InlineData("chart.bar")]
     [InlineData("total.sum")]
+    [InlineData("total.sum.row")]
+    [InlineData("total.average.row")]
     [InlineData("total.average")]
     [InlineData("total.count")]
     [InlineData("total.percenttotal")]
@@ -190,6 +192,16 @@ public sealed class QuickAnalysisPreviewPixelTests
                         Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
                     icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
+                }
+                else if (itemId is "total.sum.row" or "total.average.row")
+                {
+                    item.HoverPreview.Range.Should().Be(new GridRange(
+                        new CellAddress(sheet.Id, 4, 1), new CellAddress(sheet.Id, 4, 3)));
+                    var targets = layer.Children.OfType<Border>()
+                        .Where(border => border.Background is ISolidColorBrush brush &&
+                            brush.Color == Color.FromArgb(70, 198, 239, 206)).ToArray();
+                    targets.Should().HaveCount(3, "the preview covers the row below the selection");
+                    targets.Select(target => Canvas.GetTop(target)).Distinct().Should().ContainSingle();
                 }
                 else if (itemId.StartsWith("sparkline.", StringComparison.Ordinal))
                 {

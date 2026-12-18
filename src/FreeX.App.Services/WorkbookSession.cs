@@ -1599,7 +1599,9 @@ public sealed partial class WorkbookSession : IDisposable
                 title);
         }
 
-        var selectedCell = new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
+        var selectedCell = operation.Route.TotalOrientation == QuickAnalysisTotalOrientation.Row
+            ? new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row + 1, selectedRange.End.Col)
+            : new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
         SelectCell(selectedCell);
         return new QuickAnalysisWorkbookOperationResult(
             result,
