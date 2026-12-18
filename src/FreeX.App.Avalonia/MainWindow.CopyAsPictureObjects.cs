@@ -479,6 +479,8 @@ public sealed partial class MainWindow
 
     private void AddScreenPictureFormControlVisuals(Canvas overlay, ViewportModel viewport, double zoomFactor)
     {
+        FreeX.Core.Commands.FormControlInteractionService.SyncControlsFromLinkedCells(_session.ActiveSheet, _session.Workbook);
+        FreeX.Core.Commands.FormControlListResolver.PopulateSelectedText(_session.ActiveSheet, _session.Workbook);
         foreach (var control in _session.ActiveSheet.FormControls)
         {
             if (!FormControlRenderPlanner.IsRenderable(control.Kind) ||
@@ -489,7 +491,8 @@ public sealed partial class MainWindow
 
             // A null callback paints the current control state without turning the screenshot
             // visual into a second interactive control or mutating linked cells.
-            var visual = new FormControlVisual(control, zoomFactor, clickCallback: null)
+            var visual = new FormControlVisual(control, zoomFactor, clickCallback: null,
+                listItems: CreateFormControlListItems(control, _session.ActiveSheet))
             {
                 Width = Math.Max(1, bounds.Width),
                 Height = Math.Max(1, bounds.Height),
