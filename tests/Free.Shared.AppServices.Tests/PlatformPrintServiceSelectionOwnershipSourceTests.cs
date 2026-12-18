@@ -46,7 +46,7 @@ public sealed class PlatformPrintServiceSelectionOwnershipSourceTests
         var freeXSelection = Slice(
             freeX,
             "private static IPlatformPrintService CreatePlatformPrintService()",
-            "private Control BuildContent()");
+            "private static Free.Shared.PageSetup.SharedPaperSize? ResolveDefaultPaperSize()");
         freeXSelection.Should().NotContain("OperatingSystem.IsWindows()");
         freeXSelection.Should().Contain(
                 "windowsFactory: static () => new Free.Shared.AppServices.Windows.WindowsPrintService()")
