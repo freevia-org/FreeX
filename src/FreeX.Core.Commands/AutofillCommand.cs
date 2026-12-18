@@ -343,9 +343,10 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 // would describe the wrong text -- stale runs, exactly like EditCellsCommand
                 // clears RichTextRuns/Hyperlinks whenever a cell's content is genuinely replaced
                 // rather than copied unchanged. Only the plain pattern-copy branch (no series
-                // detected) reproduces the source cell's exact value, so only it is safe to carry
-                // rich-text runs forward.
-                var copyRichTextRuns = scalarSeries is null && listSeries is null && !computedMixedValue;
+                // detected) reproduces the source cell's exact value. Without Formatting also
+                // skips source runs, which could override the destination's font style.
+                var copyRichTextRuns = Mode != AutofillMode.WithoutFormatting &&
+                    scalarSeries is null && listSeries is null && !computedMixedValue;
                 CopyAnnotations(sheet, annotationSourceAddr, addr, copyRichTextRuns);
             }
         }
@@ -606,7 +607,7 @@ public sealed class AutofillCommand : IWorkbookCommand, IEstimatesMemory
                 ClearAnnotations(sheet, addr);
             }
 
-            var copyRichTextRuns = scalarSeries is null && listSeries is null;
+            var copyRichTextRuns = Mode != AutofillMode.WithoutFormatting && scalarSeries is null && listSeries is null;
             CopyAnnotations(sheet, sourceAnchor, anchor, copyRichTextRuns);
 
             sheet.AddMergedRegion(tileRange);
