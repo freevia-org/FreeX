@@ -218,12 +218,14 @@ public static class ChartElementMapPlanner
         var textW = size.Width > 0 ? size.Width : 60;
         var textH = size.Height > 0 ? size.Height : fontSize + 4;
         var outer = frame?.PlotAndAxisBounds;
-        if (secondary && (chart.SecondaryAxisTitleLayout is not null ||
-                          ChartAxisTitleStyle.Rotation(chart, horizontal, true) is not null))
+        var manual = secondary ? chart.SecondaryAxisTitleLayout : horizontal ? chart.XAxisTitleLayout : chart.YAxisTitleLayout;
+        var authoredRotation = ChartAxisTitleStyle.Rotation(chart, horizontal, secondary);
+        if (authoredRotation is not null || secondary && manual is not null)
         {
-            var rotation = ChartAxisTitleStyle.Rotation(chart, horizontal, true) ?? 90;
+            var rotation = authoredRotation ?? (axis.Side == AxisSide.Right ? 90 : -90);
+            var gap = ChartAxisTitleStyle.OutwardGap(chart, axis, measurer, secondary, kind == ChartElementKind.CategoryAxisTitle);
             var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition, textW, textH,
-                rotation, TickLength + 18, chart.SecondaryAxisTitleLayout, width, height);
+                rotation, gap, manual, width, height);
             var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(textW, textH, rotation);
             regions.Add(Region(kind, new RectHitShape(new LayoutRect(bounds.Center.X - rotatedWidth / 2,
                 bounds.Center.Y - rotatedHeight / 2, rotatedWidth, rotatedHeight), TitlePadding)));
