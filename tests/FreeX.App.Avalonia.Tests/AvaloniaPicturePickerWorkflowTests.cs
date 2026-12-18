@@ -71,6 +71,7 @@ public sealed class AvaloniaPicturePickerWorkflowTests
                 var item = sheet.OleObjects.Should().ContainSingle().Subject;
                 item.FileName.Should().Be("sample.dat");
                 item.ProgId.Should().Be("Package");
+                item.DisplayAsIcon.Should().BeTrue();
                 item.EmbeddedPackageBytes.Should().StartWith(new byte[] { 0xD0, 0xCF, 0x11, 0xE0 });
                 sheet.Pictures.Should().BeEmpty();
             }
@@ -400,7 +401,12 @@ public sealed class AvaloniaPicturePickerWorkflowTests
             Find<TextBlock>(dialog, "WfInsertObjectChosenPath").Text.Should().Be(second.Name);
             Click(Find<Button>(dialog, "WfInsertObjectInsertButton"));
             await Drain();
-            window.Session.ActiveSheet.OleObjects.Should().ContainSingle().Which.FileName.Should().Be(second.Name);
+            var embedded = window.Session.ActiveSheet.OleObjects.Should().ContainSingle().Which;
+            embedded.FileName.Should().Be(second.Name);
+            FreeX.Core.IO.OlePackagePayloadBuilder.TryExtract(embedded.EmbeddedPackageBytes, out var name, out var payload)
+                .Should().BeTrue();
+            name.Should().Be(second.Name);
+            payload.Should().Equal(replacement);
         }
         finally
         {

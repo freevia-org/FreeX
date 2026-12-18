@@ -8,13 +8,17 @@ namespace FreeX.App.Services;
 
 public static class EmbeddedObjectInsertion
 {
-    public static InsertOleObjectCommand Create(Sheet sheet, CellAddress cell, string name, string path, byte[] bytes)
+    public static InsertOleObjectCommand Create(Sheet sheet, CellAddress cell, string name, string path, byte[] bytes,
+        byte[]? previewPng = null, PictureInsertionSize? previewSize = null)
     {
         var from = new DrawingAnchorPoint(cell.Col - 1, 0, cell.Row - 1, 0);
-        // Place the icon within the sheet grid using the current column and row dimensions.
+        // Place the preview within the sheet grid using the current column and row dimensions.
         var col = from.Column;
         var row = from.Row;
-        double width = 48, height = 48;
+        var validSize = previewPng is { Length: > 0 } && previewSize is { } previewDimensions &&
+            double.IsFinite(previewDimensions.Width) && previewDimensions.Width > 0 && double.IsFinite(previewDimensions.Height) && previewDimensions.Height > 0;
+        double width = validSize ? previewSize!.Value.Width : 48;
+        double height = validSize ? previewSize!.Value.Height : 48;
         while (col < 16383)
         {
             var size = Math.Max(1, ExcelColumnWidthConverter.ColumnWidthToPixels(sheet.ColumnWidths.GetValueOrDefault(col + 1, sheet.DefaultColumnWidth)));
@@ -31,7 +35,8 @@ public static class EmbeddedObjectInsertion
         }
         var to = new DrawingAnchorPoint(col, (long)(width * 9525), row, (long)(height * 9525));
         return new InsertOleObjectCommand(sheet.Id, cell, new DrawingAnchorRange(from, to), name,
-            OlePackagePayloadBuilder.Create(name, path, bytes), CreateIcon());
+            OlePackagePayloadBuilder.Create(name, path, bytes), validSize ? previewPng! : CreateIcon(),
+            displayAsIcon: !validSize);
     }
 
     private static byte[] CreateIcon()
