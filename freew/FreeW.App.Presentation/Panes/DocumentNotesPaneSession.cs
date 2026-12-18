@@ -51,6 +51,48 @@ public sealed record DocumentNotesPaneOutcome(
     DocumentNotesPaneViewState State,
     bool MutationApplied = false);
 
+/// <summary>Tracks edits to the currently loaded note across host navigation and reloads.</summary>
+public sealed class DocumentNotesPendingEdit
+{
+    private DocumentNoteKey? _key;
+    private bool _dirty;
+    private bool _busy;
+
+    public bool IsCommitting => _busy;
+
+    public void Loaded(DocumentNoteKey? key)
+    {
+        _key = key;
+        _dirty = false;
+    }
+
+    public void Changed()
+    {
+        if (!_busy && _key.HasValue)
+            _dirty = true;
+    }
+
+    public bool Commit(DocumentNoteKey? selected, Func<bool> apply)
+    {
+        ArgumentNullException.ThrowIfNull(apply);
+        if (_busy || !_dirty || !_key.HasValue || _key != selected)
+            return false;
+
+        _busy = true;
+        try
+        {
+            var applied = apply();
+            if (applied)
+                _dirty = false;
+            return applied;
+        }
+        finally
+        {
+            _busy = false;
+        }
+    }
+}
+
 /// <summary>
 /// Owns footnote/endnote projections, selection transitions, rich editor wrappers, and mutation targeting.
 /// Renderers retain the native sub-editor, controls, focus, geometry, and invalidation.

@@ -18,6 +18,8 @@ internal sealed partial class NotesPane : Border
     private readonly Button _apply;
     private readonly Button _delete;
     private readonly DocumentNotesPaneSession _session;
+    private readonly DocumentNotesPendingEdit _pending = new();
+    private bool _loading;
 
     internal NotesPane(DocumentView editor)
     {
@@ -62,6 +64,11 @@ internal sealed partial class NotesPane : Border
             IsVisible = false,
         };
         _subEditor = new DocumentView { MinHeight = 76, MaxHeight = 145, Margin = new Thickness(8, 0, 8, 4), IsVisible = false };
+        _subEditor.DocumentChanged += () =>
+        {
+            if (!_loading)
+                _pending.Changed();
+        };
         _apply = MakeButton(FreeWUiTextCatalog.NotesApply, ApplySelected);
         _delete = MakeButton(FreeWUiTextCatalog.NotesDelete, DeleteSelected);
         _apply.IsVisible = false;
@@ -88,6 +95,8 @@ internal sealed partial class NotesPane : Border
 
     public void Toggle()
     {
+        if (IsVisible)
+            CommitPending();
         IsVisible = !IsVisible;
         if (IsVisible)
             Refresh();
@@ -95,20 +104,30 @@ internal sealed partial class NotesPane : Border
 
     public void ShowAndSelect(bool footnote, int id)
     {
+        CommitPending();
         IsVisible = true;
         Render(_session.ShowAndSelect(footnote, id));
     }
 
     public void Refresh()
     {
-        if (IsVisible)
+        if (IsVisible && !_pending.IsCommitting)
+        {
+            CommitPending();
             Render(_session.Refresh());
+        }
     }
 
     private void OnSelectionChanged(object? sender, SelectionChangedEventArgs e)
     {
-        Render(_session.SelectIndex(_list.SelectedIndex));
+        var requested = _list.SelectedItem as DocumentNoteProjection;
+        CommitPending();
+        if (requested is not null)
+            Render(_session.ShowAndSelect(requested.Key.IsFootnote, requested.Key.Id));
     }
+
+    private void CommitPending() => _pending.Commit(_session.State.SelectedNote?.Key,
+        () => _session.Apply(_subEditor.Document.Blocks).MutationApplied);
 
     private void Render(DocumentNotesPaneOutcome outcome)
     {
@@ -124,13 +143,23 @@ internal sealed partial class NotesPane : Border
         _subEditor.IsVisible = state.HasSelection;
         _apply.IsVisible = state.CanApply;
         _delete.IsVisible = state.CanDelete;
-        if (state.EditorDocument is { } editorDocument)
-            _subEditor.LoadDocument(editorDocument);
+        _loading = true;
+        try
+        {
+            if (state.EditorDocument is { } editorDocument)
+                _subEditor.LoadDocument(editorDocument);
+            _pending.Loaded(selected?.Key);
+        }
+        finally
+        {
+            _loading = false;
+        }
     }
 
     private void ApplySelected()
     {
-        Render(_session.Apply(_subEditor.Document.Blocks));
+        CommitPending();
+        Render(_session.Refresh());
     }
 
     private void DeleteSelected()

@@ -2272,14 +2272,14 @@ public sealed partial class MainWindow : Window
         if (state.EditorDocument is { } editorDocument)
             LoadNoteIntoSubEditor(editorDocument);
         else
-            _notesEditPending = false;
+            _notesPending.Loaded(null);
     }
 
     // Apply edits from the sub-editor back to the selected note's Content, then re-render the main editor
     // so marker tooltips (which show the note's plain text) refresh.
     private void ApplySelectedNote()
     {
-        _notesEditPending = false;
+        _notesPending.Loaded(null);
         _notesSubEditor.CommitToModel();
         var outcome = _documentNotesPaneSession.Apply(_notesSubEditor.Model.Blocks);
         if (outcome.MutationApplied)
