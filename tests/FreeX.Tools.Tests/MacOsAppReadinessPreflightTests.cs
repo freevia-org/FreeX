@@ -765,7 +765,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("SheetTabFocusPlanner.AdjacentTab(_session.SheetTabs, sheetId, direction, static tab => tab.Id)");
         script.Should().Contain("SheetTabFocusPlanner.EdgeTab(_session.SheetTabs, first, static tab => tab.Id)");
         script.Should().Contain("_session.ShouldPreferExternalClipboardImage(text)");
-        script.Should().Contain("private async Task<bool> TryPasteClipboardImageAsync()");
+        script.Should().Contain("private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)");
         script.Should().Contain("await _platformClipboard.ReadImageAsync()");
         script.Should().Contain("image.PngBytes");
         script.Should().Contain("_session.PasteClipboardImageAtActiveCell(pngBytes, pixelWidth, pixelHeight)");
@@ -2600,7 +2600,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     CreateNativePastePictureMenuItem("Linked Picture", linkedPicture: true);
                     _session.PasteClipboardTextAtActiveCell(text, preserveText: true);
                     _session.ShouldPreferExternalClipboardImage(text);
-                    private async Task<bool> TryPasteClipboardImageAsync()
+                    private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)
                     await _platformClipboard.ReadImageAsync()
                     read.Value is not { PngBytes.Length: > 0 } image
                     var pngBytes = image.PngBytes;
