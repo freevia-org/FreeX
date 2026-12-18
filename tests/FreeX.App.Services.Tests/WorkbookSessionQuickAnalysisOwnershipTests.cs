@@ -6,6 +6,59 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class WorkbookSessionQuickAnalysisOwnershipTests
 {
+    [Theory]
+    [InlineData("total.sum", 2u, 3u, "SUM(A2:B2)", 3)]
+    [InlineData("total.percenttotal", 2u, 3u, "SUM(A2:B2)/SUM($A$2:$B$4)", 3)]
+    [InlineData("total.runningtotal", 4u, 3u, "SUM($A$2:$B$4)", 3)]
+    [InlineData("total.sum.row", 6u, 1u, "SUM(A2:A4)", 2)]
+    public void ExecuteQuickAnalysisTotal_ExcludesTableHeaderAndTotals(
+        string itemId, uint targetRow, uint targetCol, string formula, int count)
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var range = Range(sheet.Id, 1, 1, 5, 2);
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1, Name = "Sales", DisplayName = "Sales", Range = range,
+            HeaderRowCount = 1, TotalsRowShown = true, TotalsRowCount = 1
+        });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("First"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Second"));
+        SeedNumericRange(sheet, Range(sheet.Id, 2, 1, 5, 2));
+        session.SelectRange(range);
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, itemId));
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.AppliedItemCount.Should().Be(count);
+        sheet.GetCell(new CellAddress(sheet.Id, targetRow, targetCol))!.FormulaText.Should().Be(formula);
+        sheet.GetCell(new CellAddress(sheet.Id, 1, 3)).Should().BeNull();
+        sheet.GetCell(new CellAddress(sheet.Id, 5, 3)).Should().BeNull();
+        sheet.StructuredTables.Single().Range.Should().Be(range);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(new CellAddress(sheet.Id, targetRow, targetCol)).Should().BeNull();
+    }
+
+    [Fact]
+    public void ExecuteQuickAnalysisTotal_RejectsDestinationInsideTable()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var tableRange = Range(sheet.Id, 1, 1, 4, 3);
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1, Name = "Sales", DisplayName = "Sales", Range = tableRange, HeaderRowCount = 1
+        });
+        SeedNumericRange(sheet, tableRange);
+        session.SelectRange(Range(sheet.Id, 2, 1, 4, 2));
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, "total.sum"));
+
+        result.Failure.Should().Be(QuickAnalysisWorkbookOperationFailure.InvalidOperation);
+        sheet.GetCell(new CellAddress(sheet.Id, 2, 3))!.Value.Should().Be(new NumberValue(6));
+        session.CanUndo.Should().BeFalse();
+    }
+
     [Fact]
     public void ExecuteQuickAnalysisTotal_OwnsCommandSelectionAndUndoState()
     {
