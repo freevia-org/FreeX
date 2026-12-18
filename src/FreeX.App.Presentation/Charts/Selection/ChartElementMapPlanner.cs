@@ -136,7 +136,7 @@ public static class ChartElementMapPlanner
                 naturalWidth,
                 Math.Max(0, width - (ChartTitleTopMargin * 2)),
                 naturalHeight,
-                Math.Max(0, plot.Top - ChartTitleTopMargin));
+                Math.Max(0, (ChartManualLayoutGeometry.HasVerticalPosition(chart.TitleLayout) ? height : plot.Top) - ChartTitleTopMargin));
             if (fitted < fontSize)
                 size = measurer.Measure(chart.Title, null, fitted, true, false);
 

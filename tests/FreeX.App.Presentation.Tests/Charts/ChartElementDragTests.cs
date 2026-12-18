@@ -282,6 +282,22 @@ public sealed class ChartElementDragTests
     }
 
     [Fact]
+    public void Manual_plot_size_and_legend_position_can_specify_only_one_axis()
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.Right;
+            c.LegendLayout = new ChartManualLayoutModel { YMode = "edge", Y = .5 };
+            c.PlotAreaLayout = new ChartManualLayoutModel { LayoutTarget = "inner", Width = .5 };
+        });
+        var request = Request(chart, ["Q1", "Q2"], [Series(0, "North", 10, 20)], Inset).WithChartSize(W, H);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.PlotArea.Width.Should().BeApproximately(W * .5, 1e-4);
+        layout.Legend.Bounds.Top.Should().BeApproximately(H * .5, 1e-4);
+    }
+
+    [Fact]
     public void Manual_layouts_are_ignored_when_chart_size_is_unknown()
     {
         var chart = Chart(ChartType.Column, c =>

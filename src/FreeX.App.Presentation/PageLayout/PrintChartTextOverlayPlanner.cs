@@ -172,7 +172,7 @@ public static class PrintChartTextOverlayPlanner
                 PrintChartTextOverlayRole.SecondaryAxisTitle => chart.SecondaryAxisTitleLayout,
                 _ => null,
             };
-            if (!ChartManualLayoutGeometry.HasPosition(manual))
+            if (!ChartManualLayoutGeometry.HasAnyPosition(manual))
                 continue;
 
             var width = measureText(overlay.Text, overlay.FontSize).WidthIncludingTrailingWhitespace;

@@ -20,6 +20,14 @@ public static class ChartManualLayoutGeometry
     public static bool HasPosition(ChartManualLayoutModel? layout) =>
         layout is { X: { } x, Y: { } y } && double.IsFinite(x) && double.IsFinite(y);
 
+    /// <summary>True when either coordinate is supplied and finite.</summary>
+    public static bool HasAnyPosition(ChartManualLayoutModel? layout) =>
+        layout is not null && (layout.X is { } x && double.IsFinite(x) || layout.Y is { } y && double.IsFinite(y));
+
+    /// <summary>True when the vertical coordinate is supplied and finite.</summary>
+    public static bool HasVerticalPosition(ChartManualLayoutModel? layout) =>
+        layout?.Y is { } y && double.IsFinite(y);
+
     /// <summary>
     /// Resolves the top-left corner a manual layout puts an element at, in chart pixels. Returns false
     /// when the layout carries no position or the chart size is unknown. <paramref name="automatic"/> is
@@ -33,11 +41,14 @@ public static class ChartManualLayoutGeometry
         out LayoutPoint origin)
     {
         origin = automatic;
-        if (!HasPosition(layout) || !(chartWidth > 0) || !(chartHeight > 0))
+        if (!HasAnyPosition(layout) || !double.IsFinite(chartWidth) || !double.IsFinite(chartHeight) ||
+            !(chartWidth > 0) || !(chartHeight > 0))
             return false;
 
-        var x = IsEdge(layout!.XMode) ? layout.X!.Value * chartWidth : automatic.X + (layout.X!.Value * chartWidth);
-        var y = IsEdge(layout.YMode) ? layout.Y!.Value * chartHeight : automatic.Y + (layout.Y!.Value * chartHeight);
+        var x = layout!.X is { } lx && double.IsFinite(lx)
+            ? (IsEdge(layout.XMode) ? 0 : automatic.X) + lx * chartWidth : automatic.X;
+        var y = layout.Y is { } ly && double.IsFinite(ly)
+            ? (IsEdge(layout.YMode) ? 0 : automatic.Y) + ly * chartHeight : automatic.Y;
         origin = new LayoutPoint(x, y);
         return true;
     }
@@ -51,7 +62,14 @@ public static class ChartManualLayoutGeometry
         out LayoutRect rect)
     {
         rect = automatic;
-        if (!TryResolveOrigin(layout, chartWidth, chartHeight, new LayoutPoint(automatic.Left, automatic.Top), out var origin))
+        if (layout is null || !double.IsFinite(chartWidth) || !double.IsFinite(chartHeight) ||
+            chartWidth <= 0 || chartHeight <= 0)
+            return false;
+
+        var positioned = TryResolveOrigin(layout, chartWidth, chartHeight, new LayoutPoint(automatic.Left, automatic.Top), out var origin);
+        var hasWidth = layout.Width is { } widthValue && double.IsFinite(widthValue) && widthValue > 0;
+        var hasHeight = layout.Height is { } heightValue && double.IsFinite(heightValue) && heightValue > 0;
+        if (!positioned && !hasWidth && !hasHeight)
             return false;
 
         var width = automatic.Width;
