@@ -1,3 +1,5 @@
+using System.Collections.Immutable;
+
 namespace FreeX.Core.Model;
 
 public sealed class TextBoxModel
@@ -19,7 +21,22 @@ public sealed class TextBoxModel
     /// <c>from/rowOff</c>.</summary>
     public double AnchorOffsetY { get; set; }
 
-    public string Text { get; set; } = "";
+    private string _text = "";
+    public string Text
+    {
+        get => _text;
+        set
+        {
+            if (string.Equals(_text, value, StringComparison.Ordinal)) return;
+            _text = value;
+            SourceTextEdits = ImmutableList<string>.Empty;
+        }
+    }
+    // Keep the authored rich body independently of the mutable saved-package snapshot.
+    // Text edits are plain-text operations; replaying them against this immutable body
+    // allows undo to recover removed runs and fields after any number of saves.
+    internal DrawingShapeTextDocument? SourceTextDocument { get; set; }
+    internal ImmutableList<string> SourceTextEdits { get; set; } = ImmutableList<string>.Empty;
     public string? Title { get; set; }
     public string? AltText { get; set; }
 
