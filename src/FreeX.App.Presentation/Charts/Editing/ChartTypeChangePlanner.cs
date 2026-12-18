@@ -17,10 +17,11 @@ public sealed record ChartTypeChoice(
     ChartType Type,
     string DisplayName,
     ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
-    bool? LineMarkers = null)
+    bool? LineMarkers = null,
+    StockChartSubtype? StockSubtype = null)
 {
     /// <summary>True when this choice is the subtype a chart already has (type, grouping and markers).</summary>
-    public bool Matches(ChartModel chart) => ChartTypeChangePlanner.MatchesSubtype(chart, Type, LineGrouping, LineMarkers);
+    public bool Matches(ChartModel chart) => ChartTypeChangePlanner.MatchesSubtype(chart, Type, LineGrouping, LineMarkers, StockSubtype);
 }
 
 /// <summary>
@@ -188,7 +189,7 @@ public static class ChartTypeChangePlanner
     /// False lists only the plain Line and 3-D Line in the Line category, for pickers (the PivotChart
     /// type picker) whose command applies a bare <see cref="ChartType"/> without a line subtype.
     /// </param>
-    public static IReadOnlyList<ChartTypeCategory> GetCategories(bool includeLineSubtypes = true)
+    public static IReadOnlyList<ChartTypeCategory> GetCategories(bool includeLineSubtypes = true, bool includeStockSubtypes = false)
     {
         var categories = new List<ChartTypeCategory>(CategoryCatalog.Length);
         foreach (var (nameKey, types) in CategoryCatalog)
@@ -202,6 +203,11 @@ public static class ChartTypeChangePlanner
                 {
                     foreach (var (grouping, markers, displayName, _) in LineSubtypeCatalog)
                         choices.Add(new ChartTypeChoice(type, displayName, grouping, markers));
+                }
+                else if (type == ChartType.Stock && includeStockSubtypes)
+                {
+                    foreach (var subtype in Enum.GetValues<StockChartSubtype>())
+                        choices.Add(new ChartTypeChoice(type, StockSubtypeName(subtype), StockSubtype: subtype));
                 }
                 else
                 {
@@ -263,10 +269,23 @@ public static class ChartTypeChangePlanner
     /// <paramref name="lineMarkers"/> (every non-line choice) ignores markers; the line grouping only
     /// matters for a 2-D line chart.
     /// </summary>
-    public static bool MatchesSubtype(ChartModel chart, ChartType type, ChartLineGrouping lineGrouping, bool? lineMarkers)
+    public static string StockSubtypeName(StockChartSubtype subtype) => subtype switch
+    {
+        StockChartSubtype.OpenHighLowClose => "Open-High-Low-Close",
+        StockChartSubtype.VolumeHighLowClose => "Volume-High-Low-Close",
+        StockChartSubtype.VolumeOpenHighLowClose => "Volume-Open-High-Low-Close",
+        _ => "High-Low-Close"
+    };
+
+    public static string StockSubtypeNameKey(StockChartSubtype subtype) => "ChartType_Stock" + subtype;
+
+    public static bool MatchesSubtype(ChartModel chart, ChartType type, ChartLineGrouping lineGrouping,
+        bool? lineMarkers, StockChartSubtype? stockSubtype = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
         if (chart.Type != type)
+            return false;
+        if (type == ChartType.Stock && stockSubtype is { } stock && ChartStockReferencePlanner.EffectiveSubtype(chart) != stock)
             return false;
         if (type == ChartType.Line && chart.LineGrouping != lineGrouping)
             return false;
@@ -283,13 +302,14 @@ public static class ChartTypeChangePlanner
         ChartModel chart,
         ChartType requestedType,
         ChartLineGrouping requestedLineGrouping,
-        bool? requestedLineMarkers)
+        bool? requestedLineMarkers,
+        StockChartSubtype? requestedStockSubtype = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
         if (!ChartTypeSupport.IsAuthorable(requestedType))
             return new ChartTypeChangePlan(null, ChartAuthoringPlanner.DeferredAuthoringMessage);
 
-        if (MatchesSubtype(chart, requestedType, requestedLineGrouping, requestedLineMarkers))
+        if (MatchesSubtype(chart, requestedType, requestedLineGrouping, requestedLineMarkers, requestedStockSubtype))
             return new ChartTypeChangePlan(null, "The chart is already this type.");
 
         return new ChartTypeChangePlan(

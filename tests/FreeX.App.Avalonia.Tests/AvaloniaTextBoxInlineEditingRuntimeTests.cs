@@ -23,6 +23,199 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
 {
+    [Fact]
+    public async Task InlineEditorUsesTheClickedPaneForAnObjectCrossingDividers()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateShownWindow();
+            try
+            {
+                var textBox = AddTextBox(window, "Before", width: 150, height: 80, row: 1, col: 1);
+                var sheet = window.Session.ActiveSheet;
+                window.Session.SelectCell(new CellAddress(sheet.Id, 2, 2));
+                window.Session.FreezePanesAtActiveCell().Success.Should().BeTrue();
+                window.Session.SetViewportOrigin(3, 3);
+                typeof(MainWindow).GetField("_drawingTextEditPane",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .SetValue(window, ((Guid, DrawingPaneClip?))(textBox.Id, new DrawingPaneClip(64, 20, 320, 220)));
+
+                window.BeginTextBoxInlineEditForTest(textBox.Id);
+                var grid = window.RebuildSheetGridForTest();
+                var chrome = FindByAutomationId<Border>(grid, "TextBoxInlineEditorChrome");
+                chrome.Should().NotBeNull();
+                Canvas.GetLeft(chrome!).Should().Be(-64);
+                Canvas.GetTop(chrome).Should().Be(-20);
+                chrome.Parent.Should().BeOfType<Canvas>().Which.Clip.Should().NotBeNull();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShapeTextHyperlink_ActivatesTheHitRun()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateShownWindow();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var first = window.Session.Workbook.AddSheet("FirstLink");
+                var second = window.Session.Workbook.AddSheet("SecondLink");
+                var shape = new DrawingShapeModel
+                {
+                    Anchor = new CellAddress(sheet.Id, 2, 2), Width = 260, Height = 100,
+                    Kind = DrawingShapeKind.Rectangle,
+                    ShapeTextDocument = new DrawingShapeTextDocument(
+                    [
+                        new([new(DrawingShapeTextInlineKind.Run, "First ",
+                                 style: new(Hyperlink: new DrawingObjectHyperlink("FirstLink!B2"))),
+                             new(DrawingShapeTextInlineKind.Run, "Second",
+                                 style: new(Hyperlink: new DrawingObjectHyperlink("SecondLink!C4")))])
+                    ])
+                };
+                sheet.DrawingShapes.Add(shape);
+                window.Session.UpdateViewportSize(700, 1000);
+                typeof(MainWindow).GetMethod("BeginShapeInlineEdit",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(window, [shape.Id]);
+                window.RaiseTextBoxInlineEditorKeyDownForTest(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, KeyModifiers = KeyModifiers.None
+                });
+                Dispatcher.UIThread.RunJobs();
+                var visual = FindByAutomationId<Control>(window, $"DrawingObjectShape{shape.Id:N}")!;
+                var block = visual.GetVisualDescendants().OfType<TextBlock>()
+                    .Single(t => t.Tag is global::FreeX.App.Presentation.DrawingUI.ResolvedShapeTextParagraph);
+                var character = block.TextLayout.HitTestTextRange(7, 1).Single();
+                var point = block.TranslatePoint(new Point(character.X + character.Width / 2, character.Y + character.Height / 2), window)!.Value;
+                var modifier = OperatingSystem.IsMacOS() ? RawInputModifiers.Meta : RawInputModifiers.Control;
+                window.MouseMove(point, modifier);
+                window.MouseDown(point, MouseButton.Left, modifier | RawInputModifiers.LeftMouseButton);
+                window.MouseUp(point, MouseButton.Left, modifier);
+                window.Session.ActiveSheet.Id.Should().Be(second.Id);
+                window.Session.ActiveCell.Row.Should().Be(4);
+                window.Session.ActiveCell.Col.Should().Be(3);
+                window.Session.ActiveSheet.Id.Should().NotBe(first.Id);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ShapeInlineEdit_PreservesRunFormattingAndSupportsUndoAndSave()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateShownWindow();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var document = new DrawingShapeTextDocument(
+                [
+                    new([new(DrawingShapeTextInlineKind.Run, "Hello ", style: new(FontSizePoints: 18, Bold: true)),
+                         new(DrawingShapeTextInlineKind.Run, "world", style: new(Italic: true))])
+                ]);
+                var shape = new DrawingShapeModel
+                {
+                    Anchor = new CellAddress(sheet.Id, 2, 2), Width = 220, Height = 100,
+                    Kind = DrawingShapeKind.Rectangle, ShapeTextDocument = document,
+                    RotationDegrees = 18, ShapeTextWrap = false
+                };
+                sheet.DrawingShapes.Add(shape);
+                window.Session.SetZoomPercent(125);
+                window.Session.UpdateViewportSize(700, 1000);
+                typeof(MainWindow).GetMethod("BeginShapeInlineEdit",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(window, [shape.Id]);
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeTrue();
+                window.RaiseTextBoxInlineEditorKeyDownForTest(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, KeyModifiers = KeyModifiers.None
+                });
+                var menuBuilder = typeof(MainWindow).GetMethod("BuildDrawingObjectRibbonMenu",
+                    System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
+                var menu = (global::Free.Shared.Ribbon.RibbonMenu)menuBuilder.Invoke(null,
+                    [SelectionPaneObjectKind.Shape, true, false, false, false])!;
+                menu.Items.Should().ContainSingle(item => item.CommandId.HasValue && item.CommandId.Value.Value == "EditDrawingText");
+                var connectorMenu = (global::Free.Shared.Ribbon.RibbonMenu)menuBuilder.Invoke(null,
+                    [SelectionPaneObjectKind.Shape, false, false, false, false])!;
+                connectorMenu.Items.Should().NotContain(item => item.CommandId.HasValue && item.CommandId.Value.Value == "EditDrawingText");
+                typeof(MainWindow).GetMethod("DispatchDrawingObjectContextMenuCommand",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(window, [new global::Free.Shared.Ribbon.RibbonCommandId("EditDrawingText")]);
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeTrue("the context menu opens the selected shape editor");
+                window.RaiseTextBoxInlineEditorKeyDownForTest(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.Escape, KeyModifiers = KeyModifiers.None
+                });
+                Dispatcher.UIThread.RunJobs();
+                var shapeVisual = FindByAutomationId<Control>(window, $"DrawingObjectShape{shape.Id:N}");
+                shapeVisual.Should().NotBeNull();
+                var point = shapeVisual!.TranslatePoint(new Point(shapeVisual.Bounds.Width / 2, shapeVisual.Bounds.Height / 2), window);
+                point.Should().NotBeNull();
+                window.MouseMove(point!.Value, RawInputModifiers.None);
+                for (var click = 0; click < 2; click++)
+                {
+                    window.MouseDown(point.Value, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+                    window.MouseUp(point.Value, MouseButton.Left, RawInputModifiers.None);
+                }
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeTrue("double-clicking a shape opens its text editor");
+                var editor = window.TextBoxInlineEditorForTest!;
+                editor.FontSize.Should().Be(30);
+                editor.FontWeight.Should().Be(FontWeight.Bold);
+                editor.TextWrapping.Should().Be(TextWrapping.NoWrap);
+                ((RotateTransform)editor.RenderTransform!).Angle.Should().Be(18);
+                window.TextBoxInlineEditorForTest!.Text = "Hello brave world";
+                window.RaiseTextBoxInlineEditorKeyDownForTest(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter, KeyModifiers = KeyModifiers.None
+                });
+                window.IsTextBoxInlineEditorActiveForTest.Should().BeFalse();
+                shape.ShapeText.Should().Be("Hello brave world");
+                shape.ShapeTextDocument!.Paragraphs.Single().Inlines.Last().Style!.Italic.Should().BeTrue();
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                shape.ShapeTextDocument.Should().BeSameAs(document);
+                window.Session.RedoLastEdit().Success.Should().BeTrue();
+                using var stream = new MemoryStream();
+                var adapter = new global::FreeX.Core.IO.XlsxFileAdapter();
+                adapter.Save(window.Session.Workbook, stream);
+                stream.Position = 0;
+                var saved = adapter.Load(stream).Sheets.Single(s => s.Name == sheet.Name).DrawingShapes.Single();
+                saved.ShapeText.Should().Be("Hello brave world");
+                saved.ShapeTextDocument!.Paragraphs.Single().Inlines.Last().Style!.Italic.Should().BeTrue();
+
+                var destination = window.Session.Workbook.AddSheet("Links");
+                shape.Hyperlink = new DrawingObjectHyperlink("Links!C4");
+                var linkedMenu = (global::Free.Shared.Ribbon.RibbonMenu)menuBuilder.Invoke(null,
+                    [SelectionPaneObjectKind.Shape, true, true, false, false])!;
+                linkedMenu.Items.Should().ContainSingle(item => item.CommandId.HasValue && item.CommandId.Value.Value == "OpenDrawingHyperlink");
+                typeof(MainWindow).GetMethod("DispatchDrawingObjectContextMenuCommand",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                    .Invoke(window, [new global::Free.Shared.Ribbon.RibbonCommandId("OpenDrawingHyperlink")]);
+                window.Session.ActiveSheet.Id.Should().Be(destination.Id);
+                window.Session.ActiveCell.Row.Should().Be(4);
+                window.Session.ActiveCell.Col.Should().Be(3);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+                Dispatcher.UIThread.RunJobs();
+            }
+        }, CancellationToken.None);
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
@@ -236,7 +429,7 @@ public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
     }
 
     [Fact]
-    public async Task BeginTextBoxInlineEdit_MountsRealMultilineEditorAtScaledObjectBoundsWithoutDrawingTransform()
+    public async Task BeginTextBoxInlineEdit_MountsRotatedMultilineEditorAtScaledObjectBounds()
     {
         await Session.Dispatch(() =>
         {
@@ -244,6 +437,13 @@ public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
             try
             {
                 var textBox = AddTextBox(window, "Before", width: 200, height: 80, rotation: 18);
+                textBox.TextFontFamily = "Cambria";
+                textBox.TextFontSizePoints = 18;
+                textBox.TextBold = true;
+                textBox.TextItalic = true;
+                textBox.TextColor = new CellColor(12, 34, 56);
+                textBox.TextHAlign = DrawingShapeTextHAlign.Right;
+                textBox.TextVAnchor = DrawingShapeTextVAnchor.Bottom;
 
                 window.BeginTextBoxInlineEditForTest(textBox.Id);
                 var renderedGrid = window.RebuildSheetGridForTest();
@@ -259,8 +459,15 @@ public sealed class AvaloniaTextBoxInlineEditingRuntimeTests
                     .Should().Be(ScrollBarVisibility.Auto);
                 editor.GetValue(ScrollViewer.HorizontalScrollBarVisibilityProperty)
                     .Should().Be(ScrollBarVisibility.Disabled);
-                editor.RenderTransform.Should().BeNull();
-                chrome!.RenderTransform.Should().BeNull();
+                ((global::Avalonia.Media.RotateTransform)editor.RenderTransform!).Angle.Should().Be(18);
+                ((global::Avalonia.Media.RotateTransform)chrome!.RenderTransform!).Angle.Should().Be(18);
+                editor.FontFamily.Name.Should().StartWith("Cambria");
+                editor.FontSize.Should().Be(24);
+                editor.FontWeight.Should().Be(FontWeight.Bold);
+                editor.FontStyle.Should().Be(FontStyle.Italic);
+                editor.TextAlignment.Should().Be(TextAlignment.Right);
+                editor.VerticalContentAlignment.Should().Be(global::Avalonia.Layout.VerticalAlignment.Bottom);
+                ((ISolidColorBrush)editor.Foreground!).Color.Should().Be(Color.FromRgb(12, 34, 56));
                 Canvas.GetLeft(editor).Should().BeGreaterThan(0);
                 Canvas.GetTop(editor).Should().BeGreaterThan(0);
                 editor.Width.Should().BeGreaterThan(0);

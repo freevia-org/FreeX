@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Linq;
 using System.Text;
 
 using FluentAssertions;
@@ -64,8 +65,7 @@ public sealed class ConditionalIconGlyphGeometryTests
 
         ops.Should().HaveCount(3);
         Describe(ops[0]).Should().Be("Ellipse White/Outline c=8,8 r=8,8");
-        // index 0 of 5 (worst bucket) → 0/4 = 0% sweep → fully empty pie (start point == end point).
-        Describe(ops[1]).Should().Be("Pie Icon/None c=8,8 r=8,8 [8,0 8,0] largeArc=False");
+        Describe(ops[1]).Should().Be("Ellipse None/None c=8,8 r=8,8");
         Describe(ops[2]).Should().Be("Ellipse None/Outline c=8,8 r=8,8");
     }
 
@@ -79,10 +79,45 @@ public sealed class ConditionalIconGlyphGeometryTests
     }
 
     [Fact]
-    public void Build_Quarter_LastIndex_FullSweepUsesLargeArc()
+    public void Build_Quarter_LastIndex_UsesFullEllipse()
     {
         var ops = ConditionalIconGlyphGeometry.Build(ConditionalIconGlyphKind.Quarter, 4, 5, 0, 0, Size, Size);
-        Describe(ops[1]).Should().Contain("largeArc=True");
+        Describe(ops[1]).Should().Be("Ellipse Icon/None c=8,8 r=8,8");
+    }
+
+    [Theory]
+    [InlineData(1, 1)]
+    [InlineData(2, 2)]
+    [InlineData(3, 3)]
+    public void FlattenPie_TracksClockwiseSweep(int index, int quarterSteps)
+    {
+        var op = ConditionalIconGlyphGeometry.Build(ConditionalIconGlyphKind.Quarter, index, 5, 0, 0, Size, Size)[1];
+        var points = ConditionalIconGlyphGeometry.FlattenPie(op);
+        points.Should().HaveCount(2 + quarterSteps * 12);
+        points[0].Should().Be(op.Center);
+        points[^1].X.Should().BeApproximately(op.Points[1].X, 1e-8);
+        points[^1].Y.Should().BeApproximately(op.Points[1].Y, 1e-8);
+    }
+
+    [Theory]
+    [InlineData(0, 0.0)]
+    [InlineData(1, 0.25)]
+    [InlineData(2, 0.5)]
+    [InlineData(3, 0.75)]
+    [InlineData(4, 1.0)]
+    public void ClipStarFill_RespectsHorizontalFraction(int index, double fraction)
+    {
+        var op = ConditionalIconGlyphGeometry.Build(ConditionalIconGlyphKind.Star, index, 5, 0, 0, Size, Size)[0];
+        var plan = ConditionalIconGlyphGeometry.PlanStarFill(op);
+        var fill = ConditionalIconGlyphGeometry.ClipStarFill(op);
+        if (fraction == 0)
+            fill.Should().BeEmpty();
+        else
+        {
+            var right = plan.ClipRect.Left + plan.ClipRect.Width;
+            fill.Should().OnlyContain(point => point.X <= right + 1e-8);
+            fill.Max(point => point.X).Should().BeApproximately(right, 1e-8);
+        }
     }
 
     [Fact]

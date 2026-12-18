@@ -16,6 +16,7 @@ internal sealed class ConditionalDataBarPanel : Panel
     private readonly double _startFraction;
     private readonly double _widthFraction;
     private readonly double _horizontalInset;
+    private readonly double _verticalInset;
     // P53: optional zero-crossing axis-line control, positioned at _axisFraction of the drawable
     // width (mirrors WPF's axis line in GridView.ConditionalDataBars.cs). Null when the data bar
     // has no interior axis (e.g. an all-positive or all-negative value range).
@@ -27,6 +28,7 @@ internal sealed class ConditionalDataBarPanel : Panel
         double startFraction,
         double widthFraction,
         double horizontalInset,
+        double verticalInset,
         Control? axisLine = null,
         double axisFraction = 0d)
     {
@@ -34,8 +36,10 @@ internal sealed class ConditionalDataBarPanel : Panel
         _startFraction = startFraction;
         _widthFraction = widthFraction;
         _horizontalInset = horizontalInset;
+        _verticalInset = verticalInset;
         _axisLine = axisLine;
         _axisFraction = axisFraction;
+        ClipToBounds = true;
         Children.Add(bar);
         if (axisLine is not null)
             Children.Add(axisLine);
@@ -52,15 +56,20 @@ internal sealed class ConditionalDataBarPanel : Panel
     {
         // The drawable content area excludes the symmetric horizontal insets the bar layer applies.
         var drawableWidth = Math.Max(0, finalSize.Width - _horizontalInset * 2);
+        var drawableHeight = Math.Max(0, finalSize.Height - _verticalInset * 2);
         var barWidth = drawableWidth * _widthFraction;
         var left = _horizontalInset + drawableWidth * _startFraction;
-        _bar.Arrange(new Rect(left, 0, Math.Max(0, barWidth), finalSize.Height));
+        // The desktop renderer skips bars and their axes when the inset area is empty.
+        var hasArea = barWidth > 0 && drawableHeight > 0;
+        _bar.Opacity = hasArea ? 1 : 0;
+        _bar.Arrange(new Rect(left, _verticalInset, Math.Max(0, barWidth), drawableHeight));
 
         if (_axisLine is not null)
         {
             var axisWidth = Math.Max(1d, _axisLine.DesiredSize.Width);
             var axisLeft = _horizontalInset + drawableWidth * _axisFraction - axisWidth / 2d;
-            _axisLine.Arrange(new Rect(axisLeft, 0, axisWidth, finalSize.Height));
+            _axisLine.Opacity = hasArea ? 1 : 0;
+            _axisLine.Arrange(new Rect(axisLeft, _verticalInset, axisWidth, drawableHeight));
         }
 
         return finalSize;

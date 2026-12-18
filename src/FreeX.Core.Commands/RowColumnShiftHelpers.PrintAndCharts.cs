@@ -1100,6 +1100,8 @@ internal static partial class RowColumnShiftHelpers
     {
         public List<ChartSeriesVerbatimFormulas>? VerbatimSeriesFormulas { get; init; }
         public List<ChartSeriesNameOverride>? SeriesNameOverrides { get; init; }
+        public string? StockVolumeNameFormula { get; init; }
+        public List<ChartStockDataReference>? StockDataReferences { get; init; }
         // Per-series data-label formula snapshot: (SeriesIndex, Formula?)
         public List<(int SeriesIndex, string? Formula)>? DataLabelFormulas { get; init; }
         // R100: snapshot of the verbatim multi-level category <c:cat> raw-XML entries so a
@@ -1175,12 +1177,14 @@ internal static partial class RowColumnShiftHelpers
         if (chart.AdditionalSeriesErrorBarsXml is { Count: > 0 } additionalErrorBars)
             additionalSeriesErrorBars = new List<ChartSeriesRawXmlEntry>(additionalErrorBars);
 
-        return verbatim is not null || seriesNameOverrides is not null || dlFormulas is not null || hasErrorBars ||
+        return verbatim is not null || seriesNameOverrides is not null || chart.StockVolumeNameFormula is not null || chart.StockDataReferences.Count > 0 || dlFormulas is not null || hasErrorBars ||
                multiLevelCategory is not null || seriesErrorBars is not null || additionalSeriesErrorBars is not null
             ? new ChartVerbatimSnapshot
             {
                 VerbatimSeriesFormulas    = verbatim,
                 SeriesNameOverrides      = seriesNameOverrides,
+                StockVolumeNameFormula   = chart.StockVolumeNameFormula,
+                StockDataReferences = chart.StockDataReferences.ToList(),
                 DataLabelFormulas         = dlFormulas,
                 ErrorBarsCaptured         = hasErrorBars,
                 ErrorBarPlusRangeFormula  = chart.ErrorBarPlusRangeFormula,
@@ -1366,6 +1370,13 @@ internal static partial class RowColumnShiftHelpers
                 }
             }
 
+            chart.StockVolumeNameFormula = RewriteVerbatimFormula(chart.StockVolumeNameFormula, op, hostSheetName);
+            chart.StockDataReferences = chart.StockDataReferences.Select(entry => entry with
+            {
+                ValuesFormula = RewriteVerbatimFormula(entry.ValuesFormula, op, hostSheetName) ?? entry.ValuesFormula,
+                NameFormula = RewriteVerbatimFormula(entry.NameFormula, op, hostSheetName),
+                CategoryFormula = RewriteVerbatimFormula(entry.CategoryFormula, op, hostSheetName)
+            }).ToList();
             if (chart.SeriesNameOverrides is { Count: > 0 } nameOverrides)
             {
                 for (int i = 0; i < nameOverrides.Count; i++)
@@ -1460,6 +1471,8 @@ internal static partial class RowColumnShiftHelpers
             chart.VerbatimSeriesFormulas.AddRange(snapshot.VerbatimSeriesFormulas);
         }
 
+        chart.StockVolumeNameFormula = snapshot.StockVolumeNameFormula;
+        chart.StockDataReferences = snapshot.StockDataReferences?.ToList() ?? [];
         if (snapshot.SeriesNameOverrides is not null)
         {
             chart.SeriesNameOverrides.Clear();

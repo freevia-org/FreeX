@@ -35,6 +35,17 @@ public sealed class MacOsExcelShortcutAliasTests
     }
 
     [Theory]
+    [InlineData(Key.Left, KeyModifiers.Alt, -1)]
+    [InlineData(Key.Right, KeyModifiers.Alt, 1)]
+    public void MacOptionArrows_SelectAdjacentSheets(Key key, KeyModifiers modifiers, int direction)
+    {
+        MainWindow.GetMacAdjacentSheetDirection(true, key, modifiers).Should().Be(direction);
+        MainWindow.GetMacAdjacentSheetDirection(false, key, modifiers).Should().BeNull();
+        MainWindow.GetMacAdjacentSheetDirection(true, key, modifiers | KeyModifiers.Shift).Should().BeNull();
+        MainWindow.GetMacAdjacentSheetDirection(true, key, KeyModifiers.Meta).Should().BeNull();
+    }
+
+    [Theory]
     [InlineData(Key.C, KeyModifiers.Meta)]
     [InlineData(Key.Y, KeyModifiers.Control)]
     [InlineData(Key.F, KeyModifiers.Meta)]

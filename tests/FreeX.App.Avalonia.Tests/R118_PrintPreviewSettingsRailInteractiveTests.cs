@@ -138,6 +138,48 @@ public sealed class R118_PrintPreviewSettingsRailInteractiveTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task FitAllColumnsInSettingsRail_RepaginatesWideSheetToOnePage()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                for (var column = 1; column <= 20; column++)
+                    sheet.SetCell(new CellAddress(sheet.Id, 1, (uint)column), new TextValue($"Column {column}"));
+
+                var preview = await OpenPrintPreviewDialogAsync(window);
+                var status = FindPageStatus(preview);
+                status.Text.Should().NotBe(
+                    PrintPreviewNavigationState.Create(1, 1).StatusText,
+                    "the wide sheet spans multiple pages before fitting its columns");
+
+                var scalingBox = FindComboBox(preview, "PrintPreviewSettingsScalingBox");
+                scalingBox.SelectedIndex = 2; // Fit All Columns on One Page.
+                await DrainInputAsync();
+
+                sheet.ScaleToFit.FitToPagesWide.Should().Be(1);
+                sheet.ScaleToFit.FitToPagesTall.Should().BeNull();
+                status.Text.Should().Be(
+                    PrintPreviewNavigationState.Create(1, 1).StatusText,
+                    "the live preview must repaginate to one page wide and preserve the updated sheet setting");
+            }
+            finally
+            {
+                foreach (var owned in window.OwnedWindows.ToList())
+                    owned.Close();
+
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(PrintPreviewSettingsPanelPlanner.CustomMarginsOptionIndex)]
     [InlineData(PrintPreviewSettingsPanelPlanner.CustomScalingOptionIndex)]
@@ -213,6 +255,10 @@ public sealed class R118_PrintPreviewSettingsRailInteractiveTests
     private static CheckBox FindCheckBox(Window dialog, string automationId) =>
         dialog.GetLogicalDescendants().OfType<CheckBox>()
             .Single(c => AutomationProperties.GetAutomationId(c) == automationId);
+
+    private static TextBlock FindPageStatus(Window dialog) =>
+        dialog.GetLogicalDescendants().OfType<TextBlock>()
+            .Single(c => AutomationProperties.GetAutomationId(c) == PrintPreviewDialogPlanner.PageStatusTextAutomationId);
 
     private static async Task DrainInputAsync()
     {

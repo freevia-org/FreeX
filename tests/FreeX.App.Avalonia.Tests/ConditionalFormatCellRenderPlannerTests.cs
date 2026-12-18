@@ -22,6 +22,14 @@ public sealed class ConditionalFormatCellRenderPlannerTests
     }
 
     [Fact]
+    public void PlanDataBar_PreservesRightToLeftDirection()
+    {
+        var bar = new ConditionalFormatDataBar(0.5, 1, new RgbColor(1, 2, 3),
+            Gradient: true, Border: false, ShowValue: true, IsRightToLeft: true);
+        ConditionalFormatCellRenderPlanner.PlanDataBar(bar)!.Value.IsRightToLeft.Should().BeTrue();
+    }
+
+    [Fact]
     public void PlanDataBar_ZeroWidthBar_ReturnsNull()
     {
         var bar = new ConditionalFormatDataBar(0.4, 0.4, new RgbColor(1, 2, 3), Gradient: true, Border: false, ShowValue: true);
@@ -43,6 +51,7 @@ public sealed class ConditionalFormatCellRenderPlannerTests
         plan.Value.FillColor.Should().Be(new PresentationRgb(10, 20, 30));
         plan.Value.Border.Should().BeTrue();
         plan.Value.Gradient.Should().BeFalse();
+        plan.Value.ShowValue.Should().BeFalse();
         plan.Value.HorizontalInset.Should().Be(ConditionalFormatCellRenderPlanner.DataBarHorizontalInset);
         plan.Value.VerticalInset.Should().Be(ConditionalFormatCellRenderPlanner.DataBarVerticalInset);
     }

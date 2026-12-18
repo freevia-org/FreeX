@@ -141,6 +141,8 @@ public sealed partial class MainWindow
             }
 
             ApplyChartLayout(label, chart, options);
+            if (row.Id is ChartFormatPanePlanner.RowDisplayUnit or ChartFormatPanePlanner.RowCustomDisplayUnit or ChartFormatPanePlanner.RowAxisCrosses)
+                RebuildChartFormatPane(chart);
         }
 
         switch (row.Kind)

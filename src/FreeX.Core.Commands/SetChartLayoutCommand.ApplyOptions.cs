@@ -20,6 +20,8 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisTitleLayout = null;
         if ((clear & ChartManualLayoutTargets.YAxisTitle) != 0)
             chart.YAxisTitleLayout = null;
+        if ((clear & ChartManualLayoutTargets.SecondaryAxisTitle) != 0)
+            chart.SecondaryAxisTitleLayout = null;
 
         if (options.TitleLayout is not null)
             chart.TitleLayout = options.TitleLayout;
@@ -31,6 +33,8 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisTitleLayout = options.XAxisTitleLayout;
         if (options.YAxisTitleLayout is not null)
             chart.YAxisTitleLayout = options.YAxisTitleLayout;
+        if (options.SecondaryAxisTitleLayout is not null)
+            chart.SecondaryAxisTitleLayout = options.SecondaryAxisTitleLayout;
     }
 
     private static void ApplyThreeDViewOptions(ChartModel chart, ChartLayoutOptions options)
@@ -53,14 +57,32 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        options.XAxisPosition?.Apply(chart, true);
+        options.YAxisPosition?.Apply(chart, false);
+        options.SecondaryAxisPosition?.Apply(chart, false, true);
+        options.XAxisDisplayUnits?.Apply(chart, true);
+        options.YAxisDisplayUnits?.Apply(chart, false);
+        options.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         if (options.Title is not null)
             chart.Title = options.Title;
         if (options.XAxisTitle is not null)
             chart.XAxisTitle = options.XAxisTitle;
         if (options.YAxisTitle is not null)
             chart.YAxisTitle = options.YAxisTitle;
-        if (options.SecondaryAxisTitle is not null)
+        if (options.SecondaryAxisTitle is not null && options.SecondaryAxisTitle != chart.SecondaryAxisTitle)
+        {
             chart.SecondaryAxisTitle = options.SecondaryAxisTitle;
+            chart.SecondaryAxisTitleVerbatimXml = null;
+        }
+        if (options.SecondaryAxisTitleFontSize is { } secondaryTitleSize && double.IsFinite(secondaryTitleSize))
+        {
+            chart.SecondaryAxisTitleFontSize = Math.Clamp(secondaryTitleSize, 6, 72);
+            chart.SecondaryAxisTitleVerbatimXml = null;
+        }
+        if (options.SecondaryAxisLabelFontSize is { } secondaryLabelSize && double.IsFinite(secondaryLabelSize))
+            chart.SecondaryAxisLabelFontSize = Math.Clamp(secondaryLabelSize, 6, 72);
+        if (options.SecondaryAxisLabelAngle is { } secondaryLabelAngle && double.IsFinite(secondaryLabelAngle))
+            chart.SecondaryAxisLabelAngle = Math.Clamp(secondaryLabelAngle, -90, 90);
         ApplyManualLayouts(chart, options);
         ApplyThreeDViewOptions(chart, options);
         if (options.LegendEntries is not null)
@@ -215,8 +237,10 @@ public sealed partial class SetChartLayoutCommand
             chart.XAxisLabelSkip = Math.Max(0, options.XAxisLabelSkip.Value);
         if (options.XAxisTickMarkSkip is not null)
             chart.XAxisTickMarkSkip = Math.Max(0, options.XAxisTickMarkSkip.Value);
+        if (options.XAxisLabelAlignment is { } alignment && Enum.IsDefined(alignment))
+            chart.XAxisLabelAlignment = alignment;
         if (options.XAxisLabelOffset is not null)
-            chart.XAxisLabelOffset = Math.Max(0, options.XAxisLabelOffset.Value);
+            chart.XAxisLabelOffset = Math.Clamp(options.XAxisLabelOffset.Value, 0, 1000);
         if (options.XAxisLineColor is not null)
             chart.XAxisLineColor = options.XAxisLineColor;
         if (options.XAxisLineThickness is not null)
@@ -676,6 +700,13 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyErrorBarFields(ChartModel target, ChartLayoutOptions options)
     {
+        if (options.ErrorBarRanges is { } ranges)
+        {
+            target.ErrorBarPlusRangeFormula = ranges.PlusFormula;
+            target.ErrorBarMinusRangeFormula = ranges.MinusFormula;
+            target.ErrorBarPlusRangeCacheXml = ranges.PlusCacheXml;
+            target.ErrorBarMinusRangeCacheXml = ranges.MinusCacheXml;
+        }
         if (options.ErrorBarKind is not null)
             target.ErrorBarKind = ValidEnumOrDefault(options.ErrorBarKind.Value, ChartErrorBarKind.StandardError);
         if (options.ErrorBarDirection is not null)

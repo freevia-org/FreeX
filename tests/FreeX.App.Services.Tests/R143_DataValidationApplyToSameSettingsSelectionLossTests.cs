@@ -155,6 +155,63 @@ public sealed class R143_DataValidationApplyToSameSettingsSelectionLossTests
         rules.Should().Contain(r => r.AppliesTo == a1a10 && r.Formula2 == "99");
     }
 
+    [Fact]
+    public void SelectionMatchesPrimaryRange_PreservesUnselectedAdditionalRanges()
+    {
+        var (session, sheet) = CreateSession();
+        var id = sheet.Id;
+        var primary = new GridRange(new CellAddress(id, 1, 1), new CellAddress(id, 5, 1));
+        var additional = new GridRange(new CellAddress(id, 1, 3), new CellAddress(id, 5, 3));
+        var existing = new DataValidation
+        {
+            AppliesTo = primary, Type = DvType.Custom, Formula1 = "=B1>0"
+        };
+        existing.AdditionalRanges.Add(additional);
+        sheet.DataValidations.Add(existing);
+        session.SelectRange(primary);
+
+        var result = session.ApplyDataValidationToSelectedRangeAndMatchingRanges(
+            new DataValidation { Type = DvType.Custom, Formula1 = "=B1>10" }, existing);
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        var saved = sheet.DataValidations.Should().ContainSingle().Which;
+        saved.AppliesTo.Should().Be(primary);
+        saved.AdditionalRanges.Should().ContainSingle().Which.Should().Be(additional);
+        saved.Formula1.Should().Be("=B1>10");
+    }
+
+    [Fact]
+    public void RelativeFormulaEditsAreRebasedForEachMatchingRule()
+    {
+        var (session, sheet) = CreateSession();
+        var id = sheet.Id;
+        var a1 = new CellAddress(id, 1, 1);
+        var a3 = new CellAddress(id, 3, 1);
+        var c1 = new CellAddress(id, 1, 3);
+        var first = new DataValidation
+        {
+            AppliesTo = new GridRange(a1, new CellAddress(id, 5, 1)),
+            Type = DvType.Custom, Formula1 = "=B1>0"
+        };
+        sheet.DataValidations.Add(first);
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(c1, c1), Type = DvType.Custom, Formula1 = "=B1>0"
+        });
+
+        session.SelectCell(a3);
+        var result = session.ApplyDataValidationToSelectedRangeAndMatchingRanges(
+            new DataValidation { Type = DvType.Custom, Formula1 = "=D3>0" }, first);
+        result.Success.Should().BeTrue(result.ErrorMessage);
+
+        string? FormulaAt(CellAddress address) => sheet.DataValidations
+            .Single(rule => RangeContains(rule, address)).Formula1;
+        FormulaAt(a1).Should().Be("=D1>0");
+        FormulaAt(a3).Should().Be("=D3>0");
+        FormulaAt(new CellAddress(id, 4, 1)).Should().Be("=D4>0");
+        FormulaAt(c1).Should().Be("=F1>0");
+    }
+
     private static bool RangeContains(DataValidation rule, CellAddress address) =>
         rule.AppliesTo.Contains(address) || rule.AdditionalRanges.Any(r => r.Contains(address));
 

@@ -189,7 +189,12 @@ public static class DrawingObjectRenderMetadataPlanner
             hash.Add(shape.ShapeTextVAnchor);
             hash.Add(shape.ShapeTextWrap);
             hash.Add(shape.ShapeTextInsets);
+            hash.Add(shape.ShapeTextDocument);
             hash.Add(shape.IsWordArt);
+            hash.Add(shape.WarpPreset);
+            if (shape.WarpAdjustValues is { } warpGuides)
+                foreach (var guide in warpGuides) hash.Add(guide);
+            hash.Add(shape.ShapeTextGradientAngle);
             hash.Add(shape.ShapeTextHasNoFill);
             hash.Add(shape.ShapeTextGradientEndColor);
             hash.Add(shape.ShapeTextGradientEndThemeColor);
@@ -224,6 +229,7 @@ public static class DrawingObjectRenderMetadataPlanner
             hash.Add(picture.CropTop);
             hash.Add(picture.CropRight);
             hash.Add(picture.CropBottom);
+            hash.Add(picture.LinkedPreview);
             hash.Add(picture.ImageBytes?.Length ?? 0);
             hash.Add(picture.ContentType);
             hash.Add(picture.SourceRowCount);
@@ -266,6 +272,15 @@ public static class DrawingObjectRenderMetadataPlanner
             hash.Add(textBox.OutlineColor);
             hash.Add(textBox.FillThemeColor);
             hash.Add(textBox.OutlineThemeColor);
+            hash.Add(textBox.OutlineHasNoFill);
+            hash.Add(textBox.TextFontFamily);
+            hash.Add(textBox.TextFontSizePoints);
+            hash.Add(textBox.TextBold);
+            hash.Add(textBox.TextItalic);
+            hash.Add(textBox.TextColor);
+            hash.Add(textBox.TextThemeColor);
+            hash.Add(textBox.TextHAlign);
+            hash.Add(textBox.TextVAnchor);
         }
 
         return hash.ToHashCode();

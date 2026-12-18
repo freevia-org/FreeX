@@ -221,7 +221,7 @@ public sealed class AxisScale
     /// source renderer centers categories by spanning [-0.5, count-0.5]; for line/area it spans
     /// [0, count-1].
     /// </summary>
-    public static AxisScale CreateIndexAxis(double indexMin, double indexMax, PlotRect plot, AxisSide side)
+    public static AxisScale CreateIndexAxis(double indexMin, double indexMax, PlotRect plot, AxisSide side, bool reverseOrder = false)
     {
         if (indexMax <= indexMin)
             indexMax = indexMin + 1;
@@ -240,6 +240,8 @@ public sealed class AxisScale
             screenMax = plot.Right;
         }
 
+        if (reverseOrder)
+            (screenMin, screenMax) = (screenMax, screenMin);
         return new AxisScale(indexMin, indexMax, 1, screenMin, screenMax, isVertical);
     }
 

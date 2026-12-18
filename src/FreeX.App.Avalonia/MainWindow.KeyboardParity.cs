@@ -5,6 +5,7 @@ using Avalonia.Controls;
 using Avalonia.Input;
 
 using FreeX.App.Presentation;
+using FreeX.App.Presentation.Backstage;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Editing;
@@ -410,6 +411,32 @@ public sealed partial class MainWindow
         return true;
     }
 
+    internal static int? GetMacAdjacentSheetDirection(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        isMacOS && modifiers == KeyModifiers.Alt
+            ? key switch
+            {
+                Key.Left => -1,
+                Key.Right => 1,
+                _ => null
+            }
+            : null;
+
+    internal static bool IsMacDefineNameShortcut(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        isMacOS && key == Key.F3 && modifiers == KeyModifiers.Meta;
+
+    internal static FreeXBackstagePaneId? GetMacWorkbookPaneShortcut(bool isMacOS, Key key, KeyModifiers modifiers)
+    {
+        if (!isMacOS || modifiers != (KeyModifiers.Meta | KeyModifiers.Shift))
+            return null;
+
+        return key switch
+        {
+            Key.P => FreeXBackstagePaneId.New,
+            Key.S => FreeXBackstagePaneId.SaveAs,
+            _ => null
+        };
+    }
+
     private readonly record struct EffectiveWorkbookShortcut(Key Key, KeyModifiers Modifiers);
 
     private static EffectiveWorkbookShortcut GetEffectiveWorkbookShortcut(KeyEventArgs args) =>
@@ -444,6 +471,7 @@ public sealed partial class MainWindow
             (Key.Y, KeyModifiers.Meta) => (Key.Y, KeyModifiers.Control),
             (Key.V, KeyModifiers.Control | KeyModifiers.Meta) => (Key.V, KeyModifiers.Meta | KeyModifiers.Alt),
             (Key.F, KeyModifiers.Meta | KeyModifiers.Shift) => (Key.L, KeyModifiers.Control | KeyModifiers.Shift),
+            (Key.H, KeyModifiers.Meta | KeyModifiers.Shift) => (Key.H, KeyModifiers.Control),
             (Key.OemSemicolon, KeyModifiers.Meta) => (Key.OemSemicolon, KeyModifiers.Control | KeyModifiers.Shift),
             (Key.K, KeyModifiers.Meta | KeyModifiers.Shift) => (Key.Right, KeyModifiers.Alt | KeyModifiers.Shift),
             (Key.J, KeyModifiers.Meta | KeyModifiers.Shift) => (Key.Left, KeyModifiers.Alt | KeyModifiers.Shift),
@@ -671,17 +699,13 @@ public sealed partial class MainWindow
 
     private void ScrollActiveCellIntoView()
     {
-        var active = _session.ActiveCell;
-        var rowVisible = _session.Viewport.RowMetrics.Any(metric => metric.Row == active.Row);
-        var columnVisible = _session.Viewport.ColMetrics.Any(metric => metric.Col == active.Col);
-        if (rowVisible && columnVisible)
-            return;
-
-        var origin = _session.ViewportOrigin;
-        var topRow = rowVisible ? origin.TopRow : active.Row;
-        var leftColumn = columnVisible ? origin.LeftCol : active.Col;
-        if (_session.SetViewportOrigin(topRow, leftColumn))
+        var previousOrigin = _session.ViewportOrigin;
+        _session.RevealCellInViewport(_session.ActiveCell);
+        if (_session.ViewportOrigin != previousOrigin)
+        {
             RefreshShell(UiText.Get("MainLoc_Ready"));
+            BroadcastIfViewportChanged(previousOrigin);
+        }
     }
 
     private void CycleSelectionCorner()

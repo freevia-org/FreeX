@@ -69,6 +69,18 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         if (type == typeof(string)) return "probe";
         if (type == typeof(Guid)) return Guid.NewGuid();
         if (type == typeof(CellColor)) return new CellColor(0x33, 0x66, 0x99);
+        if (type == typeof(WorksheetTextImportSource))
+            return new WorksheetTextImportSource(2, 2, "example.csv", ",", "UTF-8", null, false, '"', ".", ",", 2, 2);
+        if (type == typeof(ChartStockDataReference))
+            return new ChartStockDataReference(StockChartDimension.High, 0, "Sheet1!A1:A2");
+        if (type == typeof(ChartPointFillFormat))
+            return new ChartPointFillFormat(0, 0, new CellColor(0x33, 0x66, 0x99));
+        if (type == typeof(ChartPointMarkerFormat))
+            return new ChartPointMarkerFormat(0, 0, ChartMarkerStyle.Circle);
+        if (type == typeof(SparklineAxisOptions))
+            return new SparklineAxisOptions(SparklineAxisScaling.Individual, null, SparklineAxisScaling.Individual, null, null);
+        if (type == typeof(SparklineDisplayOptions))
+            return new SparklineDisplayOptions(true, false, false, SparklineEmptyCellDisplay.Gap);
 
         if (type.IsEnum)
         {

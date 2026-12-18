@@ -19,7 +19,10 @@ public readonly record struct PageBreakPreviewPageEdges(
 public sealed record PageBreakPreviewPageLayout(
     int PageNumber,
     LayoutRect Bounds,
-    PageBreakPreviewPageEdges VisibleEdges);
+    PageBreakPreviewPageEdges VisibleEdges)
+{
+    public GridRange? Range { get; init; }
+}
 
 /// <summary>An automatic page-break line in pixel space, drawn dashed by the desktop hosts.</summary>
 public sealed record PageBreakPreviewBreakLine(LayoutPoint Start, LayoutPoint End);
@@ -354,7 +357,10 @@ public static class PageBreakPreviewLayoutPlanner
                 continue;
             }
 
-            pages.Add(new PageBreakPreviewPageLayout(page.SheetPageNumber + pageNumberOffset, pageBounds, visibleEdges));
+            pages.Add(new PageBreakPreviewPageLayout(page.SheetPageNumber + pageNumberOffset, pageBounds, visibleEdges)
+            {
+                Range = pageRange,
+            });
         }
 
         return pages;

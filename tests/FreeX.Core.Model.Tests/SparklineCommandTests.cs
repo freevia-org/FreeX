@@ -6,6 +6,84 @@ namespace FreeX.Core.Model.Tests;
 
 public sealed class SparklineCommandTests
 {
+    [Fact]
+    public void AxisOptions_ValidateGroupAndRestoreEachMember()
+    {
+        var workbook = new Workbook("Test");
+        var sheet = workbook.AddSheet("Host");
+        var dates = workbook.AddSheet("Dates");
+        var first = new SparklineModel { GroupId = 3, Location = new(sheet.Id, 1, 4), DataRange = GridRange.Parse("A1:C1", sheet.Id) };
+        var second = new SparklineModel { GroupId = 3, Location = new(sheet.Id, 2, 4), DataRange = GridRange.Parse("A2:C2", sheet.Id), MaxAxisType = SparklineAxisScaling.Group };
+        sheet.Sparklines.AddRange([first, second]);
+        var ctx = new TestCommandContext(workbook);
+        var original = SparklineAxisOptions.Capture(second);
+        var options = new SparklineAxisOptions(SparklineAxisScaling.Custom, -2, SparklineAxisScaling.Custom, 10,
+            GridRange.Parse("A1:C1", dates.Id));
+        Assert.False(new SetSparklineAxisOptionsCommand(sheet.Id, first.Id, options with { Minimum = 11 }).Apply(ctx).Success);
+        Assert.False(new SetSparklineAxisOptionsCommand(sheet.Id, first.Id, options with { DateRange = GridRange.Parse("A1:B2", dates.Id) }).Apply(ctx).Success);
+        Assert.False(new SetSparklineAxisOptionsCommand(sheet.Id, first.Id, options with { DateRange = GridRange.Parse("A1:B1", dates.Id) }).Apply(ctx).Success);
+        var command = new SetSparklineAxisOptionsCommand(sheet.Id, first.Id, options);
+        Assert.True(command.Apply(ctx).Success);
+        Assert.Equal(options, SparklineAxisOptions.Capture(second));
+        command.Revert(ctx);
+        Assert.Equal(original, SparklineAxisOptions.Capture(second));
+        Assert.Null(first.DateAxisRange);
+    }
+
+    [Fact]
+    public void DisplayOptions_UpdateGroupAndRestoreIndividualValues()
+    {
+        var workbook = new Workbook("Test");
+        var sheet = workbook.AddSheet("Host");
+        var first = new SparklineModel { GroupId = 3, Location = new(sheet.Id, 1, 4) };
+        var second = new SparklineModel { GroupId = 3, Location = new(sheet.Id, 2, 4), ShowAxis = true };
+        var other = new SparklineModel { GroupId = 4, Location = new(sheet.Id, 3, 4) };
+        sheet.Sparklines.AddRange([first, second, other]);
+        var ctx = new TestCommandContext(workbook);
+        var edit = new SetSparklineDisplayOptionsCommand(sheet.Id, first.Id,
+            new(false, true, true, SparklineEmptyCellDisplay.Span));
+        Assert.True(edit.Apply(ctx).Success);
+        Assert.Equal(SparklineDisplayOptions.Capture(first), SparklineDisplayOptions.Capture(second));
+        Assert.True(first.DisplayHidden && first.RightToLeft);
+        Assert.False(other.DisplayHidden);
+        edit.Revert(ctx);
+        Assert.False(first.ShowAxis || first.DisplayHidden || first.RightToLeft);
+        Assert.True(second.ShowAxis);
+        Assert.Equal(SparklineEmptyCellDisplay.Gap, second.DisplayEmptyCellsAs);
+        Assert.False(new SetSparklineDisplayOptionsCommand(sheet.Id, first.Id,
+            new(false, false, false, (SparklineEmptyCellDisplay)99)).Apply(ctx).Success);
+    }
+
+    [Fact]
+    public void SetSparklineDataRanges_ValidatesAllMembersAndRestoresOnUndo()
+    {
+        var workbook = new Workbook("Test");
+        var host = workbook.AddSheet("Host");
+        var source = workbook.AddSheet("Source");
+        var first = new SparklineModel { Location = new(host.Id, 1, 4), DataRange = GridRange.Parse("A1:C1", host.Id) };
+        var second = new SparklineModel { Location = new(host.Id, 2, 4), DataRange = GridRange.Parse("A2:C2", host.Id) };
+        host.Sparklines.AddRange([first, second]);
+        var original = first.DataRange;
+        var ctx = new TestCommandContext(workbook);
+        var invalid = new SetSparklineDataRangesCommand(host.Id, new Dictionary<Guid, GridRange>
+        {
+            [first.Id] = GridRange.Parse("E1:G1", source.Id),
+            [Guid.NewGuid()] = GridRange.Parse("E2:G2", source.Id)
+        });
+        Assert.False(invalid.Apply(ctx).Success);
+        Assert.Equal(original, first.DataRange);
+        var edit = new SetSparklineDataRangesCommand(host.Id, new Dictionary<Guid, GridRange>
+        {
+            [first.Id] = GridRange.Parse("E1:G1", source.Id),
+            [second.Id] = GridRange.Parse("E2:G2", source.Id)
+        });
+        Assert.True(edit.Apply(ctx).Success);
+        Assert.Equal(source.Id, first.DataRange.Start.Sheet);
+        edit.Revert(ctx);
+        Assert.Equal(original, first.DataRange);
+        Assert.Equal(GridRange.Parse("A2:C2", host.Id), second.DataRange);
+    }
+
     [Theory]
     [InlineData(SparklineKind.Line)]
     [InlineData(SparklineKind.Column)]
@@ -35,7 +113,7 @@ public sealed class SparklineCommandTests
     }
 
     [Fact]
-    public void AddSparklineCommand_RejectsRangesOnDifferentSheet()
+    public void AddSparklineCommand_AllowsDataOnAnotherSheetAndRejectsForeignLocations()
     {
         var wb = new Workbook("test");
         var sheet1 = wb.AddSheet("Sheet1");
@@ -48,8 +126,15 @@ public sealed class SparklineCommandTests
 
         var command = new AddSparklineCommand(sheet1.Id, dataRange, location, SparklineKind.Line);
 
-        command.Apply(ctx).Success.Should().BeFalse();
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet1.Sparklines.Single().DataRange.Should().Be(dataRange);
+        command.Revert(ctx);
         sheet1.Sparklines.Should().BeEmpty();
+        new AddSparklineCommand(sheet1.Id, dataRange, new CellAddress(sheet2.Id, 1, 6), SparklineKind.Line)
+            .Apply(ctx).Success.Should().BeFalse();
+        var missing = SheetId.New();
+        new AddSparklineCommand(sheet1.Id, GridRange.Parse("A1:E1", missing), location, SparklineKind.Line)
+            .Apply(ctx).Success.Should().BeFalse();
     }
 
     [Fact]

@@ -24,6 +24,12 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
+    private string? ResolveAllowEditRangePassword(Sheet sheet, GridRange range) =>
+        ShowPasswordPromptDialog(
+            UiText.Get("AllowEditRange_Title"),
+            UiText.Format("AllowEditRange_EnterPassword", sheet.Name, range.ToString()),
+            "AllowEditRangeUnlockPasswordBox");
+
     private static AvaloniaCompactDialogChromeStyle AllowEditRangeDialogChromeStyle =>
         new(FormulaBarFontFamily)
         {

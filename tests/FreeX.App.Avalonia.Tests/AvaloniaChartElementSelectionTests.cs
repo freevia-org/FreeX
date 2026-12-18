@@ -65,7 +65,7 @@ public sealed class AvaloniaChartElementSelectionTests
         var layout = ChartLayoutEngine.Layout(request!);
         return (Control)typeof(MainWindow)
             .GetMethod("CreateSelectableChartContainer", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .Invoke(window, [chart, layout, new Canvas(), width, height])!;
+            .Invoke(window, [chart, layout, new Canvas(), width, height, request!.SourcePointIndexes])!;
     }
 
     private static ChartElementMap LastMap(MainWindow window, ChartModel chart)

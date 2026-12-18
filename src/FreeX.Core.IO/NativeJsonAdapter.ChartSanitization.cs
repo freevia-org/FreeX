@@ -60,7 +60,7 @@ public sealed partial class NativeJsonAdapter
         chart.XAxisLabelAngle = Math.Clamp(chart.XAxisLabelAngle, -90, 90);
         chart.XAxisLabelSkip = Math.Max(0, chart.XAxisLabelSkip);
         chart.XAxisTickMarkSkip = Math.Max(0, chart.XAxisTickMarkSkip);
-        chart.XAxisLabelOffset = Math.Max(0, chart.XAxisLabelOffset);
+        chart.XAxisLabelOffset = Math.Clamp(chart.XAxisLabelOffset, 0, 1000);
         chart.XAxisLineThickness = Math.Clamp(chart.XAxisLineThickness, 0.5, 10);
         chart.YAxisMajorUnit = ClampPositiveAxisUnit(chart.YAxisMajorUnit);
         chart.YAxisMinorUnit = ClampPositiveAxisUnit(chart.YAxisMinorUnit);
@@ -231,6 +231,32 @@ public sealed partial class NativeJsonAdapter
             .Where(ChartFormatPresence.HasSeriesFormatting)
             .OrderBy(format => format.SeriesIndex)
             .ToList();
+        chart.PointFillColors = chart.PointFillColors
+            .Where(format => format.SeriesIndex >= 0
+                && format.SeriesIndex < seriesCount
+                && format.PointIndex >= 0
+                && format.PointIndex < dataPointCount
+                && (format.FillColor is not null || format.FillThemeColor is not null))
+            .GroupBy(format => (format.SeriesIndex, format.PointIndex))
+            .Select(group => group.Last() with
+            {
+                FillAlpha = ClampNullableDouble(group.Last().FillAlpha, 0, 1)
+            })
+            .OrderBy(format => format.SeriesIndex)
+            .ThenBy(format => format.PointIndex)
+            .ToList();
+        chart.PointMarkerFormats = chart.PointMarkerFormats
+            .Where(format => format.SeriesIndex >= 0 && format.SeriesIndex < seriesCount
+                && format.PointIndex >= 0 && format.PointIndex < dataPointCount)
+            .GroupBy(format => (format.SeriesIndex, format.PointIndex))
+            .Select(group => group.Last() with
+            {
+                FillAlpha = ClampNullableDouble(group.Last().FillAlpha, 0, 1),
+                BorderAlpha = ClampNullableDouble(group.Last().BorderAlpha, 0, 1)
+            })
+            .OrderBy(format => format.SeriesIndex)
+            .ThenBy(format => format.PointIndex)
+            .ToList();
         chart.SeriesDataLabelFormats = chart.SeriesDataLabelFormats
             .Where(format => format.SeriesIndex >= 0 && format.SeriesIndex < seriesCount)
             .GroupBy(format => format.SeriesIndex)
@@ -380,7 +406,9 @@ public sealed partial class NativeJsonAdapter
             MarkerBorderThickness = supportsMarkers && format.MarkerBorderThickness is { } markerBorderThickness
                 ? Math.Clamp(markerBorderThickness, 0, 10)
                 : null,
-            InvertIfNegative = supportsInvertIfNegative ? format.InvertIfNegative : null
+            InvertIfNegative = supportsInvertIfNegative ? format.InvertIfNegative : null,
+            FillAlpha = format.FillAlpha is { } fillAlpha ? Math.Clamp(fillAlpha, 0, 1) : null,
+            StrokeAlpha = format.StrokeAlpha is { } strokeAlpha ? Math.Clamp(strokeAlpha, 0, 1) : null
         };
     }
 

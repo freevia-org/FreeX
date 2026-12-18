@@ -464,6 +464,7 @@ public sealed class DrawingObjectRenderPlannerTests
             workbook, sheet.Id, new ViewportRequest(1, 1, 120, 120));
 
         var bounds = viewport.DrawingObjects.Single(b => b.Id == shape.Id);
+        bounds.WordArtWarpPreset.Should().Be("textWave1");
         bounds.IsWordArt.Should().BeTrue();
         bounds.ShapeTextHasNoFill.Should().BeTrue("the explicit WordArt noFill flag is renderer metadata");
         bounds.ShapeText.Should().Be("FreeX");

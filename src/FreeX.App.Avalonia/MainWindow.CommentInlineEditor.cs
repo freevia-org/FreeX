@@ -169,15 +169,7 @@ public sealed partial class MainWindow
 
     private void EnsureInlineEditorAddressVisible(CellAddress address)
     {
-        var rowVisible = _session.Viewport.RowMetrics.Any(metric => metric.Row == address.Row);
-        var columnVisible = _session.Viewport.ColMetrics.Any(metric => metric.Col == address.Col);
-        if (rowVisible && columnVisible)
-            return;
-
-        var origin = _session.ViewportOrigin;
-        var topRow = rowVisible ? origin.TopRow : address.Row;
-        var leftColumn = columnVisible ? origin.LeftCol : address.Col;
-        _session.SetViewportOrigin(topRow, leftColumn);
+        _session.RevealCellInViewport(address);
     }
 
     private void AddNoteInlineEditorOverlay(
@@ -188,7 +180,7 @@ public sealed partial class MainWindow
     {
         ClearInlineNoteControlReferences();
         if (_inlineNoteEditAddress is not { } address ||
-            !TryGetDisplayedCellBounds(viewport, address, showHeadings, zoomFactor,
+            !TryGetDisplayedCellOverlayBounds(viewport, _session.ActiveSheet, address, showHeadings, zoomFactor,
                 out var cellLeft, out var cellTop, out var cellWidth, out var cellHeight))
         {
             // WPF dismisses the comment popup as soon as its anchor leaves the viewport.
@@ -307,7 +299,7 @@ public sealed partial class MainWindow
         SyncPassiveThreadedCommentCard();
         ClearInlineThreadedCommentControlReferences();
         if (_inlineThreadedCommentEditAddress is not { } address ||
-            !TryGetDisplayedCellBounds(viewport, address, showHeadings, zoomFactor,
+            !TryGetDisplayedCellOverlayBounds(viewport, _session.ActiveSheet, address, showHeadings, zoomFactor,
                 out var cellLeft, out var cellTop, out _, out var cellHeight))
         {
             return;

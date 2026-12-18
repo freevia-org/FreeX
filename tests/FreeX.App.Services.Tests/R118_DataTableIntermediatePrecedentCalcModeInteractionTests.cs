@@ -26,6 +26,52 @@ namespace FreeX.App.Services.Tests;
 public sealed class R118_DataTableIntermediatePrecedentCalcModeInteractionTests
 {
     [Fact]
+    public void SwitchingFromManualToAutomaticExceptTables_PreservesTableUntilExplicitCalculation()
+    {
+        var (workbook, sheet, service, helperCell, bodyD2, bodyD3) = CreateEditServiceWithIndirectDataTable();
+        workbook.CalculationMode = WorkbookCalculationMode.Manual;
+        service.CommitCellText(workbook, sheet.Id, helperCell, "=B1*3").Success.Should().BeTrue();
+        workbook.CalculationMode = WorkbookCalculationMode.AutomaticExceptDataTables;
+
+        service.RecalculateAllExceptDataTables(workbook);
+
+        sheet.GetCell(helperCell)!.Value.Should().Be(new NumberValue(30));
+        sheet.GetCell(bodyD2)!.FormulaText.Should().Be("(C2*2)");
+        sheet.GetCell(bodyD2)!.Value.Should().Be(new NumberValue(2));
+        sheet.GetCell(bodyD3)!.Value.Should().Be(new NumberValue(4));
+
+        service.RecalculateAll(workbook);
+        sheet.GetCell(bodyD2)!.FormulaText.Should().Be("(C2*3)");
+        sheet.GetCell(bodyD2)!.Value.Should().Be(new NumberValue(3));
+        sheet.GetCell(bodyD3)!.Value.Should().Be(new NumberValue(6));
+    }
+
+    [Fact]
+    public void StructuralEditsAndHistory_InAutomaticExceptTablesPreserveTableResults()
+    {
+        var (workbook, sheet, service, helperCell, bodyD2, bodyD3) = CreateEditServiceWithIndirectDataTable();
+        workbook.CalculationMode = WorkbookCalculationMode.AutomaticExceptDataTables;
+        service.CommitCellText(workbook, sheet.Id, helperCell, "=B1*3").Success.Should().BeTrue();
+
+        void AssertFrozen()
+        {
+            sheet.GetCell(bodyD2)!.FormulaText.Should().Be("(C2*2)");
+            sheet.GetCell(bodyD2)!.Value.Should().Be(new NumberValue(2));
+            sheet.GetCell(bodyD3)!.Value.Should().Be(new NumberValue(4));
+        }
+
+        service.ExecuteEditCommand(workbook, new AddSheetCommand("Other")).Success.Should().BeTrue();
+        AssertFrozen();
+        service.UndoLastEdit(workbook).Success.Should().BeTrue();
+        AssertFrozen();
+        service.RedoLastEdit(workbook).Success.Should().BeTrue();
+        AssertFrozen();
+        service.RecalculateAll(workbook);
+        sheet.GetCell(bodyD2)!.Value.Should().Be(new NumberValue(3));
+        sheet.GetCell(bodyD3)!.Value.Should().Be(new NumberValue(6));
+    }
+
+    [Fact]
     public void AutomaticExceptDataTables_EditingIntermediatePrecedent_LeavesDataTableBodyFrozenUntilF9()
     {
         var (workbook, sheet, service, helperCell, bodyD2, bodyD3) = CreateEditServiceWithIndirectDataTable();

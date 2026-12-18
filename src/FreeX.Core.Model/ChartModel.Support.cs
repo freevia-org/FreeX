@@ -192,7 +192,18 @@ public sealed record ChartEmbeddedSeriesData(
     string? SeriesName,
     IReadOnlyList<string> Categories,
     IReadOnlyList<double?> Values,
-    IReadOnlyList<double?>? SizeValues = null);
+    IReadOnlyList<double?>? SizeValues = null,
+    IReadOnlyList<double?>? StockVolumeValues = null,
+    string? StockVolumeName = null);
+
+/// <summary>Source dimensions of a stock chart, in plotting order.</summary>
+public enum StockChartDimension { Volume, Open, High, Low, Close }
+
+/// <summary>A stock dimension's worksheet references and original chart series index.</summary>
+public sealed record ChartStockDataReference(
+    StockChartDimension Dimension, int SeriesIndex, string ValuesFormula,
+    string? NameFormula = null, string? CategoryFormula = null, string? LiteralName = null,
+    string? ValuesCacheXml = null, string? CategoryCacheXml = null);
 
 public enum ChartBubbleSizeRepresents { Area, Width }
 
@@ -446,14 +457,15 @@ public sealed class ChartSurfaceFormatModel
 public sealed record ChartSurfaceBandFormatModel(int Index, ChartSurfaceFormatModel Format);
 
 /// <summary>
-/// Per-data-point fill color override for pie/doughnut slices, read from
-/// <c>&lt;c:dPt&gt;</c> elements with explicit <c>&lt;c:spPr&gt;</c> fills in the chart XML.
+/// Per-data-point fill override, read from <c>&lt;c:dPt&gt;</c> elements with explicit
+/// <c>&lt;c:spPr&gt;</c> fills in the chart XML.
 /// </summary>
 public sealed record ChartPointFillFormat(
     int SeriesIndex,
     int PointIndex,
     CellColor? FillColor = null,
-    WorkbookThemeColorReference? FillThemeColor = null)
+    WorkbookThemeColorReference? FillThemeColor = null,
+    double? FillAlpha = null)
 {
     public CellColor? ResolveFillColor(WorkbookTheme theme) =>
         FillThemeColor?.Resolve(theme) ?? FillColor;
@@ -488,6 +500,9 @@ public sealed record ChartPointMarkerFormat(
     WorkbookThemeColorReference? BorderThemeColor = null,
     double? BorderThickness = null)
 {
+    public double? FillAlpha { get; init; }
+    public double? BorderAlpha { get; init; }
+
     public CellColor? ResolveFillColor(WorkbookTheme theme) =>
         FillThemeColor?.Resolve(theme) ?? FillColor;
 
@@ -554,7 +569,10 @@ public sealed record ChartSeriesFormat(
     // color element (<a:srgbClr>/<a:schemeClr>), as a 0..1 opacity fraction (1 = fully opaque,
     // the implicit default when no <a:alpha> is authored). CellColor itself has no alpha channel,
     // so this rides alongside FillColor/FillThemeColor rather than inside them.
-    double? FillAlpha = null)
+    double? FillAlpha = null,
+    // Opacity of an explicit series line (<a:ln>/<a:solidFill>/<a:alpha>), stored separately
+    // from FillAlpha because DrawingML allows fill and stroke transparency to differ.
+    double? StrokeAlpha = null)
 {
     public CellColor? ResolveFillColor(WorkbookTheme theme) =>
         FillThemeColor?.Resolve(theme) ?? FillColor;

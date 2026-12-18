@@ -46,7 +46,7 @@ public static class DataValidationDropdownPlanner
             return false;
 
         if (TryGetValidationDropdownItems(workbook, sheet, activeCell, out var validationItems))
-            return validationItems.Count > 0 && validationItems.Count <= MaximumValidationDropdownItems;
+            return validationItems.Count > 0;
 
         var pickListItems = GetTextEntryPickListItems(sheet, activeCell);
         return pickListItems.Count > 0 && pickListItems.Count <= MaximumTextEntryPickListItems;
@@ -69,10 +69,14 @@ public static class DataValidationDropdownPlanner
         if (!TryGetValidationDropdownItems(workbook, sheet, activeCell, out var items))
             return false;
 
-        if (items.Count == 0 || items.Count > MaximumValidationDropdownItems)
+        if (items.Count == 0)
             return false;
 
-        var currentText = FormatCellValue(sheet.GetCell(activeCell)?.Value);
+        // Expose an indexed list so UI item views can retain the lazy worksheet source.
+        // Limit the displayed prefix without changing the values accepted by the rule.
+        items = new DropdownItems(items, Math.Min(items.Count, MaximumValidationDropdownItems));
+
+        var currentText = FormatCellValue(sheet.GetValue(activeCell));
         var selectedItem = FindSelectedItem(items, currentText);
 
         var width = Math.Max(MinimumWidth, Math.Min(cellBounds.Width, MaximumWidth));
@@ -86,6 +90,55 @@ public static class DataValidationDropdownPlanner
                 width,
                 height));
         return true;
+    }
+
+    private sealed class DropdownItems(IReadOnlyList<string> source, int count) : IReadOnlyList<string>, System.Collections.IList
+    {
+        public int Count => count;
+        public string this[int index] => (uint)index < (uint)count
+            ? source[index]
+            : throw new ArgumentOutOfRangeException(nameof(index));
+
+        public IEnumerator<string> GetEnumerator()
+        {
+            for (var index = 0; index < count; index++)
+                yield return source[index];
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+
+        object? System.Collections.IList.this[int index]
+        {
+            get => this[index];
+            set => throw new NotSupportedException();
+        }
+
+        bool System.Collections.IList.IsReadOnly => true;
+        bool System.Collections.IList.IsFixedSize => true;
+        bool System.Collections.ICollection.IsSynchronized => false;
+        object System.Collections.ICollection.SyncRoot => this;
+        int System.Collections.IList.IndexOf(object? value)
+        {
+            if (value is not string text)
+                return -1;
+            for (var index = 0; index < count; index++)
+                if (string.Equals(this[index], text, StringComparison.Ordinal))
+                    return index;
+            return -1;
+        }
+
+        bool System.Collections.IList.Contains(object? value) => ((System.Collections.IList)this).IndexOf(value) >= 0;
+        void System.Collections.ICollection.CopyTo(Array array, int index)
+        {
+            for (var i = 0; i < count; i++)
+                array.SetValue(this[i], index + i);
+        }
+
+        int System.Collections.IList.Add(object? value) => throw new NotSupportedException();
+        void System.Collections.IList.Clear() => throw new NotSupportedException();
+        void System.Collections.IList.Insert(int index, object? value) => throw new NotSupportedException();
+        void System.Collections.IList.Remove(object? value) => throw new NotSupportedException();
+        void System.Collections.IList.RemoveAt(int index) => throw new NotSupportedException();
     }
 
     private static bool HasUsableBounds(DataValidationDropdownCellBounds bounds) =>

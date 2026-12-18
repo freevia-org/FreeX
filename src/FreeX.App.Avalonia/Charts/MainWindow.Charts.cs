@@ -8,6 +8,7 @@ using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Presentation.DrawingInteraction;
+using FreeX.Core.Calc;
 using FreeX.Core.Model;
 
 using AvaloniaGrid = Avalonia.Controls.Grid;
@@ -31,68 +32,178 @@ public sealed partial class MainWindow
         if (sheet.Charts.Count == 0)
             return;
 
-        var showHeadings = sheet.ShowHeadings;
+        var showHeadings = _session.IsShowingHeadings;
         var zoomFactor = GetActiveZoomFactor();
-        var accessors = new Dictionary<SheetId, ChartLayoutRequestBuilder.ChartCellValueAccessor>();
+        var accessors = new Dictionary<(SheetId SheetId, bool IncludeHidden), ChartLayoutRequestBuilder.ChartCellValueAccessor>();
         var headerLeft = showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0;
         var headerTop = showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0;
+        var (scrollLeft, scrollTop) = GetChartScrollOffset(sheet);
 
         foreach (var chart in sheet.Charts)
         {
             if (!chart.IsVisible || !ChartLayoutEngine.IsSupported(chart.Type))
                 continue;
 
-            var width = Math.Max(1, chart.Width * zoomFactor);
-            var height = Math.Max(1, chart.Height * zoomFactor);
+            var chartWidth = Math.Max(1, chart.Width);
+            var chartHeight = Math.Max(1, chart.Height);
+            var width = chartWidth * zoomFactor;
+            var height = chartHeight * zoomFactor;
 
             // The chart's on-sheet pixel box maps into a local canvas (origin 0,0). Inset the plot
             // area so axis tick labels and the title have room inside the box.
-            var inset = Math.Min(28 * zoomFactor, Math.Min(width, height) / 4);
-            var plotArea = new PlotRect(inset, inset, Math.Max(1, width - (2 * inset)), Math.Max(1, height - (2 * inset)));
+            var inset = Math.Min(28, Math.Min(chartWidth, chartHeight) / 4);
+            var plotArea = new PlotRect(inset, inset, Math.Max(1, chartWidth - (2 * inset)), Math.Max(1, chartHeight - (2 * inset)));
 
             var sourceSheetId = chart.DataRange.Start.Sheet;
-            if (!accessors.TryGetValue(sourceSheetId, out var accessor))
+            var accessorKey = (sourceSheetId, chart.ShowDataInHiddenRowsAndColumns);
+            if (!accessors.TryGetValue(accessorKey, out var accessor))
             {
-                accessor = BuildChartSourceAccessor(viewport, sheet.Id, sourceSheetId);
-                accessors.Add(sourceSheetId, accessor);
+                accessor = BuildChartSourceAccessor(
+                    chart);
+                accessors.Add(accessorKey, accessor);
             }
 
-            var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, accessor, ChartTextMeasurer);
+            var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, accessor, ChartTextMeasurer,
+                _session.Workbook.GetSheet(chart.DataRange.Start.Sheet),
+                FreeX.App.Services.ChartSeriesNameResolver.Create(_session.Workbook, chart), FreeX.App.Services.ChartSeriesValueResolver.Create(_session.Workbook, chart));
             if (request is null)
                 continue;
 
-            Control visual;
-            ChartLayout layout;
-            try
-            {
-                layout = ChartLayoutEngine.Layout(request.WithChartSize(width, height));
-                var renderer = new AvaloniaChartRenderer(chart, _session.Workbook.Theme);
-                visual = renderer.Render(layout, width, height);
-            }
-            catch (NotSupportedException)
-            {
-                continue;
-            }
+            request = FreeX.App.Services.ChartErrorBarRangeResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
+            request = FreeX.App.Services.ChartRangeDataLabelResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
 
-            var container = CreateSelectableChartContainer(chart, layout, visual, width, height);
-            // Chart Left/Top are sheet-absolute pixels; positioning is exact at the scroll origin and
-            // tracks the grid origin otherwise (the viewport does not expose the scrolled sheet offset).
-            Canvas.SetLeft(container, headerLeft + (chart.Left * zoomFactor));
-            Canvas.SetTop(container, headerTop + (chart.Top * zoomFactor));
-            container.ZIndex = GetOleAwareDrawingZIndex(overlay, SelectionPaneObjectKind.Chart, chart.Id);
-            overlay.Children.Add(container);
+            var availableWidth = Math.Max(0, (overlay.Width - headerLeft) / zoomFactor);
+            var availableHeight = Math.Max(0, (overlay.Height - headerTop) / zoomFactor);
+            var horizontalBands = ChartPaneBands(scrollLeft.Body, scrollLeft.PinnedBand, availableWidth);
+            var verticalBands = ChartPaneBands(scrollTop.Body, scrollTop.PinnedBand, availableHeight);
+            foreach (var horizontal in horizontalBands)
+            foreach (var vertical in verticalBands)
+            {
+                var left = chart.Left - horizontal.Shift;
+                var top = chart.Top - vertical.Shift;
+                if (left + chartWidth <= horizontal.Start || left >= horizontal.Start + horizontal.Extent ||
+                    top + chartHeight <= vertical.Start || top >= vertical.Start + vertical.Extent)
+                    continue;
+
+                Control visual;
+                ChartLayout layout;
+                try
+                {
+                    var rendered = AvaloniaChartVisualFactory.Render(chart, request, _session.Workbook.Theme, chartWidth, chartHeight);
+                    layout = rendered.Layout;
+                    visual = rendered.Canvas;
+                }
+                catch (NotSupportedException)
+                {
+                    break;
+                }
+
+                var container = CreateSelectableChartContainer(chart, layout, visual, width, height, request.SourcePointIndexes);
+                Canvas.SetLeft(container, headerLeft + left * zoomFactor);
+                Canvas.SetTop(container, headerTop + top * zoomFactor);
+                var clip = scrollLeft.PinnedBand > 0 || scrollTop.PinnedBand > 0
+                    ? new DrawingPaneClip(horizontal.Start, vertical.Start, horizontal.Extent, vertical.Extent)
+                    : null;
+                var layer = GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor);
+                (layer == overlay ? (Control)container : layer).Tag =
+                    new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, chart.Id);
+                layer.Children.Add(container);
+            }
         }
     }
 
-    private static ChartLayoutRequestBuilder.ChartCellValueAccessor BuildChartSourceAccessor(
-        ViewportModel viewport,
-        SheetId visibleSheetId,
-        SheetId sourceSheetId)
+    private static IReadOnlyList<(double Start, double Extent, double Shift)> ChartPaneBands(
+        double bodyShift, double pinnedSize, double available)
     {
-        // Only ChartDataCells carry a sheet ID. Visible worksheet cells can fill in missing values
-        // for a local chart, but must never be used as fallback for a chart on another sheet.
-        var sourceViewport = sourceSheetId == visibleSheetId ? viewport : viewport with { Cells = [] };
-        return ChartViewportCellAccessorBuilder.BuildValueAccessor(sourceViewport, sourceSheetId);
+        var pinned = Math.Clamp(pinnedSize, 0, available);
+        if (pinned == 0)
+            return [(0, available, bodyShift)];
+        if (pinned >= available)
+            return [(0, pinned, 0)];
+        return [(0, pinned, 0), (pinned, available - pinned, bodyShift)];
+    }
+
+    private ((double Body, double PinnedBand) Horizontal, (double Body, double PinnedBand) Vertical)
+        GetChartScrollOffset(Sheet sheet)
+    {
+        var origin = _session.ViewportOrigin;
+        var frozenCols = _session.GetEffectiveFrozenCols();
+        var frozenRows = _session.GetEffectiveFrozenRows();
+        var splitColumn = _session.GetEffectiveSplitCol();
+        var splitRow = _session.GetEffectiveSplitRow();
+        var pinnedCols = splitColumn is { } splitCol
+            ? splitCol > 0 ? splitCol - 1 : 0
+            : frozenCols;
+        var pinnedRows = splitRow is { } splitRowIndex
+            ? splitRowIndex > 0 ? splitRowIndex - 1 : 0
+            : frozenRows;
+        var horizontal = (
+            Body: SumChartColumnPixels(sheet, pinnedCols + 1, origin.LeftCol > pinnedCols
+                ? origin.LeftCol - pinnedCols - 1
+                : 0),
+            PinnedBand: SumChartColumnPixels(sheet, 1, pinnedCols));
+        var vertical = (
+            Body: SumChartRowPixels(sheet, pinnedRows + 1, origin.TopRow > pinnedRows
+                ? origin.TopRow - pinnedRows - 1
+                : 0),
+            PinnedBand: SumChartRowPixels(sheet, 1, pinnedRows));
+        return (horizontal, vertical);
+    }
+
+    private static double SumChartColumnPixels(Sheet sheet, uint firstColumn, uint count)
+    {
+        double width = 0;
+        for (var offset = 0u; offset < count; offset++)
+        {
+            var column = firstColumn + offset;
+            if (!sheet.IsColEffectivelyHidden(column))
+                width += sheet.ColumnWidths.GetValueOrDefault(column, sheet.DefaultColumnWidth) * 8;
+        }
+
+        return width;
+    }
+
+    private static double SumChartRowPixels(Sheet sheet, uint firstRow, uint count)
+    {
+        if (count == 0)
+            return 0;
+
+        var lastRow = (ulong)firstRow + count - 1;
+        var height = count * sheet.DefaultRowHeight;
+        foreach (var (row, customHeight) in sheet.RowHeights)
+        {
+            if (row >= firstRow && row <= lastRow)
+                height += customHeight - sheet.DefaultRowHeight;
+        }
+
+        if (sheet.HiddenRows.Count + sheet.FilterHiddenRows.Count + sheet.GroupHiddenRows.Count > 0)
+        {
+            var hiddenRows = new HashSet<uint>(sheet.HiddenRows);
+            hiddenRows.UnionWith(sheet.FilterHiddenRows);
+            hiddenRows.UnionWith(sheet.GroupHiddenRows);
+            foreach (var row in hiddenRows)
+            {
+                if (row >= firstRow && row <= lastRow)
+                    height -= sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);
+            }
+        }
+
+        return height;
+    }
+
+    private ChartLayoutRequestBuilder.ChartCellValueAccessor BuildChartSourceAccessor(
+        ChartModel chart)
+    {
+        // Read the chart's own source directly instead of using the viewport's de-duplicated,
+        // sample-limited ChartDataCells union. This keeps hidden-row/column behavior chart-specific,
+        // preserves hidden merged-anchor values for charts that include hidden data, and supports
+        // complete off-screen ranges and spilled formula results.
+        var readCell = ViewportService.CreateChartDataCellReader(_session.Workbook, chart, includeHiddenCells: true);
+        return (uint row, uint column, out ScalarValue? rawValue, out double value, out string displayText) =>
+        {
+            (rawValue, displayText) = readCell(row, column);
+            return ChartRenderPolicyPlanner.TryGetNumericValue(rawValue, displayText, out value);
+        };
     }
 
     private Control CreateSelectableChartContainer(
@@ -100,10 +211,16 @@ public sealed partial class MainWindow
         ChartLayout layout,
         Control visual,
         double width,
-        double height)
+        double height,
+        IReadOnlyList<int>? sourcePointIndexes)
     {
         var selected = IsSelectedChart(chart);
-        var elementMap = ChartElementMapPlanner.Plan(chart, layout, width, height, ChartTextMeasurer);
+        var pointLegend = ChartTypeSupport.IsPieFamily(chart.Type);
+        var chartWidth = Math.Max(1, chart.Width);
+        var chartHeight = Math.Max(1, chart.Height);
+        var scale = width / chartWidth;
+        var elementMap = ChartElementMapPlanner.Plan(chart, layout, chartWidth, chartHeight, ChartTextMeasurer)
+            .WithSourcePointIndexes(sourcePointIndexes, pointLegend);
         var selectedElement = GetSelectedChartElement(chart);
         _lastChartElementMaps[chart.Id] = elementMap;
         if (selectedElement is { } staleCheck && !elementMap.Contains(staleCheck))
@@ -153,7 +270,8 @@ public sealed partial class MainWindow
         {
             var point = args.GetCurrentPoint(container);
             var local = point.Position;
-            var hit = elementMap.ResolveClick(new LayoutPoint(local.X, local.Y), selectedElement) ?? ChartElementRef.ChartArea;
+            var localPoint = ToChartPoint(local, scale);
+            var hit = elementMap.ResolveClick(localPoint, selectedElement) ?? ChartElementRef.ChartArea;
             if (point.Properties.IsRightButtonPressed)
             {
                 // Right-click selects the element under the cursor (Excel parity), then opens the
@@ -167,12 +285,11 @@ public sealed partial class MainWindow
                 // A resize handle or a press on the chart area of the already-selected chart begins a
                 // move/resize drag; a press on any inner element (title, legend, axis, series...)
                 // selects that element instead, like Excel.
-                var localPoint = new LayoutPoint(local.X, local.Y);
                 // A press on a grip of the selected plot area resizes it.
                 if (selected && selectedElement is { } plotElement && ChartElementDragPlanner.CanResize(plotElement) &&
                     ChartElementDragPlanner.HitTestHandle(elementMap, plotElement, localPoint) is var plotGrip and not ChartResizeHandle.None &&
                     args.ClickCount < 2 &&
-                    TryBeginChartElementDrag(chart, elementMap, plotElement, localPoint, args, plotGrip))
+                    TryBeginChartElementDrag(chart, elementMap, plotElement, localPoint, args, plotGrip, scale))
                 {
                     args.Handled = true;
                     return;
@@ -187,7 +304,7 @@ public sealed partial class MainWindow
                 }
 
                 if (args.ClickCount >= 2 && selected && selectedElement is { } current &&
-                    elementMap.IsDoubleClickOnSelection(new LayoutPoint(local.X, local.Y), current))
+                    elementMap.IsDoubleClickOnSelection(localPoint, current))
                 {
                     ShowChartFormatPane(chart, current);
                     args.Handled = true;
@@ -196,7 +313,7 @@ public sealed partial class MainWindow
 
                 // Pressing on a draggable element and moving repositions it (Excel); a plain click never moves.
                 if (args.ClickCount < 2)
-                    TryBeginChartElementDrag(chart, elementMap, hit, localPoint, args, ChartResizeHandle.None);
+                    TryBeginChartElementDrag(chart, elementMap, hit, localPoint, args, ChartResizeHandle.None, scale);
 
                 SelectChartElement(chart, hit, elementMap);
                 args.Handled = true;
@@ -214,17 +331,39 @@ public sealed partial class MainWindow
         if (selected)
             WireChartDragMoveRelease(chart, container);
 
-        container.Children.Add(visual);
+        container.Children.Add(ScaleChartVisual(visual, width, height, scale));
         if (BuildWaterfallPointContextOverlay(chart, layout) is { } pointOverlay)
-            container.Children.Add(pointOverlay);
+        {
+            pointOverlay.Width = chartWidth;
+            pointOverlay.Height = chartHeight;
+            container.Children.Add(ScaleChartVisual(pointOverlay, width, height, scale, interactive: true));
+        }
         if (BuildPivotChartFieldButtonOverlay(chart) is { } fieldButtons)
             container.Children.Add(fieldButtons);
         if (selected && selectedElement is { } innerElement)
-            container.Children.Add(CreateChartElementHighlight(elementMap, innerElement));
+            container.Children.Add(ScaleChartVisual(CreateChartElementHighlight(elementMap, innerElement), width, height, scale));
         else if (selected)
             container.Children.Add(CreateChartSelectionAdorner(width, height));
 
         return container;
+    }
+
+    internal static LayoutPoint ToChartPoint(global::Avalonia.Point point, double scale) =>
+        new(point.X / scale, point.Y / scale);
+
+    private static Control ScaleChartVisual(Control visual, double width, double height, double scale, bool interactive = false)
+    {
+        if (Math.Abs(scale - 1) < 0.0001)
+            return visual;
+
+        return new Viewbox
+        {
+            Width = width,
+            Height = height,
+            Stretch = Stretch.Fill,
+            IsHitTestVisible = interactive,
+            Child = visual,
+        };
     }
 
     internal static ObjectDragKind ResolveChartHoverDragKind(
@@ -281,7 +420,8 @@ public sealed partial class MainWindow
     private void InsertChartFromSelection(
         ChartType chartType,
         ChartLineGrouping lineGrouping = ChartLineGrouping.Standard,
-        bool lineMarkers = false)
+        bool lineMarkers = false,
+        StockChartSubtype? stockSubtype = null)
     {
         if (!TryCommitPendingFormulaEdit())
             return;
@@ -293,6 +433,8 @@ public sealed partial class MainWindow
             chartType);
         if (lineGrouping != ChartLineGrouping.Standard || lineMarkers)
             command.WithLineSubtype(lineGrouping, lineMarkers);
+        if (stockSubtype is { } stock)
+            command.WithStockSubtype(stock);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {

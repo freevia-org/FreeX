@@ -1,11 +1,370 @@
 using FluentAssertions;
 using Free.Shared.Pdf;
+using Free.Shared.Pdf.Skia;
 using FreeX.Core.Model;
+using SkiaSharp;
 
 namespace FreeX.App.Services.Tests;
 
 public sealed class PortablePdfVectorDrawingTests
 {
+    [Theory]
+    [InlineData(10000)]
+    [InlineData(-10000)]
+    public void BuildWithPageSetup_WordArtWaveHorizontalGuideReachesPdf(int offset)
+    {
+        var workbook = new Workbook { Name = "Wave.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "   H   ",
+            WarpPreset = "textWave1", ShapeTextColor = new CellColor(230, 0, 0),
+            WarpAdjustValues = [new DrawingShapeAdjustValue("adj1", "val 0"),
+                new DrawingShapeAdjustValue("adj2", $"val {offset}")]
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var glyph = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfText>()).Single(text => text.Text == "H");
+        Math.Sign(glyph.HorizontalShear).Should().Be(-Math.Sign(offset));
+        glyph.HorizontalScale.Should().BeGreaterThan(0);
+        var pdf = System.Text.Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document));
+        pdf.Should().Contain(" Tm");
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        var plain = new PdfContentDocument([new PdfContentPage(document.Pages.Single().WidthPoints,
+            document.Pages.Single().HeightPoints, [glyph with { HorizontalShear = 0 }])]);
+        using var plainBitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(plain, dpi: 72).Single());
+        double Center(SKBitmap image, int top, int bottom)
+        {
+            var xs = new List<int>();
+            for (var y = top; y < bottom; y++)
+            for (var x = 0; x < image.Width; x++)
+            {
+                var pixel = image.GetPixel(x, y);
+                if (pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100) xs.Add(x);
+            }
+            return xs.Average();
+        }
+        // Compare upper and lower portions of the printed shape, using its baseline and font size.
+        var baseline = (int)Math.Round(document.Pages.Single().HeightPoints - glyph.Y);
+        var size = (int)Math.Round(glyph.FontSize);
+        double Shift(SKBitmap image) => Center(image, baseline - size / 4, baseline - size / 8) -
+                    Center(image, baseline - 3 * size / 4, baseline - 5 * size / 8);
+        var shift = Shift(bitmap!) - Shift(plainBitmap!);
+        (shift * Math.Sign(offset)).Should().BeGreaterThan(1);
+    }
+
+    [Fact]
+    public void SkiaWordArtTextRendersGradientAcrossGlyphs()
+    {
+        var text = new PdfText(20, 20, 36, PdfFontFace.Bold, new PdfColor(255, 0, 0), "MMMM")
+        {
+            FillGradient = new PdfLinearGradient(20, 20, 150, 20,
+                [new PdfGradientStop(0, new PdfColor(255, 0, 0)), new PdfGradientStop(1, new PdfColor(0, 0, 255))]),
+            StrokeColor = new PdfColor(0, 0, 0), StrokeWidth = 0.5
+        };
+        var document = new PdfContentDocument([new PdfContentPage(200, 80, [text])]);
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        bitmap.Should().NotBeNull();
+        var red = 0;
+        var blue = 0;
+        for (var y = 0; y < bitmap!.Height; y++)
+        for (var x = 0; x < bitmap.Width; x++)
+        {
+            var pixel = bitmap.GetPixel(x, y);
+            if (x < 55 && pixel.Red > 150 && pixel.Red > pixel.Blue + 60 && pixel.Green < 100) red++;
+            if (x > 110 && pixel.Blue > 150 && pixel.Blue > pixel.Red + 60 && pixel.Green < 100) blue++;
+        }
+        red.Should().BeGreaterThan(20);
+        blue.Should().BeGreaterThan(20);
+    }
+
+    [Theory]
+    [InlineData("textSlantUp")]
+    [InlineData("textSlantDown")]
+    [InlineData("textInflate")]
+    [InlineData("textDeflate")]
+    [InlineData("textInflateTop")]
+    [InlineData("textInflateBottom")]
+    [InlineData("textDeflateTop")]
+    [InlineData("textDeflateBottom")]
+    [InlineData("textTriangle")]
+    [InlineData("textTriangleInverted")]
+    [InlineData("textChevron")]
+    [InlineData("textChevronInverted")]
+    [InlineData("textFadeRight")]
+    [InlineData("textFadeLeft")]
+    [InlineData("textFadeUp")]
+    [InlineData("textFadeDown")]
+    [InlineData("textCurveUp")]
+    [InlineData("textCurveDown")]
+    [InlineData("textCanUp")]
+    [InlineData("textCanDown")]
+    [InlineData("textCascadeUp")]
+    [InlineData("textCascadeDown")]
+    [InlineData("textStop")]
+    [InlineData("textWave1")]
+    [InlineData("textWave2")]
+    [InlineData("textDoubleWave1")]
+    [InlineData("textWave4")]
+    [InlineData("textInflateCustom")]
+    [InlineData("textWaveCustom")]
+    [InlineData("textFadeUpCustom")]
+    public void BuildWithPageSetup_WordArtEnvelopeVariesGlyphHeightOrPosition(string preset)
+    {
+        var customGuide = preset is "textInflateCustom" or "textWaveCustom" or "textFadeUpCustom";
+        var customWave = preset == "textWaveCustom";
+        var customFade = preset == "textFadeUpCustom";
+        if (customGuide) preset = customWave ? "textWave1" : customFade ? "textFadeUp" : "textInflate";
+        var workbook = new Workbook { Name = "Envelope.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "MMMMMMMMMM",
+            WarpPreset = preset, ShapeTextColor = new CellColor(230, 0, 0),
+            WarpAdjustValues = customGuide
+                ? [new DrawingShapeAdjustValue(customWave ? "adj1" : "adj", "val 0")] : null
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var groups = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .Where(group => group.Ops.OfType<PdfText>().Any()).ToArray();
+        groups.Should().HaveCount(10);
+        var glyphs = groups.SelectMany(group => group.Ops.OfType<PdfText>()).ToArray();
+        if (!customGuide && preset is not ("textFadeUp" or "textFadeDown"))
+            glyphs.Select(glyph => glyph.Y).Distinct().Count().Should().BeGreaterThan(2);
+        if (customGuide)
+            glyphs.Select(glyph => glyph.FontSize).Distinct().Should().ContainSingle();
+        else if (preset.StartsWith("textInflate", StringComparison.Ordinal) || preset.StartsWith("textDeflate", StringComparison.Ordinal))
+        {
+            var edge = glyphs[0].FontSize;
+            var center = glyphs[4].FontSize;
+            if (preset.StartsWith("textInflate", StringComparison.Ordinal)) center.Should().BeGreaterThan(edge);
+            else center.Should().BeLessThan(edge);
+        }
+        else if (preset.StartsWith("textTriangle", StringComparison.Ordinal))
+            glyphs[4].FontSize.Should().BeGreaterThan(glyphs[0].FontSize);
+        else if (preset == "textChevron") glyphs[4].Y.Should().BeGreaterThan(glyphs[0].Y);
+        else if (preset == "textChevronInverted") glyphs[4].Y.Should().BeLessThan(glyphs[0].Y);
+        else if (preset == "textFadeRight") glyphs[0].FontSize.Should().BeGreaterThan(glyphs[^1].FontSize);
+        else if (preset == "textFadeLeft") glyphs[0].FontSize.Should().BeLessThan(glyphs[^1].FontSize);
+        else if (preset == "textFadeUp")
+        {
+            glyphs[0].HorizontalShear.Should().BeGreaterThan(0);
+            glyphs[^1].HorizontalShear.Should().BeLessThan(0);
+        }
+        else if (preset == "textFadeDown")
+        {
+            glyphs[0].HorizontalShear.Should().BeLessThan(0);
+            glyphs[^1].HorizontalShear.Should().BeGreaterThan(0);
+        }
+        else if (preset == "textStop") glyphs[4].FontSize.Should().BeGreaterThan(glyphs[0].FontSize);
+        else if (preset == "textCanUp") glyphs[4].Y.Should().BeGreaterThan(glyphs[0].Y);
+        else if (preset == "textCanDown") glyphs[4].Y.Should().BeLessThan(glyphs[0].Y);
+        else if (preset == "textCascadeUp") glyphs[0].FontSize.Should().BeGreaterThan(glyphs[^1].FontSize);
+        else if (preset == "textCascadeDown") glyphs[0].FontSize.Should().BeLessThan(glyphs[^1].FontSize);
+        else if (preset == "textCurveUp") glyphs[0].FontSize.Should().BeLessThan(glyphs[^1].FontSize);
+        else if (preset == "textCurveDown") glyphs[0].FontSize.Should().BeGreaterThan(glyphs[^1].FontSize);
+        else if (preset is "textWave1" or "textWave2" or "textDoubleWave1" or "textWave4")
+            (glyphs.Max(glyph => glyph.FontSize) - glyphs.Min(glyph => glyph.FontSize)).Should().BeLessThan(0.000001);
+        else if (preset == "textSlantUp") glyphs[0].Y.Should().BeLessThan(glyphs[^1].Y);
+        else glyphs[0].Y.Should().BeGreaterThan(glyphs[^1].Y);
+        if (customWave)
+            (glyphs.Max(glyph => glyph.Y) - glyphs.Min(glyph => glyph.Y)).Should().BeLessThan(0.000001);
+        if (customFade)
+            glyphs.Should().OnlyContain(glyph => glyph.HorizontalShear == 0);
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        bitmap!.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100).Should().BeGreaterThan(50);
+    }
+
+    [Theory]
+    [InlineData("textDeflateInflate", 3)]
+    [InlineData("textDeflateInflateDeflate", 5)]
+    public void BuildWithPageSetup_WordArtMultilineUsesInteriorEnvelopePaths(string preset, int lineCount)
+    {
+        var workbook = new Workbook { Name = "Multiline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true,
+            ShapeText = string.Join("\n", Enumerable.Repeat("MMMMMMMM", lineCount)),
+            WarpPreset = preset, ShapeTextColor = new CellColor(230, 0, 0)
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var glyphs = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfText>()).ToArray();
+        glyphs.Should().HaveCount(8 * lineCount);
+        glyphs.Select(glyph => Math.Round(glyph.Y, 1)).Distinct().Count().Should().BeGreaterThan(lineCount);
+        glyphs.Select(glyph => Math.Round(glyph.FontSize, 2)).Distinct().Count().Should().BeGreaterThan(1);
+        PortablePdfWriter.WriteToBytes(document).Should().NotBeEmpty();
+    }
+
+    [Theory]
+    [InlineData("textArchUp")]
+    [InlineData("textArchDown")]
+    [InlineData("textCircle")]
+    [InlineData("textArchUpPour")]
+    [InlineData("textArchDownPour")]
+    [InlineData("textCirclePour")]
+    [InlineData("textRingInside")]
+    [InlineData("textRingOutside")]
+    [InlineData("textButton")]
+    [InlineData("textButtonPour")]
+    [InlineData("textWave1")]
+    public void BuildWithPageSetup_WordArtWarpEmitsCurvedScaledText(string preset)
+    {
+        var workbook = new Workbook { Name = "Warp.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "FreeX Warp",
+            WarpPreset = preset, ShapeTextColor = new CellColor(230, 0, 0)
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var glyphs = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .Where(group => group.Ops.OfType<PdfText>().Any()).ToArray();
+        glyphs.Should().HaveCount(9);
+        glyphs.SelectMany(group => group.Ops.OfType<PdfText>()).Should().OnlyContain(text => text.HorizontalScale > 0);
+        if (FreeX.App.Presentation.Text.WordArtWarpPlanner.IsCircular(preset) ||
+            FreeX.App.Presentation.Text.WordArtWarpPlanner.IsButton(preset))
+            glyphs.Select(group => group.RotationDegrees).Distinct().Count().Should().BeGreaterThan(2);
+        else
+            glyphs.Select(group => group.RotationDegrees).Should().OnlyContain(angle => angle == 0);
+        glyphs.Select(group => group.CenterY).Distinct().Count().Should().BeGreaterThan(2);
+        var pdf = System.Text.Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document));
+        pdf.Should().Contain(" Tm");
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, dpi: 72).Single());
+        bitmap.Should().NotBeNull();
+        bitmap!.Pixels.Count(pixel => pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100).Should().BeGreaterThan(50);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_WordArtPreservesOutlineAndNoFill()
+    {
+        var workbook = new Workbook { Name = "WordArt.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100,
+            Kind = DrawingShapeKind.Rectangle, IsWordArt = true, ShapeText = "Outline",
+            ShapeTextHasNoFill = true, ShapeTextOutlineColor = new CellColor(12, 34, 56),
+            ShapeTextOutlineWidthPoints = 1
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var text = document.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>()).Single(t => t.Text == "Outline");
+        text.FillText.Should().BeFalse();
+        text.StrokeColor.Should().Be(new PdfColor(12, 34, 56));
+        text.StrokeWidth.Should().BeGreaterThan(0);
+        var pdf = System.Text.Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document));
+        pdf.Should().Contain("1 Tr");
+
+        var shape = sheet.DrawingShapes[0];
+        shape.ShapeTextOutlineWidthPoints = 8;
+        var thickText = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>()).Single(t => t.Text == "Outline");
+        thickText.StrokeWidth.Should().BeApproximately(text.StrokeWidth * 8, 0.001);
+        shape.ShapeTextHasNoFill = false;
+        shape.ShapeTextColor = new CellColor(20, 40, 60);
+        shape.ShapeTextGradientEndColor = new CellColor(100, 120, 140);
+        shape.ShapeTextGradientAngle = 0;
+        var gradientDocument = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var gradientText = gradientDocument.Pages.Single().Ops.OfType<PdfClipGroup>()
+            .SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>()).Single(t => t.Text == "Outline");
+        gradientText.FillGradient.Should().NotBeNull();
+        gradientText.FillGradient!.StartY.Should().BeApproximately(gradientText.FillGradient.EndY, 0.001);
+        var gradientPdf = System.Text.Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(gradientDocument));
+        gradientPdf.Should().Contain("/Pattern cs").And.Contain("/ShadingType 2");
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_ShapeTextPreservesRunStyles()
+    {
+        var workbook = new Workbook { Name = "ShapeText.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.DrawingShapes.Add(new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 260, Height = 100, Kind = DrawingShapeKind.Rectangle,
+            ShapeTextDocument = new DrawingShapeTextDocument(
+            [
+                new DrawingShapeTextParagraph(
+                [
+                    new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ",
+                        style: new DrawingShapeTextRunStyle(FontFamily: "Cambria", FontSizePoints: 18, Bold: true)),
+                    new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic",
+                        style: new DrawingShapeTextRunStyle(Italic: true, Color: new CellColor(12, 34, 56)))
+                ], DrawingShapeTextHAlign.Right)
+            ])
+        });
+        var groups = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops.OfType<PdfClipGroup>().SelectMany(clip => clip.Ops.OfType<PdfRotationGroup>());
+        var texts = groups.SelectMany(group => group.Ops.OfType<PdfClipGroup>())
+            .SelectMany(clip => clip.Ops.OfType<PdfText>()).ToArray();
+        texts.Should().Contain(t => t.Text.Trim() == "Bold" && t.FontFamily == "Cambria" && t.Face == PdfFontFace.Bold);
+        texts.Should().Contain(t => t.Text == "italic" && t.Color == new PdfColor(12, 34, 56) && t.Face == PdfFontFace.Italic);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_TextBoxPreservesFormattingAndRotation()
+    {
+        var workbook = new Workbook { Name = "TextBoxFormatting.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.TextBoxes.Add(new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 3, 2), Width = 180, Height = 80,
+            Text = "Formatted note", TextFontFamily = "Cambria", TextFontSizePoints = 18,
+            TextBold = true, TextItalic = true, TextColor = new CellColor(12, 34, 56),
+            TextHAlign = DrawingShapeTextHAlign.Right, TextVAnchor = DrawingShapeTextVAnchor.Bottom,
+            RotationDegrees = 45, FlipHorizontal = true
+        });
+        var pageOps = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops;
+        var ops = pageOps.SelectMany(op => op is PdfClipGroup clip ? clip.Ops : new[] { op })
+            .OfType<PdfRotationGroup>().Where(g => g.RotationDegrees == 45).ToArray();
+        ops.Should().Contain(g => g.FlipH);
+        var texts = ops.SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(g => g.Ops.OfType<PdfText>()).ToArray();
+        string.Join(" ", texts.Select(t => t.Text)).Should().Be("Formatted note");
+        var text = texts[0];
+        text.FontFamily.Should().Be("Cambria");
+        text.Color.Should().Be(new PdfColor(12, 34, 56));
+        text.Face.Should().Be(PdfFontFace.BoldItalic);
+    }
+
     [Fact]
     public void BuildWithPageSetup_EmitsChartAndTextBoxVectorOpsFromSharedPrintLayout()
     {
@@ -16,6 +375,7 @@ public sealed class PortablePdfVectorDrawingTests
         sheet.Charts.Add(new ChartModel
         {
             Type = ChartType.Column,
+            ShowLegend = false,
             DataRange = GridRange.Parse("A1:B4", sheet.Id),
             Title = "Vector chart title",
             Left = 24,
@@ -75,6 +435,9 @@ public sealed class PortablePdfVectorDrawingTests
         sheet.Charts.Add(new ChartModel
         {
             Type = ChartType.Line,
+            ShowLegend = false,
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true,
             DataRange = GridRange.Parse("A1:B4", sheet.Id),
             Title = "Line vector chart",
             Left = 24,
@@ -94,20 +457,22 @@ public sealed class PortablePdfVectorDrawingTests
         var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, exportPlan);
         var ops = document.Pages.Should().ContainSingle().Subject.Ops;
 
-        ops.OfType<PdfLine>()
-            .Where(line => line.Color == new PdfColor(192, 0, 0))
+        ops.OfType<PdfPath>()
+            .Where(path => path.StrokeColor == new PdfColor(192, 0, 0))
+            .SelectMany(path => path.Contours)
+            .Sum(contour => contour.Segments.Count)
             .Should()
-            .HaveCount(2, "three source values should produce two vector line plot segments");
+            .Be(2, "three source values should produce two connected vector line plot segments");
     }
 
     [Fact]
-    public void AddVectorDrawingOps_BuildsPageInvariantChartDependenciesOnceOutsideChartLoop()
+    public void AddVectorDrawingOps_ResolvesPaletteOnceAndAccessorPerChart()
     {
         var source = File.ReadAllText(RepositoryFileLocator.Find(
             "src", "FreeX.App.Services", "WorkbookPdfContentBuilder.cs"));
         var vectorStart = source.IndexOf("private static void AddVectorDrawingOps(", StringComparison.Ordinal);
-        var plotStart = source.IndexOf("private static void AddChartPlotOps(", StringComparison.Ordinal);
-        var barStart = source.IndexOf("private static void AddChartBarOps(", StringComparison.Ordinal);
+        var plotStart = source.IndexOf("private static bool AddChartPlotOps(", StringComparison.Ordinal);
+        var barStart = source.IndexOf("private static void AddChartPlotAreaBackgroundOps(", StringComparison.Ordinal);
 
         vectorStart.Should().BeGreaterThanOrEqualTo(0);
         plotStart.Should().BeGreaterThan(vectorStart);
@@ -117,11 +482,12 @@ public sealed class PortablePdfVectorDrawingTests
         var plotBlock = source[plotStart..barStart];
         vectorBlock.Should().Contain("if (layout.Charts.Count > 0)",
             "pages without charts must not allocate chart-only rendering dependencies");
-        vectorBlock.Split("BuildChartCellAccessor(workbook, sheet)").Should().HaveCount(2,
-            "one page should create one accessor even when it renders multiple charts");
+        vectorBlock.Should().NotContain("BuildChartCellAccessor(",
+            "the accessor depends on each chart's data range");
         vectorBlock.Split("BuildExcelSeriesPalette(workbook.Theme)").Should().HaveCount(2,
             "one page should resolve one theme palette even when it renders multiple charts");
-        plotBlock.Should().NotContain("BuildChartCellAccessor(");
+        plotBlock.Split("BuildChartCellAccessor(workbook, chart)").Should().HaveCount(2,
+            "each chart needs an accessor for its own data range");
         plotBlock.Should().NotContain("BuildExcelSeriesPalette(");
     }
 

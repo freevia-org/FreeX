@@ -73,6 +73,10 @@ public sealed class PageContentRenderModelBuilderScalePercentTests
             baseline.ColumnHeadings[0].Bounds.Width * 0.4, 0.01);
         scaled.RowHeadings[0].Bounds.Height.Should().BeApproximately(
             baseline.RowHeadings[0].Bounds.Height * 0.4, 0.01);
+        scaled.ColumnHeadings[0].FontSize.Should().BeApproximately(baseline.ColumnHeadings[0].FontSize * 0.4, 0.01);
+        scaled.RowHeadings[0].FontSize.Should().BeApproximately(baseline.RowHeadings[0].FontSize * 0.4, 0.01);
+        var headingText = PrintPreviewInstructionBuilder.Build(scaled).Instructions.Single(i => i.Text == "A");
+        headingText.Font.FontSize.Should().BeApproximately(scaled.ColumnHeadings[0].FontSize, 0.01);
     }
 
     [Fact]
@@ -207,6 +211,7 @@ public sealed class PageContentRenderModelBuilderScalePercentTests
         var (workbook, sheet) = CreateWorkbook("Budget.xlsx");
         sheet.Name = "Sheet1";
         sheet.PageHeader = new WorksheetHeaderFooter("&F", "", "");
+        sheet.HeaderFooterScaleWithDocument = false;
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("a"));
 
         var baseline = BuildFirstPage(workbook, sheet)!;
@@ -216,11 +221,23 @@ public sealed class PageContentRenderModelBuilderScalePercentTests
         var scaled = BuildFirstPage(workbook, sheet)!;
         var scaledRun = scaled.HeaderRuns.Single(r => r.Text == "Budget.xlsx");
 
-        // Excel never scales header/footer text with Page Setup > Scaling -- only the printed sheet
-        // body does. Mirrors the source desktop print renderer's ScaleTransform, which is pushed only
-        // around the content area and never around the header/footer draw calls.
+        // With Scale with document unchecked, header and footer text retains its authored size.
         scaledRun.Bounds.Should().Be(baseRun.Bounds);
         scaledRun.TextOrigin.Should().Be(baseRun.TextOrigin);
+    }
+
+    [Fact]
+    public void HeaderFooterTextScalesWhenScaleWithDocumentIsEnabled()
+    {
+        var (workbook, sheet) = CreateWorkbook("Budget.xlsx");
+        sheet.PageHeader = new WorksheetHeaderFooter("&F", "", "");
+        sheet.HeaderFooterScaleWithDocument = true;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("a"));
+
+        var baseline = BuildFirstPage(workbook, sheet)!.HeaderRuns.Single().TextSpans!.Single().Font.FontSize;
+        sheet.ScaleToFit = new WorksheetScaleToFit(30, null, null);
+        var scaled = BuildFirstPage(workbook, sheet)!.HeaderRuns.Single().TextSpans!.Single().Font.FontSize;
+        scaled.Should().BeApproximately(baseline * 0.3, 0.0001);
     }
 
     [Fact]

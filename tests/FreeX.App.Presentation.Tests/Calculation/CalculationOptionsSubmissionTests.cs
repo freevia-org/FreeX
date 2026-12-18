@@ -94,6 +94,7 @@ public sealed class CalculationOptionsSubmissionTests
             new CalculationRecalculationOperations(
                 () => recalculationCount++,
                 () => recalculationCount++,
+                () => recalculationCount++,
                 () => recalculationCount++));
         var submission = new CalculationOptionsSubmission(
             WorkbookCalculationMode.Manual,
@@ -176,6 +177,7 @@ public sealed class CalculationOptionsSubmissionTests
                 return new CalculationCommandExecutionResult(result.Success, result.ErrorMessage);
             },
             new CalculationRecalculationOperations(
+                () => recalculationCount++,
                 () => recalculationCount++,
                 () => recalculationCount++,
                 () => recalculationCount++));

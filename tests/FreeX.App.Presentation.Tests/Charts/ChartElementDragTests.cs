@@ -2,6 +2,7 @@ using FluentAssertions;
 using Free.Shared.Drawing;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Selection;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 using static FreeX.App.Presentation.Tests.Charts.ChartLayoutTestData;
 
@@ -40,6 +41,7 @@ public sealed class ChartElementDragTests
                  {
                      ChartElementKind.ChartTitle, ChartElementKind.Legend, ChartElementKind.PlotArea,
                      ChartElementKind.CategoryAxisTitle, ChartElementKind.ValueAxisTitle, ChartElementKind.DataLabels,
+                     ChartElementKind.SecondaryAxisTitle,
                  })
         {
             ChartElementDragPlanner.IsDraggable(new ChartElementRef(kind)).Should().BeTrue(kind.ToString());
@@ -110,6 +112,28 @@ public sealed class ChartElementDragTests
         var s2 = ChartElementDragPlanner.Begin(chart, map, value, Center(map.GetHighlightBounds(value)[0]))!;
         s2.Update(new LayoutPoint(Center(s2.StartBounds).X + 20, Center(s2.StartBounds).Y + 10));
         s2.Complete()!.YAxisTitleLayout.Should().NotBeNull();
+    }
+
+    [Fact]
+    public void Secondary_axis_title_drag_and_reset_use_its_own_layout()
+    {
+        var (chart, _, map) = Build(configure: c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.SecondaryAxisTitle = "Growth";
+            c.SecondaryAxisTitleRotation = 1800000;
+        });
+        var element = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
+        var start = map.GetHighlightBounds(element)[0];
+        var drag = ChartElementDragPlanner.Begin(chart, map, element, Center(start))!;
+        drag.Update(new LayoutPoint(Center(start).X - 20, Center(start).Y + 15));
+        var options = drag.Complete()!;
+        options.SecondaryAxisTitleLayout.Should().NotBeNull();
+        options.SecondaryAxisTitleLayout!.XMode.Should().Be("edge");
+        options.YAxisTitleLayout.Should().BeNull();
+        var reset = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowResetPosition, "");
+        reset!.ClearManualLayouts.Should().Be(ChartManualLayoutTargets.SecondaryAxisTitle);
     }
 
     [Fact]
@@ -200,6 +224,33 @@ public sealed class ChartElementDragTests
         format.Layout.Y.Should().BeApproximately(12 / H, 1e-5);
     }
 
+    [Theory]
+    [InlineData("edge", "factor")]
+    [InlineData("factor", "edge")]
+    public void Redragging_a_mixed_mode_data_label_preserves_both_modes(string xMode, string yMode)
+    {
+        var (chart, _, _) = Build(configure: c => c.ShowDataLabels = true);
+        chart.PointDataLabelFormats =
+        [
+            new ChartPointDataLabelFormat(0, 1)
+            {
+                Layout = new ChartManualLayoutModel { XMode = xMode, YMode = yMode, X = 0.1, Y = 0.1 }
+            }
+        ];
+        var request = Request(chart, ["Q1", "Q2", "Q3"],
+            [Series(0, "North", 10, 20, 30), Series(1, "South", 5, 15, 25)], Inset).WithChartSize(W, H);
+        var layout = ChartLayoutEngine.Layout(request);
+        var map = ChartElementMapPlanner.Plan(chart, layout, W, H, request.TextMeasurer);
+        var box = layout.DataLabels.First(l => l.SeriesIndex == 0 && l.PointIndex == 1);
+        var session = ChartElementDragPlanner.Begin(chart, map, ChartElementRef.ForDataLabels(0), box.Bounds.Center)!;
+        session.Update(new LayoutPoint(box.Bounds.Center.X + 8, box.Bounds.Center.Y + 12));
+        var updated = session.Complete()!.PointDataLabelFormats!.Single().Layout!;
+        updated.XMode.Should().Be(xMode);
+        updated.YMode.Should().Be(yMode);
+        updated.X.Should().BeApproximately(xMode == "edge" ? session.CurrentBounds.Left / W : 0.1 + 8 / W, 1e-6);
+        updated.Y.Should().BeApproximately(yMode == "edge" ? session.CurrentBounds.Top / H : 0.1 + 12 / H, 1e-6);
+    }
+
     [Fact]
     public void Data_label_drag_off_a_label_does_not_start()
     {
@@ -231,6 +282,22 @@ public sealed class ChartElementDragTests
     }
 
     [Fact]
+    public void Manual_plot_size_and_legend_position_can_specify_only_one_axis()
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.Right;
+            c.LegendLayout = new ChartManualLayoutModel { YMode = "edge", Y = .5 };
+            c.PlotAreaLayout = new ChartManualLayoutModel { LayoutTarget = "inner", Width = .5 };
+        });
+        var request = Request(chart, ["Q1", "Q2"], [Series(0, "North", 10, 20)], Inset).WithChartSize(W, H);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.PlotArea.Width.Should().BeApproximately(W * .5, 1e-4);
+        layout.Legend.Bounds.Top.Should().BeApproximately(H * .5, 1e-4);
+    }
+
+    [Fact]
     public void Manual_layouts_are_ignored_when_chart_size_is_unknown()
     {
         var chart = Chart(ChartType.Column, c =>
@@ -238,6 +305,31 @@ public sealed class ChartElementDragTests
         var request = Request(chart, ["Q1"], [Series(0, "North", 10)], Inset);
 
         ChartLayoutEngine.Layout(request).PlotArea.Should().Be(Inset.ToRect());
+    }
+
+    [Theory]
+    [InlineData("edge", "factor")]
+    [InlineData("factor", "edge")]
+    public void Manual_data_label_resolves_each_coordinate_mode(string xMode, string yMode)
+    {
+        var chart = Chart(ChartType.Column, c => c.ShowDataLabels = true);
+        var request = Request(chart, ["Q1", "Q2"], [Series(0, "North", 10, 20)], Inset).WithChartSize(W, H);
+        var original = ChartLayoutEngine.Layout(request).DataLabels[1];
+        chart.PointDataLabelFormats =
+        [
+            new ChartPointDataLabelFormat(0, 1)
+            {
+                Layout = new ChartManualLayoutModel { XMode = xMode, YMode = yMode, X = 0.1, Y = 0.1 }
+            }
+        ];
+
+        var moved = ChartLayoutEngine.Layout(request).DataLabels[1];
+        var expectedX = xMode == "edge" ? W * 0.1 : original.Bounds.Left + W * 0.1;
+        var expectedY = yMode == "edge" ? H * 0.1 : original.Bounds.Top + H * 0.1;
+        moved.Bounds.Left.Should().BeApproximately(expectedX, 1e-6);
+        moved.Bounds.Top.Should().BeApproximately(expectedY, 1e-6);
+        moved.Anchor.X.Should().BeApproximately(original.Anchor.X + expectedX - original.Bounds.Left, 1e-6);
+        moved.Anchor.Y.Should().BeApproximately(original.Anchor.Y + expectedY - original.Bounds.Top, 1e-6);
     }
 
     [Fact]

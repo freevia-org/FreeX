@@ -3,7 +3,7 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>Replaces a shape's plain text and supports undo.</summary>
-public sealed class SetDrawingShapeTextCommand(SheetId sheetId, Guid shapeId, string? text) : IWorkbookCommand
+public sealed class SetDrawingShapeTextCommand(SheetId sheetId, Guid shapeId, string? text, bool preserveFormatting = false) : IWorkbookCommand
 {
     private string? _previousText;
     private DrawingShapeTextDocument? _previousDocument;
@@ -24,7 +24,10 @@ public sealed class SetDrawingShapeTextCommand(SheetId sheetId, Guid shapeId, st
             return new CommandOutcome(true, IsNoOp: true);
         _previousText = shape.ShapeText;
         _previousDocument = shape.ShapeTextDocument;
-        shape.ShapeText = text;
+        if (preserveFormatting && _previousDocument is { } document)
+            shape.ShapeTextDocument = document.WithPlainText(text ?? string.Empty);
+        else
+            shape.ShapeText = text;
         _applied = true;
         return new CommandOutcome(true, AffectedCells: [shape.Anchor]);
     }

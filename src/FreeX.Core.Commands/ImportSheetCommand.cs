@@ -38,7 +38,8 @@ public sealed class ImportSheetCommand : IWorkbookCommand, IEstimatesMemory
         SheetId targetSheetId,
         CellAddress destination,
         Sheet sourceSheet,
-        (uint RowCount, uint ColCount)? previousExtent = null)
+        (uint RowCount, uint ColCount)? previousExtent = null,
+        bool preserveSourceOrigin = false)
     {
         _targetSheetId = targetSheetId;
         _destination = destination;
@@ -52,12 +53,14 @@ public sealed class ImportSheetCommand : IWorkbookCommand, IEstimatesMemory
             return;
         }
 
-        _sourceRowCount = usedRange.Value.RowCount;
-        _sourceColCount = usedRange.Value.ColCount;
+        var sourceRow = preserveSourceOrigin ? 1u : usedRange.Value.Start.Row;
+        var sourceCol = preserveSourceOrigin ? 1u : usedRange.Value.Start.Col;
+        _sourceRowCount = usedRange.Value.End.Row - sourceRow + 1;
+        _sourceColCount = usedRange.Value.End.Col - sourceCol + 1;
         _sourceCells = sourceSheet.EnumerateCells()
             .Select(c => (
-                RowOffset: c.Address.Row - usedRange.Value.Start.Row,
-                ColOffset: c.Address.Col - usedRange.Value.Start.Col,
+                RowOffset: c.Address.Row - sourceRow,
+                ColOffset: c.Address.Col - sourceCol,
                 Cell: c.Cell.Clone()))
             .ToList();
     }
@@ -75,6 +78,24 @@ public sealed class ImportSheetCommand : IWorkbookCommand, IEstimatesMemory
         var targetSheet = ctx.GetSheet(_targetSheetId);
         var targetCells = BuildTargetCells();
         var clearAddresses = BuildClearAddresses();
+        if (_previousExtent is { } previous)
+        {
+            // Delimited imports omit unquoted empty fields. On refresh, clear old values
+            // where the new source is blank even when the overall rectangle has not shrunk.
+            var written = targetCells.Select(entry => entry.Address).ToHashSet();
+            foreach (var (address, _) in targetSheet.EnumerateCells())
+            {
+                if (address.Row < _destination.Row || address.Col < _destination.Col)
+                    continue;
+
+                var row = address.Row - _destination.Row;
+                var col = address.Col - _destination.Col;
+                if (row < Math.Min(previous.RowCount, _sourceRowCount)
+                    && col < Math.Min(previous.ColCount, _sourceColCount)
+                    && !written.Contains(address))
+                    clearAddresses.Add(address);
+            }
+        }
 
         foreach (var (address, _) in targetCells)
         {
@@ -117,6 +138,8 @@ public sealed class ImportSheetCommand : IWorkbookCommand, IEstimatesMemory
             _snapshot.Add((address, oldCell, oldStyleOnly));
 
             targetSheet.ClearCell(address);
+            if (oldCell is not null && oldCell.StyleId != StyleId.Default)
+                targetSheet.SetStyleOnly(address.Row, address.Col, oldCell.StyleId);
             affected.Add(address);
         }
 

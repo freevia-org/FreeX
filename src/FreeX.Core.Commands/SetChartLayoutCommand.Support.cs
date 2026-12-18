@@ -82,7 +82,8 @@ public sealed partial class SetChartLayoutCommand
         chart.XAxisLabelAngle = 0;
         chart.XAxisLabelSkip = 0;
         chart.XAxisTickMarkSkip = 0;
-        chart.XAxisLabelOffset = 0;
+        chart.XAxisLabelOffset = 100;
+        chart.XAxisLabelAlignment = ChartAxisLabelAlignment.Center;
         chart.XAxisLineColor = null;
         chart.XAxisLineThickness = 1;
     }
@@ -234,10 +235,21 @@ public sealed partial class SetChartLayoutCommand
 
     private static void RestoreLayout(ChartModel chart, ChartLayoutOptions snapshot)
     {
+        snapshot.XAxisPosition?.Apply(chart, true);
+        snapshot.YAxisPosition?.Apply(chart, false);
+        snapshot.SecondaryAxisPosition?.Apply(chart, false, true);
+        snapshot.XAxisDisplayUnits?.Apply(chart, true);
+        snapshot.YAxisDisplayUnits?.Apply(chart, false);
+        snapshot.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         chart.Title = snapshot.Title;
         chart.XAxisTitle = snapshot.XAxisTitle;
         chart.YAxisTitle = snapshot.YAxisTitle;
         chart.SecondaryAxisTitle = snapshot.SecondaryAxisTitle;
+        chart.SecondaryAxisTitleLayout = snapshot.SecondaryAxisTitleLayout;
+        chart.SecondaryAxisTitleVerbatimXml = snapshot.SecondaryAxisTitleVerbatimXml;
+        chart.SecondaryAxisTitleFontSize = snapshot.SecondaryAxisTitleFontSize;
+        chart.SecondaryAxisLabelFontSize = snapshot.SecondaryAxisLabelFontSize;
+        chart.SecondaryAxisLabelAngle = snapshot.SecondaryAxisLabelAngle;
         chart.TitleLayout = snapshot.TitleLayout;
         chart.LegendLayout = snapshot.LegendLayout;
         chart.PlotAreaLayout = snapshot.PlotAreaLayout;
@@ -293,7 +305,8 @@ public sealed partial class SetChartLayoutCommand
         chart.XAxisLabelAngle = snapshot.XAxisLabelAngle ?? 0;
         chart.XAxisLabelSkip = snapshot.XAxisLabelSkip ?? 0;
         chart.XAxisTickMarkSkip = snapshot.XAxisTickMarkSkip ?? 0;
-        chart.XAxisLabelOffset = snapshot.XAxisLabelOffset ?? 0;
+        chart.XAxisLabelOffset = snapshot.XAxisLabelOffset ?? 100;
+        chart.XAxisLabelAlignment = snapshot.XAxisLabelAlignment ?? ChartAxisLabelAlignment.Center;
         chart.XAxisLineColor = snapshot.XAxisLineColor;
         chart.XAxisLineThickness = snapshot.XAxisLineThickness ?? 1;
         chart.YAxisMinimum = snapshot.YAxisMinimum;
@@ -366,6 +379,10 @@ public sealed partial class SetChartLayoutCommand
         chart.TrendlineThickness = snapshot.TrendlineThickness ?? 1.5;
         chart.TrendlineDashStyle = snapshot.TrendlineDashStyle ?? ChartLineDashStyle.Dash;
         chart.ShowErrorBars = snapshot.ShowErrorBars ?? false;
+        chart.ErrorBarPlusRangeFormula = snapshot.ErrorBarRanges?.PlusFormula;
+        chart.ErrorBarMinusRangeFormula = snapshot.ErrorBarRanges?.MinusFormula;
+        chart.ErrorBarPlusRangeCacheXml = snapshot.ErrorBarRanges?.PlusCacheXml;
+        chart.ErrorBarMinusRangeCacheXml = snapshot.ErrorBarRanges?.MinusCacheXml;
         chart.ErrorBarKind = snapshot.ErrorBarKind ?? ChartErrorBarKind.StandardError;
         chart.ErrorBarDirection = snapshot.ErrorBarDirection ?? ChartErrorBarDirection.Both;
         chart.ErrorBarValue = snapshot.ErrorBarValue ?? 5;

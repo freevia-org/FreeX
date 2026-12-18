@@ -113,6 +113,15 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
         {
             nameof(ChartClipboardPixelTests),
             nameof(DrawingClipboardTextPixelTests),
+            "PrintBorderDashPixelTests",
+            "MergedBorderPerimeterPixelTests",
+            "PrintPreviewPicturePixelTests",
+            "QuickAnalysisPreviewPixelTests",
+            "AdvancedChartFamilyPixelTests",
+            "ConditionalIconCellPixelTests",
+            "ConditionalDataBarCellPixelTests",
+            "FormulaTraceMarkerPixelTests",
+            "WorksheetBackgroundPixelTests",
         }).ToHashSet(StringComparer.Ordinal);
         var captureProjectDirectory = Path.GetDirectoryName(RepoFile(
             "tests", "FreeX.App.Avalonia.CaptureTests", "CaptureTests.Shared.props"))!;
@@ -131,7 +140,12 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
             "tests", "FreeX.App.Avalonia.Tests", "FreeX.App.Avalonia.Tests.csproj"),
             "FullyQualifiedName!~",
             '&');
-        mainFilter.Should().BeEquivalentTo(expectedFilters);
+        mainFilter.Should().BeEquivalentTo(expectedFilters.Concat(new[]
+        {
+            "PrintPreviewPicturePixelTests",
+            "QuickAnalysisPreviewPixelTests",
+            "AdvancedChartFamilyPixelTests",
+        }));
     }
 
     [Theory]
@@ -158,8 +172,9 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
                 "FreeX.App.Avalonia.CaptureTests*.csproj")
             .Where(file => ReadFilterTerms(file, "FullyQualifiedName~", '|').Contains(filterTerm, StringComparer.Ordinal))
             .ToArray();
+        var expectedBatch = filterTerm == "CaptureGridRange_WritesPngAndJsonLog_ForNewWorkbook" ? 8 : 6;
         routedProjects.Should().ContainSingle()
-            .Which.Should().EndWith("FreeX.App.Avalonia.CaptureTests.Batch6.csproj");
+            .Which.Should().EndWith($"FreeX.App.Avalonia.CaptureTests.Batch{expectedBatch}.csproj");
 
         var skiaHost = File.ReadAllText(RepoFile(
             "tests", "FreeX.App.Avalonia.CaptureTests", "Batch6HeadlessTestApp.cs"));

@@ -321,6 +321,65 @@ public sealed class AvaloniaRibbonRendererTests
     });
 
     [Fact]
+    public Task FreeXHomeTab_DefaultWindowWidth_KeepsEveryGroupInsideTheRibbonViewport() => RunOnUiThread(() =>
+    {
+        const double defaultWindowWidth = 1120;
+        var content = AvaloniaRibbonRenderer.BuildTabContent(
+            FreeX.Ribbon.Definitions.HomeRibbonDefinition.HomeTab(),
+            registry: null,
+            options: new AvaloniaRibbonRendererOptions(EnableIntermediateGroupPresentations: true));
+        var window = new Window { Width = defaultWindowWidth, Height = 200, Content = content };
+        window.Show();
+        try
+        {
+            Layout(window, defaultWindowWidth);
+            var panel = FindAdaptivePanel(content);
+            var overflowingGroups = panel.Children.OfType<Control>()
+                .Where(child => IsAdaptiveGroupHost(child) && child.IsVisible && child.Bounds.Right > panel.Bounds.Width + 0.5)
+                .Select(child => $"{GetHostGroup(child).Header} ends at {child.Bounds.Right:0.##}px")
+                .ToArray();
+
+            Assert.Empty(overflowingGroups);
+        }
+        finally
+        {
+            window.Close();
+        }
+    });
+
+    [Fact]
+    public Task FreeXRibbonTabs_DefaultAndMinimumWidths_KeepEveryGroupInsideTheViewport() => RunOnUiThread(() =>
+    {
+        double[] windowWidths = [1120, 820];
+        var tabs = FreeXRibbon.Build().Tabs.Where(tab => tab.Id != "FileTab").ToList();
+        var overflow = new List<string>();
+        foreach (var width in windowWidths)
+        foreach (var tab in tabs)
+        {
+            var content = AvaloniaRibbonRenderer.BuildTabContent(
+                tab,
+                registry: null,
+                options: new AvaloniaRibbonRendererOptions(EnableIntermediateGroupPresentations: true));
+            var window = new Window { Width = width, Height = 200, Content = content };
+            window.Show();
+            try
+            {
+                Layout(window, width);
+                var panel = FindAdaptivePanel(content);
+                overflow.AddRange(panel.Children.OfType<Control>()
+                    .Where(child => IsAdaptiveGroupHost(child) && child.IsVisible && child.Bounds.Right > panel.Bounds.Width + 0.5)
+                    .Select(child => $"{tab.Header}/{GetHostGroup(child).Header} at window {width:0}px ends at {child.Bounds.Right:0.##}px (viewport {panel.Bounds.Width:0.##}px)"));
+            }
+            finally
+            {
+                window.Close();
+            }
+        }
+
+        Assert.True(overflow.Count == 0, $"Ribbon groups overflow: {string.Join(", ", overflow)}");
+    });
+
+    [Fact]
     public Task Dropdown_ButtonHasFlyout_BuiltFromMenu() => RunOnUiThread(() =>
     {
         var tab = BuildHomeTab();

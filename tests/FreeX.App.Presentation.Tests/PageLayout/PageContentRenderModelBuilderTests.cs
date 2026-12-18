@@ -10,6 +10,31 @@ public sealed class PageContentRenderModelBuilderTests
 {
     private static readonly FakeTextMeasurer Measurer = new();
 
+    [Theory]
+    [InlineData(WorksheetPageOrder.DownThenOver)]
+    [InlineData(WorksheetPageOrder.OverThenDown)]
+    public void Build_MultiPageGridUsesConfiguredOrderAndPageNumbers(WorksheetPageOrder order)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.PageOrder = order;
+        sheet.PageHeader = new WorksheetHeaderFooter("", "Page &P of &N", "");
+        var pages = new PagePaginationResult(
+            [new PageAxisSegment(1, 2), new PageAxisSegment(3, 4)],
+            [new PageAxisSegment(1, 2), new PageAxisSegment(3, 4)], 100);
+        foreach (uint row in new uint[] { 1, 3 })
+            foreach (uint col in new uint[] { 1, 3 })
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), new TextValue($"{row},{col}"));
+
+        for (var index = 0; index < 4; index++)
+        {
+            var layout = PageContentRenderModelBuilder.Build(workbook, sheet, pages, index, Measurer)!;
+            var row = order == WorksheetPageOrder.OverThenDown ? index / 2 : index % 2;
+            var col = order == WorksheetPageOrder.OverThenDown ? index % 2 : index / 2;
+            layout.Cells.Should().Contain(cell => cell.Text == $"{1 + row * 2},{1 + col * 2}");
+            layout.HeaderRuns.Should().Contain(run => run.Text == $"Page {index + 1} of 4");
+        }
+    }
+
     [Fact]
     public void Build_ProducesCellBlocksWithText()
     {
@@ -269,6 +294,180 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
+    public void Build_MergedBordersPreserveEachStyledPerimeterMember()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Merged"));
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 2, 2)));
+        sheet.GetCell(anchor)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Thin, new CellColor(220, 20, 20))
+        });
+        sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Thick, new CellColor(20, 40, 220)),
+            BorderLeft = new CellBorder(BorderStyle.Thick, CellColor.Black)
+        }));
+        sheet.SetStyleOnly(2, 2, workbook.RegisterStyle(new CellStyle
+        {
+            BorderBottom = new CellBorder(BorderStyle.Medium, CellColor.Black)
+        }));
+
+        var layout = BuildFirstPage(workbook, sheet)!;
+        var block = layout.Cells.Single(c => c.Text == "Merged");
+        var segments = block.BorderSegments!;
+        segments.Should().HaveCount(3);
+        segments.Should().Contain(s => s.Edge.Color == new PresentationRgb(220, 20, 20));
+        segments.Should().Contain(s => s.Edge.Color == new PresentationRgb(20, 40, 220) && s.Edge.Style == BorderStyle.Thick);
+        segments.Should().Contain(s => s.Edge.Style == BorderStyle.Medium);
+        var painting = PrintPreviewInstructionBuilder.Build(layout);
+        painting.Instructions.Count(i => i.Kind == PrintPreviewPaintKind.Line && i.Stroke == new PresentationRgb(20, 40, 220))
+            .Should().Be(1);
+    }
+
+    [Fact]
+    public void Build_MergedPerimeterUsesInheritedBordersForPopulatedCells()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Merged"));
+        sheet.GetCell(anchor)!.StyleId = workbook.RegisterStyle(new CellStyle { Bold = true });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("covered"));
+        sheet.RowStyles[1] = workbook.RegisterStyle(new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Thick, new CellColor(20, 40, 220))
+        });
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 2, 2)));
+
+        var segments = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Text == "Merged").BorderSegments!;
+        segments.Should().Contain(s => s.Edge.Style == BorderStyle.Thick &&
+            s.Edge.Color == new PresentationRgb(20, 40, 220));
+    }
+
+    [Theory]
+    [InlineData(BorderStyle.Dashed, 2)]
+    [InlineData(BorderStyle.Dotted, 2)]
+    [InlineData(BorderStyle.DashDot, 4)]
+    [InlineData(BorderStyle.DashDotDot, 6)]
+    [InlineData(BorderStyle.MediumDashed, 2)]
+    [InlineData(BorderStyle.MediumDashDot, 4)]
+    [InlineData(BorderStyle.MediumDashDotDot, 6)]
+    [InlineData(BorderStyle.SlantDashDot, 4)]
+    public void Preview_PreservesBorderDashPatterns(BorderStyle style, int segments)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("Border"));
+        sheet.GetCell(address)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderTop = new CellBorder(style, new CellColor(220, 20, 20))
+        });
+        var layout = BuildFirstPage(workbook, sheet)!;
+        var line = PrintPreviewInstructionBuilder.Build(layout).Instructions.Single(i =>
+            i.Kind == PrintPreviewPaintKind.Line && i.Stroke == new PresentationRgb(220, 20, 20));
+        line.StrokeDash.Should().NotBeNull();
+        line.StrokeDash!.Count.Should().Be(segments);
+        line.StrokeThickness.Should().Be(style is BorderStyle.MediumDashed or BorderStyle.MediumDashDot
+            or BorderStyle.MediumDashDotDot or BorderStyle.SlantDashDot ? 2 : 1);
+    }
+
+    [Fact]
+    public void Preview_DoubleBorderDrawsTwoParallelLines()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("Border"));
+        sheet.GetCell(address)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderTop = new CellBorder(BorderStyle.Double, new CellColor(220, 20, 20))
+        });
+        var lines = PrintPreviewInstructionBuilder.Build(BuildFirstPage(workbook, sheet)!).Instructions
+            .Where(i => i.Kind == PrintPreviewPaintKind.Line && i.Stroke == new PresentationRgb(220, 20, 20)).ToList();
+        lines.Should().HaveCount(2);
+        lines.Select(i => i.Y1).Distinct().Should().HaveCount(2);
+    }
+
+    [Fact]
+    public void DefaultPrintRangeIncludesFullMergedExtent()
+    {
+        var (_, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 2, 2);
+        var end = new CellAddress(sheet.Id, 5, 6);
+        sheet.SetCell(anchor, new TextValue("Heading"));
+        sheet.AddMergedRegion(new GridRange(anchor, end));
+
+        var range = PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange());
+        range!.Value.Start.Should().Be(anchor);
+        range.Value.End.Should().Be(end);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_DiagonalBordersSpanTheFullCellOrMerge(bool merge)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Diagonal"));
+        sheet.GetCell(anchor)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            BorderDiagonalDown = new CellBorder(BorderStyle.Thin, new CellColor(220, 20, 20)),
+            BorderDiagonalUp = new CellBorder(BorderStyle.Thin, new CellColor(20, 40, 220))
+        });
+        if (merge)
+            sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 2, 2)));
+
+        var layout = BuildFirstPage(workbook, sheet)!;
+        var block = layout.Cells.Single(c => c.Text == "Diagonal");
+        block.DiagonalBorders.Should().HaveCount(2);
+        block.DiagonalBorders[0].Start.Should().Be(new LayoutPoint(block.Bounds.Left, block.Bounds.Top));
+        block.DiagonalBorders[0].End.Should().Be(new LayoutPoint(block.Bounds.Right, block.Bounds.Bottom));
+        block.DiagonalBorders[1].Start.Should().Be(new LayoutPoint(block.Bounds.Left, block.Bounds.Bottom));
+        PrintPreviewInstructionBuilder.Build(layout).Instructions.Count(i =>
+            i.Kind == PrintPreviewPaintKind.Line && i.Stroke == new PresentationRgb(220, 20, 20)).Should().Be(1);
+    }
+
+    [Fact]
+    public void Build_MergeClippedByPrintArea_UsesOriginalAnchorContentAndStyle()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var styleId = workbook.RegisterStyle(new CellStyle { FillColor = new CellColor(10, 20, 30) });
+        sheet.SetCell(anchor, new TextValue("Merged heading"));
+        sheet.GetCell(anchor)!.StyleId = styleId;
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 3, 3)));
+        sheet.PrintArea = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
+
+        var layout = BuildFirstPage(workbook, sheet)!;
+
+        var block = layout.Cells.Should().ContainSingle(c => c.Text == "Merged heading").Subject;
+        block.Row.Should().Be(2);
+        block.Column.Should().Be(2);
+        block.Fill.Should().Be(new PresentationRgb(10, 20, 30));
+        layout.Cells.Should().ContainSingle();
+    }
+
+    [Fact]
+    public void Build_HiddenMergeAnchor_UsesFirstVisibleMember()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Hidden anchor"));
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 3, 3)));
+        sheet.PrintArea = new GridRange(anchor, new CellAddress(sheet.Id, 3, 3));
+        sheet.HiddenRows.Add(1);
+        sheet.HiddenCols.Add(1);
+
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, Measurer, out var context).Should().BeTrue();
+        var layout = context.BuildPage(0)!;
+
+        var block = layout.Cells.Should().ContainSingle(c => c.Text == "Hidden anchor").Subject;
+        block.Row.Should().Be(2);
+        block.Column.Should().Be(2);
+    }
+
+    [Fact]
     public void Build_PrintErrorValueBlankReplacesErrors()
     {
         var (workbook, sheet) = CreateWorkbook();
@@ -373,7 +572,7 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
-    public void Build_FiltersHiddenAndOffPageChartsAndSuppressesClippedChartTextOverlays()
+    public void Build_FiltersHiddenAndOffPageChartsAndClipsPartialCharts()
     {
         var (workbook, sheet) = CreateWorkbook();
         PopulateChartSource(sheet);
@@ -405,7 +604,9 @@ public sealed class PageContentRenderModelBuilderTests
         layout.Charts.Select(chart => chart.Id).Should().NotContain(offPage.Id);
         layout.Charts.Single(chart => chart.Id == visible.Id).TextOverlays
             .Select(overlay => overlay.Text).Should().Contain("Visible chart");
-        layout.Charts.Single(chart => chart.Id == clipped.Id).TextOverlays.Should().BeEmpty();
+        var partial = layout.Charts.Single(chart => chart.Id == clipped.Id);
+        partial.BodyClip.Should().NotBeNull();
+        partial.TextOverlays.Select(overlay => overlay.Text).Should().Contain("Clipped chart");
     }
 
     [Fact]
@@ -520,6 +721,29 @@ public sealed class PageContentRenderModelBuilderTests
         // With 60px rows: ~17 rows/page → 60 rows → 4 pages (ceil(60/17)=4). Default: 1 page (60 < 51 is false → 2 pages actually).
         defaultCtx.PageCount.Should().Be(2, "60 rows at default 20px height: ~51 per page → 2 row pages");
         tallCtx.PageCount.Should().BeGreaterThanOrEqualTo(3, "60 rows at 60px height: ~17 per page → at least 3 row pages");
+    }
+
+    [Fact]
+    public void HeaderFooterPreview_PreservesFormattedRunsAndScriptBaselines()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.PageHeader = new WorksheetHeaderFooter("", "&BTitle&B &Xup&X &Ydown&Y &Uunder&U", "");
+        var layout = BuildFirstPage(workbook, sheet)!;
+        var spans = layout.HeaderRuns.Single().TextSpans!;
+        var title = spans.Single(span => span.Text == "Title");
+        var up = spans.Single(span => span.Text == "up");
+        var down = spans.Single(span => span.Text == "down");
+        title.Font.Bold.Should().BeTrue();
+        up.Font.FontSize.Should().BeLessThan(title.Font.FontSize);
+        up.Baseline.Should().BeLessThan(title.Baseline);
+        down.Baseline.Should().BeGreaterThan(title.Baseline);
+        spans.Single(span => span.Text == "under").Underline.Should().BeTrue();
+
+        var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions;
+        instructions.Single(i => i.Kind == PrintPreviewPaintKind.Text && i.Text == "Title").Font.Bold.Should().BeTrue();
+        instructions.Single(i => i.Kind == PrintPreviewPaintKind.Text && i.Text == "up").Baseline.Should().Be(up.Baseline);
+        instructions.Should().Contain(i => i.Kind == PrintPreviewPaintKind.Line && i.Stroke != null &&
+            Math.Abs(i.X1 - spans.Single(span => span.Text == "under").X) < 0.001);
     }
 
     private static PageContentLayout? BuildFirstPage(Workbook workbook, Sheet sheet) =>

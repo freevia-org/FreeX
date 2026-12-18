@@ -68,7 +68,7 @@ public sealed class R128B_QuickAnalysisConditionalFormatMultiAreaApplyTests
             // ResolveConditionalFormatSelectionRanges -> ConditionalFormatCommandPlanner.PlanApplyRule ->
             // RunConditionalFormatCommand.
             await window.ApplyQuickAnalysisConditionalFormatItemForTestAsync(
-                "format.databars", ConditionalFormatPreset.DataBar);
+                "format.databars");
 
             // Before the fix, only areaB (the active area) got a rule; areaA was silently left with
             // no conditional format at all -- the same defect the r128 fix closed for the ribbon/menu
@@ -104,7 +104,7 @@ public sealed class R128B_QuickAnalysisConditionalFormatMultiAreaApplyTests
             window.Session.SelectRange(range);
 
             await window.ApplyQuickAnalysisConditionalFormatItemForTestAsync(
-                "format.databars", ConditionalFormatPreset.DataBar);
+                "format.databars");
 
             sheet.ConditionalFormats.Should().ContainSingle();
             sheet.ConditionalFormats[0].AppliesTo.Should().Be(range);

@@ -339,6 +339,8 @@ public sealed class CellStyle : IEquatable<CellStyle>
 
     /// <summary>Double-underline (accounting style).</summary>
     public bool DoubleUnderline { get; set; }
+    /// <summary>Use the accounting variant of the selected single or double underline.</summary>
+    public bool AccountingUnderline { get; set; }
 
     /// <summary>Left-indent level (0–15 steps, each ~8 px).</summary>
     public int IndentLevel { get; set; }
@@ -449,6 +451,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         WrapText = WrapText,
         ShrinkToFit = ShrinkToFit,
         DoubleUnderline = DoubleUnderline,
+        AccountingUnderline = AccountingUnderline,
         IndentLevel = IndentLevel,
         TextRotation = TextRotation,
         Locked = Locked,
@@ -503,6 +506,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
             && WrapText == other.WrapText
             && ShrinkToFit == other.ShrinkToFit
             && DoubleUnderline == other.DoubleUnderline
+            && AccountingUnderline == other.AccountingUnderline
             && IndentLevel == other.IndentLevel
             && TextRotation == other.TextRotation
             && Locked == other.Locked
@@ -585,6 +589,7 @@ public sealed class CellStyle : IEquatable<CellStyle>
         h.Add(WrapText);
         h.Add(ShrinkToFit);
         h.Add(DoubleUnderline);
+        h.Add(AccountingUnderline);
         h.Add(IndentLevel);
         h.Add(TextRotation);
         h.Add(Locked);
@@ -694,7 +699,8 @@ public record StyleDiff(
     CellColor? FillPatternColor = null,
     WorkbookThemeColorReference? FillPatternThemeColor = null,
     CellFontScheme? FontScheme  = null,
-    CellGradientFill? GradientFill = null
+    CellGradientFill? GradientFill = null,
+    bool? AccountingUnderline = null
 )
 {
     /// <summary>Create a StyleDiff that captures all properties of <paramref name="style"/> as explicit overrides.</summary>
@@ -733,6 +739,7 @@ public record StyleDiff(
             ShrinkToFit:     style.ShrinkToFit,
             NumberFormat:    style.NumberFormat,
             DoubleUnderline: style.DoubleUnderline,
+            AccountingUnderline: style.AccountingUnderline,
             IndentLevel:     style.IndentLevel,
             TextRotation:    style.TextRotation,
             ReadingOrder:    style.ReadingOrder,
@@ -756,7 +763,15 @@ public record StyleDiff(
         var s = base_.Clone();
         if (Bold           is not null) s.Bold          = Bold.Value;
         if (Italic         is not null) s.Italic        = Italic.Value;
-        if (Underline      is not null) s.Underline     = Underline.Value;
+        if (Underline      is not null)
+        {
+            s.Underline = Underline.Value;
+            if (!Underline.Value)
+            {
+                s.DoubleUnderline = false;
+                s.AccountingUnderline = false;
+            }
+        }
         if (Strikethrough  is not null) s.Strikethrough = Strikethrough.Value;
         if (Superscript    is not null)
         {
@@ -827,6 +842,7 @@ public record StyleDiff(
         if (ShrinkToFit    is not null) s.ShrinkToFit   = ShrinkToFit.Value;
         if (NumberFormat   is not null) s.NumberFormat  = NumberFormat;
         if (DoubleUnderline is not null) s.DoubleUnderline = DoubleUnderline.Value;
+        if (AccountingUnderline is not null) s.AccountingUnderline = AccountingUnderline.Value;
         if (IndentLevel    is not null) s.IndentLevel   = Math.Clamp(IndentLevel.Value, 0, 15);
         if (TextRotation   is not null) s.TextRotation  = TextRotation.Value;
         if (ReadingOrder   is not null) s.ReadingOrder  = ReadingOrder.Value;

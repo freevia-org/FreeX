@@ -32,6 +32,26 @@ public sealed class PageOleObjectLayoutPlannerTests
     }
 
     [Fact]
+    public void DefaultExtent_ExcludesHiddenAndNonPrintingOleAndIncludesPartialEndCells()
+    {
+        var sheet = new Workbook("Test").AddSheet("Sheet1");
+        sheet.OleObjects.Add(new OleObjectModel
+        {
+            Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(2, 0, 3, 0),
+                new DrawingAnchorPoint(4, 1, 5, 1))
+        });
+        var distant = new DrawingAnchorRange(new DrawingAnchorPoint(20, 0, 20, 0),
+            new DrawingAnchorPoint(22, 0, 22, 0));
+        sheet.OleObjects.Add(new OleObjectModel { Anchor = distant, IsVisible = false });
+        sheet.OleObjects.Add(new OleObjectModel { Anchor = distant, PrintObject = false });
+        var extent = PrintedObjectExtentPlanner.ExtendUsedRange(sheet, null)!.Value;
+        extent.Start.Row.Should().Be(4);
+        extent.Start.Col.Should().Be(3);
+        extent.End.Row.Should().Be(6);
+        extent.End.Col.Should().Be(5);
+    }
+
+    [Fact]
     public void DefaultExtent_ExpandsForPrintableOleOnly()
     {
         var workbook = new Workbook("Test");

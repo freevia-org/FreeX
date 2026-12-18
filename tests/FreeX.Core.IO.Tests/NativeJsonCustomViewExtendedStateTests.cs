@@ -40,7 +40,11 @@ public sealed class NativeJsonCustomViewExtendedStateTests
                 PrintGridlines: true,
                 PrintHeadings: false,
                 ScaleToFit: new WorksheetScaleToFit(null, 2, 3),
-                FitToPage: true)],
+                FitToPage: true)
+            {
+                GroupHiddenRows = [2, 3], GroupHiddenCols = [2],
+                CollapsedAnchorRows = [4], CollapsedAnchorCols = [3]
+            }],
             IncludePrintSettings: true,
             IncludeHiddenRowsColumnsAndFilterSettings: true));
 
@@ -52,6 +56,10 @@ public sealed class NativeJsonCustomViewExtendedStateTests
         var loaded = adapter.Load(stream);
 
         var state = loaded.CustomViews.Should().ContainSingle().Subject.Sheets.Should().ContainSingle().Subject;
+        state.GroupHiddenRows.Should().Equal(2, 3);
+        state.GroupHiddenCols.Should().Equal(2);
+        state.CollapsedAnchorRows.Should().Equal(4);
+        state.CollapsedAnchorCols.Should().Equal(3);
         state.HiddenRows.Should().Equal(3, 8);
         state.HiddenCols.Should().Equal(2);
         state.FilterHiddenRows.Should().Equal(4, 6);

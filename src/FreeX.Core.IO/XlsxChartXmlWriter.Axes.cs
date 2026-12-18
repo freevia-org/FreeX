@@ -299,7 +299,7 @@ internal static partial class XlsxChartXmlWriter
             var secondaryAxisShowDisplayUnitLabel = chart.ShowSecondaryAxisDisplayUnitLabel;
             yield return ToValueAxisXml(
                 chart.SecondaryAxisTitle,
-                null,
+                chart.SecondaryAxisTitleLayout,
                 SecondaryValueAxisId,
                 CategoryAxisId,
                 "r",
@@ -325,13 +325,13 @@ internal static partial class XlsxChartXmlWriter
                 chart.YAxisLineThickness,
                 chart.ShowYAxisLabels,
                 chart.YAxisTickLabelPosition,
-                chart.YAxisLabelTextColor,
-                chart.YAxisLabelFontSize,
-                chart.YAxisLabelAngle,
-                chart.YAxisLabelTextThemeColor,
-                chart.YAxisTitleTextThemeColor ?? chart.AxisTitleTextThemeColor,
-                chart.YAxisTitleTextColor ?? chart.AxisTitleTextColor,
-                chart.YAxisTitleFontSize ?? chart.AxisTitleFontSize,
+                chart.SecondaryAxisLabelTextColor ?? chart.YAxisLabelTextColor,
+                chart.SecondaryAxisLabelFontSize ?? chart.YAxisLabelFontSize,
+                chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle,
+                chart.SecondaryAxisLabelTextThemeColor ?? (chart.SecondaryAxisLabelTextColor is null ? chart.YAxisLabelTextThemeColor : null),
+                chart.SecondaryAxisTitleTextThemeColor ?? (chart.SecondaryAxisTitleTextColor is null ? chart.YAxisTitleTextThemeColor ?? chart.AxisTitleTextThemeColor : null),
+                chart.SecondaryAxisTitleTextColor ?? chart.YAxisTitleTextColor ?? chart.AxisTitleTextColor,
+                chart.SecondaryAxisTitleFontSize ?? chart.YAxisTitleFontSize ?? chart.AxisTitleFontSize,
                 secondaryAxisCrosses,
                 secondaryAxisCrossesAt,
                 secondaryAxisCrossBetween,
@@ -339,7 +339,9 @@ internal static partial class XlsxChartXmlWriter
                 secondaryAxisCustomDisplayUnit,
                 chartNs,
                 drawingNs,
-                showDisplayUnitLabel: secondaryAxisShowDisplayUnitLabel);
+                verbatimTitle: TryParseVerbatimAxisTitleXml(chart.SecondaryAxisTitleVerbatimXml),
+                showDisplayUnitLabel: secondaryAxisShowDisplayUnitLabel,
+                axisTitleRotation: chart.SecondaryAxisTitleRotation);
         }
 
         if (UsesSeriesAxis(chart.Type))
@@ -429,7 +431,7 @@ internal static partial class XlsxChartXmlWriter
             new XElement(chartNs + "crossAx", new XAttribute("val", ValueAxisId)),
             ToAxisCrossesXml(categoryAxisCrosses, categoryAxisCrossesAt, chartNs),
             isDateAxis ? null : ToAxisLabelAlignmentXml(chart.XAxisLabelAlignment, chartNs),
-            ToUnsignedAxisValueXml("lblOffset", chart.XAxisLabelOffset, chartNs),
+            new XElement(chartNs + "lblOffset", new XAttribute("val", Math.Clamp(chart.XAxisLabelOffset, 0, 1000))),
             isDateAxis ? ToDateAxisUnitXml("baseTimeUnit", chart.XAxisBaseTimeUnit, chartNs) : null,
             isDateAxis ? ToAxisUnitXml("majorUnit", chart.XAxisMajorUnit, chartNs) : null,
             isDateAxis ? ToDateAxisUnitXml("majorTimeUnit", chart.XAxisMajorTimeUnit, chartNs) : null,

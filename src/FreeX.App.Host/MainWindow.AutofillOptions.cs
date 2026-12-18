@@ -30,7 +30,7 @@ public partial class MainWindow
 
         EnsureAutofillOptionsButton();
         var zoom = _zoomLevel;
-        Canvas.SetLeft(_autofillOptionsButton!, Math.Min((cornerRect.Right * zoom) + 1, Math.Max(0, CommentOverlay.ActualWidth - 40)));
+        Canvas.SetLeft(_autofillOptionsButton!, Math.Min((cornerRect.Right * zoom) + 1, Math.Max(0, CommentOverlay.ActualWidth - AutofillOptionsPlanner.ButtonWidth)));
         Canvas.SetTop(_autofillOptionsButton!, Math.Min((cornerRect.Bottom * zoom) + 1, Math.Max(0, CommentOverlay.ActualHeight - AutofillOptionsPlanner.ButtonHeight)));
         _autofillOptionsButton!.Visibility = Visibility.Visible;
     }
@@ -42,6 +42,7 @@ public partial class MainWindow
 
         _autofillOptionsButton = new Button
         {
+            Width = AutofillOptionsPlanner.ButtonWidth,
             Height = AutofillOptionsPlanner.ButtonHeight,
             Padding = new Thickness(2, 0, 3, 0),
             Background = Brushes.White,

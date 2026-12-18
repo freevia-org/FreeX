@@ -1,0 +1,254 @@
+using System.Threading;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using FluentAssertions;
+using FreeX.App.Avalonia.Charts;
+using FreeX.App.Presentation.Charts;
+using FreeX.Core.Model;
+using FreeX.Core.IO;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection("AvaloniaHeadless")]
+public sealed class AvaloniaChartAxisLabelPlacementTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Theory]
+    [InlineData(ChartAxisTickLabelPosition.Low, AxisSide.Bottom)]
+    [InlineData(ChartAxisTickLabelPosition.High, AxisSide.Top)]
+    public async Task HorizontalLabelsUseRequestedPlotEdge(ChartAxisTickLabelPosition position, AxisSide expected)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                ShowLegend = false,
+                XAxisTickLabelPosition = position,
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["North", "South"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 35, 240, 150),
+                TextMeasurer = new AvaloniaTextMeasurer(),
+                ChartWidth = 340,
+                ChartHeight = 250,
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 340, 250);
+            var label = canvas.Children.OfType<TextBlock>().Single(t => t.Text == "North");
+            ChartAxisLabelPlacement.ResolveSide(AxisSide.Bottom, position).Should().Be(expected);
+            if (expected == AxisSide.Top)
+                Canvas.GetTop(label).Should().BeLessThan(layout.PlotArea.Top);
+            else
+                Canvas.GetTop(label).Should().BeGreaterThan(layout.PlotArea.Bottom);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(ChartAxisLabelAlignment.Left)]
+    [InlineData(ChartAxisLabelAlignment.Center)]
+    [InlineData(ChartAxisLabelAlignment.Right)]
+    public async Task CategoryAlignmentUsesTheRequestedSlotEdge(ChartAxisLabelAlignment alignment)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Column, ShowLegend = false, XAxisLabelAlignment = alignment };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["North", "South", "West"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2, 3] }],
+                PlotArea = new PlotRect(40, 35, 360, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var axis = layout.CategoryAxis!;
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 450, 250);
+            var label = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "South");
+            var bounds = ChartAxisLabelPlacement.CategoryBounds(axis.Ticks, 1, 1, axis.Scale);
+            var anchor = ChartAxisLabelPlacement.CategoryAnchor(axis.Ticks[1].Position, bounds.Start, bounds.End, alignment);
+            Canvas.GetLeft(label).Should().BeApproximately(
+                ChartAxisLabelPlacement.AlignedLeft(anchor, label.DesiredSize.Width, alignment), 0.001);
+            label.TextAlignment.Should().Be(alignment switch
+            {
+                ChartAxisLabelAlignment.Left => global::Avalonia.Media.TextAlignment.Left,
+                ChartAxisLabelAlignment.Right => global::Avalonia.Media.TextAlignment.Right,
+                _ => global::Avalonia.Media.TextAlignment.Center
+            });
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(ChartAxisLabelAlignment.Left)]
+    [InlineData(ChartAxisLabelAlignment.Right)]
+    public async Task BarCategoryLabelsAlignAcrossTheLabelColumn(ChartAxisLabelAlignment alignment)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Bar, ShowLegend = false, XAxisLabelAlignment = alignment };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Long category", "Short"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] }],
+                PlotArea = new PlotRect(120, 35, 360, 180), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 520, 280);
+            var longLabel = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Long category");
+            var shortLabel = canvas.Children.OfType<TextBlock>().Single(item => item.Text == "Short");
+            var longEdge = Canvas.GetLeft(longLabel) + (alignment == ChartAxisLabelAlignment.Right ? longLabel.DesiredSize.Width : 0);
+            var shortEdge = Canvas.GetLeft(shortLabel) + (alignment == ChartAxisLabelAlignment.Right ? shortLabel.DesiredSize.Width : 0);
+            shortEdge.Should().BeApproximately(longEdge, 0.001);
+        }, CancellationToken.None);
+    }
+
+    private const string HierarchicalCategories = """
+        <c:cat xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+          <c:multiLvlStrRef><c:multiLvlStrCache><c:ptCount val="4"/>
+            <c:lvl><c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="1"><c:v>Feb</c:v></c:pt>
+              <c:pt idx="2"><c:v>Mar</c:v></c:pt><c:pt idx="3"><c:v>Apr</c:v></c:pt></c:lvl>
+            <c:lvl><c:pt idx="0"><c:v>First</c:v></c:pt><c:pt idx="2"><c:v>Second</c:v></c:pt></c:lvl>
+          </c:multiLvlStrCache></c:multiLvlStrRef>
+        </c:cat>
+        """;
+
+    [Fact]
+    public async Task ImportedCategoryHierarchyRendersGroupLabelsAndCanBeHidden()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                MultiLevelCategoryXml = [new ChartSeriesRawXmlEntry(0, HierarchicalCategories)]
+            };
+            ChartLayout Layout() => ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["fallback", "fallback", "fallback", "fallback"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2, 3, 4] }],
+                PlotArea = new PlotRect(40, 35, 1200, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+
+            var layout = Layout();
+            layout.CategoryAxis!.Ticks.Select(tick => tick.Label).Should().Equal("Jan", "Feb", "Mar", "Apr");
+            layout.CategoryAxis.GroupLabels.Select(group => group.Text).Should().Equal("First", "Second");
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 1300, 280);
+            var first = canvas.Children.OfType<TextBlock>().Single(label => label.Text == "First");
+            var leaf = canvas.Children.OfType<TextBlock>().Single(label => label.Text == "Jan");
+            Canvas.GetTop(first).Should().BeGreaterThan(Canvas.GetTop(leaf));
+
+            chart.XAxisNoMultiLevelLabels = true;
+            Layout().CategoryAxis!.GroupLabels.Should().BeEmpty();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ImportedCategoryHierarchyHonorsFilteredSourceIndexesAndMalformedXml()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                MultiLevelCategoryXml = [new ChartSeriesRawXmlEntry(0, HierarchicalCategories)]
+            };
+            ChartLayout Layout() => ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["fallback", "fallback"], SourcePointIndexes = [1, 3],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [2, 4] }],
+                PlotArea = new PlotRect(40, 35, 300, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var axis = Layout().CategoryAxis!;
+            axis.Ticks.Select(tick => tick.Label).Should().Equal("Feb", "Apr");
+            axis.GroupLabels.Select(group => group.Text).Should().Equal("First", "Second");
+            chart.MultiLevelCategoryXml = [new ChartSeriesRawXmlEntry(0, "<invalid")];
+            Layout().CategoryAxis!.GroupLabels.Should().BeEmpty();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ImportedCategoryHierarchyUsesCurrentWorksheetValues()
+    {
+        await Session.Dispatch(() =>
+        {
+            var workbook = new Workbook("Live categories");
+            var sheet = workbook.AddSheet("Data");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("January"));
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, DataRange = GridRange.Parse("A1:C2", sheet.Id),
+                MultiLevelCategoryXml = [new ChartSeriesRawXmlEntry(0,
+                    HierarchicalCategories.Replace("<c:multiLvlStrRef>", "<c:multiLvlStrRef><c:f>Data!$A$1:$B$2</c:f>"))]
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["old", "old"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 2] }],
+                PlotArea = new PlotRect(40, 35, 800, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var projected = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            var axis = ChartLayoutEngine.Layout(projected).CategoryAxis!;
+            axis.Ticks.Select(tick => tick.Label).Should().Equal("January", "");
+            axis.GroupLabels.Select(group => group.Text).Should().Equal("Quarter");
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Edited"));
+            projected = LiveChartRangeDataLabelResolver.Apply(workbook, request, sheet.Id);
+            ChartLayoutEngine.Layout(projected).CategoryAxis!.Ticks[0].Label.Should().Be("Edited");
+            chart.MultiLevelCategoryXml[0].RawXml.Should().Contain("Jan");
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(100)]
+    [InlineData(500)]
+    public async Task CategoryOffsetControlsRenderedGap(int offset)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, XAxisLabelOffset = offset
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["North", "South"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20] }],
+                PlotArea = new PlotRect(40, 35, 240, 150), TextMeasurer = new AvaloniaTextMeasurer()
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 340, 250);
+            var label = canvas.Children.OfType<TextBlock>().Single(t => t.Text == "North");
+            var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: true);
+            Canvas.GetTop(label).Should().BeApproximately(
+                layout.PlotArea.Bottom + ChartAxisLabelPlacement.CategoryGap(fontSize, offset), 0.001);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(250)]
+    public void CategoryOffsetSurvivesXlsxRoundTrip(int offset)
+    {
+        var workbook = new Workbook("Category offset");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("North"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, XAxisLabelOffset = offset,
+            DataRange = GridRange.Parse("A1:B2", sheet.Id)
+        });
+        using var stream = new MemoryStream();
+        new XlsxFileAdapter().Save(workbook, stream);
+        stream.Position = 0;
+        new XlsxFileAdapter().Load(stream).GetSheetAt(0).Charts.Single().XAxisLabelOffset.Should().Be(offset);
+    }
+
+    [Theory]
+    [InlineData(ChartAxisTickLabelPosition.Low, AxisSide.Left)]
+    [InlineData(ChartAxisTickLabelPosition.High, AxisSide.Right)]
+    public void VerticalLabelsResolveToRequestedPlotEdge(ChartAxisTickLabelPosition position, AxisSide expected) =>
+        ChartAxisLabelPlacement.ResolveSide(AxisSide.Left, position).Should().Be(expected);
+}

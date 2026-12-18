@@ -141,6 +141,25 @@ public static class ExcelWorksheetNavigationPlanner
         if (target is not { } resolved)
             return null;
 
+        // Plain steps and paging move across visible worksheet dimensions. Data-boundary
+        // jumps and Home/End have their own destination rules.
+        if (!useDataBoundary && effectiveKey is ExcelWorksheetNavigationKey.Up or ExcelWorksheetNavigationKey.Down or
+            ExcelWorksheetNavigationKey.Left or ExcelWorksheetNavigationKey.Right or
+            ExcelWorksheetNavigationKey.Enter or ExcelWorksheetNavigationKey.Tab or
+            ExcelWorksheetNavigationKey.PageUp or ExcelWorksheetNavigationKey.PageDown)
+        {
+            resolved = AdjustTargetToVisible(sheet, current, resolved);
+        }
+
+        if (sheet is not null)
+        {
+            if (effectiveKey == ExcelWorksheetNavigationKey.Home && !request.EndMode)
+                resolved = AdjustBoundaryToVisible(sheet, current, resolved, 1, ctrlHeld ? 1 : 0);
+            else if (effectiveKey == ExcelWorksheetNavigationKey.End ||
+                     (effectiveKey == ExcelWorksheetNavigationKey.Home && request.EndMode))
+                resolved = AdjustBoundaryToVisible(sheet, current, resolved, -1, -1);
+        }
+
         GridSelectionCycleKey? cycleKey = effectiveKey switch
         {
             ExcelWorksheetNavigationKey.Enter => GridSelectionCycleKey.Enter,
@@ -148,6 +167,41 @@ public static class ExcelWorksheetNavigationPlanner
             _ => null
         };
         return new ExcelWorksheetNavigationResolution(resolved, cycleKey);
+    }
+
+    private static CellAddress AdjustBoundaryToVisible(
+        Sheet sheet, CellAddress current, CellAddress target, int columnStep, int rowStep)
+    {
+        var row = rowStep == 0 ? target.Row : FindVisibleIndex(target.Row, rowStep, CellAddress.MaxRow, sheet.IsRowEffectivelyHidden);
+        var col = columnStep == 0 ? target.Col : FindVisibleIndex(target.Col, columnStep, CellAddress.MaxCol, sheet.IsColEffectivelyHidden);
+        return row is { } visibleRow && col is { } visibleCol
+            ? new CellAddress(target.Sheet, visibleRow, visibleCol)
+            : current;
+    }
+
+    /// <summary>Skips hidden dimensions in the direction of a step, stopping at the current cell at a sheet edge.</summary>
+    public static CellAddress AdjustTargetToVisible(Sheet? sheet, CellAddress current, CellAddress target)
+    {
+        if (sheet is null || target == current)
+            return target;
+
+        var row = (long)target.Row;
+        var col = (long)target.Col;
+        var rowStep = Math.Sign(row - current.Row);
+        var colStep = Math.Sign(col - current.Col);
+        while (rowStep != 0 && sheet.IsRowEffectivelyHidden((uint)row))
+        {
+            row += rowStep;
+            if (row is < 1 or > CellAddress.MaxRow)
+                return current;
+        }
+        while (colStep != 0 && sheet.IsColEffectivelyHidden((uint)col))
+        {
+            col += colStep;
+            if (col is < 1 or > CellAddress.MaxCol)
+                return current;
+        }
+        return new CellAddress(target.Sheet, (uint)row, (uint)col);
     }
 
     private static CellAddress StepAddress(SheetId sheetId, CellAddress current, int rowDelta, int colDelta) =>
@@ -244,33 +298,21 @@ public static class ExcelWorksheetNavigationPlanner
 
     public static CellAddress FindVerticalDataBoundary(Sheet? sheet, CellAddress current, int rowDirection)
     {
-        var startFull = CellHasData(sheet, current.Row, current.Col);
-        if (!startFull)
+        if (!CellHasData(sheet, current.Row, current.Col))
             return FindVerticalDataBoundaryFromBlank(sheet, current, rowDirection);
 
         var row = current.Row;
         while (true)
         {
-            var next = (long)row + rowDirection;
-            if (next is < 1 or > CellAddress.MaxRow)
+            var next = FindVisibleIndex((long)row + rowDirection, rowDirection, CellAddress.MaxRow,
+                sheet is null ? _ => false : sheet.IsRowEffectivelyHidden);
+            if (next is null)
                 break;
-
-            var nextRow = (uint)next;
-            var nextFull = CellHasData(sheet, nextRow, current.Col);
-            if (startFull && !nextFull && row == current.Row)
-            {
-                return FindVerticalDataBoundaryFromBlank(
-                    sheet,
-                    new CellAddress(current.Sheet, nextRow, current.Col),
-                    rowDirection);
-            }
-
-            if (startFull && !nextFull)
-                break;
-
-            row = nextRow;
-            if (!startFull && nextFull)
-                break;
+            if (!CellHasData(sheet, next.Value, current.Col))
+                return row == current.Row
+                    ? FindVerticalDataBoundaryFromBlank(sheet, new CellAddress(current.Sheet, next.Value, current.Col), rowDirection)
+                    : new CellAddress(current.Sheet, row, current.Col);
+            row = next.Value;
         }
 
         return new CellAddress(current.Sheet, row, current.Col);
@@ -278,36 +320,34 @@ public static class ExcelWorksheetNavigationPlanner
 
     public static CellAddress FindHorizontalDataBoundary(Sheet? sheet, CellAddress current, int columnDirection)
     {
-        var startFull = CellHasData(sheet, current.Row, current.Col);
-        if (!startFull)
+        if (!CellHasData(sheet, current.Row, current.Col))
             return FindHorizontalDataBoundaryFromBlank(sheet, current, columnDirection);
 
-        var column = current.Col;
+        var col = current.Col;
         while (true)
         {
-            var next = (long)column + columnDirection;
-            if (next is < 1 or > CellAddress.MaxCol)
+            var next = FindVisibleIndex((long)col + columnDirection, columnDirection, CellAddress.MaxCol,
+                sheet is null ? _ => false : sheet.IsColEffectivelyHidden);
+            if (next is null)
                 break;
-
-            var nextColumn = (uint)next;
-            var nextFull = CellHasData(sheet, current.Row, nextColumn);
-            if (startFull && !nextFull && column == current.Col)
-            {
-                return FindHorizontalDataBoundaryFromBlank(
-                    sheet,
-                    new CellAddress(current.Sheet, current.Row, nextColumn),
-                    columnDirection);
-            }
-
-            if (startFull && !nextFull)
-                break;
-
-            column = nextColumn;
-            if (!startFull && nextFull)
-                break;
+            if (!CellHasData(sheet, current.Row, next.Value))
+                return col == current.Col
+                    ? FindHorizontalDataBoundaryFromBlank(sheet, new CellAddress(current.Sheet, current.Row, next.Value), columnDirection)
+                    : new CellAddress(current.Sheet, current.Row, col);
+            col = next.Value;
         }
 
-        return new CellAddress(current.Sheet, current.Row, column);
+        return new CellAddress(current.Sheet, current.Row, col);
+    }
+
+    private static uint? FindVisibleIndex(long start, int direction, uint maximum, Func<uint, bool> isHidden)
+    {
+        if (direction is not (1 or -1))
+            throw new ArgumentOutOfRangeException(nameof(direction));
+        for (var index = start; index >= 1 && index <= maximum; index += direction)
+            if (!isHidden((uint)index))
+                return (uint)index;
+        return null;
     }
 
     public static CellAddress GetCtrlEndCell(Sheet? sheet, SheetId sheetId)
@@ -456,7 +496,7 @@ public static class ExcelWorksheetNavigationPlanner
         uint? targetRow = null;
         foreach (var address in sheet.EnumerateValueBearingCells())
         {
-            if (address.Col != current.Col)
+            if (address.Col != current.Col || sheet.IsRowEffectivelyHidden(address.Row))
                 continue;
 
             if (rowDirection > 0)
@@ -479,7 +519,8 @@ public static class ExcelWorksheetNavigationPlanner
 
         return new CellAddress(
             current.Sheet,
-            targetRow ?? (rowDirection > 0 ? CellAddress.MaxRow : 1),
+            targetRow ?? FindVisibleIndex(rowDirection > 0 ? CellAddress.MaxRow : 1, -rowDirection,
+                CellAddress.MaxRow, sheet.IsRowEffectivelyHidden) ?? current.Row,
             current.Col);
     }
 
@@ -496,7 +537,7 @@ public static class ExcelWorksheetNavigationPlanner
         uint? targetColumn = null;
         foreach (var address in sheet.EnumerateValueBearingCells())
         {
-            if (address.Row != current.Row)
+            if (address.Row != current.Row || sheet.IsColEffectivelyHidden(address.Col))
                 continue;
 
             if (columnDirection > 0)
@@ -520,6 +561,7 @@ public static class ExcelWorksheetNavigationPlanner
         return new CellAddress(
             current.Sheet,
             current.Row,
-            targetColumn ?? (columnDirection > 0 ? CellAddress.MaxCol : 1));
+            targetColumn ?? FindVisibleIndex(columnDirection > 0 ? CellAddress.MaxCol : 1, -columnDirection,
+                CellAddress.MaxCol, sheet.IsColEffectivelyHidden) ?? current.Col);
     }
 }

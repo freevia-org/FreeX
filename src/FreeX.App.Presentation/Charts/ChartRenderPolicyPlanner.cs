@@ -103,7 +103,7 @@ public static class ChartRenderPolicyPlanner
             if (!TryParseDateCategory(categories[index], out var parsed))
                 return false;
 
-            var value = parsed.Date.ToOADate();
+            var value = parsed.ToOADate();
             values[index] = value;
             min = Math.Min(min, value);
             max = Math.Max(max, value);
@@ -127,6 +127,28 @@ public static class ChartRenderPolicyPlanner
             CultureInfo.CurrentCulture,
             DateTimeStyles.AllowWhiteSpaces,
             out value);
+
+    /// <summary>Resolves date coordinates from cell values while leaving their display labels intact.</summary>
+    public static double? ResolveCategoryDatePosition(ChartModel chart, ScalarValue? raw, string display)
+    {
+        double? serial = raw switch
+        {
+            DateTimeValue date => date.Value,
+            NumberValue number when chart.XAxisIsDateAxis => number.Value,
+            _ => null
+        };
+        if (serial is { } value && double.IsFinite(value))
+        {
+            value += chart.Uses1904DateSystem ? 1462 : value > 0 && value < 60 ? 1 : 0;
+            try
+            {
+                _ = DateTime.FromOADate(value);
+                return value;
+            }
+            catch (ArgumentException) { }
+        }
+        return TryParseDateCategory(display, out var parsed) ? parsed.ToOADate() : null;
+    }
 
     /// <summary>Flips an axis edge only for Excel's explicit crosses-at-maximum policy.</summary>
     public static AxisSide ResolveAxisSide(AxisSide side, ChartAxisCrosses crosses)
@@ -552,7 +574,12 @@ public static class ChartRenderPolicyPlanner
         IReadOnlyList<double> values,
         int index,
         IReadOnlyList<double>? customPlus,
-        IReadOnlyList<double>? customMinus)
+        IReadOnlyList<double>? customMinus) =>
+        ResolveErrorBarAmounts(chart, values, index, customPlus, customMinus, index);
+
+    public static ErrorBarAmounts ResolveErrorBarAmounts(
+        ChartModel chart, IReadOnlyList<double> values, int index,
+        IReadOnlyList<double>? customPlus, IReadOnlyList<double>? customMinus, int? customIndex)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(values);
@@ -567,13 +594,14 @@ public static class ChartRenderPolicyPlanner
             ChartErrorBarKind.Custom => 0,
             _ => CalculateStandardError(values),
         };
+        var pointIndex = customIndex ?? index;
         var authoredPlus = chart.ErrorBarKind == ChartErrorBarKind.Custom &&
-            customPlus is not null && index < customPlus.Count
-                ? Math.Abs(customPlus[index])
+            customPlus is not null && pointIndex >= 0 && pointIndex < customPlus.Count
+                ? Math.Abs(customPlus[pointIndex])
                 : 0;
         var authoredMinus = chart.ErrorBarKind == ChartErrorBarKind.Custom &&
-            customMinus is not null && index < customMinus.Count
-                ? Math.Abs(customMinus[index])
+            customMinus is not null && pointIndex >= 0 && pointIndex < customMinus.Count
+                ? Math.Abs(customMinus[pointIndex])
                 : 0;
         var plus = chart.ErrorBarDirection == ChartErrorBarDirection.Minus
             ? 0
@@ -624,7 +652,10 @@ public static class ChartRenderPolicyPlanner
     }
 
     /// <summary>Parses an OOXML numeric cache into index order for custom error bars.</summary>
-    public static IReadOnlyList<double>? ParseErrorBarRangeCache(string? cacheXml)
+    public static IReadOnlyList<double>? ParseErrorBarRangeCache(string? cacheXml) =>
+        ParseErrorBarRangeCache(cacheXml, preserveIndexes: false);
+
+    public static IReadOnlyList<double>? ParseErrorBarRangeCache(string? cacheXml, bool preserveIndexes)
     {
         if (string.IsNullOrWhiteSpace(cacheXml))
             return null;
@@ -640,6 +671,7 @@ public static class ChartRenderPolicyPlanner
                 if (indexAttribute is null || valueElement is null)
                     continue;
                 if (int.TryParse(indexAttribute.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var pointIndex) &&
+                    pointIndex >= 0 && pointIndex < 1_048_576 &&
                     double.TryParse(valueElement.Value, NumberStyles.Float, CultureInfo.InvariantCulture, out var value)
                     // r554: this <c:v> comes from the chart part, so it is file-controlled. "1e400"
                     // parses SUCCESSFULLY to Infinity and NumberStyles.Float accepts the literal
@@ -652,7 +684,14 @@ public static class ChartRenderPolicyPlanner
                 }
             }
 
-            return points.Count == 0 ? null : points.Values.ToArray();
+            if (points.Count == 0)
+                return null;
+            if (!preserveIndexes)
+                return points.Values.ToArray();
+            var indexed = new double[points.Keys.Last() + 1];
+            foreach (var (index, value) in points)
+                indexed[index] = value;
+            return indexed;
         }
         catch (System.Xml.XmlException)
         {

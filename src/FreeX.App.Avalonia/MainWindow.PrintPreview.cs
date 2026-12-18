@@ -16,6 +16,9 @@ using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.Drawing;
+using FreeX.App.Presentation.DrawingInteraction;
+using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.PageLayout;
 using FreeX.App.Presentation.Text;
 using FreeX.App.Services;
@@ -364,9 +367,13 @@ public sealed partial class MainWindow
         void Render()
         {
             if (textCanvas is not null)
+            {
                 textCanvas.SelectionChanged -= UpdateCopyState;
+                textCanvas.ReleaseOwnedResources();
+            }
             var pageIndex = navigator.CurrentIndex;
-            var page = externalPageViewFactory?.Invoke(pageIndex) ?? BuildPreviewPageView(context, pageIndex);
+            var page = externalPageViewFactory?.Invoke(pageIndex)
+                ?? BuildPreviewPageView(context, pageIndex, _session.Workbook);
             zoomedPage.Child = page;
             textCanvas = (page as Border)?.Child as PrintPreviewTextCanvas;
             if (textCanvas is not null)
@@ -421,7 +428,8 @@ public sealed partial class MainWindow
                     if (lastMatch != found || !run.IsAttachedToVisualTree())
                         return;
 
-                    var rectangles = run.TextLayout.HitTestTextRange(found.Start, found.Length).ToArray();
+                    var visibleLength = Math.Min(found.Length, Math.Max(0, (run.Text?.Length ?? 0) - found.Start));
+                    var rectangles = run.TextLayout.HitTestTextRange(found.Start, visibleLength).ToArray();
                     if (rectangles.Length > 0)
                         run.BringIntoView(rectangles.Aggregate((bounds, rectangle) => bounds.Union(rectangle)));
                 }, DispatcherPriority.Loaded);
@@ -551,6 +559,7 @@ public sealed partial class MainWindow
                     break;
             }
         };
+        dialog.Closed += (_, _) => textCanvas?.ReleaseOwnedResources();
 
         var marginsButton = CreatePreviewToolbarButton(documentToolbarPlan.MarginsButtonText);
         var pageSetupButton = CreatePreviewToolbarButton(documentToolbarPlan.PageSetupButtonText);
@@ -798,7 +807,9 @@ public sealed partial class MainWindow
                     : null,
                 out context,
                 ResolveWorkbookDirectoryForHeaderFooter(),
-                ignorePrintArea);
+                ignorePrintArea,
+                settings.PrintWhat == PrintWhat.Selection && _session.SelectedRanges.Count > 1
+                    ? _session.SelectedRanges.ToArray() : null);
     }
 
     /// <summary>
@@ -1946,12 +1957,24 @@ public sealed partial class MainWindow
     /// Builds one preview page at its natural paper size and paints the flattened print instructions.
     /// </summary>
     internal static Control BuildPreviewPageView(PrintPreviewPaginationContext context, int pageIndex) =>
-        BuildPreviewPageViewCore(context.BuildPainting(pageIndex));
+        BuildPreviewPageViewCore(context.BuildPainting(pageIndex), workbook: null);
+
+    internal static Control BuildPreviewPageView(
+        PrintPreviewPaginationContext context,
+        int pageIndex,
+        Workbook workbook) =>
+        BuildPreviewPageViewCore(context.BuildPainting(pageIndex), workbook);
 
     internal static Control BuildPreviewPageView(AvaloniaPrintPreviewPaginationContext context, int pageIndex) =>
-        BuildPreviewPageViewCore(context.BuildPainting(pageIndex));
+        BuildPreviewPageViewCore(context.BuildPainting(pageIndex), workbook: null);
 
-    private static Control BuildPreviewPageViewCore(PrintPreviewPagePainting? painting)
+    internal static Control BuildPreviewPageView(
+        AvaloniaPrintPreviewPaginationContext context,
+        int pageIndex,
+        Workbook workbook) =>
+        BuildPreviewPageViewCore(context.BuildPainting(pageIndex), workbook);
+
+    private static Control BuildPreviewPageViewCore(PrintPreviewPagePainting? painting, Workbook? workbook)
     {
         if (painting is null)
         {
@@ -1973,7 +1996,7 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetAutomationId(canvas, PrintPreviewDialogPlanner.PageCanvasAutomationId);
 
-        RenderPreviewInstructions(canvas, painting.Instructions);
+        RenderPreviewInstructions(canvas, painting.Instructions, workbook);
 
         var pageBorder = new Border
         {
@@ -1999,11 +2022,16 @@ public sealed partial class MainWindow
 
     private static void RenderPreviewInstructions(
         PrintPreviewTextCanvas canvas,
-        IReadOnlyList<PrintPreviewPaintInstruction> instructions)
+        IReadOnlyList<PrintPreviewPaintInstruction> instructions,
+        Workbook? workbook)
     {
+        var renderedCharts = new HashSet<Guid>();
         for (var index = 0; index < instructions.Count; index++)
         {
             var instruction = instructions[index];
+            if (instruction.ChartBlock is { } fallbackChart && renderedCharts.Contains(fallbackChart.Id))
+                continue;
+
             switch (instruction.Kind)
             {
                 case PrintPreviewPaintKind.Rectangle:
@@ -2024,11 +2052,115 @@ public sealed partial class MainWindow
                 case PrintPreviewPaintKind.Image:
                     AddPreviewImage(canvas, instruction);
                     break;
+                case PrintPreviewPaintKind.CellRangeSnapshot:
+                    AddPreviewCellRangeSnapshot(canvas, instruction, workbook);
+                    break;
                 case PrintPreviewPaintKind.Shape:
                     AddPreviewShape(canvas, instruction);
                     break;
+                case PrintPreviewPaintKind.Chart:
+                    if (AddPreviewChart(canvas, instruction, workbook) && instruction.ChartBlock is { } chart)
+                        renderedCharts.Add(chart.Id);
+                    break;
             }
         }
+    }
+
+    private static bool AddPreviewChart(
+        PrintPreviewTextCanvas canvas,
+        PrintPreviewPaintInstruction instruction,
+        Workbook? workbook)
+    {
+        if (instruction.ChartBlock is not { } chartBlock)
+            return false;
+
+        var chartSheet = workbook?.Sheets.FirstOrDefault(sheet => sheet.Charts.Any(candidate => candidate.Id == chartBlock.Id));
+        var chart = chartSheet?.Charts.FirstOrDefault(candidate => candidate.Id == chartBlock.Id);
+        Canvas? visual = null;
+        if (workbook is not null && chart is not null)
+        {
+            try
+            {
+                visual = DrawingObjectClipboardImageRenderer.CreateChartVisual(
+                    workbook,
+                    chart,
+                    hostSheetId: chartSheet?.Id);
+            }
+            catch (NotSupportedException)
+            {
+                // Keep the printable chart frame/text fallback if the chart family has no layout.
+            }
+        }
+
+        if (visual is not null)
+        {
+            // The PDF renderer paints the chart object's page-space fill and outline around the
+            // chart visual. Keep the same object frame in print preview: the chart visual covers
+            // its interior, while its outline is drawn last so it remains visible at the edge.
+            var chartBounds = chartBlock.Bounds;
+            Canvas target = canvas;
+            var offsetX = 0d;
+            var offsetY = 0d;
+            if (chartBlock.BodyClip is { } clip)
+            {
+                target = new Canvas { Width = Math.Max(0, clip.Width), Height = Math.Max(0, clip.Height),
+                    ClipToBounds = true, IsHitTestVisible = false };
+                offsetX = clip.Left;
+                offsetY = clip.Top;
+                Canvas.SetLeft(target, offsetX);
+                Canvas.SetTop(target, offsetY);
+                canvas.Children.Add(target);
+            }
+            if (chartBlock.Fill is { } chartFillColor)
+            {
+                var chartFill = new AvaloniaRectangle
+                {
+                    Width = Math.Max(0, chartBounds.Width),
+                    Height = Math.Max(0, chartBounds.Height),
+                    Fill = PreviewBrush(chartFillColor),
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(chartFill, chartBounds.Left - offsetX);
+                Canvas.SetTop(chartFill, chartBounds.Top - offsetY);
+                target.Children.Add(chartFill);
+            }
+
+            // WPF prints ChartRenderer's chart at its authored dimensions, then scales that whole
+            // bitmap into the page-space drawing rectangle. Scale the Avalonia visual as a unit too
+            // so printed font sizes, tick marks, and strokes follow Fit-to-Page / Scale % settings.
+            var scaledVisual = new Viewbox
+            {
+                Width = Math.Max(1, chartBounds.Width),
+                Height = Math.Max(1, chartBounds.Height),
+                Stretch = Stretch.Fill,
+                StretchDirection = StretchDirection.Both,
+                ClipToBounds = true,
+                IsHitTestVisible = false,
+                Child = visual,
+            };
+            Canvas.SetLeft(scaledVisual, chartBounds.Left - offsetX);
+            Canvas.SetTop(scaledVisual, chartBounds.Top - offsetY);
+            target.Children.Add(scaledVisual);
+
+            if (chartBlock.OutlineThickness > 0)
+            {
+                var chartOutline = new AvaloniaRectangle
+                {
+                    Width = Math.Max(0, chartBounds.Width),
+                    Height = Math.Max(0, chartBounds.Height),
+                    Fill = Brushes.Transparent,
+                    Stroke = PreviewBrush(chartBlock.Outline),
+                    StrokeThickness = chartBlock.OutlineThickness,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(chartOutline, chartBounds.Left - offsetX);
+                Canvas.SetTop(chartOutline, chartBounds.Top - offsetY);
+                target.Children.Add(chartOutline);
+            }
+            return true;
+        }
+
+        return false;
     }
 
     private static void AddPreviewShape(Canvas canvas, PrintPreviewPaintInstruction instruction)
@@ -2080,8 +2212,10 @@ public sealed partial class MainWindow
         if (!string.IsNullOrWhiteSpace(shape.Text))
         {
             var text = new TextBlock { Text = shape.Text, FontSize = shape.TextFont.FontSize,
+                FontFamily = new FontFamily(ResolvePreviewFontFamily(shape.TextFont.FontFamily, shape.TextFont.Bold, shape.TextFont.Italic)),
                 FontWeight = shape.TextFont.Bold ? FontWeight.Bold : FontWeight.Normal,
                 FontStyle = shape.TextFont.Italic ? FontStyle.Italic : FontStyle.Normal,
+                TextDecorations = shape.TextUnderline ? CreateTextDecorations(TextDecorationLocation.Underline) : null,
                 Foreground = shape.BlackAndWhite ? Brushes.Black : PreviewBrush(shape.TextFont.Color),
                 TextAlignment = shape.TextHorizontalAlignment switch
                 {
@@ -2096,9 +2230,46 @@ public sealed partial class MainWindow
                     _ => global::Avalonia.Layout.VerticalAlignment.Top
                 },
                 TextWrapping = shape.TextWrap ? TextWrapping.Wrap : TextWrapping.NoWrap };
+            Control textVisual = text;
+            if (shape.WordArt is { } wordArt)
+            {
+                var wordArtBounds = new DrawingObjectBounds(SelectionPaneObjectKind.Shape, shape.Id, "WordArt",
+                    1, 1, 0, 0, bounds.Width, bounds.Height,
+                    FillColor: shape.Appearance.Paint.HasFill ? shape.Appearance.Paint.Fill : null,
+                    ShapeText: shape.Text, ShapeTextFontSizePoints: shape.TextFont.FontSize * 72 / 96,
+                    ShapeTextBold: shape.TextFont.Bold, ShapeTextItalic: shape.TextFont.Italic,
+                    ShapeTextUnderline: shape.TextUnderline,
+                    ShapeTextColor: shape.BlackAndWhite ? new CellColor(0, 0, 0) : wordArt.Color,
+                    ShapeTextHAlign: shape.TextHorizontalAlignment, ShapeTextVAnchor: shape.TextVerticalAlignment,
+                    ShapeTextWrap: shape.TextWrap, IsWordArt: true,
+                    ShapeTextGradientEndColor: shape.BlackAndWhite ? null : wordArt.GradientEndColor,
+                    ShapeTextOutlineColor: shape.BlackAndWhite && wordArt.OutlineColor is not null ? new CellColor(0, 0, 0) : wordArt.OutlineColor,
+                    ShapeTextOutlineWidthPoints: wordArt.OutlineWidthPoints, ShapeTextHasNoFill: wordArt.HasNoFill,
+                    ShapeTextGradientAngle: wordArt.GradientAngle)
+                {
+                    WordArtWarpPreset = shape.WordArtWarpPreset,
+                    WordArtWarpAdjustValues = shape.WordArtWarpAdjustValues,
+                    ShapeTextInsets = new DrawingShapeTextInsets(
+                        (long)((shape.EffectiveTextInsets.Left) * 9525), (long)((shape.EffectiveTextInsets.Right) * 9525),
+                        (long)((shape.EffectiveTextInsets.Top) * 9525), (long)((shape.EffectiveTextInsets.Bottom) * 9525))
+                };
+                textVisual = CreateShapeTextOverlay(wordArtBounds, bounds.Width, bounds.Height, WorkbookTheme.Office, 1,
+                    shape.TextFont.FontFamily);
+            }
+            else if (shape.RichText is { } rich)
+            {
+                textVisual = CreateResolvedShapeRichTextOverlay(rich, shape.DefaultTextFamily ?? shape.TextFont.FontFamily,
+                    shape.TextWrap, 11 * (96.0 / 72.0) * shape.TextScale, Brushes.Black, shape.TextScale,
+                    new Thickness(0), shape.TextVerticalAlignment switch
+                    {
+                        DrawingShapeTextVAnchor.Middle => global::Avalonia.Layout.VerticalAlignment.Center,
+                        DrawingShapeTextVAnchor.Bottom => global::Avalonia.Layout.VerticalAlignment.Bottom,
+                        _ => global::Avalonia.Layout.VerticalAlignment.Top
+                    }, shape.BlackAndWhite);
+            }
             var textFrame = new Border { Width = Math.Max(0, bounds.Width), Height = Math.Max(0, bounds.Height),
-                Padding = new Thickness(shape.TextInsets?.Left ?? 4, shape.TextInsets?.Top ?? 4,
-                    shape.TextInsets?.Right ?? 4, shape.TextInsets?.Bottom ?? 4), ClipToBounds = true, Child = text };
+                Padding = shape.WordArt is null ? new Thickness(shape.EffectiveTextInsets.Left, shape.EffectiveTextInsets.Top,
+                    shape.EffectiveTextInsets.Right, shape.EffectiveTextInsets.Bottom) : new Thickness(0), ClipToBounds = true, Child = textVisual };
             ApplyDrawingObjectTransform(textFrame, shape.Appearance.Transform.RotationDegrees, false, false);
             Canvas.SetLeft(textFrame, bounds.Left - clip.Left);
             Canvas.SetTop(textFrame, bounds.Top - clip.Top);
@@ -2108,16 +2279,41 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// R168-presentation-preview-headerfooter-picture-1: paints a header/footer <c>&amp;G</c> picture
-    /// as the real raster image, stretched to the bounds the shared geometry planner already scaled
-    /// uniformly (so <c>Stretch.Fill</c> here cannot distort it -- the rect carries the picture's own
-    /// aspect ratio). Undecodable bytes fall back to the same neutral placeholder box this preview
-    /// paints for a worksheet picture, rather than leaving a hole where the picture should be.
+    /// Paints a header/footer or worksheet picture as a real raster image. Worksheet picture crop
+    /// fractions expand the source image behind a clipped viewport so the visible crop fills its frame.
+    /// Undecodable bytes fall back to a neutral placeholder instead of leaving a hole on the page.
     /// </summary>
     private static void AddPreviewImage(Canvas canvas, PrintPreviewPaintInstruction instruction)
     {
         var width = Math.Max(0, instruction.Width);
         var height = Math.Max(0, instruction.Height);
+        if (instruction.OleObjectBlock is { } oleObject)
+        {
+            var visual = new OleObjectPreviewVisual(OleObjectPreviewPlanner.GetPlan(oleObject.Model))
+            {
+                Width = width, Height = height, IsHitTestVisible = false
+            };
+            var clip = oleObject.BodyClip;
+            var clipCanvas = new Canvas
+            {
+                Width = clip.Width, Height = clip.Height, ClipToBounds = true, IsHitTestVisible = false
+            };
+            Canvas.SetLeft(visual, instruction.Left - clip.Left);
+            Canvas.SetTop(visual, instruction.Top - clip.Top);
+            clipCanvas.Children.Add(visual);
+            Canvas.SetLeft(clipCanvas, clip.Left);
+            Canvas.SetTop(clipCanvas, clip.Top);
+            canvas.Children.Add(clipCanvas);
+            return;
+        }
+        if (instruction.PictureBlock?.OlePreview is { } ole)
+        {
+            AddPreviewPictureVisual(canvas, new OleObjectPreviewVisual(ole)
+            {
+                Width = width, Height = height, IsHitTestVisible = false
+            }, instruction);
+            return;
+        }
         if (instruction.ImageBytes is not { Length: > 0 } bytes || !TryCreateDrawingBitmap(bytes, out var bitmap))
         {
             AddPreviewRectangle(canvas, PrintPreviewPaintInstruction.Rectangle(
@@ -2126,17 +2322,121 @@ public sealed partial class MainWindow
             return;
         }
 
+        if (canvas is PrintPreviewTextCanvas previewCanvas)
+            previewCanvas.Own(bitmap);
+
+        var (leftCrop, topCrop, rightCrop, bottomCrop) = NormalizeImageCrop(instruction.ImageCrop);
+        var visibleWidth = 1 - leftCrop - rightCrop;
+        var visibleHeight = 1 - topCrop - bottomCrop;
+        var clippedImage = new Canvas
+        {
+            Width = width,
+            Height = height,
+            ClipToBounds = true,
+            IsHitTestVisible = false,
+        };
         var image = new AvaloniaImage
         {
             Source = bitmap,
-            Width = width,
-            Height = height,
+            Width = width / visibleWidth,
+            Height = height / visibleHeight,
             Stretch = Stretch.Fill,
+            IsHitTestVisible = false,
         };
 
-        Canvas.SetLeft(image, instruction.Left);
-        Canvas.SetTop(image, instruction.Top);
-        canvas.Children.Add(image);
+        Canvas.SetLeft(image, -image.Width * leftCrop);
+        Canvas.SetTop(image, -image.Height * topCrop);
+        clippedImage.Children.Add(image);
+        AddPreviewPictureVisual(canvas, clippedImage, instruction);
+    }
+
+    private static void AddPreviewCellRangeSnapshot(
+        Canvas canvas,
+        PrintPreviewPaintInstruction instruction,
+        Workbook? workbook)
+    {
+        if (instruction.CellRangeSnapshot is not { } grid)
+            return;
+
+        var width = Math.Max(1, instruction.Width);
+        var height = Math.Max(1, instruction.Height);
+        var bounds = new DrawingObjectBounds(
+            SelectionPaneObjectKind.Picture,
+            Guid.Empty,
+            "",
+            0,
+            0,
+            0,
+            0,
+            width,
+            height,
+            PictureKind: PictureKind.CellRangeSnapshot,
+            SourceRowCount: grid.RowCount,
+            SourceColumnCount: grid.ColumnCount,
+            PictureCells: grid.Cells);
+        var renderPlan = new DrawingObjectRenderPlan(
+            bounds,
+            DrawingObjectRenderPrimitiveKind.CellRangeSnapshot,
+            PictureGrid: grid);
+        var visual = CreateDrawingCellRangeSnapshotVisual(
+            renderPlan,
+            width,
+            height,
+            workbook?.Theme ?? WorkbookTheme.Office,
+            instruction.CellRangeSnapshotIsRightToLeft);
+        AddPreviewPictureVisual(canvas, visual, instruction);
+    }
+
+    private static void AddPreviewPictureVisual(Canvas canvas, Control visual, PrintPreviewPaintInstruction instruction)
+    {
+        if (instruction.PictureBlock is { } picture)
+        {
+            ApplyDrawingObjectTransform(visual, picture.RotationDegrees, picture.FlipHorizontal, picture.FlipVertical);
+            if (picture.BodyClip is { } clip)
+            {
+                var clipCanvas = new Canvas
+                {
+                    Width = clip.Width,
+                    Height = clip.Height,
+                    ClipToBounds = true,
+                    IsHitTestVisible = false
+                };
+                Canvas.SetLeft(visual, instruction.Left - clip.Left);
+                Canvas.SetTop(visual, instruction.Top - clip.Top);
+                clipCanvas.Children.Add(visual);
+                Canvas.SetLeft(clipCanvas, clip.Left);
+                Canvas.SetTop(clipCanvas, clip.Top);
+                canvas.Children.Add(clipCanvas);
+                return;
+            }
+        }
+        Canvas.SetLeft(visual, instruction.Left);
+        Canvas.SetTop(visual, instruction.Top);
+        canvas.Children.Add(visual);
+    }
+
+    private static (double Left, double Top, double Right, double Bottom) NormalizeImageCrop(PictureCropRatios? crop)
+    {
+        if (crop is not { } ratios)
+            return (0, 0, 0, 0);
+
+        static (double Leading, double Trailing) NormalizeAxis(double leading, double trailing)
+        {
+            leading = double.IsFinite(leading) ? Math.Clamp(leading, 0, 1) : 0;
+            trailing = double.IsFinite(trailing) ? Math.Clamp(trailing, 0, 1) : 0;
+            var sum = leading + trailing;
+            if (sum > 0.99)
+            {
+                var scale = 0.99 / sum;
+                leading *= scale;
+                trailing *= scale;
+            }
+            return (leading, trailing);
+        }
+
+        var horizontal = NormalizeAxis(ratios.Left, ratios.Right);
+        var vertical = NormalizeAxis(ratios.Top, ratios.Bottom);
+        return (horizontal.Leading, vertical.Leading, horizontal.Trailing, vertical.Trailing);
     }
 
     private static void AddPreviewRectangle(Canvas canvas, PrintPreviewPaintInstruction instruction)
@@ -2147,16 +2447,55 @@ public sealed partial class MainWindow
             Height = Math.Max(0, instruction.Height),
         };
         if (instruction.Fill is { } fill)
-            rect.Fill = PreviewBrush(fill);
+        {
+            if (instruction.DataBarGradient)
+            {
+                var gradient = new LinearGradientBrush
+                {
+                    StartPoint = new RelativePoint(0, 0, RelativeUnit.Relative),
+                    EndPoint = new RelativePoint(1, 0, RelativeUnit.Relative),
+                };
+                var solid = Color.FromRgb(fill.R, fill.G, fill.B);
+                var faded = Color.FromArgb(90, fill.R, fill.G, fill.B);
+                gradient.GradientStops.Add(new GradientStop((instruction.DataBarIsNegative ^ instruction.DataBarIsRightToLeft) ? solid : faded, 0));
+                gradient.GradientStops.Add(new GradientStop((instruction.DataBarIsNegative ^ instruction.DataBarIsRightToLeft) ? faded : solid, 1));
+                rect.Fill = gradient;
+            }
+            else if (instruction.TextBoxBlock is { } textBox)
+                rect.Fill = new SolidColorBrush(Color.FromArgb(textBox.FillAlpha, fill.R, fill.G, fill.B));
+            else
+                rect.Fill = PreviewBrush(fill);
+        }
+        if (instruction.TextBoxBlock is { } frame)
+            ApplyDrawingObjectTransform(rect, frame.RotationDegrees, frame.FlipHorizontal, frame.FlipVertical);
+        if (instruction.Clip is { } clip)
+            rect.Clip = new RectangleGeometry(new Rect(clip.Left - instruction.Left, clip.Top - instruction.Top,
+                Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
         if (instruction.Stroke is { } stroke && instruction.StrokeThickness > 0)
         {
             rect.Stroke = PreviewBrush(stroke);
             rect.StrokeThickness = instruction.StrokeThickness;
         }
 
-        Canvas.SetLeft(rect, instruction.Left);
-        Canvas.SetTop(rect, instruction.Top);
-        canvas.Children.Add(rect);
+        if (instruction.TextBoxBlock is { BodyClip: { } bodyClip })
+            AddPreviewTextBoxVisual(canvas, rect, instruction.Left, instruction.Top, bodyClip);
+        else
+        {
+            Canvas.SetLeft(rect, instruction.Left);
+            Canvas.SetTop(rect, instruction.Top);
+            canvas.Children.Add(rect);
+        }
+    }
+
+    private static void AddPreviewTextBoxVisual(Canvas canvas, Control visual, double left, double top, LayoutRect clip)
+    {
+        var host = new Canvas { Width = clip.Width, Height = clip.Height, ClipToBounds = true };
+        Canvas.SetLeft(visual, left - clip.Left);
+        Canvas.SetTop(visual, top - clip.Top);
+        host.Children.Add(visual);
+        Canvas.SetLeft(host, clip.Left);
+        Canvas.SetTop(host, clip.Top);
+        canvas.Children.Add(host);
     }
 
     /// <summary>
@@ -2172,6 +2511,12 @@ public sealed partial class MainWindow
         };
         if (instruction.Fill is { } fill)
             ellipse.Fill = PreviewBrush(fill);
+        if (instruction.Clip is { } clip)
+            ellipse.Clip = new RectangleGeometry(new Rect(
+                clip.Left - instruction.Left,
+                clip.Top - instruction.Top,
+                Math.Max(0, clip.Width),
+                Math.Max(0, clip.Height)));
         if (instruction.Stroke is { } stroke && instruction.StrokeThickness > 0)
         {
             ellipse.Stroke = PreviewBrush(stroke);
@@ -2219,6 +2564,8 @@ public sealed partial class MainWindow
             Stroke = PreviewBrush(stroke),
             StrokeThickness = instruction.StrokeThickness,
         };
+        if (instruction.StrokeDash is { } dash)
+            line.StrokeDashArray = new global::Avalonia.Collections.AvaloniaList<double>(dash);
         if (instruction.Clip is { } clip)
             line.Clip = new RectangleGeometry(new Rect(clip.Left, clip.Top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
         canvas.Children.Add(line);
@@ -2245,6 +2592,41 @@ public sealed partial class MainWindow
 
         var left = instruction.Left;
         var top = instruction.Top;
+        if (instruction.TextBoxBlock is { } textBox)
+        {
+            text.TextWrapping = TextWrapping.Wrap;
+            text.Width = Math.Max(0, textBox.TextBounds.Width);
+            text.Measure(new Size(text.Width, double.PositiveInfinity));
+            var available = Math.Max(0, textBox.TextBounds.Height);
+            top += textBox.VerticalAlignment switch
+            {
+                DrawingShapeTextVAnchor.Middle => Math.Max(0, (available - text.DesiredSize.Height) / 2),
+                DrawingShapeTextVAnchor.Bottom => Math.Max(0, available - text.DesiredSize.Height),
+                _ => 0
+            };
+            text.MaxHeight = Math.Max(0, textBox.TextBounds.Bottom - top);
+            text.ClipToBounds = true;
+            if (Math.Abs(textBox.RotationDegrees % 360) > 0.0001 || textBox.FlipHorizontal || textBox.FlipVertical)
+            {
+                text.RenderTransformOrigin = new RelativePoint(
+                    textBox.Bounds.Left + textBox.Bounds.Width / 2 - left,
+                    textBox.Bounds.Top + textBox.Bounds.Height / 2 - top, RelativeUnit.Absolute);
+                var transform = new TransformGroup();
+                transform.Children.Add(new ScaleTransform(textBox.FlipHorizontal ? -1 : 1, textBox.FlipVertical ? -1 : 1));
+                transform.Children.Add(new RotateTransform(textBox.RotationDegrees));
+                text.RenderTransform = transform;
+            }
+            canvas.RegisterText(instructionIndex, text, instruction.TextSource);
+            if (textBox.BodyClip is { } bodyClip)
+                AddPreviewTextBoxVisual(canvas, text, left, top, bodyClip);
+            else
+            {
+                Canvas.SetLeft(text, left);
+                Canvas.SetTop(text, top);
+                canvas.Children.Add(text);
+            }
+            return;
+        }
         if (instruction.Baseline is { } baseline)
         {
             // A printed cell line: put the font's own baseline where the shared layout (and the PDF
@@ -2257,16 +2639,27 @@ public sealed partial class MainWindow
             text.Width = Math.Max(0, instruction.Width);
         }
 
-        if (instruction.Clip is { } clip)
-        {
-            text.Clip = new RectangleGeometry(new Rect(
-                clip.Left - left, clip.Top - top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
-        }
-
         Canvas.SetLeft(text, left);
         Canvas.SetTop(text, top);
-        canvas.RegisterText(instructionIndex, text);
-        canvas.Children.Add(text);
+        canvas.RegisterText(instructionIndex, text, instruction.TextSource);
+        if (Math.Abs(instruction.RotationDegrees) > 0.001 && instruction.Baseline is { } rotatedBaseline)
+        {
+            text.RenderTransformOrigin = new RelativePoint(0, rotatedBaseline - top, RelativeUnit.Absolute);
+            text.RenderTransform = new RotateTransform(instruction.RotationDegrees);
+            var host = new Canvas { Width = canvas.Width, Height = canvas.Height };
+            if (instruction.Clip is { } rotatedClip)
+                host.Clip = new RectangleGeometry(new Rect(rotatedClip.Left, rotatedClip.Top,
+                    Math.Max(0, rotatedClip.Width), Math.Max(0, rotatedClip.Height)));
+            host.Children.Add(text);
+            canvas.Children.Add(host);
+        }
+        else
+        {
+            if (instruction.Clip is { } clip)
+                text.Clip = new RectangleGeometry(new Rect(
+                    clip.Left - left, clip.Top - top, Math.Max(0, clip.Width), Math.Max(0, clip.Height)));
+            canvas.Children.Add(text);
+        }
     }
 
     /// <summary>

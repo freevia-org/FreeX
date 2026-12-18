@@ -8,6 +8,32 @@ namespace FreeX.App.Presentation.Tests.GridInteraction;
 public sealed class GridResizePreviewPlannerTests
 {
     [Fact]
+    public void SelectedResizeBandsMergeAdjacentBandsAndExcludeUnselectedDimensions()
+    {
+        var sheet = new Workbook("Book").AddSheet("Sheet1");
+        GridRange Column(uint start, uint end) =>
+            new(new CellAddress(sheet.Id, 1, start), new CellAddress(sheet.Id, CellAddress.MaxRow, end));
+        var ranges = new[] { Column(5, 6), Column(2, 3), Column(4, 4), Column(9, 9) };
+
+        GridResizePreviewPlanner.GetSelectedResizeBands(ranges, GridResizeAxis.Column, 5)
+            .Should().Equal([(2u, 6u), (9u, 9u)]);
+        GridResizePreviewPlanner.GetSelectedResizeBands(ranges, GridResizeAxis.Column, 8).Should().BeEmpty();
+        GridResizePreviewPlanner.GetSelectedResizeBands(ranges, GridResizeAxis.Row, 2).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void SelectedRowResizeBandsRequireWholeRows()
+    {
+        var sheet = new Workbook("Book").AddSheet("Sheet1");
+        var first = new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 2, CellAddress.MaxCol));
+        var second = new GridRange(new CellAddress(sheet.Id, 5, 1), new CellAddress(sheet.Id, 6, CellAddress.MaxCol));
+        GridResizePreviewPlanner.GetSelectedResizeBands([first, second], GridResizeAxis.Row, 2)
+            .Should().Equal([(2u, 2u), (5u, 6u)]);
+        GridResizePreviewPlanner.GetSelectedResizeBands([first, GridRange.ParseCellOrRange("A9", sheet.Id)], GridResizeAxis.Row, 2)
+            .Should().BeEmpty();
+    }
+
+    [Fact]
     public void GetColumnResizeRange_SelectedColumnInsideMultiColumnSelection_UsesSelection()
     {
         var sheet = CreateSheet();

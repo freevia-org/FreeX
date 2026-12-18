@@ -2292,7 +2292,8 @@ public sealed class RecalcEngine
         Workbook workbook,
         CancellationToken cancellationToken = default,
         IProgress<RecalcProgress>? progress = null,
-        FormulaEvaluationOptions? evaluationOptions = null)
+        FormulaEvaluationOptions? evaluationOptions = null,
+        bool skipDataTableBodyCells = false)
     {
         RebuildFormulaDependencies(workbook);
         cancellationToken.ThrowIfCancellationRequested();
@@ -2303,7 +2304,9 @@ public sealed class RecalcEngine
         // private overload directly (rather than the public 4-arg Recalculate wrapper) so
         // cancellationToken/progress reach the per-cell loop; resolveSpillDependents: true and the
         // other defaults below match exactly what the public wrapper would have passed.
-        var report = Recalculate(workbook, formulaCells, resolveSpillDependents: true, cancellationToken: cancellationToken, progress: progress, evaluationOptions: evaluationOptions);
+        var report = Recalculate(workbook, formulaCells, resolveSpillDependents: true,
+            skipDataTableBodyCells: skipDataTableBodyCells, cancellationToken: cancellationToken,
+            progress: progress, evaluationOptions: evaluationOptions);
 
         NotifyAllSheetsRecalculated(workbook);
 

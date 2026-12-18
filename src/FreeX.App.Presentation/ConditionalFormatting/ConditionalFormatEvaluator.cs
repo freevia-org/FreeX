@@ -30,7 +30,8 @@ public static class ConditionalFormatEvaluator
         double cellValue,
         ConditionalFormatStatistics stats,
         double? minOverride = null,
-        double? maxOverride = null)
+        double? maxOverride = null,
+        bool sheetRightToLeft = false)
     {
         ArgumentNullException.ThrowIfNull(rule);
         ArgumentNullException.ThrowIfNull(stats);
@@ -93,7 +94,9 @@ public static class ConditionalFormatEvaluator
             // ever reached when min < 0 <= max (see the outer condition), guaranteeing
             // max - min > 0 there.
             var axisFraction = axisAtMiddle ? 0.5d : (0 - min) / (max - min);
-            var negativeFill = rule.DataBarNegativeFillColor.HasValue
+            var negativeFill = rule.DataBarNegativeFillSameAsPositive
+                ? fill
+                : rule.DataBarNegativeFillColor.HasValue
                 ? PresentationRgb.FromRgbColor(rule.DataBarNegativeFillColor.Value)
                 : PresentationRgb.FromRgbColor(ExcelAutomaticNegativeDataBarColor);
 
@@ -103,7 +106,7 @@ public static class ConditionalFormatEvaluator
                 var length = (minLength + (maxLength - minLength) * t) * (1 - axisFraction);
                 if (length <= 0)
                     return null;
-                return new DataBarLayout(axisFraction, axisFraction + length, axisFraction, IsNegative: false, fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue);
+                return WithDataBarColors(rule, new DataBarLayout(axisFraction, axisFraction + length, axisFraction, IsNegative: false, fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue), sheetRightToLeft);
             }
             else
             {
@@ -115,7 +118,7 @@ public static class ConditionalFormatEvaluator
                 var length = (minLength + (maxLength - minLength) * t) * axisFraction;
                 if (length <= 0)
                     return null;
-                return new DataBarLayout(axisFraction - length, axisFraction, axisFraction, IsNegative: true, negativeFill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue);
+                return WithDataBarColors(rule, new DataBarLayout(axisFraction - length, axisFraction, axisFraction, IsNegative: true, negativeFill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue), sheetRightToLeft);
             }
         }
 
@@ -125,7 +128,30 @@ public static class ConditionalFormatEvaluator
         if (barLength <= 0)
             return null;
 
-        return new DataBarLayout(0d, Math.Clamp(barLength, 0d, 1d), 0d, IsNegative: false, fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue);
+        return WithDataBarColors(rule, new DataBarLayout(0d, Math.Clamp(barLength, 0d, 1d), 0d, IsNegative: false, fill, rule.DataBarGradient, rule.DataBarBorder, rule.DataBarShowValue), sheetRightToLeft);
+    }
+
+    private static DataBarLayout WithDataBarColors(ConditionalFormat rule, DataBarLayout layout, bool sheetRightToLeft)
+    {
+        var border = layout.IsNegative && !rule.DataBarNegativeBorderSameAsPositive
+            ? rule.DataBarNegativeBorderColor ?? rule.DataBarBorderColor
+            : rule.DataBarBorderColor;
+        layout = layout with
+        {
+            AxisColor = rule.DataBarAxisColor is { } axis ? PresentationRgb.FromRgbColor(axis) : null,
+            BorderColor = border is { } color ? PresentationRgb.FromRgbColor(color) : null,
+        };
+        var rightToLeft = string.Equals(rule.DataBarDirection, "rightToLeft", StringComparison.OrdinalIgnoreCase)
+            || (sheetRightToLeft && !string.Equals(rule.DataBarDirection, "leftToRight", StringComparison.OrdinalIgnoreCase));
+        return rightToLeft
+            ? layout with
+            {
+                IsRightToLeft = true,
+                StartFraction = 1 - layout.EndFraction,
+                EndFraction = 1 - layout.StartFraction,
+                AxisFraction = layout.AxisFraction is > 0 and < 1 ? 1 - layout.AxisFraction : layout.AxisFraction,
+            }
+            : layout;
     }
 
     // ── Color scales ─────────────────────────────────────────────────────────

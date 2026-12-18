@@ -38,7 +38,6 @@ internal sealed class SparklineCellPanel : Panel
     private static readonly CellColor DefaultPositiveColor  = new(33,  115, 70);
     private static readonly CellColor DefaultNegativeColor  = new(192,   0,  0);
     private static readonly CellColor DefaultAxisColor      = new(0,     0,  0);
-    private static readonly CellColor DefaultMarkersColor   = new(33,  115, 70);
     private static readonly CellColor DefaultHighColor      = new(216,   0,  0);
     private static readonly CellColor DefaultLowColor       = new(216,   0,  0);
     private static readonly CellColor DefaultFirstColor     = new(33,  115, 70);
@@ -56,6 +55,7 @@ internal sealed class SparklineCellPanel : Panel
     private const double Inset = SparklineRenderPlanner.CellInset;
 
     private readonly IReadOnlyList<double> _values;
+    private readonly IReadOnlyList<double>? _dateAxisPositions;
     private readonly SparklineModel _sparkline;
     private readonly double? _overrideMin;
     private readonly double? _overrideMax;
@@ -73,9 +73,11 @@ internal sealed class SparklineCellPanel : Panel
         SparklineModel sparkline,
         double? overrideMin = null,
         double? overrideMax = null,
-        double? overrideMaxAbs = null)
+        double? overrideMaxAbs = null,
+        IReadOnlyList<double>? dateAxisPositions = null)
     {
         _values = values;
+        _dateAxisPositions = dateAxisPositions;
         _sparkline = sparkline;
         _overrideMin = overrideMin;
         _overrideMax = overrideMax;
@@ -174,7 +176,7 @@ internal sealed class SparklineCellPanel : Panel
         // R91-meta-2: use the SparklineModel-deriving overload so the group's "Plot Data
         // Right-to-Left" option is always honored — the RTL-less overload is easy to silently
         // omit (see round 90's WPF-only fix that missed this shell's separate renderer).
-        var layout = SparklineLayoutEngine.CalculateLineLayout(_sparkline, _values, rect, _overrideMin, _overrideMax);
+        var layout = SparklineLayoutEngine.CalculateLineLayout(_sparkline, _values, rect, _overrideMin, _overrideMax, _dateAxisPositions);
 
         if (layout.SinglePoint is { } single)
         {
@@ -189,7 +191,6 @@ internal sealed class SparklineCellPanel : Panel
                 VerticalAlignment   = AvaloniaVerticalAlignment.Top,
                 IsHitTestVisible    = false,
             });
-            return;
         }
 
         foreach (var segment in layout.Segments)
@@ -218,59 +219,14 @@ internal sealed class SparklineCellPanel : Panel
             return;
 
         // R91-meta-2: model-deriving overload — see BuildLine's CalculateLineLayout call above.
-        var points = SparklineLayoutEngine.GetLinePoints(_sparkline, _values, rect, _overrideMin, _overrideMax);
+        var points = SparklineLayoutEngine.GetLinePoints(_sparkline, _values, rect, _overrideMin, _overrideMax, _dateAxisPositions);
         if (points.Count == 0)
             return;
 
-        // Identify special roles across the finite values.
-        var minVal = double.MaxValue;
-        var maxVal = double.MinValue;
-        var firstFiniteIndex = -1;
-        var lastFiniteIndex  = -1;
-
-        for (var i = 0; i < _values.Count; i++)
-        {
-            if (!double.IsFinite(_values[i])) continue;
-            if (firstFiniteIndex < 0) firstFiniteIndex = i;
-            lastFiniteIndex = i;
-            if (_values[i] < minVal) minVal = _values[i];
-            if (_values[i] > maxVal) maxVal = _values[i];
-        }
-
-        var markersColor = _sparkline.MarkersColor   ?? DefaultMarkersColor;
-        var highColor    = _sparkline.HighPointColor  ?? DefaultHighColor;
-        var lowColor     = _sparkline.LowPointColor   ?? DefaultLowColor;
-        var firstColor   = _sparkline.FirstPointColor ?? DefaultFirstColor;
-        var lastColor    = _sparkline.LastPointColor  ?? DefaultLastColor;
-        var negColor     = _sparkline.NegativeColor   ?? DefaultNegativeColor;
-
+        var colors = SparklineLineMarkerColorPlanner.Resolve(_sparkline, _values);
         foreach (var (index, pt) in points)
         {
-            // Determine the highest-priority role for this point.
-            // Priority (later assignment wins, drawn last = on top):
-            //   base markers → negative → first/last → low/high
-            CellColor? markerColor = null;
-
-            if (_sparkline.ShowMarkers)
-                markerColor = markersColor;
-
-            if (_sparkline.ShowNegativePoints && double.IsFinite(_values[index]) && _values[index] < 0)
-                markerColor = negColor;
-
-            if (_sparkline.ShowFirstPoint && index == firstFiniteIndex)
-                markerColor = firstColor;
-
-            if (_sparkline.ShowLastPoint && index == lastFiniteIndex)
-                markerColor = lastColor;
-
-            if (_sparkline.ShowLowPoint && double.IsFinite(_values[index]) &&
-                Math.Abs(_values[index] - minVal) < 1e-10)
-                markerColor = lowColor;
-
-            if (_sparkline.ShowHighPoint && double.IsFinite(_values[index]) &&
-                Math.Abs(_values[index] - maxVal) < 1e-10)
-                markerColor = highColor;
-
+            var markerColor = colors[index];
             if (markerColor.HasValue)
             {
                 // Draw as a filled ellipse centered on pt.
@@ -304,7 +260,7 @@ internal sealed class SparklineCellPanel : Panel
 
         // R91-meta-2: model-deriving overload — derives both Kind (winLoss) and RightToLeft from
         // the sparkline itself; see BuildLine's CalculateLineLayout call above for the rationale.
-        var layout = SparklineLayoutEngine.CalculateColumnLayout(_sparkline, _values, rect, _overrideMaxAbs);
+        var layout = SparklineLayoutEngine.CalculateColumnLayout(_sparkline, _values, rect, _overrideMaxAbs, _dateAxisPositions);
         for (var index = 0; index < layout.Bars.Count; index++)
         {
             var bar = layout.Bars[index];

@@ -70,6 +70,29 @@ public sealed class PrintPreviewInstructionBuilderTests
     }
 
     [Fact]
+    public void Build_EmitsClippedOlePreviewInDrawingOrder()
+    {
+        var model = new OleObjectModel { FileName = "report.docx" };
+        var ole = new PageOleObjectBlock(model.Id, new LayoutRect(40, 50, 80, 60), model)
+        {
+            BodyClip = new LayoutRect(48, 48, 100, 100)
+        };
+        var picture = new PagePictureBlock(Guid.NewGuid(), new LayoutRect(50, 50, 20, 20), default, [], "image/png");
+        var layout = EmptyLayout() with
+        {
+            OleObjects = [ole],
+            Pictures = [picture],
+            DrawingOrder = [new(SelectionPaneObjectKind.OleObject, model.Id), new(SelectionPaneObjectKind.Picture, picture.Id)]
+        };
+        var images = PrintPreviewInstructionBuilder.Build(layout).Instructions
+            .Where(item => item.Kind == PrintPreviewPaintKind.Image).ToArray();
+        images.Should().HaveCount(2);
+        images[0].OleObjectBlock.Should().Be(ole);
+        images[0].Clip.Should().Be(ole.BodyClip);
+        images[1].PictureBlock.Should().Be(picture);
+    }
+
+    [Fact]
     public void Build_RespectsShapeAndTextBoxDrawingOrder()
     {
         var sheet = new Workbook("test").AddSheet("Sheet1");
@@ -84,6 +107,50 @@ public sealed class PrintPreviewInstructionBuilderTests
         var textIndex = instructions.ToList().FindIndex(item => item.Kind == PrintPreviewPaintKind.Text && item.Text == "First");
         var shapeIndex = instructions.ToList().FindIndex(item => item.Kind == PrintPreviewPaintKind.Shape);
         textIndex.Should().BeGreaterThanOrEqualTo(0).And.BeLessThan(shapeIndex);
+    }
+
+    [Fact]
+    public void Build_RespectsCellRangeSnapshotAndTextBoxDrawingOrder()
+    {
+        var textBoxId = Guid.NewGuid();
+        var pictureId = Guid.NewGuid();
+        var picture = new PagePictureBlock(
+            pictureId,
+            new LayoutRect(60, 60, 80, 40),
+            default,
+            [],
+            string.Empty)
+        {
+            CellRangeSnapshot = new DrawingPictureGrid(1, 1,
+                [new PictureCellSnapshot(0, 0, "Copied", CellStyle.Default)]),
+        };
+        var textBox = new PageTextBoxBlock(
+            textBoxId,
+            new LayoutRect(60, 60, 80, 40),
+            new LayoutRect(64, 64, 72, 32),
+            "Overlay",
+            Fill: null,
+            FillAlpha: 255,
+            Outline: null,
+            OutlineThickness: 0,
+            SampleFont);
+        var layout = EmptyLayout() with
+        {
+            Pictures = [picture],
+            TextBoxes = [textBox],
+            DrawingOrder =
+            [
+                new(SelectionPaneObjectKind.TextBox, textBoxId),
+                new(SelectionPaneObjectKind.Picture, pictureId),
+            ],
+        };
+
+        var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions;
+        var textBoxTextIndex = instructions.ToList().FindIndex(item => item.Kind == PrintPreviewPaintKind.Text && item.Text == "Overlay");
+        var snapshotIndex = instructions.ToList().FindIndex(item => item.Kind == PrintPreviewPaintKind.CellRangeSnapshot);
+
+        textBoxTextIndex.Should().BeGreaterThanOrEqualTo(0).And.BeLessThan(snapshotIndex,
+            "the cell-range picture should paint above the text box when its drawing-order entry comes later");
     }
 
     [Fact]
@@ -220,6 +287,26 @@ public sealed class PrintPreviewInstructionBuilderTests
     }
 
     [Fact]
+    public void Build_HeadingsOutlineEachCellAndTheBlankCorner()
+    {
+        var layout = EmptyLayout() with
+        {
+            ColumnHeadings = [new PageHeadingCell(new LayoutRect(48, 20, 60, 28), "A", new LayoutPoint(50, 27))],
+            RowHeadings = [new PageHeadingCell(new LayoutRect(8, 48, 40, 20), "1", new LayoutPoint(10, 52))]
+        };
+
+        var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions;
+        var headings = instructions.Where(i => i.Kind == PrintPreviewPaintKind.Rectangle &&
+            i.Fill == PrintPreviewInstructionBuilder.HeadingFill).ToList();
+
+        headings.Should().HaveCount(3);
+        headings.Should().OnlyContain(i => i.Stroke == PrintPreviewInstructionBuilder.HeadingBorder && i.StrokeThickness == 0.5);
+        headings.Should().ContainSingle(i => i.X1 == 8 && i.Y1 == 20 && i.X2 == 40 && i.Y2 == 28);
+        instructions.Where(i => i.Kind == PrintPreviewPaintKind.Text).Select(i => i.Text)
+            .Should().Equal("A", "1");
+    }
+
+    [Fact]
     public void Build_HeaderAndFooterRunsBecomeTextRunsWithBandAlignment()
     {
         var layout = EmptyLayout() with
@@ -326,6 +413,19 @@ public sealed class PrintPreviewInstructionBuilderTests
         boxText.Top.Should().Be(74);
         boxText.Width.Should().Be(88);
         boxText.Font.Should().Be(textBoxFont);
+    }
+
+    [Fact]
+    public void Build_RotatedChartFallbackText_PreservesRotationAndAnchor()
+    {
+        var chart = new PageChartBlock(Guid.NewGuid(), new LayoutRect(70, 80, 220, 140), null,
+            new PresentationRgb(40, 50, 60), 1,
+            [new PrintChartTextOverlayPlan("Value axis", 90, 100, 12, new PresentationRgb(0, 0, 0), -90)]);
+        var text = PrintPreviewInstructionBuilder.Build(EmptyLayout() with { Charts = [chart] })
+            .Instructions.Single(i => i.Text == "Value axis");
+        text.RotationDegrees.Should().Be(-90);
+        text.X1.Should().BeApproximately(102, 0.01);
+        text.Baseline.Should().BeApproximately(100, 0.01);
     }
 
     [Fact]

@@ -6,6 +6,7 @@ using Avalonia.Headless;
 using Avalonia.Input;
 using FluentAssertions;
 using FreeX.App.Presentation.FormulaBar;
+using FreeX.App.Presentation.Backstage;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -32,6 +33,32 @@ public sealed class MacOsKeyboardMouseModifierParityTests
         FreeKeyModifiers expected)
     {
         FormulaBarAvaloniaInputAdapter.ToFormulaEditorModifiers(modifiers, metaIsCommand).Should().Be(expected);
+    }
+
+    [Fact]
+    public void MacReplaceAndDefineNameShortcutsUseTheirExcelCommands()
+    {
+        MainWindow.TryMapMacExcelShortcutAlias(true, Key.H, KeyModifiers.Meta | KeyModifiers.Shift,
+            out var key, out var modifiers).Should().BeTrue();
+        key.Should().Be(Key.H);
+        modifiers.Should().Be(KeyModifiers.Control);
+        MainWindow.TryMapMacExcelShortcutAlias(false, Key.H, KeyModifiers.Meta | KeyModifiers.Shift,
+            out _, out _).Should().BeFalse();
+        MainWindow.IsMacDefineNameShortcut(true, Key.F3, KeyModifiers.Meta).Should().BeTrue();
+        MainWindow.IsMacDefineNameShortcut(false, Key.F3, KeyModifiers.Meta).Should().BeFalse();
+        MainWindow.IsMacDefineNameShortcut(true, Key.F3, KeyModifiers.Control).Should().BeFalse();
+        MainWindow.IsMacDefineNameShortcut(true, Key.F3, KeyModifiers.Meta | KeyModifiers.Shift).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Key.P, FreeXBackstagePaneId.New)]
+    [InlineData(Key.S, FreeXBackstagePaneId.SaveAs)]
+    public void MacWorkbookPaneShortcuts_OpenTheCorrespondingPane(Key key, FreeXBackstagePaneId pane)
+    {
+        MainWindow.GetMacWorkbookPaneShortcut(true, key, KeyModifiers.Meta | KeyModifiers.Shift).Should().Be(pane);
+        MainWindow.GetMacWorkbookPaneShortcut(false, key, KeyModifiers.Meta | KeyModifiers.Shift).Should().BeNull();
+        MainWindow.GetMacWorkbookPaneShortcut(true, key, KeyModifiers.Meta).Should().BeNull();
+        MainWindow.GetMacWorkbookPaneShortcut(true, key, KeyModifiers.Control | KeyModifiers.Shift).Should().BeNull();
     }
 
     [Fact]

@@ -343,10 +343,11 @@ public sealed class DrawingShapeModel
 
     /// <summary>
     /// The <c>prst</c> attribute value from <c>&lt;a:prstTxWarp prst="..."&gt;</c>, e.g. "textWave1".
-    /// Preserved for round-trip; warp rendering is deferred — the text is rendered flat.
+    /// Supported presets are rendered by the WordArt layout planner.
     /// <see langword="null"/> when no warp preset is authored.
     /// </summary>
     public string? WarpPreset { get; set; }
+    public IReadOnlyList<DrawingShapeAdjustValue>? WarpAdjustValues { get; set; }
 
     /// <summary>
     /// Gradient end color for the shape's text fill (WordArt gradient text).
@@ -398,6 +399,7 @@ public sealed class DrawingShapeModel
     internal DrawingShapeTextDocument? OriginalSourceShapeTextDocument { get; set; }
     internal bool? SourceConnectorKind { get; set; }
     internal bool IsDrawingConnector => SourceConnectorKind ?? Free.Shared.Drawing.DrawingShapeKindSupport.IsLineLike(Kind);
+    public bool CanContainText => !IsDrawingConnector;
 
     public string? ShapeText
     {

@@ -216,6 +216,63 @@ public sealed class WorkbookSaveExecutionCoordinatorTests
     }
 
     [Fact]
+    public async Task ExecuteAsync_PostCommitTimestampFailure_StillMarksSavedAndRetainsBaseline()
+    {
+        var workbook = CreateWorkbook();
+        var baseline = new DateTime(2026, 8, 6, 1, 0, 0, DateTimeKind.Utc);
+        var committed = false;
+        var start = WorkbookSaveExecutionCoordinator.Begin(new WorkbookSaveExecutionStartRequest(
+            "Book.fxjson", new FileSaveTarget("Book.fxjson", new TestFileAdapter()), baseline,
+            () => workbook, () => 1, _ => false,
+            FileExists: _ => true,
+            GetLastWriteTimeUtc: _ => committed ? throw new IOException("volume unavailable") : baseline));
+
+        var result = await start.Execution!.ExecuteAsync(new WorkbookSaveExecutionRequest(
+            CancellationToken.None, () => { },
+            _ =>
+            {
+                committed = true;
+                return Task.FromResult<IReadOnlyList<string>>(["existing warning"]);
+            }));
+
+        result.Outcome.Should().Be(WorkbookSaveExecutionOutcome.Succeeded);
+        result.CompletionPlan!.MarkSaved.Should().BeTrue();
+        result.SavedLastWriteTimeUtc.Should().Be(baseline);
+        result.Warnings.Should().HaveCount(2);
+        result.Warnings[0].Should().Be("existing warning");
+        result.Warnings[1].Should().Contain("modification time");
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AccessScopeCleanupFailure_DoesNotMaskCommit()
+    {
+        var start = ReadyExecution(CreateWorkbook(), () => 0);
+        var result = await start.ExecuteAsync(new WorkbookSaveExecutionRequest(
+            CancellationToken.None, () => { },
+            _ => Task.FromResult<IReadOnlyList<string>>([]),
+            _ => Task.FromResult(new WorkbookSaveExecutionPreparation(
+                lifetime: new CallbackDisposable(() => throw new IOException("scope release failed"))))));
+
+        result.Outcome.Should().Be(WorkbookSaveExecutionOutcome.Succeeded);
+        result.CompletionPlan!.MarkSaved.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_AccessScopeCleanupFailure_PreservesOriginalSaveError()
+    {
+        var start = ReadyExecution(CreateWorkbook(), () => 0);
+        var failure = new IOException("write failed");
+        var result = await start.ExecuteAsync(new WorkbookSaveExecutionRequest(
+            CancellationToken.None, () => { },
+            _ => throw failure,
+            _ => Task.FromResult(new WorkbookSaveExecutionPreparation(
+                lifetime: new CallbackDisposable(() => throw new IOException("scope release failed"))))));
+
+        result.Outcome.Should().Be(WorkbookSaveExecutionOutcome.Failed);
+        result.Exception.Should().BeSameAs(failure);
+    }
+
+    [Fact]
     public async Task ExecuteAsync_CancellationObservedBySaveBeforeCommit_StillReportsCanceled()
     {
         // Sibling/no-regression case: when the cancellation is observed *by the save itself* (i.e. it

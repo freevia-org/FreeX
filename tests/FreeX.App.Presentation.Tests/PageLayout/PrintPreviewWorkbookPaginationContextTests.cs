@@ -38,6 +38,33 @@ public sealed class PrintPreviewWorkbookPaginationContextTests
     }
 
     [Fact]
+    public void BuildContentPlan_UsesDisplayedPageNumberForHeaderFooterBandsAndPictures()
+    {
+        var workbook = new Workbook("Book");
+        var cover = workbook.AddSheet("Cover");
+        cover.PrintArea = GridRange.Parse("A1:B2", cover.Id);
+        var details = workbook.AddSheet("Details");
+        details.PrintArea = GridRange.Parse("A1:B2", details.Id);
+        details.DifferentFirstPageHeaderFooter = true;
+        details.DifferentOddEvenHeaderFooter = true;
+        details.FirstPageFooter = new WorksheetHeaderFooter("", "First", "");
+        details.EvenPageFooter = new WorksheetHeaderFooter("", "Even &P", "&G");
+        details.PageFooter = new WorksheetHeaderFooter("", "Odd", "");
+        var picture = new WorksheetHeaderFooterPicture([1, 2, 3], "image/png");
+        details.EvenPageFooterPictures = new WorksheetHeaderFooterPictureSet(null, null, picture);
+
+        PrintPreviewWorkbookPaginationContext.TryCreate(workbook, Measurer, out var context).Should().BeTrue();
+        context.Pages[1].PrintedPageNumber.Should().Be(2);
+        context.BuildPage(1)!.FooterRuns.Select(run => run.Text).Should().Contain("Even 2");
+
+        PrintPreviewPaginationContext.TryCreate(workbook, details, Measurer, out var sheetContext).Should().BeTrue();
+        var plan = sheetContext.BuildContentPlan(0, overridePageNumber: 2, overrideTotalPages: 2)!;
+        plan.HeaderFooter.Footer.Center.Should().Be("Even &P");
+        plan.HeaderFooter.FooterPictures.Right.Should().BeSameAs(picture);
+        plan.HeaderFooter.FooterRuns.Select(run => run.Text).Should().Contain("Even 2");
+    }
+
+    [Fact]
     public void TryCreate_CombinesDifferentPageCountsAndCommentsAppendix()
     {
         var workbook = new Workbook("Book");

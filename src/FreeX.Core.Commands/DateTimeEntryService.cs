@@ -35,9 +35,7 @@ public static class DateTimeEntryService
         if (existingCell is { HasFormula: true } or { Value: not BlankValue })
             return cell;
 
-        var styleId = existingCell?.StyleId ??
-            sheet?.GetStyleOnly(address.Row, address.Col) ??
-            StyleId.Default;
+        var styleId = sheet?.GetEffectiveStyleId(address.Row, address.Col) ?? StyleId.Default;
         if (!string.Equals(
                 workbook.GetStyle(styleId).NumberFormat,
                 CellStyle.Default.NumberFormat,

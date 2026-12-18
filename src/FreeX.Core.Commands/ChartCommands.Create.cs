@@ -8,6 +8,7 @@ public sealed class AddChartCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly ChartModel _chart;
     private bool _lineMarkers;
+    private StockChartSubtype? _stockSubtype;
     private bool _added;
 
     public string Label => "Insert Chart";
@@ -35,9 +36,9 @@ public sealed class AddChartCommand : IWorkbookCommand
             Top = top,
             Width = width,
             Height = height,
-            // Excel draws the series lines joining the main pie to the secondary plot on a new
-            // Pie of Pie / Bar of Pie.
-            ShowSeriesLines = ChartTypeSupport.IsOfPie(chartType)
+            // Excel draws series lines for the split plot in Of-Pie charts and connector lines on
+            // new Waterfall charts. Both are opt-out chart features in Excel.
+            ShowSeriesLines = ChartTypeSupport.IsOfPie(chartType) || chartType == ChartType.Waterfall
         };
     }
 
@@ -53,6 +54,16 @@ public sealed class AddChartCommand : IWorkbookCommand
         return this;
     }
 
+    public AddChartCommand WithStockSubtype(StockChartSubtype subtype)
+    {
+        if (_chart.Type == ChartType.Stock && Enum.IsDefined(subtype))
+        {
+            _stockSubtype = subtype;
+            _chart.StockSubtype = subtype;
+        }
+        return this;
+    }
+
     public CommandOutcome Apply(ICommandContext ctx)
     {
         if (ChartAuthoringPlanner.RejectIfUnsupported(_chart.Type) is { } unsupportedOutcome)
@@ -61,6 +72,8 @@ public sealed class AddChartCommand : IWorkbookCommand
             return ChartCommandGuards.ChartDataRangeOnTargetSheet();
         if (ChartCommandGuards.RejectInvalidSize(_chart.Width, _chart.Height) is { } invalidSize)
             return invalidSize;
+        if (_stockSubtype is { } stock && ChartTypeSupport.GetDataSeriesCount(_chart) != ChartStockReferencePlanner.Dimensions(stock).Count)
+            return new CommandOutcome(false, "The selected stock subtype requires a matching number of data series.");
         if (ChartTypeSupport.GetDataSeriesCount(_chart) <= 0)
             return ChartCommandGuards.ChartDataRangeRequiresDataSeries();
         if (ChartTypeSupport.GetDataPointCount(_chart) <= 0)

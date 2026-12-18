@@ -1,9 +1,24 @@
 using FreeX.App.Avalonia;
+using FreeX.App.Services;
+using FreeX.Core.IO;
+using FreeX.Core.Model;
+using System.Reflection;
 
 namespace FreeX.App.Avalonia.Tests;
 
 public sealed class MacOsWorkbookSaveTransactionTests
 {
+    [Fact]
+    public void FoundationReplaceImport_ReturnsTheNativeUrlPointer()
+    {
+        var replace = typeof(MacOsFoundationAtomicSaveBackend).GetMethod(
+            "Replace", BindingFlags.NonPublic | BindingFlags.Static);
+
+        replace.Should().NotBeNull();
+        replace!.ReturnType.Should().Be(typeof(nint),
+            "NSFileManager replaceItemAtURL returns an NSURL pointer, not a byte-sized Boolean");
+    }
+
     [Fact]
     public void Transaction_UsesReplacementDirectory_AndValidatesInsideCoordination()
     {
@@ -153,6 +168,62 @@ public sealed class MacOsWorkbookSaveTransactionTests
         {
             if (replacementDirectory != null && Directory.Exists(replacementDirectory))
                 Directory.Delete(replacementDirectory, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task NativeWorkbookSave_OnMac_ReopensNewAndReplacedXlsxWithSourceData()
+    {
+        if (!OperatingSystem.IsMacOS())
+            return;
+
+        using var root = new TestTemporaryDirectory();
+        var target = Path.Combine(root.Path, "Book.xlsx");
+        var factory = new TrackingNativeFactory();
+        var service = new WorkbookSaveService(factory);
+        var adapter = new XlsxFileAdapter();
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Data");
+        workbook.AddSheet("Notes");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(12));
+        sheet.SetFormula(new CellAddress(sheet.Id, 1, 2), "A1*2");
+        sheet.HiddenRows.Add(3);
+
+        try
+        {
+            (await service.SaveAsync(target, adapter, workbook)).Should().BeEmpty();
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(42));
+            (await service.SaveAsync(target, adapter, workbook)).Should().BeEmpty();
+
+            using var stream = File.OpenRead(target);
+            var reopened = adapter.Load(stream);
+            reopened.Sheets.Select(s => s.Name).Should().Equal("Data", "Notes");
+            var data = reopened.GetSheetAt(0);
+            data.GetValue(1, 1).Should().Be(new NumberValue(42));
+            data.GetCell(1, 2)!.FormulaText!.TrimStart('=').Should().Be("A1*2");
+            data.IsRowEffectivelyHidden(3).Should().BeTrue();
+        }
+        finally
+        {
+            // Foundation can retain a failed replacement directory for recovery.
+            // These directories contain only this test's synthetic workbook.
+            foreach (var directory in factory.Directories)
+                if (Directory.Exists(directory))
+                    Directory.Delete(directory, recursive: true);
+        }
+    }
+
+    private sealed class TrackingNativeFactory : IWorkbookSaveTransactionFactory
+    {
+        public List<string> Directories { get; } = [];
+
+        public IWorkbookSaveTransaction Create(string destinationPath)
+        {
+            if (!OperatingSystem.IsMacOS())
+                throw new PlatformNotSupportedException();
+            var transaction = new MacOsWorkbookSaveTransactionFactory().Create(destinationPath);
+            Directories.Add(Path.GetDirectoryName(transaction.TemporaryPath)!);
+            return transaction;
         }
     }
 

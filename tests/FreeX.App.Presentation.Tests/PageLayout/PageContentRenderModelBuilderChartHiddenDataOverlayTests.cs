@@ -75,6 +75,106 @@ public sealed class PageContentRenderModelBuilderChartHiddenDataOverlayTests
     }
 
     [Fact]
+    public void Build_PrintedChartCategoriesUseInheritedNumberFormats()
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(12));
+        sheet.ColumnStyles[1] = workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" });
+
+        BuildOverlayTexts(workbook, sheet).Should().Contain("12.00");
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void Build_PrintedChartOverlaysUseLiveIndependentReferences(ChartType type)
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var other = workbook.AddSheet("Other, Sales");
+        other.SetCell(new CellAddress(other.Id, 1, 2), new TextValue("Live sales"));
+        other.SetCell(new CellAddress(other.Id, 2, 1), new TextValue("LiveCat"));
+        other.SetCell(new CellAddress(other.Id, 2, 2), new NumberValue(123));
+        other.SetCell(new CellAddress(other.Id, 3, 1), new TextValue("SecondCat"));
+        other.SetCell(new CellAddress(other.Id, 3, 2), new NumberValue(456));
+        var chart = sheet.Charts.Single();
+        chart.Type = type;
+        chart.VerbatimSeriesFormulas = [new ChartSeriesVerbatimFormulas(0, "'Other, Sales'!$B$2:$B$3", "'Other, Sales'!$A$2:$A$3", "'Other, Sales'!$B$1")];
+
+        var texts = BuildOverlayTexts(workbook, sheet);
+        texts.Should().Contain(text => text.Contains("LiveCat", StringComparison.Ordinal));
+        texts.Should().NotContain(text => text.Contains("Zeta", StringComparison.Ordinal));
+        if (type == ChartType.Column)
+            texts.Should().Contain("Live sales");
+
+        other.SetCell(new CellAddress(other.Id, 2, 1), new TextValue("UpdatedCat"));
+        BuildOverlayTexts(workbook, sheet).Should().Contain(text => text.Contains("UpdatedCat", StringComparison.Ordinal));
+        other.HiddenRows.Add(2);
+        var visible = BuildOverlayTexts(workbook, sheet);
+        visible.Should().NotContain(text => text.Contains("UpdatedCat", StringComparison.Ordinal));
+        visible.Should().Contain(text => text.Contains("SecondCat", StringComparison.Ordinal));
+        chart.ShowDataInHiddenRowsAndColumns = true;
+        BuildOverlayTexts(workbook, sheet).Should().Contain(text => text.Contains("UpdatedCat", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void Build_PrintedChartOverlaysResolveSheetScopedNames()
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var other = workbook.AddSheet("Other");
+        other.SetCell(new CellAddress(other.Id, 1, 1), new TextValue("ScopedCat"));
+        other.SetCell(new CellAddress(other.Id, 1, 2), new NumberValue(17));
+        workbook.DefineNamedRange("SalesValues", GridRange.Parse("B2:B4", sheet.Id));
+        workbook.DefineNamedRange("SalesValues", GridRange.Parse("B1:B1", other.Id), null, other.Id);
+        workbook.DefineNamedRange("SalesLabels", GridRange.Parse("A1:A1", other.Id), null, other.Id);
+        sheet.Charts.Single().VerbatimSeriesFormulas =
+            [new ChartSeriesVerbatimFormulas(0, "Other!SalesValues", "Other!SalesLabels", null)];
+
+        BuildOverlayTexts(workbook, sheet).Should().Contain(text => text.Contains("ScopedCat", StringComparison.Ordinal));
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void Build_PrintedCellLabelsFollowLiveVisibleSourcePoints(ChartType type)
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var labels = workbook.AddSheet("Labels, Sales");
+        labels.SetCell(new CellAddress(labels.Id, 1, 1), new TextValue("First label"));
+        labels.SetCell(new CellAddress(labels.Id, 2, 1), new TextValue("Hidden label"));
+        labels.SetCell(new CellAddress(labels.Id, 3, 1), new TextValue("Third label"));
+        var chart = sheet.Charts.Single();
+        chart.Type = type;
+        chart.ShowDataLabels = false;
+        chart.RangeDataLabels = [new(0, 0, "Stale label")];
+        chart.SeriesRangeDataLabels = [new(0, "'Labels, Sales'!$A$1:$A$3", 3, [])];
+        sheet.HiddenRows.Add(3);
+
+        var texts = BuildOverlayTexts(workbook, sheet);
+        texts.Should().Contain("First label").And.Contain("Third label");
+        texts.Should().NotContain("Hidden label").And.NotContain("Stale label");
+        labels.SetCell(new CellAddress(labels.Id, 3, 1), new TextValue("Edited label"));
+        BuildOverlayTexts(workbook, sheet).Should().Contain("Edited label");
+        chart.RangeDataLabels.Single().Text.Should().Be("Stale label");
+    }
+
+    [Fact]
+    public void Build_PrintedChartOverlaysUseCachedSeriesForSyntheticRanges()
+    {
+        var (workbook, sheet) = CreateChartWorkbook(showDataInHiddenRowsAndColumns: false);
+        var chart = sheet.Charts.Single();
+        chart.DataRange = GridRange.Parse("A1:A1", sheet.Id);
+        chart.EmbeddedSeriesData =
+        [
+            new ChartEmbeddedSeriesData(0, "Cached sales", ["CacheA", "CacheB"], [12, 24])
+        ];
+
+        var texts = BuildOverlayTexts(workbook, sheet);
+        texts.Should().Contain("Cached sales");
+        texts.Should().Contain(text => text.Contains("CacheA", StringComparison.Ordinal));
+        texts.Should().NotContain(text => text.Contains("Zeta", StringComparison.Ordinal));
+    }
+
+    [Fact]
     public void Build_WpfPrintPathOverlaysOmitHiddenMergeAnchorRowData()
     {
         // The WPF print renderer seeds PrintChartTextOverlayPlanner from ViewportModel.Cells and

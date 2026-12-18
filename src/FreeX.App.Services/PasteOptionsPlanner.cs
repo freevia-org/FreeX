@@ -63,6 +63,8 @@ public sealed class PasteOptionsTracker
         ArgumentNullException.ThrowIfNull(session);
         var depth = session.UndoStackDepth;
         var version = session.UndoStackVersion;
+        if (!session.CanReplaceLastPaste)
+            Range = null;
         if (depth == _seenUndoDepth && version == _seenUndoVersion)
             return Range;
 
@@ -71,11 +73,7 @@ public sealed class PasteOptionsTracker
         var pushed = _seenUndoDepth >= 0 && version != _seenUndoVersion && depth >= _seenUndoDepth && depth > 0;
         _seenUndoDepth = depth;
         _seenUndoVersion = version;
-        Range = pushed &&
-                (version == session.LastPasteUndoVersion ||
-                 PasteOptionsPlanner.IsCellPasteLabel(session.GetUndoHistory(1).FirstOrDefault()?.Label))
-            ? selection
-            : null;
+        Range = pushed ? session.LastPasteRange : null;
         return Range;
     }
 

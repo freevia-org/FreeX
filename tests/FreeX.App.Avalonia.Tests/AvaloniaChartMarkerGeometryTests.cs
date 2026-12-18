@@ -19,10 +19,9 @@ namespace FreeX.App.Avalonia.Tests;
 /// <summary>
 /// Round-66 fix bucket app-markers regression tests (R66-meta-2 — the rendering-side twin of R65's
 /// io-chart-enums marker-style fix): the <see cref="ChartMarkerStyle"/> members added in R65 (X,
-/// Star, Plus, Dot, Dash, Auto) previously all fell through
-/// <see cref="AvaloniaChartRenderer.BuildMarker"/>'s switch to the "Circle" default arm, so a chart
-/// with e.g. an X or Star marker rendered as a plain circle. These tests pin distinct geometry for
-/// the newly-added members and confirm the pre-existing members still render unchanged.
+/// Star, Plus, Dot, Dash, Auto) previously fell through <see cref="AvaloniaChartRenderer.BuildMarker"/>'s
+/// switch to the "Circle" default arm. These tests pin their geometry, including WPF's existing
+/// Dash-to-Square mapping, and confirm the pre-existing members still render unchanged.
 /// Uses the Avalonia headless platform (via the shared <see cref="RibbonHeadlessApp"/> session)
 /// because Path/StreamGeometry needs <c>IPlatformRenderInterface</c> to construct/measure.
 /// </summary>
@@ -32,17 +31,16 @@ public sealed class AvaloniaChartMarkerGeometryTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
-    // ── New line-based markers (X/Star/Plus/Dash) must not collapse to a circle ─────────────────
+    // ── New line-based markers (X/Star/Plus) must not collapse to a circle ─────────────────────
 
     [Theory]
     [InlineData(ChartMarkerStyle.X)]
     [InlineData(ChartMarkerStyle.Star)]
     [InlineData(ChartMarkerStyle.Plus)]
-    [InlineData(ChartMarkerStyle.Dash)]
     public async Task BuildMarker_NewLineStyles_ReturnPathNotEllipse(ChartMarkerStyle style)
     {
-        // Before the fix: X/Star/Plus/Dash all fell through to the default arm and produced a
-        // Circle-shaped Ellipse instead of distinct line-based geometry.
+        // Before the fix: X/Star/Plus fell through to the default arm and produced a Circle-shaped
+        // Ellipse instead of distinct line-based geometry.
         await Session.Dispatch(() =>
         {
             var control = AvaloniaChartRenderer.BuildMarker(style, 50, 50, Brushes.Blue, Brushes.Red);
@@ -52,17 +50,18 @@ public sealed class AvaloniaChartMarkerGeometryTests
     }
 
     [Fact]
-    public async Task BuildMarker_Dash_GeometryIsFlatHorizontalLine()
+    public async Task BuildMarker_Dash_MatchesWpfSquareMarker()
     {
-        // Distinguishes Dash from X/Plus/Star: a horizontal-only line segment has zero height,
-        // whereas the others span both axes.
         await Session.Dispatch(() =>
         {
-            var control = AvaloniaChartRenderer.BuildMarker(ChartMarkerStyle.Dash, 50, 50, Brushes.Blue, Brushes.Red);
-            var path = control.Should().BeOfType<AvaloniaPath>().Subject;
-            var bounds = path.Data!.Bounds;
-            bounds.Height.Should().Be(0, "Dash is a single horizontal line segment");
-            bounds.Width.Should().BeGreaterThan(0, "Dash must still have horizontal extent");
+            var dash = AvaloniaChartRenderer.BuildMarker(ChartMarkerStyle.Dash, 50, 50, Brushes.Blue, Brushes.Red);
+            var square = AvaloniaChartRenderer.BuildMarker(ChartMarkerStyle.Square, 50, 50, Brushes.Blue, Brushes.Red);
+
+            var dashRectangle = dash.Should().BeOfType<AvaloniaRect>(
+                "the WPF renderer maps Dash to OxyPlot's Square marker").Subject;
+            var squareRectangle = square.Should().BeOfType<AvaloniaRect>().Subject;
+            dashRectangle.Width.Should().Be(squareRectangle.Width);
+            dashRectangle.Height.Should().Be(squareRectangle.Height);
         }, CancellationToken.None);
     }
 
@@ -70,14 +69,14 @@ public sealed class AvaloniaChartMarkerGeometryTests
     [InlineData(ChartMarkerStyle.X)]
     [InlineData(ChartMarkerStyle.Plus)]
     [InlineData(ChartMarkerStyle.Star)]
-    public async Task BuildMarker_XPlusStar_GeometrySpansBothAxesUnlikeDash(ChartMarkerStyle style)
+    public async Task BuildMarker_XPlusStar_GeometrySpansBothAxes(ChartMarkerStyle style)
     {
         await Session.Dispatch(() =>
         {
             var control = AvaloniaChartRenderer.BuildMarker(style, 50, 50, Brushes.Blue, Brushes.Red);
             var path = control.Should().BeOfType<AvaloniaPath>().Subject;
             var bounds = path.Data!.Bounds;
-            bounds.Height.Should().BeGreaterThan(0, $"{style} must span the vertical axis, unlike Dash");
+            bounds.Height.Should().BeGreaterThan(0, $"{style} must span the vertical axis");
             bounds.Width.Should().BeGreaterThan(0, $"{style} must span the horizontal axis");
         }, CancellationToken.None);
     }

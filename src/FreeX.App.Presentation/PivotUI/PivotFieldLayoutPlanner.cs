@@ -157,15 +157,20 @@ public static class PivotFieldLayoutPlanner
         var axisField = FindAxisField(current, sourceIndex) ?? new PivotFieldModel(sourceIndex);
         PivotDataFieldModel? dataField = null;
 
-        rows.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
-        columns.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
-        pages.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
+        if (request.SourceBucket != PivotFieldBucket.Values ||
+            request.TargetBucket is PivotFieldBucket.Rows or PivotFieldBucket.Columns or PivotFieldBucket.Filters)
+        {
+            rows.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
+            columns.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
+            pages.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
+        }
 
         if (request.SourceBucket == PivotFieldBucket.Values)
         {
             dataField = RemoveDataField(data, sourceIndex, request.SourceItemIndex);
         }
-        else if (request.TargetBucket == PivotFieldBucket.Available)
+        else if (request.TargetBucket == PivotFieldBucket.Available &&
+                 request.SourceBucket is null or PivotFieldBucket.Available)
         {
             data.RemoveAll(field => field.SourceFieldIndex == sourceIndex);
         }

@@ -104,6 +104,23 @@ public static class ChartBarShapeGeometry
         return faces;
     }
 
+    /// <summary>Side and top faces of a box-shaped 3-D bar, in paint order around its front face.</summary>
+    public static (IReadOnlyList<LayoutPoint> Side, IReadOnlyList<LayoutPoint> Top) BuildBoxPixelFacets(LayoutRect rect)
+    {
+        var (x, y) = ResolvePixelDepth(rect);
+        return (
+            [new(rect.Right, rect.Bottom), new(rect.Right, rect.Top),
+             new(rect.Right + x, rect.Top - y), new(rect.Right + x, rect.Bottom - y)],
+            [new(rect.Left, rect.Top), new(rect.Right, rect.Top),
+             new(rect.Right + x, rect.Top - y), new(rect.Left + x, rect.Top - y)]);
+    }
+
+    /// <summary>Darkens a projected facet using the pixel renderers' channel truncation.</summary>
+    public static CellColor ShadePixelFacet(CellColor color, double factor) =>
+        new((byte)Math.Clamp(color.R * factor, 0, 255),
+            (byte)Math.Clamp(color.G * factor, 0, 255),
+            (byte)Math.Clamp(color.B * factor, 0, 255));
+
     /// <summary>
     /// The oblique depth offset (right, up) of a laid-out 3-D column/bar front face in pixels, as the
     /// pixel hosts draw Excel's default 3-D view: a quarter of the face width, clamped to 4-12 px.

@@ -80,13 +80,6 @@ public sealed class PdfFontFamilyTests
     [Fact]
     public void BuildWithPageSetup_TextBox_EmitsFontFamilyFromTheResolvedTextBoxFont()
     {
-        // NOTE: PageTextBoxLayoutPlanner.Build (FreeX.App.Presentation, a separate file from the one
-        // this test suite covers) currently hardcodes every text box's resolved PageTextFont.FontFamily
-        // to the constant PrintFontFamily ("Segoe UI") regardless of TextBoxModel.TextFontFamily -- a
-        // distinct, pre-existing upstream gap. This test proves WorkbookPdfContentBuilder's own defect
-        // (never reading Font.FontFamily into the PdfText op at all) is fixed by asserting the emitted
-        // op's FontFamily equals whatever the upstream-resolved font family currently is, instead of
-        // being left null.
         var workbook = new Workbook { Name = "TextBoxFont.xlsx" };
         var sheet = workbook.AddSheet("Sheet1");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("x"));
@@ -95,6 +88,7 @@ public sealed class PdfFontFamilyTests
         {
             Anchor = new CellAddress(sheet.Id, 6, 4),
             Text = "Titled",
+            TextFontFamily = "Cambria",
             Width = 140,
             Height = 48,
             HasFill = false
@@ -103,9 +97,7 @@ public sealed class PdfFontFamilyTests
         var document = BuildPageSetupDocument(workbook);
 
         var op = document.Pages.SelectMany(p => p.Ops).OfType<PdfText>().Single(t => t.Text == "Titled");
-        op.FontFamily.Should().NotBeNull(
-            "a floating text box's resolved font family must reach its emitted PdfText op instead of " +
-            "being left null (which resolves to the platform default typeface at render time)");
+        op.FontFamily.Should().Be("Cambria");
     }
 
     [Fact]

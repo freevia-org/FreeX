@@ -631,6 +631,7 @@ public sealed partial class Sheet
 
     /// <summary>Worksheet custom-property metadata loaded from XLSX customPr elements.</summary>
     public List<WorksheetCustomProperty> CustomProperties { get; } = [];
+    public List<WorksheetTextImportSource> TextImportSources { get; } = [];
 
     /// <summary>Optional worksheet tab color.</summary>
     /// <remarks>

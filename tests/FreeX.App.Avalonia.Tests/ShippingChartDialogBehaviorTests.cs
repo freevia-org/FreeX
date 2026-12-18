@@ -13,9 +13,11 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Services;
 using FreeX.Core.IO;
 using FreeX.Core.Model;
+using FreeX.Core.Commands;
 using ShippingMainWindow = ProductionAvalonia::FreeX.App.Avalonia.MainWindow;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -24,8 +26,134 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ChartTitles_OnlyApplyToTheChartThatOpenedTheDialog(bool changeSelection) => Run(async f =>
+    {
+        var original = f.Chart;
+        var other = new ChartModel { Title = "Other chart", Type = ChartType.Column, DataRange = original.DataRange };
+        f.Sheet.Charts.Add(other);
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartTitlesDialog", "ChartTitlesDialog");
+        Find<TextBox>(dialog, "ChartTitleBox").Text = "Edited title";
+        if (changeSelection)
+            typeof(ShippingMainWindow).GetField("_selectedDrawingObjectId", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(f.Window, other.Id);
+        Click(dialog, "ChartTitlesOkButton");
+        await f.AwaitClosedAsync();
+        other.Title.Should().Be("Other chart");
+        if (changeSelection)
+            f.AssertUnchanged(before);
+        else
+        {
+            original.Title.Should().Be("Edited title");
+            f.Session.UndoStackDepth.Should().Be(before.UndoDepth + 1);
+        }
+    });
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public Task ChartTypePicker_SelectsAndReturnsVolumeStockSubtype() => Run(async f =>
+    {
+        var method = typeof(ShippingMainWindow).GetMethod("ShowChartTypePickerAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task<ChartTypePickerOptionPlan?>)method.Invoke(f.Window, [f.Chart])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        var categories = Find<ListBox>(dialog, "ChangeChartTypeCategoryList");
+        categories.SelectedItem = categories.Items.OfType<ChartTypePickerCategoryPlan>()
+            .Single(item => item.NameKey == "ChartTypeCategory_Stock");
+        var options = Find<ListBox>(dialog, "ChangeChartTypeSubtypeGallery");
+        options.Items.OfType<ChartTypePickerOptionPlan>().Should().HaveCount(4);
+        options.SelectedItem = options.Items.OfType<ChartTypePickerOptionPlan>()
+            .Single(item => item.StockSubtype == StockChartSubtype.VolumeOpenHighLowClose);
+        Click(dialog, "ChangeChartTypeOkButton");
+        (await pending.WaitAsync(TimeSpan.FromSeconds(5)))!.StockSubtype.Should()
+            .Be(StockChartSubtype.VolumeOpenHighLowClose);
+    });
+
+    [Theory]
+    [InlineData(ChartElementKind.Series)]
+    [InlineData(ChartElementKind.DataPoint)]
+    public Task FormatSelectedSeries_OpensAtItsSeriesIndex(ChartElementKind kind) => Run(async f =>
+    {
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var dialog = await f.OpenNamedAsync("ShowChartSeriesFormatDialog", "ChartSeriesFormatDialog");
+        Find<ComboBox>(dialog, "ChartSeriesFormatSeriesCombo").SelectedIndex.Should().Be(1);
+        dialog.Close();
+        await f.AwaitClosedAsync();
+    });
+
+    [Theory]
+    [InlineData(ChartElementKind.Series)]
+    [InlineData(ChartElementKind.DataPoint)]
+    public Task FormatElement_UsesRequestedSeriesEvenWithoutStoredSelection(ChartElementKind kind) => Run(async f =>
+    {
+        var method = typeof(ShippingMainWindow).GetMethod("OpenChartElementFormatDialogAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [f.Chart, new ChartElementRef(kind, 2)])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        try
+        {
+            Find<ComboBox>(dialog, "ChartSeriesFormatSeriesCombo").SelectedIndex.Should().Be(2);
+        }
+        finally
+        {
+            dialog.Close();
+            await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        }
+    });
+
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Column)]
+    public Task FormatDataPoint_ChangesOnlyRequestedPoint_AndSupportsUndoAndSave(ChartType type) => Run(async f =>
+    {
+        f.Chart.PointFillColors.Add(new ChartPointFillFormat(0, 0, new CellColor(1, 2, 3)));
+        var before = f.Capture();
+        var method = typeof(ShippingMainWindow).GetMethod("OpenChartElementFormatDialogAsync",
+            BindingFlags.Instance | BindingFlags.NonPublic)!;
+        var pending = (Task)method.Invoke(f.Window, [f.Chart, ChartElementRef.ForDataPoint(1, 2)])!;
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        AutomationProperties.GetAutomationId(dialog).Should().Be("ChartPointFormatDialog");
+        if (type == ChartType.Line)
+        {
+            Find<TextBox>(dialog, "ChartPointMarkerFillTextBox").Text = "#445566";
+            Find<TextBox>(dialog, "ChartPointMarkerBorderTextBox").Text = "#778899";
+            Find<TextBox>(dialog, "ChartPointMarkerBorderWidth").Text = "2";
+            Find<TextBox>(dialog, "ChartPointMarkerSize").Text = "8";
+            Find<ComboBox>(dialog, "ChartPointMarkerStyle").SelectedItem = ChartMarkerStyle.Diamond;
+        }
+        else
+            Find<TextBox>(dialog, "ChartPointFillTextBox").Text = "#112233";
+        Click(dialog, "ChartPointFormatOkButton");
+        await DrainAsync();
+        await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        f.Window.OwnedWindows.Should().BeEmpty();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointFillColors.Should().ContainSingle(p => p.SeriesIndex == 0 && p.PointIndex == 0).Which.FillColor.Should().Be(new CellColor(1, 2, 3));
+            if (type == ChartType.Column)
+            {
+                chart.PointFillColors.Should().ContainSingle(p => p.SeriesIndex == 1 && p.PointIndex == 2).Which.FillColor.Should().Be(new CellColor(17, 34, 51));
+                return;
+            }
+            var marker = chart.PointMarkerFormats.Should().ContainSingle(p => p.SeriesIndex == 1 && p.PointIndex == 2).Which;
+            marker.MarkerStyle.Should().Be(ChartMarkerStyle.Diamond);
+            marker.MarkerSize.Should().Be(8);
+            marker.FillColor.Should().Be(new CellColor(68, 85, 102));
+            marker.BorderColor.Should().Be(new CellColor(119, 136, 153));
+            marker.BorderThickness.Should().Be(2);
+        });
+    }, type);
 
     [Theory]
     [InlineData(false)]
@@ -116,6 +244,48 @@ public sealed class ShippingChartDialogBehaviorTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
+    public Task Axis_PositionAndReverseOrderRoundTripAndUndo(bool useXAxis) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync(useXAxis ? "x" : "y");
+        Find<ComboBox>(dialog, "ChartAxisCrossesCombo").SelectedIndex = 3;
+        Find<TextBox>(dialog, "ChartAxisCrossesAtBox").Text = "2.5";
+        Find<CheckBox>(dialog, "ChartAxisReverseOrderCheck").IsChecked = true;
+        Click(dialog, "ChartAxisFormatOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+            ChartAxisPositionSettings.Read(chart, useXAxis).Should()
+                .Be(new ChartAxisPositionSettings(ChartAxisCrosses.Custom, 2.5, true)));
+    }, useXAxis ? ChartType.Scatter : ChartType.Column);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task Axis_DisplayUnits_CustomCaptionRoundTripsAndUndoes(bool useXAxis) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync(useXAxis ? "x" : "y");
+        Find<ComboBox>(dialog, "ChartAxisDisplayUnitCombo").SelectedIndex = 1;
+        var custom = Find<TextBox>(dialog, "ChartAxisCustomDisplayUnitBox");
+        custom.Text = "-1";
+        Click(dialog, "ChartAxisFormatOkButton");
+        await DismissWarningAndAssertFocusAsync(f, dialog, custom, "ChartFormatPane_InvalidCustomDisplayUnit", before);
+        custom.Text = "2500";
+        Find<CheckBox>(dialog, "ChartAxisShowDisplayUnitLabelCheck").IsChecked = true;
+        Click(dialog, "ChartAxisFormatOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var settings = ChartAxisDisplayUnitSettings.Read(chart, useXAxis);
+            settings.Unit.Should().BeNull();
+            settings.CustomUnit.Should().Be(2500);
+            settings.ShowLabel.Should().BeTrue();
+        });
+    }, useXAxis ? ChartType.Scatter : ChartType.Column);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     public Task Axis_AcceptPersistsBoundsTicksLabelsColorsAndUnitsThroughHistoryAndXlsx(bool useXAxis) => Run(async f =>
     {
         var before = f.Capture();
@@ -174,6 +344,292 @@ public sealed class ShippingChartDialogBehaviorTests
         Click(dialog, "SelectChartDataOkButton");
         await f.AwaitClosedAsync();
         await f.AssertHistoryAndRoundTripAsync(before, 1, chart => AssertSource(chart, "C3", false, true));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectData_SeriesNameReference_IsPendingUntilParentAccepts(bool accept) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").SelectedIndex = 1;
+        Click(dialog, "SelectChartDataEditSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        AutomationProperties.GetAutomationId(child).Should().Be("ChartSeriesNameDialog");
+        var box = Find<TextBox>(child, "ChartSeriesNameReferenceBox");
+        box.Text = "'ChartDialogs'!$F$5";
+        Click(child, "ChartSeriesNameOkButton");
+        await DrainAsync();
+        dialog.OwnedWindows.Should().BeEmpty();
+        f.AssertUnchanged(before);
+        Click(dialog, accept ? "SelectChartDataOkButton" : "SelectChartDataCancelButton");
+        await f.AwaitClosedAsync();
+        if (!accept)
+        {
+            f.AssertUnchanged(before);
+            return;
+        }
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+            chart.SeriesNameOverrides.Should().Contain(new ChartSeriesNameOverride(1, "'ChartDialogs'!$F$5")));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectData_IndependentValues_ArePendingUntilParentAccepts(bool accept) => Run(async f =>
+    {
+        f.Sheet.SetCell(CellAddress.Parse("H5", f.Sheet.Id), new NumberValue(42));
+        f.Sheet.SetCell(CellAddress.Parse("H6", f.Sheet.Id), new NumberValue(84));
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").SelectedIndex = 1;
+        Click(dialog, "SelectChartDataEditSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(child, "ChartSeriesValuesReferenceBox").Text = "'ChartDialogs'!$H$5:$H$6";
+        Click(child, "ChartSeriesNameOkButton");
+        await DrainAsync();
+        f.AssertUnchanged(before);
+        Click(dialog, accept ? "SelectChartDataOkButton" : "SelectChartDataCancelButton");
+        await f.AwaitClosedAsync();
+        if (!accept)
+        {
+            f.AssertUnchanged(before);
+            return;
+        }
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+            chart.VerbatimSeriesFormulas.Should().Contain(entry => entry.SeriesIndex == 1 &&
+                entry.ValFormula == "'ChartDialogs'!$H$5:$H$6"));
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectData_AddIndependentSeries_RespectsParentAcceptanceAndUndo(bool accept) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        Click(dialog, "SelectChartDataAddSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(child, "ChartSeriesNameReferenceBox").Text = "'ChartDialogs'!$B$1";
+        Find<TextBox>(child, "ChartSeriesValuesReferenceBox").Text = "'ChartDialogs'!$H$5:$H$6";
+        Click(child, "ChartSeriesNameOkButton");
+        await DrainAsync();
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").Items.Should().HaveCount(4);
+        f.AssertUnchanged(before);
+        Click(dialog, accept ? "SelectChartDataOkButton" : "SelectChartDataCancelButton");
+        await f.AwaitClosedAsync();
+        if (!accept)
+        {
+            f.AssertUnchanged(before);
+            return;
+        }
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.VerbatimSeriesFormulas.Should().Contain(entry => entry.SeriesIndex == 3 &&
+                entry.ValFormula == "'ChartDialogs'!$H$5:$H$6");
+            chart.SeriesNameOverrides.Should().Contain(entry => entry.SeriesIndex == 3 &&
+                entry.Formula == "'ChartDialogs'!$B$1");
+        });
+    });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task SelectData_CategoryReference_RespectsParentAcceptanceAndUndo(bool accept) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        Click(dialog, "SelectChartDataEditAxisLabelsButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(child, "ChartCategoryReferenceBox").Text = "'ChartDialogs'!$H$5:$H$7";
+        Click(child, "ChartCategoryReferenceOkButton");
+        await DrainAsync();
+        f.AssertUnchanged(before);
+        Click(dialog, accept ? "SelectChartDataOkButton" : "SelectChartDataCancelButton");
+        await f.AwaitClosedAsync();
+        if (!accept)
+        {
+            f.AssertUnchanged(before);
+            return;
+        }
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+            chart.VerbatimSeriesFormulas.Should().NotBeNull().And.OnlyContain(entry =>
+                entry.CatFormula == "'ChartDialogs'!$H$5:$H$7"));
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task SelectData_StockReferences_SurviveUndoAndXlsx(bool categories) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        var list = Find<ListBox>(dialog, "SelectChartDataSeriesList");
+        list.Items.Should().HaveCount(3);
+        list.SelectedIndex = 0;
+        Click(dialog, categories ? "SelectChartDataEditAxisLabelsButton" : "SelectChartDataEditSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        if (categories)
+        {
+            Find<TextBox>(child, "ChartCategoryReferenceBox").Text = "'OtherCharts'!$A$2:$A$3";
+            Click(child, "ChartCategoryReferenceOkButton");
+        }
+        else
+        {
+            Find<TextBox>(child, "ChartSeriesNameReferenceBox").Text = "'ChartDialogs'!$B$1";
+            Find<TextBox>(child, "ChartSeriesValuesReferenceBox").Text = "'OtherCharts'!$B$2:$B$3";
+            Click(child, "ChartSeriesNameOkButton");
+        }
+        await DrainAsync();
+        f.AssertUnchanged(before);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.StockDataReferences.Should().HaveCount(3);
+            if (categories)
+                chart.StockDataReferences.Should().OnlyContain(item => item.CategoryFormula == "'OtherCharts'!$A$2:$A$3");
+            else
+                chart.StockDataReferences.Should().Contain(item => item.Dimension == StockChartDimension.High &&
+                    item.ValuesFormula == "'OtherCharts'!$B$2:$B$3");
+        });
+    }, ChartType.Stock);
+
+    [Fact]
+    public Task SelectData_StockSeriesNameReferenceCanBeCleared() => Run(async f =>
+    {
+        var references = ChartStockReferencePlanner.GetReferences(f.Session.Workbook, f.Chart).ToList();
+        references[0] = references[0] with { NameFormula = "'ChartDialogs'!$B$1" };
+        f.Chart.StockDataReferences = references;
+        var dimension = references[0].Dimension;
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").SelectedIndex = 0;
+        Click(dialog, "SelectChartDataEditSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(child, "ChartSeriesNameReferenceBox").Text.Should().Be("'ChartDialogs'!$B$1");
+        Find<TextBox>(child, "ChartSeriesNameReferenceBox").Text = "";
+        Click(child, "ChartSeriesNameOkButton");
+        await DrainAsync();
+        f.AssertUnchanged(before);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+            chart.StockDataReferences.Single(item => item.Dimension == dimension).NameFormula.Should().BeNull());
+    }, ChartType.Stock);
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public Task SelectData_XyReferences_RespectsAcceptanceAndRoundTrip(ChartType type) => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        Find<ListBox>(dialog, "SelectChartDataSeriesList").SelectedIndex = 0;
+        Click(dialog, "SelectChartDataEditSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(child, "ChartXyNameReferenceBox").Text = "'ChartDialogs'!$B$1";
+        Find<TextBox>(child, "ChartXyXReferenceBox").Text = "'ChartDialogs'!$A$2:$A$4";
+        Find<TextBox>(child, "ChartXyYReferenceBox").Text = "'ChartDialogs'!$C$2:$C$4";
+        if (type == ChartType.Bubble)
+            Find<TextBox>(child, "ChartXySizeReferenceBox").Text = "'ChartDialogs'!$D$2:$D$4";
+        Click(child, "ChartXyReferencesOkButton");
+        await DrainAsync();
+        f.AssertUnchanged(before);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var entry = chart.VerbatimSeriesFormulas.Should().ContainSingle(item => item.SeriesIndex == 0).Which;
+            entry.CatFormula.Should().Be("'ChartDialogs'!$A$2:$A$4");
+            entry.ValFormula.Should().Be("'ChartDialogs'!$C$2:$C$4");
+            entry.BubbleSizeFormula.Should().Be(type == ChartType.Bubble ? "'ChartDialogs'!$D$2:$D$4" : null);
+        });
+    }, type);
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public Task SelectData_XyAddAndRemove_SurviveUndoAndXlsx(ChartType type) => Run(async f =>
+    {
+        f.Chart.DataRange = Range(f.Sheet, "A1", "E4");
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        var list = Find<ListBox>(dialog, "SelectChartDataSeriesList");
+        list.SelectedIndex = 0;
+        Click(dialog, "SelectChartDataRemoveSeriesButton");
+        Click(dialog, "SelectChartDataAddSeriesButton");
+        await DrainAsync();
+        var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+        Find<TextBox>(child, "ChartXyNameReferenceBox").Text = "'ChartDialogs'!$B$1";
+        Find<TextBox>(child, "ChartXyXReferenceBox").Text = "'ChartDialogs'!$A$2:$A$4";
+        Find<TextBox>(child, "ChartXyYReferenceBox").Text = "'ChartDialogs'!$C$2:$C$4";
+        if (type == ChartType.Bubble)
+            Find<TextBox>(child, "ChartXySizeReferenceBox").Text = "'ChartDialogs'!$D$2:$D$4";
+        Click(child, "ChartXyReferencesOkButton");
+        await DrainAsync();
+        f.AssertUnchanged(before);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+            chart.VerbatimSeriesFormulas.Should().Contain(item => item.ValFormula == "'ChartDialogs'!$C$2:$C$4"));
+    }, type);
+
+    [Theory]
+    [InlineData("edit")]
+    [InlineData("add")]
+    [InlineData("remove")]
+    [InlineData("category")]
+    public Task SelectData_TransposedSeries_ChangesSurviveUndoAndXlsx(string operation) => Run(async f =>
+    {
+        f.Chart.SeriesInRows = true;
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("data");
+        var list = Find<ListBox>(dialog, "SelectChartDataSeriesList");
+        list.Items.Should().HaveCount(3);
+        list.SelectedIndex = 1;
+        if (operation == "remove")
+            Click(dialog, "SelectChartDataRemoveSeriesButton");
+        else
+        {
+            Click(dialog, operation == "add" ? "SelectChartDataAddSeriesButton" :
+                operation == "category" ? "SelectChartDataEditAxisLabelsButton" : "SelectChartDataEditSeriesButton");
+            await DrainAsync();
+            var child = dialog.OwnedWindows.Should().ContainSingle().Which;
+            if (operation == "category")
+            {
+                Find<TextBox>(child, "ChartCategoryReferenceBox").Text = "'OtherCharts'!$A$2:$A$3";
+                Click(child, "ChartCategoryReferenceOkButton");
+            }
+            else
+            {
+                if (operation == "add")
+                    Find<TextBox>(child, "ChartSeriesNameReferenceBox").Text = "'ChartDialogs'!$A$2";
+                Find<TextBox>(child, "ChartSeriesValuesReferenceBox").Text = "'OtherCharts'!$A$2:$A$3";
+                Click(child, "ChartSeriesNameOkButton");
+            }
+            await DrainAsync();
+        }
+        f.AssertUnchanged(before);
+        Click(dialog, "SelectChartDataOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            if (operation == "remove")
+                chart.VerbatimSeriesFormulas.Should().HaveCount(2);
+            else if (operation == "category")
+                chart.VerbatimSeriesFormulas.Should().OnlyContain(entry => entry.CatFormula == "'OtherCharts'!$A$2:$A$3");
+            else
+                chart.VerbatimSeriesFormulas.Should().Contain(entry => entry.ValFormula == "'OtherCharts'!$A$2:$A$3");
+        });
     });
 
     [Fact]

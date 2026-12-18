@@ -75,8 +75,9 @@ public sealed class AvaloniaChartSeriesAxisTests
         const double cx = 100, cy = 80;
         var control = AvaloniaChartRenderer.BuildMarker(ChartMarkerStyle.Square, cx, cy, Brushes.Blue, Brushes.Red);
         var rect = control.Should().BeOfType<AvaloniaRect>().Subject;
-        rect.Width.Should().BeApproximately(7.0, 0.01, "square width = 2 × MarkerRadius = 7");
-        rect.Height.Should().BeApproximately(7.0, 0.01, "square height = 2 × MarkerRadius = 7");
+        var expectedSize = 2 * AvaloniaChartRenderer.MarkerRadiusFor(null);
+        rect.Width.Should().BeApproximately(expectedSize, 0.01, "square width is twice WPF's converted 5-point default marker radius");
+        rect.Height.Should().BeApproximately(expectedSize, 0.01, "square height is twice WPF's converted 5-point default marker radius");
     }
 
     // ── Dash style → StrokeDashArray (Fix 6) ─────────────────────────────────

@@ -47,6 +47,18 @@ public sealed class FreeXStatusBarRendererPlannerTests
     }
 
     [Fact]
+    public void BuildModel_SinglePopulatedCellShowsCellModePrompt()
+    {
+        var model = FreeXStatusBarRendererPlanner.BuildModel(
+            new WorkbookSelectionStats(42, 1, 1, 42, 42, 42), 100, "Trace complete",
+            WorksheetViewMode.Normal, TextProvider, isSingleCellSelection: true);
+        var plan = FreeXStatusBarRendererPlanner.BuildRendererPlan(model, StatusBarOptionVisibility.ExcelDefaults);
+        plan.ReadyTextVisible.Should().BeTrue();
+        plan.ReadyText.Should().Be("Trace complete");
+        plan.IsElementVisible(StatusBarPresentationElement.StatsPanel).Should().BeFalse();
+    }
+
+    [Fact]
     public void NormalizeReadyText_PreservesSharedCalculatePolicy()
     {
         FreeXStatusBarRendererPlanner.NormalizeReadyText(

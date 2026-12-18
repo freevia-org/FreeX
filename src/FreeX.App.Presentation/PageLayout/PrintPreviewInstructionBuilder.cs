@@ -1,7 +1,10 @@
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.Rendering;
+using FreeX.App.Presentation.Sparklines;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PageLayout;
@@ -44,15 +47,20 @@ public enum PrintPreviewPaintKind
     Polygon,
 
     /// <summary>
-    /// R168-presentation-preview-headerfooter-picture-1: an encoded raster image (PNG/JPEG bytes)
-    /// painted into a rectangle. Added so the preview can show a header/footer <c>&amp;G</c> picture
-    /// as the picture it is; a backend that cannot decode the bytes should fall back to the same
-    /// <see cref="PrintPreviewInstructionBuilder.PicturePlaceholderFill"/> box it used before.
+    /// An encoded raster image (PNG/JPEG bytes) painted into a rectangle, with optional worksheet
+    /// crop fractions. A backend that cannot decode the bytes should fall back to the same neutral
+    /// <see cref="PrintPreviewInstructionBuilder.PicturePlaceholderFill"/> box.
     /// </summary>
     Image,
 
+    /// <summary>A cell-range Paste Special picture carrying a grid of copied cell snapshots.</summary>
+    CellRangeSnapshot,
+
     /// <summary>Worksheet shape geometry, clipped to the printed grid.</summary>
     Shape,
+
+    /// <summary>A worksheet chart object, which a platform renderer may paint as a full chart visual.</summary>
+    Chart,
 }
 
 /// <summary>
@@ -60,6 +68,8 @@ public enum PrintPreviewPaintKind
 /// the rest carry their defaults. Colors are <see cref="PresentationRgb"/> so no platform color type
 /// leaks through; a null <see cref="Fill"/>/<see cref="Stroke"/> means "do not paint that aspect".
 /// </summary>
+public sealed record PreviewTextSource(int GroupIndex, string Text, int Offset);
+
 public readonly record struct PrintPreviewPaintInstruction(
     PrintPreviewPaintKind Kind,
     double X1,
@@ -77,7 +87,19 @@ public readonly record struct PrintPreviewPaintInstruction(
     string ImageContentType = "")
 {
     public PageShapeBlock? ShapeBlock { get; init; }
+    public PagePictureBlock? PictureBlock { get; init; }
+    public PageOleObjectBlock? OleObjectBlock { get; init; }
+    public PageTextBoxBlock? TextBoxBlock { get; init; }
     public LayoutRect ShapeClip { get; init; }
+    public PageChartBlock? ChartBlock { get; init; }
+    public PictureCropRatios? ImageCrop { get; init; }
+    public DrawingPictureGrid? CellRangeSnapshot { get; init; }
+    public bool CellRangeSnapshotIsRightToLeft { get; init; }
+    /// <summary>Dash lengths relative to the stroke thickness.</summary>
+    public IReadOnlyList<double>? StrokeDash { get; init; }
+    public bool DataBarGradient { get; init; }
+    public bool DataBarIsNegative { get; init; }
+    public bool DataBarIsRightToLeft { get; init; }
 
     /// <summary>
     /// For a printed cell-text line: the baseline's y. A renderer places the run so its font's
@@ -86,20 +108,25 @@ public readonly record struct PrintPreviewPaintInstruction(
     /// </summary>
     public double? Baseline { get; init; }
 
+    /// <summary>Clockwise rotation in page coordinates for a positioned text run.</summary>
+    public double RotationDegrees { get; init; }
+
     /// <summary>
     /// When set, the text run or line is clipped to this rectangle (cell text that would otherwise
     /// cross its cell, or the empty neighbors it spills into).
     /// </summary>
     public LayoutRect? Clip { get; init; }
+
+    public PreviewTextSource? TextSource { get; init; }
     /// <summary>
-    /// R168-presentation-preview-headerfooter-picture-1: an encoded raster image painted into
-    /// <paramref name="bounds"/>. The bytes are passed through untouched (no platform image type
-    /// leaks into this model); a backend paints them with whatever decoder it has.
+    /// An encoded raster image painted into <paramref name="bounds"/>. The bytes are passed through
+    /// untouched (no platform image type leaks into this model); a backend paints them with its decoder.
     /// </summary>
     public static PrintPreviewPaintInstruction Image(
         LayoutRect bounds,
         byte[] imageBytes,
-        string contentType) =>
+        string contentType,
+        PictureCropRatios? crop = null) =>
         new(
             PrintPreviewPaintKind.Image,
             bounds.Left,
@@ -114,7 +141,31 @@ public readonly record struct PrintPreviewPaintInstruction(
             PageTextAlignment.Left,
             null,
             imageBytes,
-            contentType);
+            contentType)
+        {
+            ImageCrop = crop,
+        };
+
+    public static PrintPreviewPaintInstruction PictureSnapshot(
+        LayoutRect bounds,
+        DrawingPictureGrid grid,
+        bool isRightToLeft) =>
+        new(
+            PrintPreviewPaintKind.CellRangeSnapshot,
+            bounds.Left,
+            bounds.Top,
+            bounds.Width,
+            bounds.Height,
+            null,
+            null,
+            0,
+            string.Empty,
+            default,
+            PageTextAlignment.Left)
+        {
+            CellRangeSnapshot = grid,
+            CellRangeSnapshotIsRightToLeft = isRightToLeft,
+        };
 
     /// <summary>A filled/outlined rectangle from a top-left corner plus size.</summary>
     public static PrintPreviewPaintInstruction Rectangle(
@@ -239,6 +290,7 @@ public static class PrintPreviewInstructionBuilder
 
     /// <summary>Fill behind row/column headings, mirroring the page-content builder's heading band.</summary>
     public static readonly PresentationRgb HeadingFill = PageContentRenderModelBuilder.HeadingFill;
+    public static readonly PresentationRgb HeadingBorder = new(211, 211, 211);
 
     /// <summary>Black text for headings and (default) header/footer bands.</summary>
     public static readonly PresentationRgb HeadingTextColor = new(0, 0, 0);
@@ -247,10 +299,8 @@ public static class PrintPreviewInstructionBuilder
     public static readonly PresentationRgb PageBackground = new(255, 255, 255);
 
     /// <summary>
-    /// Neutral gray bounded-box fill this canvas-only preview paints for a picture in place of the
-    /// actual raster image (this preview has no image paint primitive -- see the "9. Pictures" build
-    /// step). Print/XPS and PDF export paint the real image; only this in-app preview canvas falls
-    /// back to a placeholder, the same scoped gap the chart layer above already has here.
+    /// Neutral gray bounded-box fill used when a worksheet or header/footer picture has no decodable
+    /// image bytes. Valid pictures are carried through the image paint primitive and rendered as images.
     /// </summary>
     public static readonly PresentationRgb PicturePlaceholderFill = new(225, 225, 225);
 
@@ -287,10 +337,18 @@ public static class PrintPreviewInstructionBuilder
         instructions.Add(PrintPreviewPaintInstruction.Rectangle(layout.PageBounds, PageBackground));
 
         // 2. Heading band fills (behind heading labels), painted before content like the source renderer.
+        // The blank corner shares the row gutter width and column band height.
+        if (layout.RowHeadings.Count > 0 && layout.ColumnHeadings.Count > 0)
+        {
+            var row = layout.RowHeadings[0].Bounds;
+            var column = layout.ColumnHeadings[0].Bounds;
+            var corner = new LayoutRect(row.Left, column.Top, row.Width, column.Height);
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(corner, HeadingFill, HeadingBorder, 0.5));
+        }
         foreach (var heading in layout.ColumnHeadings)
-            instructions.Add(PrintPreviewPaintInstruction.Rectangle(heading.Bounds, HeadingFill));
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(heading.Bounds, HeadingFill, HeadingBorder, 0.5));
         foreach (var heading in layout.RowHeadings)
-            instructions.Add(PrintPreviewPaintInstruction.Rectangle(heading.Bounds, HeadingFill));
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(heading.Bounds, HeadingFill, HeadingBorder, 0.5));
 
         // 3. Cell fills.
         foreach (var cell in layout.Cells)
@@ -310,8 +368,13 @@ public static class PrintPreviewInstructionBuilder
             if (cell.DataBar is { } dataBar)
                 AddDataBar(instructions, dataBar, cell.Bounds);
             if (cell.IconSet is { } iconSet)
-                AddIconSet(instructions, iconSet, cell.Bounds);
+                AddIconSet(instructions, iconSet, cell.Bounds, cell.IconIsRightToLeft);
         }
+
+        // 3c. In-cell sparklines sit over the fills/conditional-format marks and under printed
+        // gridlines, borders, and text, matching the desktop print renderer's cell paint order.
+        foreach (var sparkline in layout.Sparklines)
+            AddSparkline(instructions, sparkline);
 
         // 4. Gridlines.
         var gridLineColor = layout.PrintBlackAndWhite ? HeadingTextColor : GridLineColor;
@@ -325,10 +388,10 @@ public static class PrintPreviewInstructionBuilder
         // 6. Heading text.
         foreach (var heading in layout.ColumnHeadings)
             instructions.Add(PrintPreviewPaintInstruction.TextRun(
-                heading.TextOrigin, heading.Bounds.Width, heading.Label, BandFont, PageTextAlignment.Center));
+                heading.TextOrigin, heading.Bounds.Width, heading.Label, BandFont with { FontSize = heading.FontSize }, PageTextAlignment.Center));
         foreach (var heading in layout.RowHeadings)
             instructions.Add(PrintPreviewPaintInstruction.TextRun(
-                heading.TextOrigin, heading.Bounds.Width, heading.Label, BandFont, PageTextAlignment.Center));
+                heading.TextOrigin, heading.Bounds.Width, heading.Label, BandFont with { FontSize = heading.FontSize }, PageTextAlignment.Center));
 
         // 7. Cell text. The WPF print renderer draws printed cell text from the left inset,
         // so preview instructions normalize cell runs to that renderer-compatible alignment.
@@ -357,6 +420,7 @@ public static class PrintPreviewInstructionBuilder
         var shapes = layout.Shapes.ToDictionary(item => item.Id);
         var charts = layout.Charts.ToDictionary(item => item.Id);
         var pictures = layout.Pictures.ToDictionary(item => item.Id);
+        var oleObjects = layout.OleObjects.ToDictionary(item => item.Id);
         var textBoxes = layout.TextBoxes.ToDictionary(item => item.Id);
         foreach (var entry in layout.GetDrawingOrder())
         {
@@ -367,23 +431,81 @@ public static class PrintPreviewInstructionBuilder
                         null, null, 0, "", default, PageTextAlignment.Left) { ShapeBlock = shape, ShapeClip = shape.BodyClip });
                     break;
                 case SelectionPaneObjectKind.Chart when charts.TryGetValue(entry.Id, out var chart):
-                    instructions.Add(PrintPreviewPaintInstruction.Rectangle(chart.Bounds, chart.Fill, chart.Outline, chart.OutlineThickness));
+                    instructions.Add(new PrintPreviewPaintInstruction(
+                        PrintPreviewPaintKind.Chart,
+                        chart.Bounds.Left,
+                        chart.Bounds.Top,
+                        chart.Bounds.Width,
+                        chart.Bounds.Height,
+                        chart.Fill,
+                        chart.Outline,
+                        chart.OutlineThickness,
+                        "",
+                        default,
+                        PageTextAlignment.Left)
+                    {
+                        ChartBlock = chart,
+                    });
+                    // Keep the backend-neutral primitives for PDF export and text search. UI
+                    // renderers that support full charts can skip these when the chart succeeds.
+                    instructions.Add(PrintPreviewPaintInstruction.Rectangle(
+                        chart.Bounds, chart.Fill, chart.Outline, chart.OutlineThickness) with { ChartBlock = chart, Clip = chart.BodyClip });
                     foreach (var overlay in chart.TextOverlays)
+                    {
                         if (!string.IsNullOrEmpty(overlay.Text))
-                            instructions.Add(PrintPreviewPaintInstruction.TextRun(new LayoutPoint(overlay.X, overlay.Y), chart.Bounds.Width,
-                                overlay.Text, new PageTextFont(PrintChartTextOverlayPlanner.FontFamily, overlay.FontSize, false, false, overlay.Color), PageTextAlignment.Left));
+                        {
+                            var text = PrintPreviewPaintInstruction.TextRun(
+                                new LayoutPoint(overlay.X, overlay.Y),
+                                chart.Bounds.Width,
+                                overlay.Text,
+                                new PageTextFont(PrintChartTextOverlayPlanner.FontFamily, overlay.FontSize, overlay.Bold, overlay.Italic, overlay.Color),
+                                PageTextAlignment.Left) with { ChartBlock = chart, Clip = chart.BodyClip };
+                            if (Math.Abs(overlay.RotationDegrees) >= 0.01)
+                            {
+                                // Rotate around the overlay's top-left corner, as the PDF renderer does.
+                                var radians = overlay.RotationDegrees * Math.PI / 180;
+                                var baselineX = overlay.X - Math.Sin(radians) * overlay.FontSize;
+                                var baselineY = overlay.Y + Math.Cos(radians) * overlay.FontSize;
+                                text = text with
+                                {
+                                    X1 = baselineX,
+                                    Y1 = baselineY - overlay.FontSize * PrintedCellTextLayoutPlanner.AscentRatio,
+                                    Baseline = baselineY,
+                                    RotationDegrees = overlay.RotationDegrees
+                                };
+                            }
+                            instructions.Add(text);
+                        }
+                    }
+                    break;
+                case SelectionPaneObjectKind.OleObject when oleObjects.TryGetValue(entry.Id, out var ole):
+                    // Cached OLE previews share the image paint path and retain their page clip.
+                    instructions.Add(PrintPreviewPaintInstruction.Image(ole.Bounds, [], "application/x-ole-preview")
+                        with { OleObjectBlock = ole, Clip = ole.BodyClip });
                     break;
                 case SelectionPaneObjectKind.Picture when pictures.TryGetValue(entry.Id, out var picture):
-                    instructions.Add(PrintPreviewPaintInstruction.Rectangle(picture.Bounds, PicturePlaceholderFill));
+                    var pictureInstruction = picture.CellRangeSnapshot is { } snapshot
+                        ? PrintPreviewPaintInstruction.PictureSnapshot(picture.Bounds, snapshot, picture.IsRightToLeft)
+                        : PrintPreviewPaintInstruction.Image(picture.Bounds, picture.ImageBytes, picture.ContentType, picture.Crop);
+                    instructions.Add(pictureInstruction with { PictureBlock = picture });
                     break;
                 case SelectionPaneObjectKind.TextBox when textBoxes.TryGetValue(entry.Id, out var textBox):
-                    instructions.Add(PrintPreviewPaintInstruction.Rectangle(textBox.Bounds, textBox.Fill, textBox.Outline, textBox.OutlineThickness));
+                    instructions.Add(PrintPreviewPaintInstruction.Rectangle(textBox.Bounds, textBox.Fill, textBox.Outline, textBox.OutlineThickness)
+                        with { TextBoxBlock = textBox });
                     if (!string.IsNullOrEmpty(textBox.Text))
                         instructions.Add(PrintPreviewPaintInstruction.TextRun(new LayoutPoint(textBox.TextBounds.Left, textBox.TextBounds.Top),
-                            textBox.TextBounds.Width, textBox.Text, textBox.Font, PageTextAlignment.Left));
+                            textBox.TextBounds.Width, textBox.Text, textBox.Font, textBox.HorizontalAlignment switch
+                            {
+                                DrawingShapeTextHAlign.Center => PageTextAlignment.Center,
+                                DrawingShapeTextHAlign.Right => PageTextAlignment.Right,
+                                _ => PageTextAlignment.Left
+                            }) with { TextBoxBlock = textBox });
                     break;
             }
         }
+
+        foreach (var control in layout.FormControls)
+            instructions.AddRange(PrintFormControlPlanner.BuildInstructions(control, layout.PrintBlackAndWhite));
 
         // 11. Header / footer bands -- pictures first, then the band text beside them.
         // R168-presentation-preview-headerfooter-picture-1: the render model used to drop header/
@@ -394,12 +516,8 @@ public static class PrintPreviewInstructionBuilder
             instructions.Add(PrintPreviewPaintInstruction.Image(
                 picture.Bounds, picture.ImageBytes, picture.ContentType));
 
-        foreach (var run in layout.HeaderRuns)
-            instructions.Add(PrintPreviewPaintInstruction.TextRun(
-                run.TextOrigin, run.Bounds.Width, run.Text, BandFont, run.Alignment));
-        foreach (var run in layout.FooterRuns)
-            instructions.Add(PrintPreviewPaintInstruction.TextRun(
-                run.TextOrigin, run.Bounds.Width, run.Text, BandFont, run.Alignment));
+        foreach (var run in layout.HeaderRuns.Concat(layout.FooterRuns))
+            AddHeaderFooterText(instructions, run);
 
         // Comments are painted over the worksheet and its other drawing layers.
         instructions.AddRange(commentInstructions);
@@ -412,6 +530,14 @@ public static class PrintPreviewInstructionBuilder
     /// <summary>Opaque white, used for the icon glyphs' white overlay strokes/fills.</summary>
     private static readonly PresentationRgb CfIconWhite = new(255, 255, 255);
 
+    private static readonly CellColor SparklineDefaultSeriesColor = new(33, 115, 70);
+    private static readonly CellColor SparklineDefaultNegativeColor = new(192, 0, 0);
+    private static readonly CellColor SparklineDefaultAxisColor = new(0, 0, 0);
+    private static readonly CellColor SparklineDefaultHighColor = new(216, 0, 0);
+    private static readonly CellColor SparklineDefaultLowColor = new(216, 0, 0);
+    private static readonly CellColor SparklineDefaultFirstColor = new(33, 115, 70);
+    private static readonly CellColor SparklineDefaultLastColor = new(33, 115, 70);
+
     /// <summary>
     /// Draws one cell's data bar into its cell rect, reusing the same portable
     /// <see cref="ConditionalDataBarLayoutPlanner"/> geometry WorkbookPdfContentBuilder's PDF path draws
@@ -423,12 +549,142 @@ public static class PrintPreviewInstructionBuilder
     /// planned baseline, the underline/strikethrough strokes, and the clip when the text would
     /// otherwise cross its cell.
     /// </summary>
+    private static void AddHeaderFooterText(List<PrintPreviewPaintInstruction> instructions, PageHeaderFooterRun run)
+    {
+        if (run.TextSpans is not { } spans)
+        {
+            instructions.Add(PrintPreviewPaintInstruction.TextRun(
+                run.TextOrigin, run.Bounds.Width, run.Text, BandFont, run.Alignment));
+            return;
+        }
+
+        foreach (var span in spans)
+        {
+            instructions.Add(PrintPreviewPaintInstruction.TextRun(
+                new LayoutPoint(span.X, span.Baseline - span.Font.FontSize * PrintedCellTextLayoutPlanner.AscentRatio),
+                span.Width, span.Text, span.Font, PageTextAlignment.Left) with { Baseline = span.Baseline });
+            var thickness = Math.Max(0.5, span.Font.FontSize / 16);
+            void Decoration(double y) => instructions.Add(PrintPreviewPaintInstruction.Line(
+                new(span.X, y), new(span.X + span.Width, y), span.Font.Color, thickness));
+            if (span.Underline || span.DoubleUnderline)
+            {
+                Decoration(span.Baseline + span.Font.FontSize * 0.1);
+                if (span.DoubleUnderline)
+                    Decoration(span.Baseline + span.Font.FontSize * 0.1 + thickness * 2.5);
+            }
+            if (span.Strikethrough)
+                Decoration(span.Baseline - span.Font.FontSize * 0.3);
+        }
+    }
+
+    private static void AddSparkline(List<PrintPreviewPaintInstruction> instructions, PageSparklineBlock block)
+    {
+        var model = block.Sparkline;
+        var values = block.Values;
+        var bounds = block.Bounds;
+        if (values.Count == 0)
+            return;
+
+        var series = model.SeriesColor ?? SparklineDefaultSeriesColor;
+        if (model.ShowAxis && SparklineAxisLinePlanner.ResolveY(model.Kind, values, bounds,
+                block.AxisScale.Minimum, block.AxisScale.Maximum) is { } axisY)
+            instructions.Add(PrintPreviewPaintInstruction.Line(new(bounds.Left, axisY), new(bounds.Right, axisY),
+                PresentationRgb.FromCellColor(model.AxisColor ?? SparklineDefaultAxisColor), 0.75) with { Clip = bounds });
+
+        if (model.Kind == SparklineKind.Line)
+        {
+            var line = SparklineLayoutEngine.CalculateLineLayout(model, values, bounds,
+                block.AxisScale.Minimum, block.AxisScale.Maximum, block.DateAxisPositions);
+            var color = PresentationRgb.FromCellColor(series);
+            var thickness = (model.LineWeight ?? 0.75) * (96.0 / 72.0);
+            foreach (var segment in line.Segments)
+                instructions.Add(PrintPreviewPaintInstruction.Line(segment.Start, segment.End, color, thickness) with { Clip = bounds });
+            if (line.SinglePoint is { } point)
+                AddSparklineDot(instructions, point, 1.5, color, bounds);
+            var points = SparklineLayoutEngine.GetLinePoints(model, values, bounds,
+                block.AxisScale.Minimum, block.AxisScale.Maximum, block.DateAxisPositions);
+            var markerColors = SparklineLineMarkerColorPlanner.Resolve(model, values);
+            foreach (var (index, pointAt) in points)
+            {
+                if (markerColors[index] is { } markerColor)
+                    AddSparklineDot(instructions, pointAt, 2, PresentationRgb.FromCellColor(markerColor), bounds);
+            }
+            return;
+        }
+
+        var negative = model.ShowNegativePoints ? model.NegativeColor ?? SparklineDefaultNegativeColor : series;
+        var colors = SparklineColumnColorPlanner.ResolveBarColors(model, values, series, negative,
+            model.HighPointColor ?? SparklineDefaultHighColor, model.LowPointColor ?? SparklineDefaultLowColor,
+            model.FirstPointColor ?? SparklineDefaultFirstColor, model.LastPointColor ?? SparklineDefaultLastColor);
+        var bars = SparklineLayoutEngine.CalculateColumnLayout(model, values, bounds, block.AxisScale.MaximumAbsolute);
+        for (var i = 0; i < Math.Min(bars.Bars.Count, colors.Count); i++)
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PresentationRgb.FromCellColor(colors[i])));
+    }
+
+    private static void AddSparklineDot(List<PrintPreviewPaintInstruction> instructions, LayoutPoint point,
+        double radius, PresentationRgb color, LayoutRect clip) =>
+        instructions.Add(PrintPreviewPaintInstruction.Ellipse(
+            new LayoutRect(point.X - radius, point.Y - radius, radius * 2, radius * 2), color) with { Clip = clip });
+
     private static void AddCellTextLayout(
         List<PrintPreviewPaintInstruction> instructions,
         PageCellBlock cell,
         PrintedCellTextLayout textLayout)
     {
+        var firstInstruction = instructions.Count;
+        if (cell.RichTextLayout is { } rich)
+        {
+            foreach (var span in rich.Spans)
+            {
+                instructions.Add(PrintPreviewPaintInstruction.TextRun(
+                    new LayoutPoint(span.X, span.Baseline - span.Font.FontSize * PrintedCellTextLayoutPlanner.AscentRatio),
+                    span.Width, span.Text, span.Font, PageTextAlignment.Left) with
+                {
+                    Baseline = span.Baseline,
+                    Clip = rich.Clip,
+                    TextSource = new(firstInstruction, rich.SourceText, span.SourceOffset)
+                });
+                var thickness = Math.Max(0.5, span.Font.FontSize / 16);
+                var underlined = span.Underline || span.DoubleUnderline;
+                if (underlined || span.Strikethrough)
+                {
+                    var y = span.Baseline + span.Font.FontSize * (underlined ? 0.1 : -0.3);
+                    instructions.Add(PrintPreviewPaintInstruction.Line(new(span.X, y), new(span.X + span.Width, y),
+                        span.Font.Color, thickness) with { Clip = rich.Clip });
+                }
+                if (span.DoubleUnderline)
+                {
+                    var y = span.Baseline + span.Font.FontSize * 0.1 + thickness * 2.5;
+                    instructions.Add(PrintPreviewPaintInstruction.Line(new(span.X, y), new(span.X + span.Width, y),
+                        span.Font.Color, thickness) with { Clip = rich.Clip });
+                }
+                if (underlined && span.Strikethrough)
+                {
+                    var y = span.Baseline - span.Font.FontSize * 0.3;
+                    instructions.Add(PrintPreviewPaintInstruction.Line(new(span.X, y), new(span.X + span.Width, y),
+                        span.Font.Color, thickness) with { Clip = rich.Clip });
+                }
+            }
+            RotateCellInstructions(instructions, firstInstruction, rich.Rotation);
+            return;
+        }
+
         var font = cell.Font with { FontSize = textLayout.FontSize };
+        // Wrapped lines share their original cell text for preview search. Some layouts
+        // synthesize text, such as overflow hashes or Fill repetitions, so verify the mapping.
+        var offsets = new List<int>();
+        var nextOffset = 0;
+        if (textLayout.Lines.Count > 1)
+        {
+            foreach (var line in textLayout.Lines)
+            {
+                var offset = cell.Text.IndexOf(line.Text, nextOffset, StringComparison.Ordinal);
+                if (offset < 0) { offsets.Clear(); break; }
+                offsets.Add(offset);
+                nextOffset = offset + line.Text.Length;
+            }
+        }
+        var lineIndex = 0;
         foreach (var line in textLayout.Lines)
         {
             instructions.Add(PrintPreviewPaintInstruction.TextRun(
@@ -440,7 +696,9 @@ public static class PrintPreviewInstructionBuilder
             {
                 Baseline = line.Baseline,
                 Clip = textLayout.Clip,
+                TextSource = offsets.Count == textLayout.Lines.Count ? new(firstInstruction, cell.Text, offsets[lineIndex]) : null
             });
+            lineIndex++;
         }
 
         foreach (var decoration in textLayout.Decorations)
@@ -453,6 +711,32 @@ public static class PrintPreviewInstructionBuilder
             {
                 Clip = textLayout.Clip,
             });
+        }
+        RotateCellInstructions(instructions, firstInstruction, textLayout.Rotation);
+    }
+
+    private static void RotateCellInstructions(List<PrintPreviewPaintInstruction> instructions, int start,
+        PrintedCellTextRotation? rotation)
+    {
+        if (rotation is null) return;
+        for (var i = start; i < instructions.Count; i++)
+        {
+            var item = instructions[i];
+            if (item.Kind == PrintPreviewPaintKind.Text && item.Baseline is { } baseline)
+            {
+                var point = rotation.Transform(new LayoutPoint(item.X1, baseline));
+                instructions[i] = item with
+                {
+                    X1 = point.X, Y1 = point.Y - item.Font.FontSize * PrintedCellTextLayoutPlanner.AscentRatio,
+                    Baseline = point.Y, RotationDegrees = rotation.Degrees
+                };
+            }
+            else if (item.Kind == PrintPreviewPaintKind.Line)
+            {
+                var a = rotation.Transform(new LayoutPoint(item.X1, item.Y1));
+                var b = rotation.Transform(new LayoutPoint(item.X2, item.Y2));
+                instructions[i] = item with { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y };
+            }
         }
     }
 
@@ -470,22 +754,32 @@ public static class PrintPreviewInstructionBuilder
         var barLeft = bounds.Left + bar.HorizontalInset + (bar.Start * innerWidth);
         var barTop = bounds.Top + bar.VerticalInset;
         instructions.Add(PrintPreviewPaintInstruction.Rectangle(
-            new LayoutRect(barLeft, barTop, barWidth, innerHeight), dataBar.FillColor));
+            new LayoutRect(barLeft, barTop, barWidth, innerHeight), dataBar.FillColor,
+            dataBar.Border ? dataBar.BorderColor ?? dataBar.FillColor : null,
+            dataBar.Border ? 0.75 : 0) with
+        {
+            DataBarGradient = dataBar.Gradient,
+            DataBarIsNegative = dataBar.IsNegative,
+            DataBarIsRightToLeft = dataBar.IsRightToLeft,
+        });
+        if (dataBar.AxisFraction is > 0 and < 1)
+        {
+            var axisX = bounds.Left + bar.HorizontalInset + dataBar.AxisFraction * innerWidth;
+            instructions.Add(PrintPreviewPaintInstruction.Line(new(axisX, barTop), new(axisX, barTop + innerHeight),
+                dataBar.AxisColor ?? new PresentationRgb(0, 0, 0), 1));
+        }
     }
 
     /// <summary>
     /// Draws one cell's icon-set glyph into its cell rect, reusing the same portable
     /// <see cref="ConditionalIconCellLayoutPlanner"/>/<see cref="ConditionalIconGlyphGeometry"/> geometry
     /// WorkbookPdfContentBuilder's PDF path draws with (R96-render-cf-databar-iconset-1), so the preview
-    /// glyph matches the PDF glyph. Two glyph primitives (Quarter's pie wedge, Star's partial-fill clip)
-    /// fall back to a full-icon-color fill rather than reproducing the exact arc/clip geometry, mirroring
-    /// the same sanctioned PDF fallback (this canvas-only preview has no arc/clip paint primitive, only
-    /// rectangle/line/ellipse/polygon/text).
+    /// glyph matches the PDF glyph. Pie wedges and clipped stars use polygon geometry.
     /// </summary>
-    private static void AddIconSet(List<PrintPreviewPaintInstruction> instructions, IconSetResult iconSet, LayoutRect bounds)
+    private static void AddIconSet(List<PrintPreviewPaintInstruction> instructions, IconSetResult iconSet, LayoutRect bounds, bool isRightToLeft)
     {
         var cellLayout = ConditionalIconCellLayoutPlanner.CalculateCellLayout(
-            bounds.Left, bounds.Top, bounds.Width, bounds.Height, iconSet.ShowValue);
+            bounds.Left, bounds.Top, bounds.Width, bounds.Height, iconSet.ShowValue, isRightToLeft);
         if (cellLayout.IconSize <= 0)
             return;
 
@@ -587,19 +881,17 @@ public static class PrintPreviewInstructionBuilder
                 }
                 case CfGlyphPrimitiveKind.Pie:
                 {
-                    // R96 fallback (matching WorkbookPdfContentBuilder's PDF fallback): draw the pie
-                    // wedge as a full filled circle rather than reproducing its exact arc geometry.
-                    var bounds = new LayoutRect(
-                        op.Center.X - op.RadiusX, op.Center.Y - op.RadiusY, op.RadiusX * 2, op.RadiusY * 2);
-                    instructions.Add(PrintPreviewPaintInstruction.Ellipse(bounds, iconColor));
+                    var points = ConditionalIconGlyphGeometry.FlattenPie(op);
+                    if (points.Count >= 3)
+                        instructions.Add(PrintPreviewPaintInstruction.Polygon(points, iconColor, null, 0));
                     break;
                 }
                 case CfGlyphPrimitiveKind.StarFillFraction:
                 {
-                    // R96 fallback (matching WorkbookPdfContentBuilder's PDF fallback, explicitly
-                    // sanctioned by ConditionalIconGlyphGeometry.Build's own doc comment): fill the whole
-                    // star with the icon color instead of clipping to the fill fraction.
-                    instructions.Add(PrintPreviewPaintInstruction.Polygon(op.Points, iconColor, CfIconOutlineColor, outlineWidth));
+                    var fill = ConditionalIconGlyphGeometry.ClipStarFill(op);
+                    if (fill.Count >= 3)
+                        instructions.Add(PrintPreviewPaintInstruction.Polygon(fill, iconColor, null, 0));
+                    instructions.Add(PrintPreviewPaintInstruction.Polygon(op.Points, null, CfIconOutlineColor, outlineWidth));
                     break;
                 }
             }
@@ -608,6 +900,15 @@ public static class PrintPreviewInstructionBuilder
 
     private static void AddCellBorders(ICollection<PrintPreviewPaintInstruction> instructions, PageCellBlock cell)
     {
+        foreach (var diagonal in cell.DiagonalBorders)
+            AddEdge(instructions, diagonal.Start.X, diagonal.Start.Y, diagonal.End.X, diagonal.End.Y, diagonal.Edge);
+        if (cell.BorderSegments is { } segments)
+        {
+            foreach (var segment in segments)
+                AddEdge(instructions, segment.Start.X, segment.Start.Y, segment.End.X, segment.End.Y, segment.Edge);
+            return;
+        }
+
         var borders = cell.Borders;
         if (!borders.HasAny)
             return;
@@ -625,23 +926,34 @@ public static class PrintPreviewInstructionBuilder
 
     private static void AddEdge(
         ICollection<PrintPreviewPaintInstruction> instructions,
-        double x1,
-        double y1,
-        double x2,
-        double y2,
-        PageBorderEdge edge) =>
+        double x1, double y1, double x2, double y2, PageBorderEdge edge)
+    {
+        if (edge.Style == BorderStyle.Double)
+        {
+            var lines = CellBorderVisualPlanner.PlanDoubleEdge(x1, y1, x2, y2, 1, 1);
+            void Add(CellBorderLinePrimitive line) => instructions.Add(PrintPreviewPaintInstruction.Line(
+                new(line.X1, line.Y1), new(line.X2, line.Y2), edge.Color, 1));
+            Add(lines.First);
+            if (lines.HasSecond)
+                Add(lines.Second);
+            return;
+        }
+
+        var plan = CellBorderVisualPlanner.Plan(edge.Style);
         instructions.Add(PrintPreviewPaintInstruction.Line(
-            new LayoutPoint(x1, y1),
-            new LayoutPoint(x2, y2),
-            edge.Color,
-            BorderThickness(edge.Style)));
+            new(x1, y1), new(x2, y2), edge.Color, BorderThickness(edge.Style)) with
+        {
+            StrokeDash = plan.DashArray
+        });
+    }
 
     /// <summary>Maps a model border style to a stroke thickness in device-independent pixels.</summary>
     public static double BorderThickness(BorderStyle style) =>
         style switch
         {
             BorderStyle.Thick => 3,
-            BorderStyle.Medium => 2,
+            BorderStyle.Medium or BorderStyle.MediumDashed or BorderStyle.MediumDashDot
+                or BorderStyle.MediumDashDotDot or BorderStyle.SlantDashDot => 2,
             BorderStyle.Double => 2,
             BorderStyle.None => 0,
             _ => 1,
@@ -649,7 +961,7 @@ public static class PrintPreviewInstructionBuilder
 
     /// <summary>Whether a model border style is drawn as a dashed stroke.</summary>
     public static bool IsDashed(BorderStyle style) =>
-        style is BorderStyle.Dashed or BorderStyle.Dotted;
+        CellBorderVisualPlanner.Plan(style).DashArray is not null;
 }
 
 /// <summary>

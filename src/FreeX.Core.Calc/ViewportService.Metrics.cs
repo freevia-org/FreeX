@@ -129,6 +129,21 @@ public sealed partial class ViewportService
     /// <paramref name="frozenCols"/> is the caller's EFFECTIVE frozen-column count -- see the
     /// remarks on <see cref="BuildFrozenAwareRowMetrics"/>.
     /// </summary>
+    // Formula display widens the view without changing the saved column widths.
+    private static IReadOnlyList<ColMetric> ScaleColumnMetrics(IReadOnlyList<ColMetric> columns, double scale)
+    {
+        if (scale == 1 || columns.Count == 0)
+            return columns;
+
+        var scaled = new ColMetric[columns.Count];
+        for (var i = 0; i < columns.Count; i++)
+        {
+            var column = columns[i];
+            scaled[i] = new ColMetric(column.Col, column.Width * scale, column.LeftOffset * scale);
+        }
+        return scaled;
+    }
+
     private static IReadOnlyList<ColMetric> BuildFrozenAwareColMetrics(Sheet sheet, uint startCol, double availableWidth, uint frozenCols)
     {
         frozenCols = Math.Min(frozenCols, CellAddress.MaxCol);

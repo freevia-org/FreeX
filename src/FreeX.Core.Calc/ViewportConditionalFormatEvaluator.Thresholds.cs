@@ -556,7 +556,7 @@ internal static partial class ViewportConditionalFormatEvaluator
                         // cell; a zero-length bar is an authoritative "no bar" result, not a
                         // "rule doesn't apply" signal — do not fall through to a lower-priority
                         // overlapping Data Bar rule.
-                        return null;
+                        return EmptyDataBarWhenValueHidden(cf);
                     }
 
                     return MirrorDataBarIfRightToLeft(
@@ -587,16 +587,20 @@ internal static partial class ViewportConditionalFormatEvaluator
                     {
                         // See comment above: this rule already applies to this cell, so a
                         // zero-length bar must render as no bar rather than falling through.
-                        return null;
+                        return EmptyDataBarWhenValueHidden(cf);
                     }
 
                     // Excel's "automatic" negative data-bar fill (no explicit negativeFillColor set
                     // on the rule) is a solid red, not the positive-bar color -- only an explicit
                     // negativeFillColor overrides it.
-                    var negColor = cf.DataBarNegativeFillColor ?? ExcelAutomaticNegativeDataBarColor;
+                    var negColor = cf.DataBarNegativeFillSameAsPositive
+                        ? cf.DataBarColor
+                        : cf.DataBarNegativeFillColor ?? ExcelAutomaticNegativeDataBarColor;
                     // For negative bars use the negative border color when available, otherwise fall
                     // back to the positive border color.
-                    var negBorderColor = cf.DataBarNegativeBorderColor ?? cf.DataBarBorderColor;
+                    var negBorderColor = cf.DataBarNegativeBorderSameAsPositive
+                        ? cf.DataBarBorderColor
+                        : cf.DataBarNegativeBorderColor ?? cf.DataBarBorderColor;
                     return MirrorDataBarIfRightToLeft(
                         isRightToLeftBar,
                         new ConditionalFormatDataBar(
@@ -622,7 +626,7 @@ internal static partial class ViewportConditionalFormatEvaluator
                 // (e.g. cellValue == min with the default MinLength of 0%); a zero-length bar is
                 // an authoritative "no bar" result and must not fall through to a lower-priority
                 // overlapping Data Bar rule.
-                return null;
+                return EmptyDataBarWhenValueHidden(cf);
             }
 
             return MirrorDataBarIfRightToLeft(
@@ -640,6 +644,11 @@ internal static partial class ViewportConditionalFormatEvaluator
         return null;
     }
 
+    // Keep the visibility decision when the bar itself has no drawable area.
+    private static ConditionalFormatDataBar? EmptyDataBarWhenValueHidden(ConditionalFormat rule) =>
+        rule.DataBarShowValue ? null : new ConditionalFormatDataBar(
+            0, 0, rule.DataBarColor, rule.DataBarGradient, rule.DataBarBorder, false);
+
     /// <summary>
     /// Mirrors a left-to-right data-bar layout about the cell's horizontal center so it renders
     /// growing from the right edge instead, matching Excel's "Bar Direction" = Right-to-Left (or
@@ -656,6 +665,7 @@ internal static partial class ViewportConditionalFormatEvaluator
 
         return bar with
         {
+            IsRightToLeft = true,
             StartFraction = 1d - bar.EndFraction,
             EndFraction = 1d - bar.StartFraction,
             AxisFraction = bar.AxisFraction is > 0d and < 1d ? 1d - bar.AxisFraction : bar.AxisFraction,

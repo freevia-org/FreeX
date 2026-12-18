@@ -137,12 +137,10 @@ public sealed partial class MainWindow
 
     private void BlockWorksheetKeyboardShortcutsWhileBackstageVisible(object? sender, KeyEventArgs e)
     {
-        if (!_backstageOverlay.IsVisible || IsBackstageTextEntryKey(e))
+        if (!_backstageOverlay.IsVisible || IsBackstageTextEntryKey(e) || IsBackstagePrintShortcut(e))
             return;
-
         if (e.Key == Key.Escape)
             HideBackstageOverlay();
-
         e.Handled = true;
     }
 
@@ -293,6 +291,12 @@ public sealed partial class MainWindow
         ShowBackstageOverlay();
         _backstageOverlay.Show(
             FreeXBackstageFramePlanner.GetPaneStableId(FreeXBackstagePaneId.Open));
+    }
+
+    private void ShowBackstageWorkbookPane(FreeXBackstagePaneId pane)
+    {
+        ShowBackstageOverlay();
+        _backstageOverlay.Show(FreeXBackstageFramePlanner.GetPaneStableId(pane));
     }
 
     private void HideBackstageOverlay() => _backstageOverlay.Hide();

@@ -346,6 +346,60 @@ public static class PortableXpsWriter
         XpsWriterOptions options,
         PageResources resources)
     {
+        var glyph = BuildTextGlyph(text, pageHeight, options, resources);
+        void ApplyTextTransform(XElement element, double x, double y)
+        {
+            if (text.HorizontalScale == 1 && text.HorizontalShear == 0) return;
+            var scale = text.HorizontalScale;
+            var skew = text.HorizontalShear == 0 ? 0 : -text.HorizontalShear;
+            element.SetAttributeValue("RenderTransform",
+                $"{F(scale)},0,{F(skew)},1,{F(x * (1 - scale) - skew * y)},0");
+        }
+        ApplyTextTransform(glyph, text.X, FlipY(text.Y, pageHeight));
+        void ApplyTextGradient()
+        {
+            if (text.FillText && text.FillGradient is { } gradient &&
+                options.GlyphOverlays?.GetValueOrDefault(text)?.IsTransparent != true &&
+                TryGetGradientStops(gradient, out var stops))
+            {
+                glyph.Attribute("Fill")?.Remove();
+                glyph.Add(new XElement(Xps + "Glyphs.Fill", LinearGradientBrush(gradient, stops, pageHeight)));
+            }
+        }
+        if (text.StrokeColor is not { } stroke || text.StrokeWidth <= 0)
+        {
+            if (!text.FillText) glyph.SetAttributeValue("Fill", "#00000000");
+            ApplyTextGradient();
+            return glyph;
+        }
+
+        var canvas = new XElement(Xps + "Canvas");
+        var offset = text.StrokeWidth / 2;
+        foreach (var (dx, dy) in new (double, double)[]
+                 { (0, -offset), (offset, -offset), (offset, 0), (offset, offset),
+                   (0, offset), (-offset, offset), (-offset, 0), (-offset, -offset) })
+        {
+            var outline = new XElement(glyph);
+            outline.SetAttributeValue("OriginX", F(text.X + dx));
+            outline.SetAttributeValue("OriginY", F(FlipY(text.Y, pageHeight) + dy));
+            ApplyTextTransform(outline, text.X + dx, FlipY(text.Y, pageHeight) + dy);
+            outline.SetAttributeValue("Fill", Color(stroke));
+            canvas.Add(outline);
+        }
+        if (text.FillText)
+        {
+            ApplyTextGradient();
+            canvas.Add(glyph);
+        }
+        return canvas;
+    }
+
+    private static XElement BuildTextGlyph(
+        PdfText text,
+        double pageHeight,
+        XpsWriterOptions options,
+        PageResources resources)
+    {
         var overlay = options.GlyphOverlays?.GetValueOrDefault(text);
         var font = overlay?.Font ?? options.TextFont!;
         resources.AddFont(font);

@@ -18,7 +18,7 @@ public sealed partial class MainWindow
     private static readonly IBrush PageLayoutMarginGuideBrush = Brush(80, 150, 220);
     private static readonly IBrush PageLayoutMarginHandleFill = Brush(238, 238, 238);
     private static readonly IBrush PageLayoutMarginHandleBorder = Brush(75, 75, 75);
-    private PageLayoutMarginRuler? _pageLayoutRuler;
+    private readonly List<PageLayoutMarginRuler> _pageLayoutRulers = [];
     private PageLayoutMarginDrag? _pageLayoutMarginDrag;
 
     private sealed record PageLayoutMarginDrag(
@@ -38,7 +38,8 @@ public sealed partial class MainWindow
 
     private void PageLayoutMarginPointerPressed(object? sender, PointerPressedEventArgs args)
     {
-        if (_pageLayoutRuler is not { Guide: { } guide } ruler ||
+        var ruler = _pageLayoutRulers.FirstOrDefault(candidate => candidate.HitTestMargin(args.GetPosition(candidate)) is not null);
+        if (ruler is not { Guide: { } guide } ||
             _isOpening || _isSaving || IsBorderDrawModeActive ||
             _session.FormulaEditAddress is not null || _dialogRangeSelectionController.IsActive)
         {
@@ -70,12 +71,13 @@ public sealed partial class MainWindow
     {
         if (_pageLayoutMarginDrag is { } drag && ReferenceEquals(drag.Pointer, args.Pointer))
         {
-            if (ReferenceEquals(drag.Ruler, _pageLayoutRuler))
+            if (_pageLayoutRulers.Contains(drag.Ruler))
                 drag.Ruler.DrawMargins(CalculateDraggedPageMargins(drag, args.GetPosition(drag.Ruler)));
             args.Handled = true;
         }
         else if (args.Pointer.Captured is null && !IsBorderDrawModeActive &&
-            _pageLayoutRuler is { } ruler && ruler.HitTestMargin(args.GetPosition(ruler)) is { } edge)
+            _pageLayoutRulers.FirstOrDefault(candidate => candidate.HitTestMargin(args.GetPosition(candidate)) is not null) is { } ruler &&
+            ruler.HitTestMargin(args.GetPosition(ruler)) is { } edge)
         {
             _sheetGridHost.Cursor = PageLayoutMarginCursor(edge);
             args.Handled = true;
@@ -90,7 +92,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var margins = ReferenceEquals(drag.Ruler, _pageLayoutRuler)
+        var margins = _pageLayoutRulers.Contains(drag.Ruler)
             ? CalculateDraggedPageMargins(drag, args.GetPosition(drag.Ruler))
             : (WorksheetPageMargins?)null;
         RestorePageLayoutMarginDrag();
@@ -109,7 +111,7 @@ public sealed partial class MainWindow
 
         _pageLayoutMarginDrag = null;
         _sheetGridHost.Cursor = Cursor.Default;
-        if (ReferenceEquals(drag.Ruler, _pageLayoutRuler))
+        if (_pageLayoutRulers.Contains(drag.Ruler))
             drag.Ruler.DrawMargins(drag.Ruler.Sheet.PageMargins);
     }
 
@@ -141,21 +143,16 @@ public sealed partial class MainWindow
 
     private sealed class PageLayoutMarginRuler : Canvas
     {
-        private readonly ViewportModel _viewport;
-        private readonly GridRange _printRange;
-        private readonly double _rowHeaderWidth;
-        private readonly double _columnHeaderHeight;
+        private readonly LayoutRect _pageBounds;
+        private readonly string _automationSuffix;
         private PageMarginRulerHandles _handles;
 
-        public PageLayoutMarginRuler(
-            Sheet sheet, ViewportModel viewport, GridRange printRange, double rowHeaderWidth, double columnHeaderHeight)
+        public PageLayoutMarginRuler(Sheet sheet, LayoutRect pageBounds, int pageIndex)
         {
             Sheet = sheet;
-            _viewport = viewport;
-            _printRange = printRange;
-            _rowHeaderWidth = rowHeaderWidth;
-            _columnHeaderHeight = columnHeaderHeight;
-            AutomationProperties.SetAutomationId(this, "PageLayoutMarginRuler");
+            _pageBounds = pageBounds;
+            _automationSuffix = pageIndex == 0 ? "" : $"-{pageIndex + 1}";
+            AutomationProperties.SetAutomationId(this, "PageLayoutMarginRuler" + _automationSuffix);
             DrawMargins(sheet.PageMargins);
         }
 
@@ -171,7 +168,7 @@ public sealed partial class MainWindow
         public void DrawMargins(WorksheetPageMargins margins)
         {
             Guide = PageMarginGuideLayoutPlanner.CalculateGuide(
-                _viewport, _printRange, _rowHeaderWidth, _columnHeaderHeight, Sheet.PaperSize, Sheet.PageOrientation, margins);
+                _pageBounds, Sheet.PaperSize, Sheet.PageOrientation, margins);
             Children.Clear();
             if (Guide is not { } guide)
                 return;
@@ -209,7 +206,7 @@ public sealed partial class MainWindow
                 Stroke = PageLayoutMarginHandleBorder,
                 StrokeThickness = 1,
             };
-            AutomationProperties.SetAutomationId(handle, automationId);
+            AutomationProperties.SetAutomationId(handle, automationId + _automationSuffix);
             SetLeft(handle, rect.Left);
             SetTop(handle, rect.Top);
             Children.Add(handle);

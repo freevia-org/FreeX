@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.Charts;
 
@@ -9,6 +10,47 @@ namespace FreeX.App.Presentation.Tests.Charts;
 /// </summary>
 public sealed class SelectDataSourcePlannerTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildCellPreview_UsesActualHeadersAndCategoriesInBothOrientations(bool transpose)
+    {
+        var sheet = SheetId.New();
+        var range = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 3, 3));
+        var cells = new[,] { { "", "North", "South" }, { "Jan", "10", "20" }, { "Feb", "30", "40" } };
+        var preview = SelectDataSourcePlanner.BuildCellPreview(range, true, true, transpose, "Sheet1",
+            (row, col) => cells[(int)row - 1, (int)col - 1],
+            i => $"Series {i}", i => $"Category {i}");
+
+        preview.Series.Select(s => s.Name).Should().Equal(transpose ? new[] { "Jan", "Feb" } : new[] { "North", "South" });
+        preview.Categories.Select(c => c.Label).Should().Equal(transpose ? new[] { "North", "South" } : new[] { "Jan", "Feb" });
+        preview.Series[0].ValuesRangeText.Should().Be(transpose ? "Sheet1!$B$2:$C$2" : "Sheet1!$B$2:$B$3");
+    }
+
+    [Fact]
+    public void BuildCellPreview_UsesMappedSeriesColumnsInPlotOrder()
+    {
+        var sheet = SheetId.New();
+        var range = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 3, 4));
+        var preview = SelectDataSourcePlanner.BuildCellPreview(range, true, true, false, "Sheet1",
+            (row, col) => $"{row},{col}", i => $"Series {i}", i => $"Category {i}", [4, 2]);
+
+        preview.Series.Select(s => s.Name).Should().Equal("1,4", "1,2");
+        preview.Series.Select(s => s.ValuesRangeText).Should().Equal("Sheet1!$D$2:$D$3", "Sheet1!$B$2:$B$3");
+    }
+
+    [Fact]
+    public void BuildCellPreview_WithoutHeadersOrCategories_UsesFallbacks()
+    {
+        var sheet = SheetId.New();
+        var range = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 2, 2));
+        var preview = SelectDataSourcePlanner.BuildCellPreview(range, false, false, false, null,
+            (_, _) => throw new InvalidOperationException(), i => $"Series {i}", i => $"Category {i}");
+
+        preview.Series.Select(s => s.Name).Should().Equal("Series 1", "Series 2");
+        preview.Categories.Select(c => c.Label).Should().Equal("Category 1", "Category 2");
+    }
+
     // ---- InferPreviewEntries — blank / unparseable inputs ----------------------------------------
 
     [Fact]

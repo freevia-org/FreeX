@@ -361,7 +361,7 @@ public sealed class ChartModel
     public double XAxisLabelAngle { get; set; }
     public int XAxisLabelSkip { get; set; }
     public int XAxisTickMarkSkip { get; set; }
-    public int XAxisLabelOffset { get; set; }
+    public int XAxisLabelOffset { get; set; } = 100;
     public bool XAxisNoMultiLevelLabels { get; set; }
     public ChartAxisLabelAlignment XAxisLabelAlignment { get; set; } = ChartAxisLabelAlignment.Center;
     public ChartDateAxisUnit? XAxisBaseTimeUnit { get; set; }
@@ -422,6 +422,16 @@ public sealed class ChartModel
     /// XLSX reader.
     /// </summary>
     public string? SecondaryAxisTitle { get; set; }
+    public ChartManualLayoutModel? SecondaryAxisTitleLayout { get; set; }
+    public string? SecondaryAxisTitleVerbatimXml { get; set; }
+    public double? SecondaryAxisTitleFontSize { get; set; }
+    public CellColor? SecondaryAxisTitleTextColor { get; set; }
+    public WorkbookThemeColorReference? SecondaryAxisTitleTextThemeColor { get; set; }
+    public double? SecondaryAxisTitleRotation { get; set; }
+    public double? SecondaryAxisLabelFontSize { get; set; }
+    public double? SecondaryAxisLabelAngle { get; set; }
+    public CellColor? SecondaryAxisLabelTextColor { get; set; }
+    public WorkbookThemeColorReference? SecondaryAxisLabelTextThemeColor { get; set; }
     public double? SecondaryAxisMinimum { get; set; }
     public double? SecondaryAxisMaximum { get; set; }
 
@@ -786,6 +796,13 @@ public sealed class ChartModel
     /// the renderer uses these values directly instead of looking up cells by <see cref="DataRange"/>.
     /// </summary>
     public List<ChartEmbeddedSeriesData>? EmbeddedSeriesData { get; set; }
+
+    /// <summary>Original volume series XML for a stock chart with an unresolved volume source.</summary>
+    public string? StockVolumeSeriesXml { get; set; }
+    /// <summary>Original chart XML series indexes in Open, High, Low, Close order, excluding volume.</summary>
+    public List<int> StockPriceSeriesIndexes { get; set; } = [];
+    public string? StockVolumeNameFormula { get; set; }
+    public List<ChartStockDataReference> StockDataReferences { get; set; } = [];
     public bool UseComboLineForSecondarySeries { get; set; }
     public double Left   { get; set; } = 50;
     public double Top    { get; set; } = 50;

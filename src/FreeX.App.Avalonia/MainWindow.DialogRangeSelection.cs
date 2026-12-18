@@ -14,6 +14,7 @@ using Avalonia.Threading;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.Dialogs;
 using FreeX.App.Presentation.Shell;
+using FreeX.App.Services;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -30,6 +31,7 @@ public sealed partial class MainWindow
         new("range.create-table.range", "CreateTableDialog", "CreateTableRangePicker", "CreateTableRangeBox", DialogRangeSelectionFormat.AbsoluteRange),
         new("range.sparklines.data-range", "InsertSparklineDialog", "SparklineSelectDataRangeButton", "SparklineDataRangeBox", DialogRangeSelectionFormat.Range),
         new("range.sparklines.location-range", "InsertSparklineDialog", "SparklineSelectLocationRangeButton", "SparklineLocationRangeBox", DialogRangeSelectionFormat.StartCell),
+        new("range.sparklines.date-axis", "EditSparklineDialog", "SparklineEditDateAxisPicker", "SparklineEditDateAxisBox", DialogRangeSelectionFormat.Range),
         new("range.consolidate.reference", "ConsolidateDialog", "ConsolidateBrowseReferenceButton", "ConsolidateReferenceBox", DialogRangeSelectionFormat.Range),
         new("range.consolidate.destination-cell", "ConsolidateDialog", "ConsolidateBrowseDestinationButton", "ConsolidateDestinationCellBox", DialogRangeSelectionFormat.StartCell),
         new("range.advanced-filter.list-range", FreeXAutomationIdCatalog.AdvancedFilter.Dialog, FreeXAutomationIdCatalog.AdvancedFilter.SelectListRangeButton, FreeXAutomationIdCatalog.AdvancedFilter.ListRangeBox, DialogRangeSelectionFormat.Range),
@@ -120,6 +122,10 @@ public sealed partial class MainWindow
             }
 
             var previousSelection = _session.SelectedRange;
+            var previousRanges = _session.SelectedRanges.ToArray();
+            var previousCell = _session.ActiveCell;
+            var previousSheet = _session.ActiveSheet.Id;
+            var previousSheetIds = _session.GetCurrentGroupedEditSheetIds().ToArray();
             try
             {
                 _isDialogRangeInteractionProbe = true;
@@ -137,7 +143,8 @@ public sealed partial class MainWindow
                     new CellAddress(sheet.Id, 3, 3));
                 _session.SelectRange(pointedRange);
                 RaiseDialogRangeValidationKey(Key.Enter);
-                var expected = FormatDialogRangeSelection(pointedRange, registration.Format);
+                var expected = FormatDialogRangeSelection(pointedRange, registration.Format,
+                    alwaysQualify: registration.TargetId.StartsWith("range.named-ranges.", StringComparison.Ordinal));
                 if (_dialogRangeSelectionController.IsActive || !string.Equals(target.Text, expected, StringComparison.Ordinal))
                 {
                     RecordRangeInteractionEvidence(
@@ -179,7 +186,7 @@ public sealed partial class MainWindow
             finally
             {
                 _isDialogRangeInteractionProbe = false;
-                _session.SelectRange(previousSelection);
+                _session.SynchronizeSelectionState(previousSheet, previousSelection, previousRanges, previousCell, previousSheetIds);
                 // The probe drives pickers programmatically, including pickers whose text box sits on a wizard
                 // step or a collapsed section that is not currently visible. Restoring the dialog cannot focus
                 // such a box, which leaves keyboard focus on the worksheet grid and the keyboard contract that
@@ -390,7 +397,13 @@ public sealed partial class MainWindow
                 registration.TargetId,
                 dialog.Position,
                 dialog.Opacity,
-                dialog.IsHitTestVisible),
+                dialog.IsHitTestVisible,
+                _session,
+                _session.ActiveSheet.Id,
+                _session.SelectedRange,
+                _session.SelectedRanges.ToArray(),
+                _session.ActiveCell,
+                _session.GetCurrentGroupedEditSheetIds().ToArray()),
             target.Text,
             registration.Format,
             collapseDialog: true,
@@ -417,6 +430,12 @@ public sealed partial class MainWindow
     private void DialogRangePickerPointerReleased(object? sender, PointerReleasedEventArgs e)
     {
         if (!_dialogRangeSelectionController.IsActive || e.InitialPressMouseButton != MouseButton.Left)
+            return;
+
+        // Keep the print-area picker open while the user adds areas with the command modifier.
+        // Enter commits the complete selection after the final area has been added.
+        if (_dialogRangeSelectionController.Active?.Format == DialogRangeSelectionFormat.PageSetupPrintArea &&
+            HasAdditiveSelectionModifier(e.KeyModifiers))
             return;
 
         Dispatcher.UIThread.Post(
@@ -456,14 +475,35 @@ public sealed partial class MainWindow
     }
 
     private void FinishDialogRangeSelectionTransition(
-        DialogRangeSelectionTransition<DialogRangePickerContext> transition) =>
-        _dialogRangeSelectionController.FinishTransition(
+        DialogRangeSelectionTransition<DialogRangePickerContext> transition)
+    {
+        try
+        {
+            _dialogRangeSelectionController.FinishTransition(
             transition,
             DetachDialogRangeSelection,
             (state, selectedRange) =>
-                state.Context.Target.Text = FormatDialogRangeSelection(selectedRange, state.Format),
+                state.Context.Target.Text = state.Format == DialogRangeSelectionFormat.PageSetupPrintArea &&
+                    _session.SelectedRanges.Count > 1
+                    ? DialogRangeSelectionFormatter.FormatPrintAreas(_session.SelectedRanges, UseR1C1ReferenceStyle)
+                    : FormatDialogRangeSelection(selectedRange, state.Format, state.Context.SourceSheetId,
+                        state.Context.TargetId.StartsWith("range.named-ranges.", StringComparison.Ordinal)),
             state => state.Context.Target.Text = state.OriginalText,
             RestoreDialogAfterRangeSelection);
+        }
+        finally
+        {
+            var context = transition.State.Context;
+            if (ReferenceEquals(_session, context.Session) && _session.Workbook.GetSheet(context.SourceSheetId) is not null &&
+                (_session.ActiveSheet.Id != context.SourceSheetId || _session.SelectedRange != context.SourceRange ||
+                 _session.ActiveCell != context.SourceCell || !_session.SelectedRanges.SequenceEqual(context.SourceRanges)))
+            {
+                _session.SynchronizeSelectionState(context.SourceSheetId, context.SourceRange, context.SourceRanges,
+                    context.SourceCell, context.SourceSheetIds);
+                RefreshShell(UiText.Format("MainLoc_SelectedX", _session.ActiveSheet.Name));
+            }
+        }
+    }
 
     private void DetachDialogRangeSelection(DialogRangePickerContext context)
     {
@@ -548,13 +588,14 @@ public sealed partial class MainWindow
             virtualTop - (int)Math.Ceiling(height) - 32);
     }
 
-    private string FormatDialogRangeSelection(GridRange range, DialogRangeSelectionFormat format) =>
+    private string FormatDialogRangeSelection(
+        GridRange range, DialogRangeSelectionFormat format, SheetId? hostSheetId = null, bool alwaysQualify = false) =>
         DialogRangeSelectionFormatter.Format(
             range,
             format,
             new DialogRangeSelectionFormatContext(
                 _session.Workbook.GetSheet(range.Start.Sheet)?.Name,
-                _session.ActiveSheet.Name,
+                alwaysQualify ? null : _session.Workbook.GetSheet(hostSheetId ?? _session.ActiveSheet.Id)?.Name,
                 UseR1C1ReferenceStyle));
 
     private sealed record DialogRangePickerRegistration(
@@ -571,5 +612,11 @@ public sealed partial class MainWindow
         string TargetId,
         PixelPoint DialogPosition,
         double DialogOpacity,
-        bool DialogIsHitTestVisible);
+        bool DialogIsHitTestVisible,
+        WorkbookSession Session,
+        SheetId SourceSheetId,
+        GridRange SourceRange,
+        IReadOnlyList<GridRange> SourceRanges,
+        CellAddress SourceCell,
+        IReadOnlyList<SheetId> SourceSheetIds);
 }

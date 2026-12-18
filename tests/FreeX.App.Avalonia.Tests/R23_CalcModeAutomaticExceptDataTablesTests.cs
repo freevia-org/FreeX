@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Interactivity;
 using System.Threading;
 
 using Avalonia.Headless;
@@ -25,6 +27,29 @@ public sealed class R23_CalcModeAutomaticExceptDataTablesTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task CalculationOptionsFlyout_OffersAllModesAndAppliesSelection()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var menu = window.CreateCalculationOptionsFlyout();
+            var items = menu.Items.Cast<MenuItem>().ToArray();
+            items.Should().HaveCount(3);
+            items.Select(item => item.IsChecked).Should().Equal(true, false, false);
+
+            items[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            window.Session.Workbook.CalculationMode.Should().Be(WorkbookCalculationMode.AutomaticExceptDataTables);
+
+            var updated = window.CreateCalculationOptionsFlyout().Items.Cast<MenuItem>().ToArray();
+            updated.Select(item => item.IsChecked).Should().Equal(false, true, false);
+            updated[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            window.Session.Workbook.CalculationMode.Should().Be(WorkbookCalculationMode.Manual);
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task SetCalculationModeAutomaticExceptDataTables_SetsDedicatedMode_NotPlainAutomatic()

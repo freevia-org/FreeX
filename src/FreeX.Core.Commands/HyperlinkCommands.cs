@@ -261,6 +261,7 @@ public sealed class RemoveHyperlinksCommand : IWorkbookCommand
                 var style = ctx.Workbook.GetStyle(cell.StyleId).Clone();
                 style.Underline = false;
                 style.DoubleUnderline = false;
+                style.AccountingUnderline = false;
                 style.FontColor = CellColor.Black;
                 cell.StyleId = ctx.Workbook.RegisterStyle(style);
             }

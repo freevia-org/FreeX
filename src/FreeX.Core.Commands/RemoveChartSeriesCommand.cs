@@ -3,31 +3,9 @@ using FreeX.Core.Model;
 namespace FreeX.Core.Commands;
 
 /// <summary>
-/// Removes one series from a chart's Select Data Source "Legend Entries (Series)" list
-/// (R92-app-chart-data-edit-5-1). FreeX charts have no independent per-series range storage --
-/// series are columns (or, when <see cref="ChartModel.SeriesInRows"/>, rows) of a single contiguous
-/// <see cref="ChartModel.DataRange"/> -- so "removing a series" means excluding its worksheet column
-/// from the plotted set via an authoritative <see cref="ChartModel.SeriesColumnMappings"/> list
-/// (the same mapping <c>ChartRenderer.SeriesFormatting.cs</c>'s <c>ShouldRenderColumnAsSeries</c>/
-/// <c>GetSeriesIndex</c> already honor for every chart type), rather than shrinking DataRange (which
-/// would also drop every OTHER still-wanted series' column if the removed series sits in the middle).
-/// <para>
-/// Scoped to the case this can represent soundly: column-major charts (not
-/// <see cref="ChartModel.SeriesInRows"/> -- a row-major chart has no equivalent "skip this row"
-/// mapping) and not Bubble/Scatter (whose column layout has a different, non-1-series-per-column
-/// meaning). Removing an individual series independent of a contiguous same-sheet range, and
-/// Add/Edit Series with an arbitrary (esp. cross-sheet) range, remain out of reach without adding a
-/// new per-series range/name storage field to <see cref="ChartModel"/> that the renderer (every
-/// ChartRenderer.*.cs series-iteration site), the Avalonia chart renderer, and the XLSX chart
-/// writer/reader would all need to honor -- deferred as a separate, larger subsystem change.
-/// </para>
-/// <para>
-/// When a series is removed, every SeriesIndex-keyed per-series/per-point override is remapped
-/// (indexes above the removed one shift down by one; entries pointing AT the removed series are
-/// dropped/cleared) rather than wholesale-cleared, following the same "an index-shift invalidates
-/// stale SeriesIndex-keyed state" principle <see cref="ChangeChartSourceCommand"/> established
-/// (r84/r86) -- just precise instead of blunt, since only ONE series' worth of indexes actually move.
-/// </para>
+/// Removes one chart series and remaps series-indexed formatting for the remaining series.
+/// Column charts retain their column mappings. Transposed charts are converted to independent
+/// references so removing a middle row preserves the other series and supports undo.
 /// </summary>
 public sealed class RemoveChartSeriesCommand : IWorkbookCommand
 {
@@ -36,8 +14,13 @@ public sealed class RemoveChartSeriesCommand : IWorkbookCommand
     private readonly int _seriesIndex;
 
     private bool _applied;
+    private List<ChartEmbeddedSeriesData>? _previousEmbedded;
+    private List<ChartStockDataReference>? _previousStockReferences;
+    private ChartRowSeriesReferenceConversion? _rowConversion;
+    private ChartXySeriesReferenceConversion? _xyConversion;
     private List<ChartSeriesColumnMapping>? _previousSeriesColumnMappings;
     private List<ChartSeriesVerbatimFormulas>? _previousVerbatimSeriesFormulas;
+    private List<ChartSeriesNameOverride>? _previousSeriesNameOverrides;
     private List<ChartSeriesOrderOverride>? _previousSeriesOrderOverrides;
     private List<ChartPointMarkerFormat>? _previousPointMarkerFormats;
     private List<ChartSeriesRawXmlEntry>? _previousMultiLevelCategoryXml;
@@ -85,25 +68,45 @@ public sealed class RemoveChartSeriesCommand : IWorkbookCommand
             return protectedOutcome;
         if (chart.IsPivotChart)
             return ChartCommandGuards.SelectedChartIsPivotChart();
-        if (chart.SeriesInRows || chart.Type is ChartType.Bubble or ChartType.Scatter)
-            return new CommandOutcome(false, "Removing an individual series is only supported for column-based charts (not Switch Row/Column, Bubble, or Scatter).");
+        if (chart.Type == ChartType.Stock)
+            return new CommandOutcome(false, "Removing an individual stock dimension is unsupported.");
+
+        var snapshot = chart.EmbeddedSeriesData is { Count: > 0 } && chart.SeriesColumnMappings.Count == 0 &&
+            chart.DataRange.RowCount <= (chart.FirstRowIsHeader ? 1u : 0u);
+        if (chart.Type is ChartType.Scatter or ChartType.Bubble && !snapshot)
+        {
+            var count = ChartTypeSupport.GetDataSeriesCount(chart);
+            if (_seriesIndex < 0 || _seriesIndex >= count || count <= 1)
+                return new CommandOutcome(false, "A chart must keep at least one data series.");
+            _xyConversion = ChartXySeriesReferenceConversion.Convert(chart, ctx.GetSheet(chart.DataRange.Start.Sheet), sheet);
+            snapshot = true;
+        }
+        if (chart.SeriesInRows && !snapshot)
+        {
+            var count = (long)chart.DataRange.RowCount - (chart.FirstColIsCategories ? 1 : 0);
+            if (_seriesIndex < 0 || _seriesIndex >= count || count <= 1)
+                return new CommandOutcome(false, "A chart must keep at least one data series.");
+            _rowConversion = ChartRowSeriesReferenceConversion.Convert(chart, ctx.GetSheet(chart.DataRange.Start.Sheet), sheet);
+            snapshot = true;
+        }
 
         var startCol = chart.DataRange.Start.Col;
         var endCol = chart.DataRange.End.Col;
         var dataStartCol = chart.FirstColIsCategories && endCol > startCol ? startCol + 1 : startCol;
-        if (dataStartCol > endCol)
-            return new CommandOutcome(false, "Chart has no series to remove.");
-
-        var columns = ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStartCol, endCol);
-        if (_seriesIndex < 0 || _seriesIndex >= columns.Count)
+        var columns = snapshot
+            ? chart.EmbeddedSeriesData!.OrderBy(item => item.SeriesIndex)
+                .Select(item => new ChartSeriesColumn(item.SeriesIndex, startCol)).ToArray()
+            : ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, dataStartCol, endCol).ToArray();
+        if (_seriesIndex < 0 || _seriesIndex >= columns.Length)
             return new CommandOutcome(false, "Series index is out of range.");
-        if (columns.Count <= 1)
+        if (columns.Length <= 1)
             return new CommandOutcome(false, "A chart must keep at least one data series.");
 
         var removedSeriesIndex = columns[_seriesIndex].SeriesIndex;
 
         _previousSeriesColumnMappings = chart.SeriesColumnMappings;
         _previousVerbatimSeriesFormulas = chart.VerbatimSeriesFormulas;
+        _previousSeriesNameOverrides = chart.SeriesNameOverrides;
         _previousSeriesOrderOverrides = chart.SeriesOrderOverrides;
         _previousPointMarkerFormats = chart.PointMarkerFormats;
         _previousMultiLevelCategoryXml = chart.MultiLevelCategoryXml;
@@ -130,16 +133,24 @@ public sealed class RemoveChartSeriesCommand : IWorkbookCommand
         _previousLegendEntries = chart.LegendEntries;
         _applied = true;
 
-        var remainingColumns = new List<(int SeriesIndex, uint Column)>(columns.Count - 1);
-        for (var i = 0; i < columns.Count; i++)
+        _previousEmbedded = chart.EmbeddedSeriesData;
+        _previousStockReferences = chart.StockDataReferences;
+        chart.StockDataReferences = [];
+        var remainingColumns = new List<(int SeriesIndex, uint Column)>(columns.Length - 1);
+        for (var i = 0; i < columns.Length; i++)
         {
             if (i != _seriesIndex)
                 remainingColumns.Add((columns[i].SeriesIndex, columns[i].Column));
         }
 
-        chart.SeriesColumnMappings = remainingColumns
-            .Select((entry, newIndex) => new ChartSeriesColumnMapping(newIndex, entry.Column))
-            .ToList();
+        if (snapshot)
+            chart.EmbeddedSeriesData = chart.EmbeddedSeriesData!
+                .Where(item => item.SeriesIndex != removedSeriesIndex)
+                .Select(item => item.SeriesIndex > removedSeriesIndex ? item with { SeriesIndex = item.SeriesIndex - 1 } : item).ToList();
+        else
+            chart.SeriesColumnMappings = remainingColumns
+                .Select((entry, newIndex) => new ChartSeriesColumnMapping(newIndex, entry.Column))
+                .ToList();
 
         if (chart.VerbatimSeriesFormulas is { } verbatimFormulas)
         {
@@ -148,6 +159,10 @@ public sealed class RemoveChartSeriesCommand : IWorkbookCommand
                 .Select(v => v.SeriesIndex > removedSeriesIndex ? v with { SeriesIndex = v.SeriesIndex - 1 } : v)
                 .ToList();
         }
+        chart.SeriesNameOverrides = chart.SeriesNameOverrides
+            .Where(name => name.SeriesIndex != removedSeriesIndex)
+            .Select(name => name.SeriesIndex > removedSeriesIndex ? name with { SeriesIndex = name.SeriesIndex - 1 } : name)
+            .ToList();
         chart.SeriesOrderOverrides = chart.SeriesOrderOverrides
             .Where(o => o.SeriesIndex != removedSeriesIndex)
             .Select(o => o.SeriesIndex > removedSeriesIndex ? o with { SeriesIndex = o.SeriesIndex - 1 } : o)
@@ -237,6 +252,7 @@ public sealed class RemoveChartSeriesCommand : IWorkbookCommand
 
         chart.SeriesColumnMappings = _previousSeriesColumnMappings ?? [];
         chart.VerbatimSeriesFormulas = _previousVerbatimSeriesFormulas;
+        chart.SeriesNameOverrides = _previousSeriesNameOverrides ?? [];
         chart.SeriesOrderOverrides = _previousSeriesOrderOverrides ?? [];
         chart.PointMarkerFormats = _previousPointMarkerFormats ?? [];
         chart.MultiLevelCategoryXml = _previousMultiLevelCategoryXml ?? [];
@@ -261,10 +277,18 @@ public sealed class RemoveChartSeriesCommand : IWorkbookCommand
         chart.SeriesErrorBars = _previousSeriesErrorBars ?? [];
         chart.SeriesPlotOrder = _previousSeriesPlotOrder ?? [];
         chart.LegendEntries = _previousLegendEntries ?? [];
+        chart.EmbeddedSeriesData = _previousEmbedded;
+        chart.StockDataReferences = _previousStockReferences ?? [];
+        _rowConversion?.Restore(chart);
+        _rowConversion = null;
+        _xyConversion?.Restore(chart);
+        _xyConversion = null;
+        _previousEmbedded = null;
 
         _applied = false;
         _previousSeriesColumnMappings = null;
         _previousVerbatimSeriesFormulas = null;
+        _previousSeriesNameOverrides = null;
         _previousSeriesOrderOverrides = null;
         _previousPointMarkerFormats = null;
         _previousMultiLevelCategoryXml = null;

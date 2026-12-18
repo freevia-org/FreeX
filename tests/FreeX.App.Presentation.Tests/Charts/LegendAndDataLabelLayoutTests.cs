@@ -93,6 +93,114 @@ public sealed class LegendAndDataLabelLayoutTests
         wide.Should().BeGreaterThan(narrow, "the measurer reports a wider label");
     }
 
+    [Theory]
+    [InlineData(ChartLegendPosition.Left)]
+    [InlineData(ChartLegendPosition.Right)]
+    [InlineData(ChartLegendPosition.TopRight)]
+    public void Long_side_legend_labels_stay_inside_the_gutter_and_leave_room_for_the_plot(ChartLegendPosition position)
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = position;
+        });
+        var request = Request(chart, ["A"], [Series(0, new string('W', 160), 10)]);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.Legend.Bounds.Width.Should().BeLessThanOrEqualTo(StandardPlot.Width / 2);
+        layout.PlotArea.Width.Should().BeGreaterThanOrEqualTo(StandardPlot.Width / 2);
+        var entry = layout.Legend.Entries.Should().ContainSingle().Subject;
+        entry.LabelRect.Right.Should().BeLessThanOrEqualTo(layout.Legend.Bounds.Right);
+        layout.Legend.Bounds.Left.Should().BeGreaterThanOrEqualTo(StandardPlot.X);
+        layout.Legend.Bounds.Right.Should().BeLessThanOrEqualTo(StandardPlot.Right);
+    }
+
+    [Fact]
+    public void Bottom_legend_wraps_entries_and_keeps_each_label_inside_the_chart()
+    {
+        const double chartWidth = 220;
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.Bottom;
+        });
+        var request = Request(chart,
+            ["A", "B"],
+            [Series(0, "North Region Net Revenue", 10, 20), Series(1, "South Region Net Revenue", 15, 25)],
+            new PlotRect(0, 0, chartWidth, 140))
+            .WithChartSize(chartWidth, 180);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        layout.Legend.Entries.Should().HaveCount(2);
+        layout.Legend.Entries.Select(entry => entry.LabelRect.Top).Distinct().Should().HaveCount(2,
+            "the two long labels cannot share a horizontal row");
+        layout.Legend.Entries.Should().OnlyContain(entry =>
+            entry.SwatchRect.Left >= layout.Legend.Bounds.Left &&
+            entry.LabelRect.Right <= layout.Legend.Bounds.Right + 0.001 &&
+            entry.LabelRect.Right <= chartWidth + 0.001);
+        layout.Legend.Bounds.Left.Should().BeGreaterThanOrEqualTo(0);
+        layout.Legend.Bounds.Right.Should().BeLessThanOrEqualTo(chartWidth);
+    }
+
+    [Fact]
+    public void TopRight_legend_is_vertical_and_anchored_to_the_plot_corner()
+    {
+        const double chartWidth = 220;
+        var plot = new PlotRect(20, 20, 180, 120);
+        var request = Request(Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.TopRight;
+        }), ["A", "B"], [Series(0, "North", 10, 20), Series(1, "South", 15, 25)], plot)
+            .WithChartSize(chartWidth, 180);
+
+        var layout = ChartLayoutEngine.Layout(request);
+
+        layout.Legend.Position.Should().Be(ChartLegendPosition.TopRight);
+        layout.Legend.Entries.Should().HaveCount(2);
+        layout.Legend.Entries[0].LabelRect.Top.Should().BeLessThan(layout.Legend.Entries[1].LabelRect.Top);
+        layout.Legend.Bounds.Top.Should().Be(plot.Top);
+        layout.Legend.Bounds.Right.Should().BeApproximately(plot.Right, 1e-6);
+        layout.PlotArea.Right.Should().BeApproximately(layout.Legend.Bounds.Left, 1e-6);
+        layout.Legend.Bounds.Right.Should().BeLessThanOrEqualTo(chartWidth);
+    }
+
+    [Fact]
+    public void Pie_outside_labels_have_radial_and_horizontal_leader_segments()
+    {
+        var chart = Chart(ChartType.Pie, c =>
+        {
+            c.ShowDataLabels = true;
+            c.ShowDataLabelCategoryName = true;
+            c.DataLabelPosition = ChartDataLabelPosition.OutsideEnd;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(
+            chart,
+            ["North", "East", "South", "West"],
+            [Series(0, "Share", 10, 20, 30, 40)],
+            new PlotRect(0, 0, 320, 240),
+            widthFactor: 0.6).WithChartSize(320, 240));
+
+        layout.DataLabels.Should().HaveCount(4);
+        foreach (var label in layout.DataLabels)
+        {
+            var points = label.LeaderLinePoints;
+            points.Should().NotBeNull().And.HaveCount(3);
+            var leaderPoints = points!;
+            var radialX = leaderPoints[1].X - leaderPoints[0].X;
+            var radialY = leaderPoints[1].Y - leaderPoints[0].Y;
+            Math.Sqrt((radialX * radialX) + (radialY * radialY)).Should().BeApproximately(6, 1e-6);
+            var horizontalX = leaderPoints[2].X - leaderPoints[1].X;
+            var horizontalY = leaderPoints[2].Y - leaderPoints[1].Y;
+            Math.Abs(horizontalX).Should().BeApproximately(8, 1e-6);
+            horizontalY.Should().BeApproximately(0, 1e-6);
+            if (leaderPoints[2].X > 160)
+                label.Bounds.Left.Should().BeApproximately(leaderPoints[2].X + 4, 1e-6);
+            else
+                label.Bounds.Right.Should().BeApproximately(leaderPoints[2].X - 4, 1e-6);
+        }
+    }
+
     [Fact]
     public void Pie_legend_lists_categories_not_series()
     {

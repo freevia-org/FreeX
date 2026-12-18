@@ -2,6 +2,7 @@ using FluentAssertions;
 using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.Charts;
@@ -15,13 +16,235 @@ public sealed class ChartSecondaryAxisFormatTests
         var pane = ChartFormatPanePlanner.Build(chart, new ChartElementRef(ChartElementKind.SecondaryValueAxis));
 
         pane.Rows.Select(row => row.Id).Should().Equal(
+            ChartFormatPanePlanner.RowAxisCrosses,
+            ChartFormatPanePlanner.RowAxisReverseOrder,
             ChartFormatPanePlanner.RowMinimum,
             ChartFormatPanePlanner.RowMaximum,
             ChartFormatPanePlanner.RowMajorUnit,
+            ChartFormatPanePlanner.RowLabelFontSize,
             ChartFormatPanePlanner.RowLogScale,
-            ChartFormatPanePlanner.RowResetBounds);
-        pane.Rows.Select(row => row.Value).Should().Equal("1", "1000", "100", "true", "");
+            ChartFormatPanePlanner.RowResetBounds,
+            ChartFormatPanePlanner.RowDisplayUnit);
+        pane.Rows.Select(row => row.Value).Should().Equal("AutoZero", "false", "1", "1000", "100", "11", "true", "", "Auto");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.SecondaryAxis);
+    }
+
+    [Theory]
+    [InlineData(ChartElementKind.CategoryAxis)]
+    [InlineData(ChartElementKind.ValueAxis)]
+    [InlineData(ChartElementKind.SecondaryValueAxis)]
+    public void Axis_position_edits_round_trip_and_undo(ChartElementKind kind)
+    {
+        var (chart, context, sheet) = AddChart();
+        var axis = new ChartElementRef(kind);
+        var horizontal = kind == ChartElementKind.CategoryAxis;
+        var secondary = kind == ChartElementKind.SecondaryValueAxis;
+        var before = ChartAxisPositionSettings.Read(chart, horizontal, secondary);
+        void Apply(string row, string value)
+        {
+            var options = ChartFormatPanePlanner.Plan(chart, axis, row, value)!;
+            new SetChartLayoutCommand(sheet.Id, chart.Id, options).Apply(context).Success.Should().BeTrue();
+        }
+
+        Apply(ChartFormatPanePlanner.RowAxisCrosses, "Custom");
+        Apply(ChartFormatPanePlanner.RowAxisCrossesAt, "2.5");
+        var reverse = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisReverseOrder, "true")!);
+        reverse.Apply(context).Success.Should().BeTrue();
+        var expected = new ChartAxisPositionSettings(ChartAxisCrosses.Custom, 2.5, true);
+        ChartAxisPositionSettings.Read(chart, horizontal, secondary).Should().Be(expected);
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowAxisCrossesAt, "NaN").Should().BeNull();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        ChartAxisPositionSettings.Read(reopened, horizontal, secondary).Should().Be(expected);
+        reverse.Revert(context);
+        ChartAxisPositionSettings.Read(chart, horizontal, secondary).ReverseOrder.Should().Be(before.ReverseOrder);
+    }
+
+    [Theory]
+    [InlineData(ChartElementKind.ValueAxis)]
+    [InlineData(ChartElementKind.SecondaryValueAxis)]
+    public void Display_units_edit_clear_round_trip_and_undo(ChartElementKind kind)
+    {
+        var (chart, context, sheet) = AddChart();
+        var axis = new ChartElementRef(kind);
+        var secondary = kind == ChartElementKind.SecondaryValueAxis;
+        void Apply(string row, string value)
+        {
+            var options = ChartFormatPanePlanner.Plan(chart, axis, row, value)!;
+            new SetChartLayoutCommand(sheet.Id, chart.Id, options).Apply(context).Success.Should().BeTrue();
+        }
+
+        Apply(ChartFormatPanePlanner.RowDisplayUnit, "Millions");
+        Apply(ChartFormatPanePlanner.RowShowDisplayUnitLabel, "true");
+        Apply(ChartFormatPanePlanner.RowDisplayUnit, "Custom");
+        var custom = ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowCustomDisplayUnit, "2500")!;
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id, custom);
+        command.Apply(context).Success.Should().BeTrue();
+        ChartAxisDisplayUnitSettings.Read(chart, false, secondary).CustomUnit.Should().Be(2500);
+        ChartAxisDisplayUnitSettings.Read(chart, false, secondary).ShowLabel.Should().BeTrue();
+        ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowCustomDisplayUnit, "-1").Should().BeNull();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        ChartAxisDisplayUnitSettings.Read(reopened, false, secondary).CustomUnit.Should().Be(2500);
+        ChartAxisDisplayUnitSettings.Read(reopened, false, secondary).ShowLabel.Should().BeTrue();
+
+        var clear = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowDisplayUnit, "Auto")!);
+        clear.Apply(context).Success.Should().BeTrue();
+        ChartAxisDisplayUnitSettings.Read(chart, false, secondary).CustomUnit.Should().BeNull();
+        clear.Revert(context);
+        command.Revert(context);
+        ChartAxisDisplayUnitSettings.Read(chart, false, secondary).CustomUnit.Should().Be(1000);
+    }
+
+    [Fact]
+    public void Secondary_title_and_label_font_edits_are_independent_and_undoable()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.SecondaryAxisTitle = "Growth";
+        chart.SecondaryAxisTitleVerbatimXml = "<title>original</title>";
+        var title = new ChartElementRef(ChartElementKind.SecondaryAxisTitle);
+        var axis = new ChartElementRef(ChartElementKind.SecondaryValueAxis);
+        var titleOptions = ChartFormatPanePlanner.Plan(chart, title, ChartFormatPanePlanner.RowFontSize, "24")!;
+        var labelOptions = ChartFormatPanePlanner.Plan(chart, axis, ChartFormatPanePlanner.RowLabelFontSize, "17")!;
+        var titleCommand = new SetChartLayoutCommand(sheet.Id, chart.Id, titleOptions);
+        var labelCommand = new SetChartLayoutCommand(sheet.Id, chart.Id, labelOptions);
+        titleCommand.Apply(context).Success.Should().BeTrue();
+        labelCommand.Apply(context).Success.Should().BeTrue();
+        chart.SecondaryAxisTitleFontSize.Should().Be(24);
+        chart.SecondaryAxisLabelFontSize.Should().Be(17);
+        chart.SecondaryAxisTitleVerbatimXml.Should().BeNull();
+        chart.YAxisLabelFontSize.Should().Be(11);
+        labelCommand.Revert(context);
+        titleCommand.Revert(context);
+        chart.SecondaryAxisTitleFontSize.Should().BeNull();
+        chart.SecondaryAxisLabelFontSize.Should().BeNull();
+        chart.SecondaryAxisTitleVerbatimXml.Should().Be("<title>original</title>");
+    }
+
+    [Fact]
+    public void Series_transparency_without_explicit_colors_round_trips_and_undoes()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = ChartType.Column;
+        var element = ChartElementRef.ForSeries(0);
+        var fill = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesFillTransparency, "60")!);
+        fill.Apply(context).Success.Should().BeTrue();
+        var line = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesLineTransparency, "75")!);
+        line.Apply(context).Success.Should().BeTrue();
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var format = adapter.Load(stream).Sheets.Single().Charts.Single().SeriesFormats.Single();
+        format.FillAlpha.Should().BeApproximately(0.4, 0.00001);
+        format.StrokeAlpha.Should().BeApproximately(0.25, 0.00001);
+        format.FillThemeColor.Should().NotBeNull();
+        format.StrokeThemeColor.Should().NotBeNull();
+
+        line.Revert(context);
+        fill.Revert(context);
+        chart.SeriesFormats.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Column)]
+    public void Point_transparency_round_trips_and_undoes(ChartType type)
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = type;
+        var theme = context.Workbook.Theme;
+        var input = ChartPointFormatPlanner.Read(chart, 0, 1, theme) with
+        {
+            FillTransparency = 60,
+            MarkerFillTransparency = 25,
+            MarkerBorderTransparency = 75,
+            MarkerStyle = ChartMarkerStyle.Circle,
+            MarkerSize = 12
+        };
+        var command = ChartPointFormatPlanner.Plan(sheet.Id, chart, 0, 1, theme, input);
+        command.Apply(context).Success.Should().BeTrue();
+        chart.PointFillColors.Single().FillAlpha.Should().BeApproximately(0.4, 0.00001);
+        chart.PointMarkerFormats.Single().FillAlpha.Should().BeApproximately(0.75, 0.00001);
+        chart.PointMarkerFormats.Single().BorderAlpha.Should().BeApproximately(0.25, 0.00001);
+
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream).Sheets.Single().Charts.Single();
+        if (type == ChartType.Column)
+            reopened.PointFillColors.Single().FillAlpha.Should().BeApproximately(0.4, 0.00001);
+        else
+        {
+            var marker = reopened.PointMarkerFormats.Single();
+            marker.FillAlpha.Should().BeApproximately(0.75, 0.00001);
+            marker.BorderAlpha.Should().BeApproximately(0.25, 0.00001);
+        }
+        command.Revert(context);
+        chart.PointFillColors.Should().BeEmpty();
+        chart.PointMarkerFormats.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Point_transparency_rejects_nonfinite_and_out_of_range_values()
+    {
+        var (chart, context, sheet) = AddChart();
+        ChartPointFormatPlanner.IsValidTransparency(double.NaN).Should().BeFalse();
+        ChartPointFormatPlanner.IsValidTransparency(101).Should().BeFalse();
+        var command = new SetChartPointFormatCommand(sheet.Id, chart.Id, 0, 0, null,
+            new ChartPointMarkerFormat(0, 0) { BorderAlpha = double.PositiveInfinity });
+        command.Apply(context).Success.Should().BeFalse();
+        chart.PointMarkerFormats.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Gradient_transparency_edit_preserves_stops_and_resets_after_reopen()
+    {
+        var (chart, context, sheet) = AddChart();
+        chart.Type = ChartType.Column;
+        chart.SeriesFormats =
+        [
+            new ChartSeriesFormat(0, RawFillXml: """
+                <a:gradFill xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                  <a:gsLst>
+                    <a:gs pos="0"><a:srgbClr val="FF0000"><a:alpha val="50000"/></a:srgbClr></a:gs>
+                    <a:gs pos="100000"><a:srgbClr val="0000FF"><a:alpha val="50000"/></a:srgbClr></a:gs>
+                  </a:gsLst>
+                </a:gradFill>
+                """, FillAlpha: 0.5)
+        ];
+        var element = ChartElementRef.ForSeries(0);
+        var command = new SetChartLayoutCommand(sheet.Id, chart.Id,
+            ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesFillTransparency, "75")!);
+        command.Apply(context).Success.Should().BeTrue();
+        using var stream = new MemoryStream();
+        var adapter = new XlsxFileAdapter();
+        adapter.Save(context.Workbook, stream);
+        stream.Position = 0;
+        var reopened = adapter.Load(stream);
+        var reopenedSheet = reopened.Sheets.Single();
+        var reopenedChart = reopenedSheet.Charts.Single();
+        var format = reopenedChart.SeriesFormats.Single();
+        format.RawFillXml.Should().Contain("gradFill").And.Contain("FF0000").And.Contain("0000FF");
+        format.FillAlpha.Should().BeApproximately(0.25, 0.00001);
+        var reset = ChartFormatPanePlanner.Plan(reopenedChart, element,
+            ChartFormatPanePlanner.RowSeriesFillTransparency, "")!.SeriesFormats!.Single();
+        reset.FillAlpha.Should().BeNull();
+        reset.RawFillXml.Should().NotContain("alpha");
     }
 
     [Fact]

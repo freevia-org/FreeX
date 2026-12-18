@@ -527,14 +527,25 @@ public sealed partial class MainWindow
             RenderPageLayoutPages(overlay, layout, _session.IsShowingRulers);
             if (_session.IsShowingRulers)
             {
-                _pageLayoutRuler = new PageLayoutMarginRuler(
-                    sheet, displayViewport, printRanges[0], rowHeaderWidth, columnHeaderHeight)
+                foreach (var page in layout.Pages)
                 {
-                    Width = actualWidth,
-                    Height = actualHeight,
-                };
-                if (_pageLayoutRuler.Guide is not null)
-                    overlay.Children.Add(_pageLayoutRuler);
+                    if (page.Range is not { } pageRange ||
+                        PageMarginGuideLayoutPlanner.CalculatePageBounds(displayViewport, sheet, pageRange,
+                            rowHeaderWidth, columnHeaderHeight, zoomFactor,
+                            MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight) is not { } pageBounds)
+                        continue;
+
+                    var ruler = new PageLayoutMarginRuler(sheet, pageBounds, _pageLayoutRulers.Count)
+                    {
+                        Width = actualWidth,
+                        Height = actualHeight,
+                    };
+                    if (ruler.Guide is null)
+                        continue;
+
+                    _pageLayoutRulers.Add(ruler);
+                    overlay.Children.Add(ruler);
+                }
             }
         }
         else

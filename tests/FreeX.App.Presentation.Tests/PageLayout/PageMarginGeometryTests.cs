@@ -44,6 +44,30 @@ public sealed class PageMarginGeometryTests
     }
 
     [Fact]
+    public void CalculatePageBounds_ReconstructsClippedPageWithHiddenAndCustomDimensions()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.DefaultRowHeight = 20;
+        sheet.DefaultColumnWidth = 10;
+        sheet.HiddenRows.Add(3);
+        sheet.RowHeights[4] = 30;
+        sheet.HiddenCols.Add(3);
+        sheet.ColumnWidths[2] = 8;
+        sheet.ColumnWidths[5] = 12;
+        var viewport = new ViewportModel([], [new RowMetric(5, 40, 0)], [new ColMetric(4,
+            FreeX.Core.Calc.ColumnWidthPixelMapper.ColumnWidthToPixels(10) * 2, 0)], null, []);
+        var range = new GridRange(new CellAddress(sheet.Id, 3, 2), new CellAddress(sheet.Id, 6, 5));
+
+        var bounds = PageMarginGuideLayoutPlanner.CalculatePageBounds(viewport, sheet, range, 30, 18, 2, 2, 2)!.Value;
+        double Width(double chars) => FreeX.Core.Calc.ColumnWidthPixelMapper.ColumnWidthToPixels(chars) * 2;
+        bounds.Left.Should().Be(30 - Width(8));
+        bounds.Top.Should().Be(18 - 60);
+        bounds.Width.Should().Be(Width(8) + Width(10) + Width(12));
+        bounds.Height.Should().Be(140);
+    }
+
+    [Fact]
     public void CalculateGuide_ReturnsNullWhenPrintAreaEdgeIsNotVisible()
     {
         var sheetId = SheetId.New();

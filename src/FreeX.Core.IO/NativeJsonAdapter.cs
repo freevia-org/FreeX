@@ -95,6 +95,7 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
         var pendingPivotTables = new List<(Sheet Sheet, SheetDto Dto)>();
         var pendingCrossSheetCharts = new List<(ChartModel Chart, string DataRangeSheetName)>();
         var pendingCrossSheetPictures = new List<(PictureModel Picture, string LinkedSourceSheetName)>();
+        var pendingCrossSheetSparklines = new List<(Sheet Host, SparklineModel Sparkline, SparklineDto Dto)>();
         var cellStyleTable = LoadCellStyleTable(workbook, dto.CellStyles);
         Dictionary<CellStyleDto, StyleId>? styleIdCache = null;
         var sheetIndex = 1;
@@ -127,6 +128,7 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
                 foreach (var permission in sDto.ProtectionPermissions.Where(Enum.IsDefined).Distinct())
                     sheet.ProtectionPermissions.Add(permission);
             }
+            sheet.TextImportSources.AddRange((sDto.TextImportSources ?? []).Where(source => source is not null && source.IsValid).DistinctBy(source => (source.Row, source.Col)));
             foreach (var property in sDto.CustomProperties ?? [])
             {
                 if (property is null || string.IsNullOrWhiteSpace(property.Name) || property.Id <= 0)
@@ -420,7 +422,11 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
             foreach (var sparklineDto in sDto.Sparklines ?? [])
             {
                 if (TryLoadSparkline(sparklineDto, sheet.Id) is { } sparkline)
+                {
                     sheet.Sparklines.Add(sparkline);
+                    if (sparklineDto.DataRangeSheetName is not null || sparklineDto.DateAxisSheetName is not null)
+                        pendingCrossSheetSparklines.Add((sheet, sparkline, sparklineDto));
+                }
             }
             foreach (var chartDto in sDto.Charts ?? [])
             {
@@ -524,6 +530,27 @@ public sealed partial class NativeJsonAdapter : IFileAdapter
             workbook.AddSheet("Sheet1");
 
         LoadPivotTables(workbook, loadedSheetsBySourceName, pendingPivotTables);
+
+        foreach (var (host, sparkline, sparklineDto) in pendingCrossSheetSparklines)
+        {
+            if (sparklineDto.DataRangeSheetName is { } dataName)
+            {
+                var source = ResolveLoadedSheet(workbook, loadedSheetsBySourceName, dataName);
+                if (source is null)
+                {
+                    host.Sparklines.Remove(sparkline);
+                    continue;
+                }
+                var range = sparkline.DataRange;
+                sparkline.DataRange = new GridRange(range.Start with { Sheet = source.Id }, range.End with { Sheet = source.Id });
+            }
+            if (sparklineDto.DateAxisSheetName is { } dateName && sparkline.DateAxisRange is { } axis)
+            {
+                var source = ResolveLoadedSheet(workbook, loadedSheetsBySourceName, dateName);
+                sparkline.DateAxisRange = source is null ? null :
+                    new GridRange(axis.Start with { Sheet = source.Id }, axis.End with { Sheet = source.Id });
+            }
+        }
 
         // Rebind cross-sheet chart data ranges to their source sheet now that all sheets exist.
         // TryLoadChart parsed the range against the host sheet; restore the data-source sheet identity.

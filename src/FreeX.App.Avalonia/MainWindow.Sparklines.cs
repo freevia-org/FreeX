@@ -1,3 +1,4 @@
+using System.Globalization;
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
@@ -6,6 +7,7 @@ using Avalonia.Layout;
 using Avalonia.Media;
 
 using Free.Shared.Shell.Avalonia;
+using FreeX.App.Presentation;
 using FreeX.App.Presentation.SparklineUI;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -150,7 +152,8 @@ public sealed partial class MainWindow
         {
             // Location accepts either a single cell (one sparkline) or a multi-row/column range that
             // expands into a sparkline group, matching Excel's "Insert Sparklines" dialog.
-            switch (SparklinePlanner.ValidateInsertGroup(dataRangeBox.Text ?? string.Empty, locationBox.Text ?? string.Empty, sheetId, out var okMembers))
+            switch (SparklinePlanner.ValidateInsertGroup(dataRangeBox.Text ?? string.Empty, locationBox.Text ?? string.Empty,
+                sheetId, out var okMembers, name => _session.Workbook.GetSheet(name)?.Id))
             {
                 case SparklineInputValidation.InvalidDataRange:
                     await ShowInvalidInputAsync(UiText.Get("Sparkline_InvalidDataRange"), dataRangeBox);
@@ -223,7 +226,8 @@ public sealed partial class MainWindow
                 dataRangeBox.Text ?? string.Empty,
                 locationBox.Text ?? string.Empty,
                 sheetId,
-                out var members) != SparklineInputValidation.Valid ||
+                out var members,
+                name => _session.Workbook.GetSheet(name)?.Id) != SparklineInputValidation.Valid ||
             members.Count == 0)
         {
             return;
@@ -325,6 +329,131 @@ public sealed partial class MainWindow
         };
         AutomationProperties.SetAutomationId(dialog, "EditSparklineDialog");
 
+        var sourceBox = new TextBox
+        {
+            Text = WorkbookRangeTextCodec.Format(sparkline.DataRange, sheetId, id => _session.Workbook.GetSheet(id)?.Name)
+        };
+        ApplySparklineTextBoxChrome(sourceBox);
+        AutomationProperties.SetAutomationId(sourceBox, "SparklineEditDataRangeBox");
+        var sourcePicker = new Button { Content = UiText.Get("Sparkline_SelectDataRange"), Width = 132 };
+        ApplySparklineButtonChrome(sourcePicker, 132);
+        AutomationProperties.SetAutomationId(sourcePicker, "SparklineEditDataRangePicker");
+        var hasGroup = SparklinePlanner.TryGetGroupEditRanges(sparkline, _session.ActiveSheet.Sparklines,
+            out var groupSource, out _);
+        var applyGroup = new CheckBox { Content = UiText.Get("Sparkline_ApplySourceToGroup"), IsVisible = hasGroup };
+        AvaloniaCompactDialogChrome.ApplyCheckBox(applyGroup, SparklineDialogChromeStyle);
+        AutomationProperties.SetAutomationId(applyGroup, "SparklineEditApplySourceToGroup");
+        applyGroup.IsCheckedChanged += (_, _) =>
+        {
+            sourceBox.Text = WorkbookRangeTextCodec.Format(applyGroup.IsChecked == true ? groupSource : sparkline.DataRange,
+                sheetId, id => _session.Workbook.GetSheet(id)?.Name);
+        };
+        IReadOnlyDictionary<Guid, GridRange>? sourceChanges = null;
+
+        CheckBox DisplayOption(string key, string id, bool value)
+        {
+            var box = new CheckBox { Content = UiText.Get(key), IsChecked = value };
+            AvaloniaCompactDialogChrome.ApplyCheckBox(box, SparklineDialogChromeStyle);
+            AutomationProperties.SetAutomationId(box, id);
+            return box;
+        }
+        var showAxis = DisplayOption("Sparkline_ShowAxis", "SparklineEditShowAxis", sparkline.ShowAxis);
+        var originalDisplayOptions = SparklineDisplayOptions.Capture(sparkline);
+        var showHidden = DisplayOption("Sparkline_ShowHidden", "SparklineEditShowHidden", sparkline.DisplayHidden);
+        var rightToLeft = DisplayOption("Sparkline_RightToLeft", "SparklineEditRightToLeft", sparkline.RightToLeft);
+        var emptyCells = new ComboBox
+        {
+            ItemsSource = new[] { UiText.Get("Sparkline_EmptyGap"), UiText.Get("Sparkline_EmptyZero"), UiText.Get("Sparkline_EmptySpan") },
+            SelectedIndex = (int)sparkline.DisplayEmptyCellsAs,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch
+        };
+        ApplySparklineComboBoxChrome(emptyCells);
+        AutomationProperties.SetAutomationId(emptyCells, "SparklineEditEmptyCells");
+
+        var originalAxis = SparklineAxisOptions.Capture(sparkline);
+        ComboBox ScaleBox(string id, SparklineAxisScaling selected)
+        {
+            var box = new ComboBox
+            {
+                ItemsSource = new[] { UiText.Get("Sparkline_ScaleIndividual"), UiText.Get("Sparkline_ScaleGroup"), UiText.Get("Sparkline_ScaleCustom") },
+                SelectedIndex = (int)selected,
+                HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch
+            };
+            ApplySparklineComboBoxChrome(box);
+            AutomationProperties.SetAutomationId(box, id);
+            return box;
+        }
+        var minType = ScaleBox("SparklineEditMinScale", sparkline.MinAxisType);
+        var maxType = ScaleBox("SparklineEditMaxScale", sparkline.MaxAxisType);
+        TextBox BoundBox(string id, double? value)
+        {
+            var box = new TextBox { Text = value?.ToString("G", CultureInfo.CurrentCulture) ?? string.Empty };
+            ApplySparklineTextBoxChrome(box);
+            AutomationProperties.SetAutomationId(box, id);
+            return box;
+        }
+        var minValue = BoundBox("SparklineEditMinValue", sparkline.ManualMin);
+        var maxValue = BoundBox("SparklineEditMaxValue", sparkline.ManualMax);
+        void SyncBounds()
+        {
+            minValue.IsEnabled = minType.SelectedIndex == (int)SparklineAxisScaling.Custom;
+            maxValue.IsEnabled = maxType.SelectedIndex == (int)SparklineAxisScaling.Custom;
+        }
+        minType.SelectionChanged += (_, _) => SyncBounds();
+        maxType.SelectionChanged += (_, _) => SyncBounds();
+        SyncBounds();
+        var dateBox = new TextBox
+        {
+            Text = sparkline.DateAxisRange is { } dates
+                ? WorkbookRangeTextCodec.Format(dates, sheetId, id => _session.Workbook.GetSheet(id)?.Name)
+                : string.Empty
+        };
+        ApplySparklineTextBoxChrome(dateBox);
+        AutomationProperties.SetAutomationId(dateBox, "SparklineEditDateAxisBox");
+        var datePicker = new Button { Content = UiText.Get("Sparkline_SelectDataRange"), Width = 132 };
+        ApplySparklineButtonChrome(datePicker, 132);
+        AutomationProperties.SetAutomationId(datePicker, "SparklineEditDateAxisPicker");
+        var axisContent = new StackPanel { Spacing = 5 };
+        void AxisField(string key, Control control)
+        {
+            axisContent.Children.Add(new TextBlock { Text = UiText.Get(key), Foreground = HeaderForeground });
+            axisContent.Children.Add(control);
+        }
+        AxisField("Sparkline_Minimum", minType);
+        axisContent.Children.Add(minValue);
+        AxisField("Sparkline_Maximum", maxType);
+        axisContent.Children.Add(maxValue);
+        AxisField("Sparkline_DateAxis", BuildSparklineRangeRow(dateBox, datePicker));
+        var axisExpander = new Expander
+        {
+            Header = UiText.Get("Sparkline_AxisOptions"),
+            Content = axisContent,
+            HorizontalAlignment = AvaloniaHorizontalAlignment.Stretch
+        };
+        AutomationProperties.SetAutomationId(axisExpander, "SparklineEditAxisOptions");
+        SparklineAxisOptions? axisChanges = null;
+        bool TryReadAxisOptions(out SparklineAxisOptions options)
+        {
+            options = default;
+            var minimumType = (SparklineAxisScaling)minType.SelectedIndex;
+            var maximumType = (SparklineAxisScaling)maxType.SelectedIndex;
+            double? ReadBound(TextBox box, SparklineAxisScaling type, SparklineAxisScaling originalType, double? originalValue) =>
+                type == SparklineAxisScaling.Custom
+                    ? double.TryParse(box.Text, NumberStyles.Float, CultureInfo.CurrentCulture, out var value) ? value : null
+                    : type == originalType ? originalValue : null;
+            GridRange? dateRange = null;
+            if (!string.IsNullOrWhiteSpace(dateBox.Text))
+            {
+                if (!SparklinePlanner.TryParseDataRange(dateBox.Text, sheetId, out var parsed,
+                        name => _session.Workbook.GetSheet(name)?.Id))
+                    return false;
+                dateRange = parsed;
+            }
+            options = new(minimumType, ReadBound(minValue, minimumType, originalAxis.MinimumType, originalAxis.Minimum),
+                maximumType, ReadBound(maxValue, maximumType, originalAxis.MaximumType, originalAxis.Maximum), dateRange);
+            return options.HasValidBounds;
+        }
+
         var ok = new Button { Content = UiText.Get("Common_Ok"), IsDefault = true, MinWidth = 80 };
         ApplySparklineButtonChrome(ok, 80, isDefault: true);
         AutomationProperties.SetAutomationId(ok, "EditSparklineOkButton");
@@ -335,15 +464,53 @@ public sealed partial class MainWindow
         ApplySparklineButtonChrome(clear, 80);
         AutomationProperties.SetAutomationId(clear, "EditSparklineClearButton");
         cancel.Click += (_, _) => dialog.Close("cancel");
-        ok.Click += (_, _) => dialog.Close("ok");
+        ok.Click += (_, _) => RunGuarded(async () =>
+        {
+            if (!SparklinePlanner.TryParseDataRange(sourceBox.Text, sheetId, out var source,
+                    name => _session.Workbook.GetSheet(name)?.Id))
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("Sparkline_InvalidDataRange"), dialog.Title ?? string.Empty);
+                AvaloniaCompactDialogChrome.FocusAndSelect(sourceBox);
+                return;
+            }
+            if (applyGroup.IsChecked == true)
+            {
+                if (!SparklinePlanner.TryPlanGroupSourceEdit(sparkline, _session.ActiveSheet.Sparklines, source, out var groupChanges))
+                {
+                    await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("Sparkline_InvalidGroupSource"), dialog.Title ?? string.Empty);
+                    AvaloniaCompactDialogChrome.FocusAndSelect(sourceBox);
+                    return;
+                }
+                sourceChanges = groupChanges;
+            }
+            else
+                sourceChanges = new Dictionary<Guid, GridRange> { [sparkline.Id] = source };
+            if (!TryReadAxisOptions(out var options))
+            {
+                axisExpander.IsExpanded = true;
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("Sparkline_InvalidAxisOptions"), dialog.Title ?? string.Empty);
+                return;
+            }
+            axisChanges = options;
+            dialog.Close("ok");
+        });
         clear.Click += (_, _) => dialog.Close("clear");
 
         var content = new StackPanel { Spacing = 8, Margin = new Thickness(12) };
+        content.Children.Add(new TextBlock { Text = StripDisplayMnemonic(UiText.Get("Sparkline_DataRange")), Foreground = HeaderForeground });
+        content.Children.Add(BuildSparklineRangeRow(sourceBox, sourcePicker));
+        content.Children.Add(applyGroup);
         content.Children.Add(new TextBlock { Text = StripDisplayMnemonic(UiText.Get("Sparkline_SparklineType")), Foreground = HeaderForeground, FontSize = 12, FontFamily = FormulaBarFontFamily });
         content.Children.Add(typeBox);
         content.Children.Add(new TextBlock { Text = UiText.Get("Sparkline_ShowHeader"), Foreground = HeaderForeground, Margin = new Thickness(0, 6, 0, 0), FontSize = 12, FontFamily = FormulaBarFontFamily });
         foreach (var toggle in SparklinePlanner.PointToggles)
             content.Children.Add(toggleBoxes[toggle]);
+        content.Children.Add(showAxis);
+        content.Children.Add(showHidden);
+        content.Children.Add(rightToLeft);
+        content.Children.Add(new TextBlock { Text = UiText.Get("Sparkline_EmptyCells"), Foreground = HeaderForeground });
+        content.Children.Add(emptyCells);
+        content.Children.Add(axisExpander);
         content.Children.Add(new TextBlock { Text = UiText.Get("Sparkline_ColorHeader"), Foreground = HeaderForeground, Margin = new Thickness(0, 6, 0, 0), FontSize = 12, FontFamily = FormulaBarFontFamily });
         content.Children.Add(new StackPanel
         {
@@ -369,6 +536,8 @@ public sealed partial class MainWindow
         sparklineEditButtonGrid.Children.Add(sparklineEditOkCancelRow);
         content.Children.Add(sparklineEditButtonGrid);
         dialog.Content = content;
+        AttachDialogRangePicker(dialog, sourcePicker, sourceBox, "range.sparklines.data-range");
+        AttachDialogRangePicker(dialog, datePicker, dateBox, "range.sparklines.date-axis");
 
         var outcome = await dialog.ShowDialog<string?>(this);
         if (outcome == "clear")
@@ -397,7 +566,20 @@ public sealed partial class MainWindow
             toggleBoxes[SparklinePointToggle.NegativePoints].IsChecked == true,
             selectedColor);
 
-        var result = _session.ExecuteReviewCommand(new ConfigureSparklineCommand(sheetId, sparkline.Id, settings));
+        var displayOptions = new SparklineDisplayOptions(showAxis.IsChecked == true, showHidden.IsChecked == true,
+            rightToLeft.IsChecked == true, (SparklineEmptyCellDisplay)emptyCells.SelectedIndex);
+        var commands = new List<IWorkbookCommand>
+        {
+            new SetSparklineDataRangesCommand(sheetId, sourceChanges ?? new Dictionary<Guid, GridRange>())
+        };
+        if (displayOptions != originalDisplayOptions)
+            commands.Add(new SetSparklineDisplayOptionsCommand(sheetId, sparkline.Id, displayOptions));
+        if (axisChanges is { } axis && (axis != originalAxis ||
+            axis.DateRange is not null && sourceChanges?.Any(pair =>
+                _session.ActiveSheet.Sparklines.Any(item => item.Id == pair.Key && item.DataRange != pair.Value)) == true))
+            commands.Add(new SetSparklineAxisOptionsCommand(sheetId, sparkline.Id, axis));
+        commands.Add(new ConfigureSparklineCommand(sheetId, sparkline.Id, settings));
+        var result = _session.ExecuteReviewCommand(new CompositeWorkbookCommand("Edit Sparkline", commands));
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("Sparkline_EditFailed"));

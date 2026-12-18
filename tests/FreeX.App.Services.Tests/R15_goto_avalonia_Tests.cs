@@ -12,6 +12,84 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class R15_goto_avalonia_Tests
 {
+    [Theory]
+    [InlineData(GoToSpecialKind.Precedents)]
+    [InlineData(GoToSpecialKind.Dependents)]
+    public void GoToSpecial_Relationships_TraceEverySelectedArea(GoToSpecialKind kind)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        var a2 = new CellAddress(sheet.Id, 2, 1);
+        var c2 = new CellAddress(sheet.Id, 2, 3);
+        sheet.SetCell(a1, new NumberValue(1));
+        sheet.SetCell(c1, new NumberValue(1));
+        sheet.SetFormula(a2, "A1+1");
+        sheet.SetFormula(c2, "C1+1");
+
+        using var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened.", false));
+        var source = kind == GoToSpecialKind.Precedents ? new[] { a2, c2 } : new[] { a1, c1 };
+        var expected = kind == GoToSpecialKind.Precedents ? new[] { a1, c1 } : new[] { a2, c2 };
+        var areas = source.Select(address => new GridRange(address, address)).ToArray();
+        session.SelectRanges(areas[0], areas);
+
+        var result = session.GoToSpecial(kind);
+
+        result.Success.Should().BeTrue();
+        result.MatchCount.Should().Be(2);
+        session.SelectedRanges.Should().BeEquivalentTo(expected.Select(address => new GridRange(address, address)));
+    }
+
+    [Fact]
+    public void GoToSpecial_Constants_SearchesOnlyTheDisjointSelection()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        foreach (var address in new[] { a1, b1, c1 })
+            sheet.SetCell(address, new NumberValue(1));
+
+        using var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened.", false));
+        var first = new GridRange(a1, a1);
+        var last = new GridRange(c1, c1);
+        session.SelectRanges(first, [first, last]);
+
+        var result = session.GoToSpecial(GoToSpecialKind.Constants);
+
+        result.Success.Should().BeTrue();
+        result.MatchCount.Should().Be(2);
+        session.SelectedRanges.Should().BeEquivalentTo(new[] { first, last });
+    }
+
+    [Fact]
+    public void GoToSpecial_Formulas_DoesNotExpandDisjointSingleCellsToUsedRange()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var a1 = new CellAddress(sheet.Id, 1, 1);
+        var b1 = new CellAddress(sheet.Id, 1, 2);
+        var c1 = new CellAddress(sheet.Id, 1, 3);
+        foreach (var address in new[] { a1, b1, c1 })
+        {
+            sheet.SetFormula(address, "1+1");
+            sheet.GetCell(address)!.Value = new NumberValue(2);
+        }
+
+        using var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened.", false));
+        var first = new GridRange(a1, a1);
+        var last = new GridRange(c1, c1);
+        session.SelectRanges(first, [first, last]);
+
+        var result = session.GoToSpecial(GoToSpecialKind.Formulas);
+
+        result.Success.Should().BeTrue();
+        result.MatchCount.Should().Be(2);
+        session.SelectedRanges.Should().BeEquivalentTo(new[] { first, last });
+    }
+
     [Fact]
     public void GoToSpecial_Constants_SingleCellSelectionSearchesWholeUsedRange()
     {

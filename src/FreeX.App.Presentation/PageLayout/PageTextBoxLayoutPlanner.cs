@@ -40,7 +40,11 @@ public static class PageTextBoxLayoutPlanner
         double gridLeft,
         double gridTop,
         PrintGridMeasurement measurement,
-        double scaleRatio = 1.0)
+        double scaleRatio = 1.0,
+        Sheet? sheet = null,
+        IReadOnlyList<uint>? bodyRows = null,
+        IReadOnlyList<uint>? bodyColumns = null,
+        bool uniformGrid = false)
     {
         ArgumentNullException.ThrowIfNull(textBoxes);
         ArgumentNullException.ThrowIfNull(workbookTheme);
@@ -51,23 +55,76 @@ public static class PageTextBoxLayoutPlanner
         if (textBoxes.Count == 0 || pageRows.Count == 0 || pageColumns.Count == 0)
             return [];
 
+        if (!double.IsFinite(scaleRatio) || scaleRatio <= 0) return [];
+        bodyRows ??= pageRows;
+        bodyColumns ??= pageColumns;
+        if (bodyRows.Count == 0 || bodyColumns.Count == 0) return [];
+        var titleRows = pageRows.Count - bodyRows.Count;
+        var titleColumns = pageColumns.Count - bodyColumns.Count;
+        var bodyLeft = gridLeft + measurement.ColumnOffset(titleColumns);
+        var bodyTop = gridTop + measurement.RowOffset(titleRows);
+        var bodyClip = new LayoutRect(bodyLeft, bodyTop,
+            measurement.ColumnOffset(pageColumns.Count) - measurement.ColumnOffset(titleColumns),
+            measurement.RowOffset(pageRows.Count) - measurement.RowOffset(titleRows));
+        var pageColumnOffset = sheet is null || uniformGrid ? 0 : ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet,
+            ChartAnchorGeometry.SumColumnPixels(sheet, 1, bodyColumns[0] - 1));
+        var pageRowOffset = sheet is null || uniformGrid ? 0 : ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet,
+            ChartAnchorGeometry.SumRowPixels(sheet, 1, bodyRows[0] - 1));
         var rowIndexes = BuildPositionLookup(pageRows);
         var columnIndexes = BuildPositionLookup(pageColumns);
         var blocks = new List<PageTextBoxBlock>();
         foreach (var textBox in textBoxes)
         {
-            if (!textBox.IsVisible || !textBox.PrintObject ||
-                !rowIndexes.TryGetValue(textBox.Anchor.Row, out var rowIndex) ||
-                !columnIndexes.TryGetValue(textBox.Anchor.Col, out var columnIndex))
-            {
-                continue;
-            }
+            if (!textBox.IsVisible || !textBox.PrintObject || textBox.Anchor.Row == 0 || textBox.Anchor.Col == 0 ||
+                !double.IsFinite(textBox.Width) || !double.IsFinite(textBox.Height) ||
+                !double.IsFinite(textBox.AnchorOffsetX) || !double.IsFinite(textBox.AnchorOffsetY) ||
+                !double.IsFinite(textBox.RotationDegrees)) continue;
 
+            double left, top;
+            if (sheet is null)
+            {
+                if (!rowIndexes.TryGetValue(textBox.Anchor.Row, out var rowIndex) ||
+                    !columnIndexes.TryGetValue(textBox.Anchor.Col, out var columnIndex)) continue;
+                left = gridLeft + measurement.ColumnOffset(columnIndex) + textBox.AnchorOffsetX * scaleRatio;
+                top = gridTop + measurement.RowOffset(rowIndex) + textBox.AnchorOffsetY * scaleRatio;
+            }
+            else if (uniformGrid)
+            {
+                left = bodyLeft + VisibleDistance(bodyColumns[0], textBox.Anchor.Col, sheet.IsColEffectivelyHidden) * measurement.ColumnWidth + textBox.AnchorOffsetX * scaleRatio;
+                top = bodyTop + VisibleDistance(bodyRows[0], textBox.Anchor.Row, sheet.IsRowEffectivelyHidden) * measurement.RowHeight + textBox.AnchorOffsetY * scaleRatio;
+            }
+            else
+            {
+                var x = ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet,
+                    ChartAnchorGeometry.SumColumnPixels(sheet, 1, textBox.Anchor.Col - 1));
+                var y = ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet,
+                    ChartAnchorGeometry.SumRowPixels(sheet, 1, textBox.Anchor.Row - 1));
+                left = bodyLeft + (x + textBox.AnchorOffsetX - pageColumnOffset) * scaleRatio;
+                top = bodyTop + (y + textBox.AnchorOffsetY - pageRowOffset) * scaleRatio;
+            }
+            var titleColumn = sheet is not null && columnIndexes.TryGetValue(textBox.Anchor.Col, out var ci) && ci < titleColumns;
+            var titleRow = sheet is not null && rowIndexes.TryGetValue(textBox.Anchor.Row, out var ri) && ri < titleRows;
+            if (titleColumn) left = gridLeft + measurement.ColumnOffset(columnIndexes[textBox.Anchor.Col]) + textBox.AnchorOffsetX * scaleRatio;
+            if (titleRow) top = gridTop + measurement.RowOffset(rowIndexes[textBox.Anchor.Row]) + textBox.AnchorOffsetY * scaleRatio;
+            var clip = bodyClip;
+            if (titleColumn)
+                clip = clip with { X = gridLeft, Width = pageColumns[titleColumns - 1] + 1 == bodyColumns[0]
+                    ? measurement.ColumnOffset(pageColumns.Count) : measurement.ColumnOffset(titleColumns) };
+            if (titleRow)
+                clip = clip with { Y = gridTop, Height = pageRows[titleRows - 1] + 1 == bodyRows[0]
+                    ? measurement.RowOffset(pageRows.Count) : measurement.RowOffset(titleRows) };
             var layout = TextBoxFrameLayoutPlanner.CreateNormalized(new LayoutRect(
-                gridLeft + measurement.ColumnOffset(columnIndex),
-                gridTop + measurement.RowOffset(rowIndex),
-                textBox.Width * scaleRatio,
-                textBox.Height * scaleRatio));
+                left, top, textBox.Width * scaleRatio, textBox.Height * scaleRatio),
+                MinimumWidth * scaleRatio, MinimumHeight * scaleRatio, TextInset * scaleRatio);
+            var bounds = layout.Bounds;
+            if (!double.IsFinite(bounds.Right) || !double.IsFinite(bounds.Bottom)) continue;
+            var radians = textBox.RotationDegrees % 360 * Math.PI / 180;
+            var halfWidth = (Math.Abs(bounds.Width * Math.Cos(radians)) + Math.Abs(bounds.Height * Math.Sin(radians))) / 2;
+            var halfHeight = (Math.Abs(bounds.Width * Math.Sin(radians)) + Math.Abs(bounds.Height * Math.Cos(radians))) / 2;
+            var cx = bounds.Left + bounds.Width / 2;
+            var cy = bounds.Top + bounds.Height / 2;
+            if (cx + halfWidth <= clip.Left || cx - halfWidth >= clip.Right ||
+                cy + halfHeight <= clip.Top || cy - halfHeight >= clip.Bottom) continue;
             var fill = textBox.ResolveFillColor(workbookTheme, CellColor.White);
             var outline = textBox.GetEffectiveOutlineColor(workbookTheme, new CellColor(89, 89, 89));
 
@@ -81,16 +138,35 @@ public static class PageTextBoxLayoutPlanner
                 // R91-commands-insert-object-5-1: an explicitly line-suppressed text box (e.g.
                 // Excel's Insert > Text Box default) must print with no border, not the fallback gray.
                 textBox.OutlineHasNoFill ? null : PresentationRgb.FromCellColor(outline),
-                OutlineThickness: 1,
+                OutlineThickness: scaleRatio,
                 new PageTextFont(
-                    PageContentRenderModelBuilder.PrintFontFamily,
-                    PageContentRenderModelBuilder.PrintFontSize * scaleRatio,
-                    Bold: false,
-                    Italic: false,
-                    new PresentationRgb(0, 0, 0))));
+                    string.IsNullOrWhiteSpace(textBox.TextFontFamily) ? PageContentRenderModelBuilder.PrintFontFamily : textBox.TextFontFamily,
+                    (double.IsFinite(textBox.TextFontSizePoints) && textBox.TextFontSizePoints > 0
+                        ? textBox.TextFontSizePoints * (96.0 / 72.0)
+                        : PageContentRenderModelBuilder.PrintFontSize) * scaleRatio,
+                    textBox.TextBold,
+                    textBox.TextItalic,
+                    PresentationRgb.FromCellColor(textBox.ResolveTextColor(workbookTheme) ?? new CellColor(0, 0, 0))))
+            {
+                BodyClip = cx - halfWidth < clip.Left || cx + halfWidth > clip.Right ||
+                    cy - halfHeight < clip.Top || cy + halfHeight > clip.Bottom ? clip : null,
+                RotationDegrees = textBox.RotationDegrees,
+                FlipHorizontal = textBox.FlipHorizontal,
+                FlipVertical = textBox.FlipVertical,
+                HorizontalAlignment = textBox.TextHAlign,
+                VerticalAlignment = textBox.TextVAnchor
+            });
         }
 
         return blocks;
+    }
+
+    private static int VisibleDistance(uint origin, uint target, Func<uint, bool> isHidden)
+    {
+        var count = 0;
+        for (var index = Math.Min(origin, target); index < Math.Max(origin, target); index++)
+            if (!isHidden(index)) count++;
+        return target >= origin ? count : -count;
     }
 
     private static IReadOnlyDictionary<uint, int> BuildPositionLookup(IReadOnlyList<uint> indexes)

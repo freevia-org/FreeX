@@ -83,6 +83,13 @@ public static class FillSeriesPlanner
         type == FillSeriesType.Date;
 
     /// <summary>
+    /// Whether the leading cell can seed at least one Fill Series mode. Text is included because
+    /// AutoFill supports text patterns and custom lists even though Linear/Growth/Date do not.
+    /// </summary>
+    public static bool CanStartFillSeries(ScalarValue? startValue) =>
+        startValue is NumberValue or DateTimeValue or TextValue;
+
+    /// <summary>
     /// Whether the Fill ▸ Series "Trend" checkbox (see <see cref="FillSeriesOptions.Trend"/>) is enabled
     /// for the given series type -- matching Excel, which only offers Trend for Linear and Growth.
     /// </summary>
@@ -656,6 +663,35 @@ public static class FillSeriesPlanner
             BuildAutoFillLineEdits(sheet, line, edits);
 
         return edits;
+    }
+
+    /// <summary>Plans adjacent source and destination ranges for the workbook's AutoFill command.</summary>
+    public static IReadOnlyList<(GridRange Source, GridRange Destination)> PlanAutoFillRanges(
+        Sheet sheet, GridRange range, FillSeriesDirection direction)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (range.Start.Sheet != sheet.Id || IsRangeTooLargeToFill(range))
+            return [];
+
+        var result = new List<(GridRange, GridRange)>();
+        foreach (var line in EnumerateSeriesLines(sheet.Id, range, direction))
+        {
+            var seedCount = 0;
+            while (seedCount < line.Count)
+            {
+                var address = line[seedCount];
+                if (sheet.GetValue(address.Row, address.Col) is BlankValue &&
+                    sheet.GetCell(address)?.HasFormula != true)
+                    break;
+                seedCount++;
+            }
+            if (seedCount == 0 || seedCount == line.Count)
+                continue;
+
+            result.Add((new GridRange(line[0], line[seedCount - 1]),
+                new GridRange(line[seedCount], line[^1])));
+        }
+        return result;
     }
 
     /// <summary>

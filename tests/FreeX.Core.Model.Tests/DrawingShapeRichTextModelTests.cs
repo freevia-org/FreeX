@@ -8,6 +8,52 @@ namespace FreeX.Core.Model.Tests;
 public sealed class DrawingShapeRichTextModelTests
 {
     [Fact]
+    public void InlineEditPreservesUnaffectedStylesParagraphsAndUndo()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var bold = new DrawingShapeTextRunStyle(Bold: true);
+        var italic = new DrawingShapeTextRunStyle(Italic: true);
+        var document = new DrawingShapeTextDocument(
+        [
+            new([new(DrawingShapeTextInlineKind.Run, "Hello ", style: bold),
+                 new(DrawingShapeTextInlineKind.Run, "world", style: italic)], DrawingShapeTextHAlign.Right),
+            new([new(DrawingShapeTextInlineKind.Field, "42", "field-id", "slidenum", bold)])
+        ]);
+        var shape = new DrawingShapeModel { Anchor = new CellAddress(sheet.Id, 1, 1), ShapeTextDocument = document };
+        sheet.DrawingShapes.Add(shape);
+        var context = new TestCommandContext(workbook);
+        var command = new SetDrawingShapeTextCommand(sheet.Id, shape.Id, "Hello brave world\n42", preserveFormatting: true);
+        command.Apply(context).Success.Should().BeTrue();
+        var edited = shape.ShapeTextDocument!;
+        edited.PlainText.Should().Be("Hello brave world\n42");
+        edited.Paragraphs[0].Alignment.Should().Be(DrawingShapeTextHAlign.Right);
+        edited.Paragraphs[0].Inlines[0].Style.Should().Be(bold);
+        edited.Paragraphs[0].Inlines.Last().Style.Should().Be(italic);
+        edited.Paragraphs[1].Inlines.Single().Kind.Should().Be(DrawingShapeTextInlineKind.Field);
+        command.Revert(context);
+        shape.ShapeTextDocument.Should().BeSameAs(document);
+        command.Apply(context).Success.Should().BeTrue();
+        shape.ShapeText.Should().Be("Hello brave world\n42");
+    }
+
+    [Fact]
+    public void PlainTextEditsHandleParagraphChangesAndSurrogatePairs()
+    {
+        var document = new DrawingShapeTextDocument(
+        [
+            new([new(DrawingShapeTextInlineKind.Run, "A😀B"), new(DrawingShapeTextInlineKind.Break),
+                 new(DrawingShapeTextInlineKind.Run, "C")], DrawingShapeTextHAlign.Center),
+            new([new(DrawingShapeTextInlineKind.Run, "D")], DrawingShapeTextHAlign.Right)
+        ]);
+        var edited = document.WithPlainText("A😁B\r\nC plus\nD");
+        edited.PlainText.Should().Be("A😁B\nC plus\nD");
+        edited.Paragraphs.Last().Alignment.Should().Be(DrawingShapeTextHAlign.Right);
+        document.WithPlainText("").PlainText.Should().BeEmpty();
+        document.WithPlainText(document.PlainText).Should().BeSameAs(document);
+    }
+
+    [Fact]
     public void DocumentProjectsParagraphsFieldsAndBreaks_AndCopiesInputCollections()
     {
         var nodes = new List<DrawingShapeTextInline>

@@ -31,9 +31,7 @@ public sealed partial class ViewportService
         // is itself edited or a full F9 recalc runs (see NotifyAllSheetsRecalculated). Scoped to only
         // sheets that actually have a formula-driven rule so a workbook full of ordinary (non-formula)
         // CF rules never pays the cost of invalidating on an unrelated sheet's edit.
-        var crossSheetVersion = SheetHasConditionalFormatReachingAnotherSheet(sheet)
-            ? ComputeCrossSheetContentVersionChecksum(workbook)
-            : 0;
+        var crossSheetVersion = GetConditionalFormatDependencyVersion(sheet, workbook);
         var key = new CfContextCacheKey(sheet.Id, sheet.ContentVersion, sheet.ConditionalFormats.Version, crossSheetVersion);
 
         if (_cfContextCache.TryGetValue(key, out var cached))
@@ -127,6 +125,9 @@ public sealed partial class ViewportService
     // evaluation -- re-rolling a volatile rule that nothing had touched. That broke the deliberate
     // contract in R147_ShiftF9RerollsVolatileCfWithNoFormulaCellsTests, which requires Calculate
     // Sheet on one sheet to leave another sheet's volatile conditional formatting frozen.
+    internal static int GetConditionalFormatDependencyVersion(Sheet sheet, Workbook workbook) =>
+        SheetHasConditionalFormatReachingAnotherSheet(sheet) ? ComputeCrossSheetContentVersionChecksum(workbook) : 0;
+
     private static bool SheetHasConditionalFormatReachingAnotherSheet(Sheet sheet)
     {
         var rules = sheet.ConditionalFormats;
@@ -134,6 +135,10 @@ public sealed partial class ViewportService
         {
             var cf = rules[i];
             if (cf.RuleType == CfRuleType.Formula && FormulaTextReachesAnotherSheet(cf.FormulaText))
+                return true;
+
+            if (cf.RuleType == CfRuleType.CellValue &&
+                (FormulaTextReachesAnotherSheet(cf.Value1) || FormulaTextReachesAnotherSheet(cf.Value2)))
                 return true;
 
             if ((cf.MinThresholdType == CfThresholdType.Formula && FormulaTextReachesAnotherSheet(cf.MinThresholdValue)) ||

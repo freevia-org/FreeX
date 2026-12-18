@@ -95,7 +95,8 @@ public static class ScreenPictureViewportPlanner
         FrozenColsOverride: 0,
         SplitOverride: new SplitPaneStateOverride(null, null),
         ShowOutlineSymbolsOverride: false,
-        IncludeDrawingObjectBounds: true);
+        IncludeDrawingObjectBounds: true,
+        IncludeIntersectingDrawingObjects: true);
 
     /// <summary>
     /// Removes any trailing metrics/cells that the viewport service had to visit to stop at the
@@ -124,16 +125,34 @@ public static class ScreenPictureViewportPlanner
             ColMetrics = columns,
             FrozenPanes = null,
             SplitPanes = null,
-            // Chart renderers resolve their source values from this workbook-wide projection;
-            // keep it so charts intersecting the selected range retain their on-screen appearance.
+            // Objects may overlap the selection from an anchor outside it. Clip against the
+            // trimmed extent, which excludes the extra metric visited by the viewport builder.
             DrawingObjects = viewport.DrawingObjects is { Count: > 0 }
-                ? viewport.DrawingObjects.Where(item => rowSet.Contains(item.AnchorRow) && columnSet.Contains(item.AnchorCol)).ToArray()
+                ? viewport.DrawingObjects.Where(item => Intersects(item, rows, columns)).ToArray()
                 : [],
             RowOutlineGroups = [],
             ColumnOutlineGroups = [],
             BorderFringe = borderFringe
         };
     }
+
+    private static bool Intersects(DrawingObjectBounds item, RowMetric[] rows, ColMetric[] columns)
+    {
+        if (rows.Length == 0 || columns.Length == 0)
+            return false;
+
+        var radians = double.IsFinite(item.RotationDegrees) ? item.RotationDegrees * Math.PI / 180 : 0;
+        var cos = Math.Abs(Math.Cos(radians));
+        var sin = Math.Abs(Math.Sin(radians));
+        var halfWidth = (item.Width * cos + item.Height * sin) / 2;
+        var halfHeight = (item.Width * sin + item.Height * cos) / 2;
+        var centerX = item.Left + item.Width / 2;
+        var centerY = item.Top + item.Height / 2;
+        return centerX + halfWidth > 0 && centerY + halfHeight > 0 &&
+            centerX - halfWidth < columns[^1].LeftOffset + columns[^1].Width &&
+            centerY - halfHeight < rows[^1].TopOffset + rows[^1].Height;
+    }
+
 }
 
 public readonly record struct ScreenPictureViewportPlan(

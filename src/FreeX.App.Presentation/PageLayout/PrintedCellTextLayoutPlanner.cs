@@ -26,11 +26,26 @@ public readonly record struct PrintedCellTextDecoration(double X1, double X2, do
 /// (after Shrink to fit), and the clip rectangle when some line would cross the cell (or the run of
 /// empty neighbors it spills into). A null <see cref="Clip"/> means everything already fits.
 /// </summary>
+public sealed record PrintedCellTextRotation(LayoutPoint Origin, double Degrees)
+{
+    public LayoutPoint Transform(LayoutPoint point)
+    {
+        var radians = Degrees * Math.PI / 180;
+        var dx = point.X - Origin.X;
+        var dy = point.Y - Origin.Y;
+        return new(Origin.X + dx * Math.Cos(radians) - dy * Math.Sin(radians),
+            Origin.Y + dx * Math.Sin(radians) + dy * Math.Cos(radians));
+    }
+}
+
 public sealed record PrintedCellTextLayout(
     IReadOnlyList<PrintedCellTextLine> Lines,
     IReadOnlyList<PrintedCellTextDecoration> Decorations,
     double FontSize,
-    LayoutRect? Clip);
+    LayoutRect? Clip)
+{
+    public PrintedCellTextRotation? Rotation { get; init; }
+}
 
 /// <summary>
 /// Lays out printed cell text the way Excel prints it, for every print surface (the portable PDF
@@ -89,19 +104,20 @@ public static class PrintedCellTextLayoutPlanner
         var fontSize = font.FontSize;
         var isNumeric = rawValue is NumberValue or DateTimeValue;
         var align = CellTextOrientationLayoutPlanner.ResolveEffectiveHorizontalAlignment(
-            style.HorizontalAlignment, isNumeric, isEffectivelyRightToLeft);
+            CellTextOrientationLayoutPlanner.ResolveGeneralValueAlignment(style.HorizontalAlignment, rawValue),
+            isNumeric, isEffectivelyRightToLeft);
 
         double Measure(string value, double size) =>
             measurer.Measure(value, font.FontName, size, font.Bold, font.Italic).Width;
 
         var pad = 2.0 * inset;
         // Format Cells > Alignment > Indent: 8 px per level (the on-screen grid's unit).
-        var indent = align is HorizontalAlignment.Fill or HorizontalAlignment.Center
+        var indent = align is HorizontalAlignment.Fill or HorizontalAlignment.Center or HorizontalAlignment.Justify
             ? 0
             : style.IndentLevel * 8.0 * (72.0 / 96.0) * inset;
-        var available = Math.Max(1, w - (2 * pad) - indent - iconGutter);
+        var available = Math.Max(1, w - (2 * pad) - (align == HorizontalAlignment.Distributed ? 2 * indent : indent) - iconGutter);
 
-        if (style.ShrinkToFit && !style.WrapText)
+        if (style.ShrinkToFit && !style.WrapText && align is not (HorizontalAlignment.Justify or HorizontalAlignment.Distributed))
         {
             var width = Measure(text, fontSize);
             if (width > available && width > 0)
@@ -129,7 +145,14 @@ public static class PrintedCellTextLayoutPlanner
                 Math.Max(1, w - pad - indent - iconGutter), value => Measure(value, size));
         }
 
-        var lines = style.WrapText
+        var justify = align == HorizontalAlignment.Justify && !isNumeric;
+        var wrap = style.WrapText || justify || align == HorizontalAlignment.Distributed;
+        var stacked = CellTextOrientationLayoutPlanner.IsStackedTextRotation(style.TextRotation);
+        if (stacked)
+            text = CellTextOrientationLayoutPlanner.PrepareDisplayText(text, style.TextRotation);
+        var lines = stacked
+            ? text.Split('\n')
+            : wrap
             ? WrapCellText(text, available, value => Measure(value, fontSize))
             : [text.Replace("\r\n", " ", StringComparison.Ordinal).Replace('\n', ' ').Replace('\r', ' ')];
         if (lines.Count == 0)
@@ -160,15 +183,19 @@ public static class PrintedCellTextLayoutPlanner
 
         var lineHeight = fontSize * LineHeightRatio;
         var blockHeight = lines.Count * lineHeight;
+        var lineGap = PrintedCellVerticalSpacing.Gap(style.VerticalAlignment, h, blockHeight, lines.Count, inset);
         var bottom = top + h;
         double firstBaseline;
         switch (style.VerticalAlignment)
         {
             case VerticalAlignment.Top:
             case VerticalAlignment.Justify:
-            case VerticalAlignment.Distributed:
                 firstBaseline = top + (1.0 * inset) + (fontSize * AscentRatio);
                 break;
+            case VerticalAlignment.Distributed when lines.Count > 1:
+                firstBaseline = top + inset + fontSize * AscentRatio;
+                break;
+            case VerticalAlignment.Distributed:
             case VerticalAlignment.Center:
                 firstBaseline = top + (h / 2) - (blockHeight / 2) + (fontSize * AscentRatio);
                 break;
@@ -183,25 +210,30 @@ public static class PrintedCellTextLayoutPlanner
         var decorations = new List<PrintedCellTextDecoration>();
         var needsClip = false;
         var tolerance = 0.5 * unitsPerPoint;
+        var sourceOffset = 0;
         for (var index = 0; index < lines.Count; index++)
         {
             var line = lines[index];
+            var sourceStart = justify ? text.IndexOf(line, sourceOffset, StringComparison.Ordinal) : -1;
+            if (sourceStart >= 0)
+                sourceOffset = sourceStart + line.Length;
             if (line.Length == 0)
                 continue;
             var lineWidth = lines.Count == 1 ? singleLineWidth : Measure(line, fontSize);
+            var distribute = align == HorizontalAlignment.Distributed && style.TextRotation == 0 &&
+                line.Trim(' ').Contains(' ') && lineWidth < available;
             var lineX = align switch
             {
                 // Right: the text's right edge sits inside the cell (minus pad and indent); a
                 // too-wide right-aligned value spills leftward, exactly like Excel.
                 HorizontalAlignment.Right => x + w - lineWidth - pad - indent,
-                HorizontalAlignment.Center
-                    or HorizontalAlignment.Justify
-                    or HorizontalAlignment.Distributed => x + ((w - lineWidth) / 2.0),
+                HorizontalAlignment.Center => x + ((w - lineWidth) / 2.0),
+                HorizontalAlignment.Distributed when !distribute => x + ((w - lineWidth) / 2.0),
                 HorizontalAlignment.Fill => x + pad,
                 // An icon-set glyph with ShowValue reserves a left gutter so text doesn't overlap it.
                 _ => x + pad + indent + iconGutter
             };
-            var baseline = firstBaseline + (index * lineHeight);
+            var baseline = firstBaseline + (index * (lineHeight + lineGap));
             textLeft = Math.Min(textLeft, lineX);
             textRight = Math.Max(textRight, lineX + lineWidth);
             if ((double.IsFinite(clipLeft) && lineX < clipLeft - tolerance) ||
@@ -209,7 +241,36 @@ public static class PrintedCellTextLayoutPlanner
                 baseline - (fontSize * AscentRatio) < top - tolerance ||
                 baseline > bottom + tolerance)
                 needsClip = true;
-            placed.Add(new PrintedCellTextLine(line, lineX, baseline, lineWidth));
+            var extraSpace = 0d;
+            if (distribute)
+                extraSpace = Math.Max(0, available - lineWidth) / line.Count(c => c == ' ');
+            if (justify && style.TextRotation == 0 && index + 1 < lines.Count)
+            {
+                // A hard line break ends a paragraph and leaves its final line unexpanded.
+                var next = sourceStart < 0 || lines[index + 1].Length == 0 ? -1
+                    : text.IndexOf(lines[index + 1], sourceStart + line.Length, StringComparison.Ordinal);
+                var spaces = line.Count(c => c == ' ');
+                if (next >= 0 && spaces > 0 && !text.AsSpan(sourceStart + line.Length, next - sourceStart - line.Length).ContainsAny('\r', '\n'))
+                    extraSpace = Math.Max(0, available - lineWidth) / spaces;
+            }
+            if (extraSpace > 0)
+            {
+                var offset = 0;
+                var advance = 0d;
+                while (offset < line.Length)
+                {
+                    var space = line.IndexOf(' ', offset);
+                    var end = space < 0 ? line.Length : space + 1;
+                    var fragment = line[offset..end];
+                    var width = Measure(fragment, fontSize);
+                    placed.Add(new PrintedCellTextLine(fragment, lineX + advance, baseline, width));
+                    advance += width + (space < 0 ? 0 : extraSpace);
+                    offset = end;
+                }
+                lineWidth = available;
+            }
+            else
+                placed.Add(new PrintedCellTextLine(line, lineX, baseline, lineWidth));
             AddDecorations(decorations, lineX, baseline, lineWidth, fontSize, unitsPerPoint, font);
         }
 
@@ -226,6 +287,38 @@ public static class PrintedCellTextLayoutPlanner
             if (!double.IsFinite(clipRight))
                 clipRight = Math.Max(x + w, textRight);
             clip = new LayoutRect(clipLeft, top, Math.Max(0, clipRight - clipLeft), h);
+        }
+
+        var rotation = CellTextOrientationLayoutPlanner.NormalizeRotationForDisplay(style.TextRotation);
+        if (rotation != 0)
+        {
+            var maxWidth = placed.Max(line => line.Width);
+            var orientation = CellTextOrientationLayoutPlanner.CalculateLayout(
+                new CellTextLayoutRect(x, top, w, h), maxWidth, blockHeight, style.HorizontalAlignment,
+                style.VerticalAlignment, isNumeric, indent, style.TextRotation, isEffectivelyRightToLeft);
+            var origin = new LayoutPoint(orientation.TextPoint.X, orientation.TextPoint.Y);
+            placed.Clear();
+            decorations.Clear();
+            for (var index = 0; index < lines.Count; index++)
+            {
+                var line = lines[index];
+                if (line.Length == 0) continue;
+                var width = Measure(line, fontSize);
+                var lineX = origin.X + (align switch
+                {
+                    HorizontalAlignment.Right => maxWidth - width,
+                    HorizontalAlignment.Center or HorizontalAlignment.Justify or HorizontalAlignment.Distributed =>
+                        (maxWidth - width) / 2,
+                    _ => 0
+                });
+                var baseline = origin.Y + fontSize * AscentRatio + index * lineHeight;
+                placed.Add(new(line, lineX, baseline, width));
+                AddDecorations(decorations, lineX, baseline, width, fontSize, unitsPerPoint, font);
+            }
+            return new PrintedCellTextLayout(placed, decorations, fontSize, new LayoutRect(x, top, w, h))
+            {
+                Rotation = new PrintedCellTextRotation(origin, orientation.TransformAngle)
+            };
         }
 
         return new PrintedCellTextLayout(placed, decorations, fontSize, clip);

@@ -15,7 +15,7 @@ public sealed partial class ViewportService
         if (targetX < 0 || targetY < 0) return null;
 
         var row = HitTestRow(sheet, targetY);
-        var col = HitTestColumn(sheet, targetX);
+        var col = HitTestColumn(sheet, targetX / (sheet.ShowFormulas ? 2 : 1));
         if (row is null || col is null) return null;
 
         return new CellAddress(sheetId, row.Value, col.Value);

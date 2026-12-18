@@ -39,6 +39,27 @@ public sealed class MacOsGridNavigationShortcutParityTests
         });
     }
 
+    [Fact]
+    public async Task ArrowAndEditCommitSkipHiddenRowsAndColumns()
+    {
+        await Run((window, sheet) =>
+        {
+            sheet.HiddenRows.Add(2);
+            sheet.FilterHiddenRows.Add(3);
+            sheet.HiddenCols.Add(2);
+            sheet.GroupHiddenCols.Add(3);
+            var start = new CellAddress(sheet.Id, 1, 1);
+            window.Session.SelectCell(start);
+            Press(window, Key.Down, KeyModifiers.None).Result.Should().BeTrue();
+            window.Session.ActiveCell.Should().Be(new CellAddress(sheet.Id, 4, 1));
+            window.Session.SelectCell(start);
+            window.BeginInlineCellEditForTest(start, "42", 2);
+            window.RaiseInlineCellEditorKeyDownForTest(new KeyEventArgs { Key = Key.Tab });
+            sheet.GetValue(start).Should().Be(new NumberValue(42));
+            window.Session.ActiveCell.Should().Be(new CellAddress(sheet.Id, 1, 4));
+        });
+    }
+
     [Theory]
     [InlineData(KeyModifiers.Control)]
     [InlineData(KeyModifiers.Meta)]

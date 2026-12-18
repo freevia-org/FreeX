@@ -476,6 +476,23 @@ public sealed class QuickAnalysisModelBuilderTests
     }
 
     [Fact]
+    public void BuildDisplayModel_AddsFullChartPickerAfterDataDrivenChartSuggestions()
+    {
+        var selection = Selection(1, 1, 6, 2, hasHeaderRow: true, Numeric(2));
+
+        var charts = QuickAnalysisModelBuilder.BuildDisplayModel(selection)
+            .ItemsFor(QuickAnalysisGroup.Charts);
+
+        charts.Select(item => item.Id).Should().Equal(
+            "chart.clusteredcolumn",
+            "chart.line",
+            "chart.bar",
+            "chart.more");
+        charts[^1].Route.Kind.Should().Be(QuickAnalysisCommandKind.MoreCharts);
+        charts[^1].Command.Should().Be(QuickAnalysisCommand.MoreCharts);
+    }
+
+    [Fact]
     public void EverySuggestion_PopulatesExactlyTheDescriptorForItsActionKind()
     {
         var selection = Selection(1, 1, 6, 1, hasHeaderRow: true, QuickAnalysisColumnKind.Numeric);

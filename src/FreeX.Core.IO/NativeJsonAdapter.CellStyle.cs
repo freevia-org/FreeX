@@ -91,6 +91,7 @@ public sealed partial class NativeJsonAdapter
             WrapText = dto.WrapText,
             ShrinkToFit = dto.ShrinkToFit,
             DoubleUnderline = dto.DoubleUnderline,
+            AccountingUnderline = dto.AccountingUnderline,
             IndentLevel = Math.Clamp(dto.IndentLevel, 0, 15),
             TextRotation = NativeJsonValueSanitizer.ValidTextRotationOrDefault(dto.TextRotation),
             ReadingOrder = NativeJsonValueSanitizer.ValidEnumOrDefault(dto.ReadingOrder, CellReadingOrder.Context),
@@ -147,6 +148,7 @@ public sealed partial class NativeJsonAdapter
             WrapText = style.WrapText,
             ShrinkToFit = style.ShrinkToFit,
             DoubleUnderline = style.DoubleUnderline,
+            AccountingUnderline = style.AccountingUnderline,
             IndentLevel = style.IndentLevel,
             TextRotation = style.TextRotation,
             ReadingOrder = style.ReadingOrder,
@@ -195,6 +197,7 @@ public sealed partial class NativeJsonAdapter
             WrapText = safeStyle.WrapText,
             ShrinkToFit = safeStyle.ShrinkToFit,
             DoubleUnderline = safeStyle.DoubleUnderline,
+            AccountingUnderline = safeStyle.AccountingUnderline,
             IndentLevel = safeStyle.IndentLevel,
             TextRotation = safeStyle.TextRotation,
             ReadingOrder = safeStyle.ReadingOrder,
@@ -314,6 +317,7 @@ public sealed partial class NativeJsonAdapter
                 && x.WrapText == y.WrapText
                 && x.ShrinkToFit == y.ShrinkToFit
                 && x.DoubleUnderline == y.DoubleUnderline
+                && x.AccountingUnderline == y.AccountingUnderline
                 && x.IndentLevel == y.IndentLevel
                 && x.TextRotation == y.TextRotation
                 && x.ReadingOrder == y.ReadingOrder
@@ -366,6 +370,7 @@ public sealed partial class NativeJsonAdapter
             hash.Add(obj.WrapText);
             hash.Add(obj.ShrinkToFit);
             hash.Add(obj.DoubleUnderline);
+            hash.Add(obj.AccountingUnderline);
             hash.Add(obj.IndentLevel);
             hash.Add(obj.TextRotation);
             hash.Add(obj.ReadingOrder);

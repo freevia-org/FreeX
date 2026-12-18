@@ -541,6 +541,7 @@ public sealed partial class XlsxFileAdapter
             WriteFingerprintBoolean(stream, style.WrapText);
             WriteFingerprintBoolean(stream, style.ShrinkToFit);
             WriteFingerprintBoolean(stream, style.DoubleUnderline);
+            WriteFingerprintBoolean(stream, style.AccountingUnderline);
             WriteFingerprintToken(stream, "\t");
             WriteFingerprintNumber(stream, Math.Clamp(style.IndentLevel, 0, 15));
             WriteFingerprintToken(stream, "\t");

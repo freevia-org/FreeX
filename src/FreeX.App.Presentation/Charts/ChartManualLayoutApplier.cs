@@ -17,29 +17,25 @@ internal static class ChartManualLayoutApplier
         for (var i = 0; i < layout.DataLabels.Count; i++)
         {
             var box = layout.DataLabels[i];
-            var format = formats.FirstOrDefault(f => f.SeriesIndex == box.SeriesIndex && f.PointIndex == box.PointIndex && f.Layout is not null);
+            var format = formats.LastOrDefault(f => f.SeriesIndex == box.SeriesIndex && f.PointIndex == box.PointIndex);
             if (format?.Layout is null ||
-                !ChartManualLayoutGeometry.TryResolveOrigin(format.Layout, w, h, new LayoutPoint(0, 0), out var delta))
+                !ChartManualLayoutGeometry.TryResolveOrigin(format.Layout, w, h,
+                    new LayoutPoint(box.Bounds.Left, box.Bounds.Top), out var origin))
             {
                 continue;
             }
 
-            // Factor layouts are offsets; an edge layout pins the label's top-left corner.
+            // Resolve each coordinate independently. Excel can mix edge and factor modes.
             var target = ChartManualLayoutGeometry.ClampInside(
-                string.Equals(format.Layout.XMode, ChartManualLayoutGeometry.EdgeMode, StringComparison.OrdinalIgnoreCase)
-                    ? new LayoutRect(delta.X, delta.Y, box.Bounds.Width, box.Bounds.Height)
-                    : new LayoutRect(box.Bounds.Left + delta.X, box.Bounds.Top + delta.Y, box.Bounds.Width, box.Bounds.Height),
-                w,
-                h);
+                new LayoutRect(origin.X, origin.Y, box.Bounds.Width, box.Bounds.Height), w, h);
             var dx = target.Left - box.Bounds.Left;
             var dy = target.Top - box.Bounds.Top;
             moved ??= layout.DataLabels.ToList();
-            moved[i] = new DataLabelBox(
-                box.SeriesIndex,
-                box.PointIndex,
-                box.Text,
-                new LayoutPoint(box.Anchor.X + dx, box.Anchor.Y + dy),
-                target);
+            moved[i] = box with
+            {
+                Anchor = new LayoutPoint(box.Anchor.X + dx, box.Anchor.Y + dy),
+                Bounds = target
+            };
         }
 
         return moved is null
@@ -55,6 +51,8 @@ internal static class ChartManualLayoutApplier
                 Series = layout.Series,
                 Legend = layout.Legend,
                 DataLabels = moved,
+                FreeLabels = layout.FreeLabels,
+                SurfaceBands = layout.SurfaceBands,
             };
     }
 }

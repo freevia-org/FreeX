@@ -7,6 +7,115 @@ namespace FreeX.Core.Model.Tests;
 public sealed partial class PivotTableRefreshServiceTests
 {
     [Fact]
+    public void Refresh_UsesIndependentSortsForNestedRowAndColumnFields()
+    {
+        var workbook = new Workbook("Nested axis sorts");
+        var sheet = workbook.AddSheet("Data");
+        string[][] data = [["Region", "Product", "Market", "Channel", "Amount"],
+            ["East", "A", "US", "Web", "10"], ["East", "B", "US", "Store", "40"],
+            ["West", "A", "EU", "Web", "30"], ["West", "B", "EU", "Store", "5"]];
+        for (var row = 0; row < data.Length; row++)
+            for (var col = 0; col < data[row].Length; col++)
+                sheet.SetCell(new CellAddress(sheet.Id, (uint)row + 1, (uint)col + 1),
+                    row > 0 && col == 4 ? new NumberValue(double.Parse(data[row][col])) : new TextValue(data[row][col]));
+
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1, SourceRange = Range(sheet, "A1", "E5"),
+            TargetRange = Range(sheet, "G2", "O12"), ReportLayout = PivotReportLayout.Tabular, ShowSubtotals = false
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.ColumnFields.Add(new PivotFieldModel(2));
+        pivot.ColumnFields.Add(new PivotFieldModel(3));
+        pivot.DataFields.Add(new PivotDataFieldModel(4, "Sum of Amount", "sum"));
+        pivot.Sorts.Add(new PivotSortModel(PivotSortTarget.Value, PivotSortDirection.Descending, 0, 0));
+        pivot.Sorts.Add(new PivotSortModel(PivotSortTarget.Label, PivotSortDirection.Descending, FieldIndex: 1));
+        pivot.Sorts.Add(new PivotSortModel(PivotSortTarget.Value, PivotSortDirection.Descending, 0, 2));
+        pivot.Sorts.Add(new PivotSortModel(PivotSortTarget.Label, PivotSortDirection.Descending, FieldIndex: 3));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, "I2").Should().Be("US");
+        Text(sheet, "K2").Should().Be("EU");
+        Text(sheet, "I3").Should().Be("Web");
+        Text(sheet, "J3").Should().Be("Store");
+        Text(sheet, "G4").Should().Be("East");
+        Text(sheet, "H4").Should().Be("B");
+        Number(sheet, "J4").Should().Be(40);
+        Text(sheet, "H5").Should().Be("A");
+        Text(sheet, "G6").Should().Be("West");
+        Text(sheet, "H6").Should().Be("B");
+        Number(sheet, "L6").Should().Be(5);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public void Refresh_ValueFiltersAggregateAtTheSelectedHierarchyLevel(bool columns, bool inner)
+    {
+        var workbook = new Workbook("Nested filters");
+        var sheet = workbook.AddSheet("Data");
+        string[][] labels = [["Region", "Product", "Amount", "Channel"],
+            ["East", "A", "45", "Retail"], ["East", "B", "35", "Retail"],
+            ["West", "A", "5", "Retail"], ["West", "B", "70", "Retail"]];
+        for (var row = 0; row < labels.Length; row++)
+            for (var col = 0; col < labels[row].Length; col++)
+                sheet.SetCell(new CellAddress(sheet.Id, (uint)row + 1, (uint)col + 1),
+                    row > 0 && col == 2 ? new NumberValue(double.Parse(labels[row][col])) : new TextValue(labels[row][col]));
+
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "D5"), TargetRange = Range(sheet, "F2", "M15"),
+            ReportLayout = PivotReportLayout.Tabular, ShowSubtotals = false
+        };
+        var fields = columns ? pivot.ColumnFields : pivot.RowFields;
+        fields.Add(new PivotFieldModel(0));
+        fields.Add(new PivotFieldModel(1));
+        if (columns)
+            pivot.RowFields.Add(new PivotFieldModel(3));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        pivot.ValueFilters.Add(new PivotValueFilterModel(0, PivotValueFilterKind.Top, 1, SourceFieldIndex: inner ? 1 : 0));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        // The grand total reflects all descendants of the winning outer item, or the
+        // winning inner item in each parent when the filter is on the second field.
+        var grandTotalRow = Enumerable.Range(2, 14).Single(row => Text(sheet, $"F{row}") == "Grand Total");
+        var totalColumn = columns ? Enumerable.Range(7, 7).Single(col => Text(sheet, $"{(char)('A' + col - 1)}2") == "Grand Total") : 8;
+        Number(sheet, $"{(char)('A' + totalColumn - 1)}{grandTotalRow}").Should().Be(inner ? 115 : 80);
+    }
+
+    [Theory]
+    [InlineData(PivotValueFilterKind.Top)]
+    [InlineData(PivotValueFilterKind.Bottom)]
+    public void Refresh_RankedValueFiltersIncludeItemsTiedAtTheCutoff(PivotValueFilterKind kind)
+    {
+        var workbook = new Workbook("Tied values");
+        var sheet = workbook.AddSheet("Data");
+        SeedSalesData(sheet);
+        sheet.SetCell(Addr(sheet, "C5"), new NumberValue(5));
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "C5"), TargetRange = Range(sheet, "E2", "H8")
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        pivot.ValueFilters.Add(new PivotValueFilterModel(0, kind, 1, SourceFieldIndex: 0));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, "E3").Should().Be("East");
+        Text(sheet, "E4").Should().Be("West");
+        Text(sheet, "E5").Should().Be("Grand Total");
+        Number(sheet, "F5").Should().Be(50);
+    }
+
+    [Fact]
     public void Refresh_MatrixAppliesLabelFiltersToColumnFields()
     {
         var workbook = new Workbook("PivotRefreshTest");

@@ -22,6 +22,20 @@ public sealed class BackstageNewPaneTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(FreeXBackstagePaneId.New, "freex.backstage.pane.new")]
+    [InlineData(FreeXBackstagePaneId.SaveAs, "freex.backstage.pane.saveas")]
+    public Task WorkbookPaneShortcut_ShowsTheRequestedPage(FreeXBackstagePaneId pane, string entryId) =>
+        Session.Dispatch(() => WithWindow([], (window, overlay) =>
+        {
+            typeof(MainWindow).GetMethod("ShowBackstageWorkbookPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [pane]);
+            Settle(window);
+            overlay.IsVisible.Should().BeTrue();
+            overlay.CurrentEntryId.Should().Be(entryId);
+            overlay.CurrentPaneContent.Should().NotBeNull();
+        }), CancellationToken.None);
+
     [Fact]
     public Task NewRailEntry_ShowsBlankWorkbookAndPersonalTemplates_WithoutCreatingAWorkbook() =>
         Session.Dispatch(() => WithWindow(

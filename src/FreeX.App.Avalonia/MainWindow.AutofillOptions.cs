@@ -44,6 +44,7 @@ public partial class MainWindow
 
         var button = new Button
         {
+            Width = AutofillOptionsPlanner.ButtonWidth,
             Height = AutofillOptionsPlanner.ButtonHeight,
             MinHeight = 0,
             Padding = new Thickness(2, 0, 3, 0),
@@ -65,8 +66,16 @@ public partial class MainWindow
         ToolTip.SetTip(button, AutofillOptionsPlanner.ButtonToolTip);
         AutomationProperties.SetAutomationId(button, AutofillOptionsPlanner.ButtonAutomationId);
         AutomationProperties.SetName(button, AutofillOptionsPlanner.ButtonToolTip);
-        Canvas.SetLeft(button, left + width + 1);
-        Canvas.SetTop(button, top + height + 1);
+        // The overlay clips to the visible grid. Keep the options button fully visible when a fill
+        // reaches the last visible row or column, matching the WPF host's edge clamping.
+        Canvas.SetLeft(button, Math.Clamp(
+            left + width + 1,
+            0,
+            Math.Max(0, overlay.Width - AutofillOptionsPlanner.ButtonWidth)));
+        Canvas.SetTop(button, Math.Clamp(
+            top + height + 1,
+            0,
+            Math.Max(0, overlay.Height - AutofillOptionsPlanner.ButtonHeight)));
         overlay.Children.Add(button);
         _autofillOptionsButton = button;
     }

@@ -199,6 +199,36 @@ public sealed class WorkbookSessionRowColumnSizingTests
     }
 
     [Fact]
+    public void AutoFit_UsesSpillValuesAndInheritedFormatting()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new NumberValue(1));
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,]
+        {
+            { new NumberValue(1), new NumberValue(2) },
+            { new NumberValue(3), new NumberValue(4) }
+        }));
+        sheet.ColumnStyles[2] = workbook.RegisterStyle(new CellStyle
+        {
+            NumberFormat = "0.000000000000",
+            FontSize = 24
+        });
+        using var session = CreateSession(workbook);
+        session.SelectRange(Range(sheet.Id, 2, 2, 2, 2));
+
+        session.AutoFitSelectedColumnWidth().Success.Should().BeTrue();
+        sheet.ColumnWidths[2].Should().BeGreaterThan(14);
+        session.AutoFitSelectedRowHeight().Success.Should().BeTrue();
+        sheet.RowHeights[2].Should().BeGreaterThan(sheet.DefaultRowHeight);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths.Should().BeEmpty();
+        sheet.RowHeights.Should().BeEmpty();
+    }
+
+    [Fact]
     public void AutoFit_OnEmptySelectionWithoutContent_IsSuccessfulNoOp()
     {
         var workbook = CreateWorkbook();

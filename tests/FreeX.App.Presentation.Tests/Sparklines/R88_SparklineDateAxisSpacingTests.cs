@@ -1,6 +1,7 @@
 using FluentAssertions;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Sparklines;
+using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.Sparklines;
 
@@ -12,6 +13,29 @@ namespace FreeX.App.Presentation.Tests.Sparklines;
 /// </summary>
 public sealed class R88_SparklineDateAxisSpacingTests
 {
+    [Theory]
+    [InlineData(SparklineKind.Column)]
+    [InlineData(SparklineKind.WinLoss)]
+    public void ColumnDateAxisSpacesBarsByElapsedTimeAndMirrors(SparklineKind kind)
+    {
+        var model = new SparklineModel { Kind = kind };
+        double[] values = [1, 2, 3];
+        double[] dates = [0, 1, 10];
+        var rect = new LayoutRect(0, 0, 120, 40);
+        var bars = SparklineLayoutEngine.CalculateColumnLayout(model, values, rect, datePositions: dates).Bars;
+        Assert.Equal(3, bars.Count);
+        var firstGap = bars[1].Rect.Left - bars[0].Rect.Left;
+        var secondGap = bars[2].Rect.Left - bars[1].Rect.Left;
+        Assert.Equal(9 * firstGap, secondGap, 8);
+        Assert.All(bars, bar => Assert.Equal(120.0 / 11 * 0.65, bar.Rect.Width, 8));
+        model.RightToLeft = true;
+        var mirrored = SparklineLayoutEngine.CalculateColumnLayout(model, values, rect, datePositions: dates).Bars;
+        for (var i = 0; i < bars.Count; i++)
+            Assert.Equal(120, bars[i].Rect.Left + mirrored[i].Rect.Right, 8);
+        var fallback = SparklineLayoutEngine.CalculateColumnLayout(model, values, rect, datePositions: [0, double.NaN, 10]);
+        Assert.Equal(SparklineLayoutEngine.CalculateColumnLayout(model, values, rect).Bars, fallback.Bars);
+    }
+
     private static readonly LayoutRect Cell = new(10, 20, 100, 40);
 
     // Jan 1, Jan 2, Jan 20, Jan 21 as day-offsets from Jan 1: 0, 1, 19, 20.

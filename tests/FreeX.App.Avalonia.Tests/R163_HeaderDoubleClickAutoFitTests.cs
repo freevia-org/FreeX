@@ -58,6 +58,96 @@ public sealed class R163_HeaderDoubleClickAutoFitTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HeaderResizePreviewRestoresDisjointBandsAndLeavesGapsUntouched(bool columns)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ResizePreviewFixture");
+                window.Session.SelectSheet(sheet.Id);
+                var sizes = columns ? sheet.ColumnWidths : sheet.RowHeights;
+                sizes[2] = 31;
+                sizes[4] = 47;
+                var snapshots = columns
+                    ? new[] { GridResizePreviewPlanner.CaptureColumnSnapshot(sheet, 2, 2), GridResizePreviewPlanner.CaptureColumnSnapshot(sheet, 6, 6) }
+                    : new[] { GridResizePreviewPlanner.CaptureRowSnapshot(sheet, 2, 2), GridResizePreviewPlanner.CaptureRowSnapshot(sheet, 6, 6) };
+                var kindType = typeof(MainWindow).GetNestedType("HeaderResizeKind", BindingFlags.NonPublic)!;
+                var dragType = typeof(MainWindow).GetNestedType("HeaderResizeDrag", BindingFlags.NonPublic)!;
+                var kind = Enum.Parse(kindType, columns ? "Column" : "Row");
+                var drag = Activator.CreateInstance(dragType, kind, 2u, 2u, 2u, window, null, 0d, 0d, snapshots)!;
+                typeof(MainWindow).GetMethod("PreviewHeaderResize", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [drag, 96d]);
+
+                sizes[2].Should().Be(sizes[6]);
+                sizes[4].Should().Be(47);
+                typeof(MainWindow).GetMethod("RestoreHeaderResizeOriginal", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [drag]);
+                sizes.Should().ContainKey(2u).WhoseValue.Should().Be(31);
+                sizes.Should().ContainKey(4u).WhoseValue.Should().Be(47);
+                sizes.Should().NotContainKey(6u);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HeaderAutoFitPreservesDisjointSelectedBands(bool columns)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("DisjointHeaderFixture");
+                window.Session.SelectSheet(sheet.Id);
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A long first label\nsecond line\nthird line"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 3), new TextValue("Another long label\nsecond line\nthird line"));
+                var first = columns
+                    ? new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, CellAddress.MaxRow, 1))
+                    : new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 1, CellAddress.MaxCol));
+                var second = columns
+                    ? new GridRange(new CellAddress(sheet.Id, 1, 3), new CellAddress(sheet.Id, CellAddress.MaxRow, 3))
+                    : new GridRange(new CellAddress(sheet.Id, 3, 1), new CellAddress(sheet.Id, 3, CellAddress.MaxCol));
+                window.Session.SelectRanges(second, [first, second]);
+
+                if (columns)
+                    InvokeAutoFitColumnFromHeader(window, 1);
+                else
+                    InvokeAutoFitRowFromHeader(window, 1);
+
+                window.Session.SelectedRanges.Should().Equal(first, second);
+                if (columns)
+                {
+                    sheet.ColumnWidths[1].Should().BeGreaterThan(sheet.DefaultColumnWidth);
+                    sheet.ColumnWidths[3].Should().BeGreaterThan(sheet.DefaultColumnWidth);
+                }
+                else
+                {
+                    sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight);
+                    sheet.RowHeights[3].Should().BeGreaterThan(sheet.DefaultRowHeight);
+                }
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task HeaderAutoFitAcrossHiddenBoundary_UnhidesAndSizesContiguousSpan()
     {
@@ -188,8 +278,11 @@ public sealed class R163_HeaderDoubleClickAutoFitTests
         var commandPath = commitResize.IndexOf(
             "if (drag.Kind == HeaderResizeKind.Column)", noOpGuard, StringComparison.Ordinal);
         commandPath.Should().BeGreaterThan(noOpGuard);
-        commitResize[noOpGuard..commandPath]
-            .Should().NotContain("_session.SetColumnsWidthPixels(")
+        var multiBandPath = commitResize.IndexOf("if (drag.Snapshots.Count > 1)", noOpGuard, StringComparison.Ordinal);
+        multiBandPath.Should().BeGreaterThan(noOpGuard);
+        commitResize[noOpGuard..multiBandPath]
+            .Should().NotContain("_session.SetHeaderBandsSizePixels(")
+            .And.NotContain("_session.SetColumnsWidthPixels(")
             .And.NotContain("_session.SetRowsHeightPixels(")
             .And.NotContain("RefreshShell(")
             .And.Contain("return;");

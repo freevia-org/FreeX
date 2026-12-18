@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         if (_isOpening || _isSaving)
             return;
 
-        var dataFieldIndex = ResolvePivotDataFieldIndex(pivot, target);
+        var dataFieldIndex = PivotValueFieldPlanner.ResolveSettingsFieldIndex(pivot, target);
         if (dataFieldIndex is null)
         {
             ShowEditIssue(UiText.Get("PivotLoc_SelectValueFieldForSettings"));
@@ -451,7 +451,7 @@ public sealed partial class MainWindow
             return;
 
         var caption = PivotFieldListPaneBuilder.FieldCaption(headers, target.SourceFieldIndex);
-        var currentSort = pivot.Sorts.FirstOrDefault(sort => sort.FieldIndex == target.SourceFieldIndex);
+        var currentSort = pivot.Sorts.LastOrDefault(sort => sort.FieldIndex == target.SourceFieldIndex);
         var dataFieldCount = pivot.DataFields.Count;
 
         var labelAscending = new RadioButton { Content = PivotSortPlanner.GetOption(PivotSortOptionMode.LabelAscending).Text.Resolve(UiText.Get), GroupName = "PivotSortOptions", FontSize = 12, FontFamily = FormulaBarFontFamily };
@@ -604,22 +604,5 @@ public sealed partial class MainWindow
                     valueFieldBox.SelectedIndex)));
     }
 
-    // The pane chip carries the value-area data-field index directly; fall back to a source-field match.
-    private static int? ResolvePivotDataFieldIndex(PivotTableModel pivot, PivotHeaderDropdownTargetModel target)
-    {
-        if (target.DataFieldIndex is { } index && index >= 0 && index < pivot.DataFields.Count)
-            return index;
 
-        for (var i = 0; i < pivot.DataFields.Count; i++)
-        {
-            if (pivot.DataFields[i].SourceFieldIndex == target.SourceFieldIndex)
-                return i;
-        }
-
-        // WPF opens the only value field when Field Settings is invoked from any pivot field area.
-        if (pivot.DataFields.Count == 1)
-            return 0;
-
-        return null;
-    }
 }

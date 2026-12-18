@@ -19,6 +19,7 @@ public enum PrintChartTextOverlayRole
     ChartTitle,
     CategoryAxisTitle,
     ValueAxisTitle,
+    SecondaryAxisTitle,
     LegendEntry,
     CategoryTickLabel,
     ValueTickLabel,
@@ -33,7 +34,9 @@ public sealed record PrintChartTextOverlayPlan(
     double FontSize,
     PresentationRgb Color,
     double RotationDegrees,
-    PrintChartTextOverlayRole Role = PrintChartTextOverlayRole.Unknown);
+    PrintChartTextOverlayRole Role = PrintChartTextOverlayRole.Unknown,
+    bool Bold = false,
+    bool Italic = false);
 
 /// <summary>
 /// UI-free planning for selectable text overlays over printed chart bitmaps. Renderers still own
@@ -42,7 +45,12 @@ public sealed record PrintChartTextOverlayPlan(
 /// </summary>
 public static class PrintChartTextOverlayPlanner
 {
-    public const string FontFamily = "Segoe UI";
+    /// <summary>
+    /// UI font used for chart-only printable labels and fallback overlays. Avalonia resolves the
+    /// same Segoe UI-first chain to Arial on macOS; select that concrete face for the Skia PDF path
+    /// so its text measurement and output match the native chart visual.
+    /// </summary>
+    public static string FontFamily => OperatingSystem.IsMacOS() ? "Arial" : "Segoe UI";
     public const int MaxLegendEntries = 12;
     public const int MaxValueAxisTickLabels = 6;
     public const int MaxDataLabelOverlays = 80;
@@ -63,7 +71,9 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyList<ChartDataCell>? chartDataCells,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> pageCellLookup,
         PrintChartTextMeasure measureText,
-        Sheet? dataSheet)
+        Sheet? dataSheet,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? liveSeries = null,
+        Func<int, string?>? liveNames = null)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(workbookTheme);
@@ -72,12 +82,12 @@ public static class PrintChartTextOverlayPlanner
 
         var overlays = new List<PrintChartTextOverlayPlan>();
         AddTitleAndAxisOverlays(overlays, chart, workbookTheme, chartRect, measureText);
-        AddNonTitleOverlays(overlays, chart, workbookTheme, chartRect, chartDataCells, pageCellLookup, measureText, dataSheet);
+        AddNonTitleOverlays(overlays, chart, workbookTheme, chartRect, chartDataCells, pageCellLookup, measureText, dataSheet, liveSeries, liveNames);
         return overlays;
     }
 
     private static void AddTitleAndAxisOverlays(
-        ICollection<PrintChartTextOverlayPlan> overlays,
+        List<PrintChartTextOverlayPlan> overlays,
         ChartModel chart,
         WorkbookTheme workbookTheme,
         LayoutRect chartRect,
@@ -95,22 +105,29 @@ public static class PrintChartTextOverlayPlanner
             rotationDegrees: 0,
             role: PrintChartTextOverlayRole.ChartTitle,
             measureText);
+        if (overlays.Count > 0 && overlays[^1].Role == PrintChartTextOverlayRole.ChartTitle)
+            overlays[^1] = overlays[^1] with { Bold = chart.ChartTitleBold != false };
 
         if (!ChartTypeSupport.SupportsAxes(chart.Type))
             return;
 
-        var axisFontSize = NormalizeFontSize(chart.AxisTitleFontSize, 12);
-        var axisColor = ResolveAxisTitleOverlayColor(chart, workbookTheme);
+        var xAxisFontSize = ChartAxisTitleStyle.FontSize(chart, horizontal: true);
+        var yAxisFontSize = ChartAxisTitleStyle.FontSize(chart, horizontal: false);
         if (!chart.HideXAxis)
         {
-            AddCenteredOverlay(
+            if (ChartAxisTitleStyle.Rotation(chart, horizontal: true) is { } rotation)
+                AddRotatedAxisOverlay(overlays, chart.XAxisTitle, chartRect, textInset, xAxisFontSize,
+                    ResolveAxisTitleOverlayColor(chart, workbookTheme, horizontal: true), rotation,
+                    horizontal: true, PrintChartTextOverlayRole.CategoryAxisTitle, measureText);
+            else
+                AddCenteredOverlay(
                 overlays,
                 chart.XAxisTitle,
                 chartRect.Left + chartRect.Width / 2,
-                chartRect.Bottom - axisFontSize - textInset,
+                chartRect.Bottom - xAxisFontSize - textInset,
                 Math.Max(1, chartRect.Width - textInset * 2),
-                axisFontSize,
-                axisColor,
+                xAxisFontSize,
+                ResolveAxisTitleOverlayColor(chart, workbookTheme, horizontal: true),
                 rotationDegrees: 0,
                 role: PrintChartTextOverlayRole.CategoryAxisTitle,
                 measureText);
@@ -118,17 +135,81 @@ public static class PrintChartTextOverlayPlanner
 
         if (!chart.HideYAxis)
         {
-            AddVerticalAxisOverlay(
+            if (ChartAxisTitleStyle.Rotation(chart, horizontal: false) is { } rotation)
+                AddRotatedAxisOverlay(overlays, chart.YAxisTitle, chartRect, textInset, yAxisFontSize,
+                    ResolveAxisTitleOverlayColor(chart, workbookTheme, horizontal: false), rotation,
+                    horizontal: false, PrintChartTextOverlayRole.ValueAxisTitle, measureText);
+            else
+                AddVerticalAxisOverlay(
                 overlays,
                 chart.YAxisTitle,
                 chartRect.Left + textInset,
                 chartRect.Top + chartRect.Height / 2,
                 Math.Max(1, chartRect.Height - textInset * 2),
-                axisFontSize,
-                axisColor,
+                yAxisFontSize,
+                ResolveAxisTitleOverlayColor(chart, workbookTheme, horizontal: false),
                 PrintChartTextOverlayRole.ValueAxisTitle,
                 measureText);
         }
+
+        if (chart.ShowSecondaryAxis && !string.IsNullOrWhiteSpace(chart.SecondaryAxisTitle))
+        {
+            AddRotatedAxisOverlay(overlays, chart.SecondaryAxisTitle, chartRect, textInset,
+                ChartAxisTitleStyle.FontSize(chart, horizontal: false, secondary: true),
+                ResolveAxisTitleOverlayColor(chart, workbookTheme, horizontal: false, secondary: true),
+                ChartAxisTitleStyle.Rotation(chart, horizontal: false, secondary: true) ?? 90,
+                horizontal: false, PrintChartTextOverlayRole.SecondaryAxisTitle, measureText, right: true);
+        }
+
+        for (var i = 0; i < overlays.Count; i++)
+        {
+            var overlay = overlays[i];
+            var manual = overlay.Role switch
+            {
+                PrintChartTextOverlayRole.ChartTitle => chart.TitleLayout,
+                PrintChartTextOverlayRole.CategoryAxisTitle => chart.XAxisTitleLayout,
+                PrintChartTextOverlayRole.ValueAxisTitle => chart.YAxisTitleLayout,
+                PrintChartTextOverlayRole.SecondaryAxisTitle => chart.SecondaryAxisTitleLayout,
+                _ => null,
+            };
+            if (!ChartManualLayoutGeometry.HasAnyPosition(manual))
+                continue;
+
+            var width = measureText(overlay.Text, overlay.FontSize).WidthIncludingTrailingWhitespace;
+            var height = overlay.FontSize;
+            var radians = overlay.RotationDegrees * Math.PI / 180;
+            var cos = Math.Cos(radians);
+            var sin = Math.Sin(radians);
+            var minX = Math.Min(0, width * cos) + Math.Min(0, -height * sin);
+            var minY = Math.Min(0, width * sin) + Math.Min(0, height * cos);
+            var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(width, height, overlay.RotationDegrees);
+            var automatic = new LayoutPoint(overlay.X + minX - chartRect.Left, overlay.Y + minY - chartRect.Top);
+            if (!ChartManualLayoutGeometry.TryResolveOrigin(manual, chartRect.Width, chartRect.Height, automatic, out var origin))
+                continue;
+            var bounds = ChartManualLayoutGeometry.ClampInside(
+                new LayoutRect(origin.X, origin.Y, rotatedWidth, rotatedHeight), chartRect.Width, chartRect.Height);
+            overlays[i] = overlay with { X = chartRect.Left + bounds.Left - minX, Y = chartRect.Top + bounds.Top - minY };
+        }
+    }
+
+    private static void AddRotatedAxisOverlay(
+        ICollection<PrintChartTextOverlayPlan> overlays, string? text, LayoutRect rect, double inset,
+        double fontSize, PresentationRgb color, double rotation, bool horizontal,
+        PrintChartTextOverlayRole role, PrintChartTextMeasure measureText, bool right = false)
+    {
+        var bounded = BoundOverlayText(text, (horizontal ? rect.Width : rect.Height) - 2 * inset, fontSize, measureText);
+        if (bounded.Length == 0)
+            return;
+
+        var width = measureText(bounded, fontSize).WidthIncludingTrailingWhitespace;
+        var height = fontSize;
+        var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(width, height, rotation);
+        var centerX = horizontal ? rect.Center.X : right ? rect.Right - inset - rotatedWidth / 2 : rect.Left + inset + rotatedWidth / 2;
+        var centerY = horizontal ? rect.Bottom - inset - rotatedHeight / 2 : rect.Center.Y;
+        var radians = rotation * Math.PI / 180;
+        var anchorX = centerX - (Math.Cos(radians) * width - Math.Sin(radians) * height) / 2;
+        var anchorY = centerY - (Math.Sin(radians) * width + Math.Cos(radians) * height) / 2;
+        overlays.Add(CreateOverlay(bounded, anchorX, anchorY, fontSize, color, rotation, role));
     }
 
     private static void AddNonTitleOverlays(
@@ -139,11 +220,13 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyList<ChartDataCell>? chartDataCells,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> pageCellLookup,
         PrintChartTextMeasure measureText,
-        Sheet? dataSheet)
+        Sheet? dataSheet,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? liveSeries,
+        Func<int, string?>? liveNames)
     {
         if (IsPieFamily(chart.Type))
         {
-            AddPieFamilyTextOverlays(overlays, chart, workbookTheme, chartRect, chartDataCells, pageCellLookup, measureText, dataSheet);
+            AddPieFamilyTextOverlays(overlays, chart, workbookTheme, chartRect, chartDataCells, pageCellLookup, measureText, dataSheet, liveSeries, liveNames);
             return;
         }
 
@@ -151,8 +234,8 @@ public static class PrintChartTextOverlayPlanner
             return;
 
         var cellLookup = BuildCellLookup(chart, chartDataCells, pageCellLookup, dataSheet);
-        var categories = BuildCategories(chart, cellLookup);
-        var series = BuildSeries(chart, cellLookup, categories);
+        var categories = ResolvePrintCategories(chart, cellLookup, liveSeries);
+        var series = ResolvePrintSeries(chart, cellLookup, categories, liveSeries, liveNames);
         if (series.Count == 0)
             return;
 
@@ -192,19 +275,25 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyList<ChartDataCell>? chartDataCells,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> pageCellLookup,
         PrintChartTextMeasure measureText,
-        Sheet? dataSheet)
+        Sheet? dataSheet,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? liveSeries,
+        Func<int, string?>? liveNames)
     {
         var cellLookup = BuildCellLookup(chart, chartDataCells, pageCellLookup, dataSheet);
-        var categories = BuildCategories(chart, cellLookup);
-        if (BuildPieSeries(chart, cellLookup, categories) is not { } pieSeries)
+        var categories = ResolvePrintCategories(chart, cellLookup, liveSeries);
+        var pieSeries = liveSeries is { Count: > 0 } || chart.EmbeddedSeriesData is { Count: > 0 }
+            ? ResolvePrintSeries(chart, cellLookup, categories, liveSeries, liveNames).Select(series => (PrintedChartSeries?)series).FirstOrDefault()
+            : BuildPieSeries(chart, cellLookup, categories);
+        if (pieSeries is null || pieSeries.Value.Points.Count == 0)
             return;
+        var resolvedPieSeries = pieSeries.Value;
 
         var plotRect = EstimatePlotRect(chart, chartRect);
-        var legendEntries = pieSeries.Points
+        var legendEntries = resolvedPieSeries.Points
             .Select(point => new PrintedChartSeries(point.Category, point.Index, [point]))
             .ToList();
         AddLegendEntryOverlays(overlays, chart, workbookTheme, chartRect, legendEntries, measureText);
-        AddPieDataLabelOverlays(overlays, chart, workbookTheme, plotRect, pieSeries, measureText);
+        AddPieDataLabelOverlays(overlays, chart, workbookTheme, plotRect, resolvedPieSeries, measureText);
     }
 
     private static PrintedChartSeries? BuildPieSeries(
@@ -212,20 +301,21 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellLookup,
         IReadOnlyList<string> categories)
     {
-        var valueColumns = ChartTypeSupport.GetYAxisValueColumns(chart);
+        var valueColumns = GetOverlayValueColumns(chart);
         if (valueColumns.Count == 0)
             return null;
 
         var valueColumn = valueColumns[0];
-        var dataStartRow = chart.FirstRowIsHeader ? chart.DataRange.Start.Row + 1 : chart.DataRange.Start.Row;
-        if (dataStartRow > chart.DataRange.End.Row)
+        var dataStartRow = GetDataStartRow(chart);
+        var endRow = GetLogicalEndRow(chart);
+        if (dataStartRow > endRow)
             return null;
 
         var points = new List<PrintedChartPoint>();
         var pointIndex = 0;
-        for (var row = dataStartRow; row <= chart.DataRange.End.Row; row++, pointIndex++)
+        for (var row = dataStartRow; row <= endRow; row++, pointIndex++)
         {
-            if (!cellLookup.TryGetValue((row, valueColumn), out var cell) ||
+            if (!TryGetLogicalCell(chart, cellLookup, row, valueColumn, out var cell) ||
                 !TryGetNumericValue(cell, out var value))
             {
                 continue;
@@ -251,12 +341,10 @@ public static class PrintChartTextOverlayPlanner
     /// (<c>ViewportService.BuildRowMetrics</c> deliberately keeps those in <c>ViewportModel.Cells</c>,
     /// the WPF <c>PrintRenderer</c> seed) and -- in the portable page-model path -- every cell of the
     /// chart's DataRange, hidden or not (<c>PageContentRenderModelBuilder.BuildChartCellLookup</c>).
-    /// <paramref name="chartDataCells"/> already honors <see cref="ChartModel.ShowDataInHiddenRowsAndColumns"/>,
-    /// but it does so by OMITTING hidden cells (<c>ViewportService.BuildChartDataCells</c>), and an
-    /// omission silently falls through to the un-filtered page value rather than suppressing it -- so
-    /// without the filter below, printed/exported data labels, tick labels and legend entries can show
-    /// hidden-row/column data that the on-screen chart suppresses. Filtering the page seed with the same
-    /// predicate <c>BuildChartDataCells</c> uses closes that for every seed source at once.
+    /// <paramref name="chartDataCells"/> is a de-duplicated union over visible charts. It omits hidden
+    /// cells for charts that suppress them, but a permissive sibling can add those same cells back to
+    /// the union. Apply the current chart's own hidden-row/column rule both to the page seed and to every
+    /// union entry so labels, ticks, and legends cannot inherit a sibling chart's setting.
     /// </summary>
     private static Dictionary<(uint Row, uint Col), DisplayCell> BuildCellLookup(
         ChartModel chart,
@@ -290,6 +378,13 @@ public static class PrintChartTextOverlayPlanner
             if (cell.SheetId != sheetId)
                 continue;
 
+            if (!chart.ShowDataInHiddenRowsAndColumns &&
+                dataSheet is not null && dataSheet.Id == sheetId &&
+                (dataSheet.IsRowEffectivelyHidden(cell.Row) || dataSheet.IsColEffectivelyHidden(cell.Col)))
+            {
+                continue;
+            }
+
             lookup[(cell.Row, cell.Col)] = new DisplayCell(
                 cell.Row,
                 cell.Col,
@@ -303,20 +398,101 @@ public static class PrintChartTextOverlayPlanner
         return lookup;
     }
 
+    private static IReadOnlyList<string> ResolvePrintCategories(
+        ChartModel chart, IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> lookup,
+        IReadOnlyDictionary<int, ChartSeriesValueData>? liveSeries)
+    {
+        var live = liveSeries?.Values.FirstOrDefault(value => value.SourceVisible && value.Categories is { Count: > 0 });
+        if (live?.Categories is not { } categories)
+        {
+            if (chart.EmbeddedSeriesData is { Count: > 0 } cached &&
+                !ChartLayoutRequestBuilder.CanDataRangeRepresentEmbeddedSeries(chart, cached))
+                return cached.OrderByDescending(series => series.Categories.Count).First().Categories;
+            return BuildCategories(chart, lookup);
+        }
+        return live.VisiblePointIndexes is { } visible
+            ? visible.Where(index => index < categories.Count).Select(index => categories[index]).ToArray()
+            : categories;
+    }
+
+    private static IReadOnlyList<PrintedChartSeries> ResolvePrintSeries(
+        ChartModel chart, IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> lookup,
+        IReadOnlyList<string> categories, IReadOnlyDictionary<int, ChartSeriesValueData>? liveSeries,
+        Func<int, string?>? liveNames)
+    {
+        var stored = BuildSeries(chart, lookup, categories).ToDictionary(series => series.Index);
+        if (chart.EmbeddedSeriesData is { Count: > 0 } cached &&
+            (!ChartLayoutRequestBuilder.CanDataRangeRepresentEmbeddedSeries(chart, cached) || stored.Count == 0))
+        {
+            stored.Clear();
+            foreach (var item in cached)
+            {
+                var points = item.Values.Select((value, index) => (value, index))
+                    .Where(point => point.value is { } value && double.IsFinite(value))
+                    .Select(point => new PrintedChartPoint(
+                        point.index < item.Categories.Count ? item.Categories[point.index]
+                            : (point.index + 1).ToString(CultureInfo.InvariantCulture),
+                        point.index, point.value!.Value)).ToArray();
+                if (points.Length > 0)
+                    stored[item.SeriesIndex] = new PrintedChartSeries(item.SeriesName ?? $"Series {item.SeriesIndex + 1}", item.SeriesIndex, points);
+            }
+        }
+        if (liveSeries is not null)
+        {
+            foreach (var (index, live) in liveSeries)
+            {
+                if (!live.SourceVisible)
+                {
+                    stored.Remove(index);
+                    continue;
+                }
+                if (live.Values is not { } values)
+                    continue;
+
+                var visible = live.VisiblePointIndexes?.ToHashSet();
+                var points = new List<PrintedChartPoint>();
+                var plotIndex = 0;
+                for (var point = 0; point < values.Count; point++)
+                {
+                    if (visible is not null && !visible.Contains(point))
+                        continue;
+                    var currentIndex = plotIndex++;
+                    if (values[point] is not { } value || !double.IsFinite(value))
+                        continue;
+                    var labels = live.Categories;
+                    var label = labels is not null && point < labels.Count ? labels[point]
+                        : currentIndex < categories.Count ? categories[currentIndex]
+                        : (currentIndex + 1).ToString(CultureInfo.InvariantCulture);
+                    points.Add(new PrintedChartPoint(label, currentIndex, value));
+                }
+                var name = liveNames?.Invoke(index) ?? live.Name ??
+                    (stored.TryGetValue(index, out var previous) ? previous.Name : $"Series {index + 1}");
+                if (points.Count == 0)
+                    stored.Remove(index);
+                else
+                    stored[index] = new PrintedChartSeries(name, index, points);
+            }
+        }
+        return stored.Values.OrderBy(series => series.Index)
+            .Select(series => liveNames?.Invoke(series.Index) is { Length: > 0 } name
+                ? series with { Name = name } : series).ToArray();
+    }
+
     private static IReadOnlyList<string> BuildCategories(
         ChartModel chart,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellLookup)
     {
-        var dataStartRow = chart.FirstRowIsHeader ? chart.DataRange.Start.Row + 1 : chart.DataRange.Start.Row;
-        if (dataStartRow > chart.DataRange.End.Row)
+        var dataStartRow = GetDataStartRow(chart);
+        var endRow = GetLogicalEndRow(chart);
+        if (dataStartRow > endRow)
             return [];
 
         var categories = new List<string>();
-        for (var row = dataStartRow; row <= chart.DataRange.End.Row; row++)
+        for (var row = dataStartRow; row <= endRow; row++)
         {
             var fallback = (categories.Count + 1).ToString(CultureInfo.InvariantCulture);
             if (!chart.FirstColIsCategories ||
-                !cellLookup.TryGetValue((row, chart.DataRange.Start.Col), out var cell) ||
+                !TryGetLogicalCell(chart, cellLookup, row, chart.DataRange.Start.Col, out var cell) ||
                 string.IsNullOrWhiteSpace(cell.DisplayText))
             {
                 categories.Add(fallback);
@@ -334,19 +510,25 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellLookup,
         IReadOnlyList<string> categories)
     {
-        var dataStartRow = chart.FirstRowIsHeader ? chart.DataRange.Start.Row + 1 : chart.DataRange.Start.Row;
-        if (dataStartRow > chart.DataRange.End.Row)
+        var dataStartRow = GetDataStartRow(chart);
+        var endRow = GetLogicalEndRow(chart);
+        if (dataStartRow > endRow)
             return [];
 
         var seriesList = new List<PrintedChartSeries>();
-        foreach (var column in ChartTypeSupport.GetYAxisValueColumns(chart))
+        var columns = GetOverlayValueColumns(chart);
+        var seriesColumns = chart.SeriesInRows || columns.Count == 0
+            ? columns.Select((column, index) => new ChartSeriesColumn(index, column)).ToArray()
+            : ChartSeriesColumnPolicy.GetCurrentSeriesColumns(chart, columns[0], columns[^1]);
+        foreach (var mapping in seriesColumns)
         {
-            var seriesIndex = seriesList.Count;
+            var column = mapping.Column;
+            var seriesIndex = mapping.SeriesIndex;
             var points = new List<PrintedChartPoint>();
             var pointIndex = 0;
-            for (var row = dataStartRow; row <= chart.DataRange.End.Row; row++, pointIndex++)
+            for (var row = dataStartRow; row <= endRow; row++, pointIndex++)
             {
-                if (!cellLookup.TryGetValue((row, column), out var cell) ||
+                if (!TryGetLogicalCell(chart, cellLookup, row, column, out var cell) ||
                     !TryGetNumericValue(cell, out var value))
                 {
                     continue;
@@ -377,13 +559,54 @@ public static class PrintChartTextOverlayPlanner
         int seriesIndex)
     {
         if (chart.FirstRowIsHeader &&
-            cellLookup.TryGetValue((chart.DataRange.Start.Row, column), out var header) &&
+            TryGetLogicalCell(chart, cellLookup, chart.DataRange.Start.Row, column, out var header) &&
             !string.IsNullOrWhiteSpace(header.DisplayText))
         {
             return header.DisplayText.Trim();
         }
 
         return string.Create(CultureInfo.InvariantCulture, $"Series {seriesIndex + 1}");
+    }
+
+    private static uint GetDataStartRow(ChartModel chart) =>
+        chart.FirstRowIsHeader ? chart.DataRange.Start.Row + 1 : chart.DataRange.Start.Row;
+
+    private static uint GetLogicalEndRow(ChartModel chart) =>
+        chart.SeriesInRows
+            ? chart.DataRange.Start.Row + (chart.DataRange.End.Col - chart.DataRange.Start.Col)
+            : chart.DataRange.End.Row;
+
+    private static IReadOnlyList<uint> GetOverlayValueColumns(ChartModel chart)
+    {
+        if (!chart.SeriesInRows)
+            return ChartTypeSupport.GetYAxisValueColumns(chart);
+
+        var startColumn = chart.DataRange.Start.Col + (chart.FirstColIsCategories ? 1u : 0u);
+        if (startColumn > chart.DataRange.Start.Col + (chart.DataRange.End.Row - chart.DataRange.Start.Row))
+            return [];
+
+        var endColumn = chart.DataRange.Start.Col + (chart.DataRange.End.Row - chart.DataRange.Start.Row);
+        var columns = new List<uint>();
+        for (var column = startColumn; column <= endColumn; column++)
+            columns.Add(column);
+        return columns;
+    }
+
+    private static bool TryGetLogicalCell(
+        ChartModel chart,
+        IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> cellLookup,
+        uint row,
+        uint column,
+        out DisplayCell cell)
+    {
+        var address = chart.SeriesInRows
+            ? ChartRenderPolicyPlanner.TransposeCoordinate(
+                row,
+                column,
+                chart.DataRange.Start.Row,
+                chart.DataRange.Start.Col)
+            : (row, column);
+        return cellLookup.TryGetValue(address, out cell);
     }
 
     private static bool TryGetNumericValue(DisplayCell cell, out double value)
@@ -472,15 +695,13 @@ public static class PrintChartTextOverlayPlanner
 
         var legendEntries = series
             .Where(item => !IsLegendEntryDeleted(chart, item.Index))
-            .Select(item => item.Name)
-            .Where(text => !string.IsNullOrWhiteSpace(text))
+            .Where(item => !string.IsNullOrWhiteSpace(item.Name))
             .Take(MaxLegendEntries)
             .ToList();
         if (legendEntries.Count == 0)
             return;
 
-        var fontSize = NormalizeFontSize(chart.LegendFontSize, chart.ChartDefaultFontSize);
-        var color = ResolveLegendOverlayColor(chart, workbookTheme);
+        var fontSize = legendEntries.Max(entry => ChartLegendTextStyle.FontSize(chart, ChartLegendTextStyle.Entry(chart, entry.Index)));
         var lineHeight = Math.Max(fontSize + 2, fontSize * 1.25);
         var inset = Math.Min(8, Math.Max(3, chartRect.Width / 40));
         if (chart.LegendPosition is ChartLegendPosition.Top or ChartLegendPosition.Bottom)
@@ -491,7 +712,11 @@ public static class PrintChartTextOverlayPlanner
                 : chartRect.Bottom - lineHeight - inset;
             for (var i = 0; i < legendEntries.Count; i++)
             {
-                var bounded = BoundOverlayText(legendEntries[i], maxItemWidth - 4, fontSize, measureText);
+                var entry = legendEntries[i];
+                var format = ChartLegendTextStyle.Entry(chart, entry.Index);
+                var entrySize = ChartLegendTextStyle.FontSize(chart, format);
+                var color = ToPresentationColor(ChartLegendTextStyle.Color(chart, workbookTheme, format) ?? ResolveDefaultOverlayColor(chart, workbookTheme));
+                var bounded = BoundOverlayText(entry.Name, maxItemWidth - 4, entrySize, measureText);
                 if (bounded.Length == 0)
                     continue;
 
@@ -499,10 +724,11 @@ public static class PrintChartTextOverlayPlanner
                     bounded,
                     chartRect.Left + inset + i * maxItemWidth,
                     y,
-                    fontSize,
+                    entrySize,
                     color,
                     rotationDegrees: 0,
-                    role: PrintChartTextOverlayRole.LegendEntry));
+                    role: PrintChartTextOverlayRole.LegendEntry) with
+                { Bold = ChartLegendTextStyle.Bold(chart, format), Italic = ChartLegendTextStyle.Italic(chart, format) });
             }
 
             return;
@@ -515,7 +741,11 @@ public static class PrintChartTextOverlayPlanner
         var yStart = chartRect.Top + Math.Max(30, chartRect.Height * 0.24);
         for (var i = 0; i < legendEntries.Count; i++)
         {
-            var bounded = BoundOverlayText(legendEntries[i], legendWidth, fontSize, measureText);
+            var entry = legendEntries[i];
+            var format = ChartLegendTextStyle.Entry(chart, entry.Index);
+            var entrySize = ChartLegendTextStyle.FontSize(chart, format);
+            var color = ToPresentationColor(ChartLegendTextStyle.Color(chart, workbookTheme, format) ?? ResolveDefaultOverlayColor(chart, workbookTheme));
+            var bounded = BoundOverlayText(entry.Name, legendWidth, entrySize, measureText);
             if (bounded.Length == 0)
                 continue;
 
@@ -523,22 +753,17 @@ public static class PrintChartTextOverlayPlanner
                 bounded,
                 x,
                 yStart + i * lineHeight,
-                fontSize,
+                entrySize,
                 color,
                 rotationDegrees: 0,
-                role: PrintChartTextOverlayRole.LegendEntry));
+                role: PrintChartTextOverlayRole.LegendEntry) with
+            { Bold = ChartLegendTextStyle.Bold(chart, format), Italic = ChartLegendTextStyle.Italic(chart, format) });
         }
     }
 
     private static bool IsLegendEntryDeleted(ChartModel chart, int index)
     {
-        foreach (var entry in chart.LegendEntries)
-        {
-            if (entry.Index == index)
-                return entry.IsDeleted == true;
-        }
-
-        return false;
+        return ChartLegendTextStyle.Entry(chart, index)?.IsDeleted == true;
     }
 
     private static void AddValueAxisTickLabelOverlays(
@@ -765,11 +990,6 @@ public static class PrintChartTextOverlayPlanner
         IReadOnlyList<PrintedChartSeries> series,
         PrintChartTextMeasure measureText)
     {
-        if (!chart.ShowDataLabels || chart.ShowDataLabelPercentage)
-            return;
-
-        var fontSize = NormalizeFontSize(chart.DataLabelFontSize, chart.ChartDefaultFontSize);
-        var color = ResolveDataLabelOverlayColor(chart, workbookTheme);
         var pointCount = Math.Max(1, series.Max(item => item.Points.Count == 0 ? 0 : item.Points.Max(point => point.Index) + 1));
         var seriesCount = Math.Max(1, series.Count);
         var labelCount = 0;
@@ -778,10 +998,16 @@ public static class PrintChartTextOverlayPlanner
             var offset = (item.Index - (seriesCount - 1) / 2.0) * Math.Min(10, plotRect.Width / Math.Max(1, pointCount * seriesCount + 1));
             foreach (var point in item.Points)
             {
+                var (seriesFormat, pointFormat) = GetDataLabelFormats(chart, item.Index, point.Index);
+                var rangeLabel = chart.RangeDataLabels.FirstOrDefault(label => label.SeriesIndex == item.Index && label.PointIndex == point.Index);
+                if (!ShouldPrintLabel(chart, item.Index, point.Index, rangeLabel, seriesFormat, pointFormat))
+                    continue;
                 if (labelCount++ >= MaxDataLabelOverlays)
                     return;
 
-                var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value);
+                var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, item.Index, point.Index);
+                var color = ResolveDataLabelOverlayColor(chart, workbookTheme, seriesFormat, pointFormat);
+                var text = rangeLabel?.Text ?? ChartDataLabelTextPlanner.FormatDataLabel(chart, item.Name, point.Category, point.Value, seriesFormat, pointFormat);
                 var bounded = BoundOverlayText(text, 86, fontSize, measureText);
                 if (bounded.Length == 0)
                     continue;
@@ -812,34 +1038,33 @@ public static class PrintChartTextOverlayPlanner
         PrintedChartSeries pieSeries,
         PrintChartTextMeasure measureText)
     {
-        if (!chart.ShowDataLabels)
-            return;
-
         var total = 0d;
         foreach (var point in pieSeries.Points)
             total += Math.Max(0, point.Value);
         if (total <= 0)
             return;
 
-        var fontSize = NormalizeFontSize(chart.DataLabelFontSize, chart.ChartDefaultFontSize);
-        var color = ResolveDataLabelOverlayColor(chart, workbookTheme);
         var maxWidth = Math.Max(42, Math.Min(110, plotRect.Width * 0.42));
         var accumulatedAngle = chart.FirstSliceAngle;
         var labelCount = 0;
         foreach (var point in pieSeries.Points)
         {
-            if (labelCount++ >= MaxDataLabelOverlays)
-                return;
-
             var positiveValue = Math.Max(0, point.Value);
             var sweep = positiveValue / total * 360.0;
             var midAngle = accumulatedAngle + sweep / 2.0;
             accumulatedAngle += sweep;
 
-            var value = ChartDataLabelTextPlanner.ShouldRenderPercentageLabels(chart)
-                ? point.Value / total
-                : point.Value;
-            var text = ChartDataLabelTextPlanner.FormatDataLabel(chart, pieSeries.Name, point.Category, value);
+            var (seriesFormat, pointFormat) = GetDataLabelFormats(chart, pieSeries.Index, point.Index);
+            var rangeLabel = chart.RangeDataLabels.FirstOrDefault(label => label.SeriesIndex == pieSeries.Index && label.PointIndex == point.Index);
+            if (!ShouldPrintLabel(chart, pieSeries.Index, point.Index, rangeLabel, seriesFormat, pointFormat))
+                continue;
+            if (labelCount++ >= MaxDataLabelOverlays)
+                return;
+
+            var fontSize = ChartDataLabelTextPlanner.ResolveFontSize(chart, pieSeries.Index, point.Index);
+            var color = ResolveDataLabelOverlayColor(chart, workbookTheme, seriesFormat, pointFormat);
+            var text = rangeLabel?.Text ?? ChartDataLabelTextPlanner.FormatPieDataLabel(
+                chart, pieSeries.Name, point.Category, point.Value, positiveValue / total, seriesFormat, pointFormat);
             var bounded = BoundOverlayText(text, maxWidth, fontSize, measureText);
             if (bounded.Length == 0)
                 continue;
@@ -1007,14 +1232,9 @@ public static class PrintChartTextOverlayPlanner
             chart.ResolveChartTitleTextColor(workbookTheme) ??
             ResolveDefaultOverlayColor(chart, workbookTheme));
 
-    private static PresentationRgb ResolveAxisTitleOverlayColor(ChartModel chart, WorkbookTheme workbookTheme) =>
+    private static PresentationRgb ResolveAxisTitleOverlayColor(ChartModel chart, WorkbookTheme workbookTheme, bool horizontal, bool secondary = false) =>
         ToPresentationColor(
-            chart.ResolveAxisTitleTextColor(workbookTheme) ??
-            ResolveDefaultOverlayColor(chart, workbookTheme));
-
-    private static PresentationRgb ResolveLegendOverlayColor(ChartModel chart, WorkbookTheme workbookTheme) =>
-        ToPresentationColor(
-            chart.ResolveLegendTextColor(workbookTheme) ??
+            ChartAxisTitleStyle.Color(chart, workbookTheme, horizontal, secondary) ??
             ResolveDefaultOverlayColor(chart, workbookTheme));
 
     private static PresentationRgb ResolveXAxisLabelOverlayColor(ChartModel chart, WorkbookTheme workbookTheme) =>
@@ -1027,8 +1247,25 @@ public static class PrintChartTextOverlayPlanner
             chart.ResolveYAxisLabelTextColor(workbookTheme) ??
             ResolveDefaultOverlayColor(chart, workbookTheme));
 
-    private static PresentationRgb ResolveDataLabelOverlayColor(ChartModel chart, WorkbookTheme workbookTheme) =>
+    private static bool ShouldPrintLabel(
+        ChartModel chart, int seriesIndex, int pointIndex, ChartRangeDataLabel? rangeLabel,
+        ChartSeriesDataLabelFormat? series, ChartPointDataLabelFormat? point) =>
+        rangeLabel is null
+            ? ChartDataLabelTextPlanner.ShouldRenderLabel(chart, seriesIndex, pointIndex)
+            : !string.IsNullOrEmpty(rangeLabel.Text) && point?.IsDeleted != true &&
+              (series?.IsDeleted != true || point?.IsDeleted == false || !string.IsNullOrEmpty(point?.CustomTextXml));
+
+    private static (ChartSeriesDataLabelFormat? Series, ChartPointDataLabelFormat? Point) GetDataLabelFormats(
+        ChartModel chart, int seriesIndex, int pointIndex) =>
+        (chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == seriesIndex),
+         chart.PointDataLabelFormats.LastOrDefault(format => format.SeriesIndex == seriesIndex && format.PointIndex == pointIndex));
+
+    private static PresentationRgb ResolveDataLabelOverlayColor(
+        ChartModel chart, WorkbookTheme workbookTheme,
+        ChartSeriesDataLabelFormat? series = null, ChartPointDataLabelFormat? point = null) =>
         ToPresentationColor(
+            point?.ResolveTextColor(workbookTheme) ??
+            series?.ResolveTextColor(workbookTheme) ??
             chart.ResolveDataLabelTextColor(workbookTheme) ??
             ResolveDefaultOverlayColor(chart, workbookTheme));
 

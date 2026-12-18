@@ -18,14 +18,16 @@ public static partial class XlsxChartPartReader
             return false;
 
         var stockSeriesCount = stockCharts.Sum(plotChart => plotChart.Elements(ChartNs + "ser").Count());
+        chart.StockPriceSeriesIndexes = stockCharts.SelectMany(plotChart => plotChart.Elements(ChartNs + "ser"))
+            .Select((series, index) => XlsxChartSeriesRangeReader.ReadSeriesIndex(series, index)).ToList();
         var volumeRanges = new List<GridRange>();
-        foreach (var series in barCharts.SelectMany(plotChart => plotChart.Elements(ChartNs + "ser")))
+        var volumeSeries = barCharts.SelectMany(plotChart => plotChart.Elements(ChartNs + "ser")).ToList();
+        chart.StockVolumeNameFormula = volumeSeries.Count > 0
+            ? XlsxChartSeriesRangeReader.ReadFirstFormula(volumeSeries[0], "tx") : null;
+        var hasVolumeSeries = volumeSeries.Count > 0;
+        foreach (var series in volumeSeries)
         {
-            foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-            {
-                if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                    volumeRanges.Add(range);
-            }
+            volumeRanges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
         }
 
         if (volumeRanges.Count > 0)
@@ -35,7 +37,10 @@ public static partial class XlsxChartPartReader
             chart.DataRange = XlsxChartSeriesRangeReader.UnionRanges(ranges);
         }
 
-        chart.StockSubtype = (volumeRanges.Count > 0, stockSeriesCount >= 4) switch
+        // The presence of the companion bar-chart series defines a volume-stock chart. Its source
+        // formula may be external or otherwise unresolved even when the OOXML still carries a usable
+        // numeric cache, so do not make subtype detection depend on successfully parsing its range.
+        chart.StockSubtype = (hasVolumeSeries, stockSeriesCount >= 4) switch
         {
             (true, true) => StockChartSubtype.VolumeOpenHighLowClose,
             (true, false) => StockChartSubtype.VolumeHighLowClose,
@@ -43,8 +48,60 @@ public static partial class XlsxChartPartReader
             _ => StockChartSubtype.HighLowClose
         };
 
+        var priceSeries = stockCharts.SelectMany(plot => plot.Elements(ChartNs + "ser")).ToList();
+        var dimensions = new List<StockChartDimension>();
+        if (hasVolumeSeries) dimensions.Add(StockChartDimension.Volume);
+        if (stockSeriesCount >= 4) dimensions.Add(StockChartDimension.Open);
+        dimensions.AddRange([StockChartDimension.High, StockChartDimension.Low, StockChartDimension.Close]);
+        var references = new List<ChartStockDataReference>();
+        var allDimensions = hasVolumeSeries ? volumeSeries.Take(1).Concat(priceSeries).ToList() : priceSeries;
+        if (allDimensions.Count == dimensions.Count)
+        {
+            for (var i = 0; i < dimensions.Count; i++)
+            {
+                var series = allDimensions[i];
+                var values = XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val");
+                if (values is null) break;
+                references.Add(new(dimensions[i], XlsxChartSeriesRangeReader.ReadSeriesIndex(series, i), values,
+                    XlsxChartSeriesRangeReader.ReadFirstFormula(series, "tx"),
+                    XlsxChartSeriesRangeReader.ReadFirstFormula(series, "cat"),
+                    series.Element(ChartNs + "tx")?.Descendants(ChartNs + "v").FirstOrDefault()?.Value,
+                    ReadStockCache(series, "val"), ReadStockCache(series, "cat")));
+            }
+            if (references.Count == dimensions.Count)
+                chart.StockDataReferences = references;
+        }
+
+        if (hasVolumeSeries && chart.EmbeddedSeriesData is { Count: > 0 })
+        {
+            // A volume-stock chart is a combo plot: the OHLC values live in <c:stockChart>, while
+            // volume is a separate <c:barChart> series. Preserve its cache alongside the stock
+            // dimensions so charts whose source references cannot be resolved still render volume
+            // bars instead of silently degrading to an OHLC-only chart.
+            var embeddedVolume = XlsxChartSeriesRangeReader.TryReadEmbeddedSeriesData(volumeSeries, sheetId)
+                ?? XlsxChartSeriesRangeReader.TryReadCrossSheetEmbeddedData(volumeSeries, sheetId, sheetNameResolver);
+            if (embeddedVolume is { Count: > 0 } && embeddedVolume[0].Values.Count > 0)
+            {
+                chart.StockVolumeSeriesXml = volumeSeries[0].ToString(SaveOptions.DisableFormatting);
+                chart.EmbeddedSeriesData =
+                [
+                    chart.EmbeddedSeriesData[0] with
+                    {
+                        StockVolumeValues = embeddedVolume[0].Values,
+                        StockVolumeName = embeddedVolume[0].SeriesName
+                    },
+                    .. chart.EmbeddedSeriesData.Skip(1),
+                ];
+            }
+        }
+
         return true;
     }
+
+    private static string? ReadStockCache(XElement series, string container) =>
+        series.Element(ChartNs + container)?.Descendants()
+            .FirstOrDefault(element => element.Name == ChartNs + "numCache" || element.Name == ChartNs + "strCache")
+            ?.ToString(SaveOptions.DisableFormatting);
 
     private static bool TryReadLineLikeChart(
         XDocument chartXml,
@@ -84,11 +141,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 // Secondary-axis membership follows the series' own <c:lineChart> value axis, so it
                 // is authoritative even for series index 0 — Excel allows Format Data Series >
@@ -99,6 +152,7 @@ public static partial class XlsxChartPartReader
                 if (XlsxChartSeriesFormatReader.TryReadSeriesLine(series, seriesIndex, out var format))
                     result.SeriesFormats.Add(format);
 
+                XlsxChartSeriesFormatReader.ApplyPiePointFills(series, seriesIndex, result);
                 XlsxChartDataLabelReader.ApplyPointDataLabels(series, seriesIndex, result);
                 XlsxChartTrendlineErrorBarReader.ApplyTrendline(series, result);
                 XlsxChartTrendlineErrorBarReader.ApplyErrorBars(series, result);
@@ -208,11 +262,7 @@ public static partial class XlsxChartPartReader
                 XlsxChartSeriesRangeReader.CaptureSeriesRoundTripMetadata(series, seriesIndex, result);
                 hasTitleRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "tx");
                 hasCategoryRange |= XlsxChartSeriesRangeReader.HasSeriesRangeFormula(series, "cat");
-                foreach (var formula in XlsxChartSeriesRangeReader.ReadSeriesRangeFormulas(series))
-                {
-                    if (XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range))
-                        ranges.Add(range);
-                }
+                ranges.AddRange(XlsxChartSeriesRangeReader.ReadSeriesSourceRanges(series, sheetId, sheetNameResolver));
 
                 // Secondary-axis membership follows the series' own <c:lineChart> value axis, so it
                 // is authoritative even for series index 0 — Excel allows Format Data Series >
@@ -223,6 +273,7 @@ public static partial class XlsxChartPartReader
                 if (XlsxChartSeriesFormatReader.TryReadSeriesLine(series, seriesIndex, out var format))
                     result.SeriesFormats.Add(format);
 
+                XlsxChartSeriesFormatReader.ApplyPiePointFills(series, seriesIndex, result);
                 XlsxChartDataLabelReader.ApplyPointDataLabels(series, seriesIndex, result);
                 XlsxChartTrendlineErrorBarReader.ApplyTrendline(series, result);
                 XlsxChartTrendlineErrorBarReader.ApplyErrorBars(series, result);

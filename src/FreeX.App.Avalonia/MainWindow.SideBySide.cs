@@ -15,16 +15,9 @@ namespace FreeX.App.Avalonia;
 // scroll application remain in this shell. _suppressScrollBroadcast is a local
 // re-entrancy guard that prevents the receiving window from echoing a native scroll event back.
 //
-// Scroll sync is hooked into the three places that change the viewport origin in the Avalonia shell:
-//   1. WorksheetScrollBar_ValueChanged (scrollbar drag / click)
-//   2. SheetScrollViewer_PointerWheelChanged (mouse-wheel pan)
-//   3. ApplyCellDragAutoScroll (captured selection drag)
-//
-// Each route refreshes the viewport and its scrollbar chrome. We broadcast via
-// BroadcastScrollOffsetToSideBySidePartner() from the local scroll handlers
-// after they update the session viewport.  The broadcast is suppressed when the partner is
-// applying an incoming scroll position to avoid infinite feedback loops.
-//
+// Scrollbar, wheel, drag and navigation routes broadcast changes to the viewport origin.
+// The receiving window suppresses broadcasts while applying an incoming position.
+
 // Window positioning uses SideBySideLayoutPlanner (Free.Shared.Shell) — the same WPF-free geometry
 // helper the WPF host uses — so the geometry behaviour is identical on all platforms.
 
@@ -130,6 +123,12 @@ public sealed partial class MainWindow : Window
             this,
             (Row: origin.TopRow, Column: origin.LeftCol),
             static (partner, offset) => partner.ApplySynchronizedScrollOffset(offset.Row, offset.Column));
+    }
+
+    private void BroadcastIfViewportChanged((uint TopRow, uint LeftCol) previousOrigin)
+    {
+        if (_session.ViewportOrigin != previousOrigin)
+            BroadcastScrollOffsetToSideBySidePartner();
     }
 
     private void ApplySynchronizedScrollOffset(uint row, uint col)

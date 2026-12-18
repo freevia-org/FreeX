@@ -16,6 +16,87 @@ public sealed class PortableXpsWriterCompatibilityTests
     private static readonly PdfPathContour Contour = new(new(1, 1), [PdfPathSegment.LineTo(new(20, 20))], false);
 
     [Fact]
+    public void HorizontallyShearedText_PreservesBaselineAndSkewsInPdfXpsAndSkia()
+    {
+        var text = new PdfText(40, 30, 50, PdfFontFace.Bold, Red, "H") { HorizontalShear = 0.4 };
+        var document = new PdfContentDocument([new PdfContentPage(200, 100, [text])]);
+        var pdf = Encoding.Latin1.GetString(PortablePdfWriter.WriteToBytes(document));
+        pdf.Should().Contain("1 0 0.4 1 40 30 Tm");
+        var options = new XpsWriterOptions(new XpsFontResource("Resources/Fonts/test.ttf", [1, 2, 3]));
+        using var archive = new ZipArchive(new MemoryStream(PortableXpsWriter.WriteToBytes(document, options)));
+        using var stream = archive.GetEntry("Documents/1/Pages/1.fpage")!.Open();
+        XElement.Load(stream).Descendants(Xps + "Glyphs").Single().Attribute("RenderTransform")!.Value
+            .Should().Be("1,0,-0.4,1,28,0");
+        using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, 72).Single());
+        double Center(int top, int bottom)
+        {
+            var xs = new List<int>();
+            for (var y = top; y < bottom; y++)
+            for (var x = 0; x < bitmap.Width; x++)
+            {
+                var pixel = bitmap.GetPixel(x, y);
+                if (pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100) xs.Add(x);
+            }
+            return xs.Average();
+        }
+        Center(32, 40).Should().BeGreaterThan(Center(55, 62) + 4);
+    }
+
+    [Fact]
+    public void TextShear_IsIndependentOfHorizontalScale()
+    {
+        static double SkewDisplacement(double scale)
+        {
+            var text = new PdfText(80, 30, 50, PdfFontFace.Bold, Red, "H") { HorizontalScale = scale, HorizontalShear = 0.4 };
+            static double Center(PdfText text, int top, int bottom)
+            {
+                var document = new PdfContentDocument([new PdfContentPage(500, 100, [text])]);
+                using var bitmap = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, 72).Single());
+                var xs = new List<int>();
+                for (var y = top; y < bottom; y++)
+                for (var x = 0; x < bitmap.Width; x++)
+                {
+                    var pixel = bitmap.GetPixel(x, y);
+                    if (pixel.Red > 150 && pixel.Green < 100 && pixel.Blue < 100) xs.Add(x);
+                }
+                return xs.Average();
+            }
+            double Shift(PdfText value) => Center(value, 32, 40) - Center(value, 55, 62);
+            return Shift(text) - Shift(text with { HorizontalShear = 0 });
+        }
+        SkewDisplacement(4).Should().BeApproximately(SkewDisplacement(1), 2);
+    }
+
+    [Fact]
+    public void HorizontallyScaledText_PreservesScaleInXpsAndPdf()
+    {
+        var text = new PdfText(20, 30, 12, PdfFontFace.Regular, Red, "Warp")
+        {
+            HorizontalScale = 1.5, StrokeColor = Blue, StrokeWidth = 0.5
+        };
+        var document = Document(text);
+        var options = new XpsWriterOptions(new XpsFontResource("Resources/Fonts/test.ttf", [1, 2, 3]));
+        using var archive = new ZipArchive(new MemoryStream(PortableXpsWriter.WriteToBytes(document, options)));
+        using var stream = archive.GetEntry("Documents/1/Pages/1.fpage")!.Open();
+        var glyphs = XElement.Load(stream).Descendants(Xps + "Glyphs").ToArray();
+        glyphs.Should().HaveCount(9);
+        glyphs.Should().OnlyContain(glyph => glyph.Attribute("RenderTransform") != null);
+        glyphs.Last().Attribute("RenderTransform")!.Value.Should().Be("1.5,0,0,1,-10,0");
+
+        using var scaled = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(document, 72).Single());
+        using var normal = SKBitmap.Decode(SkiaPdfWriter.RenderPagesToPng(Document(text with { HorizontalScale = 1 }), 72).Single());
+        static int RightEdge(SKBitmap bitmap)
+        {
+            var right = 0;
+            for (var y = 0; y < bitmap.Height; y++)
+            for (var x = 0; x < bitmap.Width; x++)
+                if (bitmap.GetPixel(x, y).Green < 150) right = Math.Max(right, x);
+            return right;
+        }
+        RightEdge(scaled).Should().BeGreaterThan(RightEdge(normal) + 10);
+    }
+
+    [Fact]
     public void GradientOnlyPaths_EmitFillAndStrokeBrushes()
     {
         var gradient = new PdfLinearGradient(0, 0, 20, 20, [new(0, Red), new(1, Blue)]);

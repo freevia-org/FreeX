@@ -64,6 +64,47 @@ public sealed class PasteOptionsTrackerTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void ChangingSheetGroup_PreventsReplacingTheOriginalPaste(bool initiallyGrouped)
+    {
+        var (session, first) = CreateSession();
+        var second = session.Workbook.AddSheet("Sheet2");
+        var tracker = new PasteOptionsTracker();
+        tracker.Update(session, session.SelectedRange);
+        if (initiallyGrouped)
+            session.SelectAllVisibleSheets();
+        var target = new CellAddress(first.Id, 3, 3);
+        session.SelectCell(target);
+        session.PasteExternalTextAtActiveCell("123").Success.Should().BeTrue();
+        tracker.Update(session, session.SelectedRange).Should().NotBeNull();
+        var version = session.UndoStackVersion;
+        if (initiallyGrouped)
+            session.UngroupSheets();
+        else
+            session.SelectAllVisibleSheets();
+
+        session.CanReplaceLastPaste.Should().BeFalse();
+        tracker.Update(session, session.SelectedRange).Should().BeNull();
+        session.UndoLastPasteForOptions().Success.Should().BeFalse();
+        session.UndoStackVersion.Should().Be(version);
+        first.GetValue(target).Should().Be(new NumberValue(123));
+    }
+
+    [Fact]
+    public void FirstRefreshAfterSelectionChange_UsesTheActualPastedRange()
+    {
+        var (session, sheet) = CreateSession();
+        var tracker = new PasteOptionsTracker();
+        tracker.Update(session, session.SelectedRange);
+        session.SelectCell(new CellAddress(sheet.Id, 3, 3));
+        session.PasteExternalTextAtActiveCell("1\t2").Success.Should().BeTrue();
+        var pasted = session.SelectedRange;
+        session.SelectCell(new CellAddress(sheet.Id, 10, 10));
+        tracker.Update(session, session.SelectedRange).Should().Be(pasted);
+    }
+
+    [Theory]
     [InlineData("Paste 4 Cells", true)]
     [InlineData("Paste Cell", true)]
     [InlineData("Paste Special", true)]

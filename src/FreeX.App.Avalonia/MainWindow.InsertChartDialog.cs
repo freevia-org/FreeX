@@ -29,7 +29,8 @@ public sealed partial class MainWindow
         ChartType ChartType,
         bool UseRecommendedLayout,
         ChartLineGrouping LineGrouping = ChartLineGrouping.Standard,
-        bool LineMarkers = false);
+        bool LineMarkers = false,
+        StockChartSubtype? StockSubtype = null);
 
     // WPF InsertChartDialog: a 660x430 outer window whose tab control is 310 high with 12px below it.
     private const double InsertChartDialogWidth = 660;
@@ -45,7 +46,7 @@ public sealed partial class MainWindow
         if (await ShowInsertChartDialogAsync(recommendations) is not { } choice)
             return;
 
-        InsertChartFromSelection(choice.ChartType, choice.LineGrouping, choice.LineMarkers);
+        InsertChartFromSelection(choice.ChartType, choice.LineGrouping, choice.LineMarkers, choice.StockSubtype);
     }
 
     // WPF PivotChartTypeDialog: a 640x410 outer window whose tab control is 290 high.
@@ -221,7 +222,8 @@ public sealed partial class MainWindow
                 chartType,
                 recommendedLayoutCheck.IsChecked == true,
                 allChartsOption?.LineGrouping ?? ChartLineGrouping.Standard,
-                allChartsOption?.LineMarkers == true));
+                allChartsOption?.LineMarkers == true,
+                allChartsOption?.StockSubtype));
         }
 
         okButton.Click += (_, _) => Accept();

@@ -161,7 +161,7 @@ public sealed class MacOsBundleMetadataTests
         workflow.Should().Contain("security import \"$certificate_path\"");
         workflow.Should().Contain("security set-key-partition-list");
         workflow.Should().Contain("security find-identity -v -p codesigning \"$keychain_path\" | grep -F \"$MACOS_DEVELOPER_ID_APPLICATION\"");
-        workflow.Should().Contain("codesign --force --deep --options runtime --timestamp --sign \"$MACOS_DEVELOPER_ID_APPLICATION\" \"$app\"");
+        workflow.Should().Contain("bash tools/packaging/Invoke-MacOsDeveloperIdSigning.sh \"$app\" \"$MACOS_DEVELOPER_ID_APPLICATION\" tools/packaging/macos/DeveloperId.entitlements");
         workflow.Should().Contain("codesign --force --deep --sign - \"$app\"");
         workflow.Should().Contain("xcrun notarytool submit \"$zip_path\"");
         workflow.Should().Contain("--output-format json | tee \"$notary_log\"");

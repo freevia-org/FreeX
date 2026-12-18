@@ -110,6 +110,84 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task MarkerBorders_UseSeriesAndPointOverridesBeforeLineStyle()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line, ShowLegend = false,
+                SeriesFormats = [new ChartSeriesFormat(0, StrokeColor: new CellColor(10, 20, 30),
+                    StrokeThickness: 2, MarkerStyle: ChartMarkerStyle.Circle,
+                    MarkerBorderColor: new CellColor(200, 30, 40), MarkerBorderThickness: 4)],
+                PointMarkerFormats = [new ChartPointMarkerFormat(0, 0,
+                    BorderColor: new CellColor(30, 200, 40), BorderThickness: 6)]
+            };
+            var request = BuildRequest(chart, ["A", "B", "C"], [Series(0, "S1", 1, 2, 3)]);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 300, 200);
+            var markers = canvas.Children.OfType<Ellipse>().OrderBy(Canvas.GetLeft).ToArray();
+            markers.Should().HaveCount(3);
+            ((global::Avalonia.Media.ISolidColorBrush)markers[0].Stroke!).Color
+                .Should().Be(global::Avalonia.Media.Color.FromRgb(30, 200, 40));
+            markers[0].StrokeThickness.Should().Be(6);
+            ((global::Avalonia.Media.ISolidColorBrush)markers[1].Stroke!).Color
+                .Should().Be(global::Avalonia.Media.Color.FromRgb(200, 30, 40));
+            markers[1].StrokeThickness.Should().Be(4);
+            var line = canvas.Children.OfType<Polyline>().Single();
+            ((global::Avalonia.Media.ISolidColorBrush)line.Stroke!).Color
+                .Should().Be(global::Avalonia.Media.Color.FromRgb(10, 20, 30));
+            line.StrokeThickness.Should().Be(2);
+
+            chart.ShowLegend = true;
+            var layout = ChartLayoutEngine.Layout(request);
+            var legend = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            layout.Legend.Position.Should().Be(ChartLegendPosition.Right);
+            layout.Legend.Entries.Single().HideSwatch.Should().BeFalse();
+            layout.Legend.Entries.Single().IsTrendline.Should().BeFalse();
+            layout.Legend.Entries.Single().SeriesIndex.Should().Be(0);
+            ChartStylePlanner.ResolveMarkerBorderColor(chart.SeriesFormats.Single(), WorkbookTheme.Office)
+                .Should().Be(new CellColor(200, 30, 40));
+            var swatch = layout.Legend.Entries.Single().SwatchRect;
+            var legendMarker = legend.Children.OfType<Ellipse>().Single(marker =>
+                Math.Abs(Canvas.GetLeft(marker) + marker.Width / 2 - (swatch.Left + swatch.Width / 2)) < 0.01 &&
+                Math.Abs(Canvas.GetTop(marker) + marker.Height / 2 - (swatch.Top + swatch.Height / 2)) < 0.01);
+            ((global::Avalonia.Media.ISolidColorBrush)legendMarker.Stroke!).Color
+                .Should().Be(global::Avalonia.Media.Color.FromRgb(200, 30, 40));
+            legendMarker.StrokeThickness.Should().Be(4);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Area)]
+    [InlineData(ChartType.StackedArea)]
+    [InlineData(ChartType.PercentStackedArea)]
+    public async Task AreaSeries_RespectNoFillNoLineAndDash(ChartType type)
+    {
+        await Session.Dispatch(() =>
+        {
+            Canvas Render(ChartSeriesFormat format)
+            {
+                var chart = new ChartModel { Type = type, ShowLegend = false, SeriesFormats = [format] };
+                var request = BuildRequest(chart, ["A", "B", "C"], [Series(0, "S1", 1, 2, 3)]);
+                return new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                    .Render(ChartLayoutEngine.Layout(request), 300, 200);
+            }
+
+            var noFill = Render(new ChartSeriesFormat(0, NoFill: true, DashStyle: ChartLineDashStyle.Dash))
+                .Children.OfType<Polygon>().Should().ContainSingle().Subject;
+            ((global::Avalonia.Media.ISolidColorBrush)noFill.Fill!).Color.A.Should().Be(0);
+            noFill.Stroke.Should().NotBeNull();
+            noFill.StrokeDashArray.Should().NotBeNull();
+
+            var noLine = Render(new ChartSeriesFormat(0, NoLine: true))
+                .Children.OfType<Polygon>().Should().ContainSingle().Subject;
+            noLine.Stroke.Should().BeNull();
+            ((global::Avalonia.Media.ISolidColorBrush)noLine.Fill!).Color.A.Should().BeGreaterThan(0);
+        }, CancellationToken.None);
+    }
+
     // ── G38: Area default stroke thickness matches Line/Radar (2px) ─────────
 
     [Fact]
@@ -157,4 +235,106 @@ public sealed class AvaloniaChartLineAreaDefaultsTests
                 "an explicit series StrokeThickness override must be honored for Area series");
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task Line_gap_splits_the_stroke_and_does_not_draw_a_marker_for_the_empty_cell()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                ShowLegend = false,
+                SeriesFormats = [new ChartSeriesFormat(SeriesIndex: 0, MarkerStyle: ChartMarkerStyle.Circle)],
+            };
+            var request = BuildRequest(chart, ["A", "B", "C", "D", "E"],
+                [Series(0, "S1", 1, 2, null, 4, 5)]);
+            var layout = ChartLayoutEngine.Layout(request);
+
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var segments = canvas.Children.OfType<Polyline>().ToList();
+
+            segments.Should().HaveCount(2, "the empty category must break the line into two finite strokes");
+            segments.Select(segment => segment.Points.Count).Should().Equal(2, 2);
+            segments.SelectMany(segment => segment.Points).Should().OnlyContain(point =>
+                double.IsFinite(point.X) && double.IsFinite(point.Y));
+            canvas.Children.OfType<Ellipse>().Should().HaveCount(4,
+                "the four populated cells have markers, while the blank cell has none");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Area_gap_keeps_each_finite_filled_run_and_leaves_the_empty_category_open()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Area, ShowLegend = false };
+            var request = BuildRequest(chart, ["A", "B", "C", "D", "E"],
+                [Series(0, "S1", 1, 2, null, 4, 5)]);
+            var layout = ChartLayoutEngine.Layout(request);
+
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var areas = canvas.Children.OfType<Polygon>().ToList();
+
+            areas.Should().HaveCount(2, "the blank category separates the two filled runs");
+            areas.Select(area => area.Points.Count).Should().Equal(4, 4);
+            areas.SelectMany(area => area.Points).Should().OnlyContain(point =>
+                double.IsFinite(point.X) && double.IsFinite(point.Y));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Smooth_line_gap_splits_the_sampled_curve_into_finite_strokes()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                ShowLegend = false,
+                SeriesFormats = [new ChartSeriesFormat(SeriesIndex: 0, Smooth: true)],
+            };
+            var request = BuildRequest(chart, ["A", "B", "C", "D", "E", "F", "G"],
+                [Series(0, "S1", 1, 2, 1, null, 3, 5, 4)]);
+            var layout = ChartLayoutEngine.Layout(request);
+
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var segments = canvas.Children.OfType<Polyline>().ToList();
+
+            segments.Should().HaveCount(2, "the sampled curve must preserve the blank-cell break");
+            segments.Should().OnlyContain(segment => segment.Points.Count > 3,
+                "both three-point runs should retain their smooth interpolated geometry");
+            segments.SelectMany(segment => segment.Points).Should().OnlyContain(point =>
+                double.IsFinite(point.X) && double.IsFinite(point.Y));
+        }, CancellationToken.None);
+    }
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task MinorGridlinesAreIndependentOfMinorTickMarks(bool showGridlines)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false,
+                YAxisMinimum = 0, YAxisMaximum = 20, YAxisMajorUnit = 10, YAxisMinorUnit = 5,
+                YAxisMinorTickStyle = ChartAxisTickStyle.Inside,
+                ShowYAxisMinorGridlines = showGridlines,
+                YAxisMinorGridlineColor = new CellColor(200, 30, 40),
+            };
+            var request = BuildRequest(chart, ["A", "B"], [Series(0, "S1", 5, 15)]);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 300, 200);
+            var lines = canvas.Children.OfType<Line>().ToArray();
+            lines.Any(line => line.Stroke is global::Avalonia.Media.ISolidColorBrush brush &&
+                brush.Color == global::Avalonia.Media.Color.FromRgb(200, 30, 40))
+                .Should().Be(showGridlines);
+            lines.Should().Contain(line =>
+                Math.Abs(Math.Abs(line.EndPoint.X - line.StartPoint.X) - 2.4) < 0.01 &&
+                Math.Abs(line.EndPoint.Y - line.StartPoint.Y) < 0.01,
+                "minor tick marks remain visible independently of gridlines");
+        }, CancellationToken.None);
+    }
+
 }

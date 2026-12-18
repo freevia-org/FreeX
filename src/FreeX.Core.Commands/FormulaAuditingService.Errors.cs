@@ -323,7 +323,7 @@ public static partial class FormulaAuditingService
             (!disabledCodes.Contains(FormulaOmitsAdjacentCellsErrorCode) &&
                 FormulaOmitsAdjacentCells(workbook, sheetId, address, cell)) ||
             (!disabledCodes.Contains(UnlockedFormulaCellsErrorCode) &&
-                IsUnlockedFormulaCell(workbook, cell)) ||
+                IsUnlockedFormulaCell(workbook, address, cell)) ||
             IsInvalidDataValidationEntry(workbook, sheetId, address, cell);
     }
 
@@ -440,7 +440,7 @@ public static partial class FormulaAuditingService
                         "The formula omits adjacent cells in the region.");
                 }
 
-                if (checkUnlockedFormulaCells && IsUnlockedFormulaCell(workbook, cell))
+                if (checkUnlockedFormulaCells && IsUnlockedFormulaCell(workbook, address, cell))
                 {
                     yield return new FormulaErrorIssue(
                         sheet.Id,
@@ -746,7 +746,7 @@ public static partial class FormulaAuditingService
 
             foreach (var (address, cell) in EnumerateFormulaIssueCandidates(sheet))
             {
-                if (cell.IgnoreFormulaError || !IsUnlockedFormulaCell(workbook, cell))
+                if (cell.IgnoreFormulaError || !IsUnlockedFormulaCell(workbook, address, cell))
                     continue;
 
                 yield return new FormulaErrorIssue(
@@ -770,8 +770,9 @@ public static partial class FormulaAuditingService
         }
     }
 
-    private static bool IsUnlockedFormulaCell(Workbook workbook, Cell cell) =>
-        cell.HasFormula && !workbook.GetStyle(cell.StyleId).Locked;
+    private static bool IsUnlockedFormulaCell(Workbook workbook, CellAddress address, Cell cell) =>
+        cell.HasFormula && workbook.GetSheet(address.Sheet) is { } sheet &&
+        !workbook.GetStyle(sheet.GetEffectiveStyleId(address.Row, address.Col)).Locked;
 
     private static bool FormulaOmitsAdjacentCells(Workbook workbook, SheetId sheetId, CellAddress self, Cell cell)
     {

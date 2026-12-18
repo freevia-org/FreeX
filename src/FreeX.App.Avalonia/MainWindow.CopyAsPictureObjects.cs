@@ -112,7 +112,7 @@ public sealed partial class MainWindow
             {
                 AddObjectPlaceholder(overlay, left, top, width, height,
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Chart", chart.Name, index), zoomFactor,
-                    $"ScreenPicturePlaceholderChart{chart.Id:N}");
+                    $"ScreenPicturePlaceholderChart{chart.Id:N}", new(SelectionPaneObjectKind.Chart, chart.Id));
             }
             index++;
         }
@@ -152,12 +152,38 @@ public sealed partial class MainWindow
                 AddObjectPlaceholder(overlay, drawingObject.Left, drawingObject.Top, width, height,
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
                     zoomFactor,
-                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}");
+                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}", new(drawingObject.Kind, drawingObject.Id));
             }
         }
 
+        var oleIndex = 0;
+        foreach (var ole in sheet.OleObjects)
+        {
+            oleIndex++;
+            if (!ole.IsVisible || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null ||
+                !TryResolveDrawingAnchorBounds(sheet, viewport, anchor, showHeadings: false, zoomFactor,
+                    wholeCells: false, minimumWidth: 1, minimumHeight: 1, out var bounds))
+                continue;
+
+            AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
+                bounds.Width / zoomFactor, bounds.Height / zoomFactor,
+                DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Object", ole.FileName ?? ole.ShapeName ?? ole.ProgId, oleIndex),
+                zoomFactor, $"ScreenPicturePlaceholderOleObject{ole.Id:N}", new(SelectionPaneObjectKind.OleObject, ole.Id));
+        }
+
+        // Match the worksheet stacking order for the same objects in the captured range.
+        if (sheet.DrawingObjectZOrder.Count > 0)
+        {
+            var ordered = overlay.Children.Where(child => child.Tag is DrawingObjectZOrderEntry)
+                .ToDictionary(child => (DrawingObjectZOrderEntry)child.Tag!, child => child);
+            foreach (var child in ordered.Values)
+                overlay.Children.Remove(child);
+            AddObjectsInRecordedZOrder(overlay, sheet, ordered);
+        }
+
+        var nativeFilters = SlicerTimelinePanePlanner.GetNativeVisualFilters(_session.Workbook, _session.ActiveSheet);
         index = 1;
-        foreach (var slicer in _session.Workbook.Slicers)
+        foreach (var slicer in nativeFilters.Slicers)
         {
             if (slicer.DrawingAnchor is { } anchor &&
                 TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
@@ -178,7 +204,7 @@ public sealed partial class MainWindow
         }
 
         index = 1;
-        foreach (var timeline in _session.Workbook.Timelines)
+        foreach (var timeline in nativeFilters.Timelines)
         {
             if (timeline.DrawingAnchor is { } anchor &&
                 TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
@@ -231,7 +257,8 @@ public sealed partial class MainWindow
         double height,
         string label,
         double zoomFactor,
-        string automationId)
+        string automationId,
+        DrawingObjectZOrderEntry? order = null)
     {
         width = Math.Max(24, width * zoomFactor);
         height = Math.Max(18, height * zoomFactor);
@@ -244,6 +271,8 @@ public sealed partial class MainWindow
             IsHitTestVisible = false,
         };
         AutomationProperties.SetAutomationId(bounds, automationId);
+        if (order is { } entry)
+            bounds.Tag = entry;
         var placeholder = new Border
         {
             Width = width,
@@ -327,7 +356,7 @@ public sealed partial class MainWindow
         // selected range's top-left, so translate charts into that local frame before clipping.
         var originLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, plan.Range.Start.Col - 1);
         var originTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, plan.Range.Start.Row - 1);
-        var accessors = new Dictionary<SheetId, ChartLayoutRequestBuilder.ChartCellValueAccessor>();
+        var accessors = new Dictionary<(SheetId SheetId, bool IncludeHidden), ChartLayoutRequestBuilder.ChartCellValueAccessor>();
 
         foreach (var chart in sheet.Charts)
         {
@@ -340,20 +369,29 @@ public sealed partial class MainWindow
             var plotArea = new PlotRect(inset, inset, Math.Max(1, width - (2 * inset)), Math.Max(1, height - (2 * inset)));
 
             var sourceSheetId = chart.DataRange.Start.Sheet;
-            if (!accessors.TryGetValue(sourceSheetId, out var accessor))
+            var accessorKey = (sourceSheetId, chart.ShowDataInHiddenRowsAndColumns);
+            if (!accessors.TryGetValue(accessorKey, out var accessor))
             {
-                accessor = BuildChartSourceAccessor(viewport, sheet.Id, sourceSheetId);
-                accessors.Add(sourceSheetId, accessor);
+                accessor = BuildChartSourceAccessor(
+                    chart);
+                accessors.Add(accessorKey, accessor);
             }
 
-            var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, accessor, ChartTextMeasurer);
+            var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, accessor, ChartTextMeasurer,
+                _session.Workbook.GetSheet(chart.DataRange.Start.Sheet), ChartSeriesNameResolver.Create(_session.Workbook, chart), FreeX.App.Services.ChartSeriesValueResolver.Create(_session.Workbook, chart));
             if (request is null)
                 continue;
+            request = ChartErrorBarRangeResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
+            request = ChartRangeDataLabelResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
 
             try
             {
-                var layout = ChartLayoutEngine.Layout(request.WithChartSize(width, height));
-                var visual = new AvaloniaChartRenderer(chart, _session.Workbook.Theme).Render(layout, width, height);
+                var visual = AvaloniaChartVisualFactory.Render(
+                    chart,
+                    request,
+                    _session.Workbook.Theme,
+                    width,
+                    height).Canvas;
                 AutomationProperties.SetAutomationId(visual, $"ScreenPictureChart{chart.Id:N}");
                 Canvas.SetLeft(visual, (chart.Left - originLeft) * zoomFactor);
                 Canvas.SetTop(visual, (chart.Top - originTop) * zoomFactor);
@@ -372,8 +410,9 @@ public sealed partial class MainWindow
     {
         var workbook = _session.Workbook;
         var sourceSession = new SlicerTimelineSourceSession(workbook);
+        var nativeFilters = SlicerTimelinePanePlanner.GetNativeVisualFilters(workbook, _session.ActiveSheet);
 
-        foreach (var slicer in workbook.Slicers)
+        foreach (var slicer in nativeFilters.Slicers)
         {
             if (slicer.DrawingAnchor is not { } anchor ||
                 !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
@@ -390,7 +429,7 @@ public sealed partial class MainWindow
             overlay.Children.Add(visual);
         }
 
-        foreach (var timeline in workbook.Timelines)
+        foreach (var timeline in nativeFilters.Timelines)
         {
             if (timeline.DrawingAnchor is not { } anchor ||
                 !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
@@ -419,7 +458,8 @@ public sealed partial class MainWindow
             if (!oleObject.IsVisible)
                 continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null ||
-                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+                !TryResolveDrawingAnchorBounds(_session.ActiveSheet, viewport, anchor, showHeadings: false, zoomFactor,
+                    wholeCells: false, minimumWidth: 1, minimumHeight: 1, out var bounds))
             {
                 continue;
             }
@@ -439,18 +479,20 @@ public sealed partial class MainWindow
 
     private void AddScreenPictureFormControlVisuals(Canvas overlay, ViewportModel viewport, double zoomFactor)
     {
+        FreeX.Core.Commands.FormControlInteractionService.SyncControlsFromLinkedCells(_session.ActiveSheet, _session.Workbook);
+        FreeX.Core.Commands.FormControlListResolver.PopulateSelectedText(_session.ActiveSheet, _session.Workbook);
         foreach (var control in _session.ActiveSheet.FormControls)
         {
             if (!FormControlRenderPlanner.IsRenderable(control.Kind) ||
-                !FormControlRenderPlanner.TryCreateAnchorRange(control, out var anchor) || anchor is null ||
-                !TryResolveAnchorBounds(viewport, anchor, showHeadings: false, zoomFactor, out var bounds))
+                !TryResolveFormControlBounds(_session.ActiveSheet, viewport, control, showHeadings: false, zoomFactor, out var bounds))
             {
                 continue;
             }
 
             // A null callback paints the current control state without turning the screenshot
             // visual into a second interactive control or mutating linked cells.
-            var visual = new FormControlVisual(control, zoomFactor, clickCallback: null)
+            var visual = new FormControlVisual(control, zoomFactor, clickCallback: null,
+                listItems: CreateFormControlListItems(control, _session.ActiveSheet))
             {
                 Width = Math.Max(1, bounds.Width),
                 Height = Math.Max(1, bounds.Height),

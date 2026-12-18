@@ -250,6 +250,16 @@ public sealed class WorkbookCellEditService
         return report;
     }
 
+    /// <summary>Recalculates the workbook after an automatic-except-data-tables change.</summary>
+    public RecalcReport RecalculateAllExceptDataTables(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        var report = _recalcEngine.RecalculateAllFormulas(workbook,
+            evaluationOptions: CurrentFormulaEvaluationOptions, skipDataTableBodyCells: true);
+        workbook.HasPendingManualRecalculation = false;
+        return report;
+    }
+
     /// <summary>Forces a recalculation of every formula on a single worksheet (Shift+F9 / Calculate Sheet).</summary>
     public RecalcReport RecalculateSheet(Workbook workbook, SheetId sheetId)
     {
@@ -505,7 +515,9 @@ public sealed class WorkbookCellEditService
         // aggregates stale until the next F9 -- force a full recalculation instead, mirroring the
         // same command marker on the forward Execute path and on Undo/Redo.
         var recalcReport = outcome.RequiresFullRecalc
-            ? RecalculateAll(workbook)
+            ? workbook.CalculationMode == WorkbookCalculationMode.AutomaticExceptDataTables
+                ? RecalculateAllExceptDataTables(workbook)
+                : RecalculateAll(workbook)
             : RecalculateAfterChanges(workbook, affectedCells);
 
         if (!outcome.RequiresFullRecalc &&
@@ -523,7 +535,8 @@ public sealed class WorkbookCellEditService
             IsNoOp: outcome.IsNoOp,
             DrawingObjectSelection: outcome.DrawingObjectSelection)
         {
-            RestoredCustomViewSheetIds = outcome.RestoredCustomViewSheetIds
+            RestoredCustomViewSheetIds = outcome.RestoredCustomViewSheetIds,
+            InvalidatesFormulaTraceArrows = outcome.InvalidatesFormulaTraceArrows
         };
     }
 

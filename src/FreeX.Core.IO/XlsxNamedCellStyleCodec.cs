@@ -155,6 +155,7 @@ internal static class XlsxNamedCellStyleCodec
             var kind = underline.Attribute("val")?.Value ?? "single";
             style.Underline = kind != "none";
             style.DoubleUnderline = kind is "double" or "doubleAccounting";
+            style.AccountingUnderline = kind is "singleAccounting" or "doubleAccounting";
         }
 
         switch (font.Element(Ns + "vertAlign")?.Attribute("val")?.Value)
@@ -402,6 +403,7 @@ internal static class XlsxNamedCellStyleCodec
             result.Italic = style.Italic;
             result.Underline = style.Underline;
             result.DoubleUnderline = style.DoubleUnderline;
+            result.AccountingUnderline = style.AccountingUnderline;
             result.Strikethrough = style.Strikethrough;
             result.Superscript = style.Superscript;
             result.Subscript = style.Subscript;
@@ -631,9 +633,9 @@ internal static class XlsxNamedCellStyleCodec
         if (style.Italic) font.Add(new XElement(Ns + "i"));
         if (style.Strikethrough) font.Add(new XElement(Ns + "strike"));
         if (style.DoubleUnderline)
-            font.Add(new XElement(Ns + "u", new XAttribute("val", "double")));
-        else if (style.Underline)
-            font.Add(new XElement(Ns + "u"));
+            font.Add(new XElement(Ns + "u", new XAttribute("val", style.AccountingUnderline ? "doubleAccounting" : "double")));
+        else if (style.Underline || style.AccountingUnderline)
+            font.Add(style.AccountingUnderline ? new XElement(Ns + "u", new XAttribute("val", "singleAccounting")) : new XElement(Ns + "u"));
         if (style.Superscript)
             font.Add(new XElement(Ns + "vertAlign", new XAttribute("val", "superscript")));
         else if (style.Subscript)

@@ -28,19 +28,10 @@ public partial class MainWindow
                 range,
                 currentRange =>
                 {
-                    if (AutoSumFormulaPlanner.TryCreateBlankSelectionPlans(_workbook.GetSheet(_currentSheetId), func, currentRange, out var blankPlans))
-                    {
-                        var blankEdits = blankPlans.Select(p => (p.Target, Cell.FromFormula(p.Formula))).ToList();
-                        var groupedSheetIds = CurrentGroupedEditSheetIds();
-                        return groupedSheetIds.Count > 1
-                            ? new GroupedEditCellsCommand(groupedSheetIds, _currentSheetId, blankEdits)
-                            : new EditCellsCommand(_currentSheetId, blankEdits);
-                    }
-
-                    if (!AutoSumFormulaPlanner.TryCreatePlan(_workbook.GetSheet(_currentSheetId), func, currentRange, out var plan))
+                    if (!AutoSumFormulaPlanner.TryCreatePlans(_workbook.GetSheet(_currentSheetId), func, currentRange, out var plans))
                         return new FailedWorkbookCommand(UiText.Get("MainWindowMessage_AutoSumTargetOutOfBounds"));
 
-                    var edits = new List<(CellAddress Address, Cell NewCell)> { (plan.Target, Cell.FromFormula(plan.Formula)) };
+                    var edits = plans.Select(plan => (Address: plan.Target, NewCell: Cell.FromFormula(plan.Formula))).ToList();
                     var targetSheetIds = CurrentGroupedEditSheetIds();
                     return targetSheetIds.Count > 1
                         ? new GroupedEditCellsCommand(targetSheetIds, _currentSheetId, edits)
@@ -109,7 +100,7 @@ public partial class MainWindow
     /// chance to choose AutoFill.
     /// </summary>
     internal static bool CanStartFillSeries(ScalarValue? startValue) =>
-        startValue is NumberValue or DateTimeValue or TextValue;
+        FillSeriesPlanner.CanStartFillSeries(startValue);
 
     private void FillSeriesMenuItem_Click(object sender, RoutedEventArgs e)
     {

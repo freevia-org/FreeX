@@ -10543,7 +10543,7 @@ public sealed partial class DocumentView : Control
                     var spacing = CellParagraphSpacing(paragraph);
                     return WrapCellLines(blockIndex, paragraph, prFmt, prInnerW).Sum(line => line.Height)
                         + spacing.Before + spacing.After;
-                }) + prVerticalPad;
+                }) + NestedTablesHeight(cell, blockIndex, prInnerW) + prVerticalPad;
                 if (prCellHeight > prRowHeight)
                     prRowHeight = prCellHeight;
             }
@@ -10638,6 +10638,7 @@ public sealed partial class DocumentView : Control
                 var lines = cellParas.SelectMany(pl => pl).ToList(); // flattened for height calc
                 var cellHeight = lines.Sum(l => l.Height)
                     + paragraphSpacings.Sum(spacing => spacing.Before + spacing.After)
+                    + NestedTablesHeight(cell, blockIndex, innerW)
                     + verticalPad;
                 if (cellHeight > rowHeight)
                     rowHeight = cellHeight;
@@ -10722,7 +10723,9 @@ public sealed partial class DocumentView : Control
                 // clipping the merged region further).
                 var cellLines = cellParas.SelectMany(pl => pl).ToList();
                 var contentHeight = cellLines.Sum(l => l.Height)
-                    + paragraphSpacings.Sum(spacing => spacing.Before + spacing.After);
+                    + paragraphSpacings.Sum(spacing => spacing.Before + spacing.After)
+                    + NestedTablesHeight(cellModel, blockIndex, Math.Max(10, cellWidth -
+                        (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint));
                 var vAlignOffset = TableCellVerticalLayoutPlanner.ResolveContentOffset(
                     cellModel.VerticalAlignment,
                     mergedSpanHeight,
@@ -10731,12 +10734,20 @@ public sealed partial class DocumentView : Control
                 var contentTopY = rect.Top + topPad + vAlignOffset;
 
                 var ty = contentTopY;
+                var nestedTables = OrderedCellTables(cellModel);
+                var nestedIndex = 0;
+                var nestedWidth = Math.Max(10, cellWidth - (paintMargins.LeftPt + paintMargins.RightPt) * PxPerPoint);
                 // BE2+BE1: iterate paragraphs independently — each paragraph's wrapped lines render
                 // on their own visual Y band, so multi-paragraph cells never collapse to one line.
                 // BE1: emit one sentinel PlacedChar per paragraph so the caret is findable at the
                 // end of every paragraph, not just the last one.
                 for (var pIdx = 0; pIdx < cellParas.Count; pIdx++)
                 {
+                    while (nestedIndex < nestedTables.Count && nestedTables[nestedIndex].Offset <= pIdx)
+                    {
+                        ty += LayoutNestedTable(nestedTables[nestedIndex++].Table, blockIndex,
+                            rect.Left + leftPad, ty, nestedWidth, paint: true, depth: 0);
+                    }
                     var paraLines = cellParas[pIdx];
                     var paraCharOffset = 0;
                     var markerInset = markerInsets[pIdx];
@@ -10825,6 +10836,11 @@ public sealed partial class DocumentView : Control
                     _placed.Add(new PlacedChar(blockIndex, glyphOffset, sentinelX, sentinelY, 0, sentinelH, fmt, '\0',
                         Sentinel: true, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: sentinelParaOffset));
                     glyphOffset++;
+                }
+                while (nestedIndex < nestedTables.Count)
+                {
+                    ty += LayoutNestedTable(nestedTables[nestedIndex++].Table, blockIndex,
+                        rect.Left + leftPad, ty, nestedWidth, paint: true, depth: 0);
                 }
             }
 

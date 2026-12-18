@@ -1,6 +1,8 @@
 using System.Globalization;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.SparklineUI;
+using FreeX.App.Presentation.Sparklines;
 using FreeX.App.Presentation.Text;
 using FreeX.Core.Calc;
 using FreeX.Core.Formula;
@@ -191,12 +193,14 @@ public static class PageContentRenderModelBuilder
             rightIsRangeEdge: usesDefaultRange && colSegment.Start == pagePlan.ColumnSegments[^1].Start,
             spillBoundaries: spillBoundaries);
 
+        var sparklines = BuildSparklines(sheet, workbook, pageRows, pageColumns, gridLeft, gridTop, measurement);
+
         var gridLines = sheet.PrintGridlines
             ? BuildGridLines(sheet, pageRows, pageColumns, gridBounds, measurement, spillBoundaries)
             : [];
 
         var (columnHeadings, rowHeadings) = sheet.PrintHeadings
-            ? BuildHeadings(measurement, pageRows, pageColumns, contentLeft, contentTop, textMeasurer)
+            ? BuildHeadings(measurement, pageRows, pageColumns, contentLeft, contentTop, textMeasurer, scaleRatio)
             : ([], []);
 
         var textBoxes = PageTextBoxLayoutPlanner.Build(
@@ -207,7 +211,10 @@ public static class PageContentRenderModelBuilder
             gridLeft,
             gridTop,
             measurement,
-            scaleRatio);
+            scaleRatio,
+            sheet,
+            BuildSegmentIndexes(rowSegment),
+            BuildSegmentIndexes(colSegment));
 
         // R127-presentation-draft-quality-preview-1: Sheet.PrintDraftQuality ("Draft quality" in Page
         // Setup > Sheet) suppresses charts and raster pictures on the WPF native print/PDF path
@@ -232,6 +239,7 @@ public static class PageContentRenderModelBuilder
                 gridTop,
                 measurement,
                 scaleRatio,
+                new LayoutRect(marginLeft, bodyTop, printableW, bodyHeight),
                 textMeasurer);
 
         var pictures = sheet.PrintDraftQuality
@@ -243,7 +251,14 @@ public static class PageContentRenderModelBuilder
                 gridLeft,
                 gridTop,
                 measurement,
-                scaleRatio);
+                scaleRatio,
+                sheet.IsRightToLeft,
+                sheet,
+                BuildSegmentIndexes(rowSegment),
+                BuildSegmentIndexes(colSegment))
+                .Concat(PageOlePreviewLayoutPlanner.Build(sheet, pageRows, pageColumns, gridLeft, gridTop,
+                    measurement, scaleRatio, BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)))
+                .ToArray();
 
         var headerFooter = WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(sheet, pageNumber);
         var resolvedNow = now ?? DateTime.Now;
@@ -266,7 +281,8 @@ public static class PageContentRenderModelBuilder
             pageNumber,
             totalPages,
             resolvedNow,
-            textMeasurer);
+            textMeasurer,
+            PageGeometryRules.ResolveHeaderFooterFontScale(sheet.HeaderFooterScaleWithDocument, scaleRatio));
 
         return new PageContentLayout(
             pageNumber,
@@ -285,14 +301,65 @@ public static class PageContentRenderModelBuilder
             [],
             headerFooterPictures)
         {
+            FormControls = sheet.PrintDraftQuality ? [] : PageFormControlLayoutPlanner.Build(sheet.FormControls, sheet, workbook,
+                pageRows, pageColumns, gridLeft, gridTop, measurement, scaleRatio,
+                BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
             OleObjects = sheet.PrintDraftQuality ? [] : PageOleObjectLayoutPlanner.Build(sheet.OleObjects, sheet,
                 pageRows, pageColumns, gridLeft, gridTop, measurement, scaleRatio,
                 BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
             Shapes = sheet.PrintDraftQuality ? [] : PageShapeLayoutPlanner.Build(sheet.DrawingShapes, sheet, workbook.Theme, pageRows, pageColumns,
                 gridLeft, gridTop, measurement, scaleRatio, BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
             DrawingOrder = DrawingObjectZOrder.GetNormalizedOrder(sheet),
+            Sparklines = sparklines,
             PrintBlackAndWhite = sheet.PrintBlackAndWhite,
         };
+    }
+
+    private static IReadOnlyList<PageSparklineBlock> BuildSparklines(
+        Sheet sheet,
+        Workbook workbook,
+        IReadOnlyList<uint> pageRows,
+        IReadOnlyList<uint> pageColumns,
+        double gridLeft,
+        double gridTop,
+        PrintGridMeasurement measurement)
+    {
+        if (sheet.Sparklines.Count == 0)
+            return [];
+
+        var valuesById = SparklineSeriesReader.BuildValues(workbook, sheet);
+        var datePositionsById = SparklineSeriesReader.BuildDateAxisPositions(workbook, sheet);
+        var axisScalePlan = SparklineAxisScalePlanner.Build(sheet.Sparklines, valuesById);
+        var rowIndexes = pageRows.Select((row, index) => (row, index)).ToDictionary(item => item.row, item => item.index);
+        var columnIndexes = pageColumns.Select((column, index) => (column, index)).ToDictionary(item => item.column, item => item.index);
+        var blocks = new List<PageSparklineBlock>();
+        foreach (var sparkline in sheet.Sparklines)
+        {
+            if (!rowIndexes.TryGetValue(sparkline.Location.Row, out var rowIndex) ||
+                !columnIndexes.TryGetValue(sparkline.Location.Col, out var columnIndex) ||
+                !valuesById.TryGetValue(sparkline.Id, out var values) ||
+                values.Count == 0)
+            {
+                continue;
+            }
+
+            var inset = SparklineRenderPlanner.CellInset;
+            var width = measurement.ColumnWidthAt(columnIndex);
+            var height = measurement.RowHeightAt(rowIndex);
+            var bounds = new LayoutRect(
+                gridLeft + measurement.ColumnOffset(columnIndex) + inset,
+                gridTop + measurement.RowOffset(rowIndex) + inset,
+                Math.Max(1, width - (inset * 2)),
+                Math.Max(1, height - (inset * 2)));
+            blocks.Add(new PageSparklineBlock(
+                sparkline,
+                values,
+                bounds,
+                axisScalePlan.Resolve(sparkline),
+                datePositionsById.GetValueOrDefault(sparkline.Id)));
+        }
+
+        return blocks;
     }
 
     /// <summary>
@@ -349,10 +416,11 @@ public static class PageContentRenderModelBuilder
         PagePaginationResult pagePlan,
         int pageIndex)
     {
-        var page = PrintPageGridPlanner.BuildIndexes(
+        if (!PrintPageGridPlanner.TryGetIndex(
             pagePlan.RowPageCount,
             pagePlan.ColumnPageCount,
-            pageOrder)[pageIndex];
+            pageOrder, pageIndex, out var page))
+            throw new ArgumentOutOfRangeException(nameof(pageIndex));
         return (pagePlan.RowSegments[page.RowPageIndex], pagePlan.ColumnSegments[page.ColumnPageIndex]);
     }
 
@@ -419,14 +487,19 @@ public static class PageContentRenderModelBuilder
                 var col = pageColumns[colIndex];
                 var address = new CellAddress(sheet.Id, row, col);
 
-                // Honor merges: emit one block per merge anchor (top-left), sized to the merged region
-                // clipped to this page; skip the covered interior cells.
+                // A page may start inside a merge, or its anchor may be hidden. Paint the
+                // first visible member using the original anchor's content and style.
                 var merge = sheet.GetMergeRegion(address);
-                if (merge is { } region && (region.Start.Row != row || region.Start.Col != col))
-                    continue;
+                if (merge is { } region)
+                {
+                    if ((rowIndex > 0 && pageRows[rowIndex - 1] >= region.Start.Row) ||
+                        (colIndex > 0 && pageColumns[colIndex - 1] >= region.Start.Col))
+                        continue;
+                }
 
-                var cell = sheet.GetCell(address);
-                var styleId = cell?.StyleId ?? sheet.GetStyleOnly(row, col) ?? StyleId.Default;
+                var contentAddress = merge?.Start ?? address;
+                var cell = WorksheetPrintCellResolver.Resolve(sheet, contentAddress);
+                var styleId = sheet.GetEffectiveStyleId(contentAddress.Row, contentAddress.Col);
                 var style = workbook.GetStyle(styleId);
 
                 var x = gridLeft + measurement.ColumnOffset(colIndex);
@@ -448,7 +521,7 @@ public static class PageContentRenderModelBuilder
                 }
 
                 var cfResult = conditionalFormats.HasRules
-                    ? conditionalFormats.Evaluate(address, cell?.Value ?? BlankValue.Instance)
+                    ? conditionalFormats.Evaluate(contentAddress, cell?.Value ?? BlankValue.Instance)
                     : default;
 
                 var fill = cfResult.Style?.FillColor is { } cfFillColor
@@ -469,23 +542,27 @@ public static class PageContentRenderModelBuilder
                 var formatted = cell is not null
                     ? FormatCellTextWithColor(workbook, sheet, cell, style, targetWidthCharacters, cfResult.Style)
                     : default;
-                var text = formatted.Text ?? "";
+                var text = cfResult.DataBar is { ShowValue: false } || cfResult.IconSet is { ShowValue: false }
+                    ? ""
+                    : formatted.Text ?? "";
                 var borders = ApplyConditionalBorderDelta(ResolveBorders(style, theme), cfResult.Style, theme);
-                if (merge is { } outline)
+                var borderSegments = merge is { } outline
+                    ? BuildMergedBorderSegments(workbook, sheet, outline, conditionalFormats, measurement,
+                        pageRows, pageColumns, rowIndex, colIndex, gridLeft, gridTop)
+                    : null;
+                if (borderSegments is not null)
+                    borders = PageCellBorders.None;
+                var diagonalDown = ResolveEdge(style.BorderDiagonalDown, theme);
+                var diagonalUp = ResolveEdge(style.BorderDiagonalUp, theme);
+                if (sheet.PrintBlackAndWhite)
                 {
-                    // A merged area prints only its outline: the right edge comes from the area's
-                    // right column and the bottom edge from its bottom row, as Excel draws them.
-                    CellStyle EdgeStyle(uint edgeRow, uint edgeCol) =>
-                        workbook.GetStyle(sheet.GetCell(new CellAddress(sheet.Id, edgeRow, edgeCol))?.StyleId ??
-                            sheet.GetStyleOnly(edgeRow, edgeCol) ?? StyleId.Default);
-                    borders = borders with
-                    {
-                        Right = ResolveEdge(EdgeStyle(row, outline.End.Col).BorderRight, theme),
-                        Bottom = ResolveEdge(EdgeStyle(outline.End.Row, col).BorderBottom, theme),
-                    };
+                    if (diagonalDown.IsVisible) diagonalDown = diagonalDown with { Color = new PresentationRgb(0, 0, 0) };
+                    if (diagonalUp.IsVisible) diagonalUp = diagonalUp with { Color = new PresentationRgb(0, 0, 0) };
                 }
                 var hasValidationCircle = validationCircleCells.Contains(address);
                 if (string.IsNullOrEmpty(text) && fill is null && !borders.HasAny &&
+                    (borderSegments is null || borderSegments.Count == 0) &&
+                    !diagonalDown.IsVisible && !diagonalUp.IsVisible &&
                     cfResult.DataBar is null && cfResult.IconSet is null && !hasValidationCircle)
                 {
                     continue;
@@ -514,12 +591,22 @@ public static class PageContentRenderModelBuilder
                     borders = ToBlack(borders);
                 }
 
+                // Reserve the icon gutter on the sheet's leading edge. Text reading order can
+                // differ from the sheet direction.
+                var iconGutter = iconSet is { ShowValue: true } &&
+                    ConditionalIconCellLayoutPlanner.CalculateCellLayout(
+                        0, 0, bounds.Width, bounds.Height, true, sheet.IsRightToLeft).IconSize > 0
+                    ? Math.Min(bounds.Width, ConditionalIconCellLayoutPlanner.GutterWidth)
+                    : 0;
+                var textBounds = new LayoutRect(
+                    bounds.Left + (sheet.IsRightToLeft ? 0 : iconGutter),
+                    bounds.Top, Math.Max(0, bounds.Width - iconGutter), bounds.Height);
                 var textLayout = string.IsNullOrEmpty(text)
                     ? null
                     : PlanCellTextLayout(
-                        workbook, sheet, cell, style, cfResult.Style, text, font, bounds, scaleRatio,
+                        workbook, sheet, cell, style, cfResult.Style, text, font, textBounds, scaleRatio,
                         isMerged: merge is not null,
-                        iconSet is { ShowValue: true } ? ConditionalIconCellLayoutPlanner.GutterWidth : 0,
+                        0,
                         (toRight, edge) => ExtendOverEmptyCells(
                             sheet, pageColumns, columnIndexes, row, col, toRight, edge, gridLeft, measurement,
                             leftIsRangeEdge, rightIsRangeEdge),
@@ -531,6 +618,24 @@ public static class PageContentRenderModelBuilder
                         spillBoundaries, rowIndex, textLayout,
                         boundary => gridLeft + measurement.ColumnOffset(boundary), pageColumns.Count);
                 }
+
+                PrintedRichCellTextLayout? richTextLayout = null;
+                if (textLayout is not null && sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
+                {
+                    var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors);
+                    var forceColor = sheet.PrintBlackAndWhite || cfResult.Style?.FontColor is not null ||
+                        formatted.ColorHex is { Length: > 0 };
+                    richTextLayout = PrintedRichCellTextPlanner.Plan(text, runs, textLayout, style,
+                        CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft(style.ReadingOrder, sheet.IsRightToLeft),
+                        forceColor ? font.Color : null, textMeasurer, textBounds,
+                        PixelsPerPoint * scaleRatio, 0, cfResult.Style, font.FontSize * PixelsPerPoint);
+                }
+
+                var diagonals = new List<PageCellBorderSegment>(2);
+                if (diagonalDown.IsVisible)
+                    diagonals.Add(new(new(bounds.Left, bounds.Top), new(bounds.Right, bounds.Bottom), diagonalDown));
+                if (diagonalUp.IsVisible)
+                    diagonals.Add(new(new(bounds.Left, bounds.Bottom), new(bounds.Right, bounds.Top), diagonalUp));
 
                 cells.Add(new PageCellBlock(
                     bounds,
@@ -546,12 +651,88 @@ public static class PageContentRenderModelBuilder
                     iconSet,
                     hasValidationCircle)
                 {
+                    BorderSegments = borderSegments,
+                    DiagonalBorders = diagonals,
                     TextLayout = textLayout,
+                    RichTextLayout = richTextLayout,
+                    IconIsRightToLeft = sheet.IsRightToLeft,
                 });
             }
         }
 
         return cells;
+    }
+
+    private static IReadOnlyList<PageCellBorderSegment> BuildMergedBorderSegments(
+        Workbook workbook, Sheet sheet, GridRange merge, ConditionalFormatRenderEvaluator conditionalFormats,
+        PrintGridMeasurement measurement, IReadOnlyList<uint> rows, IReadOnlyList<uint> columns,
+        int rowIndex, int colIndex, double gridLeft, double gridTop)
+    {
+        var segments = new List<PageCellBorderSegment>();
+        var theme = workbook.Theme;
+
+        PageBorderEdge Edge(uint row, uint col, Func<CellStyle, CellBorder> raw,
+            Func<ConditionalFormatStylePlan, CellBorder> conditional)
+        {
+            var styleId = sheet.GetEffectiveStyleId(row, col);
+            var border = raw(workbook.GetStyle(styleId));
+            if (conditionalFormats.HasRules)
+            {
+                var cf = conditionalFormats.Evaluate(new CellAddress(sheet.Id, row, col), sheet.GetValue(row, col));
+                if (cf.Style is { } cfStyle && conditional(cfStyle) is { Style: not BorderStyle.None } cfBorder)
+                    border = cfBorder;
+            }
+            var edge = ResolveEdge(border, theme);
+            return sheet.PrintBlackAndWhite && edge.IsVisible
+                ? edge with { Color = new PresentationRgb(0, 0, 0) } : edge;
+        }
+
+        void Add(LayoutPoint start, LayoutPoint end, PageBorderEdge edge)
+        {
+            if (edge.IsVisible)
+                segments.Add(new PageCellBorderSegment(start, end, edge));
+        }
+
+        var lastRow = rowIndex;
+        while (lastRow + 1 < rows.Count && rows[lastRow + 1] <= merge.End.Row)
+            lastRow++;
+        var lastCol = colIndex;
+        while (lastCol + 1 < columns.Count && columns[lastCol + 1] <= merge.End.Col)
+            lastCol++;
+
+        for (var c = colIndex; c <= lastCol; c++)
+        {
+            var x = gridLeft + measurement.ColumnOffset(c);
+            var right = x + measurement.ColumnWidthAt(c);
+            if (rows[rowIndex] == merge.Start.Row)
+            {
+                var y = gridTop + measurement.RowOffset(rowIndex);
+                Add(new(x, y), new(right, y), Edge(rows[rowIndex], columns[c], s => s.BorderTop, s => s.BorderTop));
+            }
+            if (rows[lastRow] == merge.End.Row)
+            {
+                var bottom = gridTop + measurement.RowOffset(lastRow) + measurement.RowHeightAt(lastRow);
+                Add(new(x, bottom), new(right, bottom), Edge(rows[lastRow], columns[c], s => s.BorderBottom, s => s.BorderBottom));
+            }
+        }
+
+        for (var r = rowIndex; r <= lastRow; r++)
+        {
+            var y = gridTop + measurement.RowOffset(r);
+            var bottom = y + measurement.RowHeightAt(r);
+            if (columns[colIndex] == merge.Start.Col)
+            {
+                var x = gridLeft + measurement.ColumnOffset(colIndex);
+                Add(new(x, y), new(x, bottom), Edge(rows[r], columns[colIndex], s => s.BorderLeft, s => s.BorderLeft));
+            }
+            if (columns[lastCol] == merge.End.Col)
+            {
+                var right = gridLeft + measurement.ColumnOffset(lastCol) + measurement.ColumnWidthAt(lastCol);
+                Add(new(right, y), new(right, bottom), Edge(rows[r], columns[lastCol], s => s.BorderRight, s => s.BorderRight));
+            }
+        }
+
+        return segments;
     }
 
     /// <summary>
@@ -601,7 +782,8 @@ public static class PageContentRenderModelBuilder
         IReadOnlyList<uint> pageColumns,
         double contentLeft,
         double contentTop,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        double scaleRatio)
     {
         var columnHeadings = new List<PageHeadingCell>(pageColumns.Count);
         for (var colIndex = 0; colIndex < pageColumns.Count; colIndex++)
@@ -611,7 +793,7 @@ public static class PageContentRenderModelBuilder
                 contentTop,
                 measurement.ColumnWidthAt(colIndex),
                 measurement.HeaderHeight);
-            columnHeadings.Add(BuildHeadingCell(rect, CellAddress.NumberToColumnName(pageColumns[colIndex]), textMeasurer));
+            columnHeadings.Add(BuildHeadingCell(rect, CellAddress.NumberToColumnName(pageColumns[colIndex]), textMeasurer, scaleRatio));
         }
 
         var rowHeadings = new List<PageHeadingCell>(pageRows.Count);
@@ -622,7 +804,7 @@ public static class PageContentRenderModelBuilder
                 contentTop + measurement.HeaderHeight + measurement.RowOffset(rowIndex),
                 measurement.HeaderWidth,
                 measurement.RowHeightAt(rowIndex));
-            rowHeadings.Add(BuildHeadingCell(rect, pageRows[rowIndex].ToString(CultureInfo.InvariantCulture), textMeasurer));
+            rowHeadings.Add(BuildHeadingCell(rect, pageRows[rowIndex].ToString(CultureInfo.InvariantCulture), textMeasurer, scaleRatio));
         }
 
         return (columnHeadings, rowHeadings);
@@ -639,6 +821,7 @@ public static class PageContentRenderModelBuilder
         double gridTop,
         PrintGridMeasurement measurement,
         double scaleRatio,
+        LayoutRect chartsheetPageBounds,
         ITextMeasurer textMeasurer)
     {
         if (sheet.Charts.Count == 0 || rowSegment.End < rowSegment.Start || colSegment.End < colSegment.Start)
@@ -674,22 +857,40 @@ public static class PageContentRenderModelBuilder
         // consistent space.
         var pageGridLeft = ChartAnchorGeometry.SumColumnPixels(sheet, 1, bodyColumns[0] - 1);
         var pageGridTop = ChartAnchorGeometry.SumRowPixels(sheet, 1, bodyRows[0] - 1);
+        var pageGridWidth = ChartAnchorGeometry.SumColumnPixels(
+            sheet,
+            bodyColumns[0],
+            bodyColumns[^1] - bodyColumns[0] + 1);
+        var pageGridHeight = ChartAnchorGeometry.SumRowPixels(
+            sheet,
+            bodyRows[0],
+            bodyRows[^1] - bodyRows[0] + 1);
+        // ShouldPrintChart compares the chart's absolute anchor-space rectangle with this page
+        // rectangle. Keep its extent unscaled in the same coordinate system as pageGridLeft/Top;
+        // bodyGridRect has already been shrunk by Fit-to-Pages and cannot be used here.
         var pageGridRect = new LayoutRect(
             pageGridLeft,
             pageGridTop,
-            bodyGridRect.Width,
-            bodyGridRect.Height);
+            pageGridWidth,
+            pageGridHeight);
         var pageGridLeftInGridSpace = ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, pageGridLeft);
         var pageGridTopInGridSpace = ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, pageGridTop);
 
-        var printableCharts = sheet.Charts.Where(chart => ShouldPrintChart(chart, pageGridRect)).ToArray();
+        // A chartsheet has no cell-grid extent to drive worksheet scaling (PrintedObjectExtentPlanner
+        // intentionally excludes its page-filling chart). Its chart is the page content, so anchor
+        // coordinates from the imported drawing must not overflow the printable body; render that
+        // chart in the page body while worksheet charts keep their sheet-relative anchor geometry.
+        var printableCharts = sheet.IsChartsheet
+            ? sheet.Charts.Where(chart => chart.IsVisible && chart.PrintObject).Take(1).ToArray()
+            : sheet.Charts.Where(chart => ShouldPrintChart(chart, pageGridRect)).ToArray();
         if (printableCharts.Length == 0)
             return [];
 
-        var cellLookup = BuildChartCellLookup(workbook, sheet, pageRows, pageColumns, printableCharts);
         var blocks = new List<PageChartBlock>();
         foreach (var chart in printableCharts)
         {
+            var chartDataSheet = workbook.GetSheet(chart.DataRange.Start.Sheet);
+            var cellLookup = BuildChartCellLookup(workbook, sheet, pageRows, pageColumns, chart);
             var chartGridLeft = ChartAnchorGeometry.ConvertColumnOffsetToGridSpace(sheet, chart.Left);
             var chartGridTop = ChartAnchorGeometry.ConvertRowOffsetToGridSpace(sheet, chart.Top);
             var chartGridWidth = ChartAnchorGeometry.ConvertColumnExtentToGridSpace(sheet, chart.Left, chart.Width);
@@ -702,21 +903,43 @@ public static class PageContentRenderModelBuilder
             // from the body origin and its own extent -- not bodyGridLeft/bodyGridTop themselves,
             // which are already in the scaled coordinate space -- so a chart's position and size shrink
             // or grow in the same proportion as the surrounding grid under Scale%/Fit-to-pages.
-            var bounds = new LayoutRect(
-                bodyGridLeft + (chartGridLeft - pageGridLeftInGridSpace) * scaleRatio,
-                bodyGridTop + (chartGridTop - pageGridTopInGridSpace) * scaleRatio,
-                chartGridWidth * scaleRatio,
-                chartGridHeight * scaleRatio);
-            var overlays = Contains(bodyGridRect, bounds)
-                ? PrintChartTextOverlayPlanner.Build(
-                    chart,
+            var bounds = sheet.IsChartsheet
+                ? chartsheetPageBounds
+                : new LayoutRect(
+                    bodyGridLeft + (chartGridLeft - pageGridLeftInGridSpace) * scaleRatio,
+                    bodyGridTop + (chartGridTop - pageGridTopInGridSpace) * scaleRatio,
+                    chartGridWidth * scaleRatio,
+                    chartGridHeight * scaleRatio);
+            var liveSeries = LiveChartSeriesValueResolver.Create(workbook, chart);
+            var liveNames = LiveChartSeriesNameResolver.Create(workbook, chart);
+            var overlayChart = chart;
+            if (chart.SeriesRangeDataLabels.Count > 0)
+            {
+                var read = ViewportService.CreateChartDataCellReader(workbook, chart, includeHiddenCells: true);
+                var request = ChartLayoutRequestBuilder.TryBuild(chart, new PlotRect(0, 0, 1, 1),
+                    (uint row, uint col, out ScalarValue? raw, out double value, out string text) =>
+                    {
+                        (raw, text) = read(row, col);
+                        return ChartRenderPolicyPlanner.TryGetNumericValue(raw, text, out value);
+                    }, textMeasurer, chartDataSheet, liveNames, liveSeries);
+                if (request is not null)
+                {
+                    // Range-based print series retain worksheet indexes. Independently
+                    // referenced series use the compact visible indexes from the layout.
+                    overlayChart = LiveChartRangeDataLabelResolver.Apply(workbook, request.WithChart(chart), sheet.Id,
+                        index => liveSeries?.GetValueOrDefault(index)?.Values is null).Chart;
+                }
+            }
+            var overlays = PrintChartTextOverlayPlanner.Build(
+                    overlayChart,
                     workbook.Theme,
                     bounds,
                     chartDataCells: null,
                     cellLookup,
                     (text, fontSize) => MeasureChartOverlayText(textMeasurer, text, fontSize),
-                    sheet)
-                : [];
+                    chartDataSheet ?? sheet,
+                    liveSeries,
+                    liveNames);
 
             blocks.Add(new PageChartBlock(
                 chart.Id,
@@ -724,7 +947,10 @@ public static class PageContentRenderModelBuilder
                 ResolveChartFill(chart, workbook.Theme),
                 ResolveChartOutline(chart, workbook.Theme),
                 ResolveChartOutlineThickness(chart),
-                overlays));
+                overlays)
+            {
+                BodyClip = sheet.IsChartsheet || Contains(bodyGridRect, bounds) ? null : bodyGridRect
+            });
         }
 
         return blocks;
@@ -768,37 +994,32 @@ public static class PageContentRenderModelBuilder
         Sheet sheet,
         IReadOnlyList<uint> pageRows,
         IReadOnlyList<uint> pageColumns,
-        IReadOnlyList<ChartModel> printableCharts)
+        ChartModel chart)
     {
         var lookup = new Dictionary<(uint Row, uint Col), DisplayCell>();
         foreach (var row in pageRows)
             foreach (var column in pageColumns)
                 AddDisplayCell(lookup, workbook, sheet, row, column);
 
-        foreach (var chart in printableCharts)
+        var range = chart.DataRange;
+        var dataSheet = workbook.GetSheet(range.Start.Sheet);
+        if (dataSheet is null || range.End.Sheet != dataSheet.Id)
+            return lookup;
+
+        // Keep the lookup chart-specific. A page may contain charts backed by different sheets or
+        // with opposite hidden-row settings, so a shared union would let one chart's data/settings
+        // affect another chart's labels and ticks.
+        for (var row = range.Start.Row; row <= range.End.Row; row++)
         {
-            var range = chart.DataRange;
-            if (range.Start.Sheet != sheet.Id || range.End.Sheet != sheet.Id)
+            if (!chart.ShowDataInHiddenRowsAndColumns && dataSheet.IsRowEffectivelyHidden(row))
                 continue;
 
-            // A chart with "Show data in hidden rows and columns" off must not read hidden cells at
-            // all -- matching ViewportService.BuildChartDataCells, which omits them from the on-screen
-            // chart's data cells. Skipping them here keeps this shared, per-sheet lookup a UNION over
-            // the page's printable charts (a sibling chart that DOES show hidden data still contributes them),
-            // and PrintChartTextOverlayPlanner.BuildCellLookup then re-applies the per-chart filter so
-            // a permissive sibling can never widen a strict chart's printed data labels.
-            for (var row = range.Start.Row; row <= range.End.Row; row++)
+            for (var column = range.Start.Col; column <= range.End.Col; column++)
             {
-                if (!chart.ShowDataInHiddenRowsAndColumns && sheet.IsRowEffectivelyHidden(row))
+                if (!chart.ShowDataInHiddenRowsAndColumns && dataSheet.IsColEffectivelyHidden(column))
                     continue;
 
-                for (var column = range.Start.Col; column <= range.End.Col; column++)
-                {
-                    if (!chart.ShowDataInHiddenRowsAndColumns && sheet.IsColEffectivelyHidden(column))
-                        continue;
-
-                    AddDisplayCell(lookup, workbook, sheet, row, column);
-                }
+                AddDisplayCell(lookup, workbook, dataSheet, row, column, includeEffectiveValue: true);
             }
         }
 
@@ -810,11 +1031,25 @@ public static class PageContentRenderModelBuilder
         Workbook workbook,
         Sheet sheet,
         uint row,
-        uint column)
+        uint column,
+        bool includeEffectiveValue = false)
     {
         var address = new CellAddress(sheet.Id, row, column);
         var cell = sheet.GetCell(address);
-        var styleId = cell?.StyleId ?? sheet.GetStyleOnly(row, column) ?? StyleId.Default;
+        if (cell is null && includeEffectiveValue)
+        {
+            var value = sheet.GetValue(row, column);
+            if (value is not BlankValue)
+            {
+                cell = new Cell
+                {
+                    Value = value,
+                    StyleId = sheet.GetStyleOnly(row, column) ?? StyleId.Default,
+                };
+            }
+        }
+
+        var styleId = sheet.GetEffectiveStyleId(row, column);
         lookup[(row, column)] = new DisplayCell(
             row,
             column,
@@ -835,8 +1070,10 @@ public static class PageContentRenderModelBuilder
         return new PrintChartOverlayTextMetrics(size.Width, size.Width);
     }
 
-    private static PresentationRgb ResolveChartFill(ChartModel chart, WorkbookTheme theme) =>
-        PresentationRgb.FromCellColor(chart.ResolveChartAreaFillColor(theme) ?? CellColor.White);
+    private static PresentationRgb? ResolveChartFill(ChartModel chart, WorkbookTheme theme) =>
+        chart.IsChartAreaFillSuppressed
+            ? null
+            : PresentationRgb.FromCellColor(chart.ResolveChartAreaFillColor(theme) ?? CellColor.White);
 
     private static PresentationRgb ResolveChartOutline(ChartModel chart, WorkbookTheme theme) =>
         PresentationRgb.FromCellColor(chart.ResolveChartAreaBorderColor(theme) ?? new CellColor(217, 217, 217));
@@ -845,12 +1082,8 @@ public static class PageContentRenderModelBuilder
     // stroke a no-op (WorkbookPdfContentBuilder.AddStrokeRect skips drawing when lineWidth <= 0),
     // fully suppressing the chart-area border instead of falling back to the default outline.
     //
-    // NOTE: the matching "No Fill" case (ChartAreaNoFill) cannot be fixed from this file alone --
-    // PageChartBlock.Fill (PageContentRenderModel.cs) is a non-nullable PresentationRgb with no
-    // alpha channel, and its only consumer (WorkbookPdfContentBuilder.AddFillRect at the chart call
-    // site) always paints it opaquely. Representing "no fill" would require adding a nullable/alpha
-    // field to PageChartBlock and updating that unconditional call site, both outside this bucket's
-    // owned files (see PageContentRenderModel.cs / WorkbookPdfContentBuilder.cs). Deferred.
+    // ChartAreaNoFill is represented as a missing fill so preview and PDF leave earlier page content
+    // visible through the chart area, matching the worksheet and chartsheet renderers.
     private static double ResolveChartOutlineThickness(ChartModel chart) =>
         chart.IsChartAreaLineSuppressed
             ? 0
@@ -858,12 +1091,13 @@ public static class PageContentRenderModelBuilder
                 ? thickness
                 : 1.0;
 
-    private static PageHeadingCell BuildHeadingCell(LayoutRect rect, string label, ITextMeasurer textMeasurer)
+    private static PageHeadingCell BuildHeadingCell(LayoutRect rect, string label, ITextMeasurer textMeasurer, double scaleRatio)
     {
+        var fontSize = PrintFontSize * scaleRatio;
         var origin = VerticallyCenteredOrigin(
-            textMeasurer, label, PrintFontFamily, PrintFontSize, bold: false, italic: false,
+            textMeasurer, label, PrintFontFamily, fontSize, bold: false, italic: false,
             rect.Left + 2, rect.Top, rect.Height);
-        return new PageHeadingCell(rect, label, origin);
+        return new PageHeadingCell(rect, label, origin) { FontSize = fontSize };
     }
 
     /// <summary>
@@ -898,7 +1132,8 @@ public static class PageContentRenderModelBuilder
         int pageNumber,
         int totalPages,
         DateTime now,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        double fontScale)
     {
         const double lineHeight = 16.0;
 
@@ -923,7 +1158,7 @@ public static class PageContentRenderModelBuilder
             sheet.HeaderFooterAlignWithMargins,
             isFooter: false,
             draftQuality: sheet.PrintDraftQuality,
-            fontScale: 1.0,
+            fontScale: fontScale,
             baseLineHeight: lineHeight,
             sizeToContent: true);
         var footerBand = WorksheetPrintHeaderFooterGeometryPlanner.BuildBand(
@@ -938,16 +1173,16 @@ public static class PageContentRenderModelBuilder
             sheet.HeaderFooterAlignWithMargins,
             isFooter: true,
             draftQuality: sheet.PrintDraftQuality,
-            fontScale: 1.0,
+            fontScale: fontScale,
             baseLineHeight: lineHeight,
             sizeToContent: true);
 
         var headerRuns = BuildBandRuns(
             header, headerBand,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
         var footerRuns = BuildBandRuns(
             footer, footerBand,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
 
         List<PageHeaderFooterPictureBlock> pictures = [];
         AddBandPictures(pictures, header, headerPictures, headerBand);
@@ -995,16 +1230,17 @@ public static class PageContentRenderModelBuilder
         int pageNumber,
         int totalPages,
         DateTime now,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        double fontScale)
     {
         var runs = new List<PageHeaderFooterRun>(3);
 
         AddBandRun(runs, value.Left, geometry.Left,
-            PageTextAlignment.Left, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer);
+            PageTextAlignment.Left, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
         AddBandRun(runs, value.Center, geometry.Center,
-            PageTextAlignment.Center, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer);
+            PageTextAlignment.Center, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
         AddBandRun(runs, value.Right, geometry.Right,
-            PageTextAlignment.Right, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer);
+            PageTextAlignment.Right, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
         return runs;
     }
 
@@ -1019,7 +1255,8 @@ public static class PageContentRenderModelBuilder
         int pageNumber,
         int totalPages,
         DateTime now,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        double fontScale)
     {
         var formattedRuns = PagePrintTextPlanner.TokenizeSectionText(
             raw, pageNumber, totalPages, workbookName, workbookDirectory, sheetName, now);
@@ -1051,7 +1288,10 @@ public static class PageContentRenderModelBuilder
             bounds.Left,
             bounds.Top,
             bounds.Height);
-        runs.Add(new PageHeaderFooterRun(bounds, text, formattedRuns, alignment, origin));
+        runs.Add(new PageHeaderFooterRun(bounds, text, formattedRuns, alignment, origin)
+        {
+            TextSpans = HeaderFooterTextLayoutPlanner.Plan(formattedRuns, bounds, alignment, textMeasurer, fontScale)
+        });
     }
 
     /// <summary>
@@ -1195,7 +1435,7 @@ public static class PageContentRenderModelBuilder
         if (sheet.GetMergeRegion(address) is not null)
             return true;
         var raw = sheet.GetCell(address);
-        return raw is not null && (raw.FormulaText is not null || raw.Value is not null and not BlankValue);
+        return raw?.FormulaText is not null || sheet.GetValue(row, column) is not BlankValue;
     }
 
     private static string FormatCellText(

@@ -58,12 +58,12 @@ public sealed class FreeXCleanupMED1Tests
             var built = window.RebuildSheetGridForTest();
             var grid = FindInnerGrid(built);
 
-            // The sheet grid's own Background must be a real tiled image brush over the background
-            // picture, not the plain white brush used when there is no background image.
-            grid.Background.Should().BeOfType<ImageBrush>(
-                "a worksheet background image must produce a real ImageBrush on the sheet grid, " +
-                "not the default opaque white fill");
-            var imageBrush = (ImageBrush)grid.Background!;
+            // Separate tiles preserve the worksheet origin across frozen and split panes.
+            var tiles = grid.Children.OfType<Border>()
+                .Where(border => border.Background is ImageBrush && !border.IsHitTestVisible)
+                .ToArray();
+            tiles.Should().NotBeEmpty("the sheet background must be painted behind the cells");
+            var imageBrush = (ImageBrush)tiles[0].Background!;
             imageBrush.TileMode.Should().Be(TileMode.Tile, "Page Layout backgrounds tile across the sheet");
 
             // The unfilled A1 cell (no explicit fill color) must NOT paint an opaque white base —
@@ -402,7 +402,7 @@ public sealed class FreeXCleanupMED1Tests
     /// Mirrors AvaloniaMainWindowGridRenderStage1Tests.FindInnerGrid: BuildSheetGrid returns the
     /// sheet cell grid directly when there is no overlay/page-break content, or wraps it as the first
     /// child of a composite Grid when there is. The sheet's own cell grid is the only one of these
-    /// that always sets an explicit Background (white, or the tiled background-image brush post-fix).
+    /// that always sets an explicit white Background.
     /// </summary>
     private static Grid FindInnerGrid(Control built)
     {
@@ -438,6 +438,8 @@ public sealed class FreeXCleanupMED1Tests
         var targetCol = colIndex + headerOffset;
         return grid.Children.OfType<Border>().FirstOrDefault(b =>
         {
+            if (!b.IsHitTestVisible)
+                return false;
             var br = Grid.GetRow(b);
             var bc = Grid.GetColumn(b);
             var rowSpan = Grid.GetRowSpan(b);

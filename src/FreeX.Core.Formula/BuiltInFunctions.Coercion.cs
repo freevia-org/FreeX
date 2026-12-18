@@ -302,7 +302,8 @@ public static partial class BuiltInFunctions
         _ => -1
     };
 
-    internal static bool ScalarEquals(ScalarValue a, ScalarValue b)
+    /// <summary>Compares scalar values using the formula engine's Excel equality rules.</summary>
+    public static bool ScalarEquals(ScalarValue a, ScalarValue b)
     {
         if (a is BlankValue && b is BlankValue) return true;
         // Coerce blank to the zero/empty/false of the OTHER operand's type class -- including

@@ -185,7 +185,20 @@ public static class PortablePdfWriter
                     AppendStrokedEllipseLinearGradient(content, strokeEllipse.X, strokeEllipse.Y, strokeEllipse.Width, strokeEllipse.Height, strokeEllipse.Gradient, patternResources, strokeEllipse.FallbackColor, strokeEllipse.LineWidth, strokeEllipse.Dash);
                 break;
             case PdfText text:
-                AppendText(content, text.X, text.Y, text.FontSize, FontResource(text.Face), colorOverride ?? text.Color, text.Text);
+                PdfPatternResource? textPattern = null;
+                if (colorOverride is null && text.FillGradient is { } textGradient)
+                    patternResources.ByGradient.TryGetValue(textGradient, out textPattern);
+                var specialText = textPattern is not null || text.StrokeColor is not null;
+                if (specialText) content.AppendLine("q");
+                if (text.StrokeColor is { } textStroke && text.StrokeWidth > 0)
+                {
+                    AppendRgb(content, colorOverride ?? textStroke, "RG");
+                    content.AppendLine($"{FormatNumber(text.StrokeWidth)} w");
+                    content.AppendLine(text.FillText ? "2 Tr" : "1 Tr");
+                }
+                if (text.FillText || (text.StrokeColor is not null && text.StrokeWidth > 0))
+                    AppendText(content, text.X, text.Y, text.FontSize, FontResource(text.Face), colorOverride ?? text.Color, text.Text, textPattern?.ResourceName, text.HorizontalScale, text.HorizontalShear);
+                if (specialText) content.AppendLine("Q");
                 break;
             case PdfLine line:
                 AppendLine(content, line.X1, line.Y1, line.X2, line.Y2, colorOverride ?? line.Color, line.LineWidth);
@@ -732,6 +745,9 @@ public static class PortablePdfWriter
                 break;
             case PdfLineLinearGradient line:
                 yield return line.Gradient;
+                break;
+            case PdfText { FillGradient: { } textGradient }:
+                yield return textGradient;
                 break;
             case PdfPathLinearGradient path:
                 if (path.FillGradient is { } fillGradient)
@@ -2157,16 +2173,20 @@ public static class PortablePdfWriter
         double fontSize,
         string fontResource,
         PdfColor color,
-        string text)
+        string text,
+        string? fillPattern = null,
+        double horizontalScale = 1,
+        double horizontalShear = 0)
     {
         if (string.IsNullOrEmpty(text))
             return;
 
         var textOperand = EncodeTextOperand(text);
-        AppendRgb(content, color, "rg");
+        if (fillPattern is null) AppendRgb(content, color, "rg");
+        else AppendFillPattern(content, fillPattern);
         content.AppendLine("BT");
         content.AppendLine($"/{fontResource} {FormatNumber(fontSize)} Tf");
-        content.AppendLine($"1 0 0 1 {FormatNumber(x)} {FormatNumber(y)} Tm");
+        content.AppendLine($"{FormatNumber(horizontalScale)} 0 {FormatNumber(horizontalShear)} 1 {FormatNumber(x)} {FormatNumber(y)} Tm");
         content.AppendLine($"{textOperand} Tj");
         content.AppendLine("ET");
     }

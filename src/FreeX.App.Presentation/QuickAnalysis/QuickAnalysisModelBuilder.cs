@@ -34,6 +34,30 @@ public static class QuickAnalysisModelBuilder
         return groups.Count == 0 ? QuickAnalysisModel.Empty : new QuickAnalysisModel(groups);
     }
 
+    /// <summary>
+    /// Builds the renderer-facing menu model, including command-only entries that do not represent a
+    /// data recommendation. The full chart picker belongs beside the data-driven chart suggestions for
+    /// any selection that can produce a chart.
+    /// </summary>
+    public static QuickAnalysisDisplayModel BuildDisplayModel(QuickAnalysisSelectionDescription selection)
+    {
+        ArgumentNullException.ThrowIfNull(selection);
+
+        var suggestedModel = Build(selection).ToDisplayModel();
+        if (!suggestedModel.ItemsFor(QuickAnalysisGroup.Charts).Any())
+            return suggestedModel;
+
+        var items = new List<QuickAnalysisDisplayItem>();
+        foreach (var group in suggestedModel.Groups)
+        {
+            items.AddRange(group.Items);
+            if (group.Group == QuickAnalysisGroup.Charts)
+                items.Add(QuickAnalysisCatalog.BuildDisplayItem("chart.more"));
+        }
+
+        return QuickAnalysisDisplayModel.FromItems(items);
+    }
+
     private static void AddGroup(
         List<QuickAnalysisSuggestionGroup> groups,
         QuickAnalysisGroup group,

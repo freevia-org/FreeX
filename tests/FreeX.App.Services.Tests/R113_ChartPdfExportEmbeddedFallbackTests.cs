@@ -104,14 +104,30 @@ public sealed class R113_ChartPdfExportEmbeddedFallbackTests
         bars.Should().HaveCount(4, "2 series x 2 data rows = 4 bar fills, exactly as before this fix");
     }
 
+    [Fact]
+    public void BuildWithPageSetup_HiddenSourceCellsAreExcludedUnlessEnabled()
+    {
+        var workbook = new XlsxFileAdapter().Load(new MemoryStream(SaveColumnHeaderedTwoSeriesChart(), writable: false));
+        var sheet = workbook.Sheets.Single(s => s.Name == "Data");
+        var chart = Assert.Single(sheet.Charts);
+        sheet.HiddenRows.Add(2);
+        sheet.HiddenCols.Add(2);
+
+        ChartBarFills(BuildPdfPage(workbook, sheet)).Should().HaveCount(1);
+
+        chart.ShowDataInHiddenRowsAndColumns = true;
+        ChartBarFills(BuildPdfPage(workbook, sheet)).Should().HaveCount(4);
+    }
+
     /// <summary>
-    /// The chart's own background (AddFillRect in AddVectorDrawingOps, always solid white here since
-    /// the fixture chart has no explicit fill) is emitted as a <see cref="PdfFillRect"/> before the
-    /// bar fills from <c>AddChartBarOps</c> -- excluding pure white isolates the actual bar ops.
+    /// Exclude the white chart background and the 9-point legend swatches emitted by
+    /// AddChartLegendOps. The fixture's bars have distinct dimensions.
     /// </summary>
     private static List<PdfFillRect> ChartBarFills(PdfContentPage page) =>
         page.Ops.OfType<PdfFillRect>()
-            .Where(r => r.Width > 0 && r.Height > 0 && r.Color is not { R: 0xFF, G: 0xFF, B: 0xFF })
+            .Where(r => r.Width > 0 && r.Height > 0 &&
+                !(Math.Abs(r.Width - 9) < 0.001 && Math.Abs(r.Height - 9) < 0.001) &&
+                r.Color is not { R: 0xFF, G: 0xFF, B: 0xFF })
             .ToList();
 
     private static PdfContentPage BuildPdfPage(Workbook workbook, Sheet sheet)

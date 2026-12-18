@@ -4,7 +4,12 @@ using System.Text;
 namespace FreeX.App.Presentation.PageLayout;
 
 /// <summary>A match in a preview paint instruction. All indices, including the UTF-16 text offset, are zero-based.</summary>
-public readonly record struct PrintPreviewTextMatch(int PageIndex, int InstructionIndex, int Start, int Length);
+public readonly record struct PrintPreviewTextMatch(int PageIndex, int InstructionIndex, int Start, int Length)
+{
+    public int? EndInstructionIndex { get; init; }
+    public int? EndOffset { get; init; }
+    public int? SourceStart { get; init; }
+}
 
 public static class PrintPreviewTextSearch
 {
@@ -70,61 +75,125 @@ public static class PrintPreviewTextSearch
             cursor.InstructionIndex >= painting.Instructions.Count)
             return null;
 
-        var instruction = painting.Instructions[cursor.InstructionIndex];
-        return instruction.Kind == PrintPreviewPaintKind.Text &&
-            instruction.Text is { } text &&
-            cursor.Start <= text.Length - cursor.Length &&
-            string.Equals(Fold(text.Substring(cursor.Start, cursor.Length), options).Text, foldedQuery, StringComparison.Ordinal)
-            ? cursor
-            : null;
+        foreach (var unit in TextUnits(painting.Instructions))
+        {
+            var segment = unit.Segments.FindIndex(s => s.Index == cursor.InstructionIndex);
+            if (segment < 0)
+                continue;
+            var start = cursor.SourceStart ?? (unit.Segments[segment].Offset + cursor.Start);
+            if (cursor.Start > unit.Segments[segment].Length || start > unit.Text.Length - cursor.Length)
+                return null;
+            return string.Equals(Fold(unit.Text.Substring(start, cursor.Length), options).Text, foldedQuery, StringComparison.Ordinal)
+                && MakeMatch(pageIndex, unit, start, cursor.Length) == cursor ? cursor : null;
+        }
+        return null;
+    }
+
+    private sealed record Segment(int Index, int Offset, int Length);
+    private sealed record TextUnit(string Text, List<Segment> Segments);
+
+    private static List<TextUnit> TextUnits(IReadOnlyList<PrintPreviewPaintInstruction> instructions)
+    {
+        var units = new List<TextUnit>();
+        int? group = null;
+        foreach (var (instruction, index) in instructions.Select((value, index) => (value, index)))
+        {
+            if (instruction.Kind != PrintPreviewPaintKind.Text || string.IsNullOrEmpty(instruction.Text))
+                continue;
+            if (instruction.TextSource is { } source)
+            {
+                if (group != source.GroupIndex)
+                {
+                    units.Add(new(source.Text, []));
+                    group = source.GroupIndex;
+                }
+                units[^1].Segments.Add(new(index, source.Offset, instruction.Text.Length));
+            }
+            else
+            {
+                group = null;
+                units.Add(new(instruction.Text, [new(index, 0, instruction.Text.Length)]));
+            }
+        }
+        return units;
+    }
+
+    private static PrintPreviewTextMatch MakeMatch(int page, TextUnit unit, int start, int length)
+    {
+        var first = unit.Segments.FirstOrDefault(s => s.Offset + s.Length > start) ?? unit.Segments[^1];
+        var end = start + length;
+        var last = unit.Segments.LastOrDefault(s => s.Offset < end) ?? first;
+        var localStart = Math.Clamp(start - first.Offset, 0, first.Length);
+        if (first.Index == last.Index && start == first.Offset + localStart && localStart + length <= first.Length)
+            return new(page, first.Index, localStart, length);
+        return new(page, first.Index, localStart, length)
+        {
+            EndInstructionIndex = last.Index,
+            EndOffset = Math.Clamp(end - last.Offset, 0, last.Length),
+            SourceStart = start == first.Offset + localStart ? null : start
+        };
     }
 
     private static PrintPreviewTextMatch? FindOnPage(
-        int pageIndex,
-        PrintPreviewPagePainting? painting,
-        string foldedQuery,
-        bool backward,
-        PrintPreviewFindOptions options,
-        PrintPreviewTextMatch? cursor = null,
-        bool wrapped = false)
+        int pageIndex, PrintPreviewPagePainting? painting, string foldedQuery, bool backward,
+        PrintPreviewFindOptions options, PrintPreviewTextMatch? cursor = null, bool wrapped = false)
     {
-        if (painting?.Instructions is not { Count: > 0 } instructions)
+        if (painting is null)
             return null;
-
-        var first = backward ? instructions.Count - 1 : 0;
-        var last = backward ? 0 : instructions.Count - 1;
-        if (cursor is { } anchor)
+        var units = TextUnits(painting.Instructions);
+        var anchorIndex = cursor is { } c
+            ? units.FindIndex(u => u.Segments.Any(s => s.Index == c.InstructionIndex)) : -1;
+        var first = backward ? units.Count - 1 : 0;
+        var last = backward ? 0 : units.Count - 1;
+        if (anchorIndex >= 0)
         {
-            if (wrapped)
-                last = anchor.InstructionIndex;
-            else
-                first = anchor.InstructionIndex;
+            if (wrapped) last = anchorIndex;
+            else first = anchorIndex;
         }
-
         var step = backward ? -1 : 1;
         for (var index = first; index != last + step; index += step)
         {
-            var instruction = instructions[index];
-            if (instruction.Kind != PrintPreviewPaintKind.Text || string.IsNullOrEmpty(instruction.Text))
+            var unit = units[index];
+            var lower = 0;
+            var upper = unit.Text.Length;
+            if (index == anchorIndex && cursor is { } run)
+            {
+                var start = run.SourceStart ?? (unit.Segments.First(s => s.Index == run.InstructionIndex).Offset + run.Start);
+                if (backward == wrapped) lower = start + run.Length;
+                else upper = start;
+            }
+            if (FindInText(unit.Text, foldedQuery, options, backward, lower, upper,
+                    (start, length) => IsRepresentedOnPage(unit, start, length)) is { } hit)
+                return MakeMatch(pageIndex, unit, hit.Start, hit.Length);
+        }
+        return null;
+    }
+
+    private static bool IsRepresentedOnPage(TextUnit unit, int start, int length)
+    {
+        var end = start + length;
+        var position = start;
+        foreach (var segment in unit.Segments.OrderBy(segment => segment.Offset))
+        {
+            var segmentEnd = segment.Offset + segment.Length;
+            if (segmentEnd <= position)
                 continue;
 
-            var text = instruction.Text;
-            var lower = 0;
-            var upper = text.Length;
-            if (cursor is { } run && run.InstructionIndex == index)
+            if (segment.Offset > position)
             {
-                // The first pass searches one side of the previous hit. On wrap, search the other.
-                if (backward == wrapped)
-                    lower = run.Start + run.Length;
-                else
-                    upper = run.Start;
+                // Wrapped lines can omit whitespace between painted runs. Missing text
+                // before the first or after the last run cannot be selected on this page.
+                if (position == start || segment.Offset >= end ||
+                    unit.Text.AsSpan(position, segment.Offset - position).IndexOfAnyExcept(" \t\r\n") >= 0)
+                    return false;
             }
 
-            if (FindInText(text, foldedQuery, options, backward, lower, upper) is { } hit)
-                return new PrintPreviewTextMatch(pageIndex, index, hit.Start, hit.Length);
+            position = Math.Min(end, segmentEnd);
+            if (position == end)
+                return true;
         }
 
-        return null;
+        return false;
     }
 
     /// <summary>Finds the first (or last) match lying wholly inside [lower, upper) of <paramref name="text"/>.</summary>
@@ -134,7 +203,8 @@ public static class PrintPreviewTextSearch
         PrintPreviewFindOptions options,
         bool backward,
         int lower,
-        int upper)
+        int upper,
+        Func<int, int, bool> isRepresented)
     {
         var folded = Fold(text, options);
         (int Start, int Length)? best = null;
@@ -151,7 +221,7 @@ public static class PrintPreviewTextSearch
 
             var start = folded.Map[at];
             var length = (end < folded.Text.Length ? folded.Map[end] : text.Length) - start;
-            if (start < lower || start + length > upper)
+            if (start < lower || start + length > upper || !isRepresented(start, length))
                 continue;
 
             best = (start, length);

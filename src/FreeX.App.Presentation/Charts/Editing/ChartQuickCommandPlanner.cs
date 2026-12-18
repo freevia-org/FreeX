@@ -196,9 +196,7 @@ public static class ChartQuickCommandPlanner
                 ShowLinearTrendline: true,
                 TrendlineThickness: ChartQuickFormatCycler.NextTrendlineThickness(chart.TrendlineThickness)),
             ChartQuickCommand.SecondaryAxisSeries => PlanSecondaryAxisSeries(chart),
-            ChartQuickCommand.ComboToggle => new ChartLayoutOptions(
-                UseComboLineForSecondarySeries: !chart.UseComboLineForSecondarySeries,
-                ComboLineSeriesIndexes: !chart.UseComboLineForSecondarySeries ? chart.ComboLineSeriesIndexes : []),
+            ChartQuickCommand.ComboToggle => PlanComboToggle(chart),
             ChartQuickCommand.ComboSeries => PlanComboSeries(chart),
             ChartQuickCommand.SeriesWidth => PlanFirstSeriesFormat(
                 chart,
@@ -267,6 +265,18 @@ public static class ChartQuickCommandPlanner
         return new ChartLayoutOptions(
             ShowSecondaryAxis: next.ShowSecondaryAxis,
             SecondaryAxisSeriesIndexes: next.SeriesIndexes);
+    }
+
+    private static ChartLayoutOptions PlanComboToggle(ChartModel chart)
+    {
+        if (chart.UseComboLineForSecondarySeries)
+            return new ChartLayoutOptions(UseComboLineForSecondarySeries: false, ComboLineSeriesIndexes: []);
+
+        var seriesCount = ChartTypeSupport.GetDataSeriesCount(chart);
+        var indexes = chart.ComboLineSeriesIndexes.Where(index => index > 0 && index < seriesCount).Distinct().Order().ToList();
+        if (indexes.Count == 0 && seriesCount > 1)
+            indexes.Add(1);
+        return new ChartLayoutOptions(UseComboLineForSecondarySeries: indexes.Count > 0, ComboLineSeriesIndexes: indexes);
     }
 
     private static ChartLayoutOptions PlanComboSeries(ChartModel chart)

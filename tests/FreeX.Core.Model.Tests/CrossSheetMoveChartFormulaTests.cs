@@ -46,6 +46,7 @@ public sealed class CrossSheetMoveChartFormulaTests
                     BubbleSizeFormula: "Source!$C$2:$C$3")
             ],
             SeriesNameOverrides = [new ChartSeriesNameOverride(0, "Source!$B$2")],
+            StockVolumeNameFormula = "Source!$B$2",
             SeriesRangeDataLabels =
             [
                 new ChartSeriesRangeDataLabels(
@@ -76,6 +77,7 @@ public sealed class CrossSheetMoveChartFormulaTests
             new CellAddress(destination.Id, 5, 4));
 
         command.Apply(context).Success.Should().BeTrue();
+        chart.StockVolumeNameFormula.Should().Be("'Destination Sheet'!$D$5");
 
         chart.VerbatimSeriesFormulas.Should().ContainSingle().Which.Should().Be(
             new ChartSeriesVerbatimFormulas(
@@ -108,6 +110,7 @@ public sealed class CrossSheetMoveChartFormulaTests
             .Should().Equal("'Destination Sheet'!$D$5:$D$6", "'Destination Sheet'!$E$5:$E$6");
 
         command.Revert(context);
+        chart.StockVolumeNameFormula.Should().Be("Source!$B$2");
 
         chart.VerbatimSeriesFormulas.Should().ContainSingle().Which.Should().Be(
             new ChartSeriesVerbatimFormulas(0, "Source!$B$2:$B$3", "Source!$C$2:$C$3", "Source!$B$2", "Source!$C$2:$C$3"));

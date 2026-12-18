@@ -218,6 +218,24 @@ public static class FindReplaceService
         if (matches.Count == 0)
             return new ReplaceAllResult(0, null);
 
+        if (string.IsNullOrEmpty(searchText) && replacementFormat is not null)
+        {
+            var formatCommands = matches
+                .Where(result => result.Target == FindResultTarget.Cell)
+                .Select(result => (IWorkbookCommand)new ApplyStyleCommand(
+                    result.Address.Sheet, new GridRange(result.Address, result.Address), replacementFormat))
+                .ToList();
+            if (formatCommands.Count == 0)
+                return new ReplaceAllResult(0, null);
+            var formatCommand = formatCommands.Count == 1
+                ? formatCommands[0]
+                : new CompositeWorkbookCommand("Replace All", formatCommands);
+            var formatOutcome = commandBus.Execute(workbook.Id, formatCommand);
+            return formatOutcome.Success
+                ? new ReplaceAllResult(formatCommands.Count, null)
+                : new ReplaceAllResult(0, formatOutcome);
+        }
+
         var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         var editsBySheet = new Dictionary<SheetId, List<(CellAddress Address, Cell NewCell)>>();
         var commands = new List<IWorkbookCommand>();
@@ -235,7 +253,6 @@ public static class FindReplaceService
                     comparison,
                     matchEntireCell,
                     options.LookIn,
-                    replacementFormat is not null,
                     out var newCell,
                     workbook))
             {
@@ -306,13 +323,15 @@ public static class FindReplaceService
         Workbook? workbook = null)
     {
         command = null!;
-        // A blank "Find what" is only meaningful here when it is paired with a Format criterion
-        // on the Replace side (Excel's format-only Replace: reformat every Find-format match
-        // without touching cell text) -- see TryCreateReplacementCell's allowFormatOnly handling
-        // below. With no replacementFormat, an empty searchText can never build a text
-        // substitution, so bail immediately exactly as before.
-        if (string.IsNullOrEmpty(searchText) && replacementFormat is null)
-            return false;
+        // Formatting must preserve the underlying value, formula and spill membership.
+        if (string.IsNullOrEmpty(searchText))
+        {
+            if (replacementFormat is null || match.Target != FindResultTarget.Cell)
+                return false;
+            command = new ApplyStyleCommand(
+                sheet.Id, new GridRange(match.Address, match.Address), replacementFormat);
+            return true;
+        }
 
         var comparison = matchCase ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
         if (TryCreateReplacementCell(
@@ -323,7 +342,6 @@ public static class FindReplaceService
                 comparison,
                 matchEntireCell,
                 lookIn,
-                replacementFormat is not null,
                 out var newCell,
                 workbook))
         {
@@ -377,7 +395,6 @@ public static class FindReplaceService
         StringComparison comparison,
         bool matchEntireCell,
         FindLookIn lookIn,
-        bool allowFormatOnly,
         out Cell newCell,
         Workbook? workbook = null)
     {
@@ -421,26 +438,9 @@ public static class FindReplaceService
         if (currentText is null)
             return false;
 
-        string newText;
-        if (string.IsNullOrEmpty(searchText))
-        {
-            // Format-only replace (blank "Find what"/"Replace with" paired with a Format
-            // criterion, see Find()'s RequiredFormat handling): there is no text to substitute --
-            // Find() already matched this cell purely on its format, using an empty searchText
-            // that matches every candidate's text. Pass currentText through unchanged rather than
-            // failing, so the caller still gets a (no-op-value) edit for this address; that edit
-            // is what TryReplaceAll/TryCreateReplacementCommand key their ApplyStyleCommand
-            // (replacementFormat) emission off of. allowFormatOnly is only ever true when the
-            // caller actually has a replacementFormat to apply (see call sites), so this can never
-            // fire for a plain blank search with no format criterion.
-            if (!allowFormatOnly)
-                return false;
-            newText = currentText;
-        }
-        else if (!TryCreateReplacementText(currentText, searchText, replaceText, comparison, matchEntireCell, out newText))
-        {
+        if (string.IsNullOrEmpty(searchText) ||
+            !TryCreateReplacementText(currentText, searchText, replaceText, comparison, matchEntireCell, out var newText))
             return false;
-        }
 
         if (lookIn == FindLookIn.Formulas && cell.HasFormula && newText.StartsWith('='))
         {
@@ -570,15 +570,6 @@ public static class FindReplaceService
     {
         newText = "";
 
-        // Format-only find/replace (blank "Find what" combined with a Format criterion, see
-        // FindReplaceService.Find's RequiredFormat handling) reaches this helper via
-        // TryReplaceAll's direct TryCreateReplacementCell call, which -- unlike the public
-        // TryCreateReplacementCommand wrapper -- has no empty-searchText guard of its own.
-        // Without this guard, the non-wildcard, non-entire-cell branch below would hit
-        // string.Replace("", replaceText, comparison), which throws ArgumentException for any
-        // StringComparison (oldValue must not be empty), crashing the WPF host. Matching the
-        // wrapper's existing constraint, an empty search text simply cannot substitute text, so
-        // report no match here instead of throwing.
         if (string.IsNullOrEmpty(searchText))
             return false;
 

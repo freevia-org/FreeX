@@ -142,6 +142,12 @@ public sealed class R128_LossyFormatFeatureLossConfirmTests
                     "the feature-loss confirm prompt must only fire when the workbook actually has " +
                     "content the target format can't hold");
                 File.Exists(csvPath).Should().BeTrue("the save must actually write the file");
+
+                using var savedCsv = File.OpenRead(csvPath);
+                var reopened = csvAdapter.Load(savedCsv);
+                reopened.Sheets.Should().ContainSingle();
+                reopened.Sheets[0].GetValue(1, 1).Should().Be(new TextValue("hello"),
+                    "the production save route must publish data that the matching CSV open route can read");
             }
             finally
             {

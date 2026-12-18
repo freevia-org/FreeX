@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Tests.Charts;
 using FreeX.Core.Model;
 
@@ -31,6 +32,32 @@ public sealed class PrintPreviewPaginationContextTests
         layout.FooterRuns.Select(run => run.Text).Should().ContainSingle("Page 1 of 1");
         var painting = context.BuildPainting(0)!;
         painting.PageBounds.Width.Should().BeGreaterThan(painting.PageBounds.Height);
+    }
+
+    [Fact]
+    public void LineSparklinePreviewPaintsNearEqualHighAndLowMarkers()
+    {
+        var (workbook, sheet) = CreateBook();
+        sheet.PrintArea = GridRange.Parse("A1:E2", sheet.Id);
+        var values = new[] { -2d, -2d + 1e-11, 3d, 3d - 1e-11 };
+        for (var index = 0; index < values.Length; index++)
+            sheet.SetCell(new CellAddress(sheet.Id, 1, (uint)index + 1), new NumberValue(values[index]));
+        var high = new CellColor(1, 2, 3);
+        var low = new CellColor(4, 5, 6);
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            DataRange = GridRange.Parse("A1:D1", sheet.Id),
+            Location = CellAddress.Parse("E1", sheet.Id),
+            ShowHighPoint = true,
+            ShowLowPoint = true,
+            HighPointColor = high,
+            LowPointColor = low,
+        });
+
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, Measurer, out var context).Should().BeTrue();
+        var instructions = context.BuildPainting(0)!.Instructions;
+        instructions.Count(i => i.Kind == PrintPreviewPaintKind.Ellipse && i.Fill == PresentationRgb.FromCellColor(high)).Should().Be(2);
+        instructions.Count(i => i.Kind == PrintPreviewPaintKind.Ellipse && i.Fill == PresentationRgb.FromCellColor(low)).Should().Be(2);
     }
 
     [Fact]

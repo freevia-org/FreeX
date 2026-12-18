@@ -16,6 +16,7 @@ public enum CalculationRecalculationScope
     None,
     DirtyWorkbook,
     FullWorkbook,
+    FullWorkbookExceptDataTables,
     ActiveSheet
 }
 
@@ -103,10 +104,12 @@ public static class CalculationCommandPolicy
                 FailureResourceKey);
         }
 
-        var recalc = requestedMode is WorkbookCalculationMode.Automatic
-            or WorkbookCalculationMode.AutomaticExceptDataTables
-                ? CalculationRecalculationScope.FullWorkbook
-                : CalculationRecalculationScope.None;
+        var recalc = requestedMode switch
+        {
+            WorkbookCalculationMode.Automatic => CalculationRecalculationScope.FullWorkbook,
+            WorkbookCalculationMode.AutomaticExceptDataTables => CalculationRecalculationScope.FullWorkbookExceptDataTables,
+            _ => CalculationRecalculationScope.None
+        };
         var refresh = CalculationStateRefreshPolicy.CommandSurface;
         if (recalc != CalculationRecalculationScope.None)
             refresh |= CalculationStateRefreshPolicy.FormulaResults;

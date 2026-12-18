@@ -1134,11 +1134,22 @@ public sealed record WorksheetCustomViewState(
     /// <summary>Fit-to-page flag (Sheet.FitToPage) at capture time. See <see cref="PrintAreas"/>.</summary>
     bool? FitToPage = null)
 {
+    public WorksheetCustomViewFilterState? FilterState { get; init; }
+    public IReadOnlyList<uint>? GroupHiddenRows { get; init; }
+    public IReadOnlyList<uint>? GroupHiddenCols { get; init; }
+    public IReadOnlyList<uint>? CollapsedAnchorRows { get; init; }
+    public IReadOnlyList<uint>? CollapsedAnchorCols { get; init; }
     public WorksheetCustomViewPrintSettings? PrintSettings { get; init; }
     public IReadOnlyList<WorksheetCustomViewPrintAreaForm>? PrintAreaReferenceForms { get; init; }
     public string? OpaquePrintAreaExpression { get; init; }
     public string? OpaquePrintTitlesExpression { get; init; }
 }
+
+/// <summary>Runtime filter ownership needed to resume editing a saved custom view's filters.</summary>
+public sealed record WorksheetCustomViewFilterState(
+    IReadOnlyDictionary<uint, IReadOnlyList<string>> ActiveValueFilterColumns,
+    IReadOnlyList<uint> ValueFilterHiddenRows,
+    IReadOnlyDictionary<uint, IReadOnlyList<uint>> ColumnFilterOwnedRows);
 
 /// <summary>Original print-area syntax and its resolved bounds, used only while those bounds remain unchanged.</summary>
 public sealed record WorksheetCustomViewPrintAreaForm(GridRange Range, WorksheetCustomViewPrintAreaKind Kind);

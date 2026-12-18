@@ -58,10 +58,13 @@ public sealed record PrintJobRequest(
 
     public IReadOnlySet<SheetId>? GroupedSheetIds { get; init; }
 
+    public IReadOnlyList<GridRange>? SelectedRanges { get; init; }
+
     internal WorkbookExportPrintIntent CreateExportIntent(WorkbookExportPrintOutputKind outputKind) =>
         new(Scope, outputKind, ActiveSheetIndex, SelectedRange, IgnorePrintAreas)
         {
-            GroupedSheetIds = GroupedSheetIds
+            GroupedSheetIds = GroupedSheetIds,
+            SelectedRanges = SelectedRanges
         };
 }
 

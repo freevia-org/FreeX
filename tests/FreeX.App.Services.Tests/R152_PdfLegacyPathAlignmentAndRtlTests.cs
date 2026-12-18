@@ -20,6 +20,22 @@ namespace FreeX.App.Services.Tests;
 public sealed class R152_PdfLegacyPathAlignmentAndRtlTests
 {
     [Fact]
+    public void BuildPage_JustifiedText_ExpandsSoftWrappedLines()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet1");
+        var cell = Cell.FromValue(new TextValue("one two three four five six seven eight"));
+        cell.StyleId = workbook.RegisterStyle(new CellStyle { HorizontalAlignment = HorizontalAlignment.Justify });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
+        var options = new PortablePdfDocumentOptions(RowHeightPoints: 100,
+            MinimumColumnWidthPoints: 60, MaximumColumnWidthPoints: 60);
+        var document = WorkbookPdfContentBuilder.Build(workbook, CreateExportPlan(workbook, sheet), options);
+        var texts = document.Pages[0].Ops.SelectMany(op => op is PdfClipGroup clip ? clip.Ops : new[] { op })
+            .OfType<PdfText>().Where(t => t.Text != "Sheet1").GroupBy(t => t.Y).ToArray();
+        texts.Any(row => row.Count() > 1).Should().BeTrue();
+    }
+
+    [Fact]
     public void BuildPage_NumericGeneralAlignment_RightAlignsTextInsteadOfFlushLeft()
     {
         var workbook = new Workbook("Numbers");

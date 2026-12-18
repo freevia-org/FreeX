@@ -27,6 +27,31 @@ public sealed class R103_ChartSeriesTxNameOverrideTests
 
     private static XDocument ParseChartXml(string xml) => XDocument.Parse(xml);
 
+    [Theory]
+    [InlineData("Sheet1!$F$9")]
+    [InlineData("Labels!$F$9")]
+    public void CustomTitleReferenceDoesNotExpandThePlottedRange(string title)
+    {
+        var sheet = SheetId.New();
+        var labels = SheetId.New();
+        var xml = ParseChartXml($$"""
+            <c:chartSpace xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+              <c:chart><c:plotArea><c:barChart><c:barDir val="col"/>
+                <c:ser><c:idx val="0"/><c:order val="0"/>
+                  <c:tx><c:strRef><c:f>{{title}}</c:f></c:strRef></c:tx>
+                  <c:cat><c:strRef><c:f>Sheet1!$A$2:$A$4</c:f></c:strRef></c:cat>
+                  <c:val><c:numRef><c:f>Sheet1!$B$2:$B$4</c:f></c:numRef></c:val>
+                </c:ser>
+              </c:barChart></c:plotArea></c:chart>
+            </c:chartSpace>
+            """);
+        XlsxChartPartReader.TryReadSupportedChart(xml, sheet, fallbackDataRange: null,
+            new Dictionary<string, SheetId> { ["Sheet1"] = sheet, ["Labels"] = labels }, out var chart)
+            .Should().BeTrue();
+        chart.DataRange.Should().Be(new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 4, 2)));
+        chart.SeriesNameOverrides.Should().ContainSingle().Which.Formula.Should().Be(title);
+    }
+
     // ---------------------------------------------------------------------------------------
     // Reader-level capture
     // ---------------------------------------------------------------------------------------

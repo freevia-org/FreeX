@@ -1,0 +1,123 @@
+using FreeX.Core.Commands;
+using FreeX.Core.Model;
+using FreeX.App.Presentation.TextToColumns;
+using FreeX.App.Presentation.Consolidate;
+
+namespace FreeX.App.Services;
+
+public sealed partial class WorkbookSession
+{
+    /// <summary>Requests a range password from the host. A null result cancels the edit.</summary>
+    public Func<Sheet, GridRange, string?>? AllowEditRangePasswordResolver { get; set; }
+
+    public WorkbookCellEditResult ExecuteTextToColumns(GridRange sourceRange, TextToColumnsDialogResult options)
+    {
+        ArgumentNullException.ThrowIfNull(options);
+        var sheets = GetCurrentGroupedEditSheetIds();
+        if (AllowEditRangePasswordResolver is not null)
+        {
+            var plans = TextToColumnsApplyPlanner.BuildSheetPlans(Workbook, sheets, sourceRange, options);
+            var targets = plans.SelectMany(plan => plan.Edits.Select(edit => new GridRange(edit.Address, edit.Address)));
+            if (AuthorizeProtectedEdit(targets, grouped: false) is { } failure)
+                return failure;
+        }
+
+        return ExecuteRepeatableCommandPreservingSelection(() =>
+            TextToColumnsCommandPlanner.CreateCommand(Workbook, sheets, ActiveSheet.Id, sourceRange, options));
+    }
+
+    public WorkbookCellEditResult ExecuteConsolidate(ConsolidateApplyPlan plan, Func<IWorkbookCommand> commandFactory)
+    {
+        ArgumentNullException.ThrowIfNull(plan);
+        ArgumentNullException.ThrowIfNull(commandFactory);
+        if (AuthorizeProtectedEdit(plan.Edits.Select(edit => new GridRange(edit.Address, edit.Address)), grouped: false) is { } failure)
+            return failure;
+        return ExecuteRepeatableCommandPreservingSelection(commandFactory);
+    }
+
+    private WorkbookCellEditResult? AuthorizeSort(GridRange range)
+    {
+        if (AllowEditRangePasswordResolver is null)
+            return null;
+
+        var sheets = CurrentGroupedEditSheetIds().Select(id => Workbook.GetSheet(id)).Where(sheet => sheet is not null).ToArray();
+        // Sort permission is independent of the range password. Let the command reject sheets
+        // where sorting is forbidden without asking for a password that cannot enable it.
+        if (sheets.Any(sheet => sheet!.IsProtected && !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.Sort)))
+            return null;
+
+        var targets = sheets.Select(sheet => SheetRangeScope.ClampEndToPopulated(sheet!, RemapRangeToSheet(range, sheet!.Id)))
+            .Where(target => target.HasValue).Select(target => target!.Value);
+        return AuthorizeProtectedEdit(targets, grouped: false);
+    }
+
+    private WorkbookCellEditResult? AuthorizeProtectedEdit(IEnumerable<GridRange> ranges, bool grouped = true)
+    {
+        if (AllowEditRangePasswordResolver is not { } prompt ||
+            !Workbook.Sheets.Any(sheet => sheet.IsProtected &&
+                sheet.AllowEditRanges.Any(range => CommandGuards.IsPasswordProtected(sheet, range) &&
+                    !sheet.UnlockedAllowEditRanges.Contains(range))))
+            return null;
+
+        foreach (var target in ranges)
+        {
+            var sheetIds = grouped && target.Start.Sheet == ActiveSheet.Id
+                ? CurrentGroupedEditSheetIds()
+                : [target.Start.Sheet];
+            foreach (var sheetId in sheetIds)
+            {
+                var sheet = Workbook.GetSheet(sheetId);
+                if (sheet is null || !sheet.IsProtected)
+                    continue;
+
+                var destination = RemapRangeToSheet(target, sheetId);
+                foreach (var allowed in sheet.AllowEditRanges)
+                {
+                    if (!CommandGuards.IsPasswordProtected(sheet, allowed) ||
+                        sheet.UnlockedAllowEditRanges.Contains(allowed) ||
+                        !GridRange.TryIntersect(destination, allowed, out var intersection) ||
+                        !intersection.AllCells().Any(address => !CommandGuards.CanEditCell(Workbook, sheet, address)))
+                        continue;
+
+                    var password = prompt(sheet, allowed);
+                    if (password is null)
+                        return new(false, "Range password entry was canceled.", [], null);
+                    if (!CommandGuards.TryUnlockAllowEditRange(sheet, allowed, password))
+                        return new(false, "The password you supplied is not correct.", [], null);
+                }
+            }
+        }
+        // Command guards still validate every destination, including locked cells outside a range.
+        return null;
+    }
+
+    private static IEnumerable<GridRange> GetFlashFillTargets(Sheet sheet, FlashFillCommandPlan plan)
+    {
+        for (var row = plan.StartRow; row <= plan.EndRow; row++)
+        {
+            var value = sheet.GetValue(row, plan.FillColumn);
+            var source = sheet.GetValue(row, plan.SourceColumn);
+            if (value is not (BlankValue or TextValue { Value: "" }) ||
+                source is not (TextValue { Value.Length: > 0 } or NumberValue or BoolValue))
+                continue;
+
+            var address = new CellAddress(sheet.Id, row, plan.FillColumn);
+            yield return new GridRange(address, address);
+        }
+    }
+
+    private WorkbookCellEditResult? AuthorizePaste(IEnumerable<GridRange> destinations, ulong rows, ulong columns)
+    {
+        if (AllowEditRangePasswordResolver is null || rows == 0 || columns == 0)
+            return null;
+
+        var ranges = new List<GridRange>();
+        foreach (var destination in destinations)
+        {
+            if (TryGetRectangleEnd(destination.Start, Math.Max(rows, destination.RowCount),
+                Math.Max(columns, destination.ColCount), out var end))
+                ranges.Add(new GridRange(destination.Start, end));
+        }
+        return AuthorizeProtectedEdit(ranges);
+    }
+}
