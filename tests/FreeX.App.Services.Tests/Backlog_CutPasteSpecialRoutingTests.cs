@@ -24,6 +24,54 @@ namespace FreeX.App.Services.Tests;
 public sealed class Backlog_paste_special_cut_routing_Tests
 {
     [Theory]
+    [InlineData(PasteSpecialContentKind.AllUsingSourceTheme, false)]
+    [InlineData(PasteSpecialContentKind.AllUsingSourceTheme, true)]
+    [InlineData(PasteSpecialContentKind.AllMergingConditionalFormats, false)]
+    [InlineData(PasteSpecialContentKind.AllMergingConditionalFormats, true)]
+    public void FullFormatCutVariants_MoveReferencesAndConditionalRules(PasteSpecialContentKind kind, bool crossSheet)
+    {
+        var workbook = CreateWorkbook();
+        var source = workbook.Sheets.Single();
+        var destination = crossSheet ? workbook.AddSheet("Sheet2") : source;
+        var b2 = new CellAddress(source.Id, 2, 2);
+        var c5 = new CellAddress(source.Id, 5, 3);
+        var d4 = new CellAddress(destination.Id, 4, 4);
+        source.SetCell(b2, new NumberValue(42));
+        source.SetFormula(c5, "B2+1");
+        source.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(b2, b2), RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.GreaterThan, Value1 = "5", FormatIfTrue = new CellStyle { Bold = true }, Priority = 1
+        });
+        destination.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(d4, d4), RuleType = CfRuleType.CellValue,
+            Operator = CfOperator.LessThan, Value1 = "2", FormatIfTrue = new CellStyle { Italic = true }, Priority = 2
+        });
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.RecalculateWorkbook();
+        session.SelectCell(b2);
+        var clipboard = session.CutSelectedRangeText();
+        if (crossSheet)
+            session.SelectSheet(destination.Id).Should().BeTrue();
+        session.SelectCell(d4);
+
+        session.PasteSpecialClipboardAtActiveCell(clipboard, PasteCellsMode.All,
+            new PasteSpecialOptions(ContentKind: kind)).Success.Should().BeTrue();
+
+        source.GetCell(b2).Should().BeNull();
+        destination.GetCell(d4)!.Value.Should().Be(new NumberValue(42));
+        source.GetCell(c5)!.FormulaText.Should().Be(crossSheet ? "Sheet2!D4+1" : "D4+1");
+        destination.ConditionalFormats.Should().Contain(rule => rule.AppliesTo == new GridRange(d4, d4) && rule.Value1 == "5");
+        if (kind == PasteSpecialContentKind.AllMergingConditionalFormats)
+            destination.ConditionalFormats.Should().Contain(rule => rule.AppliesTo == new GridRange(d4, d4) && rule.Value1 == "2");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        source.GetCell(b2)!.Value.Should().Be(new NumberValue(42));
+        source.ConditionalFormats.Should().Contain(rule => rule.AppliesTo == new GridRange(b2, b2) && rule.Value1 == "5");
+        destination.ConditionalFormats.Should().Contain(rule => rule.AppliesTo == new GridRange(d4, d4) && rule.Value1 == "2");
+    }
+
+    [Theory]
     [InlineData(PasteSpecialContentKind.ValuesAndNumberFormats)]
     [InlineData(PasteSpecialContentKind.ValuesAndSourceFormatting)]
     [InlineData(PasteSpecialContentKind.AllExceptBorders)]
