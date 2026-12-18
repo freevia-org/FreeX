@@ -404,6 +404,54 @@ public sealed class ProtectedRangeEditTests
         sheet.Hyperlinks.Should().ContainKey(range.End);
     }
 
+    [Fact]
+    public void PasteLink_UnlocksTransposedDestinationsOnGroupedSheetsWithoutPromptingForSource()
+    {
+        var (session, first, source) = CreateProtectedSession();
+        var second = session.Workbook.AddSheet("Second");
+        var firstTarget = GridRange.Parse("D1:D2", first.Id);
+        var secondTarget = GridRange.Parse("D1:D2", second.Id);
+        foreach (var (sheet, target) in new[] { (first, firstTarget), (second, secondTarget) })
+        {
+            sheet.IsProtected = true;
+            sheet.AllowEditRanges.Add(target);
+            sheet.AllowEditRangePasswords[target] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("target");
+        }
+        first.SetCell(source.Start, new NumberValue(1));
+        first.SetCell(source.End, new NumberValue(2));
+        session.SelectRange(source);
+        var clipboard = session.CopySelectedRangeText();
+        session.SelectAllVisibleSheets();
+        session.SelectCell(firstTarget.Start);
+
+        var prompts = new List<(SheetId Sheet, GridRange Range)>();
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            prompts.Add((sheet.Id, range));
+            return sheet == first ? "target" : null;
+        };
+        session.PasteLinkFromClipboardAtActiveCell(clipboard, transpose: true).Success.Should().BeFalse();
+        prompts.Should().Equal((first.Id, firstTarget), (second.Id, secondTarget));
+        first.GetCell(firstTarget.Start).Should().BeNull();
+        second.GetCell(secondTarget.Start).Should().BeNull();
+        first.UnlockedAllowEditRanges.Should().NotContain(source);
+
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            sheet.Should().BeSameAs(second);
+            range.Should().Be(secondTarget);
+            return "target";
+        };
+        var result = session.PasteLinkFromClipboardAtActiveCell(clipboard, transpose: true);
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        first.GetCell(firstTarget.Start)!.FormulaText.Should().Be("Sheet1!A1");
+        first.GetCell(firstTarget.End)!.FormulaText.Should().Be("Sheet1!B1");
+        second.GetCell(secondTarget.End)!.FormulaText.Should().Be("Sheet1!B1");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.GetCell(firstTarget.Start).Should().BeNull();
+        second.GetCell(secondTarget.Start).Should().BeNull();
+    }
+
     private static (WorkbookSession Session, Sheet Sheet, GridRange Range) CreateProtectedSession()
     {
         var workbook = new Workbook("Book");
