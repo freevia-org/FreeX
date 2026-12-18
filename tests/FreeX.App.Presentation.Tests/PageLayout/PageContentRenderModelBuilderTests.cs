@@ -742,6 +742,18 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
+    public void HeaderFooterPreview_UsesWorkbookTheme()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        workbook.Theme = WorkbookTheme.Office.WithFonts("Heading Test", "Body Test")
+            .WithColor(WorkbookThemeColorSlot.Accent1, new CellColor(40, 80, 120));
+        sheet.PageHeader = new WorksheetHeaderFooter("", "&\"+\"Heading&K05+000Accent", "");
+        var runs = BuildFirstPage(workbook, sheet)!.HeaderRuns.Single().FormattedRuns;
+        runs[0].FontName.Should().Be("Heading Test");
+        runs[1].Color.Should().Be(new FreeX.App.Presentation.ConditionalFormatting.PresentationRgb(40, 80, 120));
+    }
+
+    [Fact]
     public void HeaderFooterPreview_PreservesFormattedRunsAndScriptBaselines()
     {
         var (workbook, sheet) = CreateWorkbook();
