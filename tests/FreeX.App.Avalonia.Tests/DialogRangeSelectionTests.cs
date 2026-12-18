@@ -89,8 +89,9 @@ public sealed class DialogRangeSelectionTests
         formatter.Should().Contain("PageSetupRangeSelectionTarget.RepeatColumns");
         textToColumns.Should().Contain("TextToColumnsDialogPlanner.TryParseDestination(");
         textToColumns.Should().Contain("TextToColumnsApplyPlanner.BuildSheetPlans(");
-        textToColumns.Should().Contain("TextToColumnsCommandPlanner.CreateCommand(");
-        textToColumns.Should().Contain("destination,");
+        textToColumns.Should().Contain("_session.ExecuteTextToColumns(range, options)");
+        File.ReadAllText(RepoFile("src", "FreeX.App.Services", "WorkbookSession.ProtectedRanges.cs"))
+            .Should().Contain("TextToColumnsCommandPlanner.CreateCommand(");
         textToColumns.Should().Contain("ConfirmOverwriteAndApplyAsync(result)");
     }
 

@@ -6,13 +6,12 @@
          drawing backend intentionally does not provide a raster framebuffer and can emit an empty
          RenderTargetBitmap on Unix. Keep these tests isolated and render them as the desktop app does. -->
     <DefineConstants>$(DefineConstants);AVALONIA_CAPTURE_PER_TEST</DefineConstants>
-    <VSTestTestCaseFilter>FullyQualifiedName~PrintBorderDashPixelTests|FullyQualifiedName~MergedBorderPerimeterPixelTests|FullyQualifiedName~DrawingClipboardTextPixelTests|FullyQualifiedName~ChartClipboardPixelTests|FullyQualifiedName~QuickAnalysisPreviewPixelTests|FullyQualifiedName~EmbeddedImagePreviewPixelTests|FullyQualifiedName~AdvancedChartFamilyPixelTests</VSTestTestCaseFilter>
+    <VSTestTestCaseFilter>FullyQualifiedName~PrintBorderDashPixelTests|FullyQualifiedName~MergedBorderPerimeterPixelTests|FullyQualifiedName~DrawingClipboardTextPixelTests|FullyQualifiedName~ChartClipboardPixelTests|FullyQualifiedName~QuickAnalysisPreviewPixelTests|FullyQualifiedName~EmbeddedImagePreviewPixelTests</VSTestTestCaseFilter>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Batch6HeadlessTestApp.cs" />
     <Compile Include="QuickAnalysisPreviewPixelTests.cs" />
     <Compile Include="EmbeddedImagePreviewPixelTests.cs" />
-    <Compile Include="AdvancedChartFamilyPixelTests.cs" />
     <Compile Include="MergedBorderPerimeterPixelTests.cs" />
     <Compile Include="PrintBorderDashPixelTests.cs" />
     <PackageReference Include="Avalonia.Skia" />
