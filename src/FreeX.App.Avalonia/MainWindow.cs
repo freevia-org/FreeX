@@ -5350,7 +5350,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         foreach (var metric in rowMetrics)
             grid.RowDefinitions.Add(new RowDefinition { Height = new GridLength(GetDisplayedRowHeight(metric, zoomFactor)) });
 
-        AddWorksheetBackgroundTiles(grid, backgroundBrush, _session.ActiveSheet, rowMetrics, colMetrics, zoomFactor, headerOffset);
+        AddWorksheetBackgroundTiles(grid, backgroundBrush, _session.ActiveSheet, rowMetrics, colMetrics,
+            zoomFactor, headerOffset, _session.IsShowingFormulas);
 
         if (showHeadings)
         {
@@ -7304,7 +7305,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     private static void AddWorksheetBackgroundTiles(
         AvaloniaGrid grid, ImageBrush? backgroundBrush, Sheet sheet,
         IReadOnlyList<RowMetric> rowMetrics, IReadOnlyList<ColMetric> colMetrics,
-        double zoomFactor, int headerOffset)
+        double zoomFactor, int headerOffset, bool showFormulas)
     {
         if (backgroundBrush?.Source is not global::Avalonia.Media.Imaging.Bitmap backgroundImage)
             return;
@@ -7312,7 +7313,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // Frozen and split panes can display nonadjacent worksheet coordinates.
         // Each section keeps the image anchored to A1 as the body scrolls.
         var rows = WorksheetBackgroundLayoutPlanner.Rows(sheet, rowMetrics);
-        var columns = WorksheetBackgroundLayoutPlanner.Columns(sheet, colMetrics);
+        var columns = WorksheetBackgroundLayoutPlanner.Columns(sheet, colMetrics, showFormulas ? 2 : 1);
         var tileWidth = backgroundImage.PixelSize.Width * zoomFactor;
         var tileHeight = backgroundImage.PixelSize.Height * zoomFactor;
         foreach (var row in rows)
