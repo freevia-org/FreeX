@@ -29,14 +29,19 @@ public sealed class NotesPaneWindowWorkflowTests
                 sub.CaretPosition = sub.Document.ContentEnd;
                 sub.CaretPosition.InsertTextInRun(" latest");
                 var autosave = window.CreateNotesAutosaveForTest(store);
-                autosave.TryEmergencySnapshot();
-                DocxReader.Read(store.GetSnapshotPath(autosave.SnapshotIdForTests))
+                autosave.SnapshotNowForTests();
+                var snapshotPath = store.GetSnapshotPath(autosave.SnapshotIdForTests);
+                DocxReader.Read(snapshotPath)
                     .Footnotes[1].PlainText.Should().Be("first footnote latest");
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" again");
+                autosave.SnapshotNowForTests();
+                DocxReader.Read(snapshotPath).Footnotes[1].PlainText.Should().Be("first footnote latest again");
                 sub.CaretPosition = sub.Document.ContentEnd;
                 sub.CaretPosition.InsertTextInRun(" deleted");
                 window.DeleteNoteForTest();
                 body.Undo();
-                body.Model.Footnotes[1].PlainText.Should().Be("first footnote latest deleted");
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote latest again deleted");
             }
             finally
             {

@@ -56,7 +56,8 @@ public sealed partial class MainWindow
             if (!_notesEditorLoading && _documentNotesPaneSession.CanEdit)
             {
                 _notesPending.Changed();
-                MarkDirtyOutsideBodyUndo();
+                _hasUntrackedBodyEdit = true;
+                _file.MarkEdited();
             }
         };
         // Leaving the note (back to the body, another note, the ribbon, ...) commits it, the way Word's

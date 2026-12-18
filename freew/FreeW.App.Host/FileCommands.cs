@@ -221,6 +221,9 @@ internal sealed class FileCommands
         _workflow.MarkDirty();
     }
 
+    // Unlike MarkDirty, this advances the autosave generation on every edit.
+    public void MarkEdited() => _workflow.MarkDirtyWithPath(_workflow.CurrentPath);
+
     /// <summary>See <see cref="Free.Shared.AppServices.FileCommandWorkflow.MarkSavedAtUndoDepth"/>.</summary>
     public void MarkSavedAtUndoDepth(int undoDepthAtSave, long undoStackVersionAtSave) =>
         _workflow.MarkSavedAtUndoDepth(undoDepthAtSave, undoStackVersionAtSave);

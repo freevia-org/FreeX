@@ -37,8 +37,13 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
         sub.InsertText("latest");
         var store = new AutosaveSnapshotStore(TempDirectory);
         using var autosave = window.CreateNotesAutosaveForTest(store);
-        autosave.TryEmergencySnapshot();
-        DocxReader.Read(store.GetSnapshotPath(autosave.SnapshotIdForTests)).Footnotes[1].PlainText.Should().Be("latest");
+        autosave.SnapshotNowForTests();
+        var snapshotPath = store.GetSnapshotPath(autosave.SnapshotIdForTests);
+        DocxReader.Read(snapshotPath).Footnotes[1].PlainText.Should().Be("latest");
+        sub.SetSelectionRangePublic(0, 0, 0, 6);
+        sub.InsertText("second");
+        autosave.SnapshotNowForTests();
+        DocxReader.Read(snapshotPath).Footnotes[1].PlainText.Should().Be("second");
         sub.SetSelectionRangePublic(0, 0, 0, 6);
         sub.InsertText("deleted");
         notes.DeleteForTest();
