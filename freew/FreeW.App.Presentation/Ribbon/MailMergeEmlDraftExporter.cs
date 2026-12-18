@@ -120,7 +120,11 @@ public static class MailMergeEmlDraftExporter
             foreach (var run in paragraph.Runs)
             {
                 if (run.Image is { } image)
-                    run.Image = image.CloneWithBytes(MailMergeDraftPng.Sanitize(image.Bytes));
+                {
+                    var sanitized = image.CloneWithBytes(MailMergeDraftPng.Sanitize(image.Bytes));
+                    sanitized.AltText = null;
+                    run.Image = sanitized;
+                }
                 // The merge engine advances after the record, not at the field position. Prompt
                 // fields (including \\o and nested fields) must never use cached answers.
                 if (new[] { "NEXT", "NEXTIF", "ASK", "FILLIN" }.Any(k => run.ComplexField?.ContainsKeyword(k) == true))

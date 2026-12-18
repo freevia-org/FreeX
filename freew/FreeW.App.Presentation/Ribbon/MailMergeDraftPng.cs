@@ -105,9 +105,46 @@ internal static class MailMergeDraftPng
             if (inflater.ReadByte() != -1)
                 throw Unsupported();
         }
+        // Reverse PNG filters before clearing transparent color channels. Re-encode with filter 0
+        // so neither the original filtered bytes nor RGB under zero alpha survive in the draft.
         for (var row = 0; row < height; row++)
-            if (pixels[row * stride] > 4)
+        {
+            var start = row * stride;
+            var filter = pixels[start];
+            if (filter > 4)
                 throw Unsupported();
+            for (var column = 0; column < stride - 1; column++)
+            {
+                var index = start + 1 + column;
+                var left = column >= channels ? pixels[index - channels] : 0;
+                var up = row > 0 ? pixels[index - stride] : 0;
+                var upperLeft = row > 0 && column >= channels ? pixels[index - stride - channels] : 0;
+                var predictor = filter switch
+                {
+                    0 => 0,
+                    1 => left,
+                    2 => up,
+                    3 => (left + up) / 2,
+                    _ => Paeth(left, up, upperLeft)
+                };
+                pixels[index] = unchecked((byte)(pixels[index] + predictor));
+            }
+            pixels[start] = 0;
+        }
+        // Filtering can reference the preceding row, so clear colors only after all rows are decoded.
+        if (channels is 2 or 4)
+        {
+            for (var row = 0; row < height; row++)
+            {
+                var start = row * stride;
+                for (var column = 0; column < stride - 1; column += channels)
+                {
+                    var index = start + 1 + column;
+                    if (pixels[index + channels - 1] == 0)
+                        pixels.AsSpan(index, channels - 1).Clear();
+                }
+            }
+        }
 
         // Recompression discards any trailing compressed bytes, not just PNG-level metadata.
         using var encoded = new MemoryStream();
@@ -119,6 +156,15 @@ internal static class MailMergeDraftPng
         WriteChunk(output, "IDAT", encoded.ToArray());
         WriteChunk(output, "IEND", []);
         return output.ToArray();
+    }
+
+    private static int Paeth(int left, int up, int upperLeft)
+    {
+        var estimate = left + up - upperLeft;
+        var a = Math.Abs(estimate - left);
+        var b = Math.Abs(estimate - up);
+        var c = Math.Abs(estimate - upperLeft);
+        return a <= b && a <= c ? left : b <= c ? up : upperLeft;
     }
 
     private static void WriteChunk(Stream output, string type, byte[] payload)
