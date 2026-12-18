@@ -35,6 +35,9 @@ public static class MailMergeEmlDraftExporter
         static bool Hidden(RunFormatting formatting) => formatting.Hidden || formatting.WebHidden;
         if (Hidden(template.DefaultRun) || template.Styles.Values.Any(style => Hidden(style.Run)))
             throw new InvalidOperationException("Hidden text in document defaults or styles is not supported in draft export.");
+        // Conditional table formatting can live exclusively in the preserved XML, not style.Run.
+        if (template.Styles.Values.Any(style => style.PreservedTableStyleXml is not null))
+            throw new InvalidOperationException("Preserved table-style XML cannot be safely inspected for hidden text.");
 
         foreach (var section in template.Sections)
         {
@@ -59,6 +62,8 @@ public static class MailMergeEmlDraftExporter
             if (run.Image is { } image && (image.LinkedImageTarget is not null || image.ResolvedLinkedImageBytes is not null
                 || image.NativeArtisticSourceBytes is not null || image.HasCrop))
                 throw new InvalidOperationException("Linked, cropped or source-preserving images are not supported in draft export.");
+            if (run.Image is { Format: not ImageFormat.Png })
+                throw new InvalidOperationException("Only supported PNG images can be safely sanitized for draft export.");
             if (run.HyperlinkTooltip is not null || run.HyperlinkUrl is { } link &&
                 (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "mailto")))
                 throw new InvalidOperationException("Local or unsupported link metadata is not supported in draft export.");
@@ -114,6 +119,8 @@ public static class MailMergeEmlDraftExporter
                 throw new InvalidOperationException("This attachment contains custom XML that cannot be safely sanitized.");
             foreach (var run in paragraph.Runs)
             {
+                if (run.Image is { } image)
+                    run.Image = image.CloneWithBytes(MailMergeDraftPng.Sanitize(image.Bytes));
                 // The merge engine advances after the record, not at the field position. Prompt
                 // fields (including \\o and nested fields) must never use cached answers.
                 if (new[] { "NEXT", "NEXTIF", "ASK", "FILLIN" }.Any(k => run.ComplexField?.ContainsKeyword(k) == true))

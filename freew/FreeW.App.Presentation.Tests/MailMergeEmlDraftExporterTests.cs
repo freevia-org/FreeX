@@ -3,6 +3,9 @@ using FreeW.App.Presentation.Ribbon;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
 using MimeKit;
+using System.Buffers.Binary;
+using System.IO.Compression;
+using System.Text;
 
 namespace FreeW.App.Presentation.Tests;
 
@@ -139,7 +142,7 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         var template = TextDocument.CreateEmpty();
         template.Blocks.Clear();
         var paragraph = new Paragraph("Hello «Name»");
-        paragraph.Runs.Add(Run.FromImage(new InlineImage([0x89, 0x50, 0x4E, 0x47, 0], 24, 18, ImageFormat.Png)));
+        paragraph.Runs.Add(Run.FromImage(new InlineImage(CreatePng(), 24, 18, ImageFormat.Png)));
         template.Blocks.Add(paragraph);
         var data = new MergeData(["Name", "Email"], [["Ada", "ada@example.test"]]);
         var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
@@ -150,7 +153,106 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         message.HtmlBody.Should().Contain("cid:" + image.ContentId).And.NotContain("data:image");
         using var bytes = new MemoryStream();
         image.Content.DecodeTo(bytes);
-        bytes.ToArray().Should().Equal(0x89, 0x50, 0x4E, 0x47, 0);
+        bytes.ToArray().Take(8).Should().Equal(137, 80, 78, 71, 13, 10, 26, 10);
+    }
+
+    [Theory]
+    [InlineData(MailMergeEmailOutputFormat.MessageBody)]
+    [InlineData(MailMergeEmailOutputFormat.Attachment)]
+    public void Export_StripsPngTextMetadataFromEveryOutput(MailMergeEmailOutputFormat format)
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        var paragraph = new Paragraph("Hello «Name»");
+        paragraph.Runs.Add(Run.FromImage(new InlineImage(CreatePng(("tEXt", Encoding.ASCII.GetBytes("Author\0PrivateGPS"))), 20, 20)));
+        template.Blocks.Add(paragraph);
+        var data = new MergeData(["Name", "Email"], [["Ada", "ada@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", format,
+            MailMergeEmailBodyFormat.Html, MailMergeEmailRecordScope.AllRecords);
+        var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path);
+        result.Success.Should().BeTrue();
+        using var message = MimeMessage.Load(result.Files.Should().ContainSingle().Subject);
+        using var payload = new MemoryStream();
+        if (format == MailMergeEmailOutputFormat.Attachment)
+        {
+            message.Attachments.OfType<MimePart>().Single().Content.DecodeTo(payload);
+            payload.Position = 0;
+            using var archive = new ZipArchive(payload, ZipArchiveMode.Read);
+            using var image = archive.Entries.Single(e => e.FullName.StartsWith("word/media/", StringComparison.Ordinal)).Open();
+            using var bytes = new MemoryStream();
+            image.CopyTo(bytes);
+            Encoding.ASCII.GetString(bytes.ToArray()).Should().NotContain("PrivateGPS").And.NotContain("tEXt");
+        }
+        else
+        {
+            message.BodyParts.OfType<MimePart>().Single(p => p.ContentId is not null).Content.DecodeTo(payload);
+            Encoding.ASCII.GetString(payload.ToArray()).Should().NotContain("PrivateGPS").And.NotContain("tEXt");
+        }
+    }
+
+    [Theory]
+    [InlineData("eXIf")]
+    [InlineData("iCCP")]
+    [InlineData("acTL")]
+    public void Export_RejectsImagesWhoseMetadataCouldAffectRendering(string chunk)
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        template.Blocks.Add(new Paragraph { Runs = { Run.FromImage(new InlineImage(CreatePng((chunk, [1, 2, 3])), 20, 20)) } });
+        var data = new MergeData(["Email"], [["ada@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.Attachment,
+            MailMergeEmailBodyFormat.Html, MailMergeEmailRecordScope.AllRecords);
+        MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path)
+            .Errors.Should().ContainSingle();
+        Directory.GetFiles(_directory.Path).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Export_RejectsPreservedConditionalTableStyleXml()
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Styles["SecretTable"] = new DocumentStyle
+        {
+            Id = "SecretTable", Name = "SecretTable", Type = StyleType.Table,
+            PreservedTableStyleXml = "<w:style xmlns:w='http://schemas.openxmlformats.org/wordprocessingml/2006/main' w:type='table'><w:tblStylePr w:type='firstRow'><w:rPr><w:vanish/></w:rPr></w:tblStylePr></w:style>"
+        };
+        var data = new MergeData(["Email"], [["ada@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
+        MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path)
+            .Errors.Should().ContainSingle().Which.Should().Contain("table-style XML");
+        Directory.GetFiles(_directory.Path).Should().BeEmpty();
+    }
+
+    private static byte[] CreatePng(params (string Type, byte[] Data)[] metadata)
+    {
+        using var output = new MemoryStream();
+        output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        void Chunk(string type, byte[] data)
+        {
+            var name = Encoding.ASCII.GetBytes(type);
+            Span<byte> number = stackalloc byte[4];
+            BinaryPrimitives.WriteUInt32BigEndian(number, (uint)data.Length);
+            output.Write(number);
+            output.Write(name);
+            output.Write(data);
+            uint crc = uint.MaxValue;
+            foreach (var b in name.Concat(data))
+            {
+                crc ^= b;
+                for (var i = 0; i < 8; i++) crc = (crc >> 1) ^ ((crc & 1) == 0 ? 0u : 0xedb88320u);
+            }
+            BinaryPrimitives.WriteUInt32BigEndian(number, ~crc);
+            output.Write(number);
+        }
+        Chunk("IHDR", [0, 0, 0, 1, 0, 0, 0, 1, 8, 6, 0, 0, 0]);
+        foreach (var item in metadata) Chunk(item.Type, item.Data);
+        using var compressed = new MemoryStream();
+        using (var zlib = new ZLibStream(compressed, CompressionLevel.Optimal, leaveOpen: true))
+            zlib.Write(new byte[] { 0, 20, 40, 60, 255 });
+        Chunk("IDAT", compressed.ToArray());
+        Chunk("IEND", []);
+        return output.ToArray();
     }
 
     [Fact]

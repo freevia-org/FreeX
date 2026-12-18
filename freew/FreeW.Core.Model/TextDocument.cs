@@ -208,6 +208,15 @@ public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, I
         return clone;
     }
 
+    /// <summary>Copies the image model with a replacement encoded image payload.</summary>
+    public InlineImage CloneWithBytes(byte[] bytes)
+    {
+        ArgumentNullException.ThrowIfNull(bytes);
+        var clone = CloneWithIndependentBytes();
+        clone.Bytes = [.. bytes];
+        return clone;
+    }
+
     public double WidthPt { get; set; } = widthPt;
     public double HeightPt { get; set; } = heightPt;
 
