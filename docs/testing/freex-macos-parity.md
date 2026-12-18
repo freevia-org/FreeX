@@ -13,6 +13,7 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 | Date | Feature | Result | Evidence and limits |
 | --- | --- | --- | --- |
+| 2026-12-18 | Form-control lists | Core and Avalonia checks pass | Dropdowns open a selectable list, and list boxes draw item text and selection with scrolling. Cross-sheet sources and unlinked selection are supported. Focused core checks passed 44/44 and Avalonia checks passed 12/12. Native comparison remains open. No WPF tests ran. |
 | 2026-12-18 | OLE placeholder display | Avalonia checks pass | Worksheet and screen-picture placeholder modes include visible OLE objects and preserve recorded stacking for captured drawings. Hidden objects remain excluded. Focused Avalonia checks passed 4/4. Native comparison remains open. No WPF tests ran. |
 | 2026-12-18 | OLE print preview | Presentation and Avalonia checks pass | Printable OLE previews appear in worksheet drawing order and are clipped to the page body. Hidden and nonprinting objects no longer expand the default print range. Focused presentation checks passed 21/21 and Avalonia checks passed 7/7. Native comparison remains open. No WPF tests ran. |
 | 2026-12-18 | AutoFilter sort by icon | Shared and Avalonia checks pass | The worksheet filter flyout can sort matching conditional-format icons to the top without changing filter selections. Shared workflow checks cover command execution and invalid targets. Focused shared checks passed 25/25 and Avalonia checks passed 12/12. Native interaction remains open. No WPF tests ran. |

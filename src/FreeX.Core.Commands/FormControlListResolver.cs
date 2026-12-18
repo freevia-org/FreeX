@@ -52,32 +52,25 @@ public static class FormControlListResolver
         if (!IsListControl(control.Kind))
             return null;
 
-        // Excel encodes "nothing selected" as sel="0" (or an absent sel).
-        if (control.SelectedIndex is not { } selectedIndex || selectedIndex < 1)
+        return control.SelectedIndex is { } index
+            ? ResolveItemText(control, sheet, workbook, index)
+            : null;
+    }
+
+    /// <summary>Resolves a one-based list item using the first column of the fill range.</summary>
+    public static string? ResolveItemText(FormControlModel control, Sheet sheet, Workbook? workbook, int index)
+    {
+        ArgumentNullException.ThrowIfNull(control);
+        ArgumentNullException.ThrowIfNull(sheet);
+        if (!IsListControl(control.Kind) || index < 1 || string.IsNullOrWhiteSpace(control.ListFillRange) ||
+            !TryResolveRange(control.ListFillRange.Trim(), sheet, workbook, out var resolved))
             return null;
 
-        if (string.IsNullOrWhiteSpace(control.ListFillRange))
+        var row = (long)resolved.StartRow + index - 1;
+        if (row > resolved.EndRow)
             return null;
 
-        if (!TryResolveRange(control.ListFillRange.Trim(), sheet, workbook, out var resolved))
-            return null;
-
-        // SelectedIndex is 1-based; Excel populates list-style controls from the FIRST COLUMN of
-        // ListFillRange only (a multi-column range never contributes its 2nd+ columns as items).
-        var zeroBased = selectedIndex - 1;
-        var rowCount = (long)(resolved.EndRow - resolved.StartRow) + 1;
-        if (zeroBased >= rowCount)
-            return null;
-
-        var row = resolved.StartRow + (uint)zeroBased;
-        var col = resolved.StartCol;
-
-        // Use GetValue (not GetCell) so a selected item that falls on a spill member of another
-        // formula's dynamic array resolves correctly: spill members live only in the sheet's spill
-        // overlay, not in the cell dictionary GetCell reads, so GetCell would see a live spill member
-        // as "no cell" and blank it out.
-        var value = resolved.Sheet.GetValue(row, col);
-        var text = ToDisplayText(value);
+        var text = ToDisplayText(resolved.Sheet.GetValue((uint)row, resolved.StartCol));
         return string.IsNullOrEmpty(text) ? null : text;
     }
 

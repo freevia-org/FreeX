@@ -391,17 +391,15 @@ public static class FormControlInteractionService
         if (oneBasedIndex < 1)
             return null;
 
-        if (!TryResolveLinkedCell(control.LinkedCell, sheetId, workbook, out var address))
-            return null;
-
-        // Verify the write is actually allowed BEFORE mutating control.SelectedIndex — otherwise a
-        // protection rejection would leave the list/drop-down showing the new selection with no
-        // repair path even though the linked cell never changed.
-        if (!CanWriteLinkedCell(workbook, address))
+        var hasLinkedCell = TryResolveLinkedCell(control.LinkedCell, sheetId, workbook, out var address);
+        if (hasLinkedCell && !CanWriteLinkedCell(workbook, address))
             return null;
 
         var priorSelectedIndex = control.SelectedIndex;
         control.SelectedIndex = oneBasedIndex;
+        // An unlinked list still changes its visible selection.
+        if (!hasLinkedCell)
+            return null;
 
         var cellEdit = EditCellsCommand.ForValue(address.Sheet, address, new NumberValue(oneBasedIndex));
         return FormControlInteractionCommand.Wrap(
