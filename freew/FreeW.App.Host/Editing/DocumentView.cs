@@ -13265,10 +13265,10 @@ public sealed partial class DocumentView : RichTextBox
             if (start >= text.Length)
                 continue;
 
-                var bounds = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-                    start, text.Length, index => text[index], _ => 0);
-                var nextTabIndex = bounds.EndIndex < text.Length ? bounds.EndIndex : -1;
-                var segment = text[start..bounds.EndIndex];
+            var bounds = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                start, text.Length, index => text[index], _ => 0);
+            var nextTabIndex = bounds.EndIndex < text.Length ? bounds.EndIndex : -1;
+            var segment = text[start..bounds.EndIndex];
             if (segment.Length > 0)
             {
                 var separatorIndex = decimalAlignmentOffset is null && bounds.DecimalOffsetDip is not null

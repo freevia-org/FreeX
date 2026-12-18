@@ -9909,7 +9909,8 @@ public sealed partial class DocumentView : Control
         double MeasureAlignedTabAdvance(int index, double pen, double lineEnd)
         {
             var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-                index + 1, cells.Count, k => cells[k].Ch, k => measured[k]);
+                index + 1, cells.Count, k => cells[k].Ch, k => measured[k],
+                k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
             var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
                 pen, following.WidthDip, pf.TabStops, defaultTabStopPt, PxPerPoint,
                 following.DecimalOffsetDip);
@@ -10323,7 +10324,8 @@ public sealed partial class DocumentView : Control
                 // Compute the advance: for left tabs this is straightforward. For center/right tabs the
                 // shared planner needs the following segment's measured width.
                 var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
-                    c + 1, cells.Count, k => cells[k].Ch, k => measured[k]);
+                    c + 1, cells.Count, k => cells[k].Ch, k => measured[k],
+                    k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
 
                 // Target X in page space where the segment should land.
                 // BP1 fix: use tabOriginX (margin-relative) not contentOriginX (indent-relative).

@@ -16,6 +16,38 @@ public sealed class TabLeaderBeforeFieldResultTests
 {
     private const string PageRef = @" PAGEREF _Toc1 \h ";
 
+    [StaTheory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void DecimalTab_DoesNotMeasureAcrossExplicitBreak(bool pageBreak)
+    {
+        static double Width(bool includeBreak, bool page)
+        {
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            var paragraph = new Paragraph("Value\t12")
+            {
+                Formatting = ParagraphFormatting.Default with
+                {
+                    TabStops = [new TabStop(180, TabStopAlignment.Decimal, TabLeader.Dots)]
+                }
+            };
+            if (includeBreak)
+            {
+                paragraph.Runs.Add(page ? Run.PageBreak() : Run.ColumnBreak());
+                paragraph.Runs.Add(new Run(".345"));
+            }
+            doc.Blocks.Add(paragraph);
+            var view = new DocumentView();
+            view.LoadModel(doc);
+            return view.Document.Blocks.OfType<WpfParagraph>().Single().Inlines
+                .OfType<System.Windows.Documents.InlineUIContainer>()
+                .Select(inline => inline.Child).OfType<TabStopLeaderElement>().Single().Width;
+        }
+
+        Width(true, pageBreak).Should().BeApproximately(Width(false, pageBreak), 0.1);
+    }
+
     [StaFact]
     public void DecimalTab_UsesSeparatorAcrossStyledRuns()
     {

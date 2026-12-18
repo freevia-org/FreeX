@@ -30,7 +30,8 @@ public static class ParagraphTabStopLayoutPlanner
     // Scan the logical segment, not the current visual line. The caller supplies
     // native measured advances so formatting changes remain measurable.
     public static TabFollowingSegment MeasureFollowingSegment(
-        int start, int end, Func<int, char> characterAt, Func<int, double> advanceAt)
+        int start, int end, Func<int, char> characterAt, Func<int, double> advanceAt,
+        Func<int, bool>? isFlowBreak = null)
     {
         var width = 0.0;
         double? decimalOffset = null;
@@ -38,7 +39,7 @@ public static class ParagraphTabStopLayoutPlanner
         for (; index < end; index++)
         {
             var ch = characterAt(index);
-            if (ch == '\t')
+            if (ch == '\t' || isFlowBreak?.Invoke(index) == true)
                 break;
             if (decimalOffset is null && ch is '.' or ',')
                 decimalOffset = width;
@@ -50,6 +51,11 @@ public static class ParagraphTabStopLayoutPlanner
     public static ParagraphTabStopPlacementPlan ConstrainToLine(
         ParagraphTabStopPlacementPlan plan, double penDip, double segmentWidthDip, double lineEndDip)
     {
+        // Left tabs retain their stop even when the following text wraps.
+        // A trailing empty tab may still be collapsed at the cell edge.
+        if (plan.Alignment == TabStopAlignment.Left && segmentWidthDip > 0)
+            return plan;
+
         var room = lineEndDip - penDip - Math.Max(0, segmentWidthDip);
         if (plan.AdvanceDip > room && room >= MinimumAdvanceDip)
             return plan with { AdvanceDip = room, SegmentStartDip = penDip + room };

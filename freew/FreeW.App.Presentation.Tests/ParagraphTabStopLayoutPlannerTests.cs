@@ -24,11 +24,33 @@ public sealed class ParagraphTabStopLayoutPlannerTests
     public void ConstrainToLine_ClampsOnlyWhenFollowingTextCanFit()
     {
         var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
-            10, 20, [new TabStop(100)], 36, 1);
+            10, 20, [new TabStop(100, TabStopAlignment.Right)], 36, 1);
         ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, 10, 20, 90)
             .SegmentStartDip.Should().Be(70);
         ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, 10, 100, 90)
             .Should().Be(plan);
+    }
+
+    [Fact]
+    public void ConstrainToLine_LeftStopDoesNotMoveWhenTextOverflows()
+    {
+        var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+            10, 60, [new TabStop(50)], 36, 1);
+        ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, 10, 60, 90)
+            .Should().Be(plan);
+    }
+
+    [Theory]
+    [InlineData('\u000c')]
+    [InlineData('\u000b')]
+    public void FollowingSegment_StopsBeforeExplicitFlowBreak(char flowBreak)
+    {
+        var text = "12" + flowBreak + ".345";
+        var segment = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+            0, text.Length, i => text[i], _ => 5, i => text[i] == flowBreak);
+        segment.EndIndex.Should().Be(2);
+        segment.WidthDip.Should().Be(10);
+        segment.DecimalOffsetDip.Should().BeNull();
     }
 
     [Fact]
