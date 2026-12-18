@@ -124,6 +124,8 @@ public sealed class MainWindowSheetTabGroupOpsTests
             var sheet2 = workbook.AddSheet("Sheet2");
             var sheet3 = workbook.AddSheet("Sheet3");
             var sheet4 = workbook.AddSheet("Sheet4");
+            // Excel only asks when a sheet in the group has content.
+            sheet3.SetCell(new CellAddress(sheet3.Id, 1, 1), new NumberValue(1));
             GroupSheets(harness.Window, sheet1.Id, sheet2.Id, sheet3.Id);
 
             InvokeSheetTabContextMenuClick(harness.Window, "SheetCtxDelete_Click", sheet2.Id);

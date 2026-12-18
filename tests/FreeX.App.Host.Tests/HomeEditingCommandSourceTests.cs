@@ -11,8 +11,8 @@ public sealed class HomeEditingCommandSourceTests
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.HomeEditing.cs");
 
-        source.Should().Contain("AutoSumFormulaPlanner.TryCreatePlan(_workbook.GetSheet(_currentSheetId), func, currentRange, out var plan)");
-        source.Should().Contain("(plan.Target, Cell.FromFormula(plan.Formula))");
+        source.Should().Contain("AutoSumFormulaPlanner.TryCreatePlans(_workbook.GetSheet(_currentSheetId), func, currentRange, out var plans)");
+        source.Should().Contain("(Address: plan.Target, NewCell: Cell.FromFormula(plan.Formula))");
         source.Should().Contain("? outcome.AffectedCells[0]");
         source.Should().NotContain("GetNextAutoSumCell");
         var autoSumButtonHandler = SourceMethodExtractor.ExtractMethodSource(source, "private void AutoSumPickerBtn_Click(");

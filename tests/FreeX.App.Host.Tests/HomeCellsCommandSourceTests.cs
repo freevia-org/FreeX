@@ -72,7 +72,7 @@ public sealed class HomeCellsCommandSourceTests
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.CellsCommands.cs");
 
         source.Should().Contain(
-            "return new AutoFitCellText(GetAutoFitDisplayText(sheet, cell), style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);");
+            "return new AutoFitCellText(GetAutoFitDisplayText(sheet, cell), style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize, FontName: style.ResolveEffectiveFontName(_workbook.Theme));");
     }
 
     [Fact]

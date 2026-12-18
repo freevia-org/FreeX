@@ -1191,7 +1191,7 @@ public sealed partial class MainWindowSourceHygieneTests
         source.Should().NotContain("foreach (var group in displayModel.Groups)");
         requestPlanner.Should().Contain("QuickAnalysisSelectionInterpreter.Interpret(sheet, range)");
         selectionInterpreter.Should().Contain("QuickAnalysisSelectionReader.Describe(sheet, selection)");
-        requestPlanner.Should().Contain("QuickAnalysisModelBuilder.Build(description).ToDisplayModel()");
+        requestPlanner.Should().Contain("QuickAnalysisModelBuilder.BuildDisplayModel(description)");
         requestPlanner.Should().Contain("QuickAnalysisShellPlanner.BuildMenuPlan(displayModel, capabilities, range)");
         openPlanner.Should().Contain("new QuickAnalysisShellOpenIssuePlan(");
         openPlanner.Should().Contain("\"TableLoc_QaNoSuggestions\"");
