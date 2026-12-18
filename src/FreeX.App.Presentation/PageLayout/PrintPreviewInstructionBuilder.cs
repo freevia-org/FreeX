@@ -619,7 +619,8 @@ public static class PrintPreviewInstructionBuilder
         var colors = SparklineColumnColorPlanner.ResolveBarColors(model, values, series, negative,
             model.HighPointColor ?? SparklineDefaultHighColor, model.LowPointColor ?? SparklineDefaultLowColor,
             model.FirstPointColor ?? SparklineDefaultFirstColor, model.LastPointColor ?? SparklineDefaultLastColor);
-        var bars = SparklineLayoutEngine.CalculateColumnLayout(model, values, bounds, block.AxisScale.MaximumAbsolute);
+        var bars = SparklineLayoutEngine.CalculateColumnLayout(
+            model, values, bounds, block.AxisScale.MaximumAbsolute, block.DateAxisPositions);
         for (var i = 0; i < Math.Min(bars.Bars.Count, colors.Count); i++)
             instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PresentationRgb.FromCellColor(colors[i])));
     }
