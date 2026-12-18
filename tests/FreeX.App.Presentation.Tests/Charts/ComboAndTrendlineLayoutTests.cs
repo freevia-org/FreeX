@@ -111,6 +111,34 @@ public sealed class ComboAndTrendlineLayoutTests
         scale.Transform(scale.Minimum).Should().BeLessThan(scale.Transform(scale.Maximum));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Scatter_secondary_series_uses_its_own_value_scale(bool reverse)
+    {
+        var chart = Chart(ChartType.Scatter, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.SecondaryAxisMinimum = 0;
+            c.SecondaryAxisMaximum = 10;
+            c.SecondaryAxisReverseOrder = reverse;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Primary", 100, 1000), Series(1, "Secondary", 2, 8)],
+            new PlotRect(0, 0, 200, 100)));
+
+        layout.SecondaryValueAxis.Should().NotBeNull();
+        var scale = layout.SecondaryValueAxis!.Scale;
+        scale.Minimum.Should().Be(0);
+        scale.Maximum.Should().Be(10);
+        layout.Series[0].UsesSecondaryAxis.Should().BeFalse();
+        layout.Series[1].UsesSecondaryAxis.Should().BeTrue();
+        layout.Series[1].Points[0].Position.Y.Should().BeApproximately(scale.Transform(2), 0.001);
+        layout.Series[1].Points[1].Position.Y.Should().BeApproximately(scale.Transform(8), 0.001);
+        (layout.Series[1].Points[0].Position.Y < layout.Series[1].Points[1].Position.Y).Should().Be(reverse);
+    }
+
     [Fact]
     public void Secondary_axis_ignored_when_only_one_series()
     {
