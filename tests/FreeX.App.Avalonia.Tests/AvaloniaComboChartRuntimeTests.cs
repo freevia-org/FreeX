@@ -69,7 +69,11 @@ public sealed class AvaloniaComboChartRuntimeTests
                 chart.SecondaryAxisSeriesIndexes.Should().Equal(1);
                 window.Session.CanUndo.Should().BeTrue();
             }
-            finally { window.AllowCloseWithoutDirtyPromptForParityCapture(); window.Close(); }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
             return true;
         }, CancellationToken.None);
     }

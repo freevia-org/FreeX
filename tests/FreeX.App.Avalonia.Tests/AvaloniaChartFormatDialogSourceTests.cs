@@ -115,13 +115,13 @@ public sealed class AvaloniaChartFormatDialogSourceTests
 
         // The Switch Row/Column checkbox must reflect the chart's current orientation when the
         // dialog opens and reach ChangeChartSourceCommand on confirm — not be a silent no-op.
-        chartTabsSource.Should().Contain("chart.SeriesInRows,\n            chart.FirstRowIsHeader,\n            chart);");
+        chartTabsSource.Replace("\r\n", "\n").Should().Contain("chart.SeriesInRows,\n            chart.FirstRowIsHeader,\n            chart);");
         chartTabsSource.Should().Contain("bool switchRowColumn = false,");
         chartTabsSource.Should().Contain("bool firstRowIsHeader = true,");
         chartTabsSource.Should().Contain("CreateChartCheckBox(StripDisplayMnemonic(UiText.Get(switchField.LabelResourceKey)), switchRowColumn)");
         chartTabsSource.Should().Contain("switchRowColumnCheck.IsChecked == true));");
         chartTabsSource.Should().Contain("ChartCommandWorkflowPlanner.BuildChangeSourceCommand(");
-        chartTabsSource.Should().Contain("choice.SwitchRowColumn));");
+        chartTabsSource.Should().Contain("_session.ActiveSheet.Id, chart, dataRange, choice.FirstColumnIsCategories, choice.SwitchRowColumn)");
         chartTabsSource.Should().Contain("supportedRemoval && realSeriesCount > 1");
         chartTabsSource.Should().Contain("removal.ErrorMessage ?? UiText.Get(\"ChartLoc_SelectDataFailed\")");
         chartTabsSource.Should().NotContain("new ChangeChartSourceCommand(");

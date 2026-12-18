@@ -398,24 +398,22 @@ public static partial class XlsxChartPartReader
 
         if (ranges.Count == 0)
         {
-            // A chart can contain full-column formulas without caches, or only series
-            // titles. Retain the series metadata and use a bounded placeholder until
-            // the source formulas can be resolved by the host.
-            var titles = allBarSeriesElements.Select(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "tx"))
-                .Where(formula => formula is not null)
-                .Select(formula => XlsxChartSeriesRangeReader.TryParseFormulaRange(formula!, sheetId, sheetNameResolver, out var title)
-                    ? (GridRange?)title : null)
-                .Where(range => range.HasValue && range.Value.End.Row < CellAddress.MaxRow)
-                .Select(range => range!.Value).ToList();
-            if (titles.Count == 0)
+            // Full-column, named, or external references may have no parseable footprint
+            // and no cached points. Retain the series and its formulas for saving even
+            // when there is no local range from which to draw it.
+            if (allBarSeriesElements.Any(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val") is not null)
+                && XlsxChartSeriesRangeReader.TryCollectVerbatimFormulas(allBarSeriesElements, sheetId, sheetNameResolver) is not null)
             {
-                chart = new ChartModel();
-                return false;
+                result.EmbeddedSeriesData = XlsxChartSeriesRangeReader.ReadSeriesCache(allBarSeriesElements);
+                UseSnapshotForMixedSheetChart(result, allBarSeriesElements, sheetId, sheetNameResolver);
+                XlsxChartLevelReader.ApplyChartLevelProperties(chartXml, result);
+                XlsxChartSanitizer.SanitizeLoadedChart(result);
+                chart = result;
+                return true;
             }
-            ranges.AddRange(titles.Select(title => new GridRange(
-                hasCategoryRange && title.Start.Col > 1 ? title.Start with { Col = title.Start.Col - 1 } : title.Start,
-                title.End with { Row = title.End.Row + 1 })));
-            hasTitleRange = true;
+
+            chart = new ChartModel();
+            return false;
         }
 
         result.SecondaryAxisSeriesIndexes = result.SecondaryAxisSeriesIndexes

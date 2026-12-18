@@ -1045,10 +1045,8 @@ public sealed class PrintPreviewPicturePixelTests
         return true;
     }, CancellationToken.None);
 
-    private static string FindRepositoryFile(string relativePath)
-    {
-        return TestWorkspaceFileLocator.Find(relativePath);
-    }
+    private static string FindRepositoryFile(string relativePath) =>
+        TestWorkspaceFileLocator.FindFromWorkspaceRoot(relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries));
 
     [Fact]
     public Task VolumeStockPrintPreviewRendersVolumePriceAndDataTable() => Session.Dispatch(() =>
