@@ -14757,6 +14757,21 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         customBox.GotFocus += (_, _) => customButton.IsChecked = true;
 
+        InstallDialogMnemonics(dialog,
+        [
+            (UiText.Get("Zoom_FitSelection"), fitSelectionButton, () =>
+            {
+                fitSelectionButton.IsChecked = true;
+                fitSelectionButton.Focus();
+            }),
+            (UiText.Get("Zoom_Custom"), customButton, () =>
+            {
+                customButton.IsChecked = true;
+                customBox.Focus();
+                customBox.SelectAll();
+            }),
+        ]);
+
         var errorText = new TextBlock
         {
             Foreground = Brush(143, 74, 18),
@@ -16897,6 +16912,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         AvaloniaCompactDialogChrome.ApplyCompactCheckBox(logicalsBox, goToSpecialChromeStyle);
         AvaloniaCompactDialogChrome.ApplyCompactCheckBox(errorsBox, goToSpecialChromeStyle);
 
+        var mnemonicTargets = choices.Zip(kindButtons, (choice, button) =>
+            (choice.Label, (Control)button, (Action)(() =>
+            {
+                button.IsChecked = true;
+                button.Focus();
+            }))).ToList();
+        foreach (var (key, box) in new[]
+        {
+            ("GoToSpecial_Numbers", numbersBox),
+            ("GoToSpecial_Text", textBox),
+            ("GoToSpecial_Logicals", logicalsBox),
+            ("GoToSpecial_Errors", errorsBox),
+        })
+        {
+            mnemonicTargets.Add((UiText.Get(key), box, () =>
+            {
+                box.IsChecked = box.IsChecked != true;
+                box.Focus();
+            }));
+        }
+        InstallDialogMnemonics(dialog, mnemonicTargets);
+
         var okButton = new Button
         {
             Content = UiText.CreateAutomationName(UiText.Get("Common_Ok")),
@@ -17099,7 +17136,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             var choice = choices[index];
             var button = new RadioButton
             {
-                Content = choice.Label,
+                Content = StripDisplayMnemonic(choice.Label),
                 Tag = choice,
                 GroupName = "GoToSpecialKind",
                 Margin = new Thickness(
@@ -17168,7 +17205,21 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
     }
 
     private static GoToSpecialChoice[] CreateGoToSpecialChoices() =>
-        GoToSpecialDialogPlanner.BuildChoices().ToArray();
+        GoToSpecialDialogPlanner.BuildChoices(new GoToSpecialDialogText(
+            UiText.Get("GoToSpecial_Blanks"),
+            UiText.Get("GoToSpecial_Constants"),
+            UiText.Get("GoToSpecial_Formulas"),
+            UiText.Get("GoToSpecial_Comments"),
+            UiText.Get("GoToSpecial_CurrentRegion"),
+            UiText.Get("GoToSpecial_RowDifferences"),
+            UiText.Get("GoToSpecial_ColumnDifferences"),
+            UiText.Get("GoToSpecial_LastCell"),
+            UiText.Get("GoToSpecial_ConditionalFormats"),
+            UiText.Get("GoToSpecial_Objects"),
+            UiText.Get("GoToSpecial_Precedents"),
+            UiText.Get("GoToSpecial_Dependents"),
+            UiText.Get("GoToSpecial_DataValidation"),
+            UiText.Get("GoToSpecial_VisibleCellsOnly"))).ToArray();
 
     private void ShowGoToSpecialNoCellsFoundMessage()
     {
