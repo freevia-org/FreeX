@@ -312,7 +312,9 @@ public sealed class AvaloniaChartRenderer
         var measuredWidth = tb.DesiredSize.Width;
         var measuredHeight = tb.DesiredSize.Height > 0 ? tb.DesiredSize.Height : fontSize + 4;
 
-        var maxTitleHeight = Math.Max(0, availableHeight - topMargin);
+        // A manually positioned title can occupy the chart body, including over the plot.
+        var maxTitleHeight = Math.Max(0, (ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
+            ? _canvasHeight : availableHeight) - topMargin);
         var maxTitleWidth = Math.Max(0, canvasWidth - (topMargin * 2));
         var fittedFontSize = ChartTitleFit.ResolveFittingFontSize(
             fontSize, measuredWidth, maxTitleWidth, measuredHeight, maxTitleHeight);

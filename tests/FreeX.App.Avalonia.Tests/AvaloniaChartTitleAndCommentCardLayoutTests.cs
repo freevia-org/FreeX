@@ -169,6 +169,30 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task ManuallyPositionedTitle_UsesChartHeightInsteadOfTopPlotGutter()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, Title = "Sales", ChartTitleFontSize = 24, ShowLegend = false,
+                TitleLayout = new ChartManualLayoutModel { YMode = "edge", Y = .5 }
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Q1", "Q2"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Name = "Revenue", Values = [1, 2] }],
+                PlotArea = new PlotRect(0, 8, 400, 200), TextMeasurer = new AvaloniaTextMeasurer()
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(request), 400, 300);
+            var title = canvas.Children.OfType<TextBlock>().Single(text => text.Text == chart.Title);
+            title.FontSize.Should().Be(24);
+            Canvas.GetTop(title).Should().BeApproximately(150, 0.1);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LongChartTitle_isReducedToFitTheNarrowChartFrame()
     {
         await Session.Dispatch(() =>
