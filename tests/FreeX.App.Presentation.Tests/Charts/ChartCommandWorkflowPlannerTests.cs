@@ -203,7 +203,13 @@ public sealed class ChartCommandWorkflowPlannerTests
         var combined = string.Join(Environment.NewLine, sources);
 
         combined.Should().Contain("ChartCommandWorkflowPlanner");
-        combined.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
+        var quickCommandAvailabilityCallers = new[] { "FreeX.App.Host", "FreeX.App.Avalonia" }
+            .SelectMany(project => Directory.EnumerateFiles(Path.Combine(srcRoot, project), "*.cs", SearchOption.AllDirectories))
+            .Where(path => !IsChartEvidenceHarness(Path.GetFileName(path)))
+            .Where(path => File.ReadAllText(path).Contains("ChartQuickCommandPlanner.CanApply("))
+            .Select(Path.GetFileName)
+            .ToArray();
+        quickCommandAvailabilityCallers.Should().BeEquivalentTo(["MainWindow.ChartFormatTextTabs.cs"]);
         combined.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         foreach (var commandType in new[]
                  {
