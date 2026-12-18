@@ -24,10 +24,8 @@ public sealed class QuickAnalysisConditionalPreview
             QuickAnalysisPreviewVisualKind.DataBars => ConditionalFormatPreset.DataBar,
             QuickAnalysisPreviewVisualKind.ColorScale => ConditionalFormatPreset.ColorScale,
             QuickAnalysisPreviewVisualKind.IconSet => ConditionalFormatPreset.IconSet,
-            QuickAnalysisPreviewVisualKind.Highlight when command == QuickAnalysisConditionalFormatCommand.AboveAverage =>
-                ConditionalFormatPreset.AboveAverage,
-            QuickAnalysisPreviewVisualKind.Highlight when command == QuickAnalysisConditionalFormatCommand.BelowAverage =>
-                ConditionalFormatPreset.BelowAverage,
+            QuickAnalysisPreviewVisualKind.Highlight when command == QuickAnalysisConditionalFormatCommand.Top10Items =>
+                ConditionalFormatPreset.Top10,
             _ => null
         };
         if (preset is null)
@@ -50,7 +48,8 @@ public sealed class QuickAnalysisConditionalPreview
             CfRuleType.DataBar => new(DataBar: ConditionalFormatEvaluator.EvaluateDataBar(_rule, number, _statistics)),
             CfRuleType.ColorScale => new(ColorScale: ConditionalFormatEvaluator.EvaluateColorScale(_rule, number, _statistics)),
             CfRuleType.IconSet => new(IconSet: ConditionalFormatEvaluator.EvaluateIconSet(_rule, number, _statistics)),
-            CfRuleType.AboveAverage => new(HighlightMatches: ConditionalFormatEvaluator.MatchesAboveBelowAverage(_rule, number, _statistics)),
+            CfRuleType.Top10 when _statistics.Count > 0 =>
+                new(HighlightMatches: number >= _statistics.SortedValues[Math.Max(0, _statistics.Count - _rule.TopBottomRank)]),
             _ => default
         };
     }
