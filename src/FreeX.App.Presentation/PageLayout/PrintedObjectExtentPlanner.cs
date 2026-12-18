@@ -68,8 +68,8 @@ public static class PrintedObjectExtentPlanner
             var firstCol = anchor.From.Column + 1;
             var lastRow = anchor.To.Row + 1;
             var lastCol = anchor.To.Column + 1;
-            if (anchor.To.RowOffsetEmu == 0 && lastRow > firstRow) lastRow--;
-            if (anchor.To.ColumnOffsetEmu == 0 && lastCol > firstCol) lastCol--;
+            // Include the end anchor cell so a preview spanning a cell boundary
+            // remains covered by the default print extent.
             if (lastRow >= firstRow && lastCol >= firstCol)
                 yield return (firstRow, firstCol, lastRow, lastCol);
         }

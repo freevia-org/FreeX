@@ -47,7 +47,7 @@ public sealed class InteractiveValidationInventoryTests
     [Fact]
     public void WorksheetRangeTargets_ContainTheWpfInventoryByArea()
     {
-        InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(31);
+        InteractiveValidationInventory.WorksheetRangeTargets.Should().HaveCount(32);
 
         AreaCounts(InteractiveValidationInventory.WorksheetRangeTargets, target => target.Area)
             .Should().BeEquivalentTo(new Dictionary<string, int>(StringComparer.Ordinal)
@@ -69,7 +69,7 @@ public sealed class InteractiveValidationInventoryTests
                 ["Pivot Data Source"] = 1,
                 ["Resize Table"] = 1,
                 ["Scenario Manager"] = 2,
-                ["Sparklines"] = 2,
+                ["Sparklines"] = 3,
                 ["Text to Columns"] = 1,
             });
     }
