@@ -55,6 +55,10 @@ public enum ChartQuickCommand
 /// </summary>
 public static class ChartQuickCommandPlanner
 {
+    /// <summary>True when <paramref name="seriesIndex"/> names one of the chart's data series.</summary>
+    public static bool IsSeriesIndexInRange(ChartModel chart, int seriesIndex) =>
+        seriesIndex >= 0 && seriesIndex < Math.Max(1, ChartOptionCycler.GetSeriesCount(chart));
+
     public static bool CanApply(ChartModel chart, ChartQuickCommand command)
     {
         ArgumentNullException.ThrowIfNull(chart);
@@ -92,7 +96,7 @@ public static class ChartQuickCommandPlanner
         ArgumentNullException.ThrowIfNull(chart);
         if (!CanApply(chart, command))
             throw new InvalidOperationException($"Chart quick command '{command}' is not supported by the current chart.");
-        if (seriesIndex < 0 || seriesIndex >= Math.Max(1, ChartOptionCycler.GetSeriesCount(chart)))
+        if (!IsSeriesIndexInRange(chart, seriesIndex))
             throw new ArgumentOutOfRangeException(nameof(seriesIndex));
 
         return command switch

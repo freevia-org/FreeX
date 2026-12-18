@@ -623,7 +623,7 @@ public static class PageContentRenderModelBuilder
                 PrintedRichCellTextLayout? richTextLayout = null;
                 if (textLayout is not null && sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
                 {
-                    var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors);
+                    var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
                     var forceColor = sheet.PrintBlackAndWhite || cfResult.Style?.FontColor is not null ||
                         formatted.ColorHex is { Length: > 0 };
                     richTextLayout = PrintedRichCellTextPlanner.Plan(text, runs, textLayout, style,
@@ -656,6 +656,9 @@ public static class PageContentRenderModelBuilder
                     DiagonalBorders = diagonals,
                     TextLayout = textLayout,
                     RichTextLayout = richTextLayout,
+                    AccountingUnderlines = textLayout is not null && style.AccountingUnderline
+                        ? AccountingUnderlineLayout.Plan(bounds, style.DoubleUnderline, scaleRatio * PixelsPerPoint)
+                        : [],
                     IconIsRightToLeft = sheet.IsRightToLeft,
                 });
             }
@@ -1379,8 +1382,8 @@ public static class PageContentRenderModelBuilder
                 points * PixelsPerPoint,
                 font.Bold,
                 font.Italic,
-                style.Underline || (cfStyle?.Underline ?? false),
-                style.DoubleUnderline,
+                (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false),
+                !style.AccountingUnderline && style.DoubleUnderline,
                 style.Strikethrough),
             bounds,
             scaleRatio,

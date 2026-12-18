@@ -7890,7 +7890,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
-        return CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors)
+        return CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,
@@ -13202,6 +13202,28 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 textContentHeight: Math.Max(1, cellHeight - 2 * scaledBorderThickness),
                 verticalTextAlignment: verticalAlignmentModel ?? style?.VerticalAlignment);
 
+        if (isWorksheetCell && style is { AccountingUnderline: true } && !string.IsNullOrEmpty(text) &&
+            conditionalDataBar is not { ShowValue: false } && conditionalIcon is not { ShowValue: false })
+        {
+            var host = new AvaloniaGrid { ClipToBounds = true };
+            host.Children.Add(content);
+            var lines = new Canvas { IsHitTestVisible = false };
+            foreach (var stroke in AccountingUnderlineLayout.Plan(
+                new LayoutRect(0, 0, cellWidth, cellHeight), style.DoubleUnderline, zoomFactor))
+            {
+                var line = new AvaloniaRectangle
+                {
+                    Width = stroke.X2 - stroke.X1, Height = stroke.Thickness, Fill = foreground,
+                    IsHitTestVisible = false,
+                };
+                Canvas.SetLeft(line, stroke.X1);
+                Canvas.SetTop(line, stroke.Y);
+                lines.Children.Add(line);
+            }
+            host.Children.Add(lines);
+            content = host;
+        }
+
         // Selected cells get a faint translucent-green wash over their content (matching the WPF grid's
         // SelectionBrush), so a multi-cell selection reads as a light highlight rather than bare green
         // gridlines — the wash is drawn ON TOP of any cell fill so styled fills still show through.
@@ -14076,7 +14098,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return null;
 
         var decorations = new TextDecorationCollection();
-        if (style.Underline || style.DoubleUnderline)
+        if (!style.AccountingUnderline && (style.Underline || style.DoubleUnderline))
         {
             decorations.Add(new TextDecoration { Location = TextDecorationLocation.Underline });
 
@@ -14096,7 +14118,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (style.Strikethrough)
             decorations.Add(new TextDecoration { Location = TextDecorationLocation.Strikethrough });
 
-        return decorations;
+        return decorations.Count == 0 ? null : decorations;
     }
 
     private static TextDecorationCollection CreateTextDecorations(TextDecorationLocation location) =>
@@ -19269,10 +19291,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         italicBox.IsCheckedChanged += (_, _) => SyncFontStyleListFromBoxes();
         SyncFontStyleListFromBoxes();
 
-        // WPF DlgUnderlineStyleBox: none, single, double, single accounting, double accounting.
-        // The model carries a single and a double underline flag, so (exactly as the WPF dialog
-        // does through the shared planner) both single entries set the former and both double
-        // entries the latter.
+        // Preserve the accounting variant when the dialog is reopened.
         var fontLabels = CreateFormatCellsFontLabels();
         var underlineStyleLabels = new[]
         {
@@ -19285,7 +19304,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         var underlineStyleBox = new ComboBox
         {
             ItemsSource = underlineStyleLabels,
-            SelectedIndex = doubleUnderlineBox.IsChecked == true ? 2 : underlineBox.IsChecked == true ? 1 : 0,
+            SelectedIndex = currentFillStyle.AccountingUnderline && currentDoubleUnderline ? 4
+                : currentFillStyle.AccountingUnderline && currentUnderline ? 3
+                : doubleUnderlineBox.IsChecked == true ? 2 : underlineBox.IsChecked == true ? 1 : 0,
         };
         AutomationProperties.SetName(
             underlineStyleBox,
@@ -19952,7 +19973,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                 BorderTop: borderTopSide,
                 BorderRight: borderRightSide,
                 BorderBottom: borderBottomSide,
-                BorderLeft: borderLeftSide);
+                BorderLeft: borderLeftSide,
+                UnderlineLabel: underlineStyleBox.SelectedItem as string,
+                UnderlineLabels: fontLabels);
             if (!FormatCellsDialogPlanner.TryCreateCompactPlan(plannerInput, out var plan, out var validation))
             {
                 Control? target = validation!.Target switch
