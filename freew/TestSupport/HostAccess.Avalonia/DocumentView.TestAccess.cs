@@ -270,8 +270,9 @@ public sealed partial class DocumentView
     {
         _cellBlockAnchor = null;
         _cellBlockFocus = null;
+        PrepareCellCaretPlacement();
+        StoreCellCaret((tableBlockIndex, caretRow, caretCol, caretParaIdx, caretOffset));
         _cellAnchor = (tableBlockIndex, anchorRow, anchorCol, anchorParaIdx, anchorOffset);
-        _cellCaret = (tableBlockIndex, caretRow, caretCol, caretParaIdx, caretOffset);
         _caret = new DocPosition(tableBlockIndex, caretOffset);
         _selectionAnchor = new DocPosition(tableBlockIndex, anchorOffset);
         _hfCaret = null;
