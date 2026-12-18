@@ -29627,6 +29627,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task MainWindow_KeyDownAsync(KeyEventArgs e)
     {
+        // Shortcuts such as Option+Arrow can return before the ribbon dispatcher runs.
+        CancelStandaloneAltCandidateForKey(e.Key);
+
         if (e.Key is Key.CapsLock or Key.NumLock)
         {
             UpdateKeyLockToggleState(e.Key);

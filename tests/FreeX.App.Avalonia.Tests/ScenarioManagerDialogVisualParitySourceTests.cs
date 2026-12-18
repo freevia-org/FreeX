@@ -119,6 +119,7 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
             "QuickAnalysisPreviewPixelTests",
             "EmbeddedImagePreviewPixelTests",
             "AdvancedChartFamilyPixelTests",
+            "EmbeddedImagePreviewPixelTests",
             "ConditionalIconCellPixelTests",
             "ConditionalDataBarCellPixelTests",
             "FormulaTraceMarkerPixelTests",

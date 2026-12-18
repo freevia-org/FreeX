@@ -188,10 +188,14 @@ public static class FormControlRenderPlanner
             new LayoutRect(rect.Left + 1, rect.Top + 7, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 8)),
             new LayoutRect(rect.Left, rect.Top, rect.Width, captionHeight));
 
-    public static IReadOnlyList<double> GetListRowSeparatorYCoordinates(LayoutRect rect)
+    public static IReadOnlyList<double> GetListRowSeparatorYCoordinates(LayoutRect rect, double scale = 1)
     {
+        if (!double.IsFinite(scale) || scale <= 0)
+            return [];
+
+        var rowHeight = ListItemRowHeight * scale;
         var separators = new List<double>();
-        for (var y = rect.Top + ListItemRowHeight; y < rect.Bottom - 1; y += ListItemRowHeight)
+        for (var y = rect.Top + rowHeight; y < rect.Bottom - 1; y += rowHeight)
             separators.Add(y);
         return separators;
     }

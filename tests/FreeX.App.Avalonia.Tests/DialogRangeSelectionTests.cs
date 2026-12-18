@@ -92,6 +92,7 @@ public sealed class DialogRangeSelectionTests
         textToColumns.Should().Contain("_session.ExecuteTextToColumns(range, options)");
         File.ReadAllText(RepoFile("src", "FreeX.App.Services", "WorkbookSession.ProtectedRanges.cs"))
             .Should().Contain("TextToColumnsCommandPlanner.CreateCommand(");
+        textToColumns.Should().Contain("destination,");
         textToColumns.Should().Contain("ConfirmOverwriteAndApplyAsync(result)");
     }
 
