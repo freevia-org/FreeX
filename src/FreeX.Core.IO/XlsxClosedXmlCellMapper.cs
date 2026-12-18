@@ -391,6 +391,7 @@ internal static class XlsxClosedXmlCellMapper
             FontColor = MapColor(xlStyle.Font.FontColor, theme, indexedColors),
             FontThemeColor = MapThemeColorReference(xlStyle.Font.FontColor),
             DoubleUnderline = xlStyle.Font.Underline is XLFontUnderlineValues.Double or XLFontUnderlineValues.DoubleAccounting,
+            AccountingUnderline = xlStyle.Font.Underline is XLFontUnderlineValues.SingleAccounting or XLFontUnderlineValues.DoubleAccounting,
             FontScheme = xlStyle.Font.FontScheme switch
             {
                 XLFontScheme.Minor => CellFontScheme.Minor,
@@ -509,7 +510,7 @@ internal static class XlsxClosedXmlCellMapper
         var font = xlCell.Style.Font;
         font.Bold = style.Bold;
         font.Italic = style.Italic;
-        font.Underline = style.Underline ? XLFontUnderlineValues.Single : XLFontUnderlineValues.None;
+        font.Underline = MapUnderline(style);
         font.Strikethrough = style.Strikethrough;
         if (IsSupportedFontSize(style.FontSize))
             font.FontSize = style.FontSize;
@@ -518,18 +519,21 @@ internal static class XlsxClosedXmlCellMapper
         font.FontColor = XLColor.FromArgb(255, style.FontColor.R, style.FontColor.G, style.FontColor.B);
     }
 
+    private static XLFontUnderlineValues MapUnderline(CellStyle style) =>
+        style.DoubleUnderline
+            ? style.AccountingUnderline ? XLFontUnderlineValues.DoubleAccounting : XLFontUnderlineValues.Double
+            : style.Underline || style.AccountingUnderline
+                ? style.AccountingUnderline ? XLFontUnderlineValues.SingleAccounting : XLFontUnderlineValues.Single
+                : XLFontUnderlineValues.None;
+
     public static void ApplyStyle(IXLStyle xlStyle, CellStyle style)
     {
         var def = CellStyle.Default;
 
         if (style.Bold != def.Bold) xlStyle.Font.Bold = style.Bold;
         if (style.Italic != def.Italic) xlStyle.Font.Italic = style.Italic;
-        if (style.Underline != def.Underline || style.DoubleUnderline != def.DoubleUnderline)
-            xlStyle.Font.Underline = style.DoubleUnderline
-                ? XLFontUnderlineValues.Double
-                : style.Underline
-                    ? XLFontUnderlineValues.Single
-                    : XLFontUnderlineValues.None;
+        if (style.Underline != def.Underline || style.DoubleUnderline != def.DoubleUnderline || style.AccountingUnderline != def.AccountingUnderline)
+            xlStyle.Font.Underline = MapUnderline(style);
         if (style.Strikethrough != def.Strikethrough)
             xlStyle.Font.Strikethrough = style.Strikethrough;
         if (style.Superscript != def.Superscript || style.Subscript != def.Subscript)

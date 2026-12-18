@@ -1078,6 +1078,8 @@ public sealed partial class NativeJsonAdapter
         public bool WrapText { get; set; }
         public bool ShrinkToFit { get; set; }
         public bool DoubleUnderline { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
+        public bool AccountingUnderline { get; set; }
         public int IndentLevel { get; set; }
         public int TextRotation { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)]
