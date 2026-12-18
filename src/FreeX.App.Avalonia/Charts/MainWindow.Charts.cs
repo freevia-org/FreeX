@@ -286,8 +286,8 @@ public sealed partial class MainWindow
                 // move/resize drag; a press on any inner element (title, legend, axis, series...)
                 // selects that element instead, like Excel.
                 // A press on a grip of the selected plot area resizes it.
-                if (selected && selectedElement is { } plotElement && ChartElementDragPlanner.CanResize(plotElement) &&
-                    ChartElementDragPlanner.HitTestHandle(elementMap, plotElement, localPoint) is var plotGrip and not ChartResizeHandle.None &&
+                if (selected && selectedElement is { } plotElement && ChartElementDragPlanner.CanResize(plotElement, allowLegendResize: true) &&
+                    ChartElementDragPlanner.HitTestHandle(elementMap, plotElement, localPoint, allowLegendResize: true) is var plotGrip and not ChartResizeHandle.None &&
                     args.ClickCount < 2 &&
                     TryBeginChartElementDrag(chart, elementMap, plotElement, localPoint, args, plotGrip, scale))
                 {

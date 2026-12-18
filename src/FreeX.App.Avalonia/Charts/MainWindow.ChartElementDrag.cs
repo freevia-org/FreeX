@@ -45,7 +45,7 @@ public sealed partial class MainWindow
         ChartResizeHandle handle,
         double scale)
     {
-        var session = ChartElementDragPlanner.Begin(chart, map, element, local, handle);
+        var session = ChartElementDragPlanner.Begin(chart, map, element, local, handle, allowLegendResize: true);
         if (session is null)
             return false;
 

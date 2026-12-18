@@ -2397,7 +2397,7 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderLegend(Canvas canvas, LegendLayout legend, IReadOnlyList<SeriesLayout> seriesLayouts)
     {
-        if (legend.Position == ChartLegendPosition.None || legend.Entries.Count == 0)
+        if (legend.Position == ChartLegendPosition.None)
             return;
 
         // Legend background + border (when set).

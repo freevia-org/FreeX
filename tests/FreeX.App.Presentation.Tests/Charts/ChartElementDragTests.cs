@@ -168,6 +168,54 @@ public sealed class ChartElementDragTests
     }
 
     [Fact]
+    public void Legend_resize_stores_and_reflows_the_rectangle()
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.Right;
+        });
+        var request = Request(chart, ["Q1", "Q2"],
+            [Series(0, "North", 10, 20), Series(1, "South", 5, 15), Series(2, "West", 7, 12)], Inset).WithChartSize(W, H);
+        var layout = ChartLayoutEngine.Layout(request);
+        var map = ChartElementMapPlanner.Plan(chart, layout, W, H, request.TextMeasurer);
+        var legend = new ChartElementRef(ChartElementKind.Legend);
+        var start = map.GetHighlightBounds(legend)[0];
+        ChartElementDragPlanner.HitTestHandle(map, legend, new LayoutPoint(start.Right, start.Bottom),
+            allowLegendResize: true).Should().Be(ChartResizeHandle.BottomRight);
+        var session = ChartElementDragPlanner.Begin(chart, map, legend, new LayoutPoint(start.Right, start.Bottom),
+            ChartResizeHandle.BottomRight, allowLegendResize: true)!;
+        session.Update(new LayoutPoint(start.Right + 30, start.Bottom + 30));
+        chart.LegendLayout = session.Complete()!.LegendLayout;
+        var resized = ChartLayoutEngine.Layout(request).Legend;
+        resized.Bounds.Width.Should().BeApproximately(session.CurrentBounds.Width, .001);
+        resized.Bounds.Height.Should().BeApproximately(session.CurrentBounds.Height, .001);
+        resized.Entries.Should().NotBeEmpty();
+        resized.Entries.Should().OnlyContain(e =>
+            e.SwatchRect.Left >= resized.Bounds.Left && e.SwatchRect.Right <= resized.Bounds.Right &&
+            e.SwatchRect.Bottom <= resized.Bounds.Bottom && e.LabelRect.Right <= resized.Bounds.Right);
+    }
+
+    [Fact]
+    public void Small_manual_legend_remains_selectable_when_entries_do_not_fit()
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.ShowLegend = true;
+            c.LegendPosition = ChartLegendPosition.Right;
+            c.LegendLayout = ChartManualLayoutGeometry.FromRect(new LayoutRect(20, 30, 5, 5), W, H);
+        });
+        var request = Request(chart, ["Q1"], [Series(0, "North", 10)], Inset).WithChartSize(W, H);
+        var layout = ChartLayoutEngine.Layout(request);
+        layout.Legend.Entries.Should().BeEmpty();
+        var map = ChartElementMapPlanner.Plan(chart, layout, W, H, request.TextMeasurer);
+        map.GetHighlightBounds(new ChartElementRef(ChartElementKind.Legend)).Should().ContainSingle();
+        ChartElementDragPlanner.HitTestHandle(map, new ChartElementRef(ChartElementKind.Legend),
+            new LayoutPoint(layout.Legend.Bounds.Right, layout.Legend.Bounds.Bottom), allowLegendResize: true)
+            .Should().Be(ChartResizeHandle.BottomRight);
+    }
+
+    [Fact]
     public void Plot_area_move_and_resize_store_inner_layout()
     {
         var (chart, _, map) = Build();

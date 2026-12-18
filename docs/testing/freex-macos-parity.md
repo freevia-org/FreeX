@@ -13,6 +13,7 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 | Date | Feature | Result | Evidence and limits |
 | --- | --- | --- | --- |
+| 2026-12-18 | Chart legend resizing | Shared and Avalonia checks | Legend resize handles preserve the authored rectangle and reflow labels and swatches within it. Small legends remain selectable for resizing. Native visual comparison remains open. No WPF tests ran. |
 | 2026-12-18 | Partial chart layouts | Shared and Avalonia checks | Chart titles, legends, data labels and print overlays honor independently specified coordinates. Size-only plot layouts retain their automatic origin. Manually positioned titles can use the chart body height. Native comparison remains open. No WPF tests ran. |
 | 2026-12-18 | Form-control print output | Shared layout and PDF checks pass | Print preview and PDF include legacy form controls, captions, checked states and list contents. Controls respect page clipping, repeated print titles and default print extents. Native visual comparison remains open. No WPF tests ran. |
 | 2026-12-18 | Form-control lists | Core and Avalonia checks pass | Dropdowns open a selectable list, and list boxes draw item text and selection with scrolling. Cross-sheet sources and unlinked selection are supported. Focused core checks passed 44/44 and Avalonia checks passed 12/12. Native comparison remains open. No WPF tests ran. |
