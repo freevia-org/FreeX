@@ -121,6 +121,32 @@ public sealed class R92_ChartSeriesFillAlphaTests
     }
 
     [Fact]
+    public void LineRenderer_AppliesSeriesStrokeAlphaIndependentlyFromFillAlpha()
+    {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 2)),
+            SeriesFormats =
+            [
+                new ChartSeriesFormat(
+                    0,
+                    StrokeColor: new CellColor(68, 114, 196),
+                    StrokeAlpha: 0.25)
+            ]
+        };
+
+        var model = BuildPlotModel(chart, SimpleViewport());
+
+        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<LineSeries>().Subject;
+        series.Color.A.Should().Be((byte)64);
+        series.Color.R.Should().Be(68);
+        series.Color.G.Should().Be(114);
+        series.Color.B.Should().Be(196);
+    }
+
+    [Fact]
     public void PieRenderer_AppliesSeriesLevelFillAlphaToSliceFill()
     {
         var sheetId = SheetId.New();

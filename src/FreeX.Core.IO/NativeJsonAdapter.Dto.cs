@@ -511,6 +511,17 @@ public sealed partial class NativeJsonAdapter
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public List<uint>? FilterHiddenRows { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<UIntStringListDto>? ActiveValueFilterColumns { get; set; }
+        public List<uint>? ValueFilterHiddenRows { get; set; }
+        public List<UIntUintListDto>? ColumnFilterOwnedRows { get; set; }
+        public List<uint>? GroupHiddenRows { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? GroupHiddenCols { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? CollapsedAnchorRows { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+        public List<uint>? CollapsedAnchorCols { get; set; }
+        [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public WorksheetAutoFilterDto? AutoFilter { get; set; }
         [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
         public string[]? PrintAreas { get; set; }
@@ -613,6 +624,7 @@ public sealed partial class NativeJsonAdapter
         public List<SheetProtectionPermission> ProtectionPermissions { get; set; } = [];
         public WorksheetProtectionMetadataDto? ProtectionMetadata { get; set; }
         public List<WorksheetCustomPropertyDto> CustomProperties { get; set; } = [];
+        public List<WorksheetTextImportSource> TextImportSources { get; set; } = [];
         public List<UIntDoubleDto> RowHeights { get; set; } = [];
         public List<UIntDoubleDto> ColumnWidths { get; set; } = [];
         public List<uint> HiddenRows { get; set; } = [];
@@ -1298,6 +1310,7 @@ public sealed partial class NativeJsonAdapter
     private class SparklineDto
     {
         public string? DataRange { get; set; }
+        public string? DataRangeSheetName { get; set; }
         public string? Location { get; set; }
         public SparklineKind Kind { get; set; } = SparklineKind.Line;
 
@@ -1339,6 +1352,7 @@ public sealed partial class NativeJsonAdapter
 
         // r198: date axis (Sparkline Tools > Axis > Date Axis Type); null = general axis.
         public string? DateAxisRange { get; set; }
+        public string? DateAxisSheetName { get; set; }
     }
 
     private class PivotCacheDto

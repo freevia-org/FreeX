@@ -137,6 +137,7 @@ public static partial class PrintRenderer
     private static void DrawPrintedCharts(
         DrawingContext dc,
         ICollection<PdfTextOverlay> textOverlays,
+        Workbook workbook,
         ViewportModel viewport,
         IReadOnlyDictionary<(uint Row, uint Col), DisplayCell> pageCellLookup,
         Sheet sheet,
@@ -206,7 +207,7 @@ public static partial class PrintRenderer
                 chartGridHeight);
             dc.DrawImage(image, chartRect);
             if (bodyGridRect.Contains(chartRect))
-                AddPrintedChartTextOverlays(textOverlays, chart, workbookTheme, chartRect, viewport, pageCellLookup, sheet);
+                AddPrintedChartTextOverlays(textOverlays, workbook, chart, workbookTheme, chartRect, viewport, pageCellLookup);
         }
         dc.Pop();
     }

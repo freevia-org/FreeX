@@ -7,6 +7,74 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookSessionMultiRangeCopyTests
 {
     [Fact]
+    public void MultiAreaCopyRetainsVisualOwnershipUntilAnEdit()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var a = new CellAddress(sheet.Id, 1, 1);
+        var c = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(a, new TextValue("A"));
+        sheet.SetCell(c, new TextValue("C"));
+        var ranges = new[] { new GridRange(a, a), new GridRange(c, c) };
+        session.SelectRanges(ranges[0], ranges);
+        var copy = session.TryCopySelectedRangeText();
+        copy.Success.Should().BeTrue();
+        copy.ClipboardMarker.Should().NotBeNullOrEmpty();
+        session.HasPendingClipboardMarquee.Should().BeTrue();
+        session.SelectCell(new CellAddress(sheet.Id, 2, 1));
+        session.CommitCellText("changed").Success.Should().BeTrue();
+        session.HasPendingClipboardMarquee.Should().BeFalse();
+    }
+
+    [Fact]
+    public void MultiAreaPastePreservesFormulasStylesAndUnselectedGaps()
+    {
+        var (session, sheet) = CreateSeededSession();
+        using (session)
+        {
+            var first = Cell(sheet, 1, 1);
+            var third = Cell(sheet, 1, 3);
+            var destination = Cell(sheet, 5, 5);
+            var gap = Cell(sheet, 5, 6);
+            var last = Cell(sheet, 5, 7);
+            var style = session.Workbook.RegisterStyle(new CellStyle { Bold = true });
+            var formula = FreeX.Core.Model.Cell.FromFormula("B1+1");
+            formula.StyleId = style;
+            sheet.SetCell(first, formula);
+            sheet.SetCell(gap, new TextValue("keep"));
+            session.SelectRanges(new GridRange(first, first),
+                [new GridRange(first, first), new GridRange(third, third)]);
+            var copy = session.TryCopySelectedRangeText();
+            session.SelectCell(destination);
+
+            var paste = session.PasteClipboardTextAtActiveCell(copy.Text, clipboardMarker: copy.ClipboardMarker);
+
+            paste.Success.Should().BeTrue();
+            sheet.GetCell(destination)!.FormulaText.Should().Be("F5+1");
+            sheet.GetCell(destination)!.StyleId.Should().Be(style);
+            sheet.GetValue(gap.Row, gap.Col).Should().Be(new TextValue("keep"));
+            sheet.GetValue(last.Row, last.Col).Should().Be(new TextValue("c1"));
+        }
+    }
+
+    [Fact]
+    public void MultiAreaCopyIncludesCellsOutsideTheViewport()
+    {
+        var (session, sheet) = CreateSeededSession();
+        using (session)
+        {
+            var first = Cell(sheet, 1, 1);
+            var distant = Cell(sheet, 500, 1);
+            sheet.SetCell(distant, new TextValue("offscreen"));
+            var ranges = new[] { new GridRange(first, first), new GridRange(distant, distant) };
+            session.SelectRanges(ranges[0], ranges);
+            var result = session.TryCopySelectedRangeText();
+            result.Success.Should().BeTrue();
+            result.Text.Should().Be("a1\r\noffscreen");
+        }
+    }
+
+    [Fact]
     public void TryCopySelectedRangeText_SameRowAreas_ProducesSideBySideBlock()
     {
         var (session, sheet) = CreateSeededSession();

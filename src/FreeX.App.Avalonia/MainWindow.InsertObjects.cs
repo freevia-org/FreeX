@@ -17,6 +17,7 @@ using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Presentation.TableUI;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
+using PictureEmbeddedFile = FreeX.Core.Model.PictureEmbeddedFile;
 using CellAddress = FreeX.Core.Model.CellAddress;
 using Sheet = FreeX.Core.Model.Sheet;
 using SheetId = FreeX.Core.Model.SheetId;
@@ -329,7 +330,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Inserts a supported legacy Form Control at the active cell through the shared undoable command path.</summary>
-    private void InsertFormControlAtActiveCell(FreeX.Core.Model.FormControlKind kind)
+    internal void InsertFormControlAtActiveCell(FreeX.Core.Model.FormControlKind kind)
     {
         // r607: the shell stays interactive during an open or a save, and the save
         // hands the LIVE workbook to the adapter on a background thread -- so a mutation
@@ -341,8 +342,13 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.ActiveCell;
-        var command = new AddFormControlCommand(_session.ActiveSheet.Id, anchor, kind);
+        var anchor = _session.SelectedRange.Start;
+        var commands = _session.GetCurrentGroupedEditSheetIds()
+            .Select(sheetId => new AddFormControlCommand(sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), kind))
+            .ToArray();
+        IWorkbookCommand command = commands.Length == 1
+            ? commands[0]
+            : new CompositeWorkbookCommand("Insert " + FormControlDisplayName(kind), commands);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -634,7 +640,7 @@ public sealed partial class MainWindow
         layout.Children.Add(linkCheck);
         layout.Children.Add(new TextBlock
         {
-            Text = UiText.Get("WfInsertObject_Note"),
+            Text = UiText.Get("WfInsertObject_EmbeddedNote"),
             TextWrapping = TextWrapping.Wrap,
             Foreground = Brush(120, 120, 120),
         });
@@ -767,6 +773,12 @@ public sealed partial class MainWindow
         var target = new PicturePickerTarget(
             session, session.ActiveSheet, session.ActiveCell,
             session.GetCurrentGroupedEditSheetIds().ToArray(), ownerLifetime);
+        if (linkToFile && string.IsNullOrWhiteSpace(file.LocalPath))
+        {
+            ShowEditIssue(UiText.Get("WfInsertObject_ErrorGeneric"));
+            return false;
+        }
+
         var path = file.LocalPath ?? file.Name;
         if (!InsertObjectPlanner.TryPlan(path, fileExists: true, linkToFile, out var plan, out var error))
         {
@@ -782,6 +794,7 @@ public sealed partial class MainWindow
         byte[] imageBytes;
         string contentType;
         PictureInsertionSize? size;
+        PictureEmbeddedFile? embeddedFile = null;
 
         if (plan.Rendering == InsertObjectRendering.EmbedImageAsPicture && plan.ImageContentType is not null)
         {
@@ -806,7 +819,36 @@ public sealed partial class MainWindow
         }
         else
         {
-            // Non-image file: render an icon/label placeholder PNG standing in for the object.
+            if (!linkToFile)
+            {
+                try
+                {
+                    await using var stream = await file.OpenReadAsync();
+                    using var buffer = new MemoryStream();
+                    var chunk = new byte[81920];
+                    int count;
+                    while ((count = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+                    {
+                        if (buffer.Length + count > PictureEmbeddedFile.MaxBytes)
+                        {
+                            ShowEditIssue(UiText.Get("WfInsertObject_EmbeddedTooLarge"));
+                            return false;
+                        }
+                        buffer.Write(chunk, 0, count);
+                    }
+                    embeddedFile = new PictureEmbeddedFile(plan.DisplayName, buffer.ToArray());
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return false;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    ShowEditIssue(UiText.Format("WfInsertObject_ErrorRead", ex.Message));
+                    return false;
+                }
+            }
+
             imageBytes = RenderObjectIconPlaceholder(plan.DisplayName, plan.LinkToFile);
             contentType = "image/png";
             size = new PictureInsertionSize(ObjectIconWidth, ObjectIconHeight);
@@ -816,8 +858,13 @@ public sealed partial class MainWindow
             return false;
 
         var anchor = target.Address;
-        var command = PictureInsertionPlacementPlanner.CreateInsertPictureCommand(
-            target.Sheet.Id, anchor, imageBytes, contentType, size);
+        var altText = plan.LinkToFile && plan.LinkPath is not null
+            ? UiText.Format("WfInsertObject_AltLinked", plan.LinkPath)
+            : UiText.Format("WfInsertObject_AltEmbedded", plan.DisplayName);
+        var command = PictureInsertionPlacementPlanner.CreateInsertObjectPictureCommand(
+            anchor, target.SheetIds, imageBytes, contentType, size, plan.DisplayName, altText,
+            plan.LinkToFile ? plan.LinkPath : null, embeddedFile,
+            linkImage: plan.LinkToFile && plan.Rendering == InsertObjectRendering.EmbedImageAsPicture);
         var result = session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -825,22 +872,12 @@ public sealed partial class MainWindow
             return false;
         }
 
-        // Record the object's identity on the inserted picture so the placeholder is self-describing and a
-        // future true-OLE implementation can recognise it. The picture is the last one added on the sheet.
-        var picture = _session.ActiveSheet.Pictures.LastOrDefault(p => p.Id == command.PictureId);
-        if (picture is not null)
-        {
-            picture.Name = plan.DisplayName;
-            picture.Title = plan.DisplayName;
-            picture.AltText = plan.LinkToFile && plan.LinkPath is not null
-                ? UiText.Format("WfInsertObject_AltLinked", plan.LinkPath)
-                : UiText.Format("WfInsertObject_AltEmbedded", plan.DisplayName);
-        }
-
         ClearSelectedDrawingObject();
-        RefreshShell(plan.Rendering == InsertObjectRendering.EmbedImageAsPicture
-            ? UiText.Format("WfInsertObject_StatusEmbedded", plan.DisplayName)
-            : UiText.Format("WfInsertObject_StatusPlaceholder", plan.DisplayName));
+        RefreshShell(embeddedFile is not null
+            ? UiText.Format("WfInsertObject_EmbeddedStatus", plan.DisplayName)
+            : plan.Rendering == InsertObjectRendering.EmbedImageAsPicture
+                ? UiText.Format("WfInsertObject_StatusEmbedded", plan.DisplayName)
+                : UiText.Format("WfInsertObject_StatusPlaceholder", plan.DisplayName));
         return true;
     }
 

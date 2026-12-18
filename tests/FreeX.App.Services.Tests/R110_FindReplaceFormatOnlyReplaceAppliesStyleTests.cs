@@ -17,6 +17,65 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class R110_FindReplaceFormatOnlyReplaceAppliesStyleTests
 {
+    [Theory]
+    [InlineData(FindLookIn.Values, false)]
+    [InlineData(FindLookIn.Formulas, false)]
+    [InlineData(FindLookIn.Values, true)]
+    [InlineData(FindLookIn.Formulas, true)]
+    public void FormatOnlyReplace_PreservesPrecisionFormulaAndCachedValue(FindLookIn lookIn, bool replaceNext)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var bold = workbook.RegisterStyle(new CellStyle { Bold = true, NumberFormat = "0.00" });
+        var number = new CellAddress(sheet.Id, 1, 1);
+        var formula = new CellAddress(sheet.Id, 2, 1);
+        var numberCell = Cell.FromValue(new NumberValue(1.23456789));
+        numberCell.StyleId = bold;
+        sheet.SetCell(number, numberCell);
+        sheet.SetFormula(formula, "1+1.23456789");
+        var formulaCell = sheet.GetCell(formula)!;
+        formulaCell.Value = new NumberValue(2.23456789);
+        formulaCell.StyleId = bold;
+        var session = CreateSession(workbook);
+        var options = new FindOptions(LookIn: lookIn, RequiredFormat: new StyleDiff(Bold: true));
+        var format = new StyleDiff(FillColor: new CellColor(255, 0, 0));
+
+        var result = replaceNext
+            ? session.ReplaceNextValue("", "", options, replacementFormat: format)
+            : session.ReplaceAllValues("", "", options, replacementFormat: format);
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.ReplacedCount.Should().Be(replaceNext ? 1 : 2);
+        sheet.GetCell(number)!.Value.Should().Be(new NumberValue(1.23456789));
+        sheet.GetCell(formula)!.Value.Should().Be(new NumberValue(2.23456789));
+        sheet.GetCell(formula)!.FormulaText.Should().Be("1+1.23456789");
+        var numberFill = workbook.GetStyle(sheet.GetCell(number)!.StyleId).FillColor;
+        var formulaFill = workbook.GetStyle(sheet.GetCell(formula)!.StyleId).FillColor;
+        var fill = new CellColor(255, 0, 0);
+        new[] { numberFill, formulaFill }.Count(color => color == fill).Should().Be(replaceNext ? 1 : 2);
+    }
+
+    [Fact]
+    public void FormatOnlyReplace_FormatsSpillMemberWithoutChangingSpill()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(anchor, "SEQUENCE(2)");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new NumberValue(1) }, { new NumberValue(2) } }));
+        var style = workbook.RegisterStyle(new CellStyle { Bold = true });
+        sheet.SetStyleOnly(2, 1, style);
+        var session = CreateSession(workbook);
+        var result = session.ReplaceAllValues("", "", new FindOptions(RequiredFormat: new StyleDiff(Bold: true)),
+            replacementFormat: new StyleDiff(FillColor: new CellColor(255, 0, 0)));
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.ReplacedCount.Should().Be(1);
+        sheet.GetCell(anchor)!.FormulaText.Should().Be("SEQUENCE(2)");
+        sheet.GetCell(2, 1).Should().BeNull();
+        workbook.GetStyle(sheet.GetStyleOnly(2, 1)!.Value).FillColor.Should().Be(new CellColor(255, 0, 0));
+    }
+
     [Fact]
     public void ReplaceAllValues_FormatOnlyBlankSearchAndReplace_AppliesReplacementFormatWithoutChangingText()
     {

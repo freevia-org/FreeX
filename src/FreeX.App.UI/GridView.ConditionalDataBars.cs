@@ -38,7 +38,7 @@ public partial class GridView
         Brush fill;
         if (dataBar.Gradient)
         {
-            fill = dataBar.IsNegative
+            fill = dataBar.IsNegative ^ dataBar.IsRightToLeft
                 ? CreateDataBarGradientBrushReversed(color)
                 : CreateDataBarGradientBrush(color);
         }

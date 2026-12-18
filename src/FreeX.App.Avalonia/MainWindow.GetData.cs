@@ -9,6 +9,7 @@ using Avalonia.Platform.Storage;
 
 using FreeX.App.Presentation.Import;
 using FreeX.App.Services;
+using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.Core.Commands;
 using FreeX.Core.IO;
@@ -49,10 +50,13 @@ public sealed partial class MainWindow
         AvaloniaCompactDialogChrome.ApplyRadioButton(rb, GetDataDialogChromeStyle);
     }
 
-    // The most recent file-backed import, remembered so Data ▸ Refresh All can re-run it without prompting.
+    // Keep the latest source and the other destinations in this workbook for Refresh All.
     private TextImportRefreshSource? _lastImportSource;
+    private readonly List<TextImportRefreshSource> _otherImportSources = [];
 
-    private sealed record TextImportRefreshSource(WorkbookImportRefreshSource Target, ImportDataOptions Options);
+    private sealed record TextImportRefreshSource(
+        WorkbookImportRefreshSource Target, ImportDataOptions Options, WorkbookFileAccessIdentity? AccessIdentity = null,
+        WorksheetTextImportSource? Metadata = null);
 
     // The delimiter dropdown order. The index maps to a kind; "Custom" reveals the custom-character box.
     private static readonly IReadOnlyList<(ImportDelimiterKind Kind, string Key)> GetDataDelimiterChoices =
@@ -199,6 +203,8 @@ public sealed partial class MainWindow
 
         string? selectedPath = null;
         string? decodedText = null;
+        byte[]? selectedBytes = null;
+        WorkbookFileAccessIdentity? selectedIdentity = null;
 
         ImportDataOptions BuildOptions()
         {
@@ -273,7 +279,10 @@ public sealed partial class MainWindow
                 return;
             }
 
+            var identity = await _workbookFileAccessService.CreateIdentityAsync(path, pickedFile.StorageFile);
             selectedPath = path;
+            selectedBytes = readResult.Bytes;
+            selectedIdentity = identity;
             fileBox.Text = path;
             var encodingKind = GetDataEncodingChoices[Math.Max(0, encodingBox.SelectedIndex)].Kind;
             decodedText = ImportDataPlanner.DecodeBytes(readResult.Bytes, encodingKind);
@@ -281,21 +290,13 @@ public sealed partial class MainWindow
             RefreshPreview();
         }
 
-        // Re-decode the (cached) bytes when the encoding changes by reloading from disk lazily on next
-        // browse; for simplicity the encoding change re-reads via the stored path so the preview stays true.
-        async Task ReDecodeAsync()
+        // Keep the preview and import on the same snapshot selected by the file picker.
+        void ReDecode()
         {
-            if (selectedPath is null || !File.Exists(selectedPath))
-            {
-                RefreshPreview();
-                return;
-            }
-
-            var readResult = await FileByteReadWorkflow.ReadLocalPathAsync(selectedPath);
-            if (readResult.IsReadable)
+            if (selectedBytes is not null)
             {
                 var encodingKind = GetDataEncodingChoices[Math.Max(0, encodingBox.SelectedIndex)].Kind;
-                decodedText = ImportDataPlanner.DecodeBytes(readResult.Bytes, encodingKind);
+                decodedText = ImportDataPlanner.DecodeBytes(selectedBytes, encodingKind);
             }
 
             RefreshPreview();
@@ -305,7 +306,7 @@ public sealed partial class MainWindow
         delimiterBox.SelectionChanged += (_, _) => RefreshPreview();
         customDelimiterBox.TextChanged += (_, _) => RefreshPreview();
         treatConsecutiveBox.IsCheckedChanged += (_, _) => RefreshPreview();
-        encodingBox.SelectionChanged += (_, _) => RunGuarded(ReDecodeAsync);
+        encodingBox.SelectionChanged += (_, _) => ReDecode();
 
         var loadButton = new Button { Content = UiText.Get("GetData_LoadButton"), IsDefault = true, MinWidth = 90 };
         ApplyGetDataButtonChrome(loadButton, minWidth: 90, isDefault: true);
@@ -331,6 +332,8 @@ public sealed partial class MainWindow
                 return;
             }
 
+            if (_lastImportSource is { } source)
+                _lastImportSource = source with { AccessIdentity = selectedIdentity };
             dialog.Close();
         };
         cancelButton.Click += (_, _) => dialog.Close();
@@ -437,7 +440,7 @@ public sealed partial class MainWindow
             return false;
         }
 
-        if (imported.Sheets.Count == 0 || imported.Sheets[0].GetUsedRange() is null)
+        if (imported.Sheets.Count == 0 || (refreshTarget is null && imported.Sheets[0].GetUsedRange() is null))
         {
             error = UiText.Get("GetData_EmptyFile");
             return false;
@@ -470,14 +473,26 @@ public sealed partial class MainWindow
                 : _session.SelectedRange.Start;
         }
 
+        SynchronizeImportSources(workbook);
+        var used = sourceSheet.GetUsedRange();
+        var rowCount = used?.End.Row ?? 0;
+        var colCount = used?.End.Col ?? 0;
+        var metadata = new WorksheetTextImportSource(destination.Row, destination.Col, filePath,
+            options.Delimiter.ToString(), options.Encoding.ToString(), options.CustomDelimiter,
+            options.TreatConsecutiveDelimitersAsOne, options.TextQualifier,
+            options.DecimalSeparator, options.ThousandsSeparator, rowCount, colCount);
         // Let the import command clear cells left over from a larger prior result at this anchor.
-        var previousExtent = refreshTarget?.PreviousExtentFor(workbook.Id, destination);
+        var priorTarget = refreshTarget ?? EnumerateImportSources()
+            .FirstOrDefault(source => source.Target.CanRefresh(workbook) && source.Target.Anchor == destination)?.Target;
+        var previousExtent = priorTarget?.PreviousExtentFor(workbook.Id, destination);
         var importResult = WorkbookImportWorkflow.ApplyImportedWorkbookEdit(
             imported,
             destination.Sheet,
             destination,
-            command => _session.ExecuteReviewCommand(command),
-            previousExtent);
+            command => _session.ExecuteReviewCommand(new CompositeWorkbookCommand("Import Data",
+                [command, new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)])),
+            previousExtent,
+            preserveSourceOrigin: true);
         if (!importResult.Succeeded)
         {
             error = importResult.CellEditResult?.ErrorMessage ?? UiText.Get("GetData_ImportFailed");
@@ -485,27 +500,108 @@ public sealed partial class MainWindow
         }
 
         _session.SelectCell(destination);
-        var used = sourceSheet.GetUsedRange()!.Value;
-        _lastImportSource = new TextImportRefreshSource(
+        // CSV positions are relative to A1, including leading empty rows and columns.
+        var previousSource = refreshTarget is null ? null : EnumerateImportSources()
+            .FirstOrDefault(source => ReferenceEquals(source.Target, refreshTarget));
+        var updatedSource = new TextImportRefreshSource(
             new WorkbookImportRefreshSource(
-                workbook.Id, filePath, Path.GetExtension(filePath), adapter, adapter.FormatName, destination, used.RowCount, used.ColCount),
-            options);
+                workbook.Id, filePath, Path.GetExtension(filePath), adapter, adapter.FormatName, destination, rowCount, colCount),
+            options,
+            previousSource?.AccessIdentity, metadata);
+        if (refreshTarget is null)
+        {
+            _otherImportSources.RemoveAll(source => !source.Target.CanRefresh(workbook) || source.Target.Anchor == destination);
+            if (_lastImportSource is { } last && last.Target.CanRefresh(workbook) && last.Target.Anchor != destination)
+                _otherImportSources.Add(last);
+            _lastImportSource = updatedSource;
+        }
+        else if (ReferenceEquals(_lastImportSource?.Target, refreshTarget))
+        {
+            _lastImportSource = updatedSource;
+        }
+        else
+        {
+            var index = _otherImportSources.FindIndex(source => ReferenceEquals(source.Target, refreshTarget));
+            if (index >= 0)
+                _otherImportSources[index] = updatedSource;
+        }
 
         RefreshShell(UiText.Format(
             "GetData_ImportedStatus",
             System.IO.Path.GetFileName(filePath),
-            used.RowCount,
-            used.ColCount));
+            rowCount,
+            colCount));
         return true;
     }
 
-    /// <summary>
-    /// Data ▸ Refresh All. Re-imports the most recently remembered file source in place (cheap, no prompt)
-    /// when one exists; otherwise reports that there is nothing to refresh. There is no external DB/web
-    /// connection engine, so file re-import is the entire refresh surface.
-    /// </summary>
-    private Task RefreshImportedDataAsync() =>
-        RefreshImportedDataFromPathAsync(static path => FileByteReadWorkflow.ReadLocalPathAsync(path));
+    // Restore saved sources lazily. Keeping matching instances also preserves in-flight
+    // refresh checks and any access identity granted during this session.
+    private void SynchronizeImportSources(Workbook workbook)
+    {
+        var cached = EnumerateImportSources().ToArray();
+        var restored = new List<TextImportRefreshSource>();
+        foreach (var sheet in workbook.Sheets)
+        foreach (var metadata in sheet.TextImportSources.Where(item => item.IsValid))
+        {
+            if (!Enum.TryParse<ImportDelimiterKind>(metadata.Delimiter, out var delimiter) || !Enum.IsDefined(delimiter)
+                || !Enum.TryParse<ImportEncodingKind>(metadata.Encoding, out var encoding) || !Enum.IsDefined(encoding))
+                continue;
+            var anchor = new CellAddress(sheet.Id, metadata.Row, metadata.Col);
+            var match = cached.FirstOrDefault(source => source.Target.WorkbookId == workbook.Id
+                && source.Target.Anchor == anchor && source.Metadata == metadata);
+            if (match is not null)
+            {
+                restored.Add(match);
+                continue;
+            }
+            var options = new ImportDataOptions
+            {
+                Delimiter = delimiter, Encoding = encoding, CustomDelimiter = metadata.CustomDelimiter,
+                TreatConsecutiveDelimitersAsOne = metadata.TreatConsecutiveDelimitersAsOne,
+                TextQualifier = metadata.TextQualifier, DecimalSeparator = metadata.DecimalSeparator,
+                ThousandsSeparator = metadata.ThousandsSeparator
+            };
+            var adapter = new DelimitedTextFileAdapter(".csv", "Text", ',', false, false);
+            var target = new WorkbookImportRefreshSource(workbook.Id, metadata.FilePath,
+                Path.GetExtension(metadata.FilePath), adapter, adapter.FormatName, anchor, metadata.RowCount, metadata.ColCount);
+            restored.Add(new TextImportRefreshSource(target, options, Metadata: metadata));
+        }
+        _lastImportSource = restored.LastOrDefault();
+        _otherImportSources.Clear();
+        _otherImportSources.AddRange(restored.Take(Math.Max(0, restored.Count - 1)));
+    }
+
+    private IEnumerable<TextImportRefreshSource> EnumerateImportSources()
+    {
+        foreach (var source in _otherImportSources)
+            yield return source;
+        if (_lastImportSource is { } last)
+            yield return last;
+    }
+
+    /// <summary>Refreshes each file-backed import in the current workbook.</summary>
+    private async Task RefreshImportedDataAsync()
+    {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+
+        var session = _session;
+        SynchronizeImportSources(session.Workbook);
+        var sources = EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook)).ToArray();
+        if (sources.Length == 0)
+        {
+            RefreshShell(UiText.Get("GetData_RefreshNoSource"));
+            return;
+        }
+
+        foreach (var source in sources)
+        {
+            if (!ReferenceEquals(_session, session))
+                return;
+            using var access = await _workbookFileAccessService.BeginAccessAsync(StorageProvider, source.AccessIdentity);
+            await RefreshImportSourceAsync(session, source, static path => FileByteReadWorkflow.ReadLocalPathAsync(path));
+        }
+    }
 
     internal async Task RefreshImportedDataFromPathAsync(Func<string, Task<FileByteReadResult>> readSourceAsync)
     {
@@ -513,23 +609,32 @@ public sealed partial class MainWindow
             return;
 
         var session = _session;
-        if (_lastImportSource is not { } source
-            || !source.Target.CanRefresh(session.Workbook)
-            || !File.Exists(source.Target.FilePath))
+        SynchronizeImportSources(session.Workbook);
+        var sources = EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook)).ToArray();
+        if (sources.Length == 0)
         {
             RefreshShell(UiText.Get("GetData_RefreshNoSource"));
             return;
         }
 
-        var readResult = await readSourceAsync(source.Target.FilePath);
-        // A workbook swap, another import, or a sheet deletion can invalidate this refresh.
-        if (_isOpening || _isSaving
-            || !ReferenceEquals(_session, session)
-            || !ReferenceEquals(_lastImportSource, source)
-            || !source.Target.CanRefresh(session.Workbook))
-        {
+        foreach (var source in sources)
+            await RefreshImportSourceAsync(session, source, readSourceAsync);
+    }
+
+    private async Task RefreshImportSourceAsync(
+        WorkbookSession session, TextImportRefreshSource source, Func<string, Task<FileByteReadResult>> readSourceAsync)
+    {
+        bool IsCurrent() => !_isOpening && !_isSaving && ReferenceEquals(_session, session)
+            && EnumerateImportSources().Any(candidate => ReferenceEquals(candidate, source))
+            && source.Target.CanRefresh(session.Workbook);
+
+        if (!IsCurrent())
             return;
-        }
+
+        var readResult = await readSourceAsync(source.Target.FilePath);
+        // A workbook swap, replacement import, or sheet deletion can invalidate this refresh.
+        if (!IsCurrent())
+            return;
 
         if (readResult.Outcome == FileByteReadOutcome.Canceled)
             return;

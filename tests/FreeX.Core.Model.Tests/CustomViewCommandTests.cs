@@ -7,6 +7,52 @@ namespace FreeX.Core.Model.Tests;
 public sealed class CustomViewCommandTests
 {
     [Fact]
+    public void CustomView_RestoresCollapsedOutlineAndUndoPreservesCurrentOutline()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Data");
+        var context = new TestCommandContext(workbook);
+        sheet.GroupHiddenRows.UnionWith([2, 3]);
+        sheet.GroupHiddenCols.Add(2);
+        sheet.CollapsedAnchorRows.Add(4);
+        sheet.CollapsedAnchorCols.Add(3);
+        new SaveCustomViewCommand("Collapsed").Apply(context).Success.Should().BeTrue();
+
+        sheet.GroupHiddenRows.Clear();
+        sheet.GroupHiddenCols.Clear();
+        sheet.CollapsedAnchorRows.Clear();
+        sheet.CollapsedAnchorCols.Clear();
+        sheet.GroupHiddenRows.Add(7);
+        sheet.CollapsedAnchorRows.Add(8);
+        var apply = new ApplyCustomViewCommand("Collapsed");
+        apply.Apply(context).Success.Should().BeTrue();
+        sheet.GroupHiddenRows.Should().BeEquivalentTo([2u, 3u]);
+        sheet.GroupHiddenCols.Should().BeEquivalentTo([2u]);
+        sheet.CollapsedAnchorRows.Should().BeEquivalentTo([4u]);
+        sheet.CollapsedAnchorCols.Should().BeEquivalentTo([3u]);
+
+        apply.Revert(context);
+        sheet.GroupHiddenRows.Should().BeEquivalentTo([7u]);
+        sheet.GroupHiddenCols.Should().BeEmpty();
+        sheet.CollapsedAnchorRows.Should().BeEquivalentTo([8u]);
+        sheet.CollapsedAnchorCols.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void CustomView_ExcludingHiddenSettingsLeavesOutlineUntouched()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Data");
+        var context = new TestCommandContext(workbook);
+        new SaveCustomViewCommand("View", includeHiddenRowsColumnsAndFilterSettings: false).Apply(context);
+        sheet.GroupHiddenRows.Add(5);
+        sheet.CollapsedAnchorRows.Add(6);
+        new ApplyCustomViewCommand("View").Apply(context).Success.Should().BeTrue();
+        sheet.GroupHiddenRows.Should().BeEquivalentTo([5u]);
+        sheet.CollapsedAnchorRows.Should().BeEquivalentTo([6u]);
+    }
+
+    [Fact]
     public void SaveCustomViewCommand_CapturesWorkbookViewStateAndUndoRemoves()
     {
         var workbook = new Workbook("test");

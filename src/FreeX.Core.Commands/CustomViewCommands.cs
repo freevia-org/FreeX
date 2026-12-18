@@ -128,6 +128,16 @@ public sealed class SaveCustomViewCommand : IWorkbookCommand
                 // Deep-clone it here (like the HiddenRows/HiddenCols/FilterHiddenRows lists above
                 // already are) so a later filter edit on the live sheet can never retroactively
                 // rewrite this saved/undo snapshot.
+                FilterState = new WorksheetCustomViewFilterState(
+                    sheet.ActiveValueFilterColumns.ToDictionary(pair => pair.Key,
+                        IReadOnlyList<string> (pair) => [.. pair.Value]),
+                    sheet.ValueFilterHiddenRows.Order().ToArray(),
+                    sheet.ColumnFilterOwnedRows.ToDictionary(pair => pair.Key,
+                        IReadOnlyList<uint> (pair) => pair.Value.Order().ToArray())),
+                GroupHiddenRows = sheet.GroupHiddenRows.Order().ToArray(),
+                GroupHiddenCols = sheet.GroupHiddenCols.Order().ToArray(),
+                CollapsedAnchorRows = sheet.CollapsedAnchorRows.Order().ToArray(),
+                CollapsedAnchorCols = sheet.CollapsedAnchorCols.Order().ToArray(),
                 AutoFilter = WorksheetAutoFilterCloner.Clone(sheet.AutoFilter),
             };
         }
@@ -218,11 +228,45 @@ public sealed class SaveCustomViewCommand : IWorkbookCommand
             foreach (var col in hiddenCols)
                 sheet.HiddenCols.Add(col);
         }
+        if (state.GroupHiddenRows is { } groupRows)
+        {
+            sheet.GroupHiddenRows.Clear();
+            sheet.GroupHiddenRows.UnionWith(groupRows);
+        }
+        if (state.GroupHiddenCols is { } groupCols)
+        {
+            sheet.GroupHiddenCols.Clear();
+            sheet.GroupHiddenCols.UnionWith(groupCols);
+        }
+        if (state.CollapsedAnchorRows is { } anchorRows)
+        {
+            sheet.CollapsedAnchorRows.Clear();
+            sheet.CollapsedAnchorRows.UnionWith(anchorRows);
+        }
+        if (state.CollapsedAnchorCols is { } anchorCols)
+        {
+            sheet.CollapsedAnchorCols.Clear();
+            sheet.CollapsedAnchorCols.UnionWith(anchorCols);
+        }
         if (state.FilterHiddenRows is { } filterHiddenRows)
         {
             sheet.FilterHiddenRows.Clear();
             foreach (var row in filterHiddenRows)
                 sheet.FilterHiddenRows.Add(row);
+        }
+        if (state.FilterState is not null || state.FilterHiddenRows is not null || state.AutoFilter is not null)
+        {
+            sheet.ActiveValueFilterColumns.Clear();
+            sheet.ValueFilterHiddenRows.Clear();
+            sheet.ColumnFilterOwnedRows.Clear();
+            if (state.FilterState is { } filterState)
+            {
+                foreach (var (column, values) in filterState.ActiveValueFilterColumns)
+                    sheet.ActiveValueFilterColumns[column] = [.. values];
+                sheet.ValueFilterHiddenRows.UnionWith(filterState.ValueFilterHiddenRows);
+                foreach (var (column, rows) in filterState.ColumnFilterOwnedRows)
+                    sheet.ColumnFilterOwnedRows[column] = [.. rows];
+            }
         }
         var hasCapturedHiddenFilterState =
             state.HiddenRows is not null ||
@@ -458,7 +502,12 @@ public sealed class ApplyCustomViewCommand : IWorkbookCommand
         // Loaded files can contain settings even when the corresponding view flag is off.
         // Strip each disabled facet before either apply path sees the state.
         if (!view.IncludeHiddenRowsColumnsAndFilterSettings)
-            state = state with { HiddenRows = null, HiddenCols = null, FilterHiddenRows = null, AutoFilter = null };
+            state = state with
+            {
+                HiddenRows = null, HiddenCols = null, FilterHiddenRows = null, AutoFilter = null,
+                GroupHiddenRows = null, GroupHiddenCols = null, CollapsedAnchorRows = null, CollapsedAnchorCols = null,
+                FilterState = null
+            };
         if (!view.IncludePrintSettings)
             state = state with
             {

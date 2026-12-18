@@ -1,3 +1,4 @@
+using Avalonia.Headless;
 using Avalonia.Input;
 using Free.Shared.AppServices;
 
@@ -5,6 +6,9 @@ namespace Free.Shared.Shell.Avalonia.Tests;
 
 public sealed class PlatformClipboardNativeTextFormatTests
 {
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(ShellHeadlessApp).Assembly);
+
     [Theory]
     [InlineData("text/html", "public.html", "<table><tr><td>café</td></tr></table>")]
     [InlineData("text/csv", "public.comma-separated-values-text", "\"a,b\",café")]
@@ -80,5 +84,37 @@ public sealed class PlatformClipboardNativeTextFormatTests
             (await asyncTransfer.TryGetValueAsync(nativeFormat)).Should().Be(fragment);
             (await asyncTransfer.TryGetValueAsync(DataFormat.CreateStringPlatformFormat("HTML Format"))).Should().Be(cfHtml);
         }
+    }
+
+    [Fact]
+    public async Task WriteImage_OffersBitmapFlavorAndPreservesOriginalPngBytesForReadback()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var png = Convert.FromBase64String(
+                "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=");
+            using var transfer = AvaloniaPlatformClipboard.BuildDataTransfer(
+                new PlatformClipboardContent(Image: new PlatformClipboardImage(png, 1, 1)),
+                out var sourceBitmap);
+            using (sourceBitmap)
+            {
+                var asyncTransfer = (IAsyncDataTransfer)transfer;
+                using var publicBitmap = await asyncTransfer.TryGetBitmapAsync();
+                publicBitmap.Should().NotBeNull();
+                publicBitmap!.PixelSize.Width.Should().Be(1);
+                publicBitmap.PixelSize.Height.Should().Be(1);
+
+                var result = await AvaloniaPlatformClipboard.ReadDataTransferAsync(
+                    transfer,
+                    new PlatformClipboardReadRequest(IncludeImage: true));
+
+                result.Status.Should().Be(PlatformClipboardReadStatus.Success);
+                result.Value!.Image.Should().NotBeNull();
+                result.Value.Image!.PixelWidth.Should().Be(1);
+                result.Value.Image.PixelHeight.Should().Be(1);
+                result.Value.Image.PngBytes.Should().Equal(png);
+            }
+            return true;
+        }, CancellationToken.None);
     }
 }

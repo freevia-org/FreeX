@@ -48,7 +48,7 @@ public static class QuickAnalysisPlanner
             item.PreviewVisual);
     }
 
-    private static GridRange BuildPreviewRange(GridRange selection, QuickAnalysisPreviewKind previewKind)
+    public static GridRange BuildPreviewRange(GridRange selection, QuickAnalysisPreviewKind previewKind)
     {
         if (previewKind is not (QuickAnalysisPreviewKind.Total or QuickAnalysisPreviewKind.Sparkline) ||
             selection.End.Col >= CellAddress.MaxCol)

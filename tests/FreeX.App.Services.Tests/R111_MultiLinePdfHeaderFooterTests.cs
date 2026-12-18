@@ -50,6 +50,19 @@ public sealed class R111_MultiLinePdfHeaderFooterTests
         page.Ops.OfType<PdfText>().Should().ContainSingle(t => t.Text == "Confidential");
     }
 
+    [Fact]
+    public void ScriptFormatting_UsesSmallerFontsAndShiftedPdfBaselines()
+    {
+        var page = BuildPageWithFooter("base&Xup&X&Ydown&Y");
+        var normal = page.Ops.OfType<PdfText>().Single(t => t.Text == "base");
+        var up = page.Ops.OfType<PdfText>().Single(t => t.Text == "up");
+        var down = page.Ops.OfType<PdfText>().Single(t => t.Text == "down");
+        up.FontSize.Should().BeLessThan(normal.FontSize);
+        down.FontSize.Should().BeLessThan(normal.FontSize);
+        up.Y.Should().BeGreaterThan(normal.Y);
+        down.Y.Should().BeLessThan(normal.Y);
+    }
+
     private static PdfContentPage BuildPageWithFooter(string center)
     {
         var workbook = new Workbook("MultiLineFooter");

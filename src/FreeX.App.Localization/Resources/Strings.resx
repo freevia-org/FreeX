@@ -557,6 +557,15 @@
   <data name="ChartErrorBars_DirectionLabel" xml:space="preserve">
     <value>_Direction</value>
   </data>
+  <data name="ChartErrorBars_PlusRangeLabel" xml:space="preserve">
+    <value>Positive error values</value>
+  </data>
+  <data name="ChartErrorBars_MinusRangeLabel" xml:space="preserve">
+    <value>Negative error values</value>
+  </data>
+  <data name="ChartErrorBars_InvalidRangeMessage" xml:space="preserve">
+    <value>Enter a valid single-row or single-column worksheet reference for each required error value range.</value>
+  </data>
   <data name="ChartErrorBars_ValueLabel" xml:space="preserve">
     <value>_Value</value>
   </data>
@@ -1193,6 +1202,9 @@
   </data>
   <data name="PasteNames_PastedList" xml:space="preserve">
     <value>Pasted list of {0} name(s)</value>
+  </data>
+  <data name="AllowEditRange_EnterPassword" xml:space="preserve">
+    <value>Enter the password to edit {1} on {0}.</value>
   </data>
   <data name="AllowEditRange_Title" xml:space="preserve">
     <value>Allow Users to Edit Ranges</value>
@@ -2795,6 +2807,24 @@
   <data name="WfInsertObject_LinkLabel" xml:space="preserve">
     <value>Link to file (record the source path on the object)</value>
   </data>
+  <data name="WfInsertObject_EmbeddedNote" xml:space="preserve">
+    <value>Images are inserted as pictures. Other files are embedded as icons and can be saved from the picture menu. Linked files open their source.</value>
+  </data>
+  <data name="WfInsertObject_EmbeddedTooLarge" xml:space="preserve">
+    <value>Embedded files must be 32 MB or smaller.</value>
+  </data>
+  <data name="Picture_RefreshLinked" xml:space="preserve">
+    <value>Refresh Linked Picture</value>
+  </data>
+  <data name="Picture_RefreshLinkedFailed" xml:space="preserve">
+    <value>Could not refresh the linked picture. Check the local file path and access permissions.</value>
+  </data>
+  <data name="WfInsertObject_SaveEmbeddedFile" xml:space="preserve">
+    <value>Save Embedded File…</value>
+  </data>
+  <data name="WfInsertObject_EmbeddedStatus" xml:space="preserve">
+    <value>Inserted "{0}" as an embedded file.</value>
+  </data>
   <data name="WfInsertObject_Note" xml:space="preserve">
     <value>Image files are embedded as pictures. Other files are placed as an icon placeholder labelled with the file name; the original file content is not embedded (this build has no OLE-object model).</value>
   </data>
@@ -2884,6 +2914,9 @@
   </data>
   <data name="ChartLoc_EnterPlotAreaBorderWidth" xml:space="preserve">
     <value>Enter a plot-area border width between {0} and {1}.</value>
+  </data>
+  <data name="ChartLoc_SelectionChanged" xml:space="preserve">
+    <value>The chart selection changed. Open the dialog again to edit the selected chart.</value>
   </data>
   <data name="ChartLoc_SelectChartBeforeUsing" xml:space="preserve">
     <value>Select a chart before using {0}.</value>
@@ -3197,6 +3230,18 @@
   <data name="ChartFormatPane_ShowAxisLabels" xml:space="preserve">
     <value>Show axis labels</value>
   </data>
+  <data name="ChartFormatPane_CategoryLabelAlignment" xml:space="preserve">
+    <value>Category label alignment</value>
+  </data>
+  <data name="ChartFormatPane_CategoryLabelInterval" xml:space="preserve">
+    <value>Interval between category labels (0 = automatic)</value>
+  </data>
+  <data name="ChartFormatPane_CategoryTickInterval" xml:space="preserve">
+    <value>Interval between category tick marks (0 = automatic)</value>
+  </data>
+  <data name="ChartFormatPane_CategoryLabelOffset" xml:space="preserve">
+    <value>Category label offset (%)</value>
+  </data>
   <data name="ChartFormatPane_LabelFontSize" xml:space="preserve">
     <value>Label font size</value>
   </data>
@@ -3286,6 +3331,12 @@
   </data>
   <data name="ChartFormatPane_SeriesLineColor" xml:space="preserve">
     <value>Line color (#RRGGBB)</value>
+  </data>
+  <data name="ChartFormatPane_SeriesFillTransparency" xml:space="preserve">
+    <value>Fill transparency (%)</value>
+  </data>
+  <data name="ChartFormatPane_SeriesLineTransparency" xml:space="preserve">
+    <value>Line transparency (%)</value>
   </data>
   <data name="ChartFormatPane_SeriesLineWidth" xml:space="preserve">
     <value>Line width</value>
@@ -4885,6 +4936,9 @@
   </data>
   <data name="ShellLoc_SortedAToZ" xml:space="preserve">
     <value>Sorted A to Z</value>
+  </data>
+  <data name="ShellLoc_SortedByIcon" xml:space="preserve">
+    <value>Sorted by icon</value>
   </data>
   <data name="ShellLoc_SortedByColor" xml:space="preserve">
     <value>Sorted by Color</value>
@@ -14744,6 +14798,9 @@ A new blank workbook was opened instead.</value>
   <data name="AutoFilter_FilterByColor" xml:space="preserve">
     <value>Filter by Color</value>
   </data>
+  <data name="AutoFilter_SortByIcon" xml:space="preserve">
+    <value>Sort by Icon</value>
+  </data>
   <data name="AutoFilter_FilterByIcon" xml:space="preserve">
     <value>Filter by Cell Icon</value>
   </data>
@@ -21902,5 +21959,128 @@ and {0} more.</value>
   </data>
   <data name="MainWindow_Text_ValuesSourceFormatting" xml:space="preserve">
     <value>Values &amp; Source Formatting</value>
+  </data>
+  <data name="ChartPointFormat_Title" xml:space="preserve">
+    <value>Format Data Point</value>
+  </data>
+  <data name="ChartPointFormat_Fill" xml:space="preserve">
+    <value>Point fill</value>
+  </data>
+  <data name="ChartPointFormat_MarkerFill" xml:space="preserve">
+    <value>Marker fill</value>
+  </data>
+  <data name="ChartPointFormat_MarkerBorder" xml:space="preserve">
+    <value>Marker border</value>
+  </data>
+  <data name="ChartPointFormat_InvalidTransparency" xml:space="preserve">
+    <value>Enter a transparency between 0 and 100.</value>
+  </data>
+  <data name="ChartPointFormat_InvalidBorderWidth" xml:space="preserve">
+    <value>Enter a border width of zero or greater.</value>
+  </data>
+  <data name="DrawingObject_EditText" xml:space="preserve">
+    <value>Edit Text</value>
+  </data>
+  <data name="ChartType_StockHighLowClose" xml:space="preserve">
+    <value>High-Low-Close</value>
+  </data>
+  <data name="ChartType_StockOpenHighLowClose" xml:space="preserve">
+    <value>Open-High-Low-Close</value>
+  </data>
+  <data name="ChartType_StockVolumeHighLowClose" xml:space="preserve">
+    <value>Volume-High-Low-Close</value>
+  </data>
+  <data name="ChartType_StockVolumeOpenHighLowClose" xml:space="preserve">
+    <value>Volume-Open-High-Low-Close</value>
+  </data>
+  <data name="Sparkline_ApplySourceToGroup" xml:space="preserve">
+    <value>Apply source range to the entire group</value>
+  </data>
+  <data name="Sparkline_InvalidGroupSource" xml:space="preserve">
+    <value>The source range must contain one row or column for each sparkline in the group.</value>
+  </data>
+  <data name="Sparkline_ShowAxis" xml:space="preserve"><value>Show axis</value></data>
+  <data name="Sparkline_ShowHidden" xml:space="preserve"><value>Show data in hidden rows and columns</value></data>
+  <data name="Sparkline_RightToLeft" xml:space="preserve"><value>Plot data right-to-left</value></data>
+  <data name="Sparkline_EmptyCells" xml:space="preserve"><value>Show empty cells as</value></data>
+  <data name="Sparkline_EmptyGap" xml:space="preserve"><value>Gaps</value></data>
+  <data name="Sparkline_EmptyZero" xml:space="preserve"><value>Zero</value></data>
+  <data name="Sparkline_EmptySpan" xml:space="preserve"><value>Connect data points with line</value></data>
+  <data name="Sparkline_AxisOptions" xml:space="preserve"><value>Axis options</value></data>
+  <data name="Sparkline_ScaleIndividual" xml:space="preserve"><value>Automatic for each sparkline</value></data>
+  <data name="Sparkline_ScaleGroup" xml:space="preserve"><value>Same for all sparklines</value></data>
+  <data name="Sparkline_ScaleCustom" xml:space="preserve"><value>Custom value</value></data>
+  <data name="Sparkline_Minimum" xml:space="preserve"><value>Vertical axis minimum</value></data>
+  <data name="Sparkline_Maximum" xml:space="preserve"><value>Vertical axis maximum</value></data>
+  <data name="Sparkline_DateAxis" xml:space="preserve"><value>Date axis range</value></data>
+  <data name="Sparkline_InvalidAxisOptions" xml:space="preserve"><value>Enter valid axis bounds and a valid date range, or leave the date range empty.</value></data>
+  <data name="ChartFormatPane_DisplayUnit" xml:space="preserve">
+    <value>Display units</value>
+  </data>
+  <data name="ChartFormatPane_CustomDisplayUnit" xml:space="preserve">
+    <value>Custom unit</value>
+  </data>
+  <data name="ChartFormatPane_ShowDisplayUnitLabel" xml:space="preserve">
+    <value>Show display unit label</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitAuto" xml:space="preserve">
+    <value>None</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitCustom" xml:space="preserve">
+    <value>Custom</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitHundreds" xml:space="preserve">
+    <value>Hundreds</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitThousands" xml:space="preserve">
+    <value>Thousands</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitTenThousands" xml:space="preserve">
+    <value>Ten thousands</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitHundredThousands" xml:space="preserve">
+    <value>Hundred thousands</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitMillions" xml:space="preserve">
+    <value>Millions</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitTenMillions" xml:space="preserve">
+    <value>Ten millions</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitHundredMillions" xml:space="preserve">
+    <value>Hundred millions</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitBillions" xml:space="preserve">
+    <value>Billions</value>
+  </data>
+  <data name="ChartFormatPane_DisplayUnitTrillions" xml:space="preserve">
+    <value>Trillions</value>
+  </data>
+  <data name="ChartFormatPane_InvalidCustomDisplayUnit" xml:space="preserve">
+    <value>Enter a custom unit greater than zero.</value>
+  </data>
+  <data name="ChartFormatPane_AxisCrosses" xml:space="preserve">
+    <value>Axis crosses</value>
+  </data>
+  <data name="ChartFormatPane_AxisCrossesAuto" xml:space="preserve">
+    <value>Automatic</value>
+  </data>
+  <data name="ChartFormatPane_AxisCrossesMinimum" xml:space="preserve">
+    <value>Minimum</value>
+  </data>
+  <data name="ChartFormatPane_AxisCrossesMaximum" xml:space="preserve">
+    <value>Maximum</value>
+  </data>
+  <data name="ChartFormatPane_AxisCrossesCustom" xml:space="preserve">
+    <value>Custom value</value>
+  </data>
+  <data name="ChartFormatPane_AxisCrossesAt" xml:space="preserve">
+    <value>Crossing value</value>
+  </data>
+  <data name="ChartFormatPane_AxisReverseOrder" xml:space="preserve">
+    <value>Values or categories in reverse order</value>
+  </data>
+  <data name="ChartFormatPane_InvalidCrossingValue" xml:space="preserve">
+    <value>Enter a finite axis crossing value.</value>
   </data>
 </root>

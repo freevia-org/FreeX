@@ -7,6 +7,15 @@ namespace FreeX.App.Presentation.Tests.DrawingUI;
 public sealed class DrawingObjectRenderMetadataPlannerTests
 {
     [Fact]
+    public void ShapeRenderStampChangesWhenWordArtWarpChanges()
+    {
+        var shape = new DrawingShapeModel { IsWordArt = true, WarpPreset = "textArchUp" };
+        var first = DrawingObjectRenderMetadataPlanner.CalculateDrawingShapeRenderStamp([shape]);
+        shape.WarpPreset = "textWave1";
+        DrawingObjectRenderMetadataPlanner.CalculateDrawingShapeRenderStamp([shape]).Should().NotBe(first);
+    }
+
+    [Fact]
     public void NormalizeZOrder_FiltersUnsupportedMissingAndDuplicateEntriesThenAppendsMissingObjects()
     {
         var shape = new DrawingShapeModel();

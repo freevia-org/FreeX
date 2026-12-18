@@ -157,7 +157,7 @@ public static class RemoveDuplicatesPlanner
             {
                 var absoluteColumn = range.Start.Col + (uint)index;
                 var header = hasHeaders
-                    ? FormatCellValue(sheet.GetCell(range.Start.Row, absoluteColumn)?.Value)
+                    ? FormatCellValue(sheet.GetValue(range.Start.Row, absoluteColumn))
                     : "";
                 if (string.IsNullOrWhiteSpace(header))
                     header = labels.FormatColumnLabel(CellAddress.NumberToColumnName(absoluteColumn));
@@ -181,8 +181,8 @@ public static class RemoveDuplicatesPlanner
         for (var column = range.Start.Col; column <= range.End.Col; column++)
         {
             columnCount++;
-            var firstValue = sheet.GetCell(range.Start.Row, column)?.Value;
-            var secondValue = sheet.GetCell(range.Start.Row + 1, column)?.Value;
+            var firstValue = sheet.GetValue(range.Start.Row, column);
+            var secondValue = sheet.GetValue(range.Start.Row + 1, column);
             if (IsNonBlankText(firstValue))
             {
                 textHeaders++;
@@ -223,7 +223,7 @@ public static class RemoveDuplicatesPlanner
     {
         for (var row = range.Start.Row + 1; row <= range.End.Row; row++)
         {
-            if (sheet.GetCell(row, column)?.Value is TextValue bodyText &&
+            if (sheet.GetValue(row, column) is TextValue bodyText &&
                 string.Equals(bodyText.Value, headerText, StringComparison.OrdinalIgnoreCase))
                 return true;
         }

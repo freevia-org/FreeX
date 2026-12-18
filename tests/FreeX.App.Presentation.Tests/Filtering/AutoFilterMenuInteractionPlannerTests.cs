@@ -34,6 +34,7 @@ public sealed class AutoFilterMenuInteractionPlannerTests
     [InlineData(WorksheetFilterMutationKind.SortAscending, "ShellLoc_SortedAToZ", "ShellLoc_SortFailed")]
     [InlineData(WorksheetFilterMutationKind.SortDescending, "ShellLoc_SortedZToA", "ShellLoc_SortFailed")]
     [InlineData(WorksheetFilterMutationKind.SortByColor, "ShellLoc_SortedByColor", "ShellLoc_SortFailed")]
+    [InlineData(WorksheetFilterMutationKind.SortByIcon, "ShellLoc_SortedByIcon", "ShellLoc_SortFailed")]
     public void MessagePlanner_MapsMutationOutcomeResources(
         WorksheetFilterMutationKind kind,
         string successKey,

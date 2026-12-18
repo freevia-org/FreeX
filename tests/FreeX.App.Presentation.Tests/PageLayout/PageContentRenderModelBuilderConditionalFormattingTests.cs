@@ -16,6 +16,59 @@ public sealed class PageContentRenderModelBuilderConditionalFormattingTests
     private static readonly FakeTextMeasurer Measurer = new();
 
     [Fact]
+    public void Build_ZeroLengthDataBarStillHidesValue()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(first, new NumberValue(0));
+        sheet.SetCell(last, new NumberValue(100));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(first, last), RuleType = CfRuleType.DataBar,
+            DataBarMinThresholdType = CfThresholdType.AutoMin,
+            DataBarMaxThresholdType = CfThresholdType.AutoMax,
+            DataBarShowValue = false
+        });
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Row == 1 && c.Column == 1);
+        block.Text.Should().BeEmpty();
+        block.DataBar!.Value.ShowValue.Should().BeFalse();
+    }
+
+    [Fact]
+    public void Build_FormulaThresholdsAndHiddenValuesMatchWorksheetVisuals()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var target = new CellAddress(sheet.Id, 1, 1);
+        var range = new GridRange(target, target);
+        sheet.SetCell(target, new NumberValue(50));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(20));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(100));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = range, Priority = 1, RuleType = CfRuleType.DataBar,
+            DataBarMinThresholdType = CfThresholdType.Formula, DataBarMinThresholdValue = "$B$1",
+            DataBarMaxThresholdType = CfThresholdType.Formula, DataBarMaxThresholdValue = "$B$2",
+            DataBarShowValue = false
+        });
+        var icon = new ConditionalFormat
+        {
+            AppliesTo = range, Priority = 2, RuleType = CfRuleType.IconSet,
+            IconSetStyle = "3Arrows", IconSetShowValue = false
+        };
+        icon.IconSetThresholds.AddRange([
+            new CfThresholdModel(CfThresholdType.Formula, "$B$1"),
+            new CfThresholdModel(CfThresholdType.Formula, "$B$2")
+        ]);
+        sheet.ConditionalFormats.Add(icon);
+
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Row == 1 && c.Column == 1);
+        block.Text.Should().BeEmpty();
+        block.DataBar!.Value.EndFraction.Should().BeApproximately(0.375, 1e-9);
+        block.IconSet!.Value.BucketIndex.Should().Be(1);
+    }
+
+    [Fact]
     public void Build_CellValueRuleFillOverridesRawStyleFill()
     {
         var (workbook, sheet) = CreateWorkbook();

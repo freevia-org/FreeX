@@ -70,12 +70,13 @@ public static class SparklineLayoutPlanner
         ref TConsumer consumer,
         double? overrideMin,
         double? overrideMax,
-        bool rightToLeft)
+        bool rightToLeft,
+        bool connectGaps = false)
         where TConsumer : struct, ISparklineLineLayoutConsumer
     {
         var bridge = new LineConsumerBridge<TConsumer>(consumer);
         SparklineLayoutEngine.VisitLineLayout(
-            values, ToLayoutRect(rect), ref bridge, overrideMin, overrideMax, datePositions: null, rightToLeft);
+            values, ToLayoutRect(rect), ref bridge, overrideMin, overrideMax, datePositions: null, rightToLeft, connectGaps);
         consumer = bridge.Inner;
     }
 

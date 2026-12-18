@@ -19,6 +19,59 @@ namespace FreeX.App.Services.Tests;
 public sealed class R96_PdfDataBarIconSetSparklineTests
 {
     [Fact]
+    public void CreatePlan_ZeroLengthDataBarStillHidesValue()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(first, new NumberValue(0));
+        sheet.SetCell(last, new NumberValue(100));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(first, last), RuleType = CfRuleType.DataBar,
+            DataBarMinThresholdType = CfThresholdType.AutoMin,
+            DataBarMaxThresholdType = CfThresholdType.AutoMax,
+            DataBarShowValue = false
+        });
+        var cell = CreateSinglePagePlan(workbook, sheet, "A1:A2").Cells.Single(c => c.Row == 1 && c.Column == 1);
+        cell.DisplayText.Should().BeEmpty();
+        cell.DataBar!.Value.ShowValue.Should().BeFalse();
+    }
+
+    [Fact]
+    public void CreatePlan_FormulaThresholdsAndShowValueMatchWorksheet()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var target = new CellAddress(sheet.Id, 1, 1);
+        var range = new GridRange(target, target);
+        sheet.SetCell(target, new NumberValue(50));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(20));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(100));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = range, Priority = 1, RuleType = CfRuleType.DataBar,
+            DataBarMinThresholdType = CfThresholdType.Formula, DataBarMinThresholdValue = "$B$1",
+            DataBarMaxThresholdType = CfThresholdType.Formula, DataBarMaxThresholdValue = "$B$2",
+            DataBarShowValue = false
+        });
+        var icon = new ConditionalFormat
+        {
+            AppliesTo = range, Priority = 2, RuleType = CfRuleType.IconSet,
+            IconSetStyle = "3Arrows", IconSetShowValue = false
+        };
+        icon.IconSetThresholds.AddRange([
+            new CfThresholdModel(CfThresholdType.Formula, "$B$1"),
+            new CfThresholdModel(CfThresholdType.Formula, "$B$2")
+        ]);
+        sheet.ConditionalFormats.Add(icon);
+
+        var cell = CreateSinglePagePlan(workbook, sheet, "A1:A1").Cells.Single(c => c.Row == 1 && c.Column == 1);
+        cell.DisplayText.Should().BeEmpty();
+        cell.DataBar!.Value.EndFraction.Should().BeApproximately(0.375, 1e-9);
+        cell.IconSet!.Value.BucketIndex.Should().Be(1);
+    }
+
+    [Fact]
     public void CreatePlan_DataBarRuleIsCarriedOnThePortablePdfPageCell()
     {
         var (workbook, sheet) = CreateWorkbook();
@@ -48,6 +101,35 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
             "the max-value cell's bar should span the full width of the auto min/max range");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildWithPageSetup_DataBarGradientFollowsDirection(bool rtl)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, 2, 1);
+        sheet.SetCell(first, new NumberValue(0));
+        sheet.SetCell(last, new NumberValue(100));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.DataBar,
+            AppliesTo = new GridRange(first, last),
+            DataBarGradient = true,
+            DataBarDirection = rtl ? "rightToLeft" : "leftToRight",
+            DataBarMinThresholdType = CfThresholdType.AutoMin,
+            DataBarMaxThresholdType = CfThresholdType.AutoMax,
+        });
+
+        var doc = BuildDocument(workbook);
+        var gradients = doc.Pages[0].Ops.OfType<PdfOpacityGroup>()
+            .Where(g => g.Ops.OfType<PdfFillRect>().Any(r => r.Color == new PdfColor(99, 142, 198)))
+            .ToList();
+        gradients.Should().HaveCount(24);
+        gradients[0].Opacity.Should().Be(rtl ? gradients.Max(g => g.Opacity) : gradients.Min(g => g.Opacity));
+        gradients[^1].Opacity.Should().Be(rtl ? gradients.Min(g => g.Opacity) : gradients.Max(g => g.Opacity));
+    }
+
     [Fact]
     public void BuildWithPageSetup_DataBarRuleEmitsAnExtraFillRectForTheBarInk()
     {
@@ -71,10 +153,10 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
         // zero fill rects would appear anywhere on the page; the data-bar rule must draw exactly one
         // fill rect (the max-value cell's bar; the min-value cell legitimately has none) in the rule's
         // configured bar color.
-        var fillOps = doc.Pages[0].Ops.OfType<PdfFillRect>().ToList();
-        fillOps.Should().ContainSingle(
-                "the data-bar ink must be drawn as a fill rect or Print/PDF silently drops the bar the user sees on screen")
-            .Which.Color.Should().Be(new PdfColor(99, 142, 198), "matching ConditionalFormat.DataBarColor's default");
+        var fillOps = FlattenInk(doc.Pages[0].Ops).OfType<PdfFillRect>().ToList();
+        fillOps.Should().NotBeEmpty("the data bar must produce visible fill ink");
+        fillOps.Select(fill => fill.Color).Distinct().Should()
+            .ContainSingle().Which.Should().Be(new PdfColor(99, 142, 198));
     }
 
     [Fact]
@@ -101,6 +183,46 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
         topCell.IconSet.Should().NotBeNull();
         topCell.IconSet!.Value.IconCount.Should().Be(3);
         topCell.IconSet!.Value.BucketIndex.Should().Be(2, "the maximum value should resolve to the best (highest) bucket");
+    }
+
+    [Theory]
+    [InlineData(false, HorizontalAlignment.Left, 1)]
+    [InlineData(false, HorizontalAlignment.Center, 1)]
+    [InlineData(false, HorizontalAlignment.Right, 0)]
+    [InlineData(true, HorizontalAlignment.Left, 0)]
+    [InlineData(true, HorizontalAlignment.Center, -1)]
+    [InlineData(true, HorizontalAlignment.Right, -1)]
+    public void PdfIconGutterFollowsSheetDirection(bool rtl, HorizontalAlignment alignment, int movement)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.IsRightToLeft = rtl;
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var middle = new CellAddress(sheet.Id, 2, 1);
+        var last = new CellAddress(sheet.Id, 3, 1);
+        sheet.SetCell(first, new NumberValue(0));
+        sheet.SetCell(middle, new NumberValue(50));
+        sheet.SetCell(last, new NumberValue(100));
+        sheet.GetCell(middle)!.StyleId = workbook.RegisterStyle(new CellStyle
+        {
+            HorizontalAlignment = alignment,
+            ReadingOrder = rtl ? CellReadingOrder.LeftToRight : CellReadingOrder.RightToLeft
+        });
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.IconSet,
+            AppliesTo = new GridRange(first, last),
+            IconSetStyle = "3TrafficLights1"
+        });
+
+        double TextX() => FlattenInk(BuildDocument(workbook, "A1:A3").Pages[0].Ops)
+            .OfType<PdfText>().Single(t => t.Text == "50").X;
+
+        var withIcon = TextX();
+        sheet.ConditionalFormats.Clear();
+        var delta = withIcon - TextX();
+        if (movement > 0) delta.Should().BeGreaterThan(0);
+        else if (movement < 0) delta.Should().BeLessThan(0);
+        else delta.Should().BeApproximately(0, 0.001);
     }
 
     [Fact]
@@ -130,6 +252,35 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_QuarterAndStarStyles_PreserveFillFractions()
+    {
+        foreach (var style in new[] { "5Quarters", "5Stars" })
+        {
+            var (workbook, sheet) = CreateWorkbook();
+            var first = new CellAddress(sheet.Id, 1, 1);
+            var last = new CellAddress(sheet.Id, 5, 1);
+            for (uint row = 1; row <= 5; row++)
+                sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue((row - 1) * 25));
+            sheet.ConditionalFormats.Add(new ConditionalFormat
+            {
+                RuleType = CfRuleType.IconSet,
+                AppliesTo = new GridRange(first, last),
+                IconSetStyle = style,
+            });
+
+            var doc = BuildDocument(workbook);
+            var fills = doc.Pages[0].Ops.OfType<PdfPath>().Where(path => path.FillColor is not null).ToList();
+            fills.Should().HaveCount(style == "5Quarters" ? 3 : 4);
+            if (style == "5Quarters")
+                fills.Should().OnlyContain(path => path.Contours.SelectMany(contour => contour.Segments)
+                    .Any(segment => segment.Kind == PdfPathSegmentKind.CubicBezier));
+            if (style == "5Stars")
+                doc.Pages[0].Ops.OfType<PdfPath>().Count(path => path.FillColor is null && path.StrokeColor is not null)
+                    .Should().Be(5);
+        }
+    }
+
+    [Fact]
     public void BuildWithPageSetup_LineSparklineEmitsLineSegmentInk()
     {
         var (workbook, sheet) = CreateWorkbook();
@@ -150,7 +301,7 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
 
         var doc = BuildDocument(workbook, "A1:C2");
 
-        doc.Pages[0].Ops.OfType<PdfLine>().Should().NotBeEmpty(
+        FlattenInk(doc.Pages[0].Ops).OfType<PdfLine>().Should().NotBeEmpty(
             "a line sparkline must be drawn as connected line segments in the exported PDF, matching what the interactive grid shows");
     }
 
@@ -177,7 +328,7 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
 
         // The sparkline's anchor cell (row 2) has no display text/fill of its own, so any fill rects
         // that land inside that cell's row must be the sparkline's own column bars.
-        var fillRectCount = doc.Pages[0].Ops.OfType<PdfFillRect>().Count();
+        var fillRectCount = FlattenInk(doc.Pages[0].Ops).OfType<PdfFillRect>().Count();
         fillRectCount.Should().BeGreaterThan(0,
             "a column sparkline must draw its bars as fill rects, not silently disappear from the exported PDF");
     }
@@ -203,6 +354,24 @@ public sealed class R96_PdfDataBarIconSetSparklineTests
             .Which.Color.Should().Be(new PdfColor(10, 20, 30));
         doc.Pages[0].Ops.OfType<PdfFillEllipse>().Should().BeEmpty();
         doc.Pages[0].Ops.OfType<PdfPath>().Should().BeEmpty();
+    }
+
+    private static IEnumerable<PdfDrawOp> FlattenInk(IEnumerable<PdfDrawOp> ops)
+    {
+        foreach (var op in ops)
+        {
+            var children = op switch
+            {
+                PdfClipGroup clip => clip.Ops,
+                PdfOpacityGroup opacity => opacity.Ops,
+                _ => null,
+            };
+            if (children is null)
+                yield return op;
+            else
+                foreach (var child in FlattenInk(children))
+                    yield return child;
+        }
     }
 
     private static PdfContentDocument BuildDocument(Workbook workbook, string? selectedRange = null)

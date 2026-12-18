@@ -147,9 +147,13 @@ public sealed class PivotFieldDragValidator
         var index = request.SourceFieldIndex;
 
         // Removing the field from the row/column/filter areas keeps a layout field in at most one of them.
-        rows.Remove(index);
-        columns.Remove(index);
-        filters.Remove(index);
+        if (request.SourceBucket != PivotFieldBucket.Values ||
+            request.TargetBucket is PivotFieldBucket.Rows or PivotFieldBucket.Columns or PivotFieldBucket.Filters)
+        {
+            rows.Remove(index);
+            columns.Remove(index);
+            filters.Remove(index);
+        }
 
         if (request.SourceBucket == PivotFieldBucket.Values)
             RemoveValueField(values, index, request.SourceItemIndex);
@@ -169,7 +173,7 @@ public sealed class PivotFieldDragValidator
                 Insert(values, index, request.TargetIndex);
                 break;
             case PivotFieldBucket.Available:
-                if (request.SourceBucket != PivotFieldBucket.Values)
+                if (request.SourceBucket is null or PivotFieldBucket.Available)
                     values.RemoveAll(value => value == index);
                 break;
         }

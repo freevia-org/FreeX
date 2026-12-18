@@ -14,6 +14,44 @@ public class AutofillCommandTests
     }
 
     [Fact]
+    public void FillTextSeriesFromSpillMembers_ContinuesTrailingNumbers()
+    {
+        var (workbook, sheet, ctx) = Setup();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("anchor"));
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,]
+        {
+            { new TextValue("anchor"), new TextValue("Item 1") },
+            { new TextValue("x"), new TextValue("Item 2") }
+        }, 1, 1));
+        var source = new GridRange(new CellAddress(sheet.Id, 1, 2), new CellAddress(sheet.Id, 2, 2));
+        var fill = new GridRange(new CellAddress(sheet.Id, 3, 2), new CellAddress(sheet.Id, 4, 2));
+
+        new AutofillCommand(sheet.Id, source, fill).Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(3, 2).Should().Be(new TextValue("Item 3"));
+        sheet.GetValue(4, 2).Should().Be(new TextValue("Item 4"));
+    }
+
+    [Fact]
+    public void CopyCellsFromSpillMember_CopiesValueAndStyle()
+    {
+        var (workbook, sheet, ctx) = Setup();
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var member = new CellAddress(sheet.Id, 1, 2);
+        var target = new CellAddress(sheet.Id, 1, 3);
+        sheet.SetCell(anchor, new NumberValue(1));
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new NumberValue(1), new NumberValue(2) } }, 1, 1));
+        var style = workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" });
+        sheet.SetStyleOnly(1, 2, style);
+        var command = new AutofillCommand(sheet.Id, new GridRange(member, member), new GridRange(target, target))
+            { Mode = AutofillMode.CopyCells };
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(target).Should().Be(new NumberValue(2));
+        sheet.GetCell(target)!.StyleId.Should().Be(style);
+    }
+
+    [Fact]
     public void FillValue_Down_RepeatsSourceValue()
     {
         var (_, sheet, ctx) = Setup();

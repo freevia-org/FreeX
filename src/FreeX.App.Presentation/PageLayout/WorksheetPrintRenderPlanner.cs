@@ -78,11 +78,14 @@ public static class WorksheetPrintRenderPlanner
         Sheet sheet,
         GridRange? printRangeOverride,
         bool ignorePrintArea,
-        out WorksheetPrintRenderPlan plan)
+        out WorksheetPrintRenderPlan plan,
+        IReadOnlyList<GridRange>? printRangesOverride = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
 
-        var printRanges = ResolvePrintRanges(sheet, printRangeOverride, ignorePrintArea);
+        var printRanges = printRangesOverride is { Count: > 0 }
+            ? printRangesOverride.Where(range => range.Start.Sheet == sheet.Id && range.End.Sheet == sheet.Id).ToArray()
+            : ResolvePrintRanges(sheet, printRangeOverride, ignorePrintArea);
         if (printRanges.Count == 0)
         {
             plan = null!;

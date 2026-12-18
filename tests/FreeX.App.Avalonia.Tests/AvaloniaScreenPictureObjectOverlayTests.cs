@@ -234,8 +234,8 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
 
                 var viewport = window.Session.BuildScreenPictureViewport(plan);
                 viewport.DrawingObjects.Should().Contain(item => item.Id == intersectingShape.Id);
-                viewport.DrawingObjects.Should().Contain(item => item.Id == outsideShape.Id,
-                    "the shape is anchored in-range even though its rectangle is wholly outside the copied surface");
+                viewport.DrawingObjects.Should().NotContain(item => item.Id == outsideShape.Id,
+                    "a shape wholly outside the copied surface is excluded even when anchored in-range");
                 var options = GetLiveOptions(window);
                 var originalDisplay = options.ObjectsDisplay;
                 try
@@ -365,6 +365,48 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
             }
             finally
             {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ScreenPictureFilters_UseDrawingHostSheetAndOleUsesAuthoredSize()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var resources = new List<IDisposable>();
+            try
+            {
+                var workbook = window.Session.Workbook;
+                var sheet = workbook.AddSheet("DrawingHost");
+                var other = workbook.AddSheet("OtherHost");
+                window.Session.SelectSheet(sheet.Id);
+                var anchor = new DrawingAnchorRange(
+                    new DrawingAnchorPoint(1, 0, 1, 0),
+                    new DrawingAnchorPoint(1, 20 * 9525, 1, 12 * 9525));
+                workbook.Slicers.Add(new SlicerModel { Name = "Here", SourceSheetName = sheet.Name, DrawingAnchor = anchor });
+                workbook.Slicers.Add(new SlicerModel { Name = "Elsewhere", SourceSheetName = other.Name, DrawingAnchor = anchor });
+                workbook.Timelines.Add(new TimelineModel { Name = "Here", SourceSheetName = sheet.Name, DrawingAnchor = anchor });
+                workbook.Timelines.Add(new TimelineModel { Name = "Elsewhere", SourceSheetName = other.Name, DrawingAnchor = anchor });
+                sheet.OleObjects.Add(new OleObjectModel { Anchor = anchor });
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 8, 6));
+                ScreenPictureViewportPlanner.TryPlan(window.Session.ComputeRangeMetrics, range, 1, 0, 0, out var plan).Should().BeTrue();
+                var viewport = window.Session.BuildScreenPictureViewport(plan);
+                var overlay = (Canvas)InvokePrivate(window, "CreateScreenPictureObjectOverlay", viewport, plan, 1d, resources)!;
+                var ids = overlay.Children.Select(AutomationProperties.GetAutomationId).ToArray();
+                ids.Should().Contain("SlicerHere").And.Contain("TimelineHere");
+                ids.Should().NotContain("SlicerElsewhere").And.NotContain("TimelineElsewhere");
+                var ole = overlay.Children.Single(child => child.GetType().Name == "OleObjectPreviewVisual");
+                ((Control)ole).Width.Should().BeApproximately(20, 0.01);
+                ((Control)ole).Height.Should().BeApproximately(12, 0.01);
+            }
+            finally
+            {
+                foreach (var resource in resources)
+                    resource.Dispose();
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }

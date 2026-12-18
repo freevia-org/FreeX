@@ -13,6 +13,13 @@ public static partial class DataValidationService
 {
     private static readonly ConditionalWeakTable<Sheet, DataValidationLookupCache> LookupCaches = new();
 
+    /// <summary>Copies a rule to a new anchor while preserving relative formula references.</summary>
+    public static DataValidation RebaseRule(DataValidation rule, GridRange range, string sheetName)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        return DataValidationCopySupport.CloneRebasedValidation(rule, range, sheetName);
+    }
+
     public readonly record struct InputPrompt(string Title, string Message);
 
     /// <summary>

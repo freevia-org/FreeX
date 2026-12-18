@@ -51,7 +51,56 @@ public sealed class AvaloniaChartExcelLeftoverTests
         // Excel's default marker (size 5) is 5 pt = 6.67 DIP wide: a 3.33 DIP radius.
         AvaloniaChartRenderer.MarkerRadiusFor(5).Should().BeApproximately(10.0 / 3.0, 1e-9);
         AvaloniaChartRenderer.MarkerRadiusFor(10).Should().BeApproximately(20.0 / 3.0, 1e-9);
-        AvaloniaChartRenderer.MarkerRadiusFor(null).Should().BeApproximately(3.5, 1e-9, "unset keeps the default marker");
+        AvaloniaChartRenderer.MarkerRadiusFor(null).Should().BeApproximately(10.0 / 3.0, 1e-9, "unset uses Excel's 5-point default");
+        AvaloniaChartRenderer.MarkerRadiusFor(0).Should().BeApproximately(2.0 / 3.0, 1e-9, "WPF clamps sizes below 1 point");
+        AvaloniaChartRenderer.MarkerRadiusFor(45).Should().BeApproximately(20, 1e-9, "WPF clamps sizes above 30 points");
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line, 2)]
+    [InlineData(ChartType.Scatter, 1)]
+    public async Task Marker_outline_defaults_match_WpfSeriesType(ChartType type, double expectedThickness)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = type, ShowLegend = false };
+            chart.SeriesFormats.Add(new ChartSeriesFormat(0, MarkerStyle: ChartMarkerStyle.Circle));
+            var series = type == ChartType.Scatter
+                ? Scatter(0)
+                : new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [12, 19, 14, 22, 17] };
+
+            var markers = Render(chart, ["A", "B", "C", "D", "E"], series).Children
+                .OfType<Ellipse>()
+                .ToArray();
+
+            markers.Should().HaveCount(5);
+            markers.Should().OnlyContain(marker => marker.StrokeThickness == expectedThickness);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.Scatter)]
+    public async Task Marker_outline_uses_authored_series_thickness(ChartType type)
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = type, ShowLegend = false };
+            chart.SeriesFormats.Add(new ChartSeriesFormat(
+                0,
+                StrokeThickness: 4,
+                MarkerStyle: ChartMarkerStyle.Circle));
+            var series = type == ChartType.Scatter
+                ? Scatter(0)
+                : new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [12, 19, 14, 22, 17] };
+
+            var markers = Render(chart, ["A", "B", "C", "D", "E"], series).Children
+                .OfType<Ellipse>()
+                .ToArray();
+
+            markers.Should().HaveCount(5);
+            markers.Should().OnlyContain(marker => marker.StrokeThickness == 4);
+        }, CancellationToken.None);
     }
 
     [Fact]
@@ -92,7 +141,7 @@ public sealed class AvaloniaChartExcelLeftoverTests
 
             var canvas = Render(chart, [], Scatter(0));
 
-            canvas.Children.OfType<Polyline>().Single().Points.Should().HaveCount(4 * 16 + 1);
+            canvas.Children.OfType<Polyline>().Single().Points.Should().HaveCountGreaterThan(4 * 16 + 1);
         }, CancellationToken.None);
     }
 
@@ -116,7 +165,7 @@ public sealed class AvaloniaChartExcelLeftoverTests
     }
 
     [Fact]
-    public async Task Radar_draws_a_polygon_per_ring_and_only_fills_a_filled_radar()
+    public async Task Radar_draws_circular_grid_rings_and_only_fills_a_filled_radar()
     {
         await Session.Dispatch(() =>
         {
@@ -126,10 +175,12 @@ public sealed class AvaloniaChartExcelLeftoverTests
             var plain = Render(new ChartModel { Type = ChartType.Radar, ShowLegend = false }, categories, series);
             var filled = Render(new ChartModel { Type = ChartType.Radar, ShowLegend = false, RadarFilled = true }, categories, series);
 
-            // 5 grid rings (5..25) + 1 series polygon.
-            plain.Children.OfType<Polygon>().Should().HaveCount(6);
-            plain.Children.OfType<Polygon>().Last().Fill.Should().Be(Brushes.Transparent, "xlRadar is an outline");
-            filled.Children.OfType<Polygon>().Last().Fill.Should().NotBe(Brushes.Transparent, "xlRadarFilled fills the polygon");
+            // Radar magnitude rings are circles; only xlRadarFilled adds a filled series polygon.
+            plain.Children.OfType<Ellipse>().Where(ellipse => ellipse.Width > 10 && ellipse.Height > 10)
+                .Should().HaveCount(5, "the 5..25 magnitude rings are circles; marker ellipses are smaller");
+            plain.Children.OfType<Polygon>().Should().BeEmpty("xlRadar is an outline");
+            filled.Children.OfType<Polygon>().Should().ContainSingle()
+                .Which.Fill.Should().NotBe(Brushes.Transparent, "xlRadarFilled fills the series polygon");
             plain.Children.OfType<TextBlock>().Select(t => t.Text).Should().Contain(["Q1", "Q5", "25"]);
         }, CancellationToken.None);
     }

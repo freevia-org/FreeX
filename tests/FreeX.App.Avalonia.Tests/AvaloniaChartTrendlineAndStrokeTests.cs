@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
+using Avalonia.Media;
 
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Charts;
@@ -211,10 +212,39 @@ public sealed class AvaloniaChartTrendlineAndStrokeTests
             var renderer = new AvaloniaChartRenderer(chart, WorkbookTheme.Office);
             var canvas = renderer.Render(layout, 300, 200);
 
-            // The grid rings are polygons too; the series polygon is drawn last, on top of them.
-            var polygon = canvas.Children.OfType<Polygon>().Last();
-            polygon.StrokeThickness.Should().Be(4.5,
+            // The radar grid uses ellipse rings; the data series is the rendered polyline.
+            var seriesLine = canvas.Children.OfType<Polyline>().Should().ContainSingle().Subject;
+            seriesLine.StrokeThickness.Should().Be(4.5,
                 "F19: the radar series' persisted StrokeThickness must be honored instead of the hardcoded 2px default");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Line_series_applies_explicit_stroke_alpha_without_changing_fill_alpha()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                ShowLegend = false,
+                SeriesFormats =
+                [
+                    new ChartSeriesFormat(
+                        SeriesIndex: 0,
+                        StrokeColor: new CellColor(0x44, 0x72, 0xC4),
+                        StrokeAlpha: 0.25)
+                ],
+            };
+            var request = BuildRequest(chart, ["A", "B", "C"], [Series(0, "S1", 1, 2, 3)]);
+            var layout = ChartLayoutEngine.Layout(request);
+
+            var renderer = new AvaloniaChartRenderer(chart, WorkbookTheme.Office);
+            var canvas = renderer.Render(layout, 300, 200);
+
+            var polyline = canvas.Children.OfType<Polyline>().Should().ContainSingle().Subject;
+            polyline.Stroke.Should().BeAssignableTo<ISolidColorBrush>().Which.Color.A.Should().Be((byte)64);
+            polyline.StrokeThickness.Should().Be(2.0);
         }, CancellationToken.None);
     }
 }

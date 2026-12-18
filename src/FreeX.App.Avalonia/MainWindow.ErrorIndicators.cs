@@ -35,7 +35,7 @@ public partial class MainWindow
     {
         _errorSmartTagButton = null;
         if (GetErrorIndicatorCode(_session.ActiveCell) is not { } code ||
-            !TryGetDisplayedCellBounds(viewport, _session.ActiveCell, showHeadings, zoomFactor, out var left, out var top, out var width, out _))
+            !TryGetDisplayedCellOverlayBounds(viewport, _session.ActiveSheet, _session.ActiveCell, showHeadings, zoomFactor, out var left, out var top, out var width, out _))
         {
             return;
         }

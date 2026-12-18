@@ -34,6 +34,8 @@ public static class AutoFilterChecklistHierarchyPlanner
         bool IsExpanded(string key) => collapsedGroups?.Contains(key) != true &&
             (hasSearch || expandedGroups?.Contains(key) == true);
         var visibleDateItems = visibleItems.Where(item => item.DateYear is not null && item.DateMonth is not null).ToList();
+        var datesByYear = visibleDateItems.ToLookup(item => item.DateYear!.Value);
+        var datesByMonth = visibleDateItems.ToLookup(item => (item.DateYear!.Value, item.DateMonth!.Value));
         var rows = new List<AutoFilterChecklistRow>();
         var emittedYears = new HashSet<int>();
         var emittedMonths = new HashSet<(int Year, int Month)>();
@@ -50,7 +52,7 @@ public static class AutoFilterChecklistHierarchyPlanner
             var yearKey = YearKey(year);
             if (emittedYears.Add(year))
             {
-                var yearItems = visibleDateItems.Where(candidate => candidate.DateYear == year).ToList();
+                var yearItems = datesByYear[year].ToList();
                 var isExpanded = IsExpanded(yearKey);
                 rows.Add(new AutoFilterChecklistRow(
                     yearKey,
@@ -68,9 +70,7 @@ public static class AutoFilterChecklistHierarchyPlanner
             var monthKey = MonthKey(year, month);
             if (emittedMonths.Add((year, month)))
             {
-                var monthItems = visibleDateItems
-                    .Where(candidate => candidate.DateYear == year && candidate.DateMonth == month)
-                    .ToList();
+                var monthItems = datesByMonth[(year, month)].ToList();
                 var isExpanded = IsExpanded(monthKey);
                 rows.Add(new AutoFilterChecklistRow(
                     monthKey,

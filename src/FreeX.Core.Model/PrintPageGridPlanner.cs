@@ -27,6 +27,37 @@ public sealed record PrintPageGridEntry(
 /// </summary>
 public static class PrintPageGridPlanner
 {
+    /// <summary>Resolves one page without materializing the entire print grid.</summary>
+    public static bool TryGetIndex(int rowPageCount, int columnPageCount, WorksheetPageOrder order,
+        int pageIndex, out PrintPageGridIndex index)
+    {
+        index = default!;
+        if (rowPageCount <= 0 || columnPageCount <= 0 || pageIndex < 0 || pageIndex == int.MaxValue ||
+            pageIndex >= (long)rowPageCount * columnPageCount)
+            return false;
+        var overFirst = order == WorksheetPageOrder.OverThenDown;
+        var row = overFirst ? pageIndex / columnPageCount : pageIndex % rowPageCount;
+        var col = overFirst ? pageIndex % columnPageCount : pageIndex / rowPageCount;
+        index = new PrintPageGridIndex(pageIndex, pageIndex + 1, row, col);
+        return true;
+    }
+
+    /// <summary>Resolves a grid coordinate to its print-order index.</summary>
+    public static bool TryGetPageIndex(int rowPageCount, int columnPageCount, WorksheetPageOrder order,
+        int rowPageIndex, int columnPageIndex, out int pageIndex)
+    {
+        pageIndex = -1;
+        if (rowPageIndex < 0 || rowPageIndex >= rowPageCount || columnPageIndex < 0 || columnPageIndex >= columnPageCount)
+            return false;
+        var index = order == WorksheetPageOrder.OverThenDown
+            ? (long)rowPageIndex * columnPageCount + columnPageIndex
+            : (long)columnPageIndex * rowPageCount + rowPageIndex;
+        if (index >= int.MaxValue)
+            return false;
+        pageIndex = (int)index;
+        return true;
+    }
+
     public static IReadOnlyList<PrintPageGridEntry> Build(
         IReadOnlyList<PrintPageRowPlan> rowPlans,
         IReadOnlyList<PrintPageColumnPlan> columnPlans,

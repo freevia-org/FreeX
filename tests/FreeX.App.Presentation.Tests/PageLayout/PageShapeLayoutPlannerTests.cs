@@ -7,6 +7,27 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class PageShapeLayoutPlannerTests
 {
+    [Theory]
+    [InlineData("Courier New", null, "Courier New")]
+    [InlineData(null, "+mj-lt", "Major Font")]
+    [InlineData(null, "+mn-lt", "Minor Font")]
+    public void Build_WordArtUsesAuthoredFontForPrint(string? family, string? themeFont, string expected)
+    {
+        var theme = WorkbookTheme.Office.WithFonts("Major Font", "Minor Font");
+        var sheet = new Workbook("test").AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            IsWordArt = true,
+            ShapeTextDocument = new DrawingShapeTextDocument(
+                [new DrawingShapeTextParagraph([new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Warp",
+                    style: new DrawingShapeTextRunStyle(FontFamily: family, ThemeFont: themeFont))])])
+        };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, theme, [1], [1], 0, 0,
+            new PrintGridMeasurement(0, 0, 100, 50)).Single();
+        block.TextFont.FontFamily.Should().Be(expected);
+    }
+
     [Fact]
     public void Build_ResolvesGeometryPaintAndTransform_AndFiltersUnprintableShapes()
     {
@@ -117,6 +138,19 @@ public sealed class PageShapeLayoutPlannerTests
         var block = PageShapeLayoutPlanner.Build([shape], sheet, WorkbookTheme.Office, [1], [1], 0, 0,
             new PrintGridMeasurement(0, 0, 100, 50), 0.5).Should().ContainSingle().Subject;
         block.TextInsets.Should().Be(new PageShapeTextInsets(0, 1, null, 2));
+        block.EffectiveTextInsets.Should().Be(new TextFrameInsets(0, 2, 1, 2));
+    }
+
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(2.0)]
+    public void Build_ScalesDefaultShapeTextInsets(double scale)
+    {
+        var sheet = new Workbook("test").AddSheet("Sheet1");
+        var shape = new DrawingShapeModel { Anchor = new CellAddress(sheet.Id, 1, 1), ShapeText = "Text" };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, WorkbookTheme.Office, [1], [1], 0, 0,
+            new PrintGridMeasurement(0, 0, 100 * scale, 50 * scale), scale).Single();
+        block.EffectiveTextInsets.Should().Be(TextFrameInsets.Uniform(4 * scale));
     }
 
     [Fact]

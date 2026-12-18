@@ -25,6 +25,31 @@ public sealed class PageContentRenderModelBuilderChartPageTwoGeometryTests
     private static readonly FakeTextMeasurer Measurer = new();
 
     [Fact]
+    public void ChartCrossingColumnBreakKeepsItsOriginAndClipsToEachPageBody()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        PopulateChartSource(sheet);
+        sheet.PrintArea = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 20, 6));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Column, Title = "Across pages",
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 4, 2)),
+            Left = 0, Top = 0, Width = 300, Height = 100
+        });
+        var pages = Paginate(sheet, columnPageBreaks: [3]);
+        var first = PageContentRenderModelBuilder.Build(workbook, sheet, pages, 0, Measurer)!;
+        var second = PageContentRenderModelBuilder.Build(workbook, sheet, pages, 1, Measurer)!;
+        var firstChart = first.Charts.Should().ContainSingle().Subject;
+        var secondChart = second.Charts.Should().ContainSingle().Subject;
+        firstChart.BodyClip.Should().NotBeNull();
+        secondChart.BodyClip.Should().NotBeNull();
+        firstChart.Bounds.Width.Should().BeApproximately(secondChart.Bounds.Width, 0.01);
+        secondChart.Bounds.Left.Should().BeLessThan(secondChart.BodyClip!.Value.Left);
+        PrintPreviewInstructionBuilder.Build(second).Instructions
+            .Should().Contain(item => item.ChartBlock == secondChart && item.Clip == secondChart.BodyClip);
+    }
+
+    [Fact]
     public void Build_ChartOnSecondColumnPageLandsAtGridSpacePosition()
     {
         var (workbook, sheet) = CreateWorkbook();

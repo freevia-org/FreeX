@@ -11,6 +11,22 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 /// </summary>
 public sealed class CellRichRunLayoutPlannerTests
 {
+    [Fact]
+    public void StackText_PreservesGraphemesAcrossRichRunBoundaries()
+    {
+        var runs = CellRichRunLayoutPlanner.Resolve(
+            [new("Ae", true, null, null, null, null, null, null),
+             new("\u0301👩", null, true, null, null, null, null, null),
+             new("‍💻B", null, null, null, null, null, null, null)], new CellStyle());
+        var stacked = CellRichRunLayoutPlanner.StackText(runs);
+        Assert.Equal(FreeX.Core.Calc.CellTextOrientationLayoutPlanner.PrepareDisplayText("Ae\u0301👩‍💻B", 255),
+            string.Concat(stacked.Select(run => run.Text)));
+        Assert.True(stacked[0].Bold);
+        Assert.True(stacked[1].Italic);
+        Assert.StartsWith("\u0301", stacked[1].Text);
+        Assert.StartsWith("‍💻", stacked[2].Text);
+    }
+
     private static readonly CellStyle BaseStyle = new()
     {
         FontName      = "Calibri",

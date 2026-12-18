@@ -499,11 +499,38 @@ public static class SkiaPdfWriter
 
                 // PDF text origin is the baseline (y-up). Skia DrawText baseline is y-down.
                 var baseline = (float)PdfRenderGeometry.ToCanvasY(pageHeight, text.Y);
+                canvas.Save();
+                if (text.HorizontalScale != 1 || text.HorizontalShear != 0)
+                {
+                    canvas.Translate((float)text.X, baseline);
+                    if (text.HorizontalShear != 0) canvas.Skew((float)-text.HorizontalShear, 0);
+                    canvas.Scale((float)text.HorizontalScale, 1);
+                    canvas.Translate(-(float)text.X, -baseline);
+                }
                 textPaint.Color = ToSkColor(colorOverride ?? text.Color);
+                textPaint.Style = SKPaintStyle.Fill;
+                textPaint.Shader = null;
                 if (selectableTextOnly)
                     textPaint.Color = textPaint.Color.WithAlpha(SkiaRasterPdfWriter.SelectableTextOverlayAlpha);
                 var typeface = typefaces.For(text.FontFamily, text.Face);
-                textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint);
+                if (!selectableTextOnly && text.StrokeColor is { } outline && text.StrokeWidth > 0)
+                {
+                    textPaint.Style = SKPaintStyle.Stroke;
+                    textPaint.StrokeWidth = (float)text.StrokeWidth;
+                    textPaint.Color = ToSkColor(colorOverride ?? outline);
+                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint);
+                    textPaint.Style = SKPaintStyle.Fill;
+                    textPaint.Color = ToSkColor(colorOverride ?? text.Color);
+                }
+                if (text.FillText || selectableTextOnly)
+                {
+                    if (!selectableTextOnly && colorOverride is null && text.FillGradient is { } gradient)
+                        ApplyLinearGradient(textPaint, gradient, pageHeight, text.Color);
+                    using var shader = textPaint.Shader;
+                    textRenderer.DrawText(canvas, text.Text, (float)text.X, baseline, typeface, (float)text.FontSize, textPaint);
+                    textPaint.Shader = null;
+                }
+                canvas.Restore();
                 break;
             }
 

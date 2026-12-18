@@ -17,6 +17,36 @@ namespace FreeX.App.Services.Tests;
 // TryRejectMultiAreaSort (see R127_MultiAreaSortRejectionTests in FreeX.App.Host.Tests).
 public sealed class R127_WorkbookSessionMultiAreaSortRejectionTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SortFromSingleCell_EnablesSortAndMovesWholeCurrentRegion(bool custom)
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        SetNumber(sheet, 1, 1, 3); SetNumber(sheet, 1, 2, 30);
+        SetNumber(sheet, 2, 1, 1); SetNumber(sheet, 2, 2, 10);
+        SetNumber(sheet, 3, 1, 2); SetNumber(sheet, 3, 2, 20);
+        var session = CreateSession(workbook);
+        session.SelectCell(Address(sheet, 2, 1));
+
+        session.CanSortSelectedRange.Should().BeTrue();
+        session.GetSelectedRangeSortError().Should().BeNull();
+        session.ResolveSortRangeAfterAdjacentDataPrompt(session.SelectedRange)
+            .Should().Be(new GridRange(Address(sheet, 1, 1), Address(sheet, 3, 2)));
+        var result = custom
+            ? session.SortSelectedRange([new SortKey(0, true)], new SortOptions(false, false), hasHeaders: false)
+            : session.SortSelectedRange(ascending: true);
+
+        result.Success.Should().BeTrue();
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(1));
+        sheet.GetValue(1, 2).Should().Be(new NumberValue(10));
+        sheet.GetValue(3, 1).Should().Be(new NumberValue(3));
+        sheet.GetValue(3, 2).Should().Be(new NumberValue(30));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(1, 1).Should().Be(new NumberValue(3));
+    }
+
     [Fact]
     public void SortSelectedRange_Ascending_MultiAreaSelection_RejectsWithoutSortingEitherArea()
     {

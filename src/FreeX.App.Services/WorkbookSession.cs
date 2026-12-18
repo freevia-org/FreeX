@@ -161,7 +161,7 @@ public sealed partial class WorkbookSession : IDisposable
     /// path that flows through that choke point inherits correct marquee-clearing automatically,
     /// with no new call site required.
     /// </summary>
-    public bool HasPendingClipboardMarquee => _workbookClipboardSession.HasContent;
+    public bool HasPendingClipboardMarquee => _workbookClipboardSession.IsOwnedBy(this);
     private SheetId? _formatPainterSourceSheetId;
     private GridRange? _formatPainterSourceRange;
     private bool _formatPainterPersistent;
@@ -690,7 +690,7 @@ public sealed partial class WorkbookSession : IDisposable
     /// retain the same evaluated and formatted display as cells in the current viewport.
     /// </summary>
     public DisplayCell? ResolveDisplayCell(CellAddress address) =>
-        _viewportService.ResolveDisplayCell(Workbook, address);
+        _viewportService.ResolveDisplayCell(Workbook, address, GetEffectiveShowFormulas(address.Sheet));
 
     public double ViewportHeight => _viewportHeight;
 
@@ -851,6 +851,19 @@ public sealed partial class WorkbookSession : IDisposable
 
     public string StartupStatus => FormatStartupStatus(_source);
 
+    public IReadOnlyList<string> LoadWarnings => _source.LoadWarnings ?? [];
+
+    public string? GetTruncatedSourceSaveWarning(string path)
+    {
+        if (string.IsNullOrWhiteSpace(_source.SourcePath) ||
+            !LoadWarnings.Any(warning => warning.StartsWith("[grid-limit]", StringComparison.Ordinal)) ||
+            !PlatformPathIdentityComparer.Current.Equals(
+                Path.GetFullPath(_source.SourcePath), Path.GetFullPath(path)))
+            return null;
+
+        return "Some rows or columns were not loaded. Use Save As to save a copy and preserve the original file.";
+    }
+
     public IReadOnlyList<FileFormatDescriptor> OpenFormats { get; }
 
     public IReadOnlyList<FileFormatDescriptor> SaveFormats { get; }
@@ -860,6 +873,9 @@ public sealed partial class WorkbookSession : IDisposable
     public bool CanRedo => _cellEditService.CanRedo(Workbook.Id);
 
     private long _lastPasteUndoVersion = -1;
+    private bool _lastPasteWasCutMove;
+    private GridRange? _lastPasteRange;
+    private SheetId[] _lastPasteSheetIds = [];
 
     /// <summary>
     /// The undo-stack version right after the most recent successful paste of cells, so the shells
@@ -868,10 +884,22 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     public long LastPasteUndoVersion => _lastPasteUndoVersion;
 
+    /// <summary>Whether the latest paste can be replaced without replaying a completed cut.</summary>
+    public bool CanReplaceLastPaste => CanUndo && _lastPasteUndoVersion == UndoStackVersion && !_lastPasteWasCutMove &&
+        _lastPasteRange is { } range && range.Start.Sheet == ActiveSheet.Id &&
+        _lastPasteSheetIds.SequenceEqual(CurrentGroupedEditSheetIds());
+
+    public GridRange? LastPasteRange => CanReplaceLastPaste ? _lastPasteRange : null;
+
     private WorkbookCellEditResult RecordPaste(WorkbookCellEditResult result)
     {
         if (result.Success && !result.IsNoOp)
+        {
             _lastPasteUndoVersion = UndoStackVersion;
+            _lastPasteWasCutMove = result.ClipboardCutMoveCompleted;
+            _lastPasteRange = SelectedRange;
+            _lastPasteSheetIds = CurrentGroupedEditSheetIds().ToArray();
+        }
 
         return result;
     }
@@ -965,8 +993,8 @@ public sealed partial class WorkbookSession : IDisposable
     public StyleDiff? CreateFormatDiffFromCell(CellAddress address)
     {
         var sheet = Workbook.GetSheet(address.Sheet);
-        var styleId = sheet?.GetCell(address)?.StyleId ??
-            sheet?.GetStyleOnly(address.Row, address.Col);
+        var styleId = sheet is not null && (sheet.GetCell(address) is not null || sheet.GetStyleOnly(address.Row, address.Col).HasValue)
+            ? sheet.GetEffectiveStyleId(address.Row, address.Col) : (StyleId?)null;
         return styleId is { } resolvedStyleId
             ? StyleDiff.FromStyle(Workbook.GetStyle(resolvedStyleId))
             : null;
@@ -1408,18 +1436,25 @@ public sealed partial class WorkbookSession : IDisposable
         // otherwise Precedents/Dependents would trace the whole used range instead of just the
         // cell (or cells) the user actually selected. Mirrors the WPF host's
         // SelectGoToSpecialMatches guard.
-        var trueSelection = SelectedRange;
-        var searchRange = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
-            ? trueSelection
-            : ResolveGoToSpecialSearchRange();
-        var matches = GoToSpecialService.Find(Workbook, ActiveSheet, searchRange, kind, ActiveCell, options);
-        if (matches.Count == 0)
+        var selectedAreas = GetCurrentSelectedRanges();
+        // These commands describe the active cell or the sheet as a whole. Other commands
+        // search every selected area, including disjoint single-cell selections.
+        IReadOnlyList<GridRange> searchAreas = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.CurrentArray or GoToSpecialKind.LastCell
+            ? [SelectedRange]
+            : selectedAreas.Count > 1 || kind is GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
+                ? selectedAreas
+                : new[] { ResolveGoToSpecialSearchRange() };
+        var matches = searchAreas
+            .SelectMany(range => GoToSpecialService.Find(Workbook, ActiveSheet, range, kind, ActiveCell, options))
+            .Distinct()
+            .ToArray();
+        if (matches.Length == 0)
             return WorkbookGoToSpecialResult.Failed(GoToSpecialNoCellsFoundMessage);
 
         var ranges = SelectionRangeService.CompressAddresses(matches);
         var selectedRange = ranges[0];
         SelectRanges(selectedRange, ranges);
-        return WorkbookGoToSpecialResult.Selected(selectedRange, ranges, matches.Count);
+        return WorkbookGoToSpecialResult.Selected(selectedRange, ranges, matches.Length);
     }
 
     /// <summary>
@@ -1496,23 +1531,44 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(operation);
 
-        var range = SelectedRange;
+        var selectedRange = SelectedRange;
         var title = operation.TotalCommandTitle ?? "Quick Analysis Total";
         if (operation.Kind is not (
                 QuickAnalysisHostOperationKind.InsertAggregateTotalFormula or
                 QuickAnalysisHostOperationKind.InsertPercentTotalFormula or
-                QuickAnalysisHostOperationKind.InsertRunningTotalFormula) ||
-            !QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, range, out var edits))
+                QuickAnalysisHostOperationKind.InsertRunningTotalFormula))
         {
             return QuickAnalysisOperationFailure(
-                range,
-                title,
-                QuickAnalysisWorkbookOperationFailure.InvalidOperation,
+                selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
                 "The Quick Analysis operation is not a total formula operation.");
         }
 
+        var areas = GetCurrentSelectedRanges().Distinct().ToArray();
+        var allEdits = new List<(CellAddress Address, Cell NewCell)>();
+        var destinations = new HashSet<CellAddress>();
+        foreach (var range in areas)
+        {
+            if (!QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, range, out var edits))
+            {
+                return QuickAnalysisOperationFailure(
+                    selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
+                    "Quick Analysis cannot place totals beside the selected range.");
+            }
+
+            foreach (var edit in edits)
+            {
+                if (!destinations.Add(edit.Address) || areas.Any(area => area.Contains(edit.Address)))
+                {
+                    return QuickAnalysisOperationFailure(
+                        selectedRange, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
+                        "Quick Analysis totals would overwrite a selected area or another total.");
+                }
+                allEdits.Add(edit);
+            }
+        }
+
         var result = ExecuteRepeatableCommandPreservingSelection(
-            () => new EditCellsCommand(ActiveSheet.Id, edits));
+            () => new EditCellsCommand(ActiveSheet.Id, allEdits));
         if (!result.Success || result.IsNoOp)
         {
             return new QuickAnalysisWorkbookOperationResult(
@@ -1521,18 +1577,18 @@ public sealed partial class WorkbookSession : IDisposable
                     ? QuickAnalysisWorkbookOperationFailure.None
                     : QuickAnalysisWorkbookOperationFailure.CommandFailed,
                 AppliedItemCount: 0,
-                range,
+                selectedRange,
                 SelectedCell: null,
                 title);
         }
 
-        var selectedCell = edits[^1].Address;
+        var selectedCell = new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
         SelectCell(selectedCell);
         return new QuickAnalysisWorkbookOperationResult(
             result,
             QuickAnalysisWorkbookOperationFailure.None,
-            edits.Count,
-            range,
+            allEdits.Count,
+            selectedRange,
             selectedCell,
             title);
     }
@@ -1544,17 +1600,33 @@ public sealed partial class WorkbookSession : IDisposable
 
         var range = SelectedRange;
         const string title = "Quick Analysis Sparklines";
-        if (!QuickAnalysisHostOperationPlanner.TryBuildSparklineCommands(
-                operation,
-                ActiveSheet,
-                range,
-                out var commands))
+        var areas = GetCurrentSelectedRanges().Distinct().ToArray();
+        var commands = new List<AddSparklineCommand>();
+        var destinations = new HashSet<CellAddress>();
+        var firstGroupId = SparklineGroupIdAllocator.NextGroupId(ActiveSheet.Sparklines);
+        for (var index = 0; index < areas.Length; index++)
         {
-            return QuickAnalysisOperationFailure(
-                range,
-                title,
-                QuickAnalysisWorkbookOperationFailure.InvalidSparklineSelection,
-                "Quick Analysis sparklines require a supported multi-column selection.");
+            var area = areas[index];
+            if (!QuickAnalysisHostOperationPlanner.TryBuildSparklineCommands(
+                    operation, ActiveSheet, area, out var areaCommands, checked(firstGroupId + index)))
+            {
+                return QuickAnalysisOperationFailure(
+                    range, title, QuickAnalysisWorkbookOperationFailure.InvalidSparklineSelection,
+                    "Quick Analysis sparklines require a supported multi-column selection in each area.");
+            }
+
+            // The planner places one sparkline beside each data row, skipping any header.
+            for (var row = area.End.Row - (uint)areaCommands.Count + 1; row <= area.End.Row; row++)
+            {
+                var location = new CellAddress(area.Start.Sheet, row, area.End.Col + 1);
+                if (!destinations.Add(location) || areas.Any(selected => selected.Contains(location)))
+                {
+                    return QuickAnalysisOperationFailure(
+                        range, title, QuickAnalysisWorkbookOperationFailure.InvalidOperation,
+                        "Quick Analysis sparklines would overlap a selected area or another sparkline.");
+                }
+            }
+            commands.AddRange(areaCommands);
         }
 
         // R165-services-quickanalysis-sparklines-undo-1: run every per-row AddSparklineCommand as
@@ -2145,6 +2217,12 @@ public sealed partial class WorkbookSession : IDisposable
                 [],
                 RecalcReport: null);
         }
+
+        if (plan.OutputRange is { } destination &&
+            (!command.CreatesCharts || Workbook.GetSheet(destination.Start.Sheet) is not { IsProtected: true } target ||
+             target.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects)) &&
+            AuthorizeProtectedEdit([destination], grouped: false) is { } protectionFailure)
+            return protectionFailure;
 
         var activeBefore = ActiveSheet.Id;
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
@@ -2969,6 +3047,20 @@ public sealed partial class WorkbookSession : IDisposable
                     endColumn,
                     ColumnWidthPixelMapper.PixelsToColumnWidth(widthPixels))));
 
+    /// <summary>Commits disjoint header-resize bands as one grouped-sheet edit.</summary>
+    public WorkbookCellEditResult SetHeaderBandsSizePixels(
+        IReadOnlyList<(uint Start, uint End)> bands, bool columns, double pixels) =>
+        ExecuteRepeatableStructureCommand(() =>
+        {
+            var commands = new List<IWorkbookCommand>();
+            foreach (var sheetId in CurrentGroupedEditSheetIds())
+                foreach (var (start, end) in bands)
+                    commands.Add(columns
+                        ? new SetColumnWidthCommand(sheetId, start, end, ColumnWidthPixelMapper.PixelsToColumnWidth(pixels))
+                        : new SetRowHeightCommand(sheetId, start, end, pixels));
+            return ToCommand(columns ? "Column Width" : "Row Height", commands);
+        });
+
     public WorkbookCellEditResult SetSelectedRowsHidden(bool hidden) =>
         ExecuteRepeatableStructureCommand(() =>
             CreateSelectionSizingCommand(
@@ -2994,30 +3086,49 @@ public sealed partial class WorkbookSession : IDisposable
     /// <see cref="SetSelectedRowsHeight"/>). Returns a success result when there is nothing
     /// measurable in any area (e.g. a whole-sheet selection with no used range).
     /// </summary>
-    public WorkbookCellEditResult AutoFitSelectedRowHeight()
-    {
-        return ExecuteRepeatableStructureCommand(() =>
-            CreateSelectionSizingCommand(
-                "Auto Row Height",
-                (sheetId, range) => CreateAutoFitRowHeightCommand(
-                    sheetId,
-                    range)));
-    }
+    public WorkbookCellEditResult AutoFitSelectedRowHeight() =>
+        ExecuteRepeatableStructureCommand(() => CreateAutoFitSelectionCommand(rows: true));
 
-    /// <summary>
-    /// Sizes each selected column's width to its widest cell content (content-based estimate via the
-    /// shared AutoFitSizingService), across every disjoint area of a multi-area selection
-    /// (R126-cellscmds-multiarea-rowheight-2, see <see cref="SetSelectedRowsHeight"/>). Returns a
-    /// success result when there is nothing measurable in any area.
-    /// </summary>
-    public WorkbookCellEditResult AutoFitSelectedColumnWidth()
+    /// <summary>Sizes selected columns to the widest content across all selected areas.</summary>
+    public WorkbookCellEditResult AutoFitSelectedColumnWidth() =>
+        ExecuteRepeatableStructureCommand(() => CreateAutoFitSelectionCommand(rows: false));
+
+    private IWorkbookCommand CreateAutoFitSelectionCommand(bool rows)
     {
-        return ExecuteRepeatableStructureCommand(() =>
-            CreateSelectionSizingCommand(
-                "Auto Column Width",
-                (sheetId, range) => CreateAutoFitColumnWidthCommand(
-                    sheetId,
-                    range)));
+        var title = rows ? "Auto Row Height" : "Auto Column Width";
+        var ranges = GetSelectionSizingRanges();
+        var commands = new List<IWorkbookCommand>();
+        foreach (var sheetId in CurrentGroupedEditSheetIds())
+        {
+            if (Workbook.GetSheet(sheetId) is not { } sheet)
+                continue;
+
+            // Multiple areas can share a row or column. Measure each area, then use the
+            // largest size for each dimension so a later short area cannot shrink it.
+            var sizes = new Dictionary<uint, double>();
+            var usedRange = sheet.GetUsedRange();
+            foreach (var selectedRange in ranges)
+            {
+                var range = RemapRangeToSheet(selectedRange, sheetId);
+                var plans = rows
+                    ? Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
+                        sheet, range, usedRange, (row, col) => GetAutoFitDisplayText(sheet, row, col), sheet.DefaultRowHeight)
+                    : Ribbon.RowColumnSizingPlanner.PlanAutoFitColumnWidths(
+                        sheet, range, usedRange, (row, col) => GetAutoFitDisplayText(sheet, row, col), sheet.DefaultColumnWidth);
+                foreach (var plan in plans)
+                    sizes[plan.Index] = Math.Max(sizes.GetValueOrDefault(plan.Index), plan.Size);
+            }
+
+            var combined = sizes.OrderBy(pair => pair.Key)
+                .Select(pair => new Ribbon.RowColumnSizePlan(pair.Key, pair.Value)).ToArray();
+            var command = rows
+                ? Ribbon.RowColumnSizingPlanner.CreateAutoFitRowHeightCommand(sheetId, combined)
+                : Ribbon.RowColumnSizingPlanner.CreateAutoFitColumnWidthCommand(sheetId, combined);
+            if (command is not null)
+                commands.Add(command);
+        }
+
+        return ToCommand(title, commands);
     }
 
     public WorkbookCellEditResult AutoFitRows(uint startRow, uint endRow) =>
@@ -3118,15 +3229,17 @@ public sealed partial class WorkbookSession : IDisposable
 
     private AutoFitCellText? GetAutoFitDisplayText(Sheet sheet, uint row, uint col)
     {
-        if (sheet.GetCell(row, col) is not { } cell)
+        var cell = sheet.GetCell(row, col);
+        var value = sheet.GetValue(row, col);
+        if (cell is null && value is BlankValue)
             return null;
 
-        var style = Workbook.GetStyle(cell.StyleId);
+        // Populated cells and spill members can inherit row or column formatting.
+        var style = Workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
+        if (IsShowingFormulas && cell?.FormulaText is { } formula)
+            return new AutoFitCellText("=" + formula, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
 
-        if (IsShowingFormulas && cell.FormulaText is not null)
-            return new AutoFitCellText("=" + cell.FormulaText, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
-
-        var text = FreeX.Core.Formula.NumberFormatter.Format(cell.Value, style.NumberFormat);
+        var text = FreeX.Core.Formula.NumberFormatter.Format(value, style.NumberFormat);
         return new AutoFitCellText(text, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
     }
 
@@ -3760,6 +3873,12 @@ public sealed partial class WorkbookSession : IDisposable
                 new WorkbookCellEditFailure(WorkbookCellEditFailureKind.InvalidEntrySyntax));
         }
 
+        if (AuthorizeProtectedEdit(addresses.Select(address => new GridRange(address, address))) is { } protectionFailure)
+        {
+            edits = [];
+            return protectionFailure;
+        }
+
         foreach (var (address, cell) in plan.Edits)
         {
             var check = EvaluateDataValidationForEntry(cell, address);
@@ -3842,7 +3961,7 @@ public sealed partial class WorkbookSession : IDisposable
     /// <summary>
     /// Excel re-measures an auto-height row on every edit of a cell that already has Wrap Text on
     /// -- not just on the WrapText style flag's off-to-on transition (that one-time grow is handled
-    /// separately by <see cref="CreateWrapTextGrowthCommands"/>/<see cref="SetSelectedRangeWrapText"/>).
+    /// separately by <see cref="SetSelectedRangeWrapText"/>).
     /// Runs after the edit (and its recalculation) has landed, so the cell's committed value/formula
     /// result is what gets measured. Matches the existing "only ever grows a row" contract shared with
     /// the wrap-toggle-on path: a row a user has manually resized taller (or that already fits) is
@@ -3942,56 +4061,34 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
 
-        if (!AutoSumFormulaPlanner.TryCreatePlan(ActiveSheet, functionName, SelectedRange, out var plan))
+        if (!AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans))
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
 
-        // R147-data-validation-F2: AutoSum writes straight to the target cell without ever running it
-        // past Data Validation, unlike every other cell-entry path (CommitCellText/
-        // CommitCellTextAcrossSelection, via TryBuildValidatedCellEntryEdits). Reuse the same
-        // Blocked/NeedsConfirmation handling here so a Stop-alert rule on the AutoSum target (a very
-        // ordinary setup for a totals cell) actually blocks the insert, and a Warning/Information rule
-        // still goes through DataValidationPromptResolver instead of being silently written past.
-        var autoSumCell = Cell.FromFormula(plan.Formula);
-        var check = EvaluateDataValidationForEntry(autoSumCell, plan.Target);
-        if (check.Outcome == DataValidationEntryOutcome.Blocked)
+        var edits = plans.Select(plan => (plan.Target, Cell.FromFormula(plan.Formula))).ToArray();
+        // Validate every destination before applying any totals, so a rejected cell leaves the
+        // entire operation unchanged.
+        foreach (var (target, cell) in edits)
         {
-            return new WorkbookCellEditResult(
-                false,
-                check.Message,
-                [],
-                RecalcReport: null,
-                new WorkbookCellEditFailure(
-                    WorkbookCellEditFailureKind.DataValidationBlocked,
-                    check.Title,
-                    check.AlertStyle));
-        }
+            var check = EvaluateDataValidationForEntry(cell, target);
+            if (check.Outcome == DataValidationEntryOutcome.Blocked)
+                return new WorkbookCellEditResult(false, check.Message, [], null,
+                    new WorkbookCellEditFailure(WorkbookCellEditFailureKind.DataValidationBlocked, check.Title, check.AlertStyle));
 
-        if (check.Outcome == DataValidationEntryOutcome.NeedsConfirmation &&
-            DataValidationPromptResolver is { } resolvePrompt)
-        {
-            var decision = resolvePrompt(new DataValidationPromptRequest(check.Message!, check.Title!, check.AlertStyle));
-            if (decision is not (UserMessageResult.Yes or UserMessageResult.Ok))
+            if (check.Outcome == DataValidationEntryOutcome.NeedsConfirmation &&
+                DataValidationPromptResolver is { } resolvePrompt)
             {
-                return new WorkbookCellEditResult(
-                    false,
-                    check.Message,
-                    [],
-                    RecalcReport: null,
-                    new WorkbookCellEditFailure(
-                        WorkbookCellEditFailureKind.DataValidationDeclined,
-                        check.Title,
-                        check.AlertStyle,
-                        decision));
+                var decision = resolvePrompt(new DataValidationPromptRequest(check.Message!, check.Title!, check.AlertStyle));
+                if (decision is not (UserMessageResult.Yes or UserMessageResult.Ok))
+                    return new WorkbookCellEditResult(false, check.Message, [], null,
+                        new WorkbookCellEditFailure(WorkbookCellEditFailureKind.DataValidationDeclined, check.Title, check.AlertStyle, decision));
             }
         }
 
-        var result = _cellEditService.ExecuteEditCommand(
-            Workbook,
-            CreateEditCellsCommand([(plan.Target, autoSumCell)]));
+        var result = _cellEditService.ExecuteEditCommand(Workbook, CreateEditCellsCommand(edits));
         if (!result.Success)
             return result;
 
-        ApplySuccessfulEditResult(result, plan.Target);
+        ApplySuccessfulEditResult(result, plans[0].Target);
         return result;
     }
 
@@ -4022,12 +4119,59 @@ public sealed partial class WorkbookSession : IDisposable
                 return WorkbookClipboardTextResult.Failed(
                     ClipboardFeedbackPlanner.MultiRangeSelectionUnsupported(isCut: false).FallbackText);
 
-            var blockText = SerializeMultiRangeCopy(layout);
-            // The combined block is copied as concatenated values through the text path; clear any
-            // FreeX-owned single-range clipboard so paste does not reuse a stale payload whose
-            // formula/format rebasing would not match the gap-collapsed block.
-            _workbookClipboardSession.Clear();
-            return WorkbookClipboardTextResult.Succeeded(blockText);
+            var boundedAreas = layout.OrderedAreas.Select(ClipboardCopyRange).ToArray();
+            // The common axis must retain the same extent in every area when whole rows or
+            // columns are clamped to different populated cells.
+            if (layout.Orientation == MultiRangeCopyOrientation.SideBySideColumns)
+            {
+                var firstRow = layout.OrderedAreas[0].Start.Row;
+                var lastRow = boundedAreas.Max(area => area.End.Row);
+                for (var i = 0; i < boundedAreas.Length; i++)
+                    boundedAreas[i] = new GridRange(
+                        new CellAddress(boundedAreas[i].Start.Sheet, firstRow, boundedAreas[i].Start.Col),
+                        new CellAddress(boundedAreas[i].End.Sheet, lastRow, boundedAreas[i].End.Col));
+            }
+            else
+            {
+                var firstCol = layout.OrderedAreas[0].Start.Col;
+                var lastCol = boundedAreas.Max(area => area.End.Col);
+                for (var i = 0; i < boundedAreas.Length; i++)
+                    boundedAreas[i] = new GridRange(
+                        new CellAddress(boundedAreas[i].Start.Sheet, boundedAreas[i].Start.Row, firstCol),
+                        new CellAddress(boundedAreas[i].End.Sheet, boundedAreas[i].End.Row, lastCol));
+            }
+            var blockText = SerializeMultiRangeCopy(layout with { OrderedAreas = boundedAreas });
+            // Keep original addresses for formula rebasing and preserve the gaps between areas
+            // during in-app paste, as the Windows host does. The text flavor remains compact.
+            var boundingRange = new GridRange(
+                new CellAddress(boundedAreas[0].Start.Sheet,
+                    boundedAreas.Min(a => a.Start.Row), boundedAreas.Min(a => a.Start.Col)),
+                new CellAddress(boundedAreas[0].Start.Sheet,
+                    boundedAreas.Max(a => a.End.Row), boundedAreas.Max(a => a.End.Col)));
+            var cells = new List<(CellAddress Source, Cell Cell)>();
+            var pictures = new List<(CellAddress Source, PictureCellSnapshot Snapshot)>();
+            var sheet = ActiveSheet;
+            foreach (var area in boundedAreas)
+            {
+                var areaViewport = BuildFullRangeViewportForClipboard(area);
+                pictures.AddRange(CapturePictureCells(area, sheet, areaViewport));
+                for (uint row = area.Start.Row; row <= area.End.Row; row++)
+                {
+                    if (sheet.IsRowFilterHidden(row))
+                        continue;
+                    for (uint col = area.Start.Col; col <= area.End.Col; col++)
+                    {
+                        var address = new CellAddress(sheet.Id, row, col);
+                        cells.Add((address, sheet.GetCell(address)?.Clone() ??
+                            Cell.FromValue(sheet.GetValue(row, col) ?? BlankValue.Instance)));
+                    }
+                }
+            }
+            var multiAreaSnapshot = _workbookClipboardSession.Capture(
+                new WorkbookClipboardSnapshot(boundingRange, cells, pictures, blockText, false,
+                    boundedAreas, SourceSheet: ClipboardRichContentSnapshot.Capture(sheet, boundingRange, boundedAreas),
+                    SourceWorkbook: Workbook), owner: this);
+            return new WorkbookClipboardTextResult(true, blockText, null, ClipboardMarker: multiAreaSnapshot.Marker);
         }
 
         // R14-clipboard-formats-deep-1: Viewport only materializes the on-screen scroll position
@@ -4116,7 +4260,13 @@ public sealed partial class WorkbookSession : IDisposable
 
     /// <summary>Measures a selected range and builds its bounded screen-picture viewport.</summary>
     public (double Width, double Height, int VisibleRows, int VisibleColumns)
-        ComputeRangeMetrics(GridRange range) => _viewportService.ComputeRangeMetrics(Workbook, range);
+        ComputeRangeMetrics(GridRange range)
+    {
+        var metrics = _viewportService.ComputeRangeMetrics(Workbook, range);
+        return GetEffectiveShowFormulas(range.Start.Sheet)
+            ? (metrics.Width * 2, metrics.Height, metrics.VisibleRows, metrics.VisibleColumns)
+            : metrics;
+    }
 
     /// <summary>
     /// Builds the selected-range viewport for a screen-picture surface, preserving this workbook
@@ -4494,11 +4644,19 @@ public sealed partial class WorkbookSession : IDisposable
             if (sheet is null)
                 continue;
 
-            var matches = sheet.DataValidations
+            // The edited formula is expressed at the selection's first area. Each matching
+            // rule has its own anchor, including when it lives on a grouped sheet.
+            var editedAtSelection = rule.CloneWithNewIdentity(RemapRangeToSheet(selectedRanges[0], sheetId));
+            var matchingRules = sheet.DataValidations
                 .Where(candidate => candidate.HasSameSettings(existingRule))
-                .Select(candidate => (IWorkbookCommand)new SetDataValidationCommand(
-                    sheetId,
-                    rule.CloneWithNewIdentity(candidate.AppliesTo, candidate.AdditionalRanges)))
+                .ToList();
+            var matches = matchingRules
+                .Select(candidate =>
+                {
+                    var rebased = DataValidationService.RebaseRule(editedAtSelection, candidate.AppliesTo, sheet.Name);
+                    rebased.AdditionalRanges.AddRange(candidate.AdditionalRanges);
+                    return (IWorkbookCommand)new SetDataValidationCommand(sheetId, rebased);
+                })
                 .ToList();
 
             // The current selection must always receive the new settings too -- the checkbox
@@ -4517,9 +4675,17 @@ public sealed partial class WorkbookSession : IDisposable
             var sheetRanges = selectedRanges
                 .Select(range => RemapRangeToSheet(range, sheetId))
                 .ToArray();
+            // SetDataValidationCommand replaces a rule with the same primary range. Keep
+            // that rule's other areas when the selection shares its primary range.
+            var additionalRanges = sheetRanges.Skip(1)
+                .Concat(matchingRules.Where(candidate => candidate.AppliesTo == sheetRanges[0])
+                    .SelectMany(candidate => candidate.AdditionalRanges))
+                .Where(range => range != sheetRanges[0])
+                .Distinct()
+                .ToArray();
             matches.Add(new SetDataValidationCommand(
                 sheetId,
-                rule.CloneWithNewIdentity(sheetRanges[0], sheetRanges.Skip(1))));
+                rule.CloneWithNewIdentity(sheetRanges[0], additionalRanges)));
 
             commands.AddRange(matches);
         }
@@ -4734,6 +4900,30 @@ public sealed partial class WorkbookSession : IDisposable
         var sourceColCount = rows.Count == 0 ? 0UL : (ulong)rows.Max(static row => row.Count);
         var pasteRowCount = options.Transpose ? sourceColCount : sourceRowCount;
         var pasteColCount = options.Transpose ? sourceRowCount : sourceColCount;
+        if (SelectedRanges.Count > 1)
+        {
+            var ranges = GetCurrentSelectedRanges();
+            if (pasteRowCount == 0 || pasteColCount == 0 || !SelectedRangesMatchPasteSize(ranges, pasteRowCount, pasteColCount))
+            {
+                return new WorkbookCellEditResult(
+                    false, CreateMultiRangeClipboardError("Paste"), [], RecalcReport: null);
+            }
+
+            if (AuthorizePaste(ranges, pasteRowCount, pasteColCount) is { } protectionFailure)
+                return protectionFailure;
+
+            // Match internal multi-area paste. Each destination receives the same block in a
+            // single undoable edit, and the original disjoint selection remains intact.
+            var commands = ranges.Select(range => CreateExternalTextPasteCommand(range, rows, preserveText, options)).ToList();
+            var multiResult = _cellEditService.ExecuteEditCommand(Workbook, ToCommand("Paste", commands));
+            if (multiResult.Success)
+                ApplySuccessfulWorkbookMetadataResult(ActiveSheet.Id);
+            return multiResult;
+        }
+
+        if (AuthorizePaste([destinationRange], pasteRowCount, pasteColCount) is { } singleProtectionFailure)
+            return singleProtectionFailure;
+
         var command = CreateExternalTextPasteCommand(destinationRange, rows, preserveText, options);
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
@@ -4749,6 +4939,8 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult ClearSelectedRangeContents()
     {
+        if (AuthorizeProtectedEdit(GetSelectionSizingRanges()) is { } protectionFailure)
+            return protectionFailure;
         // Built via the shared SelectionStyleCommandPlanner.CreateRangeCommand choke point (rather
         // than the single-range private CreateRangeCommand) so that Delete/Clear Contents clears
         // every disjoint area of a Ctrl+click multi-area selection, matching Excel and the WPF
@@ -4766,9 +4958,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, preservedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         CancelPendingCutAfterMutatingEdit();
         return result;
     }
@@ -4786,6 +4976,8 @@ public sealed partial class WorkbookSession : IDisposable
     {
         var address = ActiveCell;
         var range = new GridRange(address, address);
+        if (AuthorizeProtectedEdit([range]) is { } protectionFailure)
+            return protectionFailure;
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
             CreateRangeCommand(
@@ -4818,9 +5010,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, preservedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
@@ -4857,9 +5047,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, preservedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
@@ -4882,9 +5070,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, preservedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
@@ -4976,9 +5162,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, preservedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
@@ -5008,9 +5192,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, preservedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
@@ -5059,7 +5241,9 @@ public sealed partial class WorkbookSession : IDisposable
             _ => false
         };
 
-    public bool CanSortSelectedRange => SelectedRange.RowCount > 1;
+    public bool CanSortSelectedRange =>
+        GetCurrentSelectedRanges().Count <= 1 &&
+        (SelectedRange.RowCount > 1 || IsSingleCellInsideSortableBlock());
 
     private bool IsSingleCellInsideSortableBlock() =>
         SelectedRange is { RowCount: 1, ColCount: 1 }
@@ -5136,6 +5320,9 @@ public sealed partial class WorkbookSession : IDisposable
 
         var initialRange = SelectedRange;
         var promptedRange = ResolveSortRangeAfterAdjacentDataPrompt(initialRange);
+        var targetRange = QuickSortRangePlanner.Create(ActiveSheet, promptedRange, ActiveCell).Range;
+        if (AuthorizeSort(targetRange) is { } protectionFailure)
+            return protectionFailure;
         var result = _cellEditService.ExecuteRepeatableEditCommand(
             Workbook,
             () =>
@@ -5176,6 +5363,11 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     public GridRange ResolveSortRangeAfterAdjacentDataPrompt(GridRange selectedRange)
     {
+        // A single cell selects its current region for sorting. Custom Sort needs
+        // this range before presenting column choices, just as Quick Sort does.
+        if (selectedRange.RowCount == 1 && selectedRange.ColCount == 1)
+            return QuickSortRangePlanner.ResolveCandidateRange(ActiveSheet, selectedRange, ActiveCell);
+
         if (QuickSortRangePlanner.ResolveAdjacentDataExpansion(ActiveSheet, selectedRange) is not { } expandedRange)
             return selectedRange;
 
@@ -5212,7 +5404,12 @@ public sealed partial class WorkbookSession : IDisposable
         if (TryCreateSortRejection(out var rejection))
             return rejection;
 
+        if (SelectedRange.RowCount == 1 && SelectedRange.ColCount == 1)
+            return SortSelectedRange(sortPlan, ResolveSortRangeAfterAdjacentDataPrompt(SelectedRange));
+
         var range = SelectedRange;
+        if (AuthorizeSort(range) is { } protectionFailure)
+            return protectionFailure;
         var result = _cellEditService.ExecuteRepeatableEditCommand(
             Workbook,
             () => CreateRangeCommand(
@@ -5251,6 +5448,8 @@ public sealed partial class WorkbookSession : IDisposable
             return rejection;
 
         var initialRange = SelectedRange;
+        if (AuthorizeSort(range) is { } protectionFailure)
+            return protectionFailure;
         var result = _cellEditService.ExecuteRepeatableEditCommand(
             Workbook,
             () =>
@@ -5282,6 +5481,8 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)
     {
         var range = SelectedRange;
+        var selectedRanges = GetCurrentSelectedRanges().ToArray();
+        var activeCell = ActiveCell;
         var areas = SelectionStyleCommandPlanner.ResolveRanges(SelectedRange, SelectedRanges);
         if (areas.Count == 0)
             areas = [range];
@@ -5294,6 +5495,23 @@ public sealed partial class WorkbookSession : IDisposable
                 [],
                 RecalcReport: null);
 
+        // Match the target cells used by FillCellsCommand. The source edge is read-only.
+        var targetRanges = areas.Where(area => area.CellCount <= PasteCommandFactory.MaxTiledPasteCellCount)
+            .Select(area => direction switch
+            {
+                FillCellsDirection.Down => new GridRange(
+                    new CellAddress(area.Start.Sheet, area.Start.Row + 1, area.Start.Col), area.End),
+                FillCellsDirection.Right => new GridRange(
+                    new CellAddress(area.Start.Sheet, area.Start.Row, area.Start.Col + 1), area.End),
+                FillCellsDirection.Up => new GridRange(area.Start,
+                    new CellAddress(area.End.Sheet, area.End.Row - 1, area.End.Col)),
+                FillCellsDirection.Left => new GridRange(area.Start,
+                    new CellAddress(area.End.Sheet, area.End.Row, area.End.Col - 1)),
+                _ => area
+            });
+        if (AuthorizeProtectedEdit(targetRanges) is { } protectionFailure)
+            return protectionFailure;
+
         var command = SelectionStyleCommandPlanner.CreateRangeCommand(
             CurrentGroupedEditSheetIds(),
             areas,
@@ -5304,7 +5522,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
+        ApplySuccessfulSelectionEditResult(result, range, selectedRanges, activeCell);
         return result;
     }
 
@@ -5326,6 +5544,10 @@ public sealed partial class WorkbookSession : IDisposable
         {
             return new WorkbookCellEditResult(false, "Autofill source and fill range must be on the active sheet.", [], RecalcReport: null);
         }
+
+        if (fillRange.CellCount <= PasteCommandFactory.MaxTiledPasteCellCount &&
+            AuthorizeProtectedEdit([fillRange]) is { } protectionFailure)
+            return protectionFailure;
 
         var completedSelection = FreeX.App.Presentation.GridInteraction.GridAutofillPlanner.CalculateCompletedSelectionRange(sourceRange, fillRange);
         // R136-services-autofill-grouped-sheets-1: Excel's Group Editing mode mirrors every edit
@@ -5363,6 +5585,14 @@ public sealed partial class WorkbookSession : IDisposable
             return new WorkbookCellEditResult(false, "Move source and destination must be on the active sheet.", [], RecalcReport: null);
         }
 
+        if (TryGetRectangleEnd(targetRange.Start, sourceRange.RowCount, sourceRange.ColCount, out var targetEnd))
+        {
+            var destination = new GridRange(targetRange.Start, targetEnd);
+            if (destination != sourceRange &&
+                AuthorizeProtectedEdit([sourceRange, destination], grouped: false) is { } protectionFailure)
+                return protectionFailure;
+        }
+
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
             new MoveRangeCommand(ActiveSheet.Id, sourceRange, targetRange.Start));
@@ -5390,6 +5620,7 @@ public sealed partial class WorkbookSession : IDisposable
     {
         var range = SelectedRange;
         var commands = new List<IWorkbookCommand>();
+        var plans = new List<(Sheet Sheet, FlashFillCommandPlan Plan)>();
         var hasExamples = false;
         foreach (var sheetId in CurrentGroupedEditSheetIds())
         {
@@ -5398,22 +5629,30 @@ public sealed partial class WorkbookSession : IDisposable
             var plan = FlashFillRangePlanner.Plan(sheet, sheetRange);
             hasExamples |= FlashFillRangePlanner.HasExamples(sheet, plan);
             if (FlashFillRangePlanner.HasFillTargets(sheet, plan))
+            {
                 commands.Add(plan.CreateCommand(sheetId));
+                plans.Add((sheet, plan));
+            }
+        }
+
+        if (!hasExamples)
+        {
+            return new WorkbookCellEditResult(
+                false,
+                "No examples found. Type at least one value in the fill column.",
+                [],
+                RecalcReport: null,
+                Failure: new WorkbookCellEditFailure(WorkbookCellEditFailureKind.FlashFillNoExamples));
         }
 
         if (commands.Count == 0)
         {
-            if (!hasExamples)
-            {
-                return new WorkbookCellEditResult(
-                    false,
-                    "No examples found. Type at least one value in the fill column.",
-                    [],
-                    RecalcReport: null);
-            }
-
-            return new WorkbookCellEditResult(true, null, [], RecalcReport: null);
+            return new WorkbookCellEditResult(true, null, [], RecalcReport: null, IsNoOp: true);
         }
+
+        if (AuthorizeProtectedEdit(plans.SelectMany(item => GetFlashFillTargets(item.Sheet, item.Plan)), grouped: false)
+            is { } protectionFailure)
+            return protectionFailure;
 
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
@@ -5431,6 +5670,14 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     public WorkbookCellEditResult AcceptFlashFillSuggestion(FreeX.App.Presentation.Editing.FlashFillSuggestion suggestion)
     {
+        ArgumentNullException.ThrowIfNull(suggestion);
+
+        if (Workbook.GetSheet(suggestion.SheetId) is { } sheet &&
+            AuthorizeProtectedEdit(GetFlashFillTargets(sheet, new FlashFillCommandPlan(
+                suggestion.FillColumn, suggestion.SourceColumn, suggestion.StartRow, suggestion.EndRow)), grouped: false)
+                is { } protectionFailure)
+            return protectionFailure;
+
         ArgumentNullException.ThrowIfNull(suggestion);
 
         var result = _cellEditService.ExecuteEditCommand(
@@ -5525,17 +5772,15 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, SelectedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
     /// <summary>
     /// Applies WrapText to every disjoint area of the current selection via the shared
     /// SelectionStyleCommandPlanner choke point (R127-cellscmds-multiarea-style-1), same as
-    /// <see cref="ApplySelectedRangeStyle"/>. The per-area row-height auto-grow is planned once per
-    /// area (a row shared by two disjoint areas is grown against whichever area's plan runs last).
+    /// <see cref="ApplySelectedRangeStyle"/>. Row growth uses the largest measurement across areas
+    /// on each grouped sheet.
     /// </summary>
     private IWorkbookCommand CreateWrapTextCommand(bool enabled)
     {
@@ -5549,10 +5794,7 @@ public sealed partial class WorkbookSession : IDisposable
                 "Wrap Text"),
         };
         if (enabled)
-        {
-            foreach (var range in ranges)
-                commands.AddRange(CreateWrapTextGrowthCommands(range));
-        }
+            commands.AddRange(CreatePendingStyleRowGrowthCommands(ranges, text => text with { WrapText = true }));
 
         return ToCommand("Wrap Text", commands);
     }
@@ -5567,32 +5809,6 @@ public sealed partial class WorkbookSession : IDisposable
     /// (including a row a user previously resized taller by hand) is left untouched, matching Excel
     /// never shrinking a row just from toggling wrap on.
     /// </summary>
-    private IReadOnlyList<IWorkbookCommand> CreateWrapTextGrowthCommands(GridRange range)
-    {
-        var sheet = ActiveSheet;
-        var plans = Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
-            sheet,
-            range,
-            sheet.GetUsedRange(),
-            (row, col) => GetAutoFitDisplayTextForPendingWrap(row, col, range),
-            sheet.DefaultRowHeight);
-
-        return plans
-            .Where(plan => plan.Size > (sheet.RowHeights.TryGetValue(plan.Index, out var currentHeight) ? currentHeight : sheet.DefaultRowHeight))
-            .Select(plan => (IWorkbookCommand)new SetRowHeightCommand(sheet.Id, plan.Index, plan.Index, plan.Size))
-            .ToList();
-    }
-
-    private AutoFitCellText? GetAutoFitDisplayTextForPendingWrap(uint row, uint col, GridRange pendingWrapRange)
-    {
-        if (GetAutoFitDisplayText(ActiveSheet, row, col) is not { } cellText)
-            return null;
-
-        return pendingWrapRange.Contains(new CellAddress(ActiveSheet.Id, row, col))
-            ? cellText with { WrapText = true }
-            : cellText;
-    }
-
     public WorkbookCellEditResult IncreaseSelectedRangeIndent() =>
         SetSelectedRangeIndentLevel(Math.Min(15, SelectedRangeStartIndentLevel + 1));
 
@@ -5632,37 +5848,51 @@ public sealed partial class WorkbookSession : IDisposable
                         new StyleDiff(TextRotation: textRotation),
                         "Orientation"),
                 };
-                foreach (var range in ranges)
-                    commands.AddRange(CreatePendingStyleRowGrowthCommands(range, text => text with { TextRotation = textRotation }));
+                commands.AddRange(CreatePendingStyleRowGrowthCommands(ranges, text => text with { TextRotation = textRotation }, preserveCustomHeights: true));
                 return ToCommand("Orientation", commands);
             });
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, SelectedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
     // Grows (never shrinks) rows whose content will need more height once the pending style is
     // applied; rows a user sized by hand keep their height.
-    private IReadOnlyList<IWorkbookCommand> CreatePendingStyleRowGrowthCommands(GridRange range, Func<AutoFitCellText, AutoFitCellText> pending)
+    private IReadOnlyList<IWorkbookCommand> CreatePendingStyleRowGrowthCommands(
+        IReadOnlyList<GridRange> ranges, Func<AutoFitCellText, AutoFitCellText> pending,
+        bool preserveCustomHeights = false, double minimumHeight = 0)
     {
-        var sheet = ActiveSheet;
-        var plans = Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
-            sheet,
-            range,
-            sheet.GetUsedRange(),
-            (row, col) => GetAutoFitDisplayText(sheet, row, col) is { } cellText && range.Contains(new CellAddress(sheet.Id, row, col))
-                ? pending(cellText)
-                : GetAutoFitDisplayText(sheet, row, col),
-            sheet.DefaultRowHeight);
+        var commands = new List<IWorkbookCommand>();
+        foreach (var sheetId in CurrentGroupedEditSheetIds())
+        {
+            if (Workbook.GetSheet(sheetId) is not { } sheet)
+                continue;
 
-        return plans
-            .Where(plan => !sheet.RowHeights.ContainsKey(plan.Index) && plan.Size > sheet.DefaultRowHeight)
-            .Select(plan => (IWorkbookCommand)new SetRowHeightCommand(sheet.Id, plan.Index, plan.Index, plan.Size))
-            .ToList();
+            var heights = new Dictionary<uint, double>();
+            foreach (var selectedRange in ranges)
+            {
+                var range = RemapRangeToSheet(selectedRange, sheetId);
+                var plans = Ribbon.RowColumnSizingPlanner.PlanAutoFitRowHeights(
+                    sheet, range, sheet.GetUsedRange(),
+                    (row, col) => GetAutoFitDisplayText(sheet, row, col) is { } text
+                        ? range.Contains(new CellAddress(sheetId, row, col)) ? pending(text) : text
+                        : null,
+                    sheet.DefaultRowHeight);
+                foreach (var plan in plans)
+                {
+                    if (sheet.IsRowEffectivelyHidden(plan.Index) || (preserveCustomHeights && sheet.RowHeights.ContainsKey(plan.Index)))
+                        continue;
+                    var current = Math.Max(minimumHeight, sheet.RowHeights.GetValueOrDefault(plan.Index, sheet.DefaultRowHeight));
+                    if (plan.Size > current && plan.Size > heights.GetValueOrDefault(plan.Index))
+                        heights[plan.Index] = plan.Size;
+                }
+            }
+            foreach (var (row, height) in heights.OrderBy(entry => entry.Key))
+                commands.Add(new SetRowHeightCommand(sheetId, row, row, height));
+        }
+        return commands;
     }
 
     public WorkbookCellEditResult SetSelectedRangeCellStylePreset(CellStylePreset preset)
@@ -5685,7 +5915,7 @@ public sealed partial class WorkbookSession : IDisposable
 
     /// <summary>The style of a cell, including an empty cell that only carries formatting.</summary>
     public static StyleId GetCellStyleId(Sheet sheet, CellAddress address) =>
-        sheet.GetCell(address)?.StyleId ?? sheet.GetStyleOnly(address.Row, address.Col) ?? StyleId.Default;
+        sheet.GetEffectiveStyleId(address.Row, address.Col);
 
     /// <summary>Applies a user-defined named style to the current selection.</summary>
     public WorkbookCellEditResult ApplyCustomCellStyle(string name)
@@ -5740,6 +5970,20 @@ public sealed partial class WorkbookSession : IDisposable
                 commands.AddRange(CreateFormatCellsMergeCommands(area, shouldMerge, mergeContentResolution));
         }
 
+        if (diff.WrapText == true || diff.TextRotation is { } rotation && rotation != 0)
+        {
+            commands.AddRange(CreatePendingStyleRowGrowthCommands(
+                areas,
+                text => text with
+                {
+                    WrapText = diff.WrapText ?? text.WrapText,
+                    TextRotation = diff.TextRotation ?? text.TextRotation,
+                    FontSize = diff.FontSize ?? text.FontSize,
+                },
+                preserveCustomHeights: diff.WrapText != true,
+                minimumHeight: fittingRowHeight));
+        }
+
         if (commands.Count == 0)
             return new WorkbookCellEditResult(true, null, [], RecalcReport: null);
 
@@ -5749,25 +5993,27 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
-        if (preservedRanges.Count > 1)
-            SelectRanges(range, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, range, preservedRanges, preservedActiveCell);
         return result;
     }
 
     public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
     {
         var range = SelectedRange;
-        if (!HasBorderPresetChanges(range, preset))
+        var areas = GetSelectionSizingRanges().ToArray();
+        var activeCell = ActiveCell;
+        var commands = areas.Where(area => HasBorderPresetChanges(area, preset))
+            .Select(area => CreateBorderPresetCommand(area, preset)).ToList();
+        if (commands.Count == 0)
             return new WorkbookCellEditResult(true, null, [], RecalcReport: null);
 
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
-            CreateBorderPresetCommand(range, preset));
+            ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), commands));
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
+        ApplySuccessfulSelectionEditResult(result, range, areas, activeCell);
         return result;
     }
 
@@ -5793,6 +6039,8 @@ public sealed partial class WorkbookSession : IDisposable
 
         var label = BorderDrawPlanner.CommandTitle(mode);
         var range = SelectedRange;
+        var areas = GetSelectionSizingRanges().ToArray();
+        var activeCell = ActiveCell;
         var color = borderColor ?? CellColor.Black;
         var targetSheetIds = CurrentGroupedEditSheetIds();
 
@@ -5801,28 +6049,31 @@ public sealed partial class WorkbookSession : IDisposable
         // an unbounded selection asked for up to 17,179,869,184 command objects on the synchronous
         // UI thread -- the session-level twin of the BorderDrawPlanner loop fixed alongside it. The
         // full range still feeds CreateCellDiff, so outline-vs-inside edge decisions are unchanged.
-        foreach (var address in BorderCommandScanRange(range).AllCells())
+        foreach (var area in areas)
         {
-            var diff = BorderDrawPlanner.CreateCellDiff(mode, range, address, borderStyle, color);
-            if (!BorderShortcutService.HasBorderChanges(diff))
-                continue;
+            foreach (var address in BorderCommandScanRange(area).AllCells())
+            {
+                var diff = BorderDrawPlanner.CreateCellDiff(mode, area, address, borderStyle, color);
+                if (!BorderShortcutService.HasBorderChanges(diff))
+                    continue;
 
-            var cellRange = new GridRange(address, address);
-            commands.Add(targetSheetIds.Count > 1
-                ? new GroupedApplyStyleCommand(targetSheetIds, cellRange, diff)
-                : new ApplyStyleCommand(
-                    ActiveSheet.Id,
-                    RemapRangeToSheet(cellRange, ActiveSheet.Id),
-                    diff));
+                var cellRange = new GridRange(address, address);
+                commands.Add(targetSheetIds.Count > 1
+                    ? new GroupedApplyStyleCommand(targetSheetIds, cellRange, diff)
+                    : new ApplyStyleCommand(
+                        ActiveSheet.Id,
+                        RemapRangeToSheet(cellRange, ActiveSheet.Id),
+                        diff));
+            }
+
+            if (mode == BorderDrawMode.Erase)
+            {
+                foreach (var (stripRange, stripDiff) in BorderDrawPlanner.PlanEraseNeighbourEdges(area))
+                    commands.Add(CreateBorderDrawStyleCommand(targetSheetIds, stripRange, stripDiff));
+            }
         }
 
-        if (mode == BorderDrawMode.Erase)
-        {
-            foreach (var (stripRange, stripDiff) in BorderDrawPlanner.PlanEraseNeighbourEdges(range))
-                commands.Add(CreateBorderDrawStyleCommand(targetSheetIds, stripRange, stripDiff));
-        }
-
-        return ExecuteBorderDrawCommands(label, commands, range);
+        return ExecuteBorderDrawCommands(label, commands, range, areas, activeCell);
     }
 
     /// <summary>
@@ -5864,7 +6115,9 @@ public sealed partial class WorkbookSession : IDisposable
     private WorkbookCellEditResult ExecuteBorderDrawCommands(
         string label,
         List<IWorkbookCommand> commands,
-        GridRange range)
+        GridRange range,
+        IReadOnlyList<GridRange>? areas = null,
+        CellAddress? activeCell = null)
     {
         if (commands.Count == 0)
             return new WorkbookCellEditResult(true, null, [], RecalcReport: null);
@@ -5877,7 +6130,10 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
+        if (areas is not null && activeCell is { } selectedCell)
+            ApplySuccessfulSelectionEditResult(result, range, areas, selectedCell);
+        else
+            ApplySuccessfulRangeEditResult(result, range);
         return result;
     }
 
@@ -5891,21 +6147,23 @@ public sealed partial class WorkbookSession : IDisposable
         MergeCellContentResolution contentResolution = MergeCellContentResolution.KeepFirstCell)
     {
         var range = SelectedRange;
-        var areas = GetCurrentSelectedRanges();
+        var areas = GetCurrentSelectedRanges().ToArray();
+        var activeCell = ActiveCell;
         var areaCommands = areas.Select(area => CreateMergeAndCenterCommand(area, contentResolution)).ToList();
         var command = CellMergePlanner.WrapCommands("Merge & Center", areaCommands);
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
+        ApplySuccessfulSelectionEditResult(result, range, areas, activeCell);
         return result;
     }
 
     public WorkbookCellEditResult UnmergeSelectedRange()
     {
         var range = SelectedRange;
-        var areas = GetCurrentSelectedRanges();
+        var areas = GetCurrentSelectedRanges().ToArray();
+        var activeCell = ActiveCell;
         var commands = areas.SelectMany(CreateUnmergeCommands).ToList();
         if (commands.Count == 0)
             return new WorkbookCellEditResult(true, null, [], RecalcReport: null);
@@ -5916,7 +6174,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
+        ApplySuccessfulSelectionEditResult(result, range, areas, activeCell);
         return result;
     }
 
@@ -5938,14 +6196,16 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult SetSelectedRangeFontSize(double fontSize)
     {
         var range = SelectedRange;
+        var areas = GetSelectionSizingRanges().ToArray();
+        var activeCell = ActiveCell;
         var rowHeight = GetFittingRowHeight(fontSize);
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
-            CreateSetFontSizeCommand(range, fontSize, rowHeight));
+            ToCommand("Set Font Size", areas.Select(area => CreateSetFontSizeCommand(area, fontSize, rowHeight)).ToList()));
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, range);
+        ApplySuccessfulSelectionEditResult(result, range, areas, activeCell);
         return result;
     }
 
@@ -5988,7 +6248,18 @@ public sealed partial class WorkbookSession : IDisposable
     public WorkbookCellEditResult ClearSelectedRangeFill() =>
         ApplySelectedRangeStyle(new StyleDiff(ClearFill: true));
 
-    public WorkbookCellEditResult UndoLastEdit()
+    public WorkbookCellEditResult UndoLastEdit() => UndoLastEditCore(preservePasteCopy: false);
+
+    /// <summary>Undoes the latest paste before replacing it with another paste option.</summary>
+    public WorkbookCellEditResult UndoLastPasteForOptions()
+    {
+        if (!CanReplaceLastPaste)
+            return new WorkbookCellEditResult(false, "The last paste cannot be replaced.", [], RecalcReport: null);
+
+        return UndoLastEditCore(preservePasteCopy: true);
+    }
+
+    private WorkbookCellEditResult UndoLastEditCore(bool preservePasteCopy)
     {
         var sheetIdsBefore = CaptureSheetIds();
         var hiddenStatesBefore = CaptureSheetHiddenStates();
@@ -6004,7 +6275,10 @@ public sealed partial class WorkbookSession : IDisposable
         // blank out) that range using content the user just explicitly undid away from it. Mirrors
         // CommitCellText/ClearSelectedRangeContents/ClearActiveCellContents above, which all call
         // this immediately after a successful mutation.
-        CancelPendingCutAfterMutatingEdit();
+        // A replacement paste still needs the original rich copy snapshot. Never retain a cut:
+        // its move has already completed and must not be replayed as a second move.
+        if (!preservePasteCopy || _workbookClipboardSession.Content is not { IsCut: false })
+            CancelPendingCutAfterMutatingEdit();
         // ApplySuccessfulHistoryResult always ends by calling MarkDirty(); restore the clean state
         // when the undo stack has returned to the last save point (WPF host parity — see
         // TryMarkCleanIfAtSavePoint).
@@ -6183,6 +6457,13 @@ public sealed partial class WorkbookSession : IDisposable
     public void RecalculateWorkbook()
     {
         _cellEditService.RecalculateAll(Workbook);
+        _selectionStatsRevision++;
+        RefreshViewport();
+    }
+
+    public void RecalculateWorkbookExceptDataTables()
+    {
+        _cellEditService.RecalculateAllExceptDataTables(Workbook);
         _selectionStatsRevision++;
         RefreshViewport();
     }
@@ -6791,9 +7072,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// <c>new SetRowHeightCommand(sheetId, sheetRange.Start.Row, sheetRange.End.Row, rowHeight)</c>
     /// spanning the whole selection did unconditionally, since that command overwrites every row's
     /// height and clears every row's hidden flag across its span regardless of each row's current
-    /// state. Mirrors <see cref="CreateWrapTextGrowthCommands"/>'s "only ever grows a row, skips
-    /// hidden rows" contract by emitting one per-row command only for rows that actually need to
-    /// grow.
+    /// state. Mirrors <see cref="CreatePendingStyleRowGrowthCommands"/>'s "only ever grows a row, skips
+    /// hidden rows" contract by emitting commands only for rows that actually need to grow.
     /// </summary>
     private IReadOnlyList<IWorkbookCommand> CreateFontSizeRowGrowthCommands(SheetId sheetId, GridRange range, double rowHeight)
     {
@@ -6801,16 +7081,30 @@ public sealed partial class WorkbookSession : IDisposable
         if (sheet is null)
             return [];
 
-        var commands = new List<IWorkbookCommand>();
-        for (var row = range.Start.Row; row <= range.End.Row; row++)
-        {
-            if (sheet.IsRowEffectivelyHidden(row))
-                continue;
+        // Whole-column formatting only materializes cells within the style command's bounded
+        // creation zone. Limit row growth to the same rows to avoid resizing a million rows.
+        var sizingRange = range.End.Row == CellAddress.MaxRow
+            ? ApplyStyleCommand.StyleOnlyCreateZone(sheet, range)
+            : range;
+        if (sizingRange is not { } rows)
+            return [];
 
+        var commands = new List<IWorkbookCommand>();
+        uint? runStart = null;
+        for (var row = rows.Start.Row; row <= rows.End.Row; row++)
+        {
             var currentHeight = sheet.RowHeights.TryGetValue(row, out var height) ? height : sheet.DefaultRowHeight;
-            if (rowHeight > currentHeight)
-                commands.Add(new SetRowHeightCommand(sheetId, row, row, rowHeight));
+            var needsGrowth = !sheet.IsRowEffectivelyHidden(row) && rowHeight > currentHeight;
+            if (needsGrowth)
+                runStart ??= row;
+            else if (runStart is { } start)
+            {
+                commands.Add(new SetRowHeightCommand(sheetId, start, row - 1, rowHeight));
+                runStart = null;
+            }
         }
+        if (runStart is { } finalStart)
+            commands.Add(new SetRowHeightCommand(sheetId, finalStart, rows.End.Row, rowHeight));
 
         return commands;
     }
@@ -6865,7 +7159,10 @@ public sealed partial class WorkbookSession : IDisposable
                 clipboard.Cells,
                 sheetDestination,
                 mode,
-                options);
+                options,
+                clipboard.SourceAreas,
+                sourceSheetOverride: clipboard.SourceSheet,
+                sourceWorkbookOverride: clipboard.SourceWorkbook);
             if (keepSourceColumnWidths)
             {
                 command = new CompositeWorkbookCommand(
@@ -7043,9 +7340,7 @@ public sealed partial class WorkbookSession : IDisposable
         if (!result.Success)
             return result;
 
-        ApplySuccessfulRangeEditResult(result, SelectedRange);
-        if (preservedRanges.Count > 1)
-            SelectRanges(preservedRange, preservedRanges, preservedActiveCell);
+        ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
 
@@ -7879,9 +8174,7 @@ public sealed partial class WorkbookSession : IDisposable
     private CellStyle GetCellStyle(CellAddress address)
     {
         var sheet = Workbook.GetSheet(address.Sheet);
-        var styleId = sheet?.GetCell(address)?.StyleId ??
-            sheet?.GetStyleOnly(address.Row, address.Col) ??
-            StyleId.Default;
+        var styleId = sheet?.GetEffectiveStyleId(address.Row, address.Col) ?? StyleId.Default;
         return Workbook.GetStyle(styleId);
     }
 
@@ -7905,6 +8198,11 @@ public sealed partial class WorkbookSession : IDisposable
         var destinationRange = expandPasteToSelectedRange
             ? GetSinglePasteDestinationRange(destination)
             : new GridRange(destination, destination);
+        var pasteDimensions = GetPasteDimensions(clipboard.SourceRange, options.Transpose);
+        if (AuthorizePaste([destinationRange], pasteDimensions.RowCount, pasteDimensions.ColCount) is { } protectionFailure)
+            return protectionFailure;
+        if (clipboard.IsCut && AuthorizeProtectedEdit([clipboard.SourceRange], grouped: false) is { } sourceFailure)
+            return sourceFailure;
 
         IWorkbookCommand command;
         if (TryCreateCutMoveCommand(clipboard, destination, mode, options, keepSourceColumnWidths, out var moveCommand))
@@ -8006,6 +8304,9 @@ public sealed partial class WorkbookSession : IDisposable
                 RecalcReport: null);
         }
 
+        if (AuthorizePaste(selectedRanges, pasteSize.RowCount, pasteSize.ColCount) is { } protectionFailure)
+            return protectionFailure;
+
         var command = CreateInternalPasteCommand(
             clipboard,
             selectedRanges.Select(range => range.Start).ToArray(),
@@ -8026,11 +8327,17 @@ public sealed partial class WorkbookSession : IDisposable
 
     private string SerializeMultiRangeCopy(MultiRangeCopyLayout layout)
     {
-        var lookup = new Dictionary<(uint Row, uint Col), DisplayCell>(Viewport.Cells.Count);
-        foreach (var cell in Viewport.Cells)
-            lookup[(cell.Row, cell.Col)] = cell;
-
+        var lookup = new Dictionary<(uint Row, uint Col), DisplayCell>();
         var areas = layout.OrderedAreas;
+        foreach (var area in areas)
+        {
+            foreach (var cell in BuildFullRangeViewportForClipboard(area).Cells)
+            {
+                if (area.Contains(new CellAddress(area.Start.Sheet, cell.Row, cell.Col)))
+                    lookup[(cell.Row, cell.Col)] = cell;
+            }
+        }
+
         var sheet = areas[0].Start.Sheet;
 
         uint blockRows;
@@ -8134,7 +8441,9 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
-        return new WorkbookClipboardSnapshot(range, cells, pictureCells, text, isCut);
+        return new WorkbookClipboardSnapshot(range, cells, pictureCells, text, isCut,
+            SourceSheet: sheet is null ? null : ClipboardRichContentSnapshot.Capture(sheet, range),
+            SourceWorkbook: Workbook);
     }
 
     private List<(CellAddress Source, PictureCellSnapshot Snapshot)> CapturePictureCells(
@@ -8313,7 +8622,7 @@ public sealed partial class WorkbookSession : IDisposable
     /// (merged with the moved cell's number format for FormulasAndNumberFormat), and Values drops
     /// the formula while Formulas/FormulasAndNumberFormat keep it as the move produced it.
     /// </summary>
-    private sealed class CutPasteMoveCommand : IWorkbookCommand, IAffectedCellsCommand
+    private sealed class CutPasteMoveCommand : IWorkbookCommand, IAffectedCellsCommand, IChangesFormulaTraceCoordinates
     {
         private readonly SheetId _sheetId;
         private readonly GridRange _sourceRange;
@@ -8352,7 +8661,7 @@ public sealed partial class WorkbookSession : IDisposable
                     checked((uint)(source.Row + rowDelta)),
                     checked((uint)(source.Col + colDelta)));
                 originalDestinationStyles[target] =
-                    sheet.GetCell(target)?.StyleId ?? sheet.GetStyleOnly(target.Row, target.Col) ?? StyleId.Default;
+                    sheet.GetEffectiveStyleId(target.Row, target.Col);
             }
 
             var outcome = _moveCommand.Apply(ctx);
@@ -8725,7 +9034,10 @@ public sealed partial class WorkbookSession : IDisposable
                 FrozenRowsOverride: GetEffectiveFrozenRows(),
                 FrozenColsOverride: GetEffectiveFrozenCols(),
                 SplitOverride: new SplitPaneStateOverride(GetEffectiveSplitRow(), GetEffectiveSplitCol()),
-                ShowOutlineSymbolsOverride: GetEffectiveShowOutlineSymbols(ActiveSheet.Id)));
+                ShowFormulasOverride: GetEffectiveShowFormulas(ActiveSheet.Id),
+                ShowOutlineSymbolsOverride: GetEffectiveShowOutlineSymbols(ActiveSheet.Id),
+                // Frozen and split bands are projected separately by the viewport service.
+                IncludeIntersectingDrawingObjects: true));
 
     /// <summary>
     /// Returns the TopRight/BottomLeft independent-scroll offsets for the active sheet, if it has

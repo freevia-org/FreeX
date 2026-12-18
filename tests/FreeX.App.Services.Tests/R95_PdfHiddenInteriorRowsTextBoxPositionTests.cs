@@ -104,6 +104,12 @@ public sealed class R95_PdfHiddenInteriorRowsTextBoxPositionTests
                 case PdfOpacityGroup group:
                     CollectFillRects(group.Ops, result);
                     break;
+                case PdfClipGroup clip:
+                    CollectFillRects(clip.Ops, result);
+                    break;
+                case PdfRotationGroup rotation:
+                    CollectFillRects(rotation.Ops, result);
+                    break;
             }
         }
     }

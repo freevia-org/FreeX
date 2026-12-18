@@ -87,6 +87,12 @@ public static class ChartTypeSupport
     public static bool SupportsTrendlines(ChartType type) =>
         type is ChartType.Column or ChartType.Line or ChartType.ThreeDLine or ChartType.Bar or ChartType.Scatter or ChartType.Bubble or ChartType.Area or ChartType.ThreeDArea;
 
+    /// <summary>Two-dimensional stacked charts also support error bars, even when trendlines are unavailable.</summary>
+    public static bool SupportsErrorBars(ChartType type) =>
+        SupportsTrendlines(type) || type is ChartType.StackedColumn or ChartType.PercentStackedColumn
+            or ChartType.StackedBar or ChartType.PercentStackedBar
+            or ChartType.StackedArea or ChartType.PercentStackedArea;
+
     public static bool SupportsSecondaryAxis(ChartType type) =>
         type is ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn
             or ChartType.Line or ChartType.ThreeDLine
@@ -167,6 +173,8 @@ public static class ChartTypeSupport
 
     public static int GetDataSeriesCount(ChartModel chart)
     {
+        if (chart.Type == ChartType.Stock && chart.StockDataReferences.Count > 0)
+            return chart.StockDataReferences.Count;
         // R112-charttypesupport-embedded-fallback-1: a chart preserved through the named-range
         // embedded-cache fallback (XlsxChartPartReader.*'s numCache/strCache readers) carries a
         // synthetic 1x1 placeholder DataRange -- its real series data lives in
@@ -192,6 +200,9 @@ public static class ChartTypeSupport
 
     public static int GetDataPointCount(ChartModel chart)
     {
+        if (chart.Type == ChartType.Stock && chart.StockDataReferences.Count > 0)
+            return Math.Max(1, chart.EmbeddedSeriesData?.Select(series => Math.Max(series.Values.Count, series.Categories.Count)).DefaultIfEmpty(0).Max()
+                ?? (int)Math.Min(int.MaxValue, chart.SeriesInRows ? chart.DataRange.ColCount : chart.DataRange.RowCount));
         // See GetDataSeriesCount above: same synthetic-1x1-placeholder problem, so consult
         // EmbeddedSeriesData first. A series' point count is the larger of its cached Values and
         // Categories lists (categories can be populated even when a value is blank/missing), and

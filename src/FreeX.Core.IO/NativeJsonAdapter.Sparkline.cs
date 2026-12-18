@@ -66,13 +66,14 @@ public sealed partial class NativeJsonAdapter
     }
 
     private static bool IsSparklineOnSheet(SparklineModel sparkline, SheetId sheetId) =>
-        sparkline.DataRange.Start.Sheet == sheetId &&
-        sparkline.DataRange.End.Sheet   == sheetId &&
-        sparkline.Location.Sheet        == sheetId;
+        sparkline.DataRange.Start.Sheet == sparkline.DataRange.End.Sheet &&
+        sparkline.Location.Sheet == sheetId;
 
-    private static SparklineDto ToSparklineDto(SparklineModel sparkline) => new()
+    private static SparklineDto ToSparklineDto(Workbook workbook, SheetId hostSheetId, SparklineModel sparkline) => new()
     {
         DataRange           = sparkline.DataRange.ToString(),
+        DataRangeSheetName  = sparkline.DataRange.Start.Sheet == hostSheetId
+            ? null : workbook.GetSheet(sparkline.DataRange.Start.Sheet)?.Name,
         Location            = sparkline.Location.ToA1(),
         Kind                = sparkline.Kind,
         GroupId             = sparkline.GroupId,
@@ -100,6 +101,8 @@ public sealed partial class NativeJsonAdapter
         ManualMax           = sparkline.ManualMax,
         DisplayEmptyCellsAs = sparkline.DisplayEmptyCellsAs,
         DateAxisRange       = sparkline.DateAxisRange?.ToString(),
+        DateAxisSheetName   = sparkline.DateAxisRange is { } axis && axis.Start.Sheet != hostSheetId
+            ? workbook.GetSheet(axis.Start.Sheet)?.Name : null,
     };
 
     // ── Color serialization helpers ────────────────────────────────────────────

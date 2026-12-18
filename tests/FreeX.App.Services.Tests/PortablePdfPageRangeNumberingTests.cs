@@ -41,6 +41,38 @@ public sealed class PortablePdfPageRangeNumberingTests
         finalPage.Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Odd page 9 of 4");
     }
 
+    [Fact]
+    public void FullSheetNumbering_IncludesAllPrintAreasAndCommentAppendix()
+    {
+        var workbook = new Workbook("Budget");
+        var cover = workbook.AddSheet("Cover");
+        cover.PrintArea = GridRange.Parse("A1:B2", cover.Id);
+        var details = workbook.AddSheet("Details");
+        details.SetPrintAreas([GridRange.Parse("A1:B2", details.Id), GridRange.Parse("D1:E2", details.Id)]);
+        details.PrintComments = WorksheetPrintComments.AtEnd;
+        details.Comments[new CellAddress(details.Id, 1, 1)] = "Review";
+        ConfigureFooters(details, firstPageNumber: 7);
+
+        var printPlan = WorkbookExportPrintPlanner.CreatePlan(
+            workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.VisibleWorkbook, WorkbookExportPrintOutputKind.Pdf)
+            {
+                UseSheetPageNumbering = true
+            },
+            new WorkbookExportPrintPageCapacity(RowsPerPage: 20, ColumnsPerPage: 20),
+            WorkbookExportPrintSurface.MacOs);
+        var plan = PortablePdfExportPlanner.CreatePlan(printPlan, workbook);
+        plan.TotalPageCount.Should().Be(4);
+
+        var pages = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, plan).Pages;
+        pages[1].Ops.OfType<PdfText>().Should().Contain(text => text.Text == "First page 7 of 3");
+        pages[2].Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Even page 8 of 3");
+
+        var filtered = PortablePdfExportPlanner.ApplyPageRange(plan, new ExportPageRange(3, 3));
+        var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, filtered).Pages.Single();
+        page.Ops.OfType<PdfText>().Should().Contain(text => text.Text == "Even page 8 of 3");
+    }
+
     [Theory]
     [InlineData(WorkbookExportPrintScope.VisibleWorkbook, false, 0)]
     [InlineData(WorkbookExportPrintScope.VisibleWorkbook, true, 2)]

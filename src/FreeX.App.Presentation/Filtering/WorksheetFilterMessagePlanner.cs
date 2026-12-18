@@ -33,7 +33,8 @@ public static class WorksheetFilterMessagePlanner
     public static string GetCommandFailureResourceKey(WorksheetFilterMutationKind kind) =>
         kind is WorksheetFilterMutationKind.SortAscending or
             WorksheetFilterMutationKind.SortDescending or
-            WorksheetFilterMutationKind.SortByColor
+            WorksheetFilterMutationKind.SortByColor or
+            WorksheetFilterMutationKind.SortByIcon
                 ? "ShellLoc_SortFailed"
                 : "ShellLoc_FilterFailed";
 
@@ -44,6 +45,7 @@ public static class WorksheetFilterMessagePlanner
             WorksheetFilterMutationKind.SortAscending => "ShellLoc_SortedAToZ",
             WorksheetFilterMutationKind.SortDescending => "ShellLoc_SortedZToA",
             WorksheetFilterMutationKind.SortByColor => "ShellLoc_SortedByColor",
+            WorksheetFilterMutationKind.SortByIcon => "ShellLoc_SortedByIcon",
             _ => "ShellLoc_AppliedFilter"
         };
 }

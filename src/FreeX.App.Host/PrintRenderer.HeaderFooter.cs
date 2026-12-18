@@ -110,7 +110,7 @@ public static partial class PrintRenderer
             switch (entry.Kind)
             {
                 case SelectionPaneObjectKind.Chart when plan.Drawings.RenderCharts && charts.TryGetValue(entry.Id, out var chart):
-                    DrawPrintedCharts(dc, textOverlays, viewport, cellLookup, sheet, [chart], workbook.Theme,
+                    DrawPrintedCharts(dc, textOverlays, workbook, viewport, cellLookup, sheet, [chart], workbook.Theme,
                         cells.BodyRows, cells.BodyColumns, pageRows.Count - cells.BodyRows.Count,
                         pageColumns.Count - cells.BodyColumns.Count, gridLeft, gridTop, measurement);
                     break;

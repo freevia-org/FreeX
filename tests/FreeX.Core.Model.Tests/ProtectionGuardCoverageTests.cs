@@ -199,6 +199,8 @@ public class ProtectionGuardCoverageTests
 
     private static readonly Dictionary<string, string> SkipList = new(StringComparer.Ordinal)
     {
+        ["SetWorksheetTextImportSourceCommand"] = "Updates refresh metadata in the import transaction after the guarded cell edit; does not write cells.",
+
         // Meta / always-failing
         ["RejectedWorkbookCommand"] = "Never mutates anything; always returns failure.",
         ["CompositeWorkbookCommand"] = "Wraps other guarded commands; protection enforced per child.",
@@ -428,9 +430,29 @@ public class ProtectionGuardCoverageTests
 
     private static IEnumerable<string> SheetProtectedNames => SheetProtectedFactoryMap.Keys;
 
+    private static Guid AddChartForProtectionTest(Sheet sheet)
+    {
+        var chart = new ChartModel { DataRange = GridRange.Parse("A1:A2", sheet.Id) };
+        sheet.Charts.Add(chart);
+        return chart.Id;
+    }
+
     private static readonly Dictionary<string, Func<Workbook, Sheet, IWorkbookCommand>>
         SheetProtectedFactoryMap = new(StringComparer.Ordinal)
         {
+            // Chart and sparkline edits require the Edit Objects permission.
+            ["AddChartSeriesReferenceCommand"] = (wb, sheet) => new AddChartSeriesReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A2"),
+            ["AddChartXySeriesReferencesCommand"] = (wb, sheet) => new AddChartXySeriesReferencesCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1", "A1", "A2", null),
+            ["SetChartCategoryReferenceCommand"] = (wb, sheet) => new SetChartCategoryReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), "A1"),
+            ["SetChartPointFormatCommand"] = (wb, sheet) => new SetChartPointFormatCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, 0, null, null),
+            ["SetChartSeriesNameReferenceCommand"] = (wb, sheet) => new SetChartSeriesNameReferenceCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, "A1"),
+            ["SetChartSeriesValuesCommand"] = (wb, sheet) => new SetChartSeriesValuesCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, "A2"),
+            ["SetChartStockDataReferencesCommand"] = (wb, sheet) => new SetChartStockDataReferencesCommand(sheet.Id, AddChartForProtectionTest(sheet), []),
+            ["SetChartXySeriesReferencesCommand"] = (wb, sheet) => new SetChartXySeriesReferencesCommand(sheet.Id, AddChartForProtectionTest(sheet), 0, "A1", "A1", "A2", null),
+            ["SetSparklineDisplayOptionsCommand"] = (wb, sheet) => new SetSparklineDisplayOptionsCommand(sheet.Id, Guid.NewGuid(), default),
+            ["SetSparklineAxisOptionsCommand"] = (wb, sheet) => new SetSparklineAxisOptionsCommand(sheet.Id, Guid.NewGuid(), default),
+            ["SetSparklineDataRangesCommand"] = (wb, sheet) => new SetSparklineDataRangesCommand(sheet.Id, new Dictionary<Guid, GridRange>()),
+
             // ---- Cell content writes ----
             ["EditCellsCommand"] = (wb, sheet) =>
                 EditCellsCommand.ForValue(sheet.Id, new CellAddress(sheet.Id, 1, 1), new TextValue("x")),

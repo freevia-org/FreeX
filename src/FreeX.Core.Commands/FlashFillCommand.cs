@@ -33,7 +33,7 @@ public sealed class FlashFillCommand : IWorkbookCommand, IEstimatesMemory
     private readonly uint _endRow;
 
     /// <summary>Snapshot of cells that were written during Apply, used to revert.</summary>
-    private List<(CellAddress Address, Cell? OldCell)>? _snapshot;
+    private List<CellEditCompanionSnapshot>? _snapshot;
     private TableHeaderRenameTransaction? _headerRename;
 
     public string Label => "Flash Fill";
@@ -77,15 +77,15 @@ public sealed class FlashFillCommand : IWorkbookCommand, IEstimatesMemory
         for (int i = 0; i < rowsToFill.Count; i++)
         {
             var addr = new CellAddress(_sheetId, rowsToFill[i], _fillColIndex);
-            _snapshot.Add((addr, sheet.GetCell(addr)?.Clone()));
+            _snapshot.Add(CellEditCompanionSnapshot.Capture(sheet, addr));
 
             // Mirrors PasteCommandFactory.TruncateToExcelCellTextLimit's cap on literal cell text:
             // Flash Fill can concatenate several source columns into one generated value, so an
             // inferred pattern applied across wide/long source text could otherwise produce a
             // result past Excel's 32,767-character cell limit.
             var filledText = PasteCommandFactory.TruncateToExcelCellTextLimit(filled[i]);
-            var existingStyle = sheet.GetCell(addr)?.StyleId ?? sheet.GetStyleOnly(addr.Row, addr.Col);
-            var isTextFormatted = existingStyle is { } styleId && ctx.Workbook.GetStyle(styleId).NumberFormat == "@";
+            var existingStyle = sheet.GetEffectiveStyleId(addr.Row, addr.Col);
+            var isTextFormatted = ctx.Workbook.GetStyle(existingStyle).NumberFormat == "@";
             // Excel enters Flash Fill output like typed text, so a plain number ("78701", "-4.5") lands as a
             // number (measured via COM: the cells report Double and SUM over them works). Only values that
             // survive the round trip are converted: leading zeros ("02108") stay text rather than silently
@@ -94,7 +94,10 @@ public sealed class FlashFillCommand : IWorkbookCommand, IEstimatesMemory
                 ? new NumberValue(filledNumber)
                 : new TextValue(filledText);
             var newCell = Cell.FromValue(filledValue);
+            newCell.StyleId = existingStyle;
             sheet.SetCell(addr, newCell);
+            sheet.RichTextRuns.Remove(addr);
+            sheet.CellPhoneticGuides.Remove(addr);
             affected.Add(addr);
         }
 
@@ -233,13 +236,8 @@ public sealed class FlashFillCommand : IWorkbookCommand, IEstimatesMemory
 
         _headerRename?.Revert();
         var sheet = ctx.GetSheet(_sheetId);
-        foreach (var (addr, oldCell) in _snapshot)
-        {
-            if (oldCell is null)
-                sheet.ClearCell(addr);
-            else
-                sheet.SetCell(addr, oldCell.Clone());
-        }
+        foreach (var snapshot in _snapshot)
+            snapshot.Restore(sheet);
     }
 
     private static string ScalarToString(ScalarValue value) => value switch

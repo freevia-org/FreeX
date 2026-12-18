@@ -41,6 +41,15 @@ public sealed record ResolvedShapeTextParagraph(
 /// <summary>Resolves DrawingML text defaults without inheriting formatting from sibling runs.</summary>
 public static class ShapeTextStyleResolver
 {
+    /// <summary>Resolves the font used for WordArt, which is painted as a single text style.</summary>
+    public static string? ResolveWordArtFont(DrawingShapeTextDocument? document, WorkbookTheme theme)
+    {
+        if (document is null) return null;
+        var paragraph = Resolve(document, theme).FirstOrDefault();
+        return paragraph?.Inlines.FirstOrDefault(inline => inline.Kind != DrawingShapeTextInlineKind.Break &&
+            inline.Text.Length > 0)?.Style.FontFamily ?? paragraph?.DefaultStyle.FontFamily;
+    }
+
     /// <param name="document">The structured text to resolve.</param>
     /// <param name="theme">The current workbook theme; pass it again when the theme changes.</param>
     /// <param name="baseStyle">True shape/theme defaults known by the caller. Legacy shape properties

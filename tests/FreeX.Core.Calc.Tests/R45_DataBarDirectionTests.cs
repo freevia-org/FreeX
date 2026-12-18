@@ -38,6 +38,7 @@ public partial class ConditionalFormatTests
         var mid = GetCell(viewport, 2, 1);
         mid.ConditionalDataBar.Should().NotBeNull();
         var bar = mid.ConditionalDataBar!.Value;
+        bar.IsRightToLeft.Should().BeTrue();
         bar.StartFraction.Should().BeApproximately(0.5, 0.0001, "an explicit right-to-left bar direction mirrors the bar to grow from the right edge");
         bar.EndFraction.Should().BeApproximately(1.0, 0.0001);
     }
@@ -67,6 +68,7 @@ public partial class ConditionalFormatTests
         var mid = GetCell(viewport, 2, 1);
         mid.ConditionalDataBar.Should().NotBeNull();
         var bar = mid.ConditionalDataBar!.Value;
+        bar.IsRightToLeft.Should().BeFalse();
         bar.StartFraction.Should().Be(0d, "an explicit left-to-right bar direction always wins over the sheet's reading order");
         bar.EndFraction.Should().BeApproximately(0.5, 0.0001);
     }

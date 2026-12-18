@@ -2,9 +2,13 @@ using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Controls.Primitives;
+using Avalonia.Controls.Primitives.PopupPositioning;
+using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Layout;
 using Avalonia.Media;
+using Avalonia.Media.Immutable;
+using Avalonia.Threading;
 
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.ConditionalFormatting;
@@ -18,7 +22,7 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
-    private Flyout? _quickAnalysisFlyout;
+    private Popup? _quickAnalysisPopup;
     private readonly QuickAnalysisShellSession _quickAnalysisSession = new();
 
     /// <summary>
@@ -32,7 +36,8 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return Task.CompletedTask;
 
-        _quickAnalysisFlyout?.Hide();
+        if (_quickAnalysisPopup is { } existingPopup)
+            existingPopup.IsOpen = false;
         var openPlan = _quickAnalysisSession.PlanOpen(
             _session.ActiveSheet,
             _session.SelectedRange,
@@ -44,47 +49,89 @@ public sealed partial class MainWindow
         }
 
         var shellPlan = openPlan.ShellPlan;
-        var flyout = new Flyout
+        var popup = new Popup
         {
-            Placement = PlacementMode.BottomEdgeAlignedRight,
-            ShowMode = FlyoutShowMode.Standard,
+            PlacementTarget = _sheetGridHost,
+            Placement = PlacementMode.AnchorAndGravity,
+            PlacementAnchor = PopupAnchor.TopLeft,
+            PlacementGravity = PopupGravity.BottomRight,
+            IsLightDismissEnabled = true,
         };
-        _quickAnalysisFlyout = flyout;
+        _quickAnalysisPopup = popup;
+        // Popup content is hosted in a separate native root. Give it the window's logical parent
+        // so it inherits the Avalonia theme and the same resource tree as other shell popups.
+        ((ISetLogicalParent)popup).SetParent(this);
+
+        var viewport = _session.Viewport;
+        var zoomFactor = GetActiveZoomFactor();
+        var anchor = QuickAnalysisMenuPlacementPlanner.BuildAnchor(
+            range,
+            viewport,
+            _session.IsShowingHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
+            _session.IsShowingHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
+            zoomFactor);
+        const double preferredMenuWidth = 390;
+        const double preferredMenuHeight = 420;
+        var availableWidth = _sheetGridHost.Bounds.Width > 0 ? _sheetGridHost.Bounds.Width : preferredMenuWidth;
+        var availableHeight = _sheetGridHost.Bounds.Height > 0 ? _sheetGridHost.Bounds.Height : preferredMenuHeight;
+        var menuWidth = Math.Min(preferredMenuWidth, availableWidth);
+        var menuHeight = Math.Min(preferredMenuHeight, availableHeight);
+        var tabsMaxHeight = Math.Max(0, menuHeight - 92);
+        var popupLeft = availableWidth > 0
+            ? Math.Clamp(anchor.X, 0, Math.Max(0, availableWidth - menuWidth))
+            : anchor.X;
+        var popupTop = availableHeight > 0
+            ? Math.Clamp(anchor.Y, 0, Math.Max(0, availableHeight - menuHeight))
+            : anchor.Y;
+        popup.PlacementRect = new Rect(popupLeft, popupTop, 1, 1);
 
         var tabs = new TabControl
         {
-            MinHeight = 230,
-            MaxHeight = 340,
+            MinHeight = Math.Min(230, tabsMaxHeight),
+            MaxHeight = tabsMaxHeight,
         };
         AutomationProperties.SetAutomationId(tabs, "QuickAnalysisTabs");
+        tabs.SelectionChanged += (_, _) => ClearQuickAnalysisPreview(resetStatus: false);
+        Button? firstEnabledOption = null;
         foreach (var group in shellPlan.Groups)
         {
             var buttonRow = new WrapPanel { Orientation = Orientation.Horizontal };
             foreach (var item in group.Items)
             {
-                buttonRow.Children.Add(CreateQuickAnalysisItemButton(flyout, item));
+                var button = CreateQuickAnalysisItemButton(popup, item);
+                if (item.IsEnabled && firstEnabledOption is null)
+                    firstEnabledOption = button;
+                buttonRow.Children.Add(button);
             }
 
             tabs.Items.Add(new TabItem
             {
                 Header = UiText.Get(group.TitleResourceKey),
-                Content = new ScrollViewer { Content = buttonRow },
+                Content = new ScrollViewer
+                {
+                    VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                    Content = buttonRow,
+                },
             });
         }
 
         var closeButton = new Button { Content = UiText.Get("TableLoc_Close") };
         ApplyDialogButtonChrome(closeButton, 84);
         AutomationProperties.SetAutomationId(closeButton, "QuickAnalysisCloseButton");
-        closeButton.Click += (_, _) => flyout.Hide();
+        closeButton.Click += (_, _) => popup.IsOpen = false;
 
         var buttonBar = AvaloniaCompactDialogChrome.CreateActionRow([closeButton], new Thickness(0, 10, 0, 0));
         DockPanel.SetDock(buttonBar, Dock.Bottom);
 
         var content = new Border
         {
-            Width = 390,
-            MaxHeight = 420,
+            Width = menuWidth,
+            MaxHeight = menuHeight,
             Padding = new Thickness(10),
+            Background = Brushes.White,
+            BorderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xC6, 0xC6, 0xC6)),
+            BorderThickness = new Thickness(1),
+            CornerRadius = new CornerRadius(5),
             Child = new DockPanel
             {
                 Children =
@@ -107,19 +154,46 @@ public sealed partial class MainWindow
                 },
             },
         };
-        AutomationProperties.SetAutomationId(content, "QuickAnalysisFlyout");
-        flyout.Content = content;
-        flyout.Closed += (_, _) =>
+        AutomationProperties.SetAutomationId(content, "QuickAnalysisPopup");
+        content.AddHandler(InputElement.KeyDownEvent, (_, args) =>
         {
-            if (ReferenceEquals(_quickAnalysisFlyout, flyout))
-                _quickAnalysisFlyout = null;
+            if (args.Key != Key.Escape)
+                return;
+            args.Handled = true;
+            popup.IsOpen = false;
+            _sheetGridHost.Focus();
+        }, RoutingStrategies.Tunnel);
+        popup.Child = content;
+        void FocusFirstEnabledOption()
+        {
+            if (!popup.IsOpen || firstEnabledOption is not { IsVisible: true, IsEffectivelyEnabled: true } option)
+                return;
+
+            option.Focus(NavigationMethod.Tab);
+        }
+
+        popup.Opened += (_, _) =>
+        {
+            // The native popup host can take activation after Popup.Opened on macOS, overriding an
+            // immediate focus request. Retry at input priority and after the popup's first layout
+            // so the first action receives actual keyboard focus.
+            FocusFirstEnabledOption();
+            Dispatcher.UIThread.Post(FocusFirstEnabledOption, DispatcherPriority.Input);
+            Dispatcher.UIThread.Post(FocusFirstEnabledOption, DispatcherPriority.Background);
+        };
+        popup.Closed += (_, _) =>
+        {
+            ClearQuickAnalysisPreview();
+            ((ISetLogicalParent)popup).SetParent(null);
+            if (ReferenceEquals(_quickAnalysisPopup, popup))
+                _quickAnalysisPopup = null;
         };
 
-        flyout.ShowAt((Control?)_activeCellBorder ?? _sheetGridHost);
+        popup.IsOpen = true;
         return Task.CompletedTask;
     }
 
-    private Button CreateQuickAnalysisItemButton(Flyout flyout, QuickAnalysisShellItemPlan item)
+    private Button CreateQuickAnalysisItemButton(Popup popup, QuickAnalysisShellItemPlan item)
     {
         var button = new Button
         {
@@ -130,11 +204,25 @@ public sealed partial class MainWindow
             Padding = new Thickness(8, 5),
             IsEnabled = item.IsEnabled,
         };
+        AutomationProperties.SetName(button, item.Label);
         AutomationProperties.SetAutomationId(button, item.AutomationId);
         ToolTip.SetTip(button, item.ToolTip);
+        button.PointerEntered += (_, _) => ShowQuickAnalysisPreview(item);
+        button.PointerExited += (_, _) =>
+        {
+            if (!button.IsFocused)
+                ClearQuickAnalysisPreview();
+        };
+        button.KeyDown += (_, args) => MoveQuickAnalysisFocusWithArrow(button, args);
+        button.GotFocus += (_, _) => ShowQuickAnalysisPreview(item);
+        button.LostFocus += (_, _) =>
+        {
+            if (!button.IsPointerOver)
+                ClearQuickAnalysisPreview();
+        };
         button.Click += (_, _) => RunGuarded(async () =>
         {
-            flyout.Hide();
+            popup.IsOpen = false;
             try
             {
                 await ApplyQuickAnalysisItemAsync(item);
@@ -147,11 +235,89 @@ public sealed partial class MainWindow
         return button;
     }
 
+    private static void MoveQuickAnalysisFocusWithArrow(Button button, KeyEventArgs args)
+    {
+        if (args.KeyModifiers != KeyModifiers.None ||
+            args.Key is not (Key.Left or Key.Right or Key.Up or Key.Down) ||
+            button.Parent is not WrapPanel row)
+            return;
+
+        var candidates = row.Children.OfType<Button>()
+            .Where(candidate => candidate.IsEnabled && !ReferenceEquals(candidate, button))
+            .ToArray();
+        var origin = button.Bounds;
+        var originCenterX = origin.X + (origin.Width / 2);
+        var originCenterY = origin.Y + (origin.Height / 2);
+        const double sameRowTolerance = 2;
+        Button? target = args.Key switch
+        {
+            Key.Right => candidates
+                .Where(candidate => Math.Abs(CenterY(candidate) - originCenterY) <= sameRowTolerance && CenterX(candidate) > originCenterX)
+                .OrderBy(candidate => CenterX(candidate) - originCenterX)
+                .FirstOrDefault(),
+            Key.Left => candidates
+                .Where(candidate => Math.Abs(CenterY(candidate) - originCenterY) <= sameRowTolerance && CenterX(candidate) < originCenterX)
+                .OrderBy(candidate => originCenterX - CenterX(candidate))
+                .FirstOrDefault(),
+            Key.Down => candidates
+                .Where(candidate => CenterY(candidate) > originCenterY)
+                .OrderBy(candidate => CenterY(candidate) - originCenterY)
+                .ThenBy(candidate => Math.Abs(CenterX(candidate) - originCenterX))
+                .FirstOrDefault(),
+            Key.Up => candidates
+                .Where(candidate => CenterY(candidate) < originCenterY)
+                .OrderBy(candidate => originCenterY - CenterY(candidate))
+                .ThenBy(candidate => Math.Abs(CenterX(candidate) - originCenterX))
+                .FirstOrDefault(),
+            _ => null,
+        };
+
+        if (target is null && args.Key is Key.Up or Key.Down)
+        {
+            // Some popup roots (including Avalonia's headless test root) do not report arranged
+            // child coordinates. Preserve the same nearest-column behavior by deriving the wrap
+            // width from the containing viewport and the fixed tile size.
+            var allButtons = row.Children.OfType<Button>().ToArray();
+            var currentIndex = Array.IndexOf(allButtons, button);
+            var availableWidth = 0d;
+            for (Control? ancestor = row.Parent as Control; ancestor is not null; ancestor = ancestor.Parent as Control)
+            {
+                if (ancestor.Bounds.Width <= 0)
+                    continue;
+                availableWidth = ancestor.Bounds.Width;
+                break;
+            }
+
+            var tileWidth = button.Width + button.Margin.Left + button.Margin.Right;
+            var columns = availableWidth > 0 && tileWidth > 0
+                ? Math.Max(1, (int)Math.Floor((availableWidth + button.Margin.Right) / tileWidth))
+                : 3;
+            var rowDelta = args.Key == Key.Down ? 1 : -1;
+            var targetRowStart = ((currentIndex / columns) + rowDelta) * columns;
+            if (currentIndex >= 0 && targetRowStart >= 0 && targetRowStart < allButtons.Length)
+            {
+                var targetRowEnd = Math.Min(targetRowStart + columns, allButtons.Length);
+                var desiredIndex = targetRowStart + (currentIndex % columns);
+                target = Enumerable.Range(targetRowStart, targetRowEnd - targetRowStart)
+                    .Select(index => (Index: index, Candidate: allButtons[index]))
+                    .Where(entry => entry.Candidate.IsEnabled && !ReferenceEquals(entry.Candidate, button))
+                    .OrderBy(entry => Math.Abs(entry.Index - desiredIndex))
+                    .Select(entry => entry.Candidate)
+                    .FirstOrDefault();
+            }
+        }
+
+        if (target?.Focus() == true)
+            args.Handled = true;
+
+        static double CenterX(Button candidate) => candidate.Bounds.X + (candidate.Bounds.Width / 2);
+        static double CenterY(Button candidate) => candidate.Bounds.Y + (candidate.Bounds.Height / 2);
+    }
+
     private static Control CreateQuickAnalysisItemButtonContent(QuickAnalysisShellItemPlan item) =>
         new StackPanel
         {
-            Orientation = Orientation.Horizontal,
-            Spacing = 7,
+            Orientation = Orientation.Vertical,
             VerticalAlignment = AvaloniaVerticalAlignment.Center,
             Children =
             {
@@ -159,7 +325,11 @@ public sealed partial class MainWindow
                 new TextBlock
                 {
                     Text = item.Label,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextAlignment = TextAlignment.Center,
+                    HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
                     VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    Margin = new Thickness(0, 3, 0, 0),
                 },
             },
         };

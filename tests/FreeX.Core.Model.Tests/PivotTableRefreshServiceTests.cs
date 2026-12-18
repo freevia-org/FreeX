@@ -7,6 +7,38 @@ namespace FreeX.Core.Model.Tests;
 public sealed partial class PivotTableRefreshServiceTests
 {
     [Fact]
+    public void Refresh_ReadsSpilledSourceHeadersAndValues()
+    {
+        var workbook = new Workbook("Spill pivot");
+        var sheet = workbook.AddSheet("Data");
+        void SpillRow(uint row, string label, ScalarValue value)
+        {
+            var anchor = new CellAddress(sheet.Id, row, 1);
+            sheet.SetCell(anchor, new TextValue(label));
+            sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new TextValue(label), value } }, row, 1));
+        }
+        SpillRow(1, "Region", new TextValue("Amount"));
+        SpillRow(2, "East", new NumberValue(25));
+        SpillRow(3, "West", new NumberValue(45));
+        var pivot = new PivotTableModel
+        {
+            Name = "PivotTable1", CacheId = 1,
+            SourceRange = Range(sheet, "A1", "B3"),
+            TargetRange = Range(sheet, "E2", "G6"),
+            ReportLayout = PivotReportLayout.Tabular
+        };
+        pivot.RowFields.Add(new PivotFieldModel(0));
+        pivot.DataFields.Add(new PivotDataFieldModel(1, "Sum of Amount", "sum"));
+
+        PivotTableRefreshService.Refresh(workbook, sheet, pivot);
+
+        Text(sheet, "E2").Should().Be("Region");
+        Number(sheet, "F3").Should().Be(25);
+        Number(sheet, "F4").Should().Be(45);
+        Number(sheet, "F5").Should().Be(70);
+    }
+
+    [Fact]
     public void Refresh_MaterializesRowFieldSumAndGrandTotal()
     {
         var workbook = new Workbook("PivotRefreshTest");

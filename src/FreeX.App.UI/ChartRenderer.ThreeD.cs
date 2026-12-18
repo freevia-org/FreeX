@@ -163,8 +163,14 @@ public static partial class ChartRenderer
         {
             return OxyColor.FromRgb(varyColor.R, varyColor.G, varyColor.B);
         }
-        if (GetSeriesFormat(chart, seriesOrdinal)?.ResolveFillColor(theme) is { } explicitFill)
-            return OxyColor.FromRgb(explicitFill.R, explicitFill.G, explicitFill.B);
+        var format = GetSeriesFormat(chart, seriesOrdinal);
+        if (format?.ResolveFillColor(theme) is { } explicitFill)
+        {
+            // The front face receives the series FillAlpha from its OxyPlot series; these projected
+            // faces are annotations, so carry the same authored alpha explicitly. Per-point and
+            // vary-by-point item colors return above and remain opaque, matching their front faces.
+            return ApplyFillAlpha(OxyColor.FromRgb(explicitFill.R, explicitFill.G, explicitFill.B), format.FillAlpha);
+        }
 
         var palette = BuildExcelSeriesPalette(theme);
         return palette[Math.Abs(seriesOrdinal) % palette.Count];

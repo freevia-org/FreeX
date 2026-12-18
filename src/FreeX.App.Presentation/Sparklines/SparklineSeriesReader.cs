@@ -30,6 +30,58 @@ public static class SparklineSeriesReader
     }
 
     /// <summary>
+    /// Reads each sparkline's optional date-axis range into numeric X positions, keyed by id.
+    /// Entries retain blank slots and honor the sparkline's hidden-row/column setting so the
+    /// positions line up with <see cref="BuildValues"/>. A missing, unsupported, or differently
+    /// shaped axis range is left empty; the layout engine then uses its normal even spacing.
+    /// </summary>
+    public static IReadOnlyDictionary<Guid, IReadOnlyList<double>> BuildDateAxisPositions(Workbook workbook, Sheet sheet)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+
+        var positions = new Dictionary<Guid, IReadOnlyList<double>>();
+        foreach (var sparkline in sheet.Sparklines)
+            positions[sparkline.Id] = ReadDateAxisPositions(workbook, sheet, sparkline);
+
+        return positions;
+    }
+
+    /// <summary>Reads the configured category/date range for one sparkline.</summary>
+    public static IReadOnlyList<double> ReadDateAxisPositions(Workbook workbook, Sheet sheet, SparklineModel sparkline)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        ArgumentNullException.ThrowIfNull(sheet);
+        ArgumentNullException.ThrowIfNull(sparkline);
+
+        if (sparkline.DateAxisRange is not { } range || !SparklineRangeLimits.IsSupportedDataRange(range))
+            return [];
+
+        var dataSheet = workbook.GetSheet(range.Start.Sheet) ?? sheet;
+        var positions = new List<double>();
+        for (var row = range.Start.Row; row <= range.End.Row; row++)
+        {
+            if (!sparkline.DisplayHidden && dataSheet.IsRowEffectivelyHidden(row))
+                continue;
+
+            for (var col = range.Start.Col; col <= range.End.Col; col++)
+            {
+                if (!sparkline.DisplayHidden && dataSheet.IsColEffectivelyHidden(col))
+                    continue;
+
+                positions.Add(dataSheet.GetValue(row, col) switch
+                {
+                    NumberValue number => number.Value,
+                    DateTimeValue date => date.Value,
+                    _ => double.NaN,
+                });
+            }
+        }
+
+        return positions;
+    }
+
+    /// <summary>
     /// Reads a single sparkline's data range into its numeric series. Hidden rows and columns are
     /// skipped unless <see cref="SparklineModel.DisplayHidden"/> is set (Excel's "Show data in
     /// hidden rows and columns"), in which case hidden cells contribute to the series like any
@@ -39,10 +91,7 @@ public static class SparklineSeriesReader
     /// <c>i / (values.Count - 1)</c> layout) lines up with Excel regardless of how many blanks
     /// appear: <c>Gap</c> stores <see cref="double.NaN"/> so the layout engine breaks the line at
     /// that slot, <c>Zero</c> stores <c>0</c>, and <c>Span</c> ("Connect data points with line")
-    /// stores the value linearly interpolated between the nearest real values before and after the
-    /// blank run, which keeps the point on the straight line the two real points would otherwise
-    /// draw between them -- i.e. it renders as a direct connection, not a break -- while leaving the
-    /// blank's own slot (and every later slot) at its original position.
+    /// stores NaN so the line layout can connect real points without creating synthetic markers.
     /// </summary>
     /// <remarks>
     /// Excel's "Edit Data" dialog lets a sparkline's Data Range live on a different sheet than the
@@ -102,7 +151,7 @@ public static class SparklineSeriesReader
                     series.Add(0);
                     break;
                 case SparklineEmptyCellDisplay.Span:
-                    series.Add(InterpolateSpanValue(raw, i));
+                    series.Add(double.NaN);
                     break;
                 case SparklineEmptyCellDisplay.Gap:
                 default:
@@ -114,40 +163,4 @@ public static class SparklineSeriesReader
         return series;
     }
 
-    /// <summary>
-    /// Computes the value a blank cell should contribute under "Connect data points with line": the
-    /// linear interpolation, weighted by slot distance, between the nearest real value before
-    /// <paramref name="index"/> and the nearest real value after it. When one side has no real value
-    /// (a leading or trailing run of blanks) there is nothing to connect to, so this falls back to
-    /// <see cref="double.NaN"/> just like <c>Gap</c> -- the layout engine already skips leading/
-    /// trailing non-finite slots without disturbing the spacing of the real points.
-    /// </summary>
-    private static double InterpolateSpanValue(IReadOnlyList<double?> raw, int index)
-    {
-        var before = -1;
-        for (var i = index - 1; i >= 0; i--)
-        {
-            if (raw[i] is not null)
-            {
-                before = i;
-                break;
-            }
-        }
-
-        var after = -1;
-        for (var i = index + 1; i < raw.Count; i++)
-        {
-            if (raw[i] is not null)
-            {
-                after = i;
-                break;
-            }
-        }
-
-        if (before < 0 || after < 0)
-            return double.NaN;
-
-        var t = (double)(index - before) / (after - before);
-        return raw[before]!.Value + ((raw[after]!.Value - raw[before]!.Value) * t);
-    }
 }

@@ -20,7 +20,10 @@ public readonly record struct ChartErrorBarsInput(
     ChartErrorBarKind Kind,
     ChartErrorBarDirection Direction,
     double Value,
-    bool EndCaps);
+    bool EndCaps)
+{
+    public ChartErrorBarRanges? Ranges { get; init; }
+}
 
 public enum ChartErrorBarsDialogControlKind
 {
@@ -148,7 +151,7 @@ public static class ChartErrorBarsPlanner
     }
 
     /// <summary>True when <paramref name="type"/> can carry error bars (column/line/bar/scatter/bubble/area).</summary>
-    public static bool SupportsErrorBars(ChartType type) => ChartTypeSupport.SupportsTrendlines(type);
+    public static bool SupportsErrorBars(ChartType type) => ChartTypeSupport.SupportsErrorBars(type);
 
     /// <summary>Reads the chart's current error-bar state into the dialog input shape.</summary>
     public static ChartErrorBarsInput Read(ChartModel chart) =>
@@ -157,7 +160,11 @@ public static class ChartErrorBarsPlanner
             chart.ErrorBarKind,
             chart.ErrorBarDirection,
             chart.ErrorBarValue,
-            chart.ErrorBarEndCaps));
+            chart.ErrorBarEndCaps) with
+        {
+            Ranges = new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,
+                chart.ErrorBarPlusRangeCacheXml, chart.ErrorBarMinusRangeCacheXml)
+        });
 
     /// <summary>
     /// Reads the error-bar state of one series (Excel stores error bars per series). A series without
@@ -209,7 +216,7 @@ public static class ChartErrorBarsPlanner
             ErrorBarKind: normalized.Kind,
             ErrorBarDirection: normalized.Direction,
             ErrorBarValue: normalized.Value,
-            ErrorBarEndCaps: normalized.EndCaps);
+            ErrorBarEndCaps: normalized.EndCaps) { ErrorBarRanges = normalized.Ranges };
     }
 
     public static bool TryParseDialogInput(

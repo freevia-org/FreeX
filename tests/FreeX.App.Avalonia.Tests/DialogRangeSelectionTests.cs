@@ -11,6 +11,7 @@ public sealed class DialogRangeSelectionTests
         "range.create-table.range",
         "range.sparklines.data-range",
         "range.sparklines.location-range",
+        "range.sparklines.date-axis",
         "range.consolidate.reference",
         "range.consolidate.destination-cell",
         "range.advanced-filter.list-range",
@@ -45,7 +46,7 @@ public sealed class DialogRangeSelectionTests
     public void InteractiveValidationRangeTargetIds_ExactlyMatchAllWiredInventoryTargets()
     {
         MainWindow.InteractiveValidationRangeTargetIds.Should().BeEquivalentTo(ExpectedTargetIds);
-        MainWindow.InteractiveValidationRangeTargetIds.Should().HaveCount(31);
+        MainWindow.InteractiveValidationRangeTargetIds.Should().HaveCount(32);
         InteractiveValidationInventory.WorksheetRangeTargets
             .Where(target => MainWindow.InteractiveValidationRangeTargetIds.Contains(target.Id))
             .Select(target => target.Id)

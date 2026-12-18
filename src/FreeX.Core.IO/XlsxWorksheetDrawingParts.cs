@@ -104,7 +104,8 @@ internal sealed record XlsxPicturePackagePart(
     bool? DrawingNoResize = null,
     IReadOnlyDictionary<string, string>? DrawingLockAttributes = null,
     string? DrawingLockChildrenXml = null,
-    bool PrintObject = true);
+    bool PrintObject = true,
+    PictureEmbeddedFile? EmbeddedFile = null);
 
 internal sealed record XlsxTextBoxPackagePart(
     string Text,
@@ -251,7 +252,8 @@ internal sealed record XlsxShapePackagePart(
     DrawingShapeTextInsets? ShapeTextInsets = null,
     DrawingShapeTextDocument? ShapeTextDocument = null,
     bool IsConnector = false,
-    int? SourceDrawingObjectId = null)
+    int? SourceDrawingObjectId = null,
+    IReadOnlyList<DrawingShapeAdjustValue>? WarpAdjustValues = null)
 {
     public bool UsesThemeEffects => ThemeEffectStyleIndex > 0;
 }
@@ -645,7 +647,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 DrawingNoResize: noResize,
                 DrawingLockAttributes: ReadOtherDrawingLockAttributes(pictureElement, "picLocks", includeAspect: true),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(pictureElement, "picLocks"),
-                PrintObject: ReadPrintsWithSheet(pictureElement)));
+                PrintObject: ReadPrintsWithSheet(pictureElement),
+                EmbeddedFile: XlsxPictureEmbeddedFile.Read(archive, drawingPath, pictureElement, relationshipTargets)));
         }
 
         return pictures;
@@ -1175,7 +1178,9 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 PrintObject: ReadPrintsWithSheet(shapeElement),
                 SourceDrawingObjectId: sourceDrawingObjectId,
                 ShapeTextInsets: ReadShapeTextInsets(txBodyElement, drawingNs),
-                ShapeTextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById)));
+                ShapeTextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById),
+                WarpAdjustValues: ReadAdjustValues(txBodyElement?.Element(drawingNs + "bodyPr")?
+                    .Element(drawingNs + "prstTxWarp")?.Element(drawingNs + "avLst"), drawingNs)));
     }
 
     /// <summary>
@@ -2407,6 +2412,11 @@ internal static partial class XlsxWorksheetDrawingPartReader
     private static IReadOnlyList<DrawingShapeAdjustValue>? ReadShapeAdjustValues(XElement? spPr, XNamespace drawingNs)
     {
         var avLst = spPr?.Element(drawingNs + "prstGeom")?.Element(drawingNs + "avLst");
+        return ReadAdjustValues(avLst, drawingNs);
+    }
+
+    private static IReadOnlyList<DrawingShapeAdjustValue>? ReadAdjustValues(XElement? avLst, XNamespace drawingNs)
+    {
         if (avLst is null)
             return null;
 

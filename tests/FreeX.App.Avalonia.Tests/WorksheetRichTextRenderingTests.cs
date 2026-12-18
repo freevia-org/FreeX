@@ -1,0 +1,42 @@
+using FreeX.App.Avalonia;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Avalonia.Tests;
+
+public sealed class WorksheetRichTextRenderingTests
+{
+    [Theory]
+    [InlineData(0.5)]
+    [InlineData(1.0)]
+    [InlineData(2.0)]
+    public void RunsUseWorksheetDipsZoomAndWorkbookColors(double zoom)
+    {
+        var accent = new CellColor(12, 34, 56);
+        var indexed = new CellColor(78, 90, 123);
+        var workbook = new Workbook
+        {
+            Theme = WorkbookTheme.Office.WithColor(WorkbookThemeColorSlot.Accent1, accent)
+        };
+        workbook.IndexedColors.SetColor(4, indexed);
+        var style = new CellStyle
+        {
+            FontSize = 12,
+            FontThemeColor = new WorkbookThemeColorReference(WorkbookThemeColorSlot.Accent1)
+        };
+        CellTextRun[] runs =
+        [
+            new("inherited", null, null, null, null, null, null, null),
+            new("indexed", true, null, null, null, null, 18, CellRunColor.FromIndexed(11)),
+            new("theme", null, true, null, null, null, 12, CellRunColor.FromTheme(4),
+                CellTextRunVertAlign.Superscript)
+        ];
+
+        var resolved = MainWindow.ResolveWorksheetRichRuns(runs, style, workbook, zoom);
+        Assert.Equal(accent, resolved[0].FontColor);
+        Assert.Equal(indexed, resolved[1].FontColor);
+        Assert.Equal(accent, resolved[2].FontColor);
+        Assert.Equal(16 * zoom, resolved[0].RenderedFontSize, 6);
+        Assert.Equal(24 * zoom, resolved[1].RenderedFontSize, 6);
+        Assert.True(resolved[2].RenderedFontSize < resolved[0].RenderedFontSize);
+    }
+}

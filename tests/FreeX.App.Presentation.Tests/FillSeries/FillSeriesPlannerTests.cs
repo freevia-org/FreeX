@@ -45,6 +45,17 @@ public sealed class FillSeriesPlannerTests
             FillSeriesPlanner.DefaultOptions with { Step = 2.5 });
     }
 
+    [Fact]
+    public void CanStartFillSeries_AdmitsAutoFillTextAndRejectsUnsupportedSeeds()
+    {
+        FillSeriesPlanner.CanStartFillSeries(new NumberValue(1)).Should().BeTrue();
+        FillSeriesPlanner.CanStartFillSeries(DateTimeValue.FromDateTime(new DateTime(2026, 1, 1))).Should().BeTrue();
+        FillSeriesPlanner.CanStartFillSeries(new TextValue("Item 1")).Should().BeTrue();
+        FillSeriesPlanner.CanStartFillSeries(BlankValue.Instance).Should().BeFalse();
+        FillSeriesPlanner.CanStartFillSeries(new BoolValue(true)).Should().BeFalse();
+        FillSeriesPlanner.CanStartFillSeries(ErrorValue.Value).Should().BeFalse();
+    }
+
     [Theory]
     [InlineData(FillSeriesType.Linear, false)]
     [InlineData(FillSeriesType.Growth, false)]

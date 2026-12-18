@@ -102,6 +102,38 @@ public sealed class R110_SortDialogPlannerCellIconTests
     }
 
     [Fact]
+    public void LeftToRightIconChoicesAndSortUseTheSelectedRow()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(workbook);
+        for (uint col = 1; col <= 3; col++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, 1, col), new TextValue(((char)('A' + col - 1)).ToString()));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, col), new NumberValue((col - 1) * 4 + 1));
+        }
+        var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 3));
+        AddThreeArrowsIconSet(sheet, new GridRange(new CellAddress(sheet.Id, 2, 1), new CellAddress(sheet.Id, 2, 3)));
+
+        var choices = SortDialogPlanner.BuildIconChoices(workbook, sheet, range, 1, hasHeaders: true, leftToRight: true);
+        var target = choices.Should().ContainSingle(choice => choice.Label.EndsWith(":2", StringComparison.Ordinal)).Subject.Label;
+        choices.Should().HaveCount(4);
+        SortDialogPlanner.BuildIconChoices(workbook, sheet, range, 2, false, leftToRight: true)
+            .Should().ContainSingle("out-of-range row offsets have no icons");
+
+        var plan = SortDialogPlanner.CreateCommandPlan(
+            [new SortDialogLevel(1, true) { SortOn = SortDialogPlannerText.Default.SortOnCellIcon, TargetIcon = target }],
+            new SortDialogOptions(LeftToRight: true), hasHeaders: true);
+        var command = plan.CreateCommand(sheet.Id, range);
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(1, 1).Should().Be(new TextValue("C"));
+        sheet.GetValue(1, 2).Should().Be(new TextValue("A"));
+        sheet.GetValue(1, 3).Should().Be(new TextValue("B"));
+        command.Revert(ctx);
+        sheet.GetValue(1, 1).Should().Be(new TextValue("A"));
+    }
+
+    [Fact]
     public void SortOnFromLabel_ResolvesCellIcon_AndLeavesOtherLabelsUnchanged_NoRegression()
     {
         SortDialogPlanner.SortOnFromLabel("Cell Icon").Should().Be(SortOn.CellIcon);

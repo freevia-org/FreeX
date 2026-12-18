@@ -123,7 +123,8 @@ public sealed partial class XlsxFileAdapter
         bool HasWorksheetSheetViewSchemaIssues,
         bool HasWorksheetNativeMetadataSchemaIssues,
         IReadOnlyList<string> TableRelationshipIds,
-        string? CodeName);
+        string? CodeName,
+        IReadOnlyList<WorksheetTextImportSource> TextImportSources);
 
     private static Dictionary<string, SheetXmlLayout> LoadSheetXmlLayout(
         Stream xlsxStream,
@@ -520,7 +521,8 @@ public sealed partial class XlsxFileAdapter
             hasWorksheetSheetViewSchemaIssues,
             hasWorksheetNativeMetadataSchemaIssues,
             tableRelationshipIds,
-            codeName);
+            codeName,
+            XlsxWorksheetTextImportMapper.Read(worksheetXml, worksheetNs));
     }
 
     private static IReadOnlyList<string> ReadTableRelationshipIds(

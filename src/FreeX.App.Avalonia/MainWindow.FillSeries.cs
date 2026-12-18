@@ -4,6 +4,7 @@ using Avalonia.Controls;
 using Avalonia.Layout;
 using Avalonia.Media;
 
+using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.FillSeries;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -29,6 +30,19 @@ public sealed partial class MainWindow
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
+
+        var range = _session.SelectedRange;
+        var sheet = _session.ActiveSheet;
+        var startValue = sheet.GetValue(range.Start.Row, range.Start.Col);
+        if (!FillSeriesPlanner.CanStartFillSeries(startValue) &&
+            sheet.GetCell(range.Start)?.HasFormula != true)
+        {
+            await AvaloniaUserMessageDialog.ShowWarningAsync(
+                this,
+                UiText.Get("FillSeriesStep_SelectNumericOrDateStartMessage"),
+                UiText.Get("FillSeriesStep_Title"));
+            return;
+        }
 
         var dialog = new Window
         {
@@ -182,9 +196,6 @@ public sealed partial class MainWindow
                 return;
             }
 
-            var range = _session.SelectedRange;
-            var sheet = _session.ActiveSheet;
-
             // round-164 meta-F4: BuildSeriesEdits builds one edit per destination cell with no
             // ceiling of its own, so a full-column/whole-sheet selection must be rejected here --
             // before it ever runs -- rather than relying on its internal empty-list fallback, which
@@ -195,22 +206,43 @@ public sealed partial class MainWindow
                 return;
             }
 
-            var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options);
-            if (edits.Count == 0)
-            {
-                ShowWarning(FillSeriesPlanner.DescribeNoSeed().Resolve(UiText.Get, UiText.Format));
-                return;
-            }
-
-            // R136-fillseries-grouped-sheets-1: Excel's Group Editing mode mirrors Fill ▸ Series onto
-            // every other grouped sheet (matching the WPF host's FillSeriesMenuItem_Click, which fans
-            // the same computed edits out via GroupedEditCellsCommand). GetCurrentGroupedEditSheetIds
-            // returns just [sheet.Id] when the workbook isn't grouped, so the single-sheet case is
-            // unchanged.
+            IWorkbookCommand command;
             var targetSheetIds = _session.GetCurrentGroupedEditSheetIds();
-            IWorkbookCommand command = targetSheetIds.Count > 1
-                ? new GroupedEditCellsCommand(targetSheetIds, sheet.Id, edits)
-                : new EditCellsCommand(sheet.Id, edits);
+            if (options.Type == FillSeriesType.AutoFill)
+            {
+                var ranges = FillSeriesPlanner.PlanAutoFillRanges(sheet, range, options.SeriesIn);
+                if (ranges.Count == 0)
+                {
+                    ShowWarning(FillSeriesPlanner.DescribeNoSeed().Resolve(UiText.Get, UiText.Format));
+                    return;
+                }
+
+                var fills = new List<IWorkbookCommand>();
+                foreach (var sheetId in targetSheetIds)
+                {
+                    foreach (var (source, destination) in ranges)
+                    {
+                        GridRange OnSheet(GridRange value) => new(
+                            new CellAddress(sheetId, value.Start.Row, value.Start.Col),
+                            new CellAddress(sheetId, value.End.Row, value.End.Col));
+                        fills.Add(new AutofillCommand(sheetId, OnSheet(source), OnSheet(destination)));
+                    }
+                }
+                command = new CompositeWorkbookCommand("Fill Series", fills);
+            }
+            else
+            {
+                var edits = FillSeriesPlanner.BuildSeriesEdits(sheet, range, options);
+                if (edits.Count == 0)
+                {
+                    ShowWarning(FillSeriesPlanner.DescribeNoSeed().Resolve(UiText.Get, UiText.Format));
+                    return;
+                }
+
+                command = targetSheetIds.Count > 1
+                    ? new GroupedEditCellsCommand(targetSheetIds, sheet.Id, edits)
+                    : new EditCellsCommand(sheet.Id, edits);
+            }
             var result = _session.ExecuteReviewCommand(command);
             if (!result.Success)
             {

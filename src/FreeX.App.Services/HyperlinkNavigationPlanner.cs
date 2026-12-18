@@ -31,6 +31,27 @@ public static class HyperlinkNavigationPlanner
         return AllowedSchemes.Contains(uri.Scheme);
     }
 
+    public static bool TryCreateDrawingObjectPlan(DrawingObjectHyperlink? link, string? currentWorkbookPath,
+        out HyperlinkNavigationPlan? plan)
+    {
+        plan = null;
+        if (string.IsNullOrWhiteSpace(link?.Target) || link.Target.Contains('\0')) return false;
+        var target = link.Target.Trim();
+        if (target.StartsWith('#') || string.IsNullOrWhiteSpace(link.TargetMode) ||
+            string.Equals(link.TargetMode, "Internal", StringComparison.OrdinalIgnoreCase))
+        {
+            var reference = target.TrimStart('#');
+            if (string.IsNullOrWhiteSpace(reference)) return false;
+            plan = new HyperlinkNavigationPlan(HyperlinkNavigationKind.WorksheetCell, reference, null);
+            return true;
+        }
+        if (!string.Equals(link.TargetMode, "External", StringComparison.OrdinalIgnoreCase)) return false;
+        plan = TryResolveLocalFileTarget(target, currentWorkbookPath, out var localPath)
+            ? new HyperlinkNavigationPlan(HyperlinkNavigationKind.LocalFile, target, null, localPath)
+            : new HyperlinkNavigationPlan(HyperlinkNavigationKind.External, target, null);
+        return true;
+    }
+
     public static bool TryCreatePlan(Sheet? sheet, CellAddress address, out HyperlinkNavigationPlan? plan) =>
         TryCreatePlan(sheet, address, currentWorkbookPath: null, out plan);
 

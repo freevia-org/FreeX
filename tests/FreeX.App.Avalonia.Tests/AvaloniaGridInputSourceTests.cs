@@ -456,35 +456,15 @@ public sealed class AvaloniaGridInputSourceTests
     [Fact]
     public void WordArtOverlay_RendersTextOutlineLayerWhenShapeTextOutlineColorIsSet()
     {
-        // WW3: CreateShapeTextOverlay must return a Panel with offset outline TextBlocks
-        // when IsWordArt=true and ShapeTextOutlineColor is set, approximating WPF's per-glyph stroke.
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.cs"));
-        var overlayMethod = source[
-            source.IndexOf("private static Control CreateShapeTextOverlay", StringComparison.Ordinal)..
+        var overlay = source[source.IndexOf("private static Control CreateShapeTextOverlay", StringComparison.Ordinal)..
             source.IndexOf("private static double[]? GetShapeOutlineDashArray", StringComparison.Ordinal)];
-
-        // Return type must be Control (not TextBlock) to allow returning Panel for outline case.
-        overlayMethod.Should().Contain("private static Control CreateShapeTextOverlay(");
-        overlayMethod.Should().NotContain("private static TextBlock CreateShapeTextOverlay(");
-
-        // Outline branch: guarded by IsWordArt + ShapeTextOutlineColor.
-        overlayMethod.Should().Contain("d.IsWordArt && d.ShapeTextOutlineColor is { } outlineColor");
-
-        // Outline layer uses a Panel to hold offset TextBlocks + the fill text on top.
-        overlayMethod.Should().Contain("var panel = new Panel");
-        overlayMethod.Should().Contain("panel.Children.Add(");
-
-        // Fill text is added last (on top of outline layers).
-        var panelAdd = overlayMethod.IndexOf("var panel = new Panel", StringComparison.Ordinal);
-        var fillBlockAdd = overlayMethod.LastIndexOf("panel.Children.Add(fillBlock)", StringComparison.Ordinal);
-        fillBlockAdd.Should().BeGreaterThan(panelAdd,
-            "fillBlock must be added to the panel after the outline layers so it renders on top");
-
-        // Gradient fill is still applied to fillBlock even when an outline is present.
-        overlayMethod.Should().Contain("d.IsWordArt && d.ShapeTextGradientEndColor is { } gradEnd");
-        var gradientIdx = overlayMethod.IndexOf("d.IsWordArt && d.ShapeTextGradientEndColor is { } gradEnd", StringComparison.Ordinal);
-        gradientIdx.Should().BeLessThan(panelAdd,
-            "gradient brush must be set on textBrush before the outline Panel branch so fillBlock inherits it");
+        overlay.Should().Contain("d.IsWordArt && d.ShapeTextOutlineColor is { } outlineColor");
+        overlay.Should().Contain("return new WordArtOutlineControl(");
+        overlay.Should().Contain("d.IsWordArt && d.ShapeTextGradientEndColor is { } gradEnd");
+        var renderer = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "WordArtOutlineControl.cs"));
+        renderer.Should().Contain("formatted.BuildGeometry(");
+        renderer.Should().Contain("context.DrawGeometry(fill, outline, geometry)");
     }
 
     [Fact]
@@ -529,10 +509,9 @@ public sealed class AvaloniaGridInputSourceTests
             source.IndexOf("private static Control CreateShapeTextOverlay", StringComparison.Ordinal)..
             source.IndexOf("private static double[]? GetShapeOutlineDashArray", StringComparison.Ordinal)];
 
-        overlayMethod.Should().Contain("if (!(d.IsWordArt && d.ShapeTextHasNoFill))");
+        overlayMethod.Should().Contain("d.ShapeTextHasNoFill ? null : textBrush");
+        overlayMethod.Should().Contain("return new WordArtOutlineControl(");
         overlayMethod.Should().Contain("return d.IsWordArt && d.ShapeTextHasNoFill");
-        overlayMethod.Should().Contain("panel.Children.Add(fillBlock);");
-        overlayMethod.Should().Contain("return panel;", "outlined no-fill WordArt must keep its offset outline layer");
     }
 
     private static string RepoFile(params string[] parts) =>

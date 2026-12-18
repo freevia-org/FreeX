@@ -3,7 +3,7 @@ using FreeX.Core.Model;
 
 namespace FreeX.Core.Commands;
 
-public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory
+public sealed class MoveRangeCommand : IWorkbookCommand, IAffectedCellsCommand, IEstimatesMemory, IChangesFormulaTraceCoordinates
 {
     // R120-commands-undo-byte-budget-2: _snapshot below is only the base per-cell record (Cell
     // clone + style), but Apply also captures a companion Dictionary snapshot (comment, author,

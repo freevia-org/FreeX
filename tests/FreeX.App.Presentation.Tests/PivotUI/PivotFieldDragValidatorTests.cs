@@ -229,6 +229,28 @@ public sealed class PivotFieldDragValidatorTests
         plan.Areas!.DataFields.Should().Equal(average, sum);
     }
 
+    [Theory]
+    [InlineData(PivotFieldBucket.Values, 1)]
+    [InlineData(PivotFieldBucket.Rows, -1)]
+    public void PlanDrop_RemovesOnlyTheSpecifiedAreaOrValue(PivotFieldBucket bucket, int itemIndex)
+    {
+        var sum = new PivotDataFieldModel(3, "Sum of Amount", "sum");
+        var average = new PivotDataFieldModel(3, "Average of Amount", "average");
+        var areas = new PivotFieldAreas([new PivotFieldModel(3)], [], [], [sum, average]);
+
+        var plan = PivotFieldLayoutPlanner.PlanDrop(
+            areas, Headers,
+            new PivotFieldDropRequest(3, PivotFieldBucket.Available,
+                SourceBucket: bucket, SourceItemIndex: itemIndex),
+            new PivotFieldDragValidator());
+
+        plan.CanApply.Should().BeTrue();
+        plan.Result.ResultingLayout!.Rows.Should().Equal(bucket == PivotFieldBucket.Values ? [3] : []);
+        plan.Areas!.RowFields.Select(field => field.SourceFieldIndex)
+            .Should().Equal(bucket == PivotFieldBucket.Values ? [3] : []);
+        plan.Areas.DataFields.Should().Equal(bucket == PivotFieldBucket.Values ? [sum] : [sum, average]);
+    }
+
     [Fact]
     public void PlanDrop_RejectsAConcreteLayoutWithNoValueField()
     {

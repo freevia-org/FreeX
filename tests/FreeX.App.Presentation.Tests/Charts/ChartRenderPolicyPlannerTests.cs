@@ -353,7 +353,10 @@ public sealed class ChartRenderPolicyPlannerTests
         var wpfAdvanced = File.ReadAllText(Path.Combine(wpfRoot, "ChartRenderer.AdvancedFamilies.cs"));
         wpfAdvanced.Should().Contain("ChartRenderPolicyPlanner.PlanBoxAndWhisker");
         wpfAdvanced.Should().NotContain("lowerFence =");
-        avalonia.Should().Contain("ChartViewportCellAccessorBuilder.BuildValueAccessor");
+        avalonia.Should().Contain("BuildChartSourceAccessor");
+        avalonia.Should().Contain("ChartLayoutRequestBuilder.TryBuild");
+        var viewport = File.ReadAllText(Path.Combine(root, "src", "FreeX.Core.Calc", "ViewportService.cs"));
+        viewport.Should().Contain("CreateChartDataCellReader");
         avalonia.Should().NotContain("BuildChartCellAccessor(");
         engine.Should().Contain("ChartRenderPolicyPlanner.ResolveClusteredBarOffsets");
         engine.Should().Contain("ChartRenderPolicyPlanner.ResolveWaterfallBarColor");

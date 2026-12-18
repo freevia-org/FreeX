@@ -70,8 +70,7 @@ public enum CfGlyphPrimitiveKind
     /// a horizontal clip so only the left <see cref="CfGlyphOp.RadiusX"/> fraction (0..1) of the
     /// star's bounding box is filled with the icon color. The remaining (right) portion of the star
     /// is drawn as an empty outline only. This produces the partial-fill star appearance used by
-    /// Excel's Stars icon sets. Renderers that do not support the clip may fall back to a full
-    /// (icon-colored) fill.
+    /// Excel's Stars icon sets.
     /// </summary>
     StarFillFraction,
 }
@@ -134,6 +133,61 @@ public readonly record struct CfStarFillPlan(
 /// </summary>
 public static class ConditionalIconGlyphGeometry
 {
+    /// <summary>Approximates a clockwise pie wedge with a filled polygon for print renderers.</summary>
+    public static IReadOnlyList<LayoutPoint> FlattenPie(CfGlyphOp op)
+    {
+        if (op.Kind != CfGlyphPrimitiveKind.Pie || op.Points.Count < 2)
+            throw new ArgumentException("Expected a pie operation.", nameof(op));
+        if (op.RadiusX <= 0 || op.RadiusY <= 0)
+            return Array.Empty<LayoutPoint>();
+
+        var start = Math.Atan2((op.Points[0].Y - op.Center.Y) / op.RadiusY, (op.Points[0].X - op.Center.X) / op.RadiusX);
+        var end = Math.Atan2((op.Points[1].Y - op.Center.Y) / op.RadiusY, (op.Points[1].X - op.Center.X) / op.RadiusX);
+        var sweep = (end - start + 2 * Math.PI) % (2 * Math.PI);
+        if (sweep < 1e-10 || 2 * Math.PI - sweep < 1e-10)
+            sweep = op.LargeArc ? 2 * Math.PI : 0;
+        if (sweep == 0)
+            return Array.Empty<LayoutPoint>();
+
+        var steps = Math.Max(1, (int)Math.Ceiling(sweep / (Math.PI / 24)));
+        var points = new List<LayoutPoint>(steps + 2) { op.Center };
+        for (var i = 0; i <= steps; i++)
+        {
+            var angle = start + sweep * i / steps;
+            points.Add(new LayoutPoint(op.Center.X + Math.Cos(angle) * op.RadiusX,
+                op.Center.Y + Math.Sin(angle) * op.RadiusY));
+        }
+        return points;
+    }
+
+    /// <summary>Clips the star polygon to its left filled fraction.</summary>
+    public static IReadOnlyList<LayoutPoint> ClipStarFill(CfGlyphOp op)
+    {
+        var plan = PlanStarFill(op);
+        if (!plan.ShouldFill)
+            return Array.Empty<LayoutPoint>();
+        if (!plan.RequiresClip)
+            return plan.Points;
+
+        var right = plan.ClipRect.Right;
+        var result = new List<LayoutPoint>();
+        var previous = plan.Points[^1];
+        foreach (var current in plan.Points)
+        {
+            var previousInside = previous.X <= right;
+            var currentInside = current.X <= right;
+            if (previousInside != currentInside)
+            {
+                var fraction = (right - previous.X) / (current.X - previous.X);
+                result.Add(new LayoutPoint(right, previous.Y + fraction * (current.Y - previous.Y)));
+            }
+            if (currentInside)
+                result.Add(current);
+            previous = current;
+        }
+        return result;
+    }
+
     public static CfStarFillPlan PlanStarFill(CfGlyphOp op)
     {
         if (op.Kind != CfGlyphPrimitiveKind.StarFillFraction)
@@ -342,6 +396,11 @@ public static class ConditionalIconGlyphGeometry
         var radiusX = r.Width / 2;
         var radiusY = r.Height / 2;
         var center = r.Center;
+        // Coincident arc endpoints cannot represent a full circle reliably in UI toolkits.
+        if (sweepFraction <= 0)
+            return CfGlyphOp.Ellipse(CfGlyphFill.None, CfGlyphStroke.None, center, radiusX, radiusY);
+        if (sweepFraction >= 1)
+            return CfGlyphOp.Ellipse(CfGlyphFill.Icon, CfGlyphStroke.None, center, radiusX, radiusY);
         var sweep = Math.Clamp(sweepFraction, 0d, 1d) * Math.PI * 2;
         var start = -Math.PI / 2;
         var end = start + sweep;

@@ -42,6 +42,7 @@ public static class ChartElementDragPlanner
             or ChartElementKind.PlotArea
             or ChartElementKind.CategoryAxisTitle
             or ChartElementKind.ValueAxisTitle
+            or ChartElementKind.SecondaryAxisTitle
             or ChartElementKind.DataLabels;
 
     /// <summary>True when the element can also be resized by handles (the plot area).</summary>
@@ -226,6 +227,11 @@ public sealed class ChartElementDragSession
                 return ChartElementCommandPlanner.IsHorizontalAxis(_chart, Element.Kind)
                     ? new ChartLayoutOptions { XAxisTitleLayout = layout }
                     : new ChartLayoutOptions { YAxisTitleLayout = layout };
+            case ChartElementKind.SecondaryAxisTitle:
+                return new ChartLayoutOptions
+                {
+                    SecondaryAxisTitleLayout = ChartManualLayoutGeometry.FromOrigin(origin, _width, _height)
+                };
             case ChartElementKind.DataLabels:
                 return PlanDataLabel();
             default:
@@ -235,24 +241,27 @@ public sealed class ChartElementDragSession
 
     private ChartLayoutOptions PlanDataLabel()
     {
-        var existing = _chart.PointDataLabelFormats.FirstOrDefault(
+        var existing = _chart.PointDataLabelFormats.LastOrDefault(
             f => f.SeriesIndex == Element.SeriesIndex && f.PointIndex == _pointIndex);
         var dx = CurrentBounds.Left - StartBounds.Left;
         var dy = CurrentBounds.Top - StartBounds.Top;
+        var prior = existing?.Layout;
+        var xEdge = string.Equals(prior?.XMode, ChartManualLayoutGeometry.EdgeMode, StringComparison.OrdinalIgnoreCase);
+        var yEdge = string.Equals(prior?.YMode, ChartManualLayoutGeometry.EdgeMode, StringComparison.OrdinalIgnoreCase);
 
-        ChartManualLayoutModel layout;
-        if (existing?.Layout is { } prior &&
-            string.Equals(prior.XMode, ChartManualLayoutGeometry.EdgeMode, StringComparison.OrdinalIgnoreCase))
+        // Preserve the mode of each coordinate, including layouts that mix edge and factor modes.
+        var layout = new ChartManualLayoutModel
         {
-            layout = ChartManualLayoutGeometry.FromOrigin(new LayoutPoint(CurrentBounds.Left, CurrentBounds.Top), _width, _height);
-        }
-        else
-        {
-            // Factor layouts are offsets from the automatic position, so a re-drag adds to the old offset.
-            var priorX = existing?.Layout?.X ?? 0;
-            var priorY = existing?.Layout?.Y ?? 0;
-            layout = ChartManualLayoutGeometry.FromOffset((priorX * _width) + dx, (priorY * _height) + dy, _width, _height);
-        }
+            LayoutTarget = prior?.LayoutTarget,
+            XMode = xEdge ? ChartManualLayoutGeometry.EdgeMode : ChartManualLayoutGeometry.FactorMode,
+            YMode = yEdge ? ChartManualLayoutGeometry.EdgeMode : ChartManualLayoutGeometry.FactorMode,
+            X = Math.Round(xEdge ? CurrentBounds.Left / _width : (prior?.X ?? 0) + dx / _width, 6),
+            Y = Math.Round(yEdge ? CurrentBounds.Top / _height : (prior?.Y ?? 0) + dy / _height, 6),
+            WidthMode = prior?.WidthMode,
+            HeightMode = prior?.HeightMode,
+            Width = prior?.Width,
+            Height = prior?.Height,
+        };
 
         var formats = _chart.PointDataLabelFormats.ToList();
         var index = existing is null ? -1 : formats.IndexOf(existing);

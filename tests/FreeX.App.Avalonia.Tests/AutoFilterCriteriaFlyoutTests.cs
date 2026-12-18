@@ -4,7 +4,10 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Input;
 using Avalonia.LogicalTree;
+using Avalonia.VisualTree;
+using Avalonia.Threading;
 using FreeX.App.Presentation.Filtering;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -16,6 +19,65 @@ public sealed class AutoFilterCriteriaFlyoutTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task LargeChecklistRealizesOnlyVisibleRows()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture(
+                Enumerable.Range(1, 1200).Select(i => (ScalarValue)new NumberValue(i)).ToArray());
+            var panel = fixture.Open();
+            Dispatcher.UIThread.RunJobs();
+            var list = panel.GetLogicalDescendants().OfType<ItemsControl>()
+                .Single(control => control.ItemCount == 1200 && control.ItemsPanel?.Build() is VirtualizingStackPanel);
+            Assert.Equal(1200, list.ItemCount);
+            // The headless flyout has no native popup surface. Host the same checklist and
+            // scroll container in a measured window to exercise viewport realization.
+            var parent = Assert.IsAssignableFrom<Panel>(list.Parent);
+            parent.Children.Remove(list);
+            var contents = new StackPanel();
+            contents.Children.Add(list);
+            var scroll = new ScrollViewer { Content = contents, MaxHeight = 220 };
+            var host = new Window { Content = scroll, Width = 320, Height = 220 };
+            host.Show();
+            try
+            {
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var realized = list.GetVisualDescendants().OfType<CheckBox>().Count();
+                Assert.InRange(realized, 1, 100);
+
+                var first = list.GetVisualDescendants().OfType<CheckBox>().First();
+                var firstValue = first.Tag;
+                first.Focus();
+                first.RaiseEvent(new KeyEventArgs
+                {
+                    RoutedEvent = InputElement.KeyDownEvent,
+                    Key = Key.Down,
+                    KeyModifiers = KeyModifiers.None
+                });
+                Dispatcher.UIThread.RunJobs();
+                var focused = host.FocusManager?.GetFocusedElement() as CheckBox;
+                Assert.NotNull(focused);
+                Assert.NotEqual(firstValue, focused.Tag);
+                first.IsChecked = false;
+                scroll.Offset = new global::Avalonia.Vector(0, scroll.Extent.Height);
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                Assert.DoesNotContain(list.GetVisualDescendants().OfType<CheckBox>(), box => Equals(box.Tag, firstValue));
+                scroll.Offset = default;
+                host.UpdateLayout();
+                Dispatcher.UIThread.RunJobs();
+                var restored = list.GetVisualDescendants().OfType<CheckBox>().Single(box => Equals(box.Tag, firstValue));
+                Assert.False(restored.IsChecked);
+            }
+            finally
+            {
+                host.Close();
+            }
+        }, CancellationToken.None);
+    }
 
     [Theory]
     [InlineData(false)]
@@ -72,6 +134,32 @@ public sealed class AutoFilterCriteriaFlyoutTests
             valueToAdd.IsChecked = true;
             Click(panel, "AutoFilterOkButton");
             Assert.Equal([2u, 4u], fixture.Sheet.FilterHiddenRows.Order());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task ClearingSearchResetsAddCurrentSelectionBeforeNextSearch()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var fixture = new FilterFixture([new TextValue("North"), new TextValue("South")]);
+            var panel = fixture.Open();
+            var search = Find<TextBox>(panel, "AutoFilterSearchBox_1_1");
+            var add = Find<CheckBox>(panel, "AutoFilterAddCurrentSelectionBox");
+            search.Text = "North";
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(add.IsVisible);
+            add.IsChecked = true;
+            search.Text = "";
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.False(add.IsVisible);
+            Assert.False(add.IsChecked);
+            search.Text = "South";
+            global::Avalonia.Threading.Dispatcher.UIThread.RunJobs();
+            Assert.True(add.IsVisible);
+            Assert.False(add.IsChecked);
+            Click(panel, "AutoFilterOkButton");
+            Assert.Equal([2u], fixture.Sheet.FilterHiddenRows.Order());
         }, CancellationToken.None);
     }
 

@@ -82,6 +82,28 @@ public sealed class PortablePdfPageContentPlannerTests
     }
 
     [Fact]
+    public void CreatePlan_UsesInheritedStylesForPopulatedCells()
+    {
+        var workbook = new Workbook("Budget");
+        var sheet = workbook.AddSheet("Summary");
+        var inherited = workbook.RegisterStyle(new CellStyle { NumberFormat = "$#,##0.00", Bold = true });
+        var explicitStyle = workbook.RegisterStyle(new CellStyle { NumberFormat = "0" });
+        sheet.RowStyles[1] = inherited;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(42));
+        var cell = Cell.FromValue(new NumberValue(43));
+        cell.StyleId = explicitStyle;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), cell);
+        var exportPlan = CreateExportPlan(workbook, sheet, GridRange.Parse("A1:B1", sheet.Id),
+            new WorkbookExportPrintPageCapacity(RowsPerPage: 10, ColumnsPerPage: 10));
+
+        var plan = PortablePdfPageContentPlanner.CreatePlan(workbook, exportPlan.PageRequests.Single());
+        var first = plan.Cells.Single(item => item.Row == 1 && item.Column == 1);
+        first.StyleId.Should().Be(inherited);
+        first.DisplayText.Should().Be("$42.00");
+        plan.Cells.Single(item => item.Row == 1 && item.Column == 2).StyleId.Should().Be(explicitStyle);
+    }
+
+    [Fact]
     public void CreatePlan_UsesFormulaTextWhenSheetShowsFormulas()
     {
         var workbook = new Workbook("Budget");
@@ -237,6 +259,30 @@ public sealed class PortablePdfPageContentPlannerTests
         plan.Cells.Should().ContainSingle()
             .Which.ConditionalFillColor.Should().Be(new CellColor(255, 0, 0),
                 "the matched Formula-type CF rule's fill must reach the PDF export cell plan, not just the screen grid");
+    }
+
+    [Fact]
+    public void DynamicArrayMembersExportValuesAndConditionalFormatting()
+    {
+        var workbook = new Workbook("Spill");
+        var sheet = workbook.AddSheet("Sheet1");
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        var member = new CellAddress(sheet.Id, 1, 2);
+        sheet.SetFormula(anchor, "SEQUENCE(1,2)");
+        sheet.SetSpillRange(anchor, new RangeValue(new ScalarValue[,] { { new NumberValue(1), new NumberValue(2) } }, 1, 1));
+        sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00" }));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            RuleType = CfRuleType.CellValue, Operator = CfOperator.GreaterThan, Value1 = "1",
+            AppliesTo = new GridRange(member, member),
+            FormatIfTrue = new CellStyle { FillColor = new CellColor(255, 0, 0) }
+        });
+        var exportPlan = CreateExportPlan(workbook, sheet, GridRange.Parse("A1:B1", sheet.Id),
+            new WorkbookExportPrintPageCapacity(RowsPerPage: 10, ColumnsPerPage: 10));
+        var cell = PortablePdfPageContentPlanner.CreatePlan(workbook, exportPlan.PageRequests.Single())
+            .Cells.Single(c => c.Row == 1 && c.Column == 2);
+        cell.DisplayText.Should().Be("2.00");
+        cell.ConditionalFillColor.Should().Be(new CellColor(255, 0, 0));
     }
 
     private static PortablePdfExportPlan CreateExportPlan(

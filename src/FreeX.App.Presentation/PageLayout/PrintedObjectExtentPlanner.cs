@@ -5,7 +5,7 @@ namespace FreeX.App.Presentation.PageLayout;
 
 /// <summary>
 /// Excel's default print range (no print area set) covers the used cells AND every printable
-/// drawing object: a sheet holding only a shape or chart still prints it, and an object lying
+/// merged range and printable drawing object: a sheet holding only a shape or chart still prints it, and an object lying
 /// beyond the last used cell widens the printed range to include it. This computes that union.
 /// </summary>
 public static class PrintedObjectExtentPlanner
@@ -17,17 +17,22 @@ public static class PrintedObjectExtentPlanner
     {
         ArgumentNullException.ThrowIfNull(sheet);
         var result = usedRange;
-        foreach (var extent in EnumerateObjectExtents(sheet))
+        void Include(GridRange range)
         {
-            var objectRange = new GridRange(
-                new CellAddress(sheet.Id, extent.FirstRow, extent.FirstCol),
-                new CellAddress(sheet.Id, extent.LastRow, extent.LastCol));
             result = result is { } current
                 ? new GridRange(
-                    new CellAddress(sheet.Id, Math.Min(current.Start.Row, objectRange.Start.Row), Math.Min(current.Start.Col, objectRange.Start.Col)),
-                    new CellAddress(sheet.Id, Math.Max(current.End.Row, objectRange.End.Row), Math.Max(current.End.Col, objectRange.End.Col)))
-                : objectRange;
+                    new CellAddress(sheet.Id, Math.Min(current.Start.Row, range.Start.Row), Math.Min(current.Start.Col, range.Start.Col)),
+                    new CellAddress(sheet.Id, Math.Max(current.End.Row, range.End.Row), Math.Max(current.End.Col, range.End.Col)))
+                : range;
         }
+
+        // A merge can extend beyond the last stored cell, including an otherwise empty anchor.
+        foreach (var merge in sheet.MergedRegions)
+            Include(merge);
+        foreach (var extent in EnumerateObjectExtents(sheet))
+            Include(new GridRange(
+                new CellAddress(sheet.Id, extent.FirstRow, extent.FirstCol),
+                new CellAddress(sheet.Id, extent.LastRow, extent.LastCol)));
 
         return result;
     }
@@ -37,22 +42,31 @@ public static class PrintedObjectExtentPlanner
         foreach (var shape in sheet.DrawingShapes)
         {
             if (shape.IsVisible && shape.PrintObject &&
-                TryAnchoredExtent(sheet, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height, out var extent))
+                TryAnchoredExtent(sheet, shape.Anchor, shape.AnchorOffsetX, shape.AnchorOffsetY, shape.Width, shape.Height, shape.RotationDegrees, out var extent))
                 yield return extent;
         }
 
         foreach (var picture in sheet.Pictures)
         {
             if (picture.IsVisible && picture.PrintObject &&
-                TryAnchoredExtent(sheet, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height, out var extent))
+                TryAnchoredExtent(sheet, picture.Anchor, picture.AnchorOffsetX, picture.AnchorOffsetY, picture.Width, picture.Height, picture.RotationDegrees, out var extent))
                 yield return extent;
         }
 
         foreach (var textBox in sheet.TextBoxes)
         {
             if (textBox.IsVisible && textBox.PrintObject &&
-                TryAnchoredExtent(sheet, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.Width, textBox.Height, out var extent))
+                TryAnchoredExtent(sheet, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.Width, textBox.Height, textBox.RotationDegrees, out var extent))
                 yield return extent;
+        }
+
+        foreach (var oleObject in sheet.OleObjects)
+        {
+            if (oleObject.Anchor is { } anchor &&
+                anchor.From.Row < CellAddress.MaxRow && anchor.To.Row < CellAddress.MaxRow &&
+                anchor.From.Column < CellAddress.MaxCol && anchor.To.Column < CellAddress.MaxCol &&
+                anchor.To.Row >= anchor.From.Row && anchor.To.Column >= anchor.From.Column)
+                yield return (anchor.From.Row + 1, anchor.From.Column + 1, anchor.To.Row + 1, anchor.To.Column + 1);
         }
 
         if (sheet.IsChartsheet)
@@ -82,6 +96,7 @@ public static class PrintedObjectExtentPlanner
         double offsetY,
         double width,
         double height,
+        double rotationDegrees,
         out (uint FirstRow, uint FirstCol, uint LastRow, uint LastCol) extent)
     {
         extent = default;
@@ -90,10 +105,51 @@ public static class PrintedObjectExtentPlanner
             !double.IsFinite(width) || !double.IsFinite(height))
             return false;
 
-        var (lastCol, _) = WalkColumns(sheet, anchor.Col, Math.Max(0, offsetX) + Math.Max(0, width), GridColumnPixels);
-        var (lastRow, _) = WalkRows(sheet, anchor.Row, Math.Max(0, offsetY) + Math.Max(0, height));
-        extent = (anchor.Row, anchor.Col, lastRow, lastCol);
+        if (!double.IsFinite(rotationDegrees)) return false;
+        width = Math.Max(0, width);
+        height = Math.Max(0, height);
+        var radians = rotationDegrees % 360 * Math.PI / 180;
+        var cosine = Math.Abs(Math.Cos(radians));
+        var sine = Math.Abs(Math.Sin(radians));
+        if (cosine < 1e-12) cosine = 0;
+        if (sine < 1e-12) sine = 0;
+        var rotatedWidth = width * cosine + height * sine;
+        var rotatedHeight = width * sine + height * cosine;
+        // Rotation is around the object's center. Include the full rotated bounds so the
+        // default print range contains every page needed by the drawing.
+        var left = offsetX + (width - rotatedWidth) / 2;
+        var top = offsetY + (height - rotatedHeight) / 2;
+        var right = offsetX + (width + rotatedWidth) / 2;
+        var bottom = offsetY + (height + rotatedHeight) / 2;
+        if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(right) || !double.IsFinite(bottom))
+            return false;
+        var firstCol = WalkBackColumns(sheet, anchor.Col, Math.Max(0, -left));
+        var firstRow = WalkBackRows(sheet, anchor.Row, Math.Max(0, -top));
+        var (lastCol, _) = WalkColumns(sheet, anchor.Col, Math.Max(0, right), GridColumnPixels);
+        var (lastRow, _) = WalkRows(sheet, anchor.Row, Math.Max(0, bottom));
+        extent = (firstRow, firstCol, lastRow, lastCol);
         return true;
+    }
+
+    private static uint WalkBackColumns(Sheet sheet, uint column, double distance)
+    {
+        for (var step = 0; step < MaxWalkSteps && column > 1 && distance > 0; step++)
+        {
+            column--;
+            if (!sheet.IsColEffectivelyHidden(column)) distance -= GridColumnPixels(sheet, column);
+        }
+        return column;
+    }
+
+    private static uint WalkBackRows(Sheet sheet, uint row, double distance)
+    {
+        for (var step = 0; step < MaxWalkSteps && row > 1 && distance > 0; step++)
+        {
+            row--;
+            if (!sheet.IsRowEffectivelyHidden(row))
+                distance -= sheet.RowHeights.GetValueOrDefault(row, sheet.DefaultRowHeight);
+        }
+        return row;
     }
 
     private static double GridColumnPixels(Sheet sheet, uint column) =>

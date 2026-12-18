@@ -28,6 +28,50 @@ public sealed class R91_SparklineCellPanelRightToLeftTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public async Task ColumnDateAxisUsesUnevenSpacingInTheCellPanel()
+    {
+        await Session.Dispatch(() =>
+        {
+            var panel = new SparklineCellPanel([1, 2, 3], new SparklineModel { Kind = SparklineKind.Column },
+                dateAxisPositions: [0, 1, 10]);
+            panel.Measure(new Size(100, 30));
+            panel.Arrange(new Rect(0, 0, 100, 30));
+            var bars = panel.Children.OfType<Rectangle>().ToArray();
+            Assert.Equal(3, bars.Length);
+            Assert.Equal(9 * (bars[1].Margin.Left - bars[0].Margin.Left),
+                bars[2].Margin.Left - bars[1].Margin.Left, 8);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task SpanDrawsOneDateScaledSegmentAndOnlyRealMarkers()
+    {
+        await Session.Dispatch(() =>
+        {
+            double[] values = [0, double.NaN, 10];
+            var model = new SparklineModel
+            {
+                Kind = SparklineKind.Line,
+                DisplayEmptyCellsAs = SparklineEmptyCellDisplay.Span,
+                ShowMarkers = true
+            };
+            var panel = new SparklineCellPanel(values, model, dateAxisPositions: [0, 1, 10]);
+            panel.Measure(new Size(80, 24));
+            panel.Arrange(new Rect(0, 0, 80, 24));
+            var segment = Assert.Single(panel.Children.OfType<Line>());
+            Assert.Equal(3, segment.StartPoint.X);
+            Assert.Equal(77, segment.EndPoint.X);
+            Assert.Equal(2, panel.Children.OfType<Ellipse>().Count());
+            model.DisplayEmptyCellsAs = SparklineEmptyCellDisplay.Gap;
+            var gap = new SparklineCellPanel(values, model, dateAxisPositions: [0, 1, 10]);
+            gap.Measure(new Size(80, 24));
+            gap.Arrange(new Rect(0, 0, 80, 24));
+            Assert.Empty(gap.Children.OfType<Line>());
+            Assert.Equal(2, gap.Children.OfType<Ellipse>().Count());
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LineSparkline_RightToLeftTrue_MirrorsSegmentXPositions()
     {
         await Session.Dispatch(() =>

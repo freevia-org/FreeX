@@ -15,6 +15,29 @@ public sealed class AutoFilterChecklistHierarchyPlannerTests
     ];
 
     [Fact]
+    public void CreateRows_LargeDateRangePreservesExpandedGroupsAndSelectionStates()
+    {
+        var items = new List<AutoFilterDialogItem>();
+        var expanded = new HashSet<string>();
+        for (var year = 1900; year < 2150; year++)
+        {
+            expanded.Add(AutoFilterChecklistHierarchyPlanner.YearKey(year));
+            for (var month = 1; month <= 12; month++)
+            {
+                expanded.Add(AutoFilterChecklistHierarchyPlanner.MonthKey(year, month));
+                items.Add(new AutoFilterDialogItem($"{year}-{month}-a", $"{year}-{month}-a", true, year, month));
+                items.Add(new AutoFilterDialogItem($"{year}-{month}-b", $"{year}-{month}-b", false, year, month));
+            }
+        }
+
+        var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(items, null, expanded);
+        rows.Count(row => row.Kind == AutoFilterChecklistRowKind.Year).Should().Be(250);
+        rows.Count(row => row.Kind == AutoFilterChecklistRowKind.Month).Should().Be(3000);
+        rows.Count(row => row.Kind == AutoFilterChecklistRowKind.Value).Should().Be(6000);
+        rows.Where(row => row.IsGroup).Should().OnlyContain(row => row.IsSelected == null);
+    }
+
+    [Fact]
     public void CreateRows_CollapsesYearsAndMonths_AndKeepsNonDateLeavesFlat()
     {
         var rows = AutoFilterChecklistHierarchyPlanner.CreateRows(Items, null);

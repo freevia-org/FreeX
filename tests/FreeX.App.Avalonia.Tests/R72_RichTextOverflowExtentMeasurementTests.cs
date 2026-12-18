@@ -2,6 +2,7 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using FreeX.Core.Model;
+using CellHAlign = FreeX.Core.Model.HorizontalAlignment;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -39,6 +40,47 @@ public sealed class R72_RichTextOverflowExtentMeasurementTests
     private const string BoldRunText = "Hello ";
     private const string PlainRunText = "World that runs far past the default column width for overflow testing";
     private const double OverriddenRunFontSize = 28;
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task CellScriptOverflow_UsesTheSameFontAndBaselineAsTheCell(bool superscript)
+    {
+        await Session.Dispatch(() =>
+        {
+            static (double FontSize, double Top) Measure(bool script, bool superscript)
+            {
+                var window = CreateCleanWindow(out var sheet);
+                try
+                {
+                    var address = new CellAddress(sheet.Id, 1, 1);
+                    sheet.SetCell(address, new TextValue("A long worksheet label that extends well beyond the first column"));
+                    sheet.GetCell(address)!.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                    {
+                        Superscript = script && superscript,
+                        Subscript = script && !superscript,
+                        VerticalAlignment = VerticalAlignment.Top
+                    });
+                    RefreshViewport(window);
+                    var text = GetOverflowHostCanvas(window.RebuildSheetGridForTest()).Children.OfType<TextBlock>().Single();
+                    return (text.FontSize, Canvas.GetTop(text));
+                }
+                finally
+                {
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    window.Close();
+                }
+            }
+
+            var plain = Measure(false, superscript);
+            var script = Measure(true, superscript);
+            script.FontSize.Should().BeApproximately(plain.FontSize * 0.583, 0.01);
+            if (superscript)
+                script.Top.Should().BeLessThan(plain.Top);
+            else
+                script.Top.Should().BeGreaterThan(plain.Top);
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task RichTextCell_PerRunOverrideWiderThanUniformEstimate_OverlayExtentCoversFullRichWidth()
@@ -96,6 +138,50 @@ public sealed class R72_RichTextOverflowExtentMeasurementTests
             var host = GetOverflowHostCanvas(window.RebuildSheetGridForTest());
 
             host.Width.Should().BeGreaterThan(0, "a uniform cell whose text overruns the column must still produce a non-empty overflow extent");
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(CellHAlign.Right)]
+    [InlineData(CellHAlign.Center)]
+    public async Task RichTextAlignment_UsesRunWidthForOverflowOrigin(CellHAlign alignment)
+    {
+        await Session.Dispatch(() =>
+        {
+            static (double X, double Y) TextOrigin(CellHAlign alignment, bool rich, bool large = true)
+            {
+                var window = CreateCleanWindow(out var sheet);
+                try
+                {
+                    var address = new CellAddress(sheet.Id, 1, 5);
+                    sheet.RowHeights[1] = 80;
+                    sheet.SetCell(address, new TextValue(BoldRunText + PlainRunText));
+                    sheet.GetCell(address)!.StyleId = window.Session.Workbook.RegisterStyle(
+                        new CellStyle { HorizontalAlignment = alignment });
+                    if (rich)
+                        sheet.RichTextRuns[address] =
+                        [
+                            new CellTextRun(BoldRunText, Bold: large, Italic: null, Underline: null, Strikethrough: null, FontName: null, FontSize: null, FontColor: null),
+                            new CellTextRun(PlainRunText, Bold: false, Italic: null, Underline: null, Strikethrough: null, FontName: null, FontSize: large ? OverriddenRunFontSize : null, FontColor: null),
+                        ];
+                    RefreshViewport(window);
+                    var host = GetOverflowHostCanvas(window.RebuildSheetGridForTest());
+                    var text = host.Children.OfType<TextBlock>().Single();
+                    return (Canvas.GetLeft(host) + Canvas.GetLeft(text), Canvas.GetTop(text));
+                }
+                finally
+                {
+                    window.AllowCloseWithoutDirtyPromptForParityCapture();
+                    window.Close();
+                }
+            }
+
+            var rich = TextOrigin(alignment, true);
+            var plain = TextOrigin(alignment, false);
+            rich.X.Should().BeLessThan(plain.X, "the larger run moves the aligned origin left");
+            rich.Y.Should().BeLessThan(plain.Y, "bottom alignment uses the larger run's height");
+            var segmented = TextOrigin(alignment, true, large: false);
+            segmented.X.Should().BeApproximately(plain.X, 0.01, "spaces between equal-style runs retain their advance");
         }, CancellationToken.None);
     }
 

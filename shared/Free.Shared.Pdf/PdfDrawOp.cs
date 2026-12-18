@@ -203,7 +203,16 @@ public sealed record PdfText(
     PdfFontFace Face,
     PdfColor Color,
     string Text,
-    string? FontFamily = null) : PdfDrawOp;
+    string? FontFamily = null) : PdfDrawOp
+{
+    public PdfColor? StrokeColor { get; init; }
+    public double StrokeWidth { get; init; }
+    public bool FillText { get; init; } = true;
+    public double HorizontalScale { get; init; } = 1;
+    /// <summary>Horizontal displacement per unit of upward PDF text coordinates.</summary>
+    public double HorizontalShear { get; init; }
+    public PdfLinearGradient? FillGradient { get; init; }
+}
 
 /// <summary>
 /// Strokes a straight line between two points in PDF user space (origin bottom-left, y-up).

@@ -113,15 +113,15 @@ public sealed class ChartExLayoutTests
     }
 
     [Fact]
-    public void Funnel_BarsHavePerBarFillColorOverride()
+    public void Funnel_BarsLeaveThemeColorsToTheRenderer()
     {
         var chart = Chart(ChartType.Funnel);
         var series = Series(0, "Funnel", 100, 80, 60);
         var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"], [series]));
 
         layout.Series[0].Bars.Should().OnlyContain(
-            b => b.FillColorOverride.HasValue,
-            "funnel bars get per-bar palette colors via FillColorOverride");
+            b => !b.FillColorOverride.HasValue,
+            "the renderer resolves the workbook theme palette");
     }
 
     [Fact]

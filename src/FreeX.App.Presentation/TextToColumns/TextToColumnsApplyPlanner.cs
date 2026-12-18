@@ -10,6 +10,25 @@ public sealed record TextToColumnsSheetApplyPlan(
 
 public static class TextToColumnsApplyPlanner
 {
+    /// <summary>Reads display values through the last populated row, retaining interior blanks.</summary>
+    public static IReadOnlyList<string> ReadSourceTexts(Sheet sheet, GridRange range)
+    {
+        ArgumentNullException.ThrowIfNull(sheet);
+        var texts = new List<string>();
+        var lastRow = LastContentRow(sheet, range);
+        for (var row = range.Start.Row; row <= lastRow; row++)
+            texts.Add(SpreadsheetDisplayFormatter.FormatScalarValue(sheet.GetValue(row, range.Start.Col)));
+
+        while (texts.Count > 0 && string.IsNullOrEmpty(texts[^1]))
+            texts.RemoveAt(texts.Count - 1);
+        return texts;
+    }
+
+    private static uint LastContentRow(Sheet sheet, GridRange range) =>
+        sheet.GetContentUsedRange() is { } used
+            ? Math.Min(range.End.Row, used.End.Row)
+            : 0;
+
     public static List<(CellAddress Address, Cell NewCell)> BuildEdits(
         Sheet sheet,
         GridRange range,
@@ -117,7 +136,7 @@ public static class TextToColumnsApplyPlanner
             if (sheet is null)
                 continue;
 
-            targets.AddRange(FindOverwriteTargets(sheet, plan.Edits, plan.SourceRange));
+            targets.AddRange(FindOverwriteTargets(sheet, plan.Edits, plan.SourceRange, plan.Destination));
         }
 
         return targets;
@@ -155,17 +174,21 @@ public static class TextToColumnsApplyPlanner
     public static IReadOnlyList<CellAddress> FindOverwriteTargets(
         Sheet sheet,
         IEnumerable<(CellAddress Address, Cell NewCell)> edits,
-        GridRange sourceRange)
+        GridRange sourceRange,
+        CellAddress? destination = null)
     {
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(edits);
 
         var conflicts = new List<CellAddress>();
         var seen = new HashSet<CellAddress>();
+        // Source cells are expected replacements only for an in-place split.
+        // A shifted destination can overwrite a different source row.
+        var inPlace = destination is null || destination.Value == sourceRange.Start;
         foreach (var (address, _) in edits)
         {
             if (!seen.Add(address) ||
-                IsOriginalSourceCell(address, sourceRange) ||
+                (inPlace && IsOriginalSourceCell(address, sourceRange)) ||
                 sheet.GetValue(address) is BlankValue)
             {
                 continue;
@@ -237,7 +260,8 @@ public static class TextToColumnsApplyPlanner
         ArgumentNullException.ThrowIfNull(split);
 
         var edits = new List<(CellAddress Address, Cell NewCell)>();
-        for (var row = range.Start.Row; row <= range.End.Row; row++)
+        var lastRow = LastContentRow(sheet, range);
+        for (var row = range.Start.Row; row <= lastRow; row++)
         {
             var sourceAddress = new CellAddress(sheet.Id, row, range.Start.Col);
             var cellValue = sheet.GetValue(sourceAddress);

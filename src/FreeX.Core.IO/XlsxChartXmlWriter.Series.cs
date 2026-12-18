@@ -257,6 +257,17 @@ internal static partial class XlsxChartXmlWriter
         ChartModel chart,
         ChartSeriesStripLayout layout)
     {
+        // A snapshot can retain the original row orientation while its series use independent formulas.
+        if (chart.EmbeddedSeriesData is { Count: > 0 } &&
+            chart.DataRange.RowCount <= (chart.FirstRowIsHeader ? 1u : 0u) &&
+            chart.VerbatimSeriesFormulas is { Count: > 0 } snapshotFormulas)
+        {
+            foreach (var index in snapshotFormulas.Where(entry => entry.ValFormula is not null)
+                         .Select(entry => entry.SeriesIndex).Distinct().OrderBy(index => index))
+                yield return (layout.FirstValueStrip, index);
+            yield break;
+        }
+
         if (HasAuthoritativeSeriesColumnMappings(chart, layout))
         {
             var mappedSeriesIndexes = new HashSet<int>();
@@ -596,12 +607,23 @@ internal static partial class XlsxChartXmlWriter
         XNamespace chartNs,
         string? verbatimTxFormula)
     {
-        var formula = verbatimTxFormula ?? GetSeriesNameOverrideFormula(metadataLookup, seriesIndex);
+        // Live stock strips are emitted in positional order. Imported price dimensions may
+        // have nonconsecutive XML indexes, which are the keys of the name overrides.
+        var volumeOffset = chart.StockSubtype is StockChartSubtype.VolumeHighLowClose or StockChartSubtype.VolumeOpenHighLowClose ? 1 : 0;
+        var pricePosition = seriesIndex - volumeOffset;
+        var nameIndex = chart.Type == ChartType.Stock && chart.VerbatimSeriesFormulas?.Any(entry => entry.ValFormula is not null) != true &&
+            pricePosition >= 0 && pricePosition < chart.StockPriceSeriesIndexes.Count
+            ? chart.StockPriceSeriesIndexes[pricePosition] : seriesIndex;
+        var formula = verbatimTxFormula ?? GetSeriesNameOverrideFormula(metadataLookup, nameIndex);
         if (formula is not null)
         {
+            var cachedName = chart.Type == ChartType.Stock
+                ? chart.EmbeddedSeriesData?.FirstOrDefault(entry => entry.SeriesIndex == nameIndex)?.SeriesName
+                : null;
+            var cache = string.IsNullOrEmpty(cachedName) ? null : BuildStrCacheXml([new TextValue(cachedName)], chartNs);
             return new XElement(chartNs + "tx",
                 new XElement(chartNs + "strRef",
-                    new XElement(chartNs + "f", formula)));
+                    new XElement(chartNs + "f", formula), cache));
         }
 
         // A chart drawn from cached values (EmbeddedSeriesData) whose series has a literal name and no
@@ -770,6 +792,25 @@ internal static partial class XlsxChartXmlWriter
         return new XElement(chartNs + "invertIfNegative", new XAttribute("val", invertIfNegative ? "1" : "0"));
     }
 
+    private static IEnumerable<(uint Strip, int Index)> GetXySeriesStripSequence(
+        ChartModel chart, ChartSeriesStripLayout layout, uint stride)
+    {
+        if (chart.EmbeddedSeriesData is { Count: > 0 } &&
+            chart.DataRange.RowCount <= (chart.FirstRowIsHeader ? 1u : 0u) &&
+            chart.VerbatimSeriesFormulas is { Count: > 0 } formulas)
+        {
+            foreach (var index in formulas.Where(entry => entry.ValFormula is not null)
+                         .Select(entry => entry.SeriesIndex).Distinct().OrderBy(index => index))
+                yield return (layout.FirstValueStrip, index);
+            yield break;
+        }
+
+        var first = layout.SeriesInRows ? chart.DataRange.Start.Row : chart.DataRange.Start.Col;
+        var indexInPlot = 0;
+        for (ulong strip = (ulong)first + 1; strip + stride - 1 <= layout.LastStrip; strip += stride)
+            yield return ((uint)strip, indexInPlot++);
+    }
+
     private static IEnumerable<XElement> BuildScatterChartSeries(
         ChartModel chart,
         Workbook workbook,
@@ -786,12 +827,10 @@ internal static partial class XlsxChartXmlWriter
         var xValueStrip = chart.SeriesInRows ? chart.DataRange.Start.Row : chart.DataRange.Start.Col;
         var xValueRange = FormatStripRange(layout, sheet.Name, xValueStrip);
 
-        var seriesIndex = 0;
-        for (var strip = xValueStrip + 1; strip <= layout.LastStrip; strip++)
+        foreach (var (strip, seriesIndex) in GetXySeriesStripSequence(chart, layout, 1))
         {
             if (includeSeries is not null && !includeSeries(seriesIndex))
             {
-                seriesIndex++;
                 continue;
             }
 
@@ -830,7 +869,6 @@ internal static partial class XlsxChartXmlWriter
                         yValueCache)),
                 ToSeriesSmoothXml(formatLookup, seriesIndex, chartNs),
                 ToRangeDataLabelsExtXml(metadataLookup, seriesIndex, chartNs));
-            seriesIndex++;
         }
     }
 
@@ -899,8 +937,6 @@ internal static partial class XlsxChartXmlWriter
     {
         var layout = GetSeriesStripLayout(chart);
         var xValueStrip = chart.SeriesInRows ? chart.DataRange.Start.Row : chart.DataRange.Start.Col;
-        if (layout.LastStrip - xValueStrip < 2)
-            yield break;
 
         var verbatimLookup = ChartSeriesVerbatimFormulaLookup.Create(chart);
         var formatLookup = ChartSeriesFormatLookup.Create(chart);
@@ -908,8 +944,7 @@ internal static partial class XlsxChartXmlWriter
         var metadataLookup = ChartSeriesMetadataLookup.Create(chart);
         var xValueRange = FormatStripRange(layout, sheet.Name, xValueStrip);
 
-        var seriesIndex = 0;
-        for (var yValueStrip = xValueStrip + 1; yValueStrip < layout.LastStrip; yValueStrip += 2)
+        foreach (var (yValueStrip, seriesIndex) in GetXySeriesStripSequence(chart, layout, 2))
         {
             var sizeStrip = yValueStrip + 1;
             var verbatim = GetVerbatimFormulas(verbatimLookup, seriesIndex);
@@ -957,7 +992,6 @@ internal static partial class XlsxChartXmlWriter
                         new XElement(chartNs + "f", sizeRange),
                         sizeCache)),
                 ToRangeDataLabelsExtXml(metadataLookup, seriesIndex, chartNs));
-            seriesIndex++;
         }
     }
 
@@ -1275,6 +1309,15 @@ internal static partial class XlsxChartXmlWriter
             format.BorderThemeColor,
             format.BorderColor,
             format.BorderThickness);
+        if (shapeProperties is not null)
+        {
+            var fillColor = shapeProperties.Element(drawingNs + "solidFill")?.Elements().FirstOrDefault();
+            var borderColor = shapeProperties.Element(drawingNs + "ln")?.Element(drawingNs + "solidFill")?.Elements().FirstOrDefault();
+            if (fillColor is not null && format.FillAlpha is { } fillAlpha)
+                XlsxDrawingColorAlpha.ApplyTo(fillColor, fillAlpha, drawingNs);
+            if (borderColor is not null && format.BorderAlpha is { } borderAlpha)
+                XlsxDrawingColorAlpha.ApplyTo(borderColor, borderAlpha, drawingNs);
+        }
         if (format.MarkerStyle is null && format.MarkerSize is null && shapeProperties is null)
             return null;
 
@@ -1300,6 +1343,8 @@ internal static partial class XlsxChartXmlWriter
             return null;
 
         var fill = ToSolidFill(point.FillThemeColor, point.FillColor, drawingNs);
+        if (fill is not null && point.FillAlpha is { } fillAlpha)
+            XlsxDrawingColorAlpha.ApplyTo(fill.Elements().First(), fillAlpha, drawingNs);
         return fill is null ? null : new XElement(chartNs + "spPr", fill);
     }
 
@@ -1314,9 +1359,12 @@ internal static partial class XlsxChartXmlWriter
             return null;
 
         var fill = ToSolidFill(format.StrokeThemeColor, format.StrokeColor, drawingNs);
+        if (fill is not null && format.StrokeAlpha is { } strokeAlpha)
+            XlsxDrawingColorAlpha.ApplyTo(fill.Elements().First(), strokeAlpha, drawingNs);
         var hasLineFormatting = fill is not null ||
             format.StrokeThickness is not null ||
-            format.DashStyle is not null;
+            format.DashStyle is not null ||
+            format.StrokeAlpha is not null;
 
         return !hasLineFormatting
             ? null
@@ -1383,6 +1431,17 @@ internal static partial class XlsxChartXmlWriter
         if (format.RawFillXml is { Length: > 0 } rawFillXml)
         {
             fill = XElement.Parse(rawFillXml);
+            if (format.FillAlpha is { } rawOpacity)
+            {
+                foreach (var color in fill.Descendants().Where(element =>
+                             element.Name.Namespace == drawingNs && element.Name.LocalName is
+                                 "srgbClr" or "schemeClr" or "sysClr" or "scrgbClr" or "hslClr" or "prstClr"))
+                {
+                    color.Elements().Where(child => child.Name.Namespace == drawingNs &&
+                        child.Name.LocalName is "alpha" or "alphaMod" or "alphaOff").Remove();
+                    XlsxDrawingColorAlpha.ApplyTo(color, rawOpacity, drawingNs);
+                }
+            }
         }
         else
         {
@@ -1395,9 +1454,12 @@ internal static partial class XlsxChartXmlWriter
         }
 
         var lineFill = ToSolidFill(format.StrokeThemeColor, format.StrokeColor, drawingNs);
+        if (lineFill is not null && format.StrokeAlpha is { } strokeAlpha)
+            XlsxDrawingColorAlpha.ApplyTo(lineFill.Elements().First(), strokeAlpha, drawingNs);
         var hasLineFormatting = lineFill is not null ||
             format.StrokeThickness is not null ||
             format.DashStyle is not null ||
+            format.StrokeAlpha is not null ||
             format.NoLine;
 
         return fill is null && !hasLineFormatting

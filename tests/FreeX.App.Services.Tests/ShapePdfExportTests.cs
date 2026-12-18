@@ -7,6 +7,37 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class ShapePdfExportTests
 {
+    [Theory]
+    [InlineData(50)]
+    [InlineData(100)]
+    [InlineData(150)]
+    public void PageSetup_DefaultShapeTextInsetsMatchScaledAuthoredInsets(int scale)
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.ScaleToFit = new WorksheetScaleToFit(scale, null, null);
+        var shape = new DrawingShapeModel { Anchor = new CellAddress(sheet.Id, 2, 2), ShapeText = "Label",
+            ShapeTextHAlign = DrawingShapeTextHAlign.Left, ShapeTextVAnchor = DrawingShapeTextVAnchor.Top };
+        sheet.DrawingShapes.Add(shape);
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, ActiveSheetIndex: 0));
+        var plan = PortablePdfExportPlanner.CreatePlan(print, workbook);
+        (double X, double Y) TextOrigin()
+        {
+            var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, plan).Pages.First().Ops;
+            var text = ops.OfType<PdfClipGroup>().Single().Ops.OfType<PdfRotationGroup>().Last()
+                .Ops.OfType<PdfClipGroup>().Single().Ops.OfType<PdfText>().Single();
+            return (text.X, text.Y);
+        }
+        var fallback = TextOrigin();
+        shape.ShapeTextInsets = new DrawingShapeTextInsets(38100, 38100, 38100, 38100);
+        var authored = TextOrigin();
+        fallback.X.Should().BeApproximately(authored.X, 0.01);
+        fallback.Y.Should().BeApproximately(authored.Y, 0.01);
+    }
+
     [Fact]
     public void PageSetup_ExportsClippedTransformedShapeAndOmitsNonprintingShape()
     {

@@ -127,6 +127,8 @@ public static class PdfContentPagePlacement
                         X = MapX(text.X),
                         Y = MapY(text.Y),
                         FontSize = MapLength(text.FontSize),
+                        StrokeWidth = MapLength(text.StrokeWidth),
+                        FillGradient = text.FillGradient is { } gradient ? MapGradient(gradient) : null,
                     };
                     break;
                 case PdfLine line:

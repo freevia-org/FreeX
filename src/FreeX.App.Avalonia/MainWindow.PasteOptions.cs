@@ -5,10 +5,13 @@ using Avalonia.Input;
 using Avalonia.Interactivity;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Free.Shared.AppServices;
 using Free.Shared.Ribbon;
 using Free.Shared.Ribbon.Avalonia;
 using FreeX.App.Presentation.QuickAnalysis;
+using FreeX.App.Presentation.Editing;
 using FreeX.App.Services;
+using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -17,6 +20,46 @@ namespace FreeX.App.Avalonia;
 // the paste another way (values, formulas, transpose, ...). Mirrors WPF's MainWindow.PasteOptions.
 public partial class MainWindow
 {
+    private sealed record PasteReplacementContext(
+        WorkbookSession Session, GridRange Range, CellAddress ActiveCell, long UndoVersion, SheetId[] SheetIds,
+        IPlatformClipboard Clipboard);
+
+    // Keep every read used by a replacement on the same captured clipboard contents.
+    private sealed class PasteReplacementClipboard : IPlatformClipboard
+    {
+        private readonly List<(PlatformClipboardReadRequest Request, PlatformClipboardReadResult<PlatformClipboardContent> Result)> _reads = [];
+
+        public async Task CaptureAsync(IPlatformClipboard source, PlatformClipboardReadRequest request)
+        {
+            _reads.Add((request, await source.ReadAsync(request)));
+        }
+
+        public ValueTask<PlatformClipboardReadResult<PlatformClipboardContent>> ReadAsync(
+            PlatformClipboardReadRequest request, CancellationToken cancellationToken = default)
+        {
+            foreach (var (saved, result) in _reads)
+                if (saved.IncludeText == request.IncludeText && saved.IncludeImage == request.IncludeImage &&
+                    saved.IncludeFiles == request.IncludeFiles && saved.CustomFormats.SequenceEqual(request.CustomFormats))
+                    return ValueTask.FromResult(result);
+            return ValueTask.FromResult(PlatformClipboardReadResult<PlatformClipboardContent>.Unavailable());
+        }
+
+        public ValueTask<PlatformClipboardWriteResult> WriteAsync(PlatformClipboardContent content, CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(PlatformClipboardWriteResult.Unavailable());
+
+        public ValueTask<PlatformClipboardWriteResult> ClearAsync(CancellationToken cancellationToken = default) =>
+            ValueTask.FromResult(PlatformClipboardWriteResult.Unavailable());
+    }
+
+    private bool CanContinuePasteReplacement(PasteReplacementContext? context) =>
+        context is null || ReferenceEquals(_session, context.Session) &&
+        _session.UndoStackVersion == context.UndoVersion &&
+        _session.SelectedRange == context.Range && _session.ActiveCell == context.ActiveCell &&
+        _session.GetCurrentGroupedEditSheetIds().SequenceEqual(context.SheetIds);
+
+    private bool CanContinueClipboardPaste(WorkbookSession session, PasteReplacementContext? replacement = null) =>
+        !_isOpening && !_isSaving && ReferenceEquals(_session, session) && CanContinuePasteReplacement(replacement);
+
     private readonly PasteOptionsTracker _pasteOptionsTracker = new();
     private bool _pasteOptionsKeysHooked;
     private bool _pasteOptionsCtrlAlone;
@@ -28,6 +71,7 @@ public partial class MainWindow
     {
         _pasteOptionsButton = null;
         if (_pasteOptionsTracker.Update(_session, _session.SelectedRange) is not { } range ||
+            !_session.CanReplaceLastPaste ||
             range.Start.Sheet != _session.ActiveSheet.Id ||
             !TryGetDisplayedCellBounds(viewport, range.End, showHeadings, zoomFactor, out var left, out var top, out var width, out var height))
         {
@@ -91,7 +135,8 @@ public partial class MainWindow
             range,
             viewport,
             showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
-            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0);
+            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
+            zoomFactor);
         var desiredLeft = anchor.X + (_pasteOptionsButton is null ? 0 : pasteOptionsWidth + 2);
         var desiredTop = anchor.Y;
         var button = new Button
@@ -105,11 +150,15 @@ public partial class MainWindow
             BorderBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xC6, 0xC6, 0xC6)),
             BorderThickness = new Thickness(1),
             Focusable = false,
-            Content = new TextBlock
+            // Draw the lightning symbol directly. Segoe UI Symbol is absent on macOS and
+            // emoji fallback can render the glyph in color or at a different baseline.
+            Content = new global::Avalonia.Controls.Shapes.Path
             {
-                Text = "⚡",
-                FontFamily = new FontFamily("Segoe UI Symbol"),
-                FontSize = 16,
+                Data = Geometry.Parse("M 9,0 L 2,9 L 7,9 L 6,16 L 14,6 L 9,6 L 11,0 Z"),
+                Fill = Brushes.Black,
+                Width = 14,
+                Height = 16,
+                Stretch = Stretch.Uniform,
                 HorizontalAlignment = global::Avalonia.Layout.HorizontalAlignment.Center,
                 VerticalAlignment = global::Avalonia.Layout.VerticalAlignment.Center,
             },
@@ -261,17 +310,94 @@ public partial class MainWindow
     }
 
     /// <summary>Replaces the paste the button belongs to with the chosen kind of paste.</summary>
-    internal void ApplyPasteOption(string ribbonCommandId, GridRange pastedRange)
+    internal void ApplyPasteOption(string ribbonCommandId, GridRange pastedRange) =>
+        RunGuarded(() => ApplyPasteOptionAsync(ribbonCommandId, pastedRange));
+
+    internal async Task ApplyPasteOptionAsync(string ribbonCommandId, GridRange pastedRange)
     {
-        if (_ribbonCommandRegistry?.TryGet(new RibbonCommandId(ribbonCommandId), out var command) != true || command is null)
+        if (_session.LastPasteRange != pastedRange)
+            return;
+        if (_ribbonCommandRegistry?.TryGet(new RibbonCommandId(ribbonCommandId), out _) != true)
+            return;
+
+        // Await the same paste handlers used by the ribbon so a failed clipboard read can restore
+        // the original paste. The ribbon bindings themselves launch these handlers without a Task.
+        Func<PasteReplacementContext, Task>? paste = ribbonCommandId switch
+        {
+            "Paste" => context => PasteClipboardTextCoreAsync(context),
+            "Paste Formulas" => context => PasteSpecialClipboardTextCoreAsync(PasteCellsMode.Formulas, default, "Formulas", false, context),
+            "Keep Source Column Widths" => context => PasteSpecialClipboardTextCoreAsync(PasteCellsMode.All, default, "Keep Source Column Widths", true, context),
+            "Transpose Paste" => context => PasteSpecialClipboardTextCoreAsync(PasteCellsMode.All, new PasteSpecialOptions(Transpose: true), "Transpose", false, context),
+            "Paste Values" => context => PasteSpecialClipboardTextCoreAsync(PasteCellsMode.Values, default, "Values", false, context),
+            "Values & Source Formatting" => context => PasteSpecialClipboardTextCoreAsync(PasteCellsMode.All, new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.ValuesAndSourceFormatting), "Values & Source Formatting", false, context),
+            "Paste Formatting" => context => PasteSpecialClipboardTextCoreAsync(PasteCellsMode.Formats, default, "Formatting", false, context),
+            "Paste Link" => context => PasteLinkFromClipboardCoreAsync("Paste Link", context),
+            "Picture" => context => PastePictureFromClipboardCoreAsync("Picture", false, context),
+            "Linked Picture" => context => PastePictureFromClipboardCoreAsync("Linked Picture", true, context),
+            _ => null,
+        };
+        if (paste is null)
+            return;
+
+        var session = _session;
+        var beforeRange = session.SelectedRange;
+        var beforeCell = session.ActiveCell;
+        var beforeVersion = session.UndoStackVersion;
+        var beforeSheets = session.GetCurrentGroupedEditSheetIds().ToArray();
+        var clipboard = new PasteReplacementClipboard();
+        if (ribbonCommandId is "Paste Link" or "Picture" or "Linked Picture")
+        {
+            await clipboard.CaptureAsync(_platformClipboard, PlatformClipboardReadRequest.Text);
+        }
+        else
+        {
+            if (_drawingClipboardWrite is { } pendingCopy)
+                await pendingCopy;
+            await clipboard.CaptureAsync(_platformClipboard, WorkbookClipboardSession.PasteReadRequest);
+            await clipboard.CaptureAsync(_platformClipboard, new PlatformClipboardReadRequest(
+                CustomFormats: [HtmlClipboardFormat, HtmlWindowsClipboardFormat]));
+            if (ribbonCommandId == "Paste")
+            {
+                var observation = WorkbookClipboardSession.Observe(await clipboard.ReadAsync(WorkbookClipboardSession.PasteReadRequest));
+                if (session.ShouldPreferExternalClipboardImage(observation.Text))
+                    await clipboard.CaptureAsync(_platformClipboard, PlatformClipboardReadRequest.Image);
+            }
+        }
+
+        if (!ReferenceEquals(_session, session) || session.UndoStackVersion != beforeVersion ||
+            session.SelectedRange != beforeRange || session.ActiveCell != beforeCell ||
+            !session.GetCurrentGroupedEditSheetIds().SequenceEqual(beforeSheets) ||
+            session.LastPasteRange != pastedRange || _isOpening || _isSaving)
             return;
 
         _pasteOptionsTracker.Dismiss();
-        var undo = _session.UndoLastEdit();
+        var undo = session.UndoLastPasteForOptions();
         if (!undo.Success)
+        {
+            RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+            ShowEditIssue(undo.ErrorMessage ?? UiText.Get("MainLoc_PasteSpecialFailed"));
             return;
+        }
 
-        _session.SelectRange(pastedRange);
-        command.Execute(RibbonCommandContext.Empty);
+        session.SelectRange(pastedRange);
+        var undoVersion = session.UndoStackVersion;
+        var context = new PasteReplacementContext(session, session.SelectedRange, session.ActiveCell, undoVersion,
+            session.GetCurrentGroupedEditSheetIds().ToArray(), clipboard);
+        RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+        try
+        {
+            await paste(context);
+        }
+        finally
+        {
+            // A failed paste leaves the undo stack at this version. Restore only if no other
+            // workbook edit occurred while the clipboard operation was pending.
+            if (ReferenceEquals(_session, session) && session.UndoStackVersion == undoVersion && session.CanRedo)
+            {
+                var restored = session.RedoLastEdit();
+                if (restored.Success)
+                    RefreshShell(_statusText.Text ?? UiText.Get("MainLoc_Ready"));
+            }
+        }
     }
 }

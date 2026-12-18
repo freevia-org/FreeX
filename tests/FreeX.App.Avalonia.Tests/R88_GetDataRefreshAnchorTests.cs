@@ -29,6 +29,48 @@ public sealed class R88_GetDataRefreshAnchorTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task RefreshImportedData_PreservesLeadingBlanksAndClearsEmptyFields() =>
+        Session.Dispatch(async () =>
+        {
+            var path = Path.Combine(Path.GetTempPath(), $"freex-getdata-blanks-{Guid.NewGuid():N}.csv");
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("Blanks");
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SelectCell(new CellAddress(sheet.Id, 4, 3));
+                var options = new ImportDataOptions
+                {
+                    Delimiter = ImportDelimiterKind.Comma,
+                    Destination = ImportDestinationKind.CurrentSheet,
+                };
+                File.WriteAllText(path, "1,2\r\n3,4\r\n");
+                InvokeTryImportFromText(window, path, "1,2\r\n3,4\r\n", options).Should().BeTrue();
+                File.WriteAllText(path, ",20\r\n,40\r\n");
+                await InvokePrivateTaskAsync(window, "RefreshImportedDataAsync");
+                sheet.GetValue(4, 3).Should().Be(BlankValue.Instance);
+                sheet.GetValue(4, 4).Should().Be(new NumberValue(20));
+                sheet.GetValue(5, 3).Should().Be(BlankValue.Instance);
+                sheet.GetValue(5, 4).Should().Be(new NumberValue(40));
+                File.WriteAllText(path, "");
+                await InvokePrivateTaskAsync(window, "RefreshImportedDataAsync");
+                sheet.GetValue(4, 4).Should().Be(BlankValue.Instance);
+                sheet.GetValue(5, 4).Should().Be(BlankValue.Instance);
+                File.WriteAllText(path, ",50\r\n");
+                await InvokePrivateTaskAsync(window, "RefreshImportedDataAsync");
+                sheet.GetValue(4, 3).Should().Be(BlankValue.Instance);
+                sheet.GetValue(4, 4).Should().Be(new NumberValue(50));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+                File.Delete(path);
+            }
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
     public Task RefreshImportedData_AfterSelectionMoves_ReimportsAtOriginalAnchorNotCurrentSelection() =>
         Session.Dispatch(async () =>
         {
@@ -50,6 +92,16 @@ public sealed class R88_GetDataRefreshAnchorTests
                 };
 
                 InvokeTryImportFromText(window, path, "11,22\r\n33,44\r\n", options).Should().BeTrue();
+                var identity = new WorkbookFileAccessIdentity(path, "macos-security-scoped-bookmark", "test-bookmark");
+                var sourceField = typeof(MainWindow).GetField("_lastImportSource", BindingFlags.NonPublic | BindingFlags.Instance)!;
+                var source = sourceField.GetValue(window)!;
+                source.GetType().GetProperty("AccessIdentity")!.SetValue(source, identity);
+                void AssertBookmarkRetained()
+                {
+                    var current = sourceField.GetValue(window)!;
+                    current.GetType().GetProperty("AccessIdentity")!.GetValue(current).Should().BeSameAs(identity);
+                }
+
                 sheet.GetValue(new CellAddress(sheet.Id, 2, 2)).Should().Be(new NumberValue(11));
                 sheet.GetValue(new CellAddress(sheet.Id, 2, 3)).Should().Be(new NumberValue(22));
 
@@ -62,6 +114,7 @@ public sealed class R88_GetDataRefreshAnchorTests
                 File.WriteAllText(path, "99,88\r\n77,66\r\n");
 
                 await InvokePrivateTaskAsync(window, "RefreshImportedDataAsync");
+                AssertBookmarkRetained();
 
                 // Refreshed data must land back at the original anchor (B2:C3), updated in place...
                 sheet.GetValue(new CellAddress(sheet.Id, 2, 2)).Should().Be(new NumberValue(99),
@@ -76,6 +129,7 @@ public sealed class R88_GetDataRefreshAnchorTests
 
                 File.WriteAllText(path, "100\r\n");
                 await InvokePrivateTaskAsync(window, "RefreshImportedDataAsync");
+                AssertBookmarkRetained();
                 sheet.GetValue(new CellAddress(sheet.Id, 2, 2)).Should().Be(new NumberValue(100));
                 sheet.GetValue(new CellAddress(sheet.Id, 2, 3)).Should().Be(BlankValue.Instance);
                 sheet.GetValue(new CellAddress(sheet.Id, 3, 2)).Should().Be(BlankValue.Instance);
@@ -89,6 +143,59 @@ public sealed class R88_GetDataRefreshAnchorTests
             finally
             {
                 File.Delete(path);
+            }
+            return true;
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task RefreshAll_UpdatesEveryDestinationAndReplacesTheSourceAtTheSameAnchor() =>
+        Session.Dispatch(async () =>
+        {
+            var root = Path.Combine(Path.GetTempPath(), $"freex-refresh-all-{Guid.NewGuid():N}");
+            Directory.CreateDirectory(root);
+            var first = Path.Combine(root, "first.csv");
+            var second = Path.Combine(root, "second.csv");
+            var replacement = Path.Combine(root, "replacement.csv");
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RefreshAll");
+                window.Session.SelectSheet(sheet.Id);
+                var options = new ImportDataOptions
+                {
+                    Delimiter = ImportDelimiterKind.Comma, Destination = ImportDestinationKind.CurrentSheet
+                };
+                File.WriteAllText(first, "1,2\r\n3,4");
+                File.WriteAllText(second, "5,6");
+                File.WriteAllText(replacement, "7,8");
+                window.Session.SelectCell(new CellAddress(sheet.Id, 1, 1));
+                InvokeTryImportFromText(window, first, "1,2\r\n3,4", options).Should().BeTrue();
+                window.Session.SelectCell(new CellAddress(sheet.Id, 5, 1));
+                InvokeTryImportFromText(window, second, "5,6", options).Should().BeTrue();
+                window.Session.SelectCell(new CellAddress(sheet.Id, 1, 1));
+                InvokeTryImportFromText(window, replacement, "7,8", options).Should().BeTrue();
+
+                var reads = new List<string>();
+                await window.RefreshImportedDataFromPathAsync(path =>
+                {
+                    reads.Add(path);
+                    var text = path == replacement ? "70,80" : path == second ? "50,60" : throw new InvalidOperationException();
+                    return Task.FromResult(new FileByteReadResult(FileByteReadOutcome.Succeeded, Encoding.UTF8.GetBytes(text)));
+                });
+
+                reads.Should().BeEquivalentTo(new[] { replacement, second });
+                sheet.GetValue(1, 1).Should().Be(new NumberValue(70));
+                sheet.GetValue(1, 2).Should().Be(new NumberValue(80));
+                sheet.GetValue(2, 1).Should().Be(BlankValue.Instance);
+                sheet.GetValue(2, 2).Should().Be(BlankValue.Instance);
+                sheet.GetValue(5, 1).Should().Be(new NumberValue(50));
+                sheet.GetValue(5, 2).Should().Be(new NumberValue(60));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+                Directory.Delete(root, recursive: true);
             }
             return true;
         }, CancellationToken.None);
@@ -195,6 +302,42 @@ public sealed class R88_GetDataRefreshAnchorTests
             {
                 File.Delete(path);
             }
+        }, CancellationToken.None);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task RefreshImportedData_AfterSaveAndReopen_RestoresAnchorAndOptions(bool xlsx) =>
+        Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("SavedImports");
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SelectCell(new CellAddress(sheet.Id, 4, 3));
+                var options = new ImportDataOptions { Delimiter = ImportDelimiterKind.Pipe, Encoding = ImportEncodingKind.Utf8 };
+                InvokeTryImportFromText(window, "/data/source.txt", "1|2\n3|4", options).Should().BeTrue();
+                FreeX.Core.IO.IFileAdapter adapter = xlsx ? new FreeX.Core.IO.XlsxFileAdapter() : new FreeX.Core.IO.NativeJsonAdapter();
+                using var stream = new MemoryStream();
+                adapter.Save(window.Session.Workbook, stream);
+                stream.Position = 0;
+                var loaded = adapter.Load(stream);
+                window.ReplaceSession(new WorkbookSessionFactory().Create(
+                    new StartupWorkbookLoadResult(loaded, "Saved", "", false), 600, 800, includeObjects: true));
+                var restored = loaded.GetSheet("SavedImports")!;
+                await window.RefreshImportedDataFromPathAsync(_ => Task.FromResult(
+                    new FileByteReadResult(FileByteReadOutcome.Succeeded, Encoding.UTF8.GetBytes("9|8"))));
+                restored.GetValue(4, 3).Should().Be(new NumberValue(9));
+                restored.GetValue(4, 4).Should().Be(new NumberValue(8));
+                restored.GetValue(5, 3).Should().Be(BlankValue.Instance);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
         }, CancellationToken.None);
 
     private static bool InvokeTryImportFromText(

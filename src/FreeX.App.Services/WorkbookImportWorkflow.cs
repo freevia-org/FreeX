@@ -186,7 +186,8 @@ public static class WorkbookImportWorkflow
         SheetId targetSheetId,
         CellAddress destination,
         Func<ImportSheetCommand, WorkbookCellEditResult> executeCommand,
-        (uint RowCount, uint ColCount)? previousExtent = null)
+        (uint RowCount, uint ColCount)? previousExtent = null,
+        bool preserveSourceOrigin = false)
     {
         ArgumentNullException.ThrowIfNull(imported);
         ArgumentNullException.ThrowIfNull(executeCommand);
@@ -204,7 +205,8 @@ public static class WorkbookImportWorkflow
             targetSheetId,
             destination,
             imported.Sheets[0],
-            previousExtent));
+            previousExtent,
+            preserveSourceOrigin));
         if (!outcome.Success)
         {
             return new WorkbookImportExecutionResult(

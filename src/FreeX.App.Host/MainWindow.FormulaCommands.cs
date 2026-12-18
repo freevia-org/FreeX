@@ -637,6 +637,11 @@ public partial class MainWindow
                 {
                     _session.RecalculateActiveSheet();
                     InvalidateNavigationCaches();
+                },
+                () =>
+                {
+                    _session.RecalculateWorkbookExceptDataTables();
+                    InvalidateNavigationCaches();
                 }));
 
     private void ExecuteCalculationAction(CalculationCommandAction action)

@@ -7,6 +7,21 @@ namespace FreeX.App.Presentation.Tests.DrawingUI;
 
 public sealed class TextBoxInlineEditSessionTests
 {
+    [Fact]
+    public void ShapeSession_NormalizesLineEndingsAndBuildsFormattingPreservingCommand()
+    {
+        var shape = new DrawingShapeModel { ShapeText = "First\nSecond" };
+        var session = new TextBoxInlineEditSession();
+        session.BeginShape(shape);
+        session.EditingShapeId.Should().Be(shape.Id);
+        session.CreateCommitPlan(SheetId.New(), "First\r\nSecond")!.TextChanged.Should().BeFalse();
+        var plan = session.CreateCommitPlan(SheetId.New(), "First\r\nChanged")!;
+        plan.Text.Should().Be("First\nChanged");
+        plan.Command.Should().BeOfType<SetDrawingShapeTextCommand>();
+        session.Complete();
+        session.EditingShapeId.Should().BeNull();
+    }
+
     private sealed class TestCommandContext(Workbook workbook) : ICommandContext
     {
         public Workbook Workbook { get; } = workbook;

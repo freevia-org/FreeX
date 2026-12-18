@@ -69,9 +69,47 @@ public sealed class WorkbookSessionWorksheetStructureTests
         result.Operation.Should().Be(WorkbookWorksheetStructureOperation.InsertCellsShiftRight);
         result.ViewportRowDelta.Should().Be(0);
         result.ViewportColumnDelta.Should().Be(0);
-        result.InvalidatesFormulaTraceArrows.Should().BeFalse();
+        result.InvalidatesFormulaTraceArrows.Should().BeTrue();
         session.SelectedRange.Should().Be(range);
         sheet.GetCell(2, 3)!.Value.Should().Be(new NumberValue(7));
+    }
+
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public void CellShifts_InvalidateFormulaTraceCoordinates(bool insert, bool horizontal)
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(120, 160);
+        var sheet = session.ActiveSheet;
+        var address = new CellAddress(sheet.Id, 2, 2);
+        sheet.SetCell(address, new NumberValue(7));
+        session.SelectCell(address);
+        var result = insert
+            ? session.InsertSelectedCells(horizontal ? InsertCellsShiftDirection.Right : InsertCellsShiftDirection.Down)
+            : session.DeleteSelectedCells(horizontal ? DeleteCellsShiftDirection.Left : DeleteCellsShiftDirection.Up);
+        result.Success.Should().BeTrue();
+        result.InvalidatesFormulaTraceArrows.Should().BeTrue();
+        var undo = session.UndoLastEdit();
+        undo.Success.Should().BeTrue();
+        undo.InvalidatesFormulaTraceArrows.Should().BeTrue();
+        var redo = session.RedoLastEdit();
+        redo.Success.Should().BeTrue();
+        redo.InvalidatesFormulaTraceArrows.Should().BeTrue();
+    }
+
+    [Fact]
+    public void OrdinaryEditHistory_DoesNotInvalidateTraceCoordinates()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(120, 160);
+        session.CommitCellText("42").Success.Should().BeTrue();
+        var undo = session.UndoLastEdit();
+        undo.Success.Should().BeTrue();
+        undo.InvalidatesFormulaTraceArrows.Should().BeFalse();
+        var redo = session.RedoLastEdit();
+        redo.Success.Should().BeTrue();
+        redo.InvalidatesFormulaTraceArrows.Should().BeFalse();
     }
 
     private static void SelectRow(WorkbookSession session, uint row)

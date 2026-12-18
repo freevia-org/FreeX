@@ -20,8 +20,9 @@ public static class FreeXStatusBarRendererPlanner
         ArgumentNullException.ThrowIfNull(textProvider);
 
         var statusBarViewMode = WorksheetViewModeUiStatePlanner.ToStatusBarViewMode(viewMode);
-        return stats.IsEmpty
-            ? StatusBarDisplayModelBuilder.Ready(statusBarViewMode, zoomPercent, readyText)
+        return stats.IsEmpty || isSingleCellSelection
+            ? StatusBarDisplayModelBuilder.Ready(statusBarViewMode, zoomPercent, readyText) with
+                { IsSingleCellSelection = isSingleCellSelection }
             : StatusBarDisplayModelBuilder.Stats(
                 statusBarViewMode,
                 zoomPercent,

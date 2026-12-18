@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Xml.Linq;
 using Free.Shared.Localization;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -69,12 +71,22 @@ public static class ChartFormatPanePlanner
     public const string RowLabelPosition = "labelPosition";
     public const string RowShowLabels = "showLabels";
     public const string RowLabelFontSize = "labelFontSize";
+    public const string RowCategoryLabelAlignment = "categoryLabelAlignment";
+    public const string RowCategoryLabelOffset = "categoryLabelOffset";
+    public const string RowCategoryLabelInterval = "categoryLabelInterval";
+    public const string RowCategoryTickInterval = "categoryTickInterval";
     public const string RowGridlines = "gridlines";
     public const string RowMinimum = "minimum";
     public const string RowMaximum = "maximum";
     public const string RowMajorUnit = "majorUnit";
     public const string RowLogScale = "logScale";
     public const string RowResetBounds = "resetBounds";
+    public const string RowAxisCrosses = "axisCrosses";
+    public const string RowAxisCrossesAt = "axisCrossesAt";
+    public const string RowAxisReverseOrder = "axisReverseOrder";
+    public const string RowDisplayUnit = "displayUnit";
+    public const string RowCustomDisplayUnit = "customDisplayUnit";
+    public const string RowShowDisplayUnitLabel = "showDisplayUnitLabel";
     public const string RowBorderThickness = "borderThickness";
     public const string RowShowTrendline = "showTrendline";
     public const string RowTrendlineEquation = "trendlineEquation";
@@ -83,6 +95,8 @@ public static class ChartFormatPanePlanner
     public const string RowErrorBarCaps = "errorBarCaps";
     public const string RowSeriesFillColor = "seriesFillColor";
     public const string RowSeriesLineColor = "seriesLineColor";
+    public const string RowSeriesFillTransparency = "seriesFillTransparency";
+    public const string RowSeriesLineTransparency = "seriesLineTransparency";
     public const string RowSeriesLineWidth = "seriesLineWidth";
     public const string RowSeriesDashStyle = "seriesDashStyle";
     public const string RowSeriesMarkerStyle = "seriesMarkerStyle";
@@ -146,6 +160,9 @@ public static class ChartFormatPanePlanner
                 break;
             case ChartElementKind.SecondaryAxisTitle:
                 rows.Add(Text(RowText, "ChartFormatPane_AxisTitleText", chart.SecondaryAxisTitle));
+                rows.Add(Number(RowFontSize, "ChartFormatPane_FontSize",
+                    ChartAxisTitleStyle.FontSize(chart, horizontal: false, secondary: true)));
+                rows.Add(Button(RowResetPosition, "ChartFormatPane_ResetPosition"));
                 break;
             case ChartElementKind.CategoryAxis:
             case ChartElementKind.ValueAxis:
@@ -225,6 +242,7 @@ public static class ChartFormatPanePlanner
                     ChartElementKind.ChartTitle => new ChartLayoutOptions(ChartTitleFontSize: size),
                     ChartElementKind.Legend or ChartElementKind.LegendEntry => new ChartLayoutOptions(LegendFontSize: size),
                     ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle => new ChartLayoutOptions(AxisTitleFontSize: size),
+                    ChartElementKind.SecondaryAxisTitle => new ChartLayoutOptions { SecondaryAxisTitleFontSize = size },
                     _ => null,
                 };
             case RowResetPosition:
@@ -233,6 +251,7 @@ public static class ChartFormatPanePlanner
                     ChartElementKind.ChartTitle => new ChartLayoutOptions { ClearManualLayouts = ChartManualLayoutTargets.Title },
                     ChartElementKind.Legend or ChartElementKind.LegendEntry => new ChartLayoutOptions { ClearManualLayouts = ChartManualLayoutTargets.Legend },
                     ChartElementKind.PlotArea => new ChartLayoutOptions { ClearManualLayouts = ChartManualLayoutTargets.PlotArea },
+                    ChartElementKind.SecondaryAxisTitle => new ChartLayoutOptions { ClearManualLayouts = ChartManualLayoutTargets.SecondaryAxisTitle },
                     ChartElementKind.CategoryAxisTitle or ChartElementKind.ValueAxisTitle => new ChartLayoutOptions
                     {
                         ClearManualLayouts = horizontal ? ChartManualLayoutTargets.XAxisTitle : ChartManualLayoutTargets.YAxisTitle,
@@ -277,9 +296,20 @@ public static class ChartFormatPanePlanner
                 return TryInteger(value, 0, 240, out var perspective) ? new ChartLayoutOptions { ThreeDPerspective = perspective } : null;
             case RowShowLabels:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisLabels: on) : new ChartLayoutOptions(ShowYAxisLabels: on);
+            case RowCategoryLabelAlignment:
+                return Enum.TryParse<ChartAxisLabelAlignment>(value, out var alignment) && Enum.IsDefined(alignment) && value == alignment.ToString()
+                    ? new ChartLayoutOptions { XAxisLabelAlignment = alignment } : null;
+            case RowCategoryLabelInterval:
+                return TryInteger(value, 0, int.MaxValue, out var labelInterval) ? new ChartLayoutOptions(XAxisLabelSkip: labelInterval) : null;
+            case RowCategoryTickInterval:
+                return TryInteger(value, 0, int.MaxValue, out var tickInterval) ? new ChartLayoutOptions(XAxisTickMarkSkip: tickInterval) : null;
+            case RowCategoryLabelOffset:
+                return TryInteger(value, 0, 1000, out var offset) ? new ChartLayoutOptions(XAxisLabelOffset: offset) : null;
             case RowLabelFontSize:
                 return TryNumber(value, 6, 72, out var labelSize)
-                    ? horizontal ? new ChartLayoutOptions(XAxisLabelFontSize: labelSize) : new ChartLayoutOptions(YAxisLabelFontSize: labelSize)
+                    ? element.Kind == ChartElementKind.SecondaryValueAxis
+                        ? new ChartLayoutOptions { SecondaryAxisLabelFontSize = labelSize }
+                        : horizontal ? new ChartLayoutOptions(XAxisLabelFontSize: labelSize) : new ChartLayoutOptions(YAxisLabelFontSize: labelSize)
                     : null;
             case RowGridlines:
                 return horizontal ? new ChartLayoutOptions(ShowXAxisMajorGridlines: on) : new ChartLayoutOptions(ShowYAxisMajorGridlines: on);
@@ -305,6 +335,77 @@ public static class ChartFormatPanePlanner
                 return element.Kind == ChartElementKind.SecondaryValueAxis
                     ? new ChartLayoutOptions { SecondaryAxisLogScale = on }
                     : horizontal ? new ChartLayoutOptions(XAxisLogScale: on) : new ChartLayoutOptions(YAxisLogScale: on);
+            case RowAxisCrosses:
+            case RowAxisCrossesAt:
+            case RowAxisReverseOrder:
+            {
+                if (element.Kind is not (ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or
+                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines))
+                    return null;
+                var secondary = element.Kind == ChartElementKind.SecondaryValueAxis;
+                var current = ChartAxisPositionSettings.Read(chart, horizontal, secondary);
+                ChartAxisPositionSettings next;
+                if (rowId == RowAxisCrosses)
+                {
+                    if (!Enum.TryParse<ChartAxisCrosses>(value, out var crosses) || !Enum.IsDefined(crosses) || value != crosses.ToString())
+                        return null;
+                    next = current with
+                    {
+                        Crosses = crosses,
+                        CrossesAt = crosses == ChartAxisCrosses.Custom
+                            ? current.CrossesAt ?? (secondary ? chart.YAxisCrossesAt : null) ??
+                              ((element.Kind is ChartElementKind.CategoryAxis or ChartElementKind.CategoryGridlines) && !chart.XAxisIsDateAxis ? 1 : 0)
+                            : null,
+                    };
+                }
+                else if (rowId == RowAxisCrossesAt)
+                {
+                    if (!TryNumber(value, double.MinValue, double.MaxValue, out var crossing))
+                        return null;
+                    next = current with { Crosses = ChartAxisCrosses.Custom, CrossesAt = crossing };
+                }
+                else
+                    next = current with { ReverseOrder = on };
+
+                return secondary ? new ChartLayoutOptions { SecondaryAxisPosition = next }
+                    : horizontal ? new ChartLayoutOptions { XAxisPosition = next }
+                    : new ChartLayoutOptions { YAxisPosition = next };
+            }
+            case RowDisplayUnit:
+            case RowCustomDisplayUnit:
+            case RowShowDisplayUnitLabel:
+            {
+                if (element.Kind is not (ChartElementKind.CategoryAxis or ChartElementKind.ValueAxis or
+                    ChartElementKind.SecondaryValueAxis or ChartElementKind.CategoryGridlines or ChartElementKind.ValueGridlines))
+                    return null;
+                var secondary = element.Kind == ChartElementKind.SecondaryValueAxis;
+                var current = ChartAxisDisplayUnitSettings.Read(chart, horizontal, secondary);
+                ChartAxisDisplayUnitSettings next;
+                if (rowId == RowDisplayUnit)
+                {
+                    if (value == "Auto")
+                        next = new(null, null, false);
+                    else if (value == "Custom")
+                        next = current with { Unit = null, CustomUnit = current.CustomUnit ?? 1000 };
+                    else if (Enum.TryParse<ChartAxisDisplayUnit>(value, out var displayUnit) &&
+                             Enum.IsDefined(displayUnit) && value == displayUnit.ToString())
+                        next = current with { Unit = displayUnit, CustomUnit = null };
+                    else
+                        return null;
+                }
+                else if (rowId == RowCustomDisplayUnit)
+                {
+                    if (!TryNumber(value, double.Epsilon, double.MaxValue, out var custom))
+                        return null;
+                    next = current with { Unit = null, CustomUnit = custom };
+                }
+                else
+                    next = current with { ShowLabel = on };
+
+                return secondary ? new ChartLayoutOptions { SecondaryAxisDisplayUnits = next }
+                    : horizontal ? new ChartLayoutOptions { XAxisDisplayUnits = next }
+                    : new ChartLayoutOptions { YAxisDisplayUnits = next };
+            }
             case RowResetBounds:
                 return element.Kind == ChartElementKind.SecondaryValueAxis
                     ? new ChartLayoutOptions { ClearSecondaryAxisBounds = true }
@@ -317,6 +418,8 @@ public static class ChartFormatPanePlanner
                 return new ChartLayoutOptions(ShowTrendlineRSquared: on) { TrendlineTargetSeriesIndex = TargetSeries(element) };
             case RowSeriesFillColor:
             case RowSeriesLineColor:
+            case RowSeriesFillTransparency:
+            case RowSeriesLineTransparency:
             case RowSeriesLineWidth:
             case RowSeriesDashStyle:
             case RowSeriesMarkerStyle:
@@ -446,8 +549,11 @@ public static class ChartFormatPanePlanner
             return;
 
         var input = ChartSeriesFormatPlanner.Read(chart, element.SeriesIndex);
+        var format = chart.SeriesFormats.FirstOrDefault(item => item.SeriesIndex == element.SeriesIndex);
         rows.Add(Text(RowSeriesFillColor, "ChartFormatPane_SeriesFillColor", FormatHex(input.FillColor)));
+        rows.Add(Number(RowSeriesFillTransparency, "ChartFormatPane_SeriesFillTransparency", ToTransparency(format?.FillAlpha)));
         rows.Add(Text(RowSeriesLineColor, "ChartFormatPane_SeriesLineColor", FormatHex(input.StrokeColor)));
+        rows.Add(Number(RowSeriesLineTransparency, "ChartFormatPane_SeriesLineTransparency", ToTransparency(format?.StrokeAlpha)));
         rows.Add(Number(RowSeriesLineWidth, "ChartFormatPane_SeriesLineWidth", input.StrokeThickness));
         rows.Add(new ChartFormatPaneRow(
             RowSeriesDashStyle,
@@ -468,7 +574,8 @@ public static class ChartFormatPanePlanner
 
         if (ChartTypeSupport.SupportsTrendlines(chart.Type))
             rows.Add(Toggle(RowShowTrendline, "ChartFormatPane_ShowTrendline", chart.ResolveTrendline(element.SeriesIndex) is not null));
-        rows.Add(Toggle(RowShowErrorBars, "ChartFormatPane_ShowErrorBars", chart.ResolveErrorBars(element.SeriesIndex) is not null));
+        if (ChartTypeSupport.SupportsErrorBars(chart.Type))
+            rows.Add(Toggle(RowShowErrorBars, "ChartFormatPane_ShowErrorBars", chart.ResolveErrorBars(element.SeriesIndex) is not null));
     }
 
     private static ChartLayoutOptions? PlanSeriesFormat(ChartModel chart, ChartElementRef element, string rowId, string value)
@@ -478,6 +585,59 @@ public static class ChartFormatPanePlanner
 
         var input = ChartSeriesFormatPlanner.Read(chart, element.SeriesIndex);
         value = value.Trim();
+        if (rowId is RowSeriesFillTransparency or RowSeriesLineTransparency)
+        {
+            double? opacity = null;
+            if (value.Length > 0)
+            {
+                if (!TryNumber(value, 0, 100, out var transparency))
+                    return null;
+                opacity = 1 - transparency / 100;
+            }
+
+            var formats = chart.SeriesFormats.ToList();
+            var index = formats.FindIndex(item => item.SeriesIndex == element.SeriesIndex);
+            var current = index >= 0 ? formats[index] : new ChartSeriesFormat(element.SeriesIndex);
+            var updated = rowId == RowSeriesFillTransparency
+                ? current with { FillAlpha = opacity }
+                : current with { StrokeAlpha = opacity };
+            if (rowId == RowSeriesFillTransparency && current.RawFillXml is { Length: > 0 } rawFill)
+            {
+                try
+                {
+                    var xml = XElement.Parse(rawFill);
+                    xml.Descendants().Where(node => node.Name.NamespaceName == "http://schemas.openxmlformats.org/drawingml/2006/main" &&
+                        node.Name.LocalName is "alpha" or "alphaMod" or "alphaOff").Remove();
+                    updated = updated with { RawFillXml = xml.ToString(SaveOptions.DisableFormatting) };
+                }
+                catch (System.Xml.XmlException)
+                {
+                    return null;
+                }
+            }
+            // DrawingML stores opacity on a color. Materialize the inherited color when
+            // needed so an opacity-only edit survives XLSX export.
+            if (opacity is not null && rowId == RowSeriesFillTransparency &&
+                current.FillColor is null && current.FillThemeColor is null && !current.NoFill && current.RawFillXml is null)
+                updated = updated with
+                {
+                    FillColor = current.StrokeColor,
+                    FillThemeColor = current.StrokeThemeColor ??
+                        (current.StrokeColor is null ? ChartStylePlanner.GetSeriesPaletteReference(element.SeriesIndex) : null)
+                };
+            if (opacity is not null && rowId == RowSeriesLineTransparency &&
+                current.StrokeColor is null && current.StrokeThemeColor is null && !current.NoLine)
+                updated = updated with
+                {
+                    StrokeColor = current.FillColor,
+                    StrokeThemeColor = current.FillThemeColor ??
+                        (current.FillColor is null ? ChartStylePlanner.GetSeriesPaletteReference(element.SeriesIndex) : null)
+                };
+            if (updated == current) return null;
+            if (index >= 0) formats[index] = updated;
+            else formats.Add(updated);
+            return new ChartLayoutOptions(SeriesFormats: formats);
+        }
         switch (rowId)
         {
             case RowSeriesFillColor:
@@ -572,7 +732,16 @@ public static class ChartFormatPanePlanner
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
         rows.Add(Toggle(RowShowLabels, "ChartFormatPane_ShowAxisLabels", horizontal ? chart.ShowXAxisLabels : chart.ShowYAxisLabels));
         rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize", horizontal ? chart.XAxisLabelFontSize : chart.YAxisLabelFontSize));
+        if (element.Kind == ChartElementKind.CategoryAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble) && !chart.XAxisIsDateAxis)
+        {
+            rows.Add(new ChartFormatPaneRow(RowCategoryLabelAlignment, "ChartFormatPane_CategoryLabelAlignment",
+                ChartFormatRowKind.Choice, chart.XAxisLabelAlignment.ToString(), CategoryAlignmentChoices));
+            rows.Add(Number(RowCategoryLabelOffset, "ChartFormatPane_CategoryLabelOffset", chart.XAxisLabelOffset));
+            rows.Add(Number(RowCategoryLabelInterval, "ChartFormatPane_CategoryLabelInterval", chart.XAxisLabelSkip));
+            rows.Add(Number(RowCategoryTickInterval, "ChartFormatPane_CategoryTickInterval", chart.XAxisTickMarkSkip));
+        }
         rows.Add(Toggle(RowGridlines, "ChartFormatPane_MajorGridlines", horizontal ? chart.ShowXAxisMajorGridlines : chart.ShowYAxisMajorGridlines));
+        AddPositionRows(rows, ChartAxisPositionSettings.Read(chart, horizontal), horizontal ? chart.XAxisReverseOrder : chart.YAxisReverseOrder);
 
         var supportsBounds = horizontal
             ? ChartTypeSupport.SupportsXAxisBounds(chart.Type)
@@ -585,6 +754,7 @@ public static class ChartFormatPanePlanner
         rows.Add(Number(RowMajorUnit, "ChartFormatPane_AxisMajorUnit", horizontal ? chart.XAxisMajorUnit : chart.YAxisMajorUnit));
         rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", horizontal ? chart.XAxisLogScale : chart.YAxisLogScale));
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
+        AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, horizontal));
     }
 
     private static void AddSecondaryAxisRows(List<ChartFormatPaneRow> rows, ChartModel chart)
@@ -592,12 +762,97 @@ public static class ChartFormatPanePlanner
         if (!ChartTypeSupport.SupportsSecondaryAxis(chart.Type))
             return;
 
+        AddPositionRows(rows, ChartAxisPositionSettings.Read(chart, false, true),
+            chart.SecondaryAxisReverseOrder ?? chart.YAxisReverseOrder, chart.YAxisCrosses, chart.YAxisCrossesAt);
         rows.Add(Number(RowMinimum, "ChartFormatPane_AxisMinimum", chart.SecondaryAxisMinimum));
         rows.Add(Number(RowMaximum, "ChartFormatPane_AxisMaximum", chart.SecondaryAxisMaximum));
         rows.Add(Number(RowMajorUnit, "ChartFormatPane_AxisMajorUnit", chart.SecondaryAxisMajorUnit));
+        rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
+            ChartAxisLabelStyle.FontSize(chart, horizontal: false, secondary: true)));
         rows.Add(Toggle(RowLogScale, "ChartFormatPane_LogScale", chart.SecondaryAxisLogScale == true));
         rows.Add(Button(RowResetBounds, "ChartFormatPane_ResetBounds"));
+        AddDisplayUnitRows(rows, ChartAxisDisplayUnitSettings.Read(chart, false, true));
     }
+
+    public static readonly IReadOnlyList<ChartFormatPaneChoice> AxisCrossesChoices =
+    [
+        new(nameof(ChartAxisCrosses.AutoZero), "ChartFormatPane_AxisCrossesAuto"),
+        new(nameof(ChartAxisCrosses.Minimum), "ChartFormatPane_AxisCrossesMinimum"),
+        new(nameof(ChartAxisCrosses.Maximum), "ChartFormatPane_AxisCrossesMaximum"),
+        new(nameof(ChartAxisCrosses.Custom), "ChartFormatPane_AxisCrossesCustom"),
+    ];
+
+    private static void AddPositionRows(List<ChartFormatPaneRow> rows, ChartAxisPositionSettings settings, bool reverse,
+        ChartAxisCrosses fallback = ChartAxisCrosses.AutoZero, double? fallbackAt = null)
+    {
+        var crosses = settings.Crosses ?? fallback;
+        rows.Add(new ChartFormatPaneRow(RowAxisCrosses, "ChartFormatPane_AxisCrosses", ChartFormatRowKind.Choice,
+            crosses.ToString(), AxisCrossesChoices));
+        if (crosses == ChartAxisCrosses.Custom)
+            rows.Add(new ChartFormatPaneRow(RowAxisCrossesAt, "ChartFormatPane_AxisCrossesAt", ChartFormatRowKind.Number,
+                (settings.CrossesAt ?? fallbackAt ?? 0).ToString("R", CultureInfo.InvariantCulture)));
+        rows.Add(Toggle(RowAxisReverseOrder, "ChartFormatPane_AxisReverseOrder", settings.ReverseOrder ?? reverse));
+    }
+
+    public static bool TryParseAxisPosition(string id, string? crossingText, bool reverse, out ChartAxisPositionSettings settings)
+    {
+        settings = new(null, null, null);
+        if (!Enum.TryParse<ChartAxisCrosses>(id, out var crosses) || !Enum.IsDefined(crosses) || id != crosses.ToString())
+            return false;
+        if (crosses == ChartAxisCrosses.Custom)
+        {
+            if (!TryNumber(crossingText ?? "", double.MinValue, double.MaxValue, out var crossing))
+                return false;
+            settings = new(crosses, crossing, reverse);
+        }
+        else
+            settings = new(crosses, null, reverse);
+        return true;
+    }
+
+    public static string DisplayUnitId(ChartAxisDisplayUnitSettings settings) =>
+        settings.CustomUnit is > 0 ? "Custom" : settings.Unit?.ToString() ?? "Auto";
+
+    public static bool TryParseDisplayUnits(string id, string? customText, bool showLabel, out ChartAxisDisplayUnitSettings settings)
+    {
+        settings = new(null, null, showLabel);
+        if (id == "Auto")
+        {
+            settings = new(null, null, false);
+            return true;
+        }
+        if (id == "Custom")
+        {
+            if (!TryNumber(customText ?? "", double.Epsilon, double.MaxValue, out var custom))
+                return false;
+            settings = new(null, custom, showLabel);
+            return true;
+        }
+        if (!Enum.TryParse<ChartAxisDisplayUnit>(id, out var unit) || !Enum.IsDefined(unit) || id != unit.ToString())
+            return false;
+        settings = new(unit, null, showLabel);
+        return true;
+    }
+
+    private static void AddDisplayUnitRows(List<ChartFormatPaneRow> rows, ChartAxisDisplayUnitSettings settings)
+    {
+        var selected = DisplayUnitId(settings);
+        rows.Add(new ChartFormatPaneRow(RowDisplayUnit, "ChartFormatPane_DisplayUnit",
+            ChartFormatRowKind.Choice, selected, DisplayUnitChoices));
+        if (selected == "Custom")
+            rows.Add(new ChartFormatPaneRow(RowCustomDisplayUnit, "ChartFormatPane_CustomDisplayUnit",
+                ChartFormatRowKind.Number, settings.CustomUnit!.Value.ToString("R", CultureInfo.InvariantCulture)));
+        if (selected != "Auto")
+            rows.Add(Toggle(RowShowDisplayUnitLabel, "ChartFormatPane_ShowDisplayUnitLabel", settings.ShowLabel));
+    }
+
+    public static readonly IReadOnlyList<ChartFormatPaneChoice> DisplayUnitChoices =
+    [
+        new("Auto", "ChartFormatPane_DisplayUnitAuto"),
+        new("Custom", "ChartFormatPane_DisplayUnitCustom"),
+        .. Enum.GetValues<ChartAxisDisplayUnit>().Select(unit =>
+            new ChartFormatPaneChoice(unit.ToString(), "ChartFormatPane_DisplayUnit" + unit)),
+    ];
 
     private static void AddDataLabelRows(List<ChartFormatPaneRow> rows, ChartModel chart)
     {
@@ -614,6 +869,13 @@ public static class ChartFormatPanePlanner
             chart.DataLabelPosition.ToString(),
             LabelPositionChoices));
     }
+
+    private static readonly IReadOnlyList<ChartFormatPaneChoice> CategoryAlignmentChoices =
+    [
+        new(nameof(ChartAxisLabelAlignment.Left), "ChartFormatPane_PositionLeft"),
+        new(nameof(ChartAxisLabelAlignment.Center), "ChartFormatPane_PositionCenter"),
+        new(nameof(ChartAxisLabelAlignment.Right), "ChartFormatPane_PositionRight"),
+    ];
 
     private static readonly IReadOnlyList<ChartFormatPaneChoice> LegendChoices =
     [
@@ -637,6 +899,9 @@ public static class ChartFormatPanePlanner
 
     private static ChartFormatPaneRow Toggle(string id, string key, bool value) =>
         new(id, key, ChartFormatRowKind.Toggle, value ? "true" : "false");
+
+    private static double? ToTransparency(double? opacity) =>
+        opacity is { } value && double.IsFinite(value) ? (1 - Math.Clamp(value, 0, 1)) * 100 : null;
 
     private static ChartFormatPaneRow Number(string id, string key, double? value) =>
         new(id, key, ChartFormatRowKind.Number, value is { } v ? v.ToString("0.##", CultureInfo.InvariantCulture) : string.Empty);

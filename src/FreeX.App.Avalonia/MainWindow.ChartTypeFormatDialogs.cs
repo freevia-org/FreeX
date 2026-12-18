@@ -56,7 +56,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartBarFormatPlanner.Plan(edited));
@@ -145,7 +145,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartPieFormatPlanner.Plan(edited));
@@ -257,7 +257,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartBubbleFormatPlanner.Plan(edited));
@@ -360,7 +360,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartStockFormatPlanner.Plan(edited));

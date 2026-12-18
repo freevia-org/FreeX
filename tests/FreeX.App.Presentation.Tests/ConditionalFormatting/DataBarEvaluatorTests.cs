@@ -40,6 +40,33 @@ public sealed class DataBarEvaluatorTests
         layout.Value.AxisFraction.Should().Be(0);
     }
 
+    [Theory]
+    [InlineData(null, false, false)]
+    [InlineData(null, true, true)]
+    [InlineData("leftToRight", true, false)]
+    [InlineData("rightToLeft", false, true)]
+    public void DataBar_ResolvesDirectionAndAuthoredDecoration(string? direction, bool sheetRtl, bool mirrored)
+    {
+        var rule = DataBarRule();
+        rule.DataBarDirection = direction;
+        rule.DataBarNegativeFillSameAsPositive = true;
+        rule.DataBarNegativeFillColor = new RgbColor(200, 0, 0);
+        rule.DataBarBorderColor = new RgbColor(10, 30, 50);
+        rule.DataBarNegativeBorderColor = new RgbColor(200, 0, 0);
+        rule.DataBarNegativeBorderSameAsPositive = true;
+        rule.DataBarAxisColor = new RgbColor(0, 150, 50);
+        var layout = ConditionalFormatEvaluator.EvaluateDataBar(rule, -50,
+            ConditionalFormatStatistics.FromValues([-100, 100]), sheetRightToLeft: sheetRtl)!.Value;
+
+        layout.IsNegative.Should().BeTrue();
+        layout.FillColor.Should().Be(new PresentationRgb(10, 20, 30));
+        layout.BorderColor.Should().Be(new PresentationRgb(10, 30, 50));
+        layout.AxisColor.Should().Be(new PresentationRgb(0, 150, 50));
+        layout.StartFraction.Should().BeApproximately(mirrored ? 0.5 : 0.25, 1e-9);
+        layout.EndFraction.Should().BeApproximately(mirrored ? 0.75 : 0.5, 1e-9);
+        layout.AxisFraction.Should().BeApproximately(0.5, 1e-9);
+    }
+
     [Fact]
     public void DataBar_FillColor_MapsFromRuleColor()
     {

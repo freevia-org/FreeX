@@ -94,6 +94,23 @@ public sealed class ChartLayoutRequestBuilderTests
     }
 
     [Fact]
+    public void TryBuild_DataTableRows_KeepSourceDisplayTextAndOptionalLegendKeys()
+    {
+        var chart = ColumnChart();
+        chart.DataTable = new ChartDataTableModel { ShowLegendKeys = true };
+
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, Plot, BuildAccessor(), new FakeTextMeasurer());
+
+        request.Should().NotBeNull();
+        request!.DataTableRows.Should().NotBeNull();
+        request.DataTableRows.Should().HaveCount(4);
+        request.DataTableRows![0].Should().Equal("", "* Sales", "* Costs");
+        request.DataTableRows[1].Should().Equal("North", "10", "5");
+        request.DataTableRows[2].Should().Equal("South", "20", "15");
+        request.DataTableRows[3].Should().Equal("East", "30", "25");
+    }
+
+    [Fact]
     public void TryBuild_SwitchRowColumnTransposesSeriesExtraction()
     {
         // Excel's "Switch Row/Column": each ROW becomes one series (named from the first

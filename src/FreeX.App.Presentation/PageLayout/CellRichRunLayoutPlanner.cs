@@ -1,3 +1,5 @@
+using System.Globalization;
+using System.Text;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PageLayout;
@@ -27,6 +29,27 @@ namespace FreeX.App.Presentation.PageLayout;
 public static class CellRichRunLayoutPlanner
 {
     private const double SuperSubSizeFactor = 0.67;
+
+    /// <summary>Stacks text elements while retaining formatting across run boundaries.</summary>
+    public static IReadOnlyList<ResolvedCellTextRun> StackText(IReadOnlyList<ResolvedCellTextRun> runs)
+    {
+        var text = string.Concat(runs.Select(run => run.Text));
+        var starts = StringInfo.ParseCombiningCharacters(text).ToHashSet();
+        var result = new List<ResolvedCellTextRun>(runs.Count);
+        var offset = 0;
+        foreach (var run in runs)
+        {
+            var stacked = new StringBuilder(run.Text.Length);
+            for (var index = 0; index < run.Text.Length; index++, offset++)
+            {
+                if (offset > 0 && starts.Contains(offset))
+                    stacked.Append('\n');
+                stacked.Append(run.Text[index]);
+            }
+            result.Add(run with { Text = stacked.ToString() });
+        }
+        return result;
+    }
 
     /// <summary>
     /// Resolves the rich-text runs for a cell, coalescing null per-run properties with the
@@ -70,7 +93,7 @@ public static class CellRichRunLayoutPlanner
             var baseSize     = run.FontSize ?? cellStyle.FontSize;
             var color        = run.FontColor is { } runColor
                                    ? runColor.Resolve(theme, indexedColors)
-                                   : cellStyle.FontColor;
+                                   : cellStyle.ResolveFontColor(theme);
             var vertAlign    = run.VertAlign;
 
             // Apply super/subscript size scaling (Excel convention: 67% of base size).
@@ -88,7 +111,10 @@ public static class CellRichRunLayoutPlanner
                 renderedSize,
                 baseSize,
                 color,
-                vertAlign));
+                vertAlign)
+            {
+                DoubleUnderline = run.DoubleUnderline ?? (run.Underline is false ? false : cellStyle.DoubleUnderline)
+            });
         }
 
         return result;
@@ -123,4 +149,7 @@ public sealed record ResolvedCellTextRun(
     double RenderedFontSize,
     double BaseFontSize,
     CellColor FontColor,
-    CellTextRunVertAlign VertAlign);
+    CellTextRunVertAlign VertAlign)
+{
+    public bool DoubleUnderline { get; init; }
+}

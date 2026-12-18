@@ -426,7 +426,7 @@ internal static partial class XlsxChartXmlWriter
     }
 
     private static bool SupportsErrorBars(ChartType chartType) =>
-        ChartTypeSupport.SupportsTrendlines(chartType);
+        ChartTypeSupport.SupportsErrorBars(chartType);
 
     private static string ToXlsxErrorBarKind(ChartErrorBarKind kind) =>
         kind switch

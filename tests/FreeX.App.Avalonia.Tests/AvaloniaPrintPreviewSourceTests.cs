@@ -31,7 +31,7 @@ public sealed class AvaloniaPrintPreviewSourceTests
         source.Should().Contain("CreatePreviewChoiceComboBox(plan.ChoiceComboWidth, plan.Settings.PaperSizeOptions, plan.Settings.PaperSizeSelectedIndex)");
         source.Should().Contain("CreatePreviewChoiceComboBox(plan.ChoiceComboWidth, plan.Settings.MarginOptions, plan.Settings.MarginsSelectedIndex)");
         source.Should().Contain("CreatePreviewChoiceComboBox(plan.ChoiceComboWidth, plan.Settings.ScalingOptions, plan.Settings.ScalingSelectedIndex)");
-        source.Should().Contain("RenderPreviewInstructions(canvas, painting.Instructions)");
+        source.Should().Contain("RenderPreviewInstructions(canvas, painting.Instructions, workbook)");
         source.Should().Contain("embedded chart object blocks");
         source.Should().Contain("IsChecked = plan.Settings.PrintGridlines");
         source.Should().Contain("Content = plan.PrintHeadingsText");

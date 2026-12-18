@@ -7,7 +7,6 @@ using Avalonia.Layout;
 using Avalonia.Media;
 
 using Free.Shared.Shell.Avalonia;
-using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Services;
 using FreeX.Core.Model;
@@ -21,18 +20,23 @@ public sealed partial class MainWindow
     /// <summary>
     /// R128B test hook: drives the real Quick Analysis "open conditional-format dialog" apply path
     /// (<see cref="ApplyQuickAnalysisItemAsync"/> -&gt; <see cref="ShowQuickAnalysisConditionalFormatDialogAsync"/>)
-    /// exactly like production, auto-accepting the rule editor with the given preset -- but, unlike
+    /// exactly like production, auto-accepting the rule editor -- but, unlike
     /// RunQuickAnalysisDrawingInteractionValidationForTestAsync, it does NOT reset the current
     /// selection first, so a multi-area selection the caller set (e.g. via
     /// WorkbookSession.SelectRanges) survives into the apply step.
     /// </summary>
-    internal async Task ApplyQuickAnalysisConditionalFormatItemForTestAsync(string itemId, ConditionalFormatPreset preset)
+    internal async Task ApplyQuickAnalysisConditionalFormatItemForTestAsync(
+        string itemId,
+        Action<ConditionalFormatRuleDialogInspection>? inspectDialog = null)
     {
         var previousProbe = _conditionalFormatRuleDialogInspectionCallback;
         _conditionalFormatRuleDialogInspectionCallback = probe =>
         {
-            // Quick Analysis already opened the dedicated rule dialog for the item's rule type.
-            probe.OkButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, probe.OkButton));
+            if (inspectDialog is not null)
+                inspectDialog(probe);
+            else
+                // Quick Analysis already opened the dedicated rule dialog for the item's rule type.
+                probe.OkButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, probe.OkButton));
         };
         try
         {

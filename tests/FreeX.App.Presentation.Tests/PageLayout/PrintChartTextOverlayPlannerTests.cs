@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.PageLayout;
 using FreeX.Core.Model;
 
@@ -7,6 +8,80 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PrintChartTextOverlayPlannerTests
 {
     private static readonly SheetId SheetId = SheetId.New();
+
+    [Fact]
+    public void Build_LegendAndTitleCarryTextFormatting()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            DataRange = Range(30, 30, 33, 31),
+            Title = "Sales",
+            ChartTitleBold = false,
+            ShowLegend = true,
+            LegendBold = true,
+            LegendEntries = [new ChartLegendEntryModel(0, null, false, true, 17, new CellColor(210, 20, 40))],
+        };
+        var overlays = Build(chart);
+        overlays.Single(item => item.Role == PrintChartTextOverlayRole.ChartTitle).Bold.Should().BeFalse();
+        var legend = overlays.Single(item => item.Role == PrintChartTextOverlayRole.LegendEntry);
+        legend.FontSize.Should().Be(17);
+        legend.Bold.Should().BeFalse();
+        legend.Italic.Should().BeTrue();
+        legend.Color.Should().Be(new PresentationRgb(210, 20, 40));
+    }
+
+    [Fact]
+    public void Build_ManualTitleLayoutsUseChartRelativeBounds()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            Title = "Sales",
+            XAxisTitle = "Period",
+            YAxisTitle = "Revenue",
+            TitleLayout = new ChartManualLayoutModel { XMode = "edge", YMode = "edge", X = 0.1, Y = 0.2 },
+            XAxisTitleLayout = new ChartManualLayoutModel { XMode = "edge", YMode = "edge", X = 0.2, Y = 0.3 },
+            YAxisTitleLayout = new ChartManualLayoutModel { XMode = "edge", YMode = "edge", X = 0.3, Y = 0.4 },
+        };
+        var overlays = Build(chart);
+        var title = overlays.Single(item => item.Role == PrintChartTextOverlayRole.ChartTitle);
+        title.X.Should().BeApproximately(24 + 380 * 0.1, 1e-8);
+        title.Y.Should().BeApproximately(24 + 210 * 0.2, 1e-8);
+        var x = overlays.Single(item => item.Role == PrintChartTextOverlayRole.CategoryAxisTitle);
+        x.X.Should().BeApproximately(24 + 380 * 0.2, 1e-8);
+        x.Y.Should().BeApproximately(24 + 210 * 0.3, 1e-8);
+        var y = overlays.Single(item => item.Role == PrintChartTextOverlayRole.ValueAxisTitle);
+        y.X.Should().BeApproximately(24 + 380 * 0.3, 1e-8);
+        y.Y.Should().BeGreaterThan(24 + 210 * 0.4, "the vertical text anchor is below its rotated bounding box");
+    }
+
+    [Fact]
+    public void Build_AxisTitlesUseTheirOwnFontSizesAndColors()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column,
+            XAxisTitle = "Period",
+            YAxisTitle = "Revenue",
+            AxisTitleFontSize = 12,
+            XAxisTitleFontSize = 18,
+            YAxisTitleFontSize = 9,
+            XAxisTitleTextColor = new CellColor(210, 20, 40),
+            YAxisTitleTextColor = new CellColor(20, 80, 210),
+            XAxisTitleRotation = 2700000,
+            YAxisTitleRotation = 0,
+        };
+        var overlays = Build(chart);
+        var x = overlays.Single(item => item.Role == PrintChartTextOverlayRole.CategoryAxisTitle);
+        var y = overlays.Single(item => item.Role == PrintChartTextOverlayRole.ValueAxisTitle);
+        x.FontSize.Should().Be(18);
+        y.FontSize.Should().Be(9);
+        x.Color.Should().Be(new PresentationRgb(210, 20, 40));
+        y.Color.Should().Be(new PresentationRgb(20, 80, 210));
+        x.RotationDegrees.Should().Be(45);
+        y.RotationDegrees.Should().Be(0);
+    }
 
     [Fact]
     public void Build_PlansTitleAxisLegendTicksAndDataLabelsFromChartDataCells()
@@ -87,11 +162,37 @@ public sealed class PrintChartTextOverlayPlannerTests
 
         texts.Should().Contain("PDF pie Jan");
         texts.Should().Contain("PDF pie Feb");
-        texts.Should().Contain("PDF pie Jan, 24%");
+        texts.Should().Contain("PDF pie Jan, 8, 24%");
         overlays.Where(overlay => overlay.Text is "PDF pie Jan" or "PDF pie Feb")
             .Should().OnlyContain(overlay => overlay.Role == PrintChartTextOverlayRole.LegendEntry);
-        overlays.Single(overlay => overlay.Text == "PDF pie Jan, 24%")
+        overlays.Single(overlay => overlay.Text == "PDF pie Jan, 8, 24%")
             .Role.Should().Be(PrintChartTextOverlayRole.DataLabel);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.Column)]
+    public void Build_DataLabelsRespectSeriesAndPointOverrides(ChartType type)
+    {
+        var chart = new ChartModel
+        {
+            Type = type,
+            DataRange = Range(30, 30, 33, 31),
+            ShowDataLabels = false,
+            SeriesDataLabelFormats = [new ChartSeriesDataLabelFormat(0, ShowValue: true)],
+            PointDataLabelFormats =
+            [
+                new ChartPointDataLabelFormat(0, 0, TextColor: new CellColor(210, 20, 40), FontSize: 17),
+                new ChartPointDataLabelFormat(0, 1, IsDeleted: true),
+                new ChartPointDataLabelFormat(0, 2, ShowValue: false, ShowCategoryName: true)
+            ]
+        };
+        var labels = Build(chart).Where(item => item.Role == PrintChartTextOverlayRole.DataLabel).ToArray();
+        labels.Should().HaveCount(2);
+        labels[0].Text.Should().Be("8");
+        labels[0].FontSize.Should().Be(17);
+        labels[0].Color.Should().Be(new PresentationRgb(210, 20, 40));
+        labels[1].Text.Should().Be(type == ChartType.Pie ? "PDF pie Mar" : "PDF tick Mar");
     }
 
     [Fact]

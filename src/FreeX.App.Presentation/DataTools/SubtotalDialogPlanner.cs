@@ -120,7 +120,7 @@ public static class SubtotalDialogPlanner
         return BuildColumnChoices(
             range,
             absoluteColumn => SpreadsheetDisplayFormatter.FormatCellValue(
-                sheet.GetCell(range.Start.Row, absoluteColumn)?.Value),
+                sheet.GetValue(range.Start.Row, absoluteColumn)),
             text);
     }
 

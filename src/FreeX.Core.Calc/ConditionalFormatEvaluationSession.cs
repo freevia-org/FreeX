@@ -8,6 +8,10 @@ namespace FreeX.Core.Calc;
 /// </summary>
 public sealed class ConditionalFormatEvaluationSession
 {
+    /// <summary>Version of workbook content reached by conditional-format formulas on this sheet.</summary>
+    public static int GetDependencyVersion(Sheet sheet, Workbook workbook) =>
+        ViewportService.GetConditionalFormatDependencyVersion(sheet, workbook);
+
     private readonly Sheet _sheet;
     private readonly Workbook _workbook;
     private readonly CfEvaluationContext _context;
@@ -46,5 +50,13 @@ public sealed class ConditionalFormatEvaluationSession
         return result is null
             ? baseStyle ?? CellStyle.Default
             : ViewportConditionalFormatEvaluator.MergeStyles(baseStyle, result.Value.Style);
+    }
+
+    /// <summary>Returns the same conditional icon used by the worksheet viewport.</summary>
+    public ConditionalFormatIcon? EvaluateEffectiveIcon(CellAddress address, ScalarValue value)
+    {
+        if (address.Sheet != _sheet.Id)
+            throw new ArgumentException("The cell address must belong to the session sheet.", nameof(address));
+        return ViewportService.EvaluateConditionalIcon(_sheet, address, value, _workbook, _context);
     }
 }

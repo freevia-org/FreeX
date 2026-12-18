@@ -45,6 +45,40 @@ public sealed class R75_ClipboardMarqueeOverlayTests
     // ── Overlay rendering: the marquee must appear after "Copy" and disappear after "Paste/Escape" ──
 
     [Fact]
+    public Task MultipleCopiedAreas_AnimateWithoutCoveringTheGap() => Session.Dispatch(() =>
+    {
+        var window = new MainWindow([]);
+        try
+        {
+            window.Show();
+            var sheet = window.Session.ActiveSheet.Id;
+            GridRange Area(uint col) => new(new CellAddress(sheet, 2, col), new CellAddress(sheet, 4, col));
+            var areas = new[] { Area(1), Area(3) };
+            window.Session.SelectRanges(areas[0], areas);
+            window.Session.TryCopySelectedRangeText().Success.Should().BeTrue();
+            var flags = System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic;
+            typeof(MainWindow).GetMethod("SetClipboardMarquee", flags)!.Invoke(window, [areas[0], false, areas]);
+            typeof(MainWindow).GetMethod("RefreshShell", flags)!.Invoke(window, ["Copied"]);
+            var built = window.RebuildSheetGridForTest();
+            var outlines = built.GetVisualDescendants().OfType<AvaloniaRectangle>()
+                .Where(rect => AutomationProperties.GetAutomationId(rect) == "WorksheetClipboardCopyMarquee").ToArray();
+            outlines.Should().HaveCount(2);
+            global::Avalonia.Controls.Grid.GetColumn(outlines[0]).Should().NotBe(global::Avalonia.Controls.Grid.GetColumn(outlines[1]));
+            var before = outlines[0].StrokeDashOffset;
+            typeof(MainWindow).GetMethod("AdvanceClipboardMarquee", flags)!.Invoke(window, null);
+            outlines.Should().OnlyContain(rect => rect.StrokeDashOffset != before);
+            typeof(MainWindow).GetMethod("SetClipboardMarquee", flags)!.Invoke(window, [null, false, null]);
+            typeof(MainWindow).GetField("_clipboardMarqueeTimer", flags)!.GetValue(window).Should().BeNull();
+        }
+        finally
+        {
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
     public async Task AfterCopy_SourceRangeHasADashedMarqueeOverlay()
     {
         await Session.Dispatch(() =>
@@ -187,10 +221,10 @@ public sealed class R75_ClipboardMarqueeOverlayTests
         var source = MainWindowSource();
 
         source.Should().Contain(
-            "SetClipboardMarquee(_session.SelectedRange, isCut: false);\n        RefreshShell(UiText.Format(\"MainLoc_CopiedX\", rangeReference));",
+            "SetClipboardMarquee(copiedRange, isCut: false, areas: copiedAreas);\n        RefreshShell(UiText.Format(\"MainLoc_CopiedX\", rangeReference));",
             "CopySelectedRangeToClipboardAsync must arm the marquee (isCut: false) right before its success status message");
         source.Should().Contain(
-            "SetClipboardMarquee(_session.SelectedRange, isCut: true);\n        RefreshShell(UiText.Format(\"MainLoc_CutX\", rangeReference));",
+            "SetClipboardMarquee(cutRange, isCut: true);\n        RefreshShell(UiText.Format(\"MainLoc_CutX\", rangeReference));",
             "CutSelectedRangeToClipboardAsync must arm the marquee (isCut: true) right before its success status message");
     }
 

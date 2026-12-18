@@ -92,6 +92,36 @@ public sealed class R83MergedCellOuterBorderTests
     }
 
     [Fact]
+    public async Task ResolveMergedOuterBorderStyle_UsesInheritedBordersOnEmptyMembers()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var workbook = window.Session.Workbook;
+                var sheet = workbook.AddSheet("Inherited borders");
+                window.Session.SelectSheet(sheet.Id);
+                var bottom = new CellBorder(BorderStyle.Double, CellColor.Black);
+                var right = new CellBorder(BorderStyle.Thin, CellColor.Black);
+                sheet.RowStyles[4] = workbook.RegisterStyle(new CellStyle { BorderBottom = bottom });
+                sheet.ColumnStyles[4] = workbook.RegisterStyle(new CellStyle { BorderRight = right });
+                var region = GridRange.Parse("B2:D4", sheet.Id);
+                var result = InvokeResolveMergedOuterBorderStyle(window, new CellStyle(), region);
+                result!.BorderBottom.Should().Be(bottom);
+                result.BorderRight.Should().Be(right);
+                sheet.GetCell(4, 2).Should().BeNull();
+                sheet.GetCell(2, 4).Should().BeNull();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ResolveMergedOuterBorderStyle_NonMergedCell_ReturnsAnchorStyleUnchanged()
     {
         // No-regression sibling: a plain (non-merged) cell must keep using its own style verbatim --

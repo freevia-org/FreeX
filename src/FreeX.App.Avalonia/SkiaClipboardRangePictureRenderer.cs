@@ -1,4 +1,5 @@
 using System.Globalization;
+using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.Editing;
 using SkiaSharp;
 
@@ -34,7 +35,10 @@ internal static class SkiaClipboardRangePictureRenderer
                 IsAntialias = true,
                 Style = SKPaintStyle.Fill,
             };
-            using var typeface = SKTypeface.FromFamilyName("Segoe UI");
+            // Match the Avalonia shell's platform-resolved UI font family. A direct Segoe UI
+            // request falls back differently on macOS and can make clipboard text metrics drift
+            // from the visible application UI.
+            using var typeface = SKTypeface.FromFamilyName(AvaloniaChartRenderer.ChartUiFontFamily.Name);
             using var font = new SKFont(typeface ?? SKTypeface.Default, (float)ClipboardRangePicturePlanner.FontSize);
             var metrics = font.Metrics;
             var textHeight = metrics.Descent - metrics.Ascent;

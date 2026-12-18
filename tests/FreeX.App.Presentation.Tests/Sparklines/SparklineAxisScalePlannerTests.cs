@@ -7,6 +7,21 @@ namespace FreeX.App.Presentation.Tests.Sparklines;
 public sealed class SparklineAxisScalePlannerTests
 {
     [Fact]
+    public void UngroupedSparklinesHaveIndependentGroupScales()
+    {
+        var first = new SparklineModel { MinAxisType = SparklineAxisScaling.Group, MaxAxisType = SparklineAxisScaling.Group };
+        var second = new SparklineModel { MinAxisType = SparklineAxisScaling.Group, MaxAxisType = SparklineAxisScaling.Group };
+        var values = new Dictionary<Guid, IReadOnlyList<double>>
+        {
+            [first.Id] = [1, 3],
+            [second.Id] = [-10, 20]
+        };
+        var plan = SparklineAxisScalePlanner.Build([first, second], values);
+        Assert.Equal(new SparklineAxisScale(1, 3, 3), plan.Resolve(first));
+        Assert.Equal(new SparklineAxisScale(-10, 20, 20), plan.Resolve(second));
+    }
+
+    [Fact]
     public void Build_ResolvesFiniteGroupBoundsForEveryRenderer()
     {
         var first = GroupSparkline(7);

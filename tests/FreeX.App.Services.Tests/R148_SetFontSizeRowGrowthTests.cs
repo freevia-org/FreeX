@@ -19,6 +19,28 @@ namespace FreeX.App.Services.Tests;
 public sealed class R148_SetFontSizeRowGrowthTests
 {
     [Fact]
+    public void WholeColumnFontSizeGrowsOnlyRowsInTheStyleCreationZone()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 10, 2), new NumberValue(1));
+        sheet.RowHeights[5] = 100;
+        sheet.HiddenRows.Add(7);
+        using var session = CreateSession(workbook);
+        session.SelectRange(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, CellAddress.MaxRow, 1)));
+
+        session.SetSelectedRangeFontSize(14).Success.Should().BeTrue();
+        sheet.RowHeights[1].Should().Be(FontSizePlanner.EstimateFittingRowHeight(14));
+        sheet.RowHeights[5].Should().Be(100);
+        sheet.IsRowEffectivelyHidden(7).Should().BeTrue();
+        sheet.RowHeights.Should().NotContainKey(11);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.RowHeights.Should().ContainSingle().Which.Key.Should().Be(5);
+        sheet.IsRowEffectivelyHidden(7).Should().BeTrue();
+    }
+
+    [Fact]
     public void SetSelectedRangeFontSize_TallerRowInSpan_IsNotShrunkToTheFlatComputedHeight()
     {
         // Reproduces the finding's exact probe: row 1 has a tall custom height (e.g. a

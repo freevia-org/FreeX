@@ -11,6 +11,14 @@ internal static class DataValidationCopySupport
     public static DataValidation CloneValidation(DataValidation source, GridRange range) =>
         CloneValidation(source, range, hostSheetName: null, pasteOp: null);
 
+    // A standalone fragment has a new anchor. Preserve the formula's meaning at every
+    // surviving cell by translating relative references from the original anchor.
+    public static DataValidation CloneRebasedValidation(DataValidation source, GridRange range, string hostSheetName) =>
+        CloneValidation(source, range, hostSheetName,
+            (int)range.Start.Row - (int)source.AppliesTo.Start.Row,
+            (int)range.Start.Col - (int)source.AppliesTo.Start.Col,
+            includeAdditionalRanges: false);
+
     // Back-compat overload for callers that only ever perform a uniform per-cell translation
     // (Format Painter, the Clear/Set-validation subtract-and-replace loops) and never transpose.
     public static DataValidation CloneValidation(

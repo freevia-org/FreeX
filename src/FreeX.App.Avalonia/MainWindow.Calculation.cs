@@ -1,3 +1,5 @@
+using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using FreeX.App.Presentation.Calculation;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -29,21 +31,35 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
-    // Mirrors the workbook calc mode so we can flip Automatic <-> Manual on the
-    // "Calculation Options" parent button (the WPF host shows a menu; the Avalonia
-    // ExtraCommands dictionary hands us a parameterless Action with no anchor control,
-    // so we toggle and report the resulting mode like the other dropdown-parent buttons).
     private bool CalculationModeIsManual =>
         CalculationCommandPolicy.IsManual(_session.Workbook.CalculationMode);
 
-    /// <summary>
-    /// Handler for <c>formulas.calcOptions</c> ("Calculation Options"). Toggles the workbook
-    /// calculation mode between Automatic and Manual via the undoable
-    /// <see cref="SetCalculationModeCommand"/>, then reports the resulting mode.
-    /// </summary>
-    private void ToggleCalculationMode()
+    // Direct invocations (for example from command search) also need to offer all three modes.
+    private void ShowCalculationOptions()
     {
-        SetCalculationMode(CalculationCommandPolicy.ToggleTarget(_session.Workbook.CalculationMode));
+        if (IsVisible)
+            CreateCalculationOptionsFlyout().ShowAt(this);
+    }
+
+    internal MenuFlyout CreateCalculationOptionsFlyout()
+    {
+        var menu = new MenuFlyout();
+        AddOption(WorkbookCalculationMode.Automatic, "ShellLoc_CalcModeAutomatic");
+        AddOption(WorkbookCalculationMode.AutomaticExceptDataTables, "MainWindow_Header_AutomaticExceptDataTables");
+        AddOption(WorkbookCalculationMode.Manual, "ShellLoc_CalcModeManual");
+        return menu;
+
+        void AddOption(WorkbookCalculationMode mode, string resourceKey)
+        {
+            var item = new MenuItem
+            {
+                Header = UiText.Get(resourceKey),
+                ToggleType = MenuItemToggleType.CheckBox,
+                IsChecked = _session.Workbook.CalculationMode == mode,
+            };
+            item.Click += (_, _) => SetCalculationMode(mode);
+            menu.Items.Add(item);
+        }
     }
 
     /// <summary>
@@ -112,7 +128,8 @@ public sealed partial class MainWindow
             new CalculationRecalculationOperations(
                 _session.RecalculateDirtyCells,
                 _session.RecalculateWorkbook,
-                _session.RecalculateActiveSheet));
+                _session.RecalculateActiveSheet,
+                _session.RecalculateWorkbookExceptDataTables));
 
     private void ExecuteCalculationAction(CalculationCommandAction action)
     {

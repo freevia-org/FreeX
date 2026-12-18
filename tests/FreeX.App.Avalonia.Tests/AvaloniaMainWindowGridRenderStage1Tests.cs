@@ -44,6 +44,47 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildSheetGrid_DataBarVisibilityControlsCellText(bool showValue)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("DataBarFixture");
+            window.Session.SelectSheet(sheet.Id);
+            var first = new CellAddress(sheet.Id, 1, 1);
+            var last = new CellAddress(sheet.Id, 3, 1);
+            sheet.SetCell(first, new NumberValue(0));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(50));
+            sheet.SetCell(last, new NumberValue(100));
+            sheet.ConditionalFormats.Add(new ConditionalFormat
+            {
+                AppliesTo = new GridRange(first, last),
+                RuleType = CfRuleType.DataBar,
+                DataBarShowValue = showValue
+            });
+
+            window.Session.RecalculateWorkbook();
+            var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+            foreach (var row in new uint[] { 1, 2, 3 })
+            {
+                var cell = grid.Children.OfType<WorksheetCellBorder>()
+                    .Single(candidate => candidate.AutomationCoordinate == (row, 1u));
+                var text = ExtractRenderedText(cell);
+                if (showValue)
+                    text.Should().Be(row switch { 1 => "0", 2 => "50", _ => "100" },
+                        "row {0}, cell {1}, text blocks {2}", row, AutomationProperties.GetAutomationId(cell),
+                        string.Join(", ", FindDescendants(cell).OfType<TextBlock>().Select(t => $"'{t.Text}'")));
+                else
+                    string.IsNullOrEmpty(text).Should().BeTrue();
+            }
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
     // ── J4: merge content/fill must render when the anchor is scrolled out of view ───────────
 
     [Fact]
@@ -93,6 +134,116 @@ public sealed class AvaloniaMainWindowGridRenderStage1Tests
 
             window.AllowCloseWithoutDirtyPromptForParityCapture();
 
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuildSheetGrid_ScrolledMergeRetainsAnchorRichText()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("RichMerge");
+            window.Session.SelectSheet(sheet.Id);
+            var anchor = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(anchor, new TextValue("Bold plain"));
+            sheet.RichTextRuns[anchor] =
+            [
+                new CellTextRun("Bold ", Bold: true, Italic: null, Underline: null, Strikethrough: null, FontName: null, FontSize: null, FontColor: null),
+                new CellTextRun("plain", Bold: false, Italic: null, Underline: null, Strikethrough: null, FontName: null, FontSize: null, FontColor: null)
+            ];
+            sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 8, 1)));
+            window.Session.UpdateViewportSize(881, 1440);
+            window.Session.SetViewportOrigin(5, 1);
+            var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var border = grid.Children.OfType<WorksheetCellBorder>().Single(cell => cell.AutomationCoordinate == (1u, 1u));
+            var text = FindDescendants(border).OfType<TextBlock>().Single();
+            var runs = text.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+            runs.Should().HaveCount(2);
+            runs[0].Text.Should().Be("Bold ");
+            runs[0].FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
+            runs[1].Text.Should().Be("plain");
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuildSheetGrid_MergeAcrossFrozenAndScrolledBandsPaintsEachFragment()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("FrozenMerge");
+            window.Session.SelectSheet(sheet.Id);
+            sheet.FrozenRows = 2;
+            sheet.FrozenCols = 2;
+            var anchor = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(anchor, new TextValue("Merged"));
+            sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 8, 8)));
+            window.Session.UpdateViewportSize(881, 1440);
+            window.Session.SetViewportOrigin(5, 5);
+            var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var cells = grid.Children.OfType<WorksheetCellBorder>().ToDictionary(cell => cell.AutomationCoordinate);
+            cells.Should().ContainKey((1u, 1u)).And.ContainKey((1u, 5u))
+                .And.ContainKey((5u, 1u)).And.ContainKey((5u, 5u));
+            ExtractRenderedText(cells[(1u, 1u)]).Should().Be("Merged");
+            ExtractRenderedText(cells[(5u, 5u)]).Should().BeNullOrEmpty();
+
+            var merge = new GridRange(anchor, new CellAddress(sheet.Id, 8, 8));
+            window.Session.SelectRanges(merge, [merge], new CellAddress(sheet.Id, 5, 5));
+            var selectedGrid = FindInnerGrid(window.RebuildSheetGridForTest());
+            selectedGrid.Children.OfType<WorksheetCellBorder>().Select(cell => cell.AutomationCoordinate)
+                .Should().OnlyHaveUniqueItems("merge fragments must retain distinct automation identities");
+            ExtractRenderedText((Border)window.ActiveCellBorderForTest!).Should().Be("Merged",
+                "keyboard focus belongs to the primary fragment");
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuildSheetGrid_MergeSpansHiddenRowsAndColumns()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("HiddenMerge");
+            window.Session.SelectSheet(sheet.Id);
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Merged"));
+            sheet.AddMergedRegion(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3)));
+            sheet.HiddenRows.Add(2);
+            sheet.HiddenCols.Add(2);
+            window.Session.UpdateViewportSize(881, 1440);
+
+            var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var anchor = grid.Children.OfType<WorksheetCellBorder>().Single(cell => cell.AutomationCoordinate == (1u, 1u));
+            Grid.GetRowSpan(anchor).Should().Be(2);
+            Grid.GetColumnSpan(anchor).Should().Be(2);
+            FindCellsCoveringSlot(grid, 2, 2).Single().Should().BeSameAs(anchor);
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuildSheetGrid_VerticalMerge_DoesNotEnlargeAdjacentCells()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("MergeHeight");
+            window.Session.SelectSheet(sheet.Id);
+            sheet.AddMergedRegion(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1)));
+            window.Session.UpdateViewportSize(881, 1440);
+
+            var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var cells = grid.Children.OfType<WorksheetCellBorder>().ToDictionary(cell => cell.AutomationCoordinate);
+            cells[(1u, 1u)].Height.Should().BeGreaterThan(cells[(1u, 2u)].Height);
+            cells[(1u, 2u)].Height.Should().BeApproximately(cells[(2u, 2u)].Height, 0.001);
+            cells[(1u, 3u)].Height.Should().BeApproximately(cells[(2u, 3u)].Height, 0.001);
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
             window.Close();
         }, CancellationToken.None);
     }

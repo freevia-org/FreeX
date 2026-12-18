@@ -169,6 +169,7 @@ public sealed partial class NativeJsonAdapter
                     .Distinct()
                     .ToList(),
                 ProtectionMetadata = FromWorksheetProtectionMetadata(s.ProtectionMetadata),
+                TextImportSources = s.TextImportSources.Where(source => source.IsValid).ToList(),
                 CustomProperties = s.CustomProperties
                     .OfType<WorksheetCustomProperty>()
                     .Where(property => !string.IsNullOrWhiteSpace(property.Name) && property.Id > 0)
@@ -387,8 +388,9 @@ public sealed partial class NativeJsonAdapter
                 DrawingObjectZOrder = ToDrawingObjectZOrderDtos(s),
                 Sparklines = s.Sparklines
                     .OfType<SparklineModel>()
-                    .Where(sparkline => IsSparklineOnSheet(sparkline, s.Id) && Enum.IsDefined(sparkline.Kind))
-                    .Select(ToSparklineDto)
+                    .Where(sparkline => IsSparklineOnSheet(sparkline, s.Id) && Enum.IsDefined(sparkline.Kind) &&
+                        workbook.GetSheet(sparkline.DataRange.Start.Sheet) is not null)
+                    .Select(sparkline => ToSparklineDto(workbook, s.Id, sparkline))
                     .ToList(),
                 Charts = s.Charts
                     .OfType<ChartModel>()

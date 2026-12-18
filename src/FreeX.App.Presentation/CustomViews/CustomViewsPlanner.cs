@@ -12,10 +12,8 @@ namespace FreeX.App.Presentation.CustomViews;
 /// This planner single-sources the list projection (what the manager dialog shows), the new-view name
 /// validation + default-name generation + uniqueness, and the mapping of a user action onto the Core
 /// <see cref="SaveCustomViewCommand"/> / <see cref="ApplyCustomViewCommand"/> / <see cref="DeleteCustomViewCommand"/>
-/// commands (which carry undo/redo). It deliberately holds no capture of state the model cannot represent:
-/// the print-settings and hidden-rows/columns + filter flags are recorded on the view (so they round-trip and
-/// match Excel's customWorkbookView toggles) but the shell does not yet snapshot the underlying page setup or
-/// filter state — those are noted, not fabricated.
+/// commands (which carry undo/redo). The commands capture the included print settings, hidden rows and
+/// columns, outline visibility and AutoFilter state alongside the worksheet view state.
 /// </summary>
 public static class CustomViewsPlanner
 {

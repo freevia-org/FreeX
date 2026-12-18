@@ -23,6 +23,68 @@ public static class AutoSumFormulaPlanner
         return false;
     }
 
+    /// <summary>Plans a total for each populated column or row of a rectangular selection.</summary>
+    public static bool TryCreatePlans(Sheet? sheet, string functionName, GridRange selection, out IReadOnlyList<AutoSumFormulaPlan> plans)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
+        if (sheet is not null && selection.RowCount > 1 && selection.ColCount > 1)
+        {
+            // Work with occupied cells so selecting entire rows or columns remains sparse.
+            // A formula returning blank still owns its cell and must never be overwritten.
+            var occupied = sheet.EnumerateValueBearingCells().Where(selection.Contains)
+                .Concat(sheet.EnumerateFormulaCells().Where(selection.Contains)).Distinct().ToArray();
+            var bottomBlank = !occupied.Any(address => address.Row == selection.End.Row);
+            var rightBlank = !occupied.Any(address => address.Col == selection.End.Col);
+            var data = occupied.Where(address =>
+            {
+                var value = sheet.GetValue(address);
+                return value is NumberValue || functionName.Equals("COUNTA", StringComparison.OrdinalIgnoreCase) && value is not BlankValue;
+            }).ToArray();
+
+            // Prefer a selected blank totals row, then a blank totals column, then
+            // append a row. Existing populated cells are never overwritten.
+            var lastDataRow = bottomBlank ? selection.End.Row - 1 : selection.End.Row;
+            var lastDataCol = rightBlank ? selection.End.Col - 1 : selection.End.Col;
+            var linePlans = new List<AutoSumFormulaPlan>();
+            if (bottomBlank || !rightBlank)
+            {
+                if (!bottomBlank && selection.End.Row == CellAddress.MaxRow)
+                {
+                    plans = [];
+                    return false;
+                }
+                var targetRow = bottomBlank ? selection.End.Row : selection.End.Row + 1;
+                foreach (var col in data.Where(address => address.Row <= lastDataRow && address.Col <= lastDataCol)
+                    .Select(address => address.Col).Distinct().Order())
+                    linePlans.Add(new(new CellAddress(selection.Start.Sheet, targetRow, col),
+                        BuildFunctionFormula(functionName, col, selection.Start.Row, col, lastDataRow)));
+            }
+            else
+            {
+                foreach (var row in data.Where(address => address.Row <= lastDataRow && address.Col <= lastDataCol)
+                    .Select(address => address.Row).Distinct().Order())
+                    linePlans.Add(new(new CellAddress(selection.Start.Sheet, row, selection.End.Col),
+                        BuildFunctionFormula(functionName, selection.Start.Col, row, lastDataCol, row)));
+            }
+
+            // Retain the single aggregate behavior for a block with only one numeric line.
+            if (linePlans.Count > 1)
+            {
+                plans = linePlans;
+                return true;
+            }
+        }
+
+        if (TryCreatePlan(sheet, functionName, selection, out var plan))
+        {
+            plans = [plan];
+            return true;
+        }
+
+        plans = [];
+        return false;
+    }
+
     public static string BuildFormula(Sheet? sheet, string functionName, CellAddress address)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(functionName);
@@ -175,7 +237,7 @@ public static class AutoSumFormulaPlanner
     {
         sumRange = default;
 
-        if (sheet.GetValue(selection.End) is not BlankValue)
+        if (sheet.GetValue(selection.End) is not BlankValue || sheet.GetCell(selection.End)?.FormulaText is not null)
             return false;
 
         var candidateRange = new GridRange(selection.Start, candidateSumEnd);

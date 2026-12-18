@@ -20,7 +20,7 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
     private readonly SheetId _sheetId;
     private readonly GridRange _range;
     private readonly StyleDiff _diff;
-    private List<(CellAddress Address, Cell? OldCell, StyleId? OldStyleOnly, StyleOnlySource? OldStyleOnlySource)>? _snapshot;
+    private List<(CellAddress Address, Cell? OldCell, StyleOnlyCellState StyleState)>? _snapshot;
     private List<(CellAddress Address, IReadOnlyList<CellTextRun> OldRuns)>? _richTextSnapshot;
 
     private const int BytesPerCell = 200;
@@ -74,13 +74,13 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
         // A cell that already has real content always carries its own cell-level xf (the highest
         // rung of Excel's cell > row > column precedence chain), so row/column provenance never
         // applies here -- the diff always merges directly onto the cell's existing StyleId.
-        foreach (var ((row, col), cell) in sheet.GetOccupiedCellMap())
+        foreach (var ((row, col), cell) in OccupiedCellsForStylePass(sheet, _range))
         {
             if (row < _range.Start.Row || row > _range.End.Row) continue;
             if (col < _range.Start.Col || col > _range.End.Col) continue;
 
             var addr = new CellAddress(_sheetId, row, col);
-            _snapshot.Add((addr, cell.Clone(), null, null));
+            _snapshot.Add((addr, cell.Clone(), default));
             cell.StyleId = StyleDiffStyleCache.GetOrRegister(ctx.Workbook, _diff, cell.StyleId, styleCache);
 
             // Whole-cell font-formatting commands (Bold/Italic/Underline/Strikethrough/Font Name/
@@ -119,7 +119,7 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
                         continue;
 
                     var addr = new CellAddress(_sheetId, r, c);
-                    _snapshot.Add((addr, null, oldStyleOnly, oldSource));
+                    _snapshot.Add((addr, null, sheet.CaptureStyleOnlyState(r, c)));
 
                     // A row-format op overtaking a column-sourced entry REPLACES it outright
                     // (matching Excel: the row's own format is what renders, not a merge of the
@@ -176,7 +176,7 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
                     continue;
 
                 var addr = new CellAddress(_sheetId, row, col);
-                _snapshot.Add((addr, null, existingStyleId, existingSource));
+                _snapshot.Add((addr, null, sheet.CaptureStyleOnlyState(row, col)));
 
                 var baseStyleId = commandSource == StyleOnlySource.Row && existingSource == StyleOnlySource.Column
                     ? StyleId.Default
@@ -211,19 +211,35 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
         return new CommandOutcome(true, AffectedCells: _snapshot.ConvertAll(s => s.Address));
     }
 
+    private static IEnumerable<KeyValuePair<(uint Row, uint Col), Cell>> OccupiedCellsForStylePass(
+        Sheet sheet, GridRange range)
+    {
+        // Find/Replace and other callers often format many individual cells. A direct lookup
+        // avoids scanning every occupied cell once per match.
+        if (range.Start == range.End)
+        {
+            if (sheet.GetCell(range.Start) is { } cell)
+                yield return new KeyValuePair<(uint Row, uint Col), Cell>(
+                    (range.Start.Row, range.Start.Col), cell);
+            yield break;
+        }
+
+        foreach (var entry in sheet.GetOccupiedCellMap())
+            yield return entry;
+    }
+
     /// <summary>r246: every snapshot this command keeps -- see the r237 invariant.</summary>
     private bool NothingChanged(Sheet sheet)
     {
         if (_snapshot is not null)
         {
-            foreach (var (address, oldCell, oldStyleOnly, oldStyleOnlySource) in _snapshot)
+            foreach (var (address, oldCell, styleState) in _snapshot)
             {
                 if (!CellEditCompanionSnapshot.SameCellOrAbsent(sheet, address, oldCell))
                     return false;
 
                 if (oldCell is null
-                    && (!Nullable.Equals(oldStyleOnly, sheet.GetStyleOnly(address.Row, address.Col))
-                        || !Nullable.Equals(oldStyleOnlySource, sheet.GetStyleOnlySource(address.Row, address.Col))))
+                    && styleState != sheet.CaptureStyleOnlyState(address.Row, address.Col))
                 {
                     return false;
                 }
@@ -246,30 +262,14 @@ public sealed class ApplyStyleCommand : IWorkbookCommand, IEstimatesMemory
     {
         if (_snapshot is null) return;
         var sheet = ctx.GetSheet(_sheetId);
-        foreach (var (addr, oldCell, oldStyleOnly, oldStyleOnlySource) in _snapshot)
+        foreach (var (addr, oldCell, styleState) in _snapshot)
         {
             if (oldCell is null)
-            {
-                if (oldStyleOnly.HasValue)
-                {
-                    sheet.SetStyleOnly(addr.Row, addr.Col, oldStyleOnly.Value);
-                    // R92-render-cellstyle-inheritance-5-3: restore the pre-existing entry's
-                    // provenance tag too, so undoing this command doesn't leave a stale Row/Column
-                    // tag (or lose one) at this address.
-                    if (oldStyleOnlySource.HasValue)
-                        sheet.SetStyleOnlySource(addr.Row, addr.Col, oldStyleOnlySource.Value);
-                    else
-                        sheet.ClearStyleOnlySource(addr.Row, addr.Col);
-                }
-                else
-                {
-                    sheet.ClearStyleOnly(addr.Row, addr.Col);
-                }
-            }
+                sheet.RestoreStyleOnlyState(addr.Row, addr.Col, styleState);
+            else if (sheet.GetCell(addr) is { } cell)
+                cell.StyleId = oldCell.StyleId;
             else
-            {
                 sheet.SetCell(addr, oldCell.Clone());
-            }
         }
 
         if (_richTextSnapshot is not null)

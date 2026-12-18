@@ -14,6 +14,32 @@ namespace FreeX.App.Avalonia.Tests;
 /// </summary>
 public sealed class PivotFieldPaneGlueTests
 {
+    [Fact]
+    public void ValueHeaderSortPreservesOtherFieldsAndShowsItsOwnSortState()
+    {
+        var (workbook, sheet, pivot) = BuildPivotWorkbook();
+        pivot.RowFields.Add(new PivotFieldModel(1));
+        pivot.ColumnFields.Add(new PivotFieldModel(0));
+        pivot.DataFields.Add(new PivotDataFieldModel(2, "Sum of Amount", "sum"));
+        pivot.Sorts.Add(new PivotSortModel(PivotSortTarget.Label, PivotSortDirection.Ascending, FieldIndex: 1));
+        pivot.Sorts.Add(new PivotSortModel(PivotSortTarget.Value, PivotSortDirection.Ascending, 0, 0));
+        var headers = PivotSourceContext.ReadHeaders(workbook, pivot);
+        var target = new PivotHeaderDropdownTargetModel(pivot.Name, "Sum of Amount", 2, PivotHeaderArea.Value, false, 0);
+        var validator = NumericAwareValidator(workbook, pivot);
+
+        var result = PivotHeaderCommandPlanner.Create(sheet.Id, pivot, headers, target,
+            PivotHeaderMenuAction.SortDescending, validator);
+        result.Sorts!.Should().Contain(new PivotSortModel(PivotSortTarget.Value, PivotSortDirection.Descending, 0, 1));
+        result.Sorts!.Should().Contain(new PivotSortModel(PivotSortTarget.Value, PivotSortDirection.Ascending, 0, 0));
+        pivot.Sorts.Clear();
+        pivot.Sorts.AddRange(result.Sorts!);
+        var menu = PivotHeaderDropdownMenuBuilder.BuildMenu(pivot, target);
+        menu.Items.Single(item => item.Action == PivotHeaderMenuAction.SortDescending).IsChecked.Should().BeTrue();
+        var cleared = PivotHeaderCommandPlanner.Create(sheet.Id, pivot, headers, target,
+            PivotHeaderMenuAction.ClearSort, validator);
+        cleared.Sorts.Should().ContainSingle().Which.FieldIndex.Should().Be(0);
+    }
+
     // ── Source-context detection ──────────────────────────────────────────────
 
     [Fact]

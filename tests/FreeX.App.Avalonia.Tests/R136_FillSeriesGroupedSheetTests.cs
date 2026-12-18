@@ -5,9 +5,11 @@ using System.Threading.Tasks;
 using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
+using Avalonia.Interactivity;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 
+using Free.Shared.Shell.Avalonia;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -30,6 +32,132 @@ public sealed class R136_FillSeriesGroupedSheetTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task FillSeries_AutoFillTextSeed_OpensAndContinuesSeries()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Item 1"));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 1)));
+
+                var task = window.ShowFillSeriesDialogForTestAsync();
+                await DrainInputAsync();
+                var dialog = window.OwnedWindows.OfType<Window>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesDialog");
+                var autoFillButton = dialog.GetVisualDescendants().OfType<RadioButton>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesAutoFillButton");
+                autoFillButton.IsChecked = true;
+                var okButton = dialog.GetVisualDescendants().OfType<Button>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesOkButton");
+                okButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainInputAsync();
+                await task;
+
+                sheet.GetValue(2, 1).Should().Be(new TextValue("Item 2"));
+                sheet.GetValue(3, 1).Should().Be(new TextValue("Item 3"));
+                window.OwnedWindows.Should().BeEmpty();
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FillSeries_AutoFillFormula_CopiesFormattingAndShiftsReferences()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var style = window.Session.Workbook.RegisterStyle(new CellStyle { Bold = true });
+                var seed = Cell.FromFormula("B1*2");
+                seed.StyleId = style;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), seed);
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(7));
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 1)));
+
+                var task = window.ShowFillSeriesDialogForTestAsync();
+                await DrainInputAsync();
+                var dialog = window.OwnedWindows.OfType<Window>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesDialog");
+                dialog.GetVisualDescendants().OfType<RadioButton>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesAutoFillButton").IsChecked = true;
+                dialog.GetVisualDescendants().OfType<Button>().Single(
+                    candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesOkButton")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainInputAsync();
+                await task;
+
+                var second = sheet.GetCell(new CellAddress(sheet.Id, 2, 1))!;
+                second.FormulaText.Should().Be("B2*2");
+                second.StyleId.Should().Be(style);
+                sheet.GetCell(new CellAddress(sheet.Id, 3, 1))!.FormulaText.Should().Be("B3*2");
+                window.Session.UndoLastEdit().Success.Should().BeTrue();
+                sheet.GetCell(new CellAddress(sheet.Id, 2, 1)).Should().BeNull();
+                sheet.GetCell(new CellAddress(sheet.Id, 1, 1))!.FormulaText.Should().Be("B1*2");
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task FillSeries_UnsupportedBlankSeed_ShowsWarningWithoutOpeningDialog()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                window.Session.SelectRange(new GridRange(
+                    new CellAddress(sheet.Id, 1, 1),
+                    new CellAddress(sheet.Id, 3, 1)));
+
+                var task = window.ShowFillSeriesDialogForTestAsync();
+                await DrainInputAsync();
+
+                var warning = window.OwnedWindows.OfType<AvaloniaUserMessageDialog>().Should().ContainSingle().Which;
+                warning.MessageIcon.Should().Be(Free.Shared.AppServices.UserMessageIcon.Warning);
+                warning.GetVisualDescendants().OfType<TextBlock>()
+                    .Select(block => block.Text)
+                    .Should().Contain(UiText.Get("FillSeriesStep_SelectNumericOrDateStartMessage"));
+                window.OwnedWindows.OfType<Window>()
+                    .Should().NotContain(candidate => AutomationProperties.GetAutomationId(candidate) == "FillSeriesDialog");
+
+                warning.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await DrainInputAsync();
+                await task;
+            }
+            finally
+            {
+                CloseWindowAndOwnedDialogs(window);
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
 
     [Fact]
     public async Task FillSeries_GroupedSheets_FillsEveryGroupedSheetWithTheSameValues()

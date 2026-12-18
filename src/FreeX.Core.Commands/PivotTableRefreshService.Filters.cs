@@ -66,41 +66,15 @@ public static partial class PivotTableRefreshService
     {
         foreach (var filter in pivotTable.ValueFilters)
         {
-            if (filter.SourceFieldIndex is not null &&
-                !rowFields.Any(field => field.SourceFieldIndex == filter.SourceFieldIndex.Value))
-            {
-                continue;
-            }
-
-            if (filter.DataFieldIndex < 0 ||
-                filter.DataFieldIndex >= pivotTable.DataFields.Count)
-            {
-                continue;
-            }
-            if ((filter.Kind == PivotValueFilterKind.Top || filter.Kind == PivotValueFilterKind.Bottom) && filter.Count <= 0)
+            var level = filter.SourceFieldIndex is { } sourceIndex
+                ? IndexOfSourceField(rowFields, sourceIndex)
+                : rowFields.Count - 1;
+            if (level < 0 || !IsValidValueFilter(filter, pivotTable))
                 continue;
 
             var dataField = pivotTable.DataFields[filter.DataFieldIndex];
-            var groupAggregates = groups
-                .Select(group => (Group: group, Value: AggregateDouble(group, dataField, pivotTable, headers)))
-                .ToList();
-            var average = groupAggregates.Count == 0 ? 0 : groupAggregates.Average(item => item.Value);
-            groups = filter.Kind switch
-            {
-                PivotValueFilterKind.Bottom => groupAggregates.OrderBy(item => item.Value).Take(filter.Count).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.Top => groupAggregates.OrderByDescending(item => item.Value).Take(filter.Count).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.GreaterThan => groupAggregates.Where(item => item.Value > (filter.ComparisonValue ?? 0)).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.GreaterThanOrEqual => groupAggregates.Where(item => item.Value >= (filter.ComparisonValue ?? 0)).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.LessThan => groupAggregates.Where(item => item.Value < (filter.ComparisonValue ?? 0)).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.LessThanOrEqual => groupAggregates.Where(item => item.Value <= (filter.ComparisonValue ?? 0)).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.Equals => groupAggregates.Where(item => Math.Abs(item.Value - (filter.ComparisonValue ?? 0)) < 0.0000001).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.DoesNotEqual => groupAggregates.Where(item => Math.Abs(item.Value - (filter.ComparisonValue ?? 0)) >= 0.0000001).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.Between => groupAggregates.Where(item => IsBetween(item.Value, filter)).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.NotBetween => groupAggregates.Where(item => !IsBetween(item.Value, filter)).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.AboveAverage => groupAggregates.Where(item => item.Value > average).Select(item => item.Group).ToList(),
-                PivotValueFilterKind.BelowAverage => groupAggregates.Where(item => item.Value < average).Select(item => item.Group).ToList(),
-                _ => groups
-            };
+            groups = ApplyHierarchicalValueFilter(groups, group => group.Key, level, filter,
+                items => AggregateDouble(items.SelectMany(group => group), dataField, pivotTable, headers));
             groups = groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
         }
 
@@ -115,55 +89,73 @@ public static partial class PivotTableRefreshService
         IReadOnlyList<PivotFieldModel> fields,
         PivotColumnAggregateCache? aggregateCache)
     {
-        for (var filterIndex = 0; filterIndex < pivotTable.ValueFilters.Count; filterIndex++)
+        for (var index = 0; index < pivotTable.ValueFilters.Count; index++)
         {
-            var filter = pivotTable.ValueFilters[filterIndex];
-            if (filter.SourceFieldIndex is null ||
-                IndexOfSourceField(fields, filter.SourceFieldIndex.Value) < 0)
-            {
-                continue;
-            }
-
-            if (filter.DataFieldIndex < 0 ||
-                filter.DataFieldIndex >= pivotTable.DataFields.Count)
-            {
-                continue;
-            }
-            if ((filter.Kind == PivotValueFilterKind.Top || filter.Kind == PivotValueFilterKind.Bottom) && filter.Count <= 0)
+            var filter = pivotTable.ValueFilters[index];
+            var level = filter.SourceFieldIndex is { } sourceIndex ? IndexOfSourceField(fields, sourceIndex) : -1;
+            if (level < 0 || !IsValidValueFilter(filter, pivotTable))
                 continue;
 
             var dataField = pivotTable.DataFields[filter.DataFieldIndex];
-            var aggregates = new List<(PivotKey Key, double Value)>(keys.Count);
-            foreach (var key in keys)
+            keys = ApplyHierarchicalValueFilter(keys, key => key, level, filter, items =>
             {
-                aggregates.Add((
-                    key,
-                    ColumnAggregate(key, rowsByColumnKey, dataField, filter.DataFieldIndex, pivotTable, headers, aggregateCache)));
-            }
-            var average = aggregates.Count == 0 ? 0 : aggregates.Average(item => item.Value);
-
-            keys = filter.Kind switch
-            {
-                PivotValueFilterKind.Bottom => aggregates.OrderBy(item => item.Value).Take(filter.Count).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.Top => aggregates.OrderByDescending(item => item.Value).Take(filter.Count).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.GreaterThan => aggregates.Where(item => item.Value > (filter.ComparisonValue ?? 0)).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.GreaterThanOrEqual => aggregates.Where(item => item.Value >= (filter.ComparisonValue ?? 0)).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.LessThan => aggregates.Where(item => item.Value < (filter.ComparisonValue ?? 0)).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.LessThanOrEqual => aggregates.Where(item => item.Value <= (filter.ComparisonValue ?? 0)).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.Equals => aggregates.Where(item => Math.Abs(item.Value - (filter.ComparisonValue ?? 0)) < 0.0000001).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.DoesNotEqual => aggregates.Where(item => Math.Abs(item.Value - (filter.ComparisonValue ?? 0)) >= 0.0000001).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.Between => aggregates.Where(item => IsBetween(item.Value, filter)).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.NotBetween => aggregates.Where(item => !IsBetween(item.Value, filter)).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.AboveAverage => aggregates.Where(item => item.Value > average).Select(item => item.Key).ToList(),
-                PivotValueFilterKind.BelowAverage => aggregates.Where(item => item.Value < average).Select(item => item.Key).ToList(),
-                _ => keys
-            };
-
-            if (filterIndex < pivotTable.ValueFilters.Count - 1)
+                if (items.Count == 1)
+                    return ColumnAggregate(items[0], rowsByColumnKey, dataField, filter.DataFieldIndex, pivotTable, headers, aggregateCache);
+                return AggregateDouble(items.SelectMany(key => RowsForColumnKey(rowsByColumnKey, key)), dataField, pivotTable, headers);
+            });
+            if (index < pivotTable.ValueFilters.Count - 1)
                 keys = keys.Order(PivotKeyComparer.Instance).ToList();
         }
 
         return keys;
+    }
+
+    private static bool IsValidValueFilter(PivotValueFilterModel filter, PivotTableModel pivotTable) =>
+        filter.DataFieldIndex >= 0 && filter.DataFieldIndex < pivotTable.DataFields.Count &&
+        (filter.Kind is not (PivotValueFilterKind.Top or PivotValueFilterKind.Bottom) || filter.Count > 0);
+
+    // A field filter ranks items within each parent. Aggregate the source rows of every
+    // descendant at that field level before deciding which complete leaf keys survive.
+    private static List<T> ApplyHierarchicalValueFilter<T>(
+        List<T> items, Func<T, PivotKey> keyOf, int level, PivotValueFilterModel filter,
+        Func<IReadOnlyList<T>, double> aggregate)
+    {
+        var retained = new List<T>();
+        foreach (var parent in items.GroupBy(item => new PivotKey(keyOf(item).Values.Take(level).ToArray())))
+        {
+            var candidates = parent
+                .GroupBy(item => new PivotKey(keyOf(item).Values.Take(level + 1).ToArray()))
+                .Select(group => (Items: group.ToList(), Value: 0.0))
+                .ToList();
+            for (var index = 0; index < candidates.Count; index++)
+                candidates[index] = (candidates[index].Items, aggregate(candidates[index].Items));
+
+            var average = candidates.Count == 0 ? 0 : candidates.Average(item => item.Value);
+            var cutoffIndex = Math.Min(filter.Count, candidates.Count) - 1;
+            var cutoff = cutoffIndex >= 0 && filter.Kind is PivotValueFilterKind.Top or PivotValueFilterKind.Bottom
+                ? (filter.Kind == PivotValueFilterKind.Top
+                    ? candidates.OrderByDescending(item => item.Value)
+                    : candidates.OrderBy(item => item.Value)).ElementAt(cutoffIndex).Value
+                : 0;
+            IEnumerable<(List<T> Items, double Value)> selected = filter.Kind switch
+            {
+                PivotValueFilterKind.Bottom => candidates.Where(item => item.Value <= cutoff),
+                PivotValueFilterKind.Top => candidates.Where(item => item.Value >= cutoff),
+                PivotValueFilterKind.GreaterThan => candidates.Where(item => item.Value > (filter.ComparisonValue ?? 0)),
+                PivotValueFilterKind.GreaterThanOrEqual => candidates.Where(item => item.Value >= (filter.ComparisonValue ?? 0)),
+                PivotValueFilterKind.LessThan => candidates.Where(item => item.Value < (filter.ComparisonValue ?? 0)),
+                PivotValueFilterKind.LessThanOrEqual => candidates.Where(item => item.Value <= (filter.ComparisonValue ?? 0)),
+                PivotValueFilterKind.Equals => candidates.Where(item => Math.Abs(item.Value - (filter.ComparisonValue ?? 0)) < 0.0000001),
+                PivotValueFilterKind.DoesNotEqual => candidates.Where(item => Math.Abs(item.Value - (filter.ComparisonValue ?? 0)) >= 0.0000001),
+                PivotValueFilterKind.Between => candidates.Where(item => IsBetween(item.Value, filter)),
+                PivotValueFilterKind.NotBetween => candidates.Where(item => !IsBetween(item.Value, filter)),
+                PivotValueFilterKind.AboveAverage => candidates.Where(item => item.Value > average),
+                PivotValueFilterKind.BelowAverage => candidates.Where(item => item.Value < average),
+                _ => candidates
+            };
+            retained.AddRange(selected.SelectMany(item => item.Items));
+        }
+        return retained;
     }
 
     private static bool IsBetween(double value, PivotValueFilterModel filter)
@@ -238,75 +230,9 @@ public static partial class PivotTableRefreshService
         List<IGrouping<PivotKey, IReadOnlyList<ScalarValue>>> groups,
         PivotTableModel pivotTable,
         IReadOnlyList<string> headers,
-        IReadOnlyList<PivotFieldModel> rowFields)
-    {
-        if (pivotTable.Sorts.Count == 0)
-            return groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
-
-        var sort = pivotTable.Sorts[^1];
-        var sortLevel = -1;
-        for (var index = 0; index < rowFields.Count; index++)
-        {
-            if (rowFields[index].SourceFieldIndex == sort.FieldIndex)
-            {
-                sortLevel = index;
-                break;
-            }
-        }
-
-        if (sortLevel < 0)
-            return groups.OrderBy(group => group.Key, PivotKeyComparer.Instance).ToList();
-
-        var descending = sort.Direction == PivotSortDirection.Descending;
-        var labelComparer = Comparer<string>.Create(PivotKeyComparer.CompareKeyText);
-        Dictionary<string, double>? levelAggregates = null;
-        PivotDataFieldModel? sortDataField = null;
-        if (sort.Target == PivotSortTarget.Value &&
-            sort.DataFieldIndex >= 0 &&
-            sort.DataFieldIndex < pivotTable.DataFields.Count)
-        {
-            // Excel sorts the items of the chosen row field WITHIN each parent group, by the value of
-            // that item across all of its descendants; the other levels keep their natural order.
-            sortDataField = pivotTable.DataFields[sort.DataFieldIndex];
-            levelAggregates = [];
-            foreach (var prefixGroup in groups.GroupBy(group => string.Join('', group.Key.Values.Take(sortLevel + 1)), StringComparer.CurrentCultureIgnoreCase))
-                levelAggregates[prefixGroup.Key] = Aggregate(prefixGroup.SelectMany(group => group), sortDataField, pivotTable, headers) ?? 0;
-        }
-
-        int Compare(IGrouping<PivotKey, IReadOnlyList<ScalarValue>> left, IGrouping<PivotKey, IReadOnlyList<ScalarValue>> right)
-        {
-            var count = Math.Min(left.Key.Values.Count, right.Key.Values.Count);
-            for (var level = 0; level < count; level++)
-            {
-                int result;
-                if (level == sortLevel && levelAggregates is not null)
-                {
-                    var leftKey = string.Join('', left.Key.Values.Take(level + 1));
-                    var rightKey = string.Join('', right.Key.Values.Take(level + 1));
-                    result = string.Equals(leftKey, rightKey, StringComparison.CurrentCultureIgnoreCase)
-                        ? 0
-                        : levelAggregates[leftKey].CompareTo(levelAggregates[rightKey]);
-                    if (descending)
-                        result = -result;
-                }
-                else
-                {
-                    result = labelComparer.Compare(left.Key.Values[level], right.Key.Values[level]);
-                    if (level == sortLevel && sort.Target == PivotSortTarget.Label && descending)
-                        result = -result;
-                }
-
-                if (result != 0)
-                    return result;
-            }
-
-            return left.Key.Values.Count.CompareTo(right.Key.Values.Count);
-        }
-
-        var sorted = groups.ToList();
-        sorted.Sort(Compare);
-        return sorted;
-    }
+        IReadOnlyList<PivotFieldModel> rowFields) =>
+        SortHierarchicalItems(groups, group => group.Key, rowFields, pivotTable, (items, sort) =>
+            AggregateDouble(items.SelectMany(group => group), pivotTable.DataFields[sort.DataFieldIndex], pivotTable, headers));
 
     private static List<PivotKey> ApplySorts(
         List<PivotKey> keys,
@@ -314,40 +240,76 @@ public static partial class PivotTableRefreshService
         PivotTableModel pivotTable,
         IReadOnlyList<string> headers,
         IReadOnlyList<PivotFieldModel> fields,
-        PivotColumnAggregateCache? aggregateCache)
-    {
-        if (pivotTable.Sorts.Count == 0)
-            return keys.Order(PivotKeyComparer.Instance).ToList();
-
-        var sort = pivotTable.Sorts[^1];
-        var fieldIndex = IndexOfSourceField(fields, sort.FieldIndex);
-        if (sort.Target == PivotSortTarget.Label && fieldIndex >= 0)
-        {
-            var labelComparer = Comparer<string>.Create(PivotKeyComparer.CompareKeyText);
-            return sort.Direction == PivotSortDirection.Descending
-                ? keys.OrderByDescending(key => key.Values[fieldIndex], labelComparer).ThenBy(key => key, PivotKeyComparer.Instance).ToList()
-                : keys.OrderBy(key => key.Values[fieldIndex], labelComparer).ThenBy(key => key, PivotKeyComparer.Instance).ToList();
-        }
-
-        if (sort.Target == PivotSortTarget.Value &&
-            fieldIndex >= 0 &&
-            sort.DataFieldIndex >= 0 &&
-            sort.DataFieldIndex < pivotTable.DataFields.Count)
+        PivotColumnAggregateCache? aggregateCache) =>
+        SortHierarchicalItems(keys, key => key, fields, pivotTable, (items, sort) =>
         {
             var dataField = pivotTable.DataFields[sort.DataFieldIndex];
-            var aggregates = new List<(PivotKey Key, double Value)>(keys.Count);
-            foreach (var key in keys)
-            {
-                aggregates.Add((
-                    key,
-                    ColumnAggregate(key, rowsByColumnKey, dataField, sort.DataFieldIndex, pivotTable, headers, aggregateCache)));
-            }
-            return sort.Direction == PivotSortDirection.Descending
-                ? aggregates.OrderByDescending(item => item.Value).ThenBy(item => item.Key, PivotKeyComparer.Instance).Select(item => item.Key).ToList()
-                : aggregates.OrderBy(item => item.Value).ThenBy(item => item.Key, PivotKeyComparer.Instance).Select(item => item.Key).ToList();
+            return items.Count == 1
+                ? ColumnAggregate(items[0], rowsByColumnKey, dataField, sort.DataFieldIndex, pivotTable, headers, aggregateCache)
+                : AggregateDouble(items.SelectMany(key => RowsForColumnKey(rowsByColumnKey, key)), dataField, pivotTable, headers);
+        });
+
+    // Each field owns its sort. Compare siblings at their own level so that sorting
+    // an inner field never separates the descendants of an outer item.
+    private static List<T> SortHierarchicalItems<T>(
+        List<T> items, Func<T, PivotKey> keyOf, IReadOnlyList<PivotFieldModel> fields,
+        PivotTableModel pivotTable, Func<IReadOnlyList<T>, PivotSortModel, double> aggregate)
+    {
+        if (pivotTable.Sorts.Count == 0)
+            return items.OrderBy(keyOf, PivotKeyComparer.Instance).ToList();
+
+        var sorts = fields.Select(field => pivotTable.Sorts.LastOrDefault(sort => sort.FieldIndex == field.SourceFieldIndex)).ToArray();
+        var valuesByLevel = new Dictionary<PivotKey, double>?[fields.Count];
+        for (var level = 0; level < fields.Count; level++)
+        {
+            var sort = sorts[level];
+            if (sort is not { Target: PivotSortTarget.Value } ||
+                sort.DataFieldIndex < 0 || sort.DataFieldIndex >= pivotTable.DataFields.Count)
+                continue;
+
+            var prefixLength = level + 1;
+            valuesByLevel[level] = items
+                .GroupBy(item => new PivotKey(keyOf(item).Values.Take(prefixLength).ToArray()))
+                .ToDictionary(group => group.Key, group => aggregate(group.ToList(), sort));
         }
 
-        return keys.Order(PivotKeyComparer.Instance).ToList();
+        int Compare(T left, T right)
+        {
+            var leftKey = keyOf(left);
+            var rightKey = keyOf(right);
+            var count = Math.Min(leftKey.Values.Count, rightKey.Values.Count);
+            for (var level = 0; level < count; level++)
+            {
+                var labelOrder = PivotKeyComparer.CompareKeyText(leftKey.Values[level], rightKey.Values[level]);
+                if (labelOrder == 0)
+                    labelOrder = StringComparer.CurrentCultureIgnoreCase.Compare(leftKey.Values[level], rightKey.Values[level]);
+                if (labelOrder == 0)
+                    continue;
+
+                var sort = level < sorts.Length ? sorts[level] : null;
+                var result = labelOrder;
+                if (sort is { Target: PivotSortTarget.Value } && valuesByLevel[level] is { } values)
+                {
+                    var leftPrefix = new PivotKey(leftKey.Values.Take(level + 1).ToArray());
+                    var rightPrefix = new PivotKey(rightKey.Values.Take(level + 1).ToArray());
+                    var valueOrder = values[leftPrefix].CompareTo(values[rightPrefix]);
+                    if (valueOrder != 0)
+                        return sort.Direction == PivotSortDirection.Descending ? -valueOrder : valueOrder;
+                    // Equal totals retain natural label order and keep each subtree together.
+                    return labelOrder;
+                }
+
+                if (sort is { Target: PivotSortTarget.Label, Direction: PivotSortDirection.Descending })
+                    result = -result;
+                return result;
+            }
+
+            return leftKey.Values.Count.CompareTo(rightKey.Values.Count);
+        }
+
+        var sorted = items.ToList();
+        sorted.Sort(Compare);
+        return sorted;
     }
 
     private static double ColumnAggregate(

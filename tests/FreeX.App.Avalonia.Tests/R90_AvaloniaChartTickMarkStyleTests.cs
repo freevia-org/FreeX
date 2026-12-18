@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 
+using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Headless;
@@ -98,6 +99,52 @@ public sealed class R90_AvaloniaChartTickMarkStyleTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task LogAxisMinorGridlines_RenderTheLayoutSubdivisions()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Line,
+                ShowLegend = false,
+                YAxisLogScale = true,
+                YAxisMinimum = 1,
+                YAxisMaximum = 100,
+                ShowXAxisMajorGridlines = false,
+                ShowYAxisMajorGridlines = false,
+                ShowYAxisMinorGridlines = true,
+                XAxisMajorTickStyle = ChartAxisTickStyle.None,
+                YAxisMajorTickStyle = ChartAxisTickStyle.None,
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["A", "B"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1, 100] }],
+                PlotArea = new PlotRect(0, 0, 400, 100),
+                ChartWidth = 400,
+                ChartHeight = 100,
+                TextMeasurer = new AvaloniaTextMeasurer(),
+            };
+            var layout = ChartLayoutEngine.Layout(request);
+            var minorTicks = layout.ValueAxis!.MinorTicks;
+            minorTicks.Should().NotBeNullOrEmpty("the compact log axis should receive its 2–9 subdivisions");
+
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 100);
+            var acrossPlot = canvas.Children.OfType<Line>()
+                .Where(line => Math.Abs(line.StartPoint.Y - line.EndPoint.Y) < 1e-9 &&
+                               Math.Abs(line.StartPoint.X - layout.PlotArea.Left) < 1e-9 &&
+                               Math.Abs(line.EndPoint.X - layout.PlotArea.Right) < 1e-9)
+                .ToArray();
+
+            acrossPlot.Should().HaveCount(minorTicks!.Count,
+                "the Avalonia renderer should paint a horizontal minor gridline for every log subdivision");
+            acrossPlot.Select(line => line.StartPoint.Y)
+                .Should().BeEquivalentTo(minorTicks.Select(tick => tick.Position));
+        }, CancellationToken.None);
+    }
+
     // ── Cross style: tick marks straddle the axis line on both sides ───────────────────────────
 
     [Fact]
@@ -166,6 +213,67 @@ public sealed class R90_AvaloniaChartTickMarkStyleTests
             var withoutLabels = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
                 .Render(ChartLayoutEngine.Layout(BuildRequest(chart)), 300, 200);
             withoutLabels.Children.OfType<TextBlock>().Should().NotContain(text => text.Text == "A");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task CategoryLabelsAndTitle_StayOutsideWhenCategoryAxisCrossesAtMaximum()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                ShowLegend = false,
+                XAxisTitle = "Period",
+                XAxisLabelAngle = -45,
+                XAxisCrosses = ChartAxisCrosses.Maximum,
+            };
+            var layout = ChartLayoutEngine.Layout(BuildRequest(chart).WithChartSize(300, 200));
+            layout.CategoryAxis!.Side.Should().Be(AxisSide.Top);
+
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var categoryLabel = canvas.Children.OfType<TextBlock>().First(text => text.Text == "A");
+            var axisTitle = canvas.Children.OfType<TextBlock>().Single(text => text.Text == "Period");
+            var labelTop = Canvas.GetTop(categoryLabel);
+            var titleTop = Canvas.GetTop(axisTitle);
+
+            categoryLabel.RenderTransform.Should().BeOfType<RotateTransform>();
+            categoryLabel.RenderTransformOrigin.Should().Be(new RelativePoint(0.5, 1, RelativeUnit.Relative),
+                "rotated labels on a top axis should pivot from their bottom center so they fan outward");
+            var radians = Math.PI / 4;
+            var labelOutwardExtent = (categoryLabel.DesiredSize.Width / 2 * Math.Sin(radians)) +
+                                     (categoryLabel.DesiredSize.Height * Math.Cos(radians));
+            var rotatedLabelTop = layout.CategoryAxis.LinePosition - 4 - 1 - labelOutwardExtent;
+            titleTop.Should().BeGreaterThanOrEqualTo(0,
+                "the top title gutter should prevent the outside axis title from clipping at the chart edge");
+            (titleTop + axisTitle.DesiredSize.Height).Should().BeLessThan(200,
+                "the axis title should remain inside the chart bounds");
+            (labelTop + categoryLabel.DesiredSize.Height).Should().BeLessThan(layout.CategoryAxis.LinePosition,
+                "the top category labels must sit above the axis rule, outside the plot area");
+            (titleTop + axisTitle.DesiredSize.Height).Should().BeLessThan(rotatedLabelTop,
+                "the top category-axis title must sit beyond the rotated tick labels, outside the plot area");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RotatedLeftValueAxisLabels_PivotAtTheEdgeNearestTheAxis()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column,
+                ShowLegend = false,
+                YAxisLabelAngle = 45,
+            };
+            var layout = ChartLayoutEngine.Layout(BuildRequest(chart));
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var valueLabel = canvas.Children.OfType<TextBlock>()
+                .First(text => text.RenderTransform is RotateTransform);
+
+            valueLabel.RenderTransformOrigin.Should().Be(new RelativePoint(1, 0.5, RelativeUnit.Relative),
+                "rotated labels on a left value axis should pivot from their right edge beside the axis");
         }, CancellationToken.None);
     }
 }

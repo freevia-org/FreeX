@@ -78,7 +78,9 @@ public readonly record struct ChartAxisInput(
     double? LabelAngle = null,
     CellColor? LineColor = null,
     double? LineThickness = null,
-    bool UseSecondaryAxis = false);
+    bool UseSecondaryAxis = false,
+    ChartAxisDisplayUnitSettings? DisplayUnits = null,
+    ChartAxisPositionSettings? Position = null);
 
 /// <summary>A semantic validation failure for the "Format Axis" dialog input.</summary>
 public enum ChartAxisValidationIssue
@@ -269,7 +271,9 @@ public static class ChartAxisPlanner
             ShowMajorGridlines: false,
             ShowMinorGridlines: false,
             MinorUnit: chart.SecondaryAxisMinorUnit,
-            UseSecondaryAxis: true)
+            UseSecondaryAxis: true,
+            DisplayUnits: ChartAxisDisplayUnitSettings.Read(chart, false, true),
+            Position: ChartAxisPositionSettings.Read(chart, false, true))
         : useXAxis
         ? new ChartAxisInput(
             UseXAxis: true,
@@ -291,7 +295,9 @@ public static class ChartAxisPlanner
             LabelFontSize: chart.XAxisLabelFontSize,
             LabelAngle: chart.XAxisLabelAngle,
             LineColor: chart.XAxisLineColor,
-            LineThickness: chart.XAxisLineThickness)
+            LineThickness: chart.XAxisLineThickness,
+            DisplayUnits: ChartAxisDisplayUnitSettings.Read(chart, true),
+            Position: ChartAxisPositionSettings.Read(chart, true))
         : new ChartAxisInput(
             UseXAxis: false,
             Minimum: chart.YAxisMinimum,
@@ -312,7 +318,9 @@ public static class ChartAxisPlanner
             LabelFontSize: chart.YAxisLabelFontSize,
             LabelAngle: chart.YAxisLabelAngle,
             LineColor: chart.YAxisLineColor,
-            LineThickness: chart.YAxisLineThickness));
+            LineThickness: chart.YAxisLineThickness,
+            DisplayUnits: ChartAxisDisplayUnitSettings.Read(chart, false),
+            Position: ChartAxisPositionSettings.Read(chart, false)));
 
     /// <summary>
     /// Normalizes result/default state for the axis dialog: unknown enum values fall back to Excel-like
@@ -406,9 +414,11 @@ public static class ChartAxisPlanner
                 SecondaryAxisLogScale = normalized.LogScale,
                 SecondaryAxisNumberFormat = normalized.NumberFormat,
                 ClearSecondaryAxisBounds = clearBounds,
+                SecondaryAxisDisplayUnits = normalized.DisplayUnits,
+                SecondaryAxisPosition = normalized.Position,
             };
 
-        return normalized.UseXAxis
+        return (normalized.UseXAxis
             ? new ChartLayoutOptions(
                 XAxisMinimum: normalized.Minimum,
                 XAxisMaximum: normalized.Maximum,
@@ -450,7 +460,13 @@ public static class ChartAxisPlanner
                 YAxisLabelAngle: normalized.LabelAngle,
                 YAxisLineColor: normalized.LineColor,
                 YAxisLineThickness: normalized.LineThickness,
-                ClearYAxisBounds: clearBounds);
+                ClearYAxisBounds: clearBounds)) with
+        {
+            XAxisDisplayUnits = normalized.UseXAxis ? normalized.DisplayUnits : null,
+            YAxisDisplayUnits = normalized.UseXAxis ? null : normalized.DisplayUnits,
+            XAxisPosition = normalized.UseXAxis ? normalized.Position : null,
+            YAxisPosition = normalized.UseXAxis ? null : normalized.Position,
+        };
     }
 
     public static bool TryParseDialogInput(

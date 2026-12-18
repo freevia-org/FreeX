@@ -31,6 +31,23 @@ public static class ChartTitleFit
         var scale = availableHeight / naturalHeight;
         return Math.Max(MinimumFontSize, naturalFontSize * scale);
     }
+
+    /// <summary>
+    /// Fits a title to both its reserved width and height. The natural measurements come from the
+    /// host text measurer, keeping selection geometry and rendering aligned when a long title is
+    /// reduced to fit a compact chart frame.
+    /// </summary>
+    public static double ResolveFittingFontSize(
+        double naturalFontSize,
+        double naturalWidth,
+        double availableWidth,
+        double naturalHeight,
+        double availableHeight)
+    {
+        var widthFit = ResolveFittingFontSize(naturalFontSize, naturalWidth, availableWidth);
+        var heightFit = ResolveFittingFontSize(naturalFontSize, naturalHeight, availableHeight);
+        return Math.Min(widthFit, heightFit);
+    }
 }
 
 /// <summary>
@@ -58,6 +75,8 @@ public sealed class AxisLayout
     public double LinePosition { get; init; }
 
     public required IReadOnlyList<AxisTick> Ticks { get; init; }
+
+    public IReadOnlyList<AxisGroupLabel> GroupLabels { get; init; } = [];
 
     /// <summary>
     /// Minor-gridline/tick positions, populated when the chart model requests either minor gridlines or
@@ -150,7 +169,13 @@ public readonly record struct SeriesBar(int PointIndex, double Value, LayoutRect
 }
 
 /// <summary>A laid-out pie/doughnut slice: its arc geometry, value, and share of the total.</summary>
-public readonly record struct SeriesSlice(int PointIndex, double Value, double Fraction, string Label, LayoutArc Arc);
+public readonly record struct SeriesSlice(
+    int PointIndex,
+    double Value,
+    double Fraction,
+    string Label,
+    LayoutArc Arc,
+    int PaletteIndex = -1);
 
 /// <summary>
 /// A laid-out bubble: its center in plot space, the source x/y/size values, and the pixel radius the
@@ -176,8 +201,8 @@ public readonly record struct StockElement(
     double CloseValue,
     bool HasOpen)
 {
-    /// <summary>True when the close is at or above the open (an up bar), for up/down colouring.</summary>
-    public bool IsUp => CloseValue >= OpenValue;
+    /// <summary>True when the close is above the open, for up/down colouring.</summary>
+    public bool IsUp => CloseValue > OpenValue;
 }
 
 /// <summary>
@@ -268,6 +293,9 @@ public sealed record SeriesLayout
 
     /// <summary>For stock series, the per-category high-low(-open)-close elements. Empty otherwise.</summary>
     public IReadOnlyList<StockElement> StockElements { get; init; } = [];
+
+    /// <summary>True for the volume columns paired with a stock chart's OHLC price series.</summary>
+    public bool IsStockVolumeSeries { get; init; }
 
     /// <summary>For area series, the baseline pixel Y the fill drops to (the zero line).</summary>
     public double AreaBaseline { get; init; }
@@ -379,6 +407,9 @@ public readonly record struct LegendEntry(int SeriesIndex, string Label, LayoutR
     /// <summary>True when the entry is a bare label with no colour swatch (Excel's stock-chart legend).</summary>
     public bool HideSwatch { get; init; }
 
+    /// <summary>True for the Accent 1 swatch on a volume-stock chart's Volume legend row.</summary>
+    public bool IsStockVolume { get; init; }
+
     /// <summary>The per-series trendline projection (line colour / dash / thickness) for a trendline row.</summary>
     public ChartModel? TrendlineStyle { get; init; }
 
@@ -405,7 +436,10 @@ public readonly record struct DataLabelBox(
     int PointIndex,
     string Text,
     LayoutPoint Anchor,
-    LayoutRect Bounds);
+    LayoutRect Bounds,
+    double? FontSize = null,
+    IReadOnlyList<LayoutPoint>? LeaderLinePoints = null,
+    double LegendKeyWidth = 0);
 
 /// <summary>
 /// The complete portable layout for a chart: the plot rectangle actually used, the axes, the

@@ -40,6 +40,11 @@ internal static class WorksheetCustomViewStateComparer
         && SameList(left.HiddenRows, right.HiddenRows)
         && SameList(left.HiddenCols, right.HiddenCols)
         && SameList(left.FilterHiddenRows, right.FilterHiddenRows)
+        && SameFilterState(left.FilterState, right.FilterState)
+        && SameList(left.GroupHiddenRows, right.GroupHiddenRows)
+        && SameList(left.GroupHiddenCols, right.GroupHiddenCols)
+        && SameList(left.CollapsedAnchorRows, right.CollapsedAnchorRows)
+        && SameList(left.CollapsedAnchorCols, right.CollapsedAnchorCols)
         && SameAutoFilter(left.AutoFilter, right.AutoFilter)
         && SameList(left.PrintAreas, right.PrintAreas)
         && SameList(left.PrintAreaReferenceForms, right.PrintAreaReferenceForms)
@@ -56,6 +61,21 @@ internal static class WorksheetCustomViewStateComparer
         && Equals(left.FitToPage, right.FitToPage)
         && Equals(left.ScaleToFit, right.ScaleToFit)
         && SamePrintSettings(left.PrintSettings, right.PrintSettings);
+
+    private static bool SameFilterState(WorksheetCustomViewFilterState? left, WorksheetCustomViewFilterState? right)
+    {
+        if (left is null || right is null)
+            return left is null && right is null;
+        return SameList(left.ValueFilterHiddenRows, right.ValueFilterHiddenRows)
+            && SameDictionary(left.ActiveValueFilterColumns, right.ActiveValueFilterColumns)
+            && SameDictionary(left.ColumnFilterOwnedRows, right.ColumnFilterOwnedRows);
+    }
+
+    private static bool SameDictionary<T>(
+        IReadOnlyDictionary<uint, IReadOnlyList<T>> left,
+        IReadOnlyDictionary<uint, IReadOnlyList<T>> right) =>
+        left.Count == right.Count && left.All(pair =>
+            right.TryGetValue(pair.Key, out var values) && SameList(pair.Value, values));
 
     private static bool SameAutoFilter(WorksheetAutoFilterModel? left, WorksheetAutoFilterModel? right)
     {

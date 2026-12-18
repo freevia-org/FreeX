@@ -65,6 +65,47 @@ public sealed class Wave150PrintPreviewSelectionParityTests
     }
 
     [Fact]
+    public async Task PrintSelection_PreviewsEachDiscontiguousAreaAndBuildsMatchingJob()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Outside"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("First area"));
+                sheet.SetCell(new CellAddress(sheet.Id, 8, 6), new TextValue("Second area"));
+                sheet.PrintArea = GridRange.Parse("A1:J20", sheet.Id);
+                var first = GridRange.Parse("B2:C3", sheet.Id);
+                var second = GridRange.Parse("F8:G9", sheet.Id);
+                window.Session.SelectRanges(second, [first, second]);
+
+                var preview = await OpenPrintPreviewDialogAsync(window);
+                FindComboBox(preview, "PrintPreviewSettingsPrintWhatBox").SelectedIndex = (int)PrintWhat.Selection;
+                await DrainInputAsync();
+                CanvasText(preview).Should().Contain("First area").And.NotContain("Outside").And.NotContain("Second area");
+                await PrintPreviewToolbarTestSupport.ExpandPageRowAsync(preview);
+                FindButton(preview, PrintPreviewDialogPlanner.NextPageButtonAutomationId).RaiseEvent(
+                    new global::Avalonia.Interactivity.RoutedEventArgs(Button.ClickEvent));
+                await DrainInputAsync();
+                CanvasText(preview).Should().Contain("Second area").And.NotContain("First area");
+
+                var buildJob = typeof(MainWindow).GetMethod("BuildPrintJobRequest", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var job = (PrintJobRequest)buildJob.Invoke(window,
+                    [WorkbookExportPrintScope.SelectedRange, PrintJobPageRangeKind.AllPages, null, null, 1, true])!;
+                job.SelectedRanges.Should().Equal(first, second);
+            }
+            finally
+            {
+                CloseOwnedWindows(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task PrintSelectionRepaginatesAndReturnsToActiveSheetScope()
     {
         await Session.Dispatch(async () =>

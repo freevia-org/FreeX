@@ -23,24 +23,26 @@ public sealed partial class MainWindow
         if (sheet.OleObjects is not { Count: > 0 })
             return;
 
-        var showHeadings = sheet.ShowHeadings;
+        var showHeadings = _session.IsShowingHeadings;
         var zoomFactor = GetActiveZoomFactor();
         foreach (var oleObject in sheet.OleObjects)
         {
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null)
                 continue;
-            if (!TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
-                continue;
-
-            var visual = new OleObjectPreviewVisual(OleObjectPreviewPlanner.GetPlan(oleObject))
+            foreach (var (bounds, clip) in ResolveDrawingPaneBounds(sheet, viewport, anchor, showHeadings,
+                         zoomFactor, wholeCells: false, minimumWidth: 1, minimumHeight: 1, showFormulas: _session.IsShowingFormulas))
             {
-                Width = Math.Max(1, bounds.Width),
-                Height = Math.Max(1, bounds.Height),
-                IsHitTestVisible = false,
-            };
-            Canvas.SetLeft(visual, bounds.Left);
-            Canvas.SetTop(visual, bounds.Top);
-            overlay.Children.Add(visual);
+                var visual = new OleObjectPreviewVisual(OleObjectPreviewPlanner.GetPlan(oleObject))
+                {
+                    Width = Math.Max(1, bounds.Width),
+                    Height = Math.Max(1, bounds.Height),
+                    IsHitTestVisible = false,
+                };
+                ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
+                Canvas.SetLeft(visual, bounds.Left);
+                Canvas.SetTop(visual, bounds.Top);
+                GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor).Children.Add(visual);
+            }
         }
     }
 }

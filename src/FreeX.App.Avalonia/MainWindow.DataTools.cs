@@ -124,7 +124,7 @@ public sealed partial class MainWindow
         if (bounds.Count == 0)
             return;
 
-        var circleVisual = new ValidationCircleControl(bounds)
+        var circleVisual = new ValidationCircleControl(bounds, zoomFactor)
         {
             Width = overlay.Width,
             Height = overlay.Height,
@@ -137,15 +137,7 @@ public sealed partial class MainWindow
 
     private void EnsureValidationCircleAddressVisible(CellAddress address)
     {
-        var rowVisible = _session.Viewport.RowMetrics.Any(metric => metric.Row == address.Row);
-        var columnVisible = _session.Viewport.ColMetrics.Any(metric => metric.Col == address.Col);
-        if (rowVisible && columnVisible)
-            return;
-
-        var origin = _session.ViewportOrigin;
-        var topRow = rowVisible ? origin.TopRow : address.Row;
-        var leftColumn = columnVisible ? origin.LeftCol : address.Col;
-        _session.SetViewportOrigin(topRow, leftColumn);
+        _session.RevealCellInViewport(address);
     }
 
     // ── Get Data / Refresh All ────────────────────────────────────────────────────
@@ -157,18 +149,20 @@ public sealed partial class MainWindow
 
     private sealed class ValidationCircleControl : Control
     {
-        private static readonly IPen CirclePen = new ImmutablePen(
-            new ImmutableSolidColorBrush(Color.FromRgb(
-                ValidationCircleLayoutPlanner.StrokeColor.R,
-                ValidationCircleLayoutPlanner.StrokeColor.G,
-                ValidationCircleLayoutPlanner.StrokeColor.B)),
-            ValidationCircleLayoutPlanner.StrokeThickness);
-
+        private readonly IPen _circlePen;
         private readonly IReadOnlyList<Rect> _cellBounds;
+        private readonly double _zoomFactor;
 
-        public ValidationCircleControl(IReadOnlyList<Rect> cellBounds)
+        public ValidationCircleControl(IReadOnlyList<Rect> cellBounds, double zoomFactor)
         {
             _cellBounds = cellBounds;
+            _zoomFactor = zoomFactor;
+            _circlePen = new ImmutablePen(
+                new ImmutableSolidColorBrush(Color.FromRgb(
+                    ValidationCircleLayoutPlanner.StrokeColor.R,
+                    ValidationCircleLayoutPlanner.StrokeColor.G,
+                    ValidationCircleLayoutPlanner.StrokeColor.B)),
+                ValidationCircleLayoutPlanner.StrokeThickness * zoomFactor);
         }
 
         public override void Render(DrawingContext context)
@@ -176,13 +170,13 @@ public sealed partial class MainWindow
             foreach (var cell in _cellBounds)
             {
                 var ellipse = ValidationCircleLayoutPlanner.CalculateEllipseBounds(
-                    new LayoutRect(cell.X, cell.Y, cell.Width, cell.Height));
+                    new LayoutRect(cell.X, cell.Y, cell.Width, cell.Height), _zoomFactor);
                 var center = new Point(
                     ellipse.Left + (ellipse.Width / 2.0),
                     ellipse.Top + (ellipse.Height / 2.0));
                 context.DrawEllipse(
                     null,
-                    CirclePen,
+                    _circlePen,
                     center,
                     ellipse.Width / 2.0,
                     ellipse.Height / 2.0);

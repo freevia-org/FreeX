@@ -23,7 +23,7 @@ public sealed class AvaloniaShellSourceTests
         var dispatchStart = source.IndexOf(
             "private async void DispatchWorksheetContextMenuCommand(",
             StringComparison.Ordinal);
-        var nextMethod = source.IndexOf("private static Border CreateCellBorder(", dispatchStart, StringComparison.Ordinal);
+        var nextMethod = source.IndexOf("internal static Border CreateCellBorder(", dispatchStart, StringComparison.Ordinal);
 
         dispatchStart.Should().BeGreaterThanOrEqualTo(0);
         nextMethod.Should().BeGreaterThan(dispatchStart);
@@ -532,7 +532,7 @@ public sealed class AvaloniaShellSourceTests
         saveAsBlock.Should().Contain("if (!TryBeginFileOperation())");
         saveAsBlock.Should().Contain("return await SaveWorkbookToTargetAsync(");
         saveAsBlock.Should().Contain("resolveCommittedFileAccessIdentityAsync: async () =>");
-        saveAsBlock.Should().Contain("existingIdentity: fileAccessIdentity));");
+        saveAsBlock.Should().Contain("existingIdentity: fileAccessIdentity);");
         saveAsBlock.Should().Contain("AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync(");
         saveAsBlock.IndexOf("if (!TryBeginFileOperation())", StringComparison.Ordinal)
             .Should().BeLessThan(saveAsBlock.IndexOf("AvaloniaFilePickerService.PickSaveFileWithLocalPathAsync", StringComparison.Ordinal));
@@ -1135,7 +1135,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private async Task CreateNewWorkbookAsync()");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_NewWorkbookTitle\"),");
         source.Should().Contain("UiText.Get(\"DirtyWorkbook_DiscardAndCreate\"))");
-        normalizedSource.Should().Contain("var workbook = WorkbookFactory.CreateFromAppOptions(\n            _optionsRuntimeSession.LiveOptions,\n            NewWorkbookNames.Next(),\n            Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve());");
+        normalizedSource.Should().Contain("var workbook = WorkbookFactory.CreateFromAppOptions(\n            _optionsRuntimeSession.LiveOptions,\n            NewWorkbookNames.Next(),\n            ResolveDefaultPaperSize());");
         normalizedSource.Should().Contain("ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));\n        RefreshViewportSizeForZoom();\n        ClearSelectedDrawingObject();\n        RefreshShell(_session.StartupStatus);");
         var closeWorkflow = ExtractSourceBlock(
             normalizedSource,
@@ -1751,7 +1751,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("foreach (var renderPlan in DrawingObjectRenderPlanner.Plan(viewport))");
         source.Should().Contain("var drawingObject = renderPlan.Bounds;");
         source.Should().Contain("TryGetDisplayedDrawingObjectBounds(");
-        source.Should().Contain("var visual = CreateSelectableDrawingObjectVisual(renderPlan, width, height);");
+        source.Should().Contain("var visual = CreateSelectableDrawingObjectVisual(displayedPlan, width, height, zoomFactor);");
         source.Should().Contain("private Control CreateSelectableDrawingObjectVisual(");
         source.Should().Contain("DrawingObjectRenderPlan renderPlan,");
         source.Should().Contain("IsHitTestVisible = true");
@@ -1776,11 +1776,11 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private void ClearSelectedDrawingObject()");
         source.Should().Contain("private static string FormatDrawingObjectKind(SelectionPaneObjectKind kind)");
         source.Should().Contain("private static Control CreateDrawingObjectVisual(");
-        source.Should().Contain("DrawingObjectRenderPrimitiveKind.Shape => CreateDrawingShapeVisual(drawingObject, width, height)");
+        source.Should().Contain("DrawingObjectRenderPrimitiveKind.Shape => CreateDrawingShapeVisual(drawingObject, width, height, theme, zoomFactor)");
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.Image or DrawingObjectRenderPrimitiveKind.CroppedImage");
         source.Should().Contain("CreateDrawingImageVisual(renderPlan, width, height)");
         source.Should().Contain("DrawingObjectRenderPrimitiveKind.CellRangeSnapshot => CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft)");
-        source.Should().Contain("DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height)");
+        source.Should().Contain("DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, zoomFactor)");
         source.Should().Contain("private static Control CreateDrawingShapeVisual(");
         source.Should().Contain("using AvaloniaEllipse = Avalonia.Controls.Shapes.Ellipse;");
         source.Should().Contain("using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;");
@@ -1890,8 +1890,8 @@ public sealed class AvaloniaShellSourceTests
         // The landing cell then goes through GridSelectionNavigationPlanner.PlanEditCommitMove
         // (cycle within the selection, else the merge-adjusted target), shared with the WPF host.
         source.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
-        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, move.Target.Row);");
-        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, move.Target.Col);");
+        source.Should().Contain("var rowDelta = GetCellIndexDelta(current.Row, target.Row);");
+        source.Should().Contain("var colDelta = GetCellIndexDelta(current.Col, target.Col);");
         source.Should().Contain("_session.MoveActiveCell(rowDelta, colDelta);");
         source.Should().Contain("var result = _session.CommitCellText(_formulaBox.Text ?? \"\", UseR1C1ReferenceStyle);");
         source.Should().Contain("if (_isOpening || _isSaving)");
@@ -1967,8 +1967,9 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_pasteSpecialButton.IsEnabled = isIdle;");
         source.Should().Contain("private async Task CutSelectedRangeToClipboardAsync()");
         source.Should().Contain("private async Task CopySelectedRangeToClipboardAsync()");
-        source.Should().Contain("private async Task PasteClipboardTextAsync()");
-        source.Should().Contain("private async Task PasteSpecialClipboardTextAsync(");
+        source.Should().Contain("private Task PasteClipboardTextAsync() => PasteClipboardTextCoreAsync(null)");
+        source.Should().Contain("private async Task PasteClipboardTextCoreAsync(PasteReplacementContext? replacement)");
+        source.Should().Contain("private Task PasteSpecialClipboardTextAsync(");
         source.Should().Contain("private MenuFlyout CreatePasteSpecialFlyout()");
         source.Should().Contain("private NativeMenu CreateNativePasteSpecialMenu()");
         source.Should().Contain("CreatePasteSpecialMenuItem(\"Values\", PasteCellsMode.Values, default)");
@@ -2028,8 +2029,8 @@ public sealed class AvaloniaShellSourceTests
         // R68-async-ordering-race-sweep-1: destination dropped as a parameter -- it is now
         // captured as _session.ActiveCell inside the method, right before use, so a caller can
         // no longer hand in a destination that goes stale across the bitmap-read await.
-        source.Should().Contain("private async Task<bool> TryPasteClipboardImageAsync()");
-        source.Should().Contain("await _platformClipboard.ReadImageAsync()");
+        source.Should().Contain("private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)");
+        source.Should().Contain("await (replacement?.Clipboard ?? _platformClipboard).ReadImageAsync()");
         source.Should().Contain("image.PngBytes");
         source.Should().Contain("_session.PasteClipboardImageAtActiveCell(pngBytes, pixelWidth, pixelHeight)");
         // R66-services-clipboard-formats-6-1: every external-clipboard paste call site also reads
@@ -2046,11 +2047,11 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_session.PasteCommentsFromClipboardAtActiveCell(text)");
         source.Should().Contain("private async Task PasteDataValidationFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteDataValidationFromClipboardAtActiveCell(text)");
-        source.Should().Contain("private async Task PasteLinkFromClipboardAsync(string label)");
+        source.Should().Contain("private Task PasteLinkFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteLinkFromClipboardAtActiveCell(text)");
         source.Should().Contain("private async Task PasteSpecialExternalTextFromClipboardAsync(string label)");
         source.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)");
-        source.Should().Contain("private async Task PastePictureFromClipboardAsync(string label, bool linkedPicture)");
+        source.Should().Contain("private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)");
         source.Should().Contain("_session.PastePictureFromClipboardAtActiveCell(text, linkedPicture)");
         source.Should().Contain("_session.SelectedRanges.Any(range => range.Contains(address))");
         source.Should().Contain("private bool IsSelectedColumn(uint col)");
@@ -2133,15 +2134,12 @@ public sealed class AvaloniaShellSourceTests
         var catalogSource = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Presentation", "Shell", "NativeMenuCatalog.cs"));
 
         sessionSource.Should().Contain("public WorkbookCellEditResult InsertAutoSumFormula(string functionName)");
-        sessionSource.Should().Contain("AutoSumFormulaPlanner.TryCreatePlan(ActiveSheet, functionName, SelectedRange, out var plan)");
-        // R147-data-validation-F2: InsertAutoSumFormula now runs the planned cell past Data
-        // Validation (EvaluateDataValidationForEntry) before committing it, so the formula cell is
-        // built once into a local and reused for both the DV check and the actual edit command
-        // instead of being constructed inline at the call site.
-        sessionSource.Should().Contain("var autoSumCell = Cell.FromFormula(plan.Formula);");
-        sessionSource.Should().Contain("EvaluateDataValidationForEntry(autoSumCell, plan.Target)");
-        sessionSource.Should().Contain("CreateEditCellsCommand([(plan.Target, autoSumCell)])");
-        sessionSource.Should().Contain("ApplySuccessfulEditResult(result, plan.Target);");
+        sessionSource.Should().Contain("AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans)");
+        // Validate every planned destination before submitting the atomic edit.
+        sessionSource.Should().Contain("plans.Select(plan => (plan.Target, Cell.FromFormula(plan.Formula)))");
+        sessionSource.Should().Contain("EvaluateDataValidationForEntry(cell, target)");
+        sessionSource.Should().Contain("CreateEditCellsCommand(edits)");
+        sessionSource.Should().Contain("ApplySuccessfulEditResult(result, plans[0].Target);");
         sessionSource.Should().NotContain("GetNextAutoSumCell");
 
         source.Should().Contain("private readonly DropDownButton _autoSumButton = new();");
@@ -2213,7 +2211,8 @@ public sealed class AvaloniaShellSourceTests
         var catalogSource = File.ReadAllText(RepositoryFileLocator.Find("src", "FreeX.App.Presentation", "Shell", "NativeMenuCatalog.cs"));
         var normalizedSource = source.Replace("\r\n", "\n", StringComparison.Ordinal);
 
-        sessionSource.Should().Contain("public bool CanSortSelectedRange => SelectedRange.RowCount > 1;");
+        sessionSource.Should().Contain("public bool CanSortSelectedRange =>");
+        sessionSource.Should().Contain("SelectedRange.RowCount > 1 || IsSingleCellInsideSortableBlock()");
         sessionSource.Should().Contain("public WorkbookCellEditResult SortSelectedRange(bool ascending)");
         sessionSource.Should().Contain("QuickSortRangePlanner.Create(ActiveSheet, range, ActiveCell)");
         sessionSource.Should().Contain("_cellEditService.ExecuteRepeatableEditCommand(");
@@ -2879,7 +2878,7 @@ public sealed class AvaloniaShellSourceTests
         errorCheckingSource.Should().Contain("FormulaAuditingService.FindFormulaErrorIssues(_session.Workbook, _session.ActiveSheet.Id, _session.CyclicCells)");
         errorCheckingSource.Should().Contain("SetFormulaErrorIgnoredCommand(issue.SheetId, issue.Address, ignored: true)");
         errorCheckingSource.Should().Contain("FormulaEvaluationSummaryService.GetSummary(_session.Workbook, issue.Address)");
-        errorCheckingSource.Should().Contain("TraceFormulaPrecedents();");
+        errorCheckingSource.Should().Contain("TraceFormulaPrecedentsForCell(issue.Address);");
         errorCheckingSource.Should().Contain("ErrorCheckingDialogPlanner.CreateCommandState");
         errorCheckingSource.Should().Contain("AutomationProperties.SetAutomationId(dialog, ErrorCheckingDialogVisualMetrics.DialogAutomationId)");
         parityCaptureSource.Should().Contain("private Task ShowErrorCheckingParityDialogAsync()");
@@ -4627,7 +4626,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("using FreeX.Core.Calc;");
         // The grid builder now resolves merge spans before creating the cell control (H29):
         // CreateCell carries the merge region and the control is added after span assignment.
-        source.Should().Contain("var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, rowHeight, mergeRegion);");
+        source.Should().Contain("var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, cellHeight, mergeRegion,");
         source.Should().Contain("AddGridChild(grid, cellControl, rowIndex + headerOffset, colIndex + headerOffset);");
         source.Should().Contain("CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation)");
         source.Should().Contain("CreateOrientedCellContent(");
@@ -4843,7 +4842,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("MapCellTextAlignment(");
         source.Should().Contain("style?.HorizontalAlignment ?? CellHAlign.General");
         source.Should().Contain("private static TextAlignment MapCellTextAlignment(CellHAlign horizontalAlignment, bool isNumericOrDate, bool isEffectivelyRightToLeft)");
-        source.Should().Contain("CellHAlign.Center or CellHAlign.Justify or CellHAlign.Distributed => TextAlignment.Center,");
+        source.Should().Contain("CellHAlign.Center or CellHAlign.Distributed => TextAlignment.Center,");
+        source.Should().Contain("CellHAlign.Justify => TextAlignment.Justify,");
         // K33 (RTL): General alignment now mirrors Left/Right based on the cell's effective reading
         // order (CellTextOrientationLayoutPlanner.ResolveIsEffectivelyRightToLeft) instead of always
         // resolving numeric/date content to the right and text to the left.
@@ -5679,9 +5679,10 @@ public sealed class AvaloniaShellSourceTests
         sessionSource.Should().Contain("public WorkbookGoToSpecialResult GoToSpecial(GoToSpecialKind kind, GoToSpecialOptions? options = null)");
         // CurrentRegion/Precedents/Dependents trace from the true selection; content kinds use the
         // (auto-expanded) search range.
-        sessionSource.Should().Contain("kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents");
-        sessionSource.Should().Contain("ResolveGoToSpecialSearchRange();");
-        sessionSource.Should().Contain("GoToSpecialService.Find(Workbook, ActiveSheet, searchRange, kind, ActiveCell, options)");
+        sessionSource.Should().Contain("kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.CurrentArray or GoToSpecialKind.LastCell");
+        sessionSource.Should().Contain("selectedAreas.Count > 1 || kind is GoToSpecialKind.Precedents or GoToSpecialKind.Dependents");
+        sessionSource.Should().Contain("new[] { ResolveGoToSpecialSearchRange() }");
+        sessionSource.Should().Contain("GoToSpecialService.Find(Workbook, ActiveSheet, range, kind, ActiveCell, options)");
         sessionSource.Should().Contain("SelectionRangeService.CompressAddresses(matches)");
         sessionSource.Should().Contain("SelectRanges(selectedRange, ranges);");
         findReplaceServiceSource.Should().Contain("public enum FindResultTarget");
@@ -6038,18 +6039,22 @@ public sealed class AvaloniaShellSourceTests
         getDataSource.Should().Contain("delimiter, allowSeparatorDirective, options.TreatConsecutiveDelimitersAsOne);");
         getDataSource.Should().Contain("imported = adapter.Load(stream);");
         getDataSource.Should().Contain("WorkbookImportWorkflow.ApplyImportedWorkbookEdit(");
-        getDataSource.Should().Contain("command => _session.ExecuteReviewCommand(command)");
-        getDataSource.Should().Contain("previousExtent);");
+        getDataSource.Should().Contain("command => _session.ExecuteReviewCommand(new CompositeWorkbookCommand");
+        getDataSource.Should().Contain("new SetWorksheetTextImportSourceCommand(destination.Sheet, metadata)");
+        getDataSource.Should().Contain("SynchronizeImportSources(session.Workbook)");
+        getDataSource.Should().Contain("previousExtent,");
+        getDataSource.Should().Contain("preserveSourceOrigin: true");
         getDataSource.Should().NotContain("new ImportSheetCommand(");
         getDataSource.Should().Contain("_session.AddSheet()");
         getDataSource.Should().Contain("new WorkbookImportRefreshSource(");
-        getDataSource.Should().Contain("private Task RefreshImportedDataAsync()");
+        getDataSource.Should().Contain("private async Task RefreshImportedDataAsync()");
+        getDataSource.Should().Contain("EnumerateImportSources().Where(source => source.Target.CanRefresh(session.Workbook))");
         getDataSource.Should().Contain("FileByteReadWorkflow.ReadLocalPathAsync(path)");
 
         // R134 fix: the extent (row/col count) the previous import wrote at this same anchor is
         // remembered and fed back into the next refresh's ImportSheetCommand so a source that has
         // shrunk since the last refresh gets its leftover cells cleared instead of left stale.
-        getDataSource.Should().Contain("refreshTarget?.PreviousExtentFor(workbook.Id, destination)");
+        getDataSource.Should().Contain("priorTarget?.PreviousExtentFor(workbook.Id, destination)");
 
         // User-facing strings go through UiText with the unique GetData_ key prefix.
         getDataSource.Should().Contain("UiText.Get(\"GetData_DialogTitle\")");

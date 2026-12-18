@@ -261,7 +261,9 @@ public static partial class ChartRenderer
                 // fall back to series-level fill, then palette.
                 var pointFill = GetPointFillColor(chart, 0, sliceIndex, theme);
                 if (pointFill is { } perPointFill)
-                    slice.Fill = OxyColor.FromRgb(perPointFill.R, perPointFill.G, perPointFill.B);
+                    slice.Fill = ApplyFillAlpha(
+                        OxyColor.FromRgb(perPointFill.R, perPointFill.G, perPointFill.B),
+                        ChartStylePlanner.FindPointFillFormat(chart, 0, sliceIndex)?.FillAlpha);
                 else if (pieFormat?.ResolveFillColor(theme) is { } fill)
                     slice.Fill = ApplyFillAlpha(OxyColor.FromRgb(fill.R, fill.G, fill.B), pieFormat?.FillAlpha);
                 else

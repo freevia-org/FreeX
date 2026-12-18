@@ -71,6 +71,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
             // after history traversal, forcing forward callers to add renderer/session-local
             // RecalculateWorkbook compensations and making newly shared composite operations stale.
             RequiresFullRecalc = command is IWholeWorkbookRecalcCommand,
+            InvalidatesFormulaTraceArrows = outcome.Success && !outcome.IsNoOp && ChangesTraceCoordinates(command),
         };
     }
 
@@ -133,7 +134,8 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
                 ? new DrawingObjectSelectionHint(deletion.DrawingObjectKind, deletion.DrawingObjectId, Exists: true)
                 : null)
         {
-            RestoredCustomViewSheetIds = (command as ApplyCustomViewCommand)?.RestoredSheetIds
+            RestoredCustomViewSheetIds = (command as ApplyCustomViewCommand)?.RestoredSheetIds,
+            InvalidatesFormulaTraceArrows = ChangesTraceCoordinates(command)
         };
     }
 
@@ -175,6 +177,7 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
 
         return outcome with
         {
+            InvalidatesFormulaTraceArrows = ChangesTraceCoordinates(command),
             AffectedCells = affectedCells,
             RequiresFullRecalc = command is IWholeWorkbookRecalcCommand,
             // R124-app-drawing-undo-selection-1: Apply just re-ran, so a re-deleted drawing object is
@@ -187,6 +190,14 @@ public sealed class CommandBus : ICommandBus, ICommandStackChangeNotifier, IComm
                 : null,
         };
     }
+
+    private static bool ChangesTraceCoordinates(IWorkbookCommand command) => command switch
+    {
+        IChangesFormulaTraceCoordinates or InsertCellsCommand or DeleteCellsCommand or InsertRowsCommand or DeleteRowsCommand or
+            InsertColumnsCommand or DeleteColumnsCommand => true,
+        CompositeWorkbookCommand composite => composite.Commands.Any(ChangesTraceCoordinates),
+        _ => false
+    };
 
     public bool CanUndo(WorkbookId workbookId) =>
         _stacks.TryGetValue(workbookId, out var stack) && stack.CanUndo;

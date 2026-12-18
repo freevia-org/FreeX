@@ -274,6 +274,23 @@ public static class PortablePdfExportPlanner
             firstAreaIndex = sheetIndex + 1;
         }
 
+        // Preserve the original pagination for every page, including comment appendices.
+        // Header/footer rendering can then resolve &P and &N in constant time per page.
+        var sheetPageCounts = pageRequests.CountBy(page => page.PrintRange.Start.Sheet).ToDictionary();
+        var sheetPageOffsets = new Dictionary<SheetId, int>();
+        for (var index = 0; index < pageRequests.Count; index++)
+        {
+            var page = pageRequests[index];
+            var sheetId = page.PrintRange.Start.Sheet;
+            var sheetPageIndex = sheetPageOffsets.GetValueOrDefault(sheetId);
+            sheetPageOffsets[sheetId] = sheetPageIndex + 1;
+            pageRequests[index] = page with
+            {
+                OriginalSheetPagination = (sheetPageIndex, sheetPageCounts[sheetId]),
+                OriginalDocumentPagination = (page.ExportPageNumber, pageRequests.Count)
+            };
+        }
+
         return pageRequests;
     }
 
