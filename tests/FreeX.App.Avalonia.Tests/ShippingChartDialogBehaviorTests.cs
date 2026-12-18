@@ -54,6 +54,58 @@ public sealed class ShippingChartDialogBehaviorTests
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public Task PointLabelQuickCommand_FormatsSelectedPointAndKeepsOtherLabels() => Run(async f =>
+    {
+        var existing = new ChartPointDataLabelFormat(0, 0, FontSize: 12);
+        f.Chart.PointDataLabelFormats.Add(existing);
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataPoint(1, 2));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, [f.Chart, ChartElementRef.ForDataPoint(1, 2)]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(f.Window)!;
+        var button = body.Children.OfType<Button>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "FormatSelectedPointLabel");
+        var before = f.Capture();
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        body.Children.OfType<Button>().Single(control => AutomationProperties.GetAutomationId(control) == "FormatSelectedPointLabel")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.PointDataLabelFormats.Should().Contain(existing);
+            chart.PointDataLabelFormats.Should().ContainSingle(format =>
+                format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 10);
+        });
+    }, ChartType.Line);
+
+    [Theory]
+    [InlineData(ChartElementKind.Series)]
+    [InlineData(ChartElementKind.DataPoint)]
+    public Task SecondaryAxisQuickCommand_TogglesSelectedSeriesOnly(ChartElementKind kind) => Run(async f =>
+    {
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [2];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var invoke = type.GetMethod("CycleChartSecondaryAxisSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        invoke.Invoke(f.Window, null);
+        f.Chart.SecondaryAxisSeriesIndexes.Should().Equal(1, 2);
+        invoke.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.ShowSecondaryAxis.Should().BeTrue();
+            chart.SecondaryAxisSeriesIndexes.Should().Equal(2);
+        });
+    }, ChartType.Line);
+
     [Theory]
     [InlineData("CycleChartSeriesWidth", ChartElementKind.Series)]
     [InlineData("CycleChartSeriesDash", ChartElementKind.DataPoint)]

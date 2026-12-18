@@ -91,13 +91,16 @@ public static class ChartQuickCommandPlanner
         };
     }
 
-    public static ChartLayoutOptions Plan(ChartModel chart, ChartQuickCommand command, int seriesIndex = 0)
+    public static ChartLayoutOptions Plan(ChartModel chart, ChartQuickCommand command, int seriesIndex = 0, int pointIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(chart);
         if (!CanApply(chart, command))
             throw new InvalidOperationException($"Chart quick command '{command}' is not supported by the current chart.");
         if (!IsSeriesIndexInRange(chart, seriesIndex))
             throw new ArgumentOutOfRangeException(nameof(seriesIndex));
+        if (command == ChartQuickCommand.PointDataLabel &&
+            (pointIndex < 0 || pointIndex >= ChartTypeSupport.GetDataPointCount(chart)))
+            throw new ArgumentOutOfRangeException(nameof(pointIndex));
 
         return command switch
         {
@@ -145,7 +148,7 @@ public static class ChartQuickCommandPlanner
             ChartQuickCommand.DataLabelAngle => new ChartLayoutOptions(
                 ShowDataLabels: true,
                 DataLabelAngle: ChartOptionCycler.NextAxisLabelAngle(chart.DataLabelAngle)),
-            ChartQuickCommand.PointDataLabel => PlanPointDataLabel(chart),
+            ChartQuickCommand.PointDataLabel => PlanPointDataLabel(chart, seriesIndex, pointIndex),
             ChartQuickCommand.ChartAreaFill => new ChartLayoutOptions(
                 ChartAreaFillColor: ChartQuickFormatCycler.NextSeriesColor(chart.ChartAreaFillColor)),
             ChartQuickCommand.ChartTitleColor => new ChartLayoutOptions(
@@ -241,11 +244,11 @@ public static class ChartQuickCommandPlanner
             ExplodedSliceDistance: nextDistance);
     }
 
-    private static ChartLayoutOptions PlanPointDataLabel(ChartModel chart)
+    private static ChartLayoutOptions PlanPointDataLabel(ChartModel chart, int seriesIndex, int pointIndex)
     {
         var formats = new List<ChartPointDataLabelFormat>(chart.PointDataLabelFormats);
-        var existingIndex = IndexOfPointDataLabelFormat(formats, 0, 0);
-        var current = existingIndex >= 0 ? formats[existingIndex] : new ChartPointDataLabelFormat(0, 0);
+        var existingIndex = IndexOfPointDataLabelFormat(formats, seriesIndex, pointIndex);
+        var current = existingIndex >= 0 ? formats[existingIndex] : new ChartPointDataLabelFormat(seriesIndex, pointIndex);
         var updated = current with
         {
             FillColor = ChartQuickFormatCycler.NextSeriesColor(current.FillColor),
@@ -263,6 +266,27 @@ public static class ChartQuickCommandPlanner
         return new ChartLayoutOptions(
             ShowDataLabels: true,
             PointDataLabelFormats: formats);
+    }
+
+    /// <summary>Toggles the selected series while retaining other secondary-axis assignments.</summary>
+    public static ChartLayoutOptions PlanSecondaryAxisForSeries(ChartModel chart, int seriesIndex)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (!CanApply(chart, ChartQuickCommand.SecondaryAxisSeries))
+            throw new InvalidOperationException("The chart does not support a secondary axis.");
+        if (!IsSeriesIndexInRange(chart, seriesIndex))
+            throw new ArgumentOutOfRangeException(nameof(seriesIndex));
+
+        var indexes = chart.SecondaryAxisSeriesIndexes
+            .Where(index => IsSeriesIndexInRange(chart, index)).ToHashSet();
+        if (!chart.ShowSecondaryAxis)
+            indexes.Clear();
+        if (!indexes.Remove(seriesIndex))
+            indexes.Add(seriesIndex);
+
+        return new ChartLayoutOptions(
+            ShowSecondaryAxis: indexes.Count > 0,
+            SecondaryAxisSeriesIndexes: indexes.Order().ToArray());
     }
 
     private static ChartLayoutOptions PlanSecondaryAxisSeries(ChartModel chart)
