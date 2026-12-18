@@ -504,6 +504,9 @@ public static class PrintPreviewInstructionBuilder
             }
         }
 
+        foreach (var control in layout.FormControls)
+            instructions.AddRange(PrintFormControlPlanner.BuildInstructions(control, layout.PrintBlackAndWhite));
+
         // 11. Header / footer bands -- pictures first, then the band text beside them.
         // R168-presentation-preview-headerfooter-picture-1: the render model used to drop header/
         // footer pictures entirely, so this preview showed the band's text and nothing else. Unlike

@@ -1169,7 +1169,7 @@ public static partial class WorkbookPdfContentBuilder
 
         var layout = BuildPageContentLayout(workbook, sheet, exportPlan, request, textMeasurer);
         if (layout is null ||
-            (layout.Charts.Count == 0 && layout.TextBoxes.Count == 0 && layout.Pictures.Count == 0 && layout.Shapes.Count == 0 && layout.OleObjects.Count == 0))
+            (layout.Charts.Count == 0 && layout.TextBoxes.Count == 0 && layout.Pictures.Count == 0 && layout.Shapes.Count == 0 && layout.OleObjects.Count == 0 && layout.FormControls.Count == 0))
         {
             return;
         }
@@ -1262,6 +1262,67 @@ public static partial class WorkbookPdfContentBuilder
                         ops.AddRange(textBoxOps);
                     break;
             }
+        }
+        foreach (var control in layout.FormControls)
+        {
+            var controlOps = new List<PdfDrawOp>();
+            foreach (var instruction in PrintFormControlPlanner.BuildInstructions(control, layout.PrintBlackAndWhite))
+            {
+                var painted = new List<PdfDrawOp>();
+                AddFormControlInstruction(painted, instruction, pageHeightPoints, scaleX, scaleY, textMeasurer);
+                if (instruction.Clip is { } clip && clip.Width > 0 && clip.Height > 0)
+                    controlOps.Add(new PdfClipGroup(clip.Left * scaleX, pageHeightPoints - clip.Bottom * scaleY,
+                        clip.Width * scaleX, clip.Height * scaleY, painted));
+            }
+            ops.AddRange(controlOps);
+        }
+    }
+
+    private static void AddFormControlInstruction(
+        List<PdfDrawOp> ops, PrintPreviewPaintInstruction instruction, double pageHeight,
+        double scaleX, double scaleY, ITextMeasurer measurer)
+    {
+        double X(double x) => x * scaleX;
+        double Y(double y) => pageHeight - y * scaleY;
+        var width = instruction.Width * scaleX;
+        var height = instruction.Height * scaleY;
+        var bottom = Y(instruction.Top + instruction.Height);
+        var strokeWidth = instruction.StrokeThickness * Math.Min(scaleX, scaleY);
+        switch (instruction.Kind)
+        {
+            case PrintPreviewPaintKind.Rectangle:
+                if (instruction.Fill is { } fill)
+                    ops.Add(new PdfFillRect(X(instruction.Left), bottom, width, height, ToPdfColor(fill)));
+                if (instruction.Stroke is { } stroke)
+                    ops.Add(new PdfStrokeRect(X(instruction.Left), bottom, width, height, ToPdfColor(stroke), strokeWidth));
+                break;
+            case PrintPreviewPaintKind.Ellipse:
+                if (instruction.Fill is { } ellipseFill)
+                    ops.Add(new PdfFillEllipse(X(instruction.Left), bottom, width, height, ToPdfColor(ellipseFill)));
+                if (instruction.Stroke is { } ellipseStroke)
+                    ops.Add(new PdfStrokeEllipse(X(instruction.Left), bottom, width, height, ToPdfColor(ellipseStroke), strokeWidth));
+                break;
+            case PrintPreviewPaintKind.Line when instruction.Stroke is { } line:
+                ops.Add(new PdfLine(X(instruction.X1), Y(instruction.Y1), X(instruction.X2), Y(instruction.Y2),
+                    ToPdfColor(line), strokeWidth));
+                break;
+            case PrintPreviewPaintKind.Polygon when instruction.Points is { Count: 3 } points && instruction.Fill is { } polygon:
+                ops.Add(new PdfFilledTriangle(X(points[0].X), Y(points[0].Y), X(points[1].X), Y(points[1].Y),
+                    X(points[2].X), Y(points[2].Y), ToPdfColor(polygon)));
+                break;
+            case PrintPreviewPaintKind.Text:
+                var font = instruction.Font;
+                var textWidth = measurer.Measure(instruction.Text, font.FontFamily, font.FontSize, font.Bold, font.Italic).Width;
+                var offset = instruction.Alignment switch
+                {
+                    PageTextAlignment.Center => Math.Max(0, (instruction.Width - textWidth) / 2),
+                    PageTextAlignment.Right => Math.Max(0, instruction.Width - textWidth),
+                    _ => 0
+                };
+                ops.Add(new PdfText(X(instruction.Left + offset), Y(instruction.Top + font.FontSize),
+                    font.FontSize * scaleY, ToPdfFontFace(font.Bold, font.Italic), ToPdfColor(font.Color),
+                    instruction.Text, font.FontFamily));
+                break;
         }
     }
 
