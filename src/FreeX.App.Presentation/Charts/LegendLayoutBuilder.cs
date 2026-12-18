@@ -372,7 +372,8 @@ internal static class LegendLayoutBuilder
 
         var entries = new List<(int, string, ChartModel?)>(request.Series.Count);
         // A column + area combo lists the area group first (Excel declares <c:areaChart> before <c:barChart>).
-        IEnumerable<ChartSeriesData> orderedSeries = chart.ComboAreaSeriesIndexes.Count > 0 && chart.SeriesPlotOrder.Count > 0
+        IEnumerable<ChartSeriesData> orderedSeries = chart.SeriesOrderOverrides.Count == 0 &&
+            chart.ComboAreaSeriesIndexes.Count > 0 && chart.SeriesPlotOrder.Count > 0
             ? request.Series.OrderBy(s => { var at = chart.SeriesPlotOrder.IndexOf(s.SeriesIndex); return at < 0 ? int.MaxValue : at; })
             : request.Series;
         foreach (var series in orderedSeries)
