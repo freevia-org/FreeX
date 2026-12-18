@@ -203,13 +203,16 @@ public sealed class ChartCommandWorkflowPlannerTests
         var combined = string.Join(Environment.NewLine, sources);
 
         combined.Should().Contain("ChartCommandWorkflowPlanner");
-        var quickCommandAvailabilityCallers = new[] { "FreeX.App.Host", "FreeX.App.Avalonia" }
-            .SelectMany(project => Directory.EnumerateFiles(Path.Combine(srcRoot, project), "*.cs", SearchOption.AllDirectories))
-            .Where(path => !IsChartEvidenceHarness(Path.GetFileName(path)))
-            .Where(path => File.ReadAllText(path).Contains("ChartQuickCommandPlanner.CanApply("))
-            .Select(Path.GetFileName)
-            .ToArray();
-        quickCommandAvailabilityCallers.Should().BeEquivalentTo(["MainWindow.ChartFormatTextTabs.cs"]);
+        // The selected-series secondary-axis workflow supplies a capability
+        // predicate to PlanLayoutCommand. Command construction stays in the
+        // shared workflow or its supplied plan factory.
+        const string selectedAxisPlan = "chart => ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, selected.SeriesIndex),";
+        var withoutSelectedAxisCapability = System.Text.RegularExpressions.Regex.Replace(
+            combined,
+            System.Text.RegularExpressions.Regex.Escape(selectedAxisPlan) +
+            @"\s*chart => ChartQuickCommandPlanner\.CanApply\(chart, command\.Command\)",
+            string.Empty);
+        withoutSelectedAxisCapability.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         combined.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         foreach (var commandType in new[]
                  {

@@ -23,6 +23,56 @@ namespace FreeX.App.Host.Tests;
 public sealed class R123_MultiAreaHeaderInsertTests
 {
     [Fact]
+    public void InsertRowBtn_Click_ContiguousCellRange_InsertsOneRowPerSelectedRowAndSupportsUndoRedo()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MultiAreaSelectionHarness.Create();
+            harness.SelectRange(3, 2, 5, 4);
+
+            harness.InsertRowBtnClick();
+            harness.MarkerAt(2, 1).Should().Be("R2");
+            harness.MarkerAt(3, 1).Should().BeNull();
+            harness.MarkerAt(4, 1).Should().BeNull();
+            harness.MarkerAt(5, 1).Should().BeNull();
+            harness.MarkerAt(6, 1).Should().Be("R3");
+            harness.MarkerAt(8, 1).Should().Be("R5");
+
+            harness.ExecuteUndo();
+            harness.MarkerAt(3, 1).Should().Be("R3");
+            harness.MarkerAt(5, 1).Should().Be("R5");
+            harness.ExecuteRedo();
+            harness.MarkerAt(3, 1).Should().BeNull();
+            harness.MarkerAt(6, 1).Should().Be("R3");
+        });
+    }
+
+    [Fact]
+    public void InsertColBtn_Click_ContiguousCellRange_InsertsOneColumnPerSelectedColumnAndSupportsUndoRedo()
+    {
+        StaTestRunner.Run(() =>
+        {
+            using var harness = MultiAreaSelectionHarness.Create();
+            harness.SelectRange(3, 2, 5, 4);
+
+            harness.InsertColBtnClick();
+            harness.MarkerAt(12, 1).Should().Be("C1");
+            harness.MarkerAt(12, 2).Should().BeNull();
+            harness.MarkerAt(12, 3).Should().BeNull();
+            harness.MarkerAt(12, 4).Should().BeNull();
+            harness.MarkerAt(12, 5).Should().Be("C2");
+            harness.MarkerAt(12, 7).Should().Be("C4");
+
+            harness.ExecuteUndo();
+            harness.MarkerAt(12, 2).Should().Be("C2");
+            harness.MarkerAt(12, 4).Should().Be("C4");
+            harness.ExecuteRedo();
+            harness.MarkerAt(12, 2).Should().BeNull();
+            harness.MarkerAt(12, 5).Should().Be("C2");
+        });
+    }
+
+    [Fact]
     public void InsertRowBtn_Click_MultiAreaHeaderSelection_InsertsAtEveryDisjointRow()
     {
         StaTestRunner.Run(() =>
@@ -174,6 +224,13 @@ public sealed class R123_MultiAreaHeaderInsertTests
         }
 
         public IReadOnlyList<GridRange>? SelectedRanges => _window.SheetGrid.SelectedRanges;
+
+        public void SelectRange(uint firstRow, uint firstCol, uint lastRow, uint lastCol) =>
+            _window.SheetGrid.SelectedRange = new GridRange(
+                new CellAddress(_sheetId, firstRow, firstCol), new CellAddress(_sheetId, lastRow, lastCol));
+
+        public void ExecuteUndo() => _window.ExecuteUndo();
+        public void ExecuteRedo() => _window.ExecuteRedo();
 
         public void SelectRow(uint row) => _selectRow(row);
         public void SelectColumn(uint col) => _selectColumn(col);
