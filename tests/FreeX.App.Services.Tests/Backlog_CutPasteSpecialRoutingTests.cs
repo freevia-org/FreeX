@@ -23,6 +23,61 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class Backlog_paste_special_cut_routing_Tests
 {
+    [Theory]
+    [InlineData(PasteCellsMode.Values, false)]
+    [InlineData(PasteCellsMode.Formulas, false)]
+    [InlineData(PasteCellsMode.All, true)]
+    public void CrossSheetCutPasteSpecial_PreservesReferencesAndDestinationFormatting(PasteCellsMode mode, bool numberFormat)
+    {
+        var workbook = CreateWorkbook();
+        var source = workbook.Sheets.Single();
+        var destination = workbook.AddSheet("Sheet2");
+        var a1 = new CellAddress(source.Id, 1, 1);
+        var b2 = new CellAddress(source.Id, 2, 2);
+        var c5 = new CellAddress(source.Id, 5, 3);
+        var d4 = new CellAddress(destination.Id, 4, 4);
+        source.SetCell(a1, new NumberValue(42));
+        source.SetFormula(b2, "A1");
+        source.SetFormula(c5, "B2+1");
+        var sourceStyle = workbook.RegisterStyle(new CellStyle { NumberFormat = "0.00", Bold = true });
+        var destinationStyle = workbook.RegisterStyle(new CellStyle { NumberFormat = "#,##0", Italic = true });
+        source.GetCell(b2)!.StyleId = sourceStyle;
+        destination.SetStyleOnly(d4.Row, d4.Col, destinationStyle);
+        var session = CreateSession(new StartupWorkbookLoadResult(workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        session.RecalculateWorkbook();
+        session.SelectCell(b2);
+        var clipboard = session.CutSelectedRangeText();
+        session.SelectSheet(destination.Id).Should().BeTrue();
+        session.SelectCell(d4);
+
+        var options = numberFormat
+            ? new PasteSpecialOptions(ContentKind: PasteSpecialContentKind.FormulasAndNumberFormats)
+            : default;
+        session.PasteSpecialClipboardAtActiveCell(clipboard, mode, options).Success.Should().BeTrue();
+
+        source.GetCell(b2).Should().BeNull();
+        destination.GetCell(d4)!.Value.Should().Be(new NumberValue(42));
+        destination.GetCell(d4)!.FormulaText.Should().Be(mode == PasteCellsMode.Values ? null : "Sheet1!A1");
+        source.GetCell(c5)!.FormulaText.Should().Be("Sheet2!D4+1");
+        source.GetCell(c5)!.Value.Should().Be(new NumberValue(43));
+        var finalStyle = workbook.GetStyle(destination.GetCell(d4)!.StyleId);
+        finalStyle.Italic.Should().BeTrue();
+        finalStyle.Bold.Should().BeFalse();
+        finalStyle.NumberFormat.Should().Be(numberFormat ? "0.00" : "#,##0");
+
+        session.UndoLastEdit().Success.Should().BeTrue();
+        source.GetCell(b2)!.FormulaText.Should().Be("A1");
+        source.GetCell(c5)!.FormulaText.Should().Be("B2+1");
+        destination.GetCell(d4).Should().BeNull();
+        destination.GetEffectiveStyleId(d4.Row, d4.Col).Should().Be(destinationStyle);
+
+        session.RedoLastEdit().Success.Should().BeTrue();
+        source.GetCell(b2).Should().BeNull();
+        source.GetCell(c5)!.FormulaText.Should().Be("Sheet2!D4+1");
+        destination.GetCell(d4)!.Value.Should().Be(new NumberValue(42));
+        workbook.GetStyle(destination.GetCell(d4)!.StyleId).NumberFormat.Should().Be(numberFormat ? "0.00" : "#,##0");
+    }
+
     [Fact]
     public void PasteSpecialFormulas_AfterCut_KeepsMovedFormulasOwnReferencesUnchanged()
     {

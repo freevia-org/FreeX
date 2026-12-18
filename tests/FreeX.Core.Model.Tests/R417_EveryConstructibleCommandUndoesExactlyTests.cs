@@ -23,6 +23,8 @@ namespace FreeX.Core.Model.Tests;
 /// </summary>
 public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
 {
+    private static readonly Guid ProbeSparklineId = new("7bc56461-5328-4ec1-a84f-7e50193a25d1");
+
     private static (Workbook Workbook, Sheet Sheet) Setup()
     {
         var workbook = new Workbook("auto");
@@ -52,6 +54,12 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
             Operator = DvOperator.Between,
         });
         sheet.ConditionalFormats.Add(new ConditionalFormat { AppliesTo = GridRange.Parse("A1:A5", sheet.Id) });
+        sheet.Sparklines.Add(new SparklineModel
+        {
+            Id = ProbeSparklineId,
+            Location = new CellAddress(sheet.Id, 1, 5),
+            DataRange = GridRange.Parse("A1:A3", sheet.Id)
+        });
 
         return (workbook, sheet);
     }
@@ -81,6 +89,9 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
             return new SparklineAxisOptions(SparklineAxisScaling.Individual, null, SparklineAxisScaling.Individual, null, null);
         if (type == typeof(SparklineDisplayOptions))
             return new SparklineDisplayOptions(true, false, false, SparklineEmptyCellDisplay.Gap);
+        // SetSparklineDataRangesCommand needs a keyed range for an existing sparkline.
+        if (type == typeof(IReadOnlyDictionary<Guid, GridRange>))
+            return new Dictionary<Guid, GridRange> { [ProbeSparklineId] = GridRange.Parse("A1:A4", sheet.Id) };
 
         if (type.IsEnum)
         {
@@ -146,11 +157,12 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
     /// successfully while appearing to change NOTHING from 61 to 23, and took the number of commands
     /// whose Revert is actually checked from 31 to 69.
     /// </summary>
-    private static void Reflect(StringBuilder builder, string prefix, object target)
+    private static void Reflect(StringBuilder builder, string prefix, object target, bool omitGeneratedId = false)
     {
         foreach (var property in target.GetType().GetProperties()
                      .Where(candidate => candidate.CanRead && candidate.GetIndexParameters().Length == 0)
                      .Where(candidate => !MonotonicBookkeeping.Contains(candidate.Name))
+                     .Where(candidate => !omitGeneratedId || candidate.Name != "Id")
                      .OrderBy(candidate => candidate.Name, StringComparer.Ordinal))
         {
             object? value;
@@ -196,6 +208,11 @@ public sealed class R417_EveryConstructibleCommandUndoesExactlyTests
         foreach (var sheet in workbook.Sheets)
         {
             Reflect(builder, "sh." + sheet.Id + ".", sheet);
+
+            // Duplicate Sheet creates fresh sparkline IDs on each apply. Compare their state
+            // by location so a new ID does not masquerade as a different redo result.
+            foreach (var sparkline in sheet.Sparklines.OrderBy(item => item.Location.Row).ThenBy(item => item.Location.Col))
+                Reflect(builder, "sparkline." + sparkline.Location + ".", sparkline, omitGeneratedId: true);
 
             foreach (var (address, cell) in sheet.EnumerateCells()
                          .OrderBy(pair => pair.Address.Row).ThenBy(pair => pair.Address.Col))

@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace FreeX.App.Presentation.PageLayout;
 
 /// <summary>
@@ -112,8 +114,13 @@ public static class MeasuredTextWrapPlanner
     private static string TrimToWidth(string text, double maxWidth, Func<string, double> measureWidth)
     {
         var candidate = text.TrimEnd();
-        while (candidate.Length > 0 && !FitsWidth(candidate + Ellipsis, maxWidth, measureWidth))
-            candidate = candidate[..^1].TrimEnd();
+        var boundaries = StringInfo.ParseCombiningCharacters(candidate);
+        for (var index = boundaries.Length - 1;
+             index >= 0 && !FitsWidth(candidate + Ellipsis, maxWidth, measureWidth);
+             index--)
+        {
+            candidate = text[..boundaries[index]].TrimEnd();
+        }
 
         return candidate.Length == 0 ? Ellipsis : candidate + Ellipsis;
     }

@@ -488,7 +488,7 @@ public static partial class WorkbookPdfContentBuilder
             Math.Max(headerFooterLineHeightPt * headerMaxLines, mT - headerEdgePt), header, headerPictures, pageH);
         RenderHeaderFooterBand(ops, header, headerPictures, pageW, pageH, mL, mR, headerY, headerMaxLines, headerBandHeightPt, 8,
             headerFooterFontScale, workbook.Name, workbookDirectory, sheet.Name, pageNumber, totalPages, HeaderTextColor,
-            lineIndex => headerY + ((headerMaxLines - 1 - lineIndex) * headerFooterLineHeightPt), measurer);
+            lineIndex => headerY + ((headerMaxLines - 1 - lineIndex) * headerFooterLineHeightPt), measurer, workbook.Theme);
 
         // Footer text: rendered just above the footer edge from the bottom. R99-services-header-band-2:
         // symmetric clamp -- never draw above (a larger y-up value than) contentBottom, the grid's own
@@ -505,7 +505,7 @@ public static partial class WorkbookPdfContentBuilder
             Math.Max(headerFooterLineHeightPt * footerMaxLines, mB - footerEdgePt), footer, footerPictures, pageH);
         RenderHeaderFooterBand(ops, footer, footerPictures, pageW, pageH, mL, mR, footerY, footerMaxLines, footerBandHeightPt, 8,
             headerFooterFontScale, workbook.Name, workbookDirectory, sheet.Name, pageNumber, totalPages, FooterTextColor,
-            lineIndex => footerY - (lineIndex * headerFooterLineHeightPt), measurer);
+            lineIndex => footerY - (lineIndex * headerFooterLineHeightPt), measurer, workbook.Theme);
 
         if (request.DisplayedComments.Count > 0)
         {
@@ -873,7 +873,7 @@ public static partial class WorkbookPdfContentBuilder
         foreach (var comment in comments)
         {
             var block = PrintDisplayedCommentPlanner.BuildBlock(
-                comment, getCellBounds(comment.RowIndex, comment.ColumnIndex), pageBounds, geometryScale);
+                comment, getCellBounds(comment.RowIndex, comment.ColumnIndex), pageBounds, measurer, geometryScale);
             foreach (var instruction in PrintDisplayedCommentPlanner.BuildInstructions(block, blackAndWhite, measurer, geometryScale))
             {
                 switch (instruction.Kind)
@@ -4826,7 +4826,8 @@ public static partial class WorkbookPdfContentBuilder
         int totalPages,
         PdfColor color,
         Func<int, double> lineBaselineY,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        WorkbookTheme theme)
     {
         var now = DateTime.Now;
         var sectionWidth = Math.Max(1, (pageW - mL - mR) / 3.0);
@@ -4846,17 +4847,17 @@ public static partial class WorkbookPdfContentBuilder
         RenderHeaderFooterSection(
             ops, band.Left, pictures.Left, HeaderFooterSectionAlign.Left,
             mL, mL + sectionWidth, pageH, baselineY, pictureAnchorY, bandHeightPt, fontSize, headerFooterFontScale,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, color, lineBaselineY, textMeasurer);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, color, lineBaselineY, textMeasurer, theme);
 
         RenderHeaderFooterSection(
             ops, band.Center, pictures.Center, HeaderFooterSectionAlign.Center,
             mL + sectionWidth, mL + (2 * sectionWidth), pageH, baselineY, pictureAnchorY, bandHeightPt, fontSize, headerFooterFontScale,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, color, lineBaselineY, textMeasurer);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, color, lineBaselineY, textMeasurer, theme);
 
         RenderHeaderFooterSection(
             ops, band.Right, pictures.Right, HeaderFooterSectionAlign.Right,
             pageW - mR - sectionWidth, pageW - mR, pageH, baselineY, pictureAnchorY, bandHeightPt, fontSize, headerFooterFontScale,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, color, lineBaselineY, textMeasurer);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, color, lineBaselineY, textMeasurer, theme);
     }
 
     private enum HeaderFooterSectionAlign { Left, Center, Right }
@@ -4902,7 +4903,8 @@ public static partial class WorkbookPdfContentBuilder
         DateTime now,
         PdfColor color,
         Func<int, double> lineBaselineY,
-        ITextMeasurer textMeasurer)
+        ITextMeasurer textMeasurer,
+        WorkbookTheme theme)
     {
         if (string.IsNullOrEmpty(raw))
             return;
@@ -4984,7 +4986,7 @@ public static partial class WorkbookPdfContentBuilder
 
         var runs = ClampRunsToTotalLength(
             PagePrintTextPlanner.TokenizeSectionText(
-                raw, pageNumber, totalPages, workbookName, workbookDirectory, sheetName, now),
+                raw, pageNumber, totalPages, workbookName, workbookDirectory, sheetName, now, theme),
             HeaderFooterMaxChars);
         if (runs.Count == 0)
             return;

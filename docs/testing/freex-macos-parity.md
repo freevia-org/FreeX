@@ -587,3 +587,13 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Cartesian chart layouts now honor saved series display order for stacking, clustered slots, drawing and legends while retaining stable series identities. Combo areas remain behind columns. Focused layout checks cover reordered and ordinary series. Native visual comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Chart data tables now follow saved series display order, including bubble size columns and legend keys. Cached category charts show their numeric values in the table. Focused checks cover live and cached sources. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Print preview and PDF apply the cell-error print setting to actual error values, including newer errors such as #SPILL!. Literal text resembling an error remains visible. Focused checks cover all four print policies. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Printed comment and drawing text truncation now preserves Unicode text elements, including emoji and combining marks. Focused regression cases and the full presentation suite pass. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Pinned comments in print preview and PDF grow to fit multiline text, within the page bounds. Focused geometry and PDF checks cover scaling, page edges and truncation at the page limit. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Worksheet background tiles use the displayed column widths in Show Formulas mode, including frozen and split sections and Copy as Picture. Focused Avalonia background checks passed 7/7. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Cross-sheet Cut with Paste Special Values, Formulas, and Formulas and Number Formats now follows move reference updates and retains destination formatting. Focused session checks cover undo and redo. No WPF tests ran.

@@ -2589,7 +2589,7 @@ public partial class FileAdapterSmokeTests
     {
         var workbook = new Workbook("SparklineSaveSanitizeTest");
         var sheet = workbook.AddSheet("Sheet1");
-        var otherSheet = workbook.AddSheet("Other");
+        var missingSheet = new SheetId(Guid.NewGuid());
         sheet.Sparklines.Add(new SparklineModel
         {
             DataRange = new GridRange(
@@ -2609,8 +2609,8 @@ public partial class FileAdapterSmokeTests
         sheet.Sparklines.Add(new SparklineModel
         {
             DataRange = new GridRange(
-                new CellAddress(otherSheet.Id, 1, 1),
-                new CellAddress(otherSheet.Id, 1, 3)),
+                new CellAddress(missingSheet, 1, 1),
+                new CellAddress(missingSheet, 1, 3)),
             Location = new CellAddress(sheet.Id, 3, 4),
             Kind = SparklineKind.Column
         });

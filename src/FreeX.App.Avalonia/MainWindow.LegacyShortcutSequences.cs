@@ -40,7 +40,10 @@ public sealed partial class MainWindow
             return;
 
         _standaloneAltHooked = true;
+        AddHandler(KeyDownEvent, StandaloneAltKeyTip_KeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
         AddHandler(KeyUpEvent, StandaloneAltKeyTip_KeyUp, RoutingStrategies.Tunnel, handledEventsToo: true);
+        AddHandler(PointerPressedEvent, (_, _) => _standaloneAltCandidate = false,
+            RoutingStrategies.Tunnel, handledEventsToo: true);
         Deactivated += (_, _) => HandleKeyTipWindowDeactivated();
     }
 
@@ -50,6 +53,15 @@ public sealed partial class MainWindow
         _standaloneAltCandidate = false;
         if (_ribbonKeyTipSession.IsActive || _ribbonKeyTipsVisible)
             ResetRibbonKeyTipSequence();
+    }
+
+    private void StandaloneAltKeyTip_KeyDown(object? sender, KeyEventArgs e) =>
+        CancelStandaloneAltCandidateForKey(e.Key);
+
+    private void CancelStandaloneAltCandidateForKey(Key key)
+    {
+        if (!IsStandaloneAltKeyTipKey(key))
+            _standaloneAltCandidate = false;
     }
 
     private void StandaloneAltKeyTip_KeyUp(object? sender, KeyEventArgs e)
