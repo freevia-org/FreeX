@@ -385,54 +385,132 @@ public partial class GridView
         if (WorksheetBackground == null || !TryLoadWorksheetBackgroundImage(WorksheetBackground, out var image) || image == null)
             return;
 
-        var brush = GetWorksheetBackgroundBrush(WorksheetBackground, image);
+        var viewport = Viewport;
+        if (viewport is null || viewport.RowMetrics.Count == 0 || viewport.ColMetrics.Count == 0)
+            return;
 
-        dc.DrawRectangle(
-            brush,
-            null,
-            new Rect(ActualRowHeaderWidth, EffectiveColHeaderHeight, Math.Max(0, GetLogicalViewportWidth() - ActualRowHeaderWidth), Math.Max(0, GetLogicalViewportHeight() - EffectiveColHeaderHeight)));
+        if (viewport.SplitPanes is { } split)
+        {
+            var clips = CalculateSplitPaneClipRects(viewport, GetLogicalViewportWidth(), GetLogicalViewportHeight());
+            var topRows = split.Row.HasValue ? split.TopRows ?? [] : viewport.RowMetrics;
+            var leftColumns = split.Column.HasValue ? split.LeftColumns ?? [] : viewport.ColMetrics;
+            DrawBackgroundPane(clips.TopLeft, topRows, leftColumns);
+            DrawBackgroundPane(clips.TopRight, topRows, split.TopRightColumns ?? viewport.ColMetrics);
+            DrawBackgroundPane(clips.BottomLeft, split.BottomLeftRows ?? viewport.RowMetrics, leftColumns);
+            DrawBackgroundPane(clips.BottomRight, viewport.RowMetrics, viewport.ColMetrics);
+        }
+        else
+            DrawBackgroundPane(new Rect(ActualRowHeaderWidth, EffectiveColHeaderHeight,
+                Math.Max(0, GetLogicalViewportWidth() - ActualRowHeaderWidth),
+                Math.Max(0, GetLogicalViewportHeight() - EffectiveColHeaderHeight)),
+                viewport.RowMetrics, viewport.ColMetrics);
+
+        void DrawBackgroundPane(Rect clip, IReadOnlyList<RowMetric> rowMetrics, IReadOnlyList<ColMetric> colMetrics)
+        {
+        if (clip.Width <= 0 || clip.Height <= 0) return;
+        var rows = BackgroundSections(rowMetrics.Select(m => (m.Row, m.TopOffset, m.Height)), BackgroundRowOffset);
+        var columns = BackgroundSections(colMetrics.Select(m => (m.Col, m.LeftOffset, m.Width)),
+            col => BackgroundColumnOffset(col, colMetrics));
+        foreach (var row in rows)
+        foreach (var column in columns)
+        {
+            var x = clip.Left + column.Start;
+            var y = clip.Top + row.Start;
+            var right = Math.Min(clip.Right, clip.Left + column.End);
+            var bottom = Math.Min(clip.Bottom, clip.Top + row.End);
+            if (right <= x || bottom <= y) continue;
+            var brush = GetWorksheetBackgroundBrush(WorksheetBackground, image,
+                x - Mod(column.Offset, image.Width), y - Mod(row.Offset, image.Height));
+            dc.DrawRectangle(brush, null, new Rect(x, y, right - x, bottom - y));
+        }
+        }
     }
 
     /// <summary>
     /// Computes the pixel distance scrolled off-screen above/left-of the first visible row/column,
     /// so the tiled background brush's origin can stay anchored to cell A1 (matching Excel) instead
-    /// of the fixed viewport rect. Uses the sheet's default row/column size as an approximation for
-    /// rows/columns that scrolled out of the metrics window; exact for sheets without custom sizing.
+    /// of the fixed viewport rect. Each pane has its own worksheet origin.
     /// </summary>
-    private (double RowScrollOffset, double ColScrollOffset) GetWorksheetBackgroundScrollOffsets()
+    public Sheet? WorksheetBackgroundSheet { get; set; }
+
+    internal sealed record BackgroundSection(double Start, double End, double Offset);
+
+    internal static IReadOnlyList<BackgroundSection> BackgroundSections(
+        IEnumerable<(uint Index, double Start, double Size)> metrics, Func<uint, double> offset)
     {
-        var viewport = Viewport;
-        if (viewport == null)
-            return (0, 0);
-
-        double rowOffset = 0;
-        if (viewport.RowMetrics.Count > 0)
+        var sections = new List<BackgroundSection>();
+        uint previous = 0;
+        foreach (var (index, start, size) in metrics)
         {
-            var firstRow = viewport.RowMetrics[0].Row;
-            if (firstRow > 1 && SheetDefaultRowHeight > 0)
-                rowOffset = (firstRow - 1) * SheetDefaultRowHeight;
+            if (sections.Count == 0)
+                sections.Add(new(start, start + size, offset(index)));
+            else
+            {
+                var last = sections[^1];
+                var currentOffset = index == previous + 1 ? last.Offset + start - last.Start : offset(index);
+                if (Math.Abs(currentOffset - (last.Offset + start - last.Start)) > 0.001)
+                    sections.Add(new(start, start + size, currentOffset));
+                else
+                    sections[^1] = last with { End = start + size };
+            }
+            previous = index;
         }
+        return sections;
+    }
 
-        double colOffset = 0;
-        if (viewport.ColMetrics.Count > 0)
-        {
-            var firstCol = viewport.ColMetrics[0].Col;
-            if (firstCol > 1 && SheetDefaultColumnWidth > 0)
-                colOffset = (firstCol - 1) * SheetDefaultColumnWidth;
-        }
+    internal static double BackgroundRowOffset(Sheet sheet, uint row)
+    {
+        var defaultSize = Math.Max(2, sheet.DefaultRowHeight);
+        var offset = (row - 1) * defaultSize;
+        foreach (var (index, size) in sheet.RowHeights)
+            if (index < row) offset += Math.Max(2, size) - defaultSize;
+        foreach (var index in sheet.HiddenRows.Concat(sheet.FilterHiddenRows).Concat(sheet.GroupHiddenRows).Distinct())
+            if (index < row) offset -= Math.Max(2, sheet.RowHeights.GetValueOrDefault(index, sheet.DefaultRowHeight));
+        return offset;
+    }
 
-        return (rowOffset, colOffset);
+    internal static double BackgroundColumnOffset(Sheet sheet, uint column, double scale = 1)
+    {
+        static double Width(double value) => Math.Max(1, ColumnWidthPixelMapper.ColumnWidthToPixels(value));
+        var defaultSize = Width(sheet.DefaultColumnWidth);
+        var offset = (column - 1) * defaultSize;
+        foreach (var (index, size) in sheet.ColumnWidths)
+            if (index < column) offset += Width(size) - defaultSize;
+        foreach (var index in sheet.HiddenCols.Concat(sheet.GroupHiddenCols).Distinct())
+            if (index < column) offset -= Width(sheet.ColumnWidths.GetValueOrDefault(index, sheet.DefaultColumnWidth));
+        return offset * scale;
+    }
+
+    private double BackgroundRowOffset(uint row) => WorksheetBackgroundSheet is { } sheet
+        ? BackgroundRowOffset(sheet, row) : (row - 1) * SheetDefaultRowHeight;
+
+    private double BackgroundColumnOffset(uint col) => BackgroundColumnOffset(col, Viewport?.ColMetrics ?? []);
+
+    private double BackgroundColumnOffset(uint col, IReadOnlyList<ColMetric> metrics)
+    {
+        var sheet = WorksheetBackgroundSheet;
+        var width = sheet?.ColumnWidths.GetValueOrDefault(col, sheet.DefaultColumnWidth) ?? SheetDefaultColumnWidth;
+        var pixels = Math.Max(1, ColumnWidthPixelMapper.ColumnWidthToPixels(width));
+        var metric = metrics.FirstOrDefault(m => m.Col == col);
+        var scale = metric is null ? 1 : metric.Width / pixels;
+        return sheet is null ? (col - 1) * pixels * scale : BackgroundColumnOffset(sheet, col, scale);
     }
 
     internal ImageBrush GetWorksheetBackgroundBrush(WorksheetBackgroundImage background, ImageSource image)
     {
-        var (rowScrollOffset, colScrollOffset) = GetWorksheetBackgroundScrollOffsets();
+        var rowScrollOffset = BackgroundRowOffset(Viewport?.RowMetrics.FirstOrDefault()?.Row ?? 1);
+        var colScrollOffset = BackgroundColumnOffset(Viewport?.ColMetrics.FirstOrDefault()?.Col ?? 1);
 
         // Anchor the tile pattern to cell A1: the viewport origin is offset by the scrolled-off
         // pixels (mod the tile size) so tiles stay glued to the cell grid instead of the window.
         var tileOriginX = ActualRowHeaderWidth - Mod(colScrollOffset, image.Width);
         var tileOriginY = EffectiveColHeaderHeight - Mod(rowScrollOffset, image.Height);
 
+        return GetWorksheetBackgroundBrush(background, image, tileOriginX, tileOriginY);
+    }
+
+    private ImageBrush GetWorksheetBackgroundBrush(WorksheetBackgroundImage background, ImageSource image, double tileOriginX, double tileOriginY)
+    {
         var key = new WorksheetBackgroundBrushCacheKey(
             background,
             image,
