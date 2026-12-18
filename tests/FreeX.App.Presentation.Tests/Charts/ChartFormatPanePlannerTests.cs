@@ -7,6 +7,29 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartFormatPanePlannerTests
 {
+    [Fact]
+    public void Point_label_options_inherit_and_edit_only_the_selected_point()
+    {
+        var chart = Column();
+        chart.ShowDataLabels = true;
+        chart.ShowDataLabelCategoryName = true;
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, ShowCategoryName: false));
+        var point = ChartElementRef.ForDataPoint(1, 2);
+        var pane = ChartFormatPanePlanner.Build(chart, point);
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowCategory).Value.Should().Be("false");
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowShowValue).Value.Should().Be("true");
+
+        var options = ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowLabelFontSize, "18")!;
+        options.PointDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 18 && format.ShowCategoryName == false);
+        options.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.FontSize == 12);
+        options.ShowDataLabels.Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowShowDataLabels, "false")!
+            .PointDataLabelFormats!.Single(format => format.SeriesIndex == 1).IsDeleted.Should().BeTrue();
+        ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowLabelFontSize, "100").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, ChartElementRef.ForDataPoint(1, 99), ChartFormatPanePlanner.RowShowValue, "true").Should().BeNull();
+    }
+
     private static ChartModel Column()
     {
         var sheet = SheetId.New();
