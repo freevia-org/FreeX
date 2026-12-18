@@ -180,13 +180,16 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 else if (itemId == "format.iconset")
                 {
-                    var iconColors = layer.Children.OfType<Ellipse>()
-                        .Select(icon => ((ISolidColorBrush)icon.Fill!).Color)
+                    var icons = layer.Children.OfType<Canvas>().ToArray();
+                    icons.Should().HaveCount(4, "text and blank cells do not receive icons");
+                    var iconColors = icons.Select(icon => icon.Children.OfType<Ellipse>()
+                        .Select(shape => (shape.Fill as ISolidColorBrush)?.Color)
+                        .First(color => color is not null))
                         .ToArray();
-                    iconColors.Should().HaveCount(4, "text and blank cells do not receive icons");
                     iconColors.Should().Equal(
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(248, 105, 107),
+                        Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
+                    icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
                 }
                 else if (itemId == "chart.pie")
                 {

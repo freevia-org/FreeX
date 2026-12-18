@@ -573,3 +573,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Find and Replace requests passwords for matched protected cells before editing. Replace All authorizes all matching sheets before applying changes, and canceled prompts leave the workbook unchanged. Comment and format-only replacements retain their separate sheet permissions. Native interaction remains open. No WPF tests ran.
 
 - 2026-12-18: PDF chart Dash markers use the same square geometry as the Windows and Avalonia worksheet renderers. Focused PDF checks cover both Dash and Square markers. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Quick Analysis icon-set hover previews now use the worksheet’s vector glyphs, colors and cell placement, including right-to-left placement. Focused raster checks cover the traffic-light buckets and exclude text and blanks. Native comparison remains open. No WPF tests ran.
