@@ -29,6 +29,19 @@ public sealed class PagePrintTextPlannerTests
             .Be($"{now:d} {now:t} Budget.xlsx C:\\Docs\\ Summary 2/5 {now:d} {now:t} Budget.xlsx C:\\Docs\\ Summary 2/5 ");
     }
 
+    [Theory]
+    [InlineData("&P+2 / &P-4 / &P", "5 / -1 / 3")]
+    [InlineData("&&P+2 &P+0 &P-0", "&P+2 3 3")]
+    [InlineData("&P+ text &P- text", "3+ text 3- text")]
+    [InlineData("&P+12x &P-12x", "15x -9x")]
+    [InlineData("&P+2147483647", "2147483650")]
+    public void ExpandHeaderFooterText_HandlesPageOffsets(string text, string expected)
+    {
+        PagePrintTextPlanner.ExpandHeaderFooterText(
+            text, 3, 10, "Book.xlsx", "Sheet1", new DateTime(2026, 1, 1))
+            .Should().Be(expected);
+    }
+
     [Fact]
     public void ExpandHeaderFooterText_LegacyOverload_PathReturnsEmpty()
     {

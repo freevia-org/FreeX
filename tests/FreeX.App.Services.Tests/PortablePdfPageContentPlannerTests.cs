@@ -285,6 +285,26 @@ public sealed class PortablePdfPageContentPlannerTests
         cell.ConditionalFillColor.Should().Be(new CellColor(255, 0, 0));
     }
 
+    [Theory]
+    [InlineData(WorksheetPrintErrorValue.Displayed, "#SPILL!")]
+    [InlineData(WorksheetPrintErrorValue.Dash, "--")]
+    [InlineData(WorksheetPrintErrorValue.NotAvailable, "#N/A")]
+    [InlineData(WorksheetPrintErrorValue.Blank, "")]
+    public void CreatePlan_PrintErrorPolicyDistinguishesErrorsFromText(WorksheetPrintErrorValue policy, string expected)
+    {
+        var workbook = new Workbook("Errors");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintErrorValue = policy;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("#DIV/0!"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), ErrorValue.Spill);
+        var exportPlan = CreateExportPlan(workbook, sheet, GridRange.Parse("A1:B1", sheet.Id),
+            new WorkbookExportPrintPageCapacity(RowsPerPage: 10, ColumnsPerPage: 10));
+
+        var plan = PortablePdfPageContentPlanner.CreatePlan(workbook, exportPlan.PageRequests.Single());
+        plan.Cells.Single(cell => cell.Row == 1 && cell.Column == 1).DisplayText.Should().Be("#DIV/0!");
+        plan.Cells.Single(cell => cell.Row == 1 && cell.Column == 2).DisplayText.Should().Be(expected);
+    }
+
     private static PortablePdfExportPlan CreateExportPlan(
         Workbook workbook,
         Sheet sheet,

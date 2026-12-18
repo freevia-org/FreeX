@@ -581,3 +581,11 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Quick Analysis Sum (column) and Average (column) now preview and insert a total row beneath each selected area. The command preserves undo and rejects overlapping destinations. Sheet-edge suggestions respect the available output direction. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Quick Analysis totals now request protected-range passwords for destination cells before writing. Both output directions and canceled multi-area operations are covered. Source cells remain read-only. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-18: Stock-chart drop lines render from the visible price-axis zero baseline in Avalonia and PDF, including secondary price axes on volume charts. PDF exports also preserve authored high-low line styles. Focused checks cover line styles and axis selection. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Cartesian chart layouts now honor saved series display order for stacking, clustered slots, drawing and legends while retaining stable series identities. Combo areas remain behind columns. Focused layout checks cover reordered and ordinary series. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Chart data tables now follow saved series display order, including bubble size columns and legend keys. Cached category charts show their numeric values in the table. Focused checks cover live and cached sources. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Print preview and PDF apply the cell-error print setting to actual error values, including newer errors such as #SPILL!. Literal text resembling an error remains visible. Focused checks cover all four print policies. Native comparison remains open. No WPF tests ran.

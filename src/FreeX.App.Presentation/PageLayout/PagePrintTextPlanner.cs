@@ -31,7 +31,7 @@ public static class PagePrintTextPlanner
     ///   <item><c>&amp;KRRGGBB</c> – set RGB color (6 hex digits)</item>
     ///   <item><c>&amp;&amp;</c> – literal <c>&amp;</c></item>
     ///   <item><c>&amp;+</c> / <c>&amp;-</c> / <c>&amp;X</c> / <c>&amp;Y</c> – legacy script codes</item>
-    ///   <item><c>&amp;P</c> / <c>&amp;[Page]</c> – current page number</item>
+    ///   <item><c>&amp;P</c> / <c>&amp;[Page]</c> – current page number; <c>&amp;P+n</c> and <c>&amp;P-n</c> apply an offset</item>
     ///   <item><c>&amp;N</c> / <c>&amp;[Pages]</c> – total pages</item>
     ///   <item><c>&amp;D</c> / <c>&amp;[Date]</c> – short date</item>
     ///   <item><c>&amp;T</c> / <c>&amp;[Time]</c> – short time</item>
@@ -209,8 +209,25 @@ public static class PagePrintTextPlanner
 
                 // Value placeholders — do NOT flush; just append to the current run's text.
                 case 'P':
-                    sb.Append(pageNumber.ToString(CultureInfo.InvariantCulture));
-                    i += 2;
+                    // Excel also accepts &P+n and &P-n to offset the printed page number.
+                    var pageValue = (long)pageNumber;
+                    var end = i + 2;
+                    if (end < span.Length && span[end] is '+' or '-')
+                    {
+                        var digitsEnd = end + 1;
+                        while (digitsEnd < span.Length && char.IsAsciiDigit(span[digitsEnd]))
+                            digitsEnd++;
+
+                        if (digitsEnd > end + 1 &&
+                            int.TryParse(span.Slice(end + 1, digitsEnd - end - 1),
+                                NumberStyles.None, CultureInfo.InvariantCulture, out var offset))
+                        {
+                            pageValue += span[end] == '+' ? offset : -(long)offset;
+                            end = digitsEnd;
+                        }
+                    }
+                    sb.Append(pageValue.ToString(CultureInfo.InvariantCulture));
+                    i = end;
                     continue;
                 case 'N':
                     sb.Append(totalPages.ToString(CultureInfo.InvariantCulture));
@@ -343,9 +360,15 @@ public static class PagePrintTextPlanner
 
     public static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue)
     {
-        if (!IsErrorDisplayText(displayText))
-            return displayText;
+        return IsErrorDisplayText(displayText) ? ApplyPrintedErrorPolicy(displayText, printErrorValue) : displayText;
+    }
 
+    /// <summary>Applies print error settings only to actual error values, preserving text that resembles an error.</summary>
+    public static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue, ScalarValue? value) =>
+        value is ErrorValue ? ApplyPrintedErrorPolicy(displayText, printErrorValue) : displayText;
+
+    private static string ApplyPrintedErrorPolicy(string displayText, WorksheetPrintErrorValue printErrorValue)
+    {
         return printErrorValue switch
         {
             WorksheetPrintErrorValue.Blank => "",

@@ -126,11 +126,18 @@ public static class ChartLayoutEngine
     public static ChartLayout Layout(ChartLayoutRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        request = ApplySeriesDisplayOrder(request);
         var layout = LayoutCore(request);
         if (ResolveAxisTitleGutters(request, layout) is { } gutters)
             layout = LayoutCore(request.WithAxisTitleGutters(gutters.Left, gutters.Right, gutters.Bottom, gutters.Top));
 
         return ChartManualLayoutApplier.ApplyDataLabelOffsets(request, AddLegendKeySpace(request.Chart, layout));
+    }
+
+    private static ChartLayoutRequest ApplySeriesDisplayOrder(ChartLayoutRequest request)
+    {
+        var series = ChartRenderPolicyPlanner.OrderSeriesForDisplay(request.Chart, request.Series);
+        return ReferenceEquals(series, request.Series) ? request : request.WithSeries(series);
     }
 
     private static ChartLayout AddLegendKeySpace(ChartModel chart, ChartLayout layout)
