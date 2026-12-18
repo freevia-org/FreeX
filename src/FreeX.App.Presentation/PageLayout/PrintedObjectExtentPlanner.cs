@@ -75,15 +75,6 @@ public static class PrintedObjectExtentPlanner
                 yield return extent;
         }
 
-        foreach (var oleObject in sheet.OleObjects)
-        {
-            if (oleObject.Anchor is { } anchor &&
-                anchor.From.Row < CellAddress.MaxRow && anchor.To.Row < CellAddress.MaxRow &&
-                anchor.From.Column < CellAddress.MaxCol && anchor.To.Column < CellAddress.MaxCol &&
-                anchor.To.Row >= anchor.From.Row && anchor.To.Column >= anchor.From.Column)
-                yield return (anchor.From.Row + 1, anchor.From.Column + 1, anchor.To.Row + 1, anchor.To.Column + 1);
-        }
-
         if (sheet.IsChartsheet)
             yield break;
 
