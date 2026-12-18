@@ -560,12 +560,21 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         if (_numberFormatKeyboardIndex < 0)
             return;
 
-        if (combo.ItemContainerGenerator.ContainerFromIndex(_numberFormatKeyboardIndex) is ComboBoxItem item)
+        // Show the row as selected without applying it (Enter applies), and keep keyboard focus in
+        // the box: focusing the row moved focus into the popup, and the popup's closing then left
+        // Enter with no box to answer it.
+        _suppressToolbarSync = true;
+        try
         {
-            item.BringIntoView();
-            // Focusing the row shows Excel's highlight without selecting (and applying) it.
-            item.Focus();
+            combo.SelectedIndex = _numberFormatKeyboardIndex;
         }
+        finally
+        {
+            _suppressToolbarSync = false;
+        }
+
+        if (combo.ItemContainerGenerator.ContainerFromIndex(_numberFormatKeyboardIndex) is ComboBoxItem item)
+            item.BringIntoView();
     }
 
     private void NumberFormatBox_SelectionChanged(object sender, SelectionChangedEventArgs e)

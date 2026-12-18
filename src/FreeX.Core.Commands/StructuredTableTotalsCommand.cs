@@ -374,7 +374,12 @@ public sealed class SetStructuredTableTotalsRowCommand : IWorkbookCommand
             return refreshOutcome;
         }
 
-        return new CommandOutcome(true, AffectedCells: [new CellAddress(_sheetId, insertRow, table.Range.Start.Col)]);
+        // Report the whole new row: the SUBTOTAL formulas sit in later columns and would otherwise
+        // keep showing 0 until the next full recalculation.
+        var totalsRowCells = new List<CellAddress>();
+        for (var col = table.Range.Start.Col; col <= table.Range.End.Col; col++)
+            totalsRowCells.Add(new CellAddress(_sheetId, insertRow, col));
+        return new CommandOutcome(true, AffectedCells: totalsRowCells);
     }
 
     private CommandOutcome HideTotalsRow(ICommandContext ctx, Sheet sheet, StructuredTableModel table)

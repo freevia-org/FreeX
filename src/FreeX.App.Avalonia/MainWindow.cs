@@ -15087,10 +15087,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         }
 
         var sheetName = _session.ActiveSheet.Name;
-        var confirmation = ShowSynchronousPrompt(
-            FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
-        if (confirmation != UserMessageResult.Yes)
-            return;
+        // Excel deletes an empty sheet without asking.
+        if (DeleteSheetPromptPlanner.NeedsConfirmation(workbook.Sheets.Where(sheet => selectedSheetIds.Contains(sheet.Id))))
+        {
+            var confirmation = ShowSynchronousPrompt(
+                FreeXSynchronousPromptCatalog.ForDeleteSheet(sheetName, selectedSheetIds.Count));
+            if (confirmation != UserMessageResult.Yes)
+                return;
+        }
 
         ClearSelectedDrawingObject();
         var result = _session.DeleteActiveSheet();
