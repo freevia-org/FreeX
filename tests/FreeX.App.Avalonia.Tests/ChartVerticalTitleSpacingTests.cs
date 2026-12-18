@@ -17,10 +17,11 @@ public sealed class ChartVerticalTitleSpacingTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(null)]
     [InlineData(0d)]
     [InlineData(2700000d)]
     [InlineData(5400000d)]
-    public async Task RotatedAxisTitleSelectionFollowsRenderedTitle(double rotation)
+    public async Task RotatedAxisTitleSelectionFollowsRenderedTitle(double? rotation)
     {
         await Session.Dispatch(() =>
         {
@@ -86,20 +87,12 @@ public sealed class ChartVerticalTitleSpacingTests
                 label.Measure(Size.Infinity);
             var labelLeft = labels.Min(label => Canvas.GetLeft(label));
 
-            double titleLeft;
-            double titleRight;
-            if (rotation is null)
-            {
-                titleLeft = Canvas.GetLeft(title);
-                titleRight = titleLeft + title.DesiredSize.Height;
-            }
-            else
-            {
-                var size = ChartAxisTitleStyle.RotatedSize(title.DesiredSize.Width, title.DesiredSize.Height, rotation.Value / 60000);
-                var center = Canvas.GetLeft(title) + title.DesiredSize.Width / 2;
-                titleLeft = center - size.Width / 2;
-                titleRight = center + size.Width / 2;
-            }
+            var size = ChartAxisTitleStyle.RotatedSize(title.DesiredSize.Width, title.DesiredSize.Height,
+                rotation is null ? -90 : rotation.Value / 60000);
+            var center = Canvas.GetLeft(title) + title.DesiredSize.Width / 2;
+            var titleLeft = center - size.Width / 2;
+            var titleRight = center + size.Width / 2;
+
             titleRight.Should().BeLessThan(labelLeft, "the vertical title belongs outside the tick labels");
             titleLeft.Should().BeGreaterThanOrEqualTo(0, "the title must remain inside the chart frame");
         }, CancellationToken.None);

@@ -2124,184 +2124,31 @@ public sealed class AvaloniaChartRenderer
             return;
 
         var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
-        var groupExtent = axis.GroupLabels.Select(label => label.OutwardOffset + label.Extent).DefaultIfEmpty(0).Max();
-        if (ChartAxisLabelPlacement.ResolveSide(axis.Side, ChartAxisLabelPlacement.GetPosition(_chart, axis.Side)) != axis.Side)
-            groupExtent = 0;
-        var categoryGapExtra = categoryAxis && _chart.Type is not (ChartType.Scatter or ChartType.Bubble)
-            ? Math.Max(0, ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(_chart, horizontal), _chart.XAxisLabelOffset) - TickLength - 1)
-            : 0;
         var fontSize = ChartAxisTitleStyle.FontSize(_chart, horizontal, isSecondary);
         IBrush foreground = ChartAxisTitleStyle.Color(_chart, _theme, horizontal, isSecondary) is { } titleColor
             ? SolidBrush(titleColor)
             : AxisLabelBrush;
-
         var authoredRotation = ChartAxisTitleStyle.Rotation(_chart, horizontal, isSecondary);
-        if (authoredRotation is not null || isSecondary && _chart.SecondaryAxisTitleLayout is not null)
+        var rotation = authoredRotation ?? (horizontal ? 0 : axis.Side == AxisSide.Right ? 90 : -90);
+        var title = new TextBlock
         {
-            var rotation = authoredRotation ?? (axis.Side == AxisSide.Right ? 90 : -90);
-            var title = new TextBlock
-            {
-                Text = axis.Title,
-                FontFamily = ChartUiFontFamily,
-                FontSize = fontSize,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = foreground,
-                TextAlignment = TextAlignment.Center,
-                RenderTransformOrigin = RelativePoint.Center,
-                RenderTransform = new RotateTransform(rotation),
-            };
-            title.Measure(Size.Infinity);
-            var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
-            var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
-            var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
-                title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
-            Canvas.SetLeft(title, bounds.Left);
-            Canvas.SetTop(title, bounds.Top);
-            canvas.Children.Add(title);
-            return;
-        }
-
-        if (horizontal)
-        {
-            // Horizontal axis titles stay outside the tick labels, on the same side of the axis.
-            var tb = new TextBlock
-            {
-                Text = axis.Title,
-                FontFamily = ChartUiFontFamily,
-                FontSize = fontSize,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = foreground,
-                TextAlignment = TextAlignment.Center,
-            };
-            tb.Measure(Size.Infinity);
-            var labelW = tb.DesiredSize.Width > 0 ? tb.DesiredSize.Width : 60;
-            var centerX = (plot.Left + plot.Right) / 2;
-            var titleHeight = tb.DesiredSize.Height > 0 ? tb.DesiredSize.Height : fontSize + 4;
-            var labelOutwardExtent = MeasureHorizontalAxisLabelOutwardExtent(axis);
-            // Place beyond the axis line + tick + rotated tick-label extent + 2px gap.
-            var titleGap = Math.Max(TickLength + 1 + categoryGapExtra + labelOutwardExtent + 2, groupExtent + 2);
-            var top = axis.Side == AxisSide.Top
-                ? axis.LinePosition - titleGap - titleHeight
-                : axis.LinePosition + titleGap;
-            var left = centerX - labelW / 2;
-            if (!isSecondary &&
-                ChartManualLayoutGeometry.TryResolveOrigin(_chart.XAxisTitleLayout, _canvasWidth, _canvasHeight, new LayoutPoint(left, top), out var manualX))
-            {
-                var movedX = ChartManualLayoutGeometry.ClampInside(
-                    new LayoutRect(manualX.X, manualX.Y, labelW, tb.DesiredSize.Height), _canvasWidth, _canvasHeight);
-                left = movedX.Left;
-                top = movedX.Top;
-            }
-            else if (_canvasHeight > titleHeight + 8)
-            {
-                // Keep automatically positioned title glyphs clear of the raster edge.
-                top = Math.Clamp(top, 4, _canvasHeight - titleHeight - 4);
-            }
-
-            Canvas.SetLeft(tb, left);
-            Canvas.SetTop(tb, top);
-            canvas.Children.Add(tb);
-        }
-        else
-        {
-            // Y axis title: rotated 90° counter-clockwise, centered along the plot height.
-            var tb = new TextBlock
-            {
-                Text = axis.Title,
-                FontFamily = ChartUiFontFamily,
-                FontSize = fontSize,
-                FontWeight = FontWeight.SemiBold,
-                Foreground = foreground,
-                TextAlignment = TextAlignment.Center,
-                RenderTransformOrigin = RelativePoint.TopLeft,
-            };
-            tb.Measure(Size.Infinity);
-            var textW = tb.DesiredSize.Width > 0 ? tb.DesiredSize.Width : 60;
-            var textH = tb.DesiredSize.Height > 0 ? tb.DesiredSize.Height : fontSize + 4;
-            var centerY = (plot.Top + plot.Bottom) / 2;
-            var titleGap = Math.Max(TickLength + 1 + categoryGapExtra + MeasureVerticalAxisLabelOutwardExtent(axis, isSecondary) + 2, groupExtent + 2);
-
-            if (axis.Side == AxisSide.Right)
-            {
-                // Right axis title: rotated 90° clockwise, to the right of the right axis.
-                tb.RenderTransform = new RotateTransform(90);
-                // A 90 degree clockwise turn about the top-left corner extends the text box to the LEFT of its anchor
-                // by the text height, so the anchor sits a text height beyond the labels (else it overprints them).
-                Canvas.SetLeft(tb, axis.LinePosition + titleGap + textH);
-                Canvas.SetTop(tb, centerY - textW / 2);
-            }
-            else
-            {
-                // Left axis title: rotated 90° counter-clockwise (upward reading).
-                tb.RenderTransform = new RotateTransform(-90);
-                // After -90° rotation the text's left edge becomes its top, so offset accordingly.
-                var leftX = axis.LinePosition - titleGap - textH;
-                var topY = centerY + textW / 2;
-                if (!isSecondary &&
-                    ChartManualLayoutGeometry.TryResolveOrigin(_chart.YAxisTitleLayout, _canvasWidth, _canvasHeight, new LayoutPoint(leftX, topY - textW), out var manualY))
-                {
-                    var movedY = ChartManualLayoutGeometry.ClampInside(
-                        new LayoutRect(manualY.X, manualY.Y, textH, textW), _canvasWidth, _canvasHeight);
-                    leftX = movedY.Left;
-                    topY = movedY.Top + textW;
-                }
-
-                Canvas.SetLeft(tb, leftX);
-                Canvas.SetTop(tb, topY);
-            }
-            canvas.Children.Add(tb);
-        }
-    }
-
-    private double MeasureVerticalAxisLabelOutwardExtent(AxisLayout axis, bool secondary = false)
-    {
-        if (!_chart.ShowYAxisLabels)
-            return 0;
-
-        var fontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: false, secondary);
-        var radians = Math.Abs(axis.LabelAngle) * Math.PI / 180;
-        var sin = Math.Abs(Math.Sin(radians));
-        var cos = Math.Abs(Math.Cos(radians));
-        var extent = 0d;
-        foreach (var tick in axis.Ticks)
-        {
-            if (string.IsNullOrEmpty(tick.Label))
-                continue;
-
-            var label = new TextBlock { Text = tick.Label, FontFamily = ChartUiFontFamily, FontSize = fontSize };
-            label.Measure(Size.Infinity);
-            var width = label.DesiredSize.Width > 0 ? label.DesiredSize.Width : 40;
-            var height = label.DesiredSize.Height > 0 ? label.DesiredSize.Height : fontSize + 4;
-            // Vertical labels rotate around the edge nearest the axis.
-            extent = Math.Max(extent, width * cos + height / 2 * sin);
-        }
-
-        return extent;
-    }
-
-    private double MeasureHorizontalAxisLabelOutwardExtent(AxisLayout axis)
-    {
-        if (!_chart.ShowXAxisLabels || axis.Ticks.Count == 0)
-            return 0;
-
-        var fontSize = PositiveOrDefault(_chart.XAxisLabelFontSize, AxisLabelFontSize);
-        var radians = Math.Abs(axis.LabelAngle) * Math.PI / 180;
-        var sin = Math.Abs(Math.Sin(radians));
-        var cos = Math.Abs(Math.Cos(radians));
-        var maxExtent = 0d;
-        foreach (var tick in axis.Ticks)
-        {
-            if (string.IsNullOrEmpty(tick.Label))
-                continue;
-
-            var label = new TextBlock { Text = tick.Label, FontFamily = ChartUiFontFamily, FontSize = fontSize };
-            label.Measure(Size.Infinity);
-            var width = label.DesiredSize.Width > 0 ? label.DesiredSize.Width : 40;
-            var height = label.DesiredSize.Height > 0 ? label.DesiredSize.Height : fontSize + 4;
-            maxExtent = Math.Max(maxExtent, (width / 2 * sin) + (height * cos));
-        }
-
-        return maxExtent;
+            Text = axis.Title,
+            FontFamily = ChartUiFontFamily,
+            FontSize = fontSize,
+            FontWeight = FontWeight.SemiBold,
+            Foreground = foreground,
+            TextAlignment = TextAlignment.Center,
+            RenderTransformOrigin = RelativePoint.Center,
+            RenderTransform = authoredRotation is not null || !horizontal ? new RotateTransform(rotation) : null,
+        };
+        title.Measure(Size.Infinity);
+        var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
+        var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
+        var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
+            title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
+        Canvas.SetLeft(title, bounds.Left);
+        Canvas.SetTop(title, bounds.Top);
+        canvas.Children.Add(title);
     }
 
     private static double FirstTickPos(AxisLayout axis)
