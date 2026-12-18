@@ -21,6 +21,48 @@ public sealed class AutofillCommandModeTests
         new(new CellAddress(sheet.Id, r1, 1), new CellAddress(sheet.Id, r2, 1));
 
     [Fact]
+    public void FormattingOnly_WithMergedSourcePreservesDestinationContentsAndMerges()
+    {
+        var (wb, sheet, ctx) = Setup();
+        var bold = wb.RegisterStyle(new CellStyle { Bold = true });
+        var source = Range(sheet, 1, 2);
+        var destination = Range(sheet, 3, 4);
+        sheet.SetCell(source.Start, new TextValue("source"));
+        sheet.GetCell(source.Start)!.StyleId = bold;
+        sheet.AddMergedRegion(source);
+        sheet.SetCell(destination.Start, new TextValue("left"));
+        sheet.SetCell(destination.End, new TextValue("right"));
+        var command = new AutofillCommand(sheet.Id, source, destination) { Mode = AutofillMode.FormattingOnly };
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(destination.Start).Should().Be(new TextValue("left"));
+        sheet.GetValue(destination.End).Should().Be(new TextValue("right"));
+        sheet.GetCell(destination.Start)!.StyleId.Should().Be(bold);
+        sheet.GetMergeRegion(destination.Start).Should().BeNull();
+        command.Revert(ctx);
+        sheet.GetCell(destination.Start)!.StyleId.Should().NotBe(bold);
+    }
+
+    [Theory]
+    [InlineData(AutofillMode.CopyCells, "Jan")]
+    [InlineData(AutofillMode.FillSeries, "Feb")]
+    public void MergedSource_RespectsExplicitFillMode(AutofillMode mode, string expected)
+    {
+        var (_, sheet, ctx) = Setup();
+        var source = Range(sheet, 1, 2);
+        var destination = Range(sheet, 3, 4);
+        sheet.SetCell(source.Start, new TextValue("Jan"));
+        sheet.AddMergedRegion(source);
+        var command = new AutofillCommand(sheet.Id, source, destination) { Mode = mode };
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(destination.Start).Should().Be(new TextValue(expected));
+        sheet.GetMergeRegion(destination.Start).Should().Be(destination);
+        command.Revert(ctx);
+        sheet.GetMergeRegion(destination.Start).Should().BeNull();
+    }
+
+    [Fact]
     public void CopyCells_RepeatsTheSourceInsteadOfContinuingASeries()
     {
         var (_, sheet, ctx) = Setup();
@@ -85,6 +127,33 @@ public sealed class AutofillCommandModeTests
         command.Revert(ctx);
         sheet.GetCell(a2)!.StyleId.Should().NotBe(bold);
         sheet.GetStyleOnly(3, 1).Should().BeNull();
+    }
+
+    [Fact]
+    public void FormattingOnly_PreservesDestinationValidationAndValues()
+    {
+        var (wb, sheet, ctx) = Setup();
+        var source = new CellAddress(sheet.Id, 1, 1);
+        var destination = new CellAddress(sheet.Id, 2, 1);
+        var bold = wb.RegisterStyle(new CellStyle { Bold = true });
+        sheet.SetCell(source, new NumberValue(1));
+        sheet.GetCell(source)!.StyleId = bold;
+        sheet.SetCell(destination, new TextValue("keep"));
+        sheet.DataValidations.Add(new DataValidation
+        {
+            AppliesTo = new GridRange(destination, destination), Type = DvType.List,
+            Operator = DvOperator.Between, Formula1 = "\"keep,other\""
+        });
+        var command = new AutofillCommand(sheet.Id, new GridRange(source, source), new GridRange(destination, destination))
+            { Mode = AutofillMode.FormattingOnly };
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(destination).Should().Be(new TextValue("keep"));
+        sheet.GetCell(destination)!.StyleId.Should().Be(bold);
+        sheet.DataValidations.Should().ContainSingle(rule => rule.AppliesTo.Contains(destination) && rule.Formula1 == "\"keep,other\"");
+        command.Revert(ctx);
+        sheet.DataValidations.Should().ContainSingle(rule => rule.AppliesTo.Contains(destination) && rule.Formula1 == "\"keep,other\"");
+        sheet.GetCell(destination)!.StyleId.Should().NotBe(bold);
     }
 
     [Fact]
