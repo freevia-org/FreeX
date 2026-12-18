@@ -12,6 +12,58 @@ namespace FreeX.App.Services.Tests;
 public sealed class ProtectedRangeEditTests
 {
     [Fact]
+    public void GroupedAutoSum_UnlocksOnlyTotalsBeforeWritingAnySheet()
+    {
+        var (session, first, original) = CreateProtectedSession();
+        var second = session.Workbook.AddSheet("Second");
+        first.AllowEditRanges.Remove(original);
+        first.AllowEditRangePasswords.Remove(original);
+        foreach (var sheet in new[] { first, second })
+        {
+            var source = GridRange.Parse("A1:B2", sheet.Id);
+            var totals = GridRange.Parse("A3:B3", sheet.Id);
+            sheet.IsProtected = true;
+            sheet.AllowEditRanges.Add(source);
+            sheet.AllowEditRangePasswords[source] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("source");
+            sheet.AllowEditRanges.Add(totals);
+            sheet.AllowEditRangePasswords[totals] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("totals");
+            foreach (var address in source.AllCells())
+                sheet.SetCell(address, new NumberValue(1));
+        }
+
+        session.SelectAllVisibleSheets();
+        session.SelectRange(GridRange.Parse("A3:B3", first.Id));
+        var prompts = new List<(SheetId, GridRange)>();
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            prompts.Add((sheet.Id, range));
+            return sheet == first ? "totals" : null;
+        };
+        session.InsertAutoSumFormula("SUM").Success.Should().BeFalse();
+        prompts.Should().Equal((first.Id, GridRange.Parse("A3:B3", first.Id)),
+            (second.Id, GridRange.Parse("A3:B3", second.Id)));
+        first.GetCell(new CellAddress(first.Id, 3, 1)).Should().BeNull();
+        second.GetCell(new CellAddress(second.Id, 3, 1)).Should().BeNull();
+
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            sheet.Should().BeSameAs(second);
+            range.Should().Be(GridRange.Parse("A3:B3", second.Id));
+            return "totals";
+        };
+        var result = session.InsertAutoSumFormula("SUM");
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.GetCell(new CellAddress(sheet.Id, 3, 1))!.FormulaText.Should().Be("SUM(A1:A2)");
+            sheet.GetCell(new CellAddress(sheet.Id, 3, 2))!.FormulaText.Should().Be("SUM(B1:B2)");
+        }
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.GetCell(new CellAddress(first.Id, 3, 1)).Should().BeNull();
+        second.GetCell(new CellAddress(second.Id, 3, 1)).Should().BeNull();
+    }
+
+    [Fact]
     public void DataAnalysisChart_RequiresObjectPermissionAndUnlockedOutput()
     {
         var (session, sheet, original) = CreateProtectedSession();
