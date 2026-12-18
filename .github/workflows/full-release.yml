@@ -329,7 +329,9 @@ jobs:
           })
           $packageMatrix = @{ include = $orderedLanes } | ConvertTo-Json -Compress
           $suiteMatrix = @{ include = $suiteLanes } | ConvertTo-Json -Compress
-          $publishMatrix = @{ app = $apps } | ConvertTo-Json -Compress
+          # @() keeps a one-app selection a JSON array: `if` unrolls @($appInput) to a bare string, and
+          # GitHub rejects a matrix whose axis is a string ("Unexpected value 'FreeX'").
+          $publishMatrix = @{ app = @($apps) } | ConvertTo-Json -Compress
           "package_matrix=$packageMatrix" >> $env:GITHUB_OUTPUT
           "suite_matrix=$suiteMatrix" >> $env:GITHUB_OUTPUT
           "publish_matrix=$publishMatrix" >> $env:GITHUB_OUTPUT
