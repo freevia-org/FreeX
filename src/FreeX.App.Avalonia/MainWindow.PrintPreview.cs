@@ -2316,9 +2316,22 @@ public sealed partial class MainWindow
         }
         if (instruction.ImageBytes is not { Length: > 0 } bytes || !TryCreateDrawingBitmap(bytes, out var bitmap))
         {
-            AddPreviewRectangle(canvas, PrintPreviewPaintInstruction.Rectangle(
-                new LayoutRect(instruction.Left, instruction.Top, width, height),
-                PrintPreviewInstructionBuilder.PicturePlaceholderFill));
+            if (instruction.PictureBlock is not null)
+            {
+                AddPreviewPictureVisual(canvas, new AvaloniaRectangle
+                {
+                    Width = width,
+                    Height = height,
+                    Fill = PreviewBrush(PrintPreviewInstructionBuilder.PicturePlaceholderFill),
+                    IsHitTestVisible = false,
+                }, instruction);
+            }
+            else
+            {
+                AddPreviewRectangle(canvas, PrintPreviewPaintInstruction.Rectangle(
+                    new LayoutRect(instruction.Left, instruction.Top, width, height),
+                    PrintPreviewInstructionBuilder.PicturePlaceholderFill));
+            }
             return;
         }
 
