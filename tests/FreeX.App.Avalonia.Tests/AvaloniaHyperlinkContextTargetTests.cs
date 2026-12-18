@@ -163,6 +163,37 @@ public sealed class AvaloniaHyperlinkContextTargetTests
     });
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task ProtectedClickedLink_RequestsRangePasswordBeforeEditing(bool unlock) => Run(async window =>
+    {
+        var sheet = window.Session.ActiveSheet;
+        var clicked = At(sheet, 2, 2);
+        SeedLink(sheet, clicked, "Clicked", "https://example.test/old");
+        SelectAreas(window, At(sheet, 1, 1));
+        var range = new GridRange(clicked, clicked);
+        sheet.AllowEditRanges.Add(range);
+        sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("secret");
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.InsertHyperlinks);
+        var prompts = 0;
+        window.Session.AllowEditRangePasswordResolver = (promptSheet, requested) =>
+        {
+            prompts++;
+            promptSheet.Should().BeSameAs(sheet);
+            requested.Should().Be(range);
+            return unlock ? "secret" : null;
+        };
+        await ClickMenu(window, "Hyperlink", clicked);
+        var dialog = Dialog(window);
+        Find<TextBox>(dialog, "HyperlinkTargetTextBox").Text = "https://example.test/new";
+        await Finish(dialog, true);
+        prompts.Should().Be(1);
+        sheet.Hyperlinks[clicked].Should().Be(unlock ? "https://example.test/new" : "https://example.test/old");
+        window.Session.CanUndo.Should().Be(unlock);
+    });
+
+    [Theory]
     [InlineData("session")]
     [InlineData("sheet")]
     [InlineData("group")]

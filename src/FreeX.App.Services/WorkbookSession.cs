@@ -4786,6 +4786,10 @@ public sealed partial class WorkbookSession : IDisposable
         // GetSinglePasteDestinationRange) instead of only ever filling the selection's top-left
         // cell (R36-commands-paste-special-4-2).
         var destinationRange = GetSinglePasteDestinationRange(destination);
+        var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+        if (AuthorizePaste([destinationRange], pasteSize.RowCount, pasteSize.ColCount) is { } protectionFailure)
+            return protectionFailure;
+
         var command = CreatePasteLinkCommand(
             internalClipboard,
             sourceSheet.Name,
@@ -4799,7 +4803,6 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulEditResult(result, destination);
-        var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
         if (destinationRange.RowCount > pasteSize.RowCount || destinationRange.ColCount > pasteSize.ColCount)
         {
             pasteSize = (
@@ -5197,6 +5200,9 @@ public sealed partial class WorkbookSession : IDisposable
         // Hyperlink" item clears every disjoint area of a Ctrl+click multi-area selection, matching
         // Excel and the WPF host's TryExecuteRepeatableCurrentSelectionRangesCommand
         // (R128-cellscmds-multiarea-clear-2).
+        if (AuthorizeHyperlinkRemoval() is { } protectionFailure)
+            return protectionFailure;
+
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
@@ -5227,6 +5233,9 @@ public sealed partial class WorkbookSession : IDisposable
         // calls this method) clears every disjoint area of a Ctrl+click multi-area selection, matching
         // Excel and the WPF host's ClearHyperlinksMenuItem_Click/
         // TryExecuteRepeatableCurrentSelectionRangesCommand (R128-cellscmds-multiarea-clear-2).
+        if (AuthorizeHyperlinkRemoval() is { } protectionFailure)
+            return protectionFailure;
+
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
@@ -5252,6 +5261,8 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(plan);
 
         var range = SelectedRange;
+        if (AuthorizeHyperlinkInsertion(range.Start) is { } protectionFailure)
+            return protectionFailure;
         var metadata = new HyperlinkMetadata(plan.LinkType, plan.ScreenTip, plan.Bookmark);
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,

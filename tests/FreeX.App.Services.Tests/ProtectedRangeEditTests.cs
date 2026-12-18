@@ -333,6 +333,125 @@ public sealed class ProtectedRangeEditTests
         sheet.GetCell(range.End)!.Value.Should().Be(new TextValue("value"));
     }
 
+    [Fact]
+    public void HyperlinkInsertion_RequiresSheetPermissionAndRangePassword()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        var plan = new HyperlinkDialogPlan(HyperlinkTargetKind.ExistingFileOrWebPage,
+            "https://example.test", "Example", "", "");
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+
+        session.SetSelectedRangeHyperlink(plan).Success.Should().BeFalse();
+        prompts.Should().Be(0);
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.InsertHyperlinks);
+        session.AllowEditRangePasswordResolver = (_, _) => null;
+        session.SetSelectedRangeHyperlink(plan).Success.Should().BeFalse();
+        sheet.Hyperlinks.Should().BeEmpty();
+
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+        session.SetSelectedRangeHyperlink(plan).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.Hyperlinks[range.Start].Should().Be(plan.Target);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Hyperlinks.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HyperlinkRemoval_PromptsOnlyForExistingLinks(bool removeFormatting)
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        session.SelectRange(range);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+        WorkbookCellEditResult Remove() => removeFormatting
+            ? session.RemoveSelectedRangeHyperlinks()
+            : session.ClearSelectedRangeHyperlinks();
+
+        Remove().Success.Should().BeTrue();
+        prompts.Should().Be(0);
+        sheet.Hyperlinks[range.End] = "https://example.test";
+        session.AllowEditRangePasswordResolver = (_, _) => "wrong";
+        Remove().Success.Should().BeFalse();
+        sheet.Hyperlinks.Should().ContainKey(range.End);
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+        Remove().Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.Hyperlinks.Should().BeEmpty();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Hyperlinks.Should().ContainKey(range.End);
+    }
+
+    [Fact]
+    public void PasteLink_UnlocksTransposedDestinationsOnGroupedSheetsWithoutPromptingForSource()
+    {
+        var (session, first, source) = CreateProtectedSession();
+        var second = session.Workbook.AddSheet("Second");
+        var firstTarget = GridRange.Parse("D1:D2", first.Id);
+        var secondTarget = GridRange.Parse("D1:D2", second.Id);
+        foreach (var (sheet, target) in new[] { (first, firstTarget), (second, secondTarget) })
+        {
+            sheet.IsProtected = true;
+            sheet.AllowEditRanges.Add(target);
+            sheet.AllowEditRangePasswords[target] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("target");
+        }
+        first.SetCell(source.Start, new NumberValue(1));
+        first.SetCell(source.End, new NumberValue(2));
+        session.SelectRange(source);
+        var clipboard = session.CopySelectedRangeText();
+        session.SelectAllVisibleSheets();
+        session.SelectCell(firstTarget.Start);
+
+        var prompts = new List<(SheetId Sheet, GridRange Range)>();
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            prompts.Add((sheet.Id, range));
+            return sheet == first ? "target" : null;
+        };
+        session.PasteLinkFromClipboardAtActiveCell(clipboard, transpose: true).Success.Should().BeFalse();
+        prompts.Should().Equal((first.Id, firstTarget), (second.Id, secondTarget));
+        first.GetCell(firstTarget.Start).Should().BeNull();
+        second.GetCell(secondTarget.Start).Should().BeNull();
+        first.UnlockedAllowEditRanges.Should().NotContain(source);
+
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            sheet.Should().BeSameAs(second);
+            range.Should().Be(secondTarget);
+            return "target";
+        };
+        var result = session.PasteLinkFromClipboardAtActiveCell(clipboard, transpose: true);
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        first.GetCell(firstTarget.Start)!.FormulaText.Should().Be("Sheet1!A1");
+        first.GetCell(firstTarget.End)!.FormulaText.Should().Be("Sheet1!B1");
+        second.GetCell(secondTarget.End)!.FormulaText.Should().Be("Sheet1!B1");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.GetCell(firstTarget.Start).Should().BeNull();
+        second.GetCell(secondTarget.Start).Should().BeNull();
+    }
+
     private static (WorkbookSession Session, Sheet Sheet, GridRange Range) CreateProtectedSession()
     {
         var workbook = new Workbook("Book");

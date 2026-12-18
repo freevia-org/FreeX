@@ -36,7 +36,10 @@ public static class ChartLegendTextStyle
     {
         if (width <= 0 || string.IsNullOrEmpty(label))
             return "";
-        if (measurer.Measure(label, fontFamily, fontSize, bold, italic).Width <= width)
+        // The layout derives the available width from rectangle coordinates. Subtraction can
+        // leave it a few floating-point units below the measured width of an exact fit.
+        const double layoutTolerance = 1e-6;
+        if (measurer.Measure(label, fontFamily, fontSize, bold, italic).Width <= width + layoutTolerance)
             return label;
         const string ellipsis = "…";
         if (measurer.Measure(ellipsis, fontFamily, fontSize, bold, italic).Width > width)
