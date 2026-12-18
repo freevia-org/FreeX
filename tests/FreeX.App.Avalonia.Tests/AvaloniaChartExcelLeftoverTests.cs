@@ -165,6 +165,24 @@ public sealed class AvaloniaChartExcelLeftoverTests
     }
 
     [Fact]
+    public async Task Radar_closing_vertex_does_not_draw_an_extra_marker()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Radar, ShowLegend = false,
+                PointMarkerFormats = [new ChartPointMarkerFormat(0, 0, ChartMarkerStyle.Square)]
+            };
+            var series = new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [12, 19, 14, 22, 17] };
+            var canvas = Render(chart, ["Q1", "Q2", "Q3", "Q4", "Q5"], series);
+
+            canvas.Children.OfType<Ellipse>().Count(e => e.Width <= 10 && e.Height <= 10)
+                .Should().Be(4, "only the four points without square overrides use circles");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Radar_draws_circular_grid_rings_and_only_fills_a_filled_radar()
     {
         await Session.Dispatch(() =>
@@ -196,10 +214,24 @@ public sealed class AvaloniaChartExcelLeftoverTests
 
             var title = canvas.Children.OfType<TextBlock>().Single(t => t.Text == "Revenue ($)");
             title.Measure(global::Avalonia.Size.Infinity);
-            // The title rotates -90 degrees about its centre, so its visible left edge sits half the
-            // width-minus-height difference inside its layout rectangle.
-            var visibleLeft = Canvas.GetLeft(title) + (title.DesiredSize.Width - title.DesiredSize.Height) / 2;
-            visibleLeft.Should().BeGreaterThanOrEqualTo(0, "the left axis title must not be clipped by the chart edge");
+            // The renderer rotates around the title's center. Canvas.Left is the
+            // unrotated layout position, which may be negative even when the
+            // visible, rotated title is entirely inside the chart.
+            var size = ChartAxisTitleStyle.RotatedSize(title.DesiredSize.Width, title.DesiredSize.Height, -90);
+            var centerX = Canvas.GetLeft(title) + title.DesiredSize.Width / 2;
+            var centerY = Canvas.GetTop(title) + title.DesiredSize.Height / 2;
+            var titleLeft = centerX - size.Width / 2;
+            var titleRight = centerX + size.Width / 2;
+            titleLeft.Should().BeGreaterThanOrEqualTo(0, "the visible title must stay inside the chart");
+            (centerY - size.Height / 2).Should().BeGreaterThanOrEqualTo(0);
+            (centerY + size.Height / 2).Should().BeLessThanOrEqualTo(400);
+
+            var tickLabels = canvas.Children.OfType<TextBlock>()
+                .Where(t => double.TryParse(t.Text, System.Globalization.NumberStyles.Float,
+                    System.Globalization.CultureInfo.InvariantCulture, out _)).ToArray();
+            tickLabels.Should().NotBeEmpty();
+            titleRight.Should().BeLessThanOrEqualTo(tickLabels.Min(t => Canvas.GetLeft(t)),
+                "the visible title must clear the value-axis tick labels");
         }, CancellationToken.None);
     }
 }

@@ -952,17 +952,10 @@ public static class ChartLayoutEngine
             // the clustered slot count and the clustered ordinal, mirroring the source renderer's
             // CountClusteredBarSeries.
             var isClusteredColumn = chart.Type is ChartType.Column or ChartType.ThreeDColumn;
-            // Each value-axis group has its own cluster. A single series on each axis
-            // occupies the same category slot, while series within a group sit side by side.
-            var clusteredColumnCounts = new int[2];
-            if (isClusteredColumn)
-            {
-                foreach (var group in new[] { 0, 1 })
-                    clusteredColumnCounts[group] = ChartRenderPolicyPlanner.CountClusteredSeries(chart,
-                        request.Series.Where(series => (useSecondary && ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex) ? 1 : 0) == group)
-                            .Select(series => series.SeriesIndex));
-            }
-            var clusteredColumnOrdinals = new int[2];
+            var clusteredColumnCount = isClusteredColumn
+                ? ChartRenderPolicyPlanner.CountClusteredSeries(chart, request.Series.Select(s => s.SeriesIndex))
+                : 0;
+            var clusteredColumnOrdinal = 0;
 
             foreach (var series in request.Series)
             {
@@ -984,9 +977,9 @@ public static class ChartLayoutEngine
                 }
                 else if (isClusteredColumn)
                 {
-                    var group = onSecondary ? 1 : 0;
                     laid = LayoutColumnSeries(request, series, categoryScale, yScale, baseY, dataLabels,
-                        clusteredColumnOrdinals[group]++, clusteredColumnCounts[group], categoryPositions);
+                        clusteredColumnOrdinal, clusteredColumnCount, categoryPositions);
+                    clusteredColumnOrdinal++;
                 }
                 else
                 {
@@ -1593,11 +1586,8 @@ public static class ChartLayoutEngine
         // the category so the bars sit side by side rather than overdrawing each other, mirroring
         // WPF ClusteredBarOffsets. Stacked bars keep the full slot (half=StackedBarHalfWidth, which
         // also honors the chart's Gap Width setting like the clustered path does).
-        var clusteredBarCounts = new int[2];
-        if (!isStacked)
-            foreach (var series in request.Series)
-                clusteredBarCounts[useSecondary && IsSecondary(series) ? 1 : 0]++;
-        var clusteredBarOrdinals = new int[2];
+        var clusteredBarCount = isStacked ? 0 : request.Series.Count;
+        var clusteredBarOrdinal = 0;
         var stackedHalfWidth = isStacked ? StackedBarHalfWidth(chart) * categoryUnit : 0;
 
         foreach (var series in request.Series)
@@ -1616,9 +1606,8 @@ public static class ChartLayoutEngine
             else
             {
                 var barHalfWidth = ClusteredBarHalfWidth(chart) * categoryUnit;
-                var group = onSecondary ? 1 : 0;
-                (ySlotLeft, ySlotRight) = ClusteredBarOffsets(barHalfWidth, clusteredBarOrdinals[group]++,
-                    clusteredBarCounts[group], EffectiveBarOverlap(chart));
+                (ySlotLeft, ySlotRight) = ClusteredBarOffsets(barHalfWidth, clusteredBarOrdinal, clusteredBarCount, EffectiveBarOverlap(chart));
+                clusteredBarOrdinal++;
             }
 
             for (var i = 0; i < series.Values.Count && i < categoryCount; i++)

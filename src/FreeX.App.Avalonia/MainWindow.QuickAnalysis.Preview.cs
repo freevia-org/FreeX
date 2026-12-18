@@ -43,7 +43,19 @@ public sealed partial class MainWindow
                 (Source: area, Preview: QuickAnalysisPlanner.BuildPreviewRange(area, item.HoverPreview.PreviewKind, item.HoverPreview.Route.TotalOrientation))).ToArray()
             : [(Source: _session.SelectedRange, Preview: plan.Range!.Value)];
         foreach (var area in areas)
-            AddQuickAnalysisPreviewArea(layer, area.Preview, area.Source, plan.Visual, item.HoverPreview.Route.ConditionalFormat);
+        {
+            var preview = area.Preview;
+            if (item.HoverPreview.PreviewKind == QuickAnalysisPreviewKind.Total)
+            {
+                var description = QuickAnalysisSelectionReader.Describe(_session.ActiveSheet, area.Source);
+                if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var data))
+                    continue;
+                if (item.HoverPreview.Route.TotalOrientation != QuickAnalysisTotalOrientation.Row && area.Source.End.Col < CellAddress.MaxCol)
+                    preview = new GridRange(new CellAddress(data.Start.Sheet, data.Start.Row, area.Source.End.Col + 1),
+                        new CellAddress(data.Start.Sheet, data.End.Row, area.Source.End.Col + 1));
+            }
+            AddQuickAnalysisPreviewArea(layer, preview, area.Source, plan.Visual, item.HoverPreview.Route.ConditionalFormat);
+        }
 
         if (layer.Children.Count == 0)
             return;
@@ -397,6 +409,8 @@ public sealed partial class MainWindow
 
         var sheet = _session.ActiveSheet;
         var description = QuickAnalysisSelectionReader.Describe(sheet, sourceRange);
+        if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var dataRows))
+            return;
         if (!QuickAnalysisSparklinePlanner.TryGetDataColumns(sourceRange, description.ColumnKinds, out var firstCol, out var lastCol))
             return;
 
@@ -406,11 +420,9 @@ public sealed partial class MainWindow
             QuickAnalysisPreviewVisualKind.WinLossSparkline => SparklineKind.WinLoss,
             _ => SparklineKind.Line
         };
-        var firstRow = description.HasHeaderRow && sourceRange.RowCount > 1
-            ? sourceRange.Start.Row + 1 : sourceRange.Start.Row;
         foreach (var row in rows)
         {
-            if (row.Row < firstRow || row.Row > sourceRange.End.Row)
+            if (row.Row < dataRows.Start.Row || row.Row > dataRows.End.Row)
                 continue;
             var width = GetDisplayedColumnWidth(targetColumn, zoom);
             var height = GetDisplayedRowHeight(row, zoom);

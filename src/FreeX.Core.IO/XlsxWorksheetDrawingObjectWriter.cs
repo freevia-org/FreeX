@@ -628,6 +628,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                 spreadsheetDrawingNs,
                 drawingNs,
                 relNs,
+                link => BuildObjectHyperlinkElement(link, null)!.Attribute(relNs + "id")!.Value,
                 BuildObjectHyperlinkElement(textBox.Hyperlink, textBox.Name)));
         }
 
@@ -1189,6 +1190,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
         XNamespace spreadsheetDrawingNs,
         XNamespace drawingNs,
         XNamespace relNs,
+        Func<DrawingObjectHyperlink, string> bindTextRelationship,
         XElement? hlinkClick = null) =>
         new(spreadsheetDrawingNs + "oneCellAnchor",
             ToDrawingAnchorFrom(textBox.Anchor, spreadsheetDrawingNs, textBox.AnchorOffsetX, textBox.AnchorOffsetY),
@@ -1227,7 +1229,7 @@ internal static class XlsxWorksheetDrawingObjectWriter
                     // box (loaded or freshly inserted) as <a:ln><a:noFill/> instead of silently
                     // baking in a border Excel/the user never authored.
                     outlineHasNoFill: textBox.OutlineHasNoFill),
-                ToTextBoxTxBody(textBox, drawingNs, spreadsheetDrawingNs)),
+                ToTextBoxTxBody(textBox, drawingNs, spreadsheetDrawingNs, bindTextRelationship)),
             ToDrawingClientData(spreadsheetDrawingNs, textBox.Locked, textBox.PrintObject));
 
     /// <summary>
@@ -1242,8 +1244,20 @@ internal static class XlsxWorksheetDrawingObjectWriter
     private static XElement ToTextBoxTxBody(
         TextBoxModel textBox,
         XNamespace drawingNs,
-        XNamespace spreadsheetDrawingNs)
+        XNamespace spreadsheetDrawingNs,
+        Func<DrawingObjectHyperlink, string> bindTextRelationship)
     {
+        if (textBox.SourceTextDocument is { } document)
+        {
+            // A clone owns a new drawing part. Rebind known hyperlinks and reject
+            // opaque relationship IDs that cannot safely be transferred.
+            var body = XlsxShapeTextDocumentCodec.Write(document, allowSourceRelationships: false, bindTextRelationship);
+            foreach (var edit in textBox.SourceTextEdits)
+                XlsxSourceDrawingGeometryRewriter.RewriteTextBodyPlainText(body, edit, drawingNs);
+            if (!string.Equals(XlsxWorksheetDrawingPartReader.ReadShapeTextBodyPlainText(body, drawingNs), textBox.Text, StringComparison.Ordinal))
+                XlsxSourceDrawingGeometryRewriter.RewriteTextBodyPlainText(body, textBox.Text, drawingNs);
+            return body;
+        }
         var anchorValue = textBox.TextVAnchor switch
         {
             DrawingShapeTextVAnchor.Bottom => "b",

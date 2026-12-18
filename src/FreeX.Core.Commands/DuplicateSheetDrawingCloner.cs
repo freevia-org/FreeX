@@ -41,6 +41,8 @@ internal static class DuplicateSheetDrawingCloner
             var cloned = CloneTextBox(textBox, copyId);
             // R106-drawing-object-hyperlink-duplicate-rebase: see RewriteSameSheetHyperlinkTarget.
             cloned.Hyperlink = RewriteSameSheetHyperlinkTarget(cloned.Hyperlink, source.Name, copy.Name);
+            if (cloned.SourceTextDocument is { } document)
+                cloned.SourceTextDocument = document.RewriteHyperlinks(link => RewriteSameSheetHyperlinkTarget(link, source.Name, copy.Name)!);
             copy.TextBoxes.Add(cloned);
             zOrderIdMap[new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, textBox.Id)] =
                 new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, cloned.Id);
@@ -499,6 +501,8 @@ internal static class DuplicateSheetDrawingCloner
             AnchorOffsetX = textBox.AnchorOffsetX,
             AnchorOffsetY = textBox.AnchorOffsetY,
             Text = textBox.Text,
+            SourceTextDocument = textBox.SourceTextDocument,
+            SourceTextEdits = textBox.SourceTextEdits,
             Title = textBox.Title,
             AltText = textBox.AltText,
             // R91-print-twin-two-tier-synthetic-sweep-2 precedent (see ClonePicture.IsDecorative

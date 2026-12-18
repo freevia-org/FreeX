@@ -32,7 +32,8 @@ public static class QuickAnalysisSparklinePlanner
         SparklineKind kind,
         IEnumerable<SparklineModel>? existingSparklines = null,
         IReadOnlyList<QuickAnalysisColumnKind>? columnKinds = null,
-        int? allocatedGroupId = null)
+        int? allocatedGroupId = null,
+        GridRange? dataRows = null)
     {
         if (!TryGetDataColumns(range, columnKinds, out var firstDataColumn, out var lastDataColumn))
             return [];
@@ -41,17 +42,18 @@ public static class QuickAnalysisSparklinePlanner
         if (targetCol > CellAddress.MaxCol)
             return [];
 
-        var firstDataRow = hasHeaderRow && range.RowCount > 1 ? range.Start.Row + 1 : range.Start.Row;
-        if (firstDataRow > range.End.Row)
+        var firstDataRow = dataRows?.Start.Row ?? (hasHeaderRow && range.RowCount > 1 ? range.Start.Row + 1 : range.Start.Row);
+        var lastDataRow = dataRows?.End.Row ?? range.End.Row;
+        if (firstDataRow < range.Start.Row || lastDataRow > range.End.Row || firstDataRow > lastDataRow)
             return [];
 
-        var rowCount = (int)(range.End.Row - firstDataRow + 1);
+        var rowCount = (int)(lastDataRow - firstDataRow + 1);
         var groupId = rowCount > 1
             ? allocatedGroupId ?? SparklineGroupIdAllocator.NextGroupId(existingSparklines ?? [])
             : 0;
 
         var commands = new List<AddSparklineCommand>(rowCount);
-        for (var row = firstDataRow; row <= range.End.Row; row++)
+        for (var row = firstDataRow; row <= lastDataRow; row++)
         {
             var dataRange = new GridRange(
                 new CellAddress(sheetId, row, firstDataColumn),

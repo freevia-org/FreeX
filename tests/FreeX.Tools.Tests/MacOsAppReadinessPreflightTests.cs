@@ -2748,7 +2748,9 @@ public sealed class MacOsAppReadinessPreflightTests
                         Control Panel);
                     private sealed record GoToSpecialDialogResult(GoToSpecialKind Kind, GoToSpecialOptions Options);
                     GoToDialogPlanner.BuildReferenceChoices(
-                    GoToSpecialDialogPlanner.BuildChoices().ToArray()
+                    GoToSpecialDialogPlanner.BuildChoices(new GoToSpecialDialogText(
+                    UiText.Get("GoToSpecial_Formulas")
+                    InstallDialogMnemonics(dialog, mnemonicTargets)
                     GoToSpecialDialogPlanner.BuildOptions(choice.Kind, GetValueTypes())
                     private static AvaloniaGrid CreateGoToSpecialChoiceGrid(
                     _findMenuItem.Header = "Find...";
