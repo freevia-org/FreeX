@@ -283,9 +283,11 @@ public sealed class WorkbookPrintWorkflowTests
         var plan = WorkbookPrintWorkflow.CreatePlan(
             workbook, hasSelection: false, new PrintJobRequest(WorkbookExportPrintScope.ActiveSheet),
             PrintExportHostCapabilities.AvaloniaPortable());
-        plan.PortablePdfPlan!.PageRequests.Where(request => request.IsCommentSummaryPage)
-            .Should().ContainSingle().Which.CommentSummaryEntries
-            .Should().Equal(windowsSummaryPages[0].Entries);
+        var portableEntries = plan.PortablePdfPlan!.PageRequests.Where(request => request.IsCommentSummaryPage)
+            .Should().ContainSingle().Which.CommentSummaryEntries;
+        portableEntries.Select(entry => (entry.Address, entry.Text, Lines: string.Join("\n", entry.Lines ?? [])))
+            .Should().Equal(windowsSummaryPages[0].Entries.Select(
+                entry => (entry.Address, entry.Text, Lines: string.Join("\n", entry.Lines ?? []))));
     }
 
     [Fact]

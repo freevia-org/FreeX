@@ -8645,11 +8645,8 @@ public sealed partial class WorkbookSession : IDisposable
         // the moved formula's own references pointing at exactly what they pointed at before (with
         // an explicit sheet qualifier added only where the reference stays behind on the source
         // sheet) and fixes up any OTHER formula in the workbook that referenced a moved cell.
-        // The Paste Special variants below (Values / Formulas / Formulas-and-Number-Formats) go
-        // through CutPasteMoveCommand, which still only supports a same-sheet move, so those still
-        // fall back to the legacy copy+clear path when the destination is on a different sheet.
-        if (!isPlainPaste && !destination.Sheet.Equals(clipboard.SourceRange.Start.Sheet))
-            return false;
+        // Paste Special uses the same move across sheets and restores formatting on the
+        // destination sheet after the reference fixup.
 
         if (isPlainPaste)
         {
@@ -8699,7 +8696,6 @@ public sealed partial class WorkbookSession : IDisposable
     /// </summary>
     private sealed class CutPasteMoveCommand : IWorkbookCommand, IAffectedCellsCommand, IChangesFormulaTraceCoordinates
     {
-        private readonly SheetId _sheetId;
         private readonly GridRange _sourceRange;
         private readonly CellAddress _destination;
         private readonly CutPasteFinalizeKind _finalizeKind;
@@ -8712,7 +8708,6 @@ public sealed partial class WorkbookSession : IDisposable
         public CutPasteMoveCommand(
             SheetId sheetId, GridRange sourceRange, CellAddress destination, CutPasteFinalizeKind finalizeKind)
         {
-            _sheetId = sheetId;
             _sourceRange = sourceRange;
             _destination = destination;
             _finalizeKind = finalizeKind;
@@ -8721,7 +8716,7 @@ public sealed partial class WorkbookSession : IDisposable
 
         public CommandOutcome Apply(ICommandContext ctx)
         {
-            var sheet = ctx.GetSheet(_sheetId);
+            var sheet = ctx.GetSheet(_destination.Sheet);
             var rowDelta = (long)_destination.Row - _sourceRange.Start.Row;
             var colDelta = (long)_destination.Col - _sourceRange.Start.Col;
 
