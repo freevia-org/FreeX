@@ -92,11 +92,18 @@ public static class ChartAxisTitleStyle
         var bounds = new LayoutRect(centerX - width / 2, centerY - height / 2, width, height);
         if (ChartManualLayoutGeometry.TryResolveOrigin(manual, chartWidth, chartHeight,
                 new LayoutPoint(bounds.Left, bounds.Top), out var origin))
-            bounds = new LayoutRect(origin.X, origin.Y, width, height);
-        // Clamp the visible, rotated bounds before converting back to the text's layout
-        // rectangle. Automatic titles can otherwise extend beyond a small chart frame.
-        if (chartWidth > 0 && chartHeight > 0)
-            bounds = ChartManualLayoutGeometry.ClampInside(bounds, chartWidth, chartHeight);
+            bounds = ChartManualLayoutGeometry.ClampInside(new LayoutRect(origin.X, origin.Y, width, height), chartWidth, chartHeight);
+        else if (chartWidth > 0 && chartHeight > 0)
+        {
+            // Reserve a small raster margin around automatically positioned titles.
+            const double inset = 4;
+            var insetX = Math.Min(inset, Math.Max(0, (chartWidth - width) / 2));
+            var insetY = Math.Min(inset, Math.Max(0, (chartHeight - height) / 2));
+            bounds = new LayoutRect(
+                Math.Clamp(bounds.Left, insetX, Math.Max(insetX, chartWidth - width - insetX)),
+                Math.Clamp(bounds.Top, insetY, Math.Max(insetY, chartHeight - height - insetY)),
+                width, height);
+        }
         return new LayoutRect(bounds.Center.X - textWidth / 2, bounds.Center.Y - textHeight / 2, textWidth, textHeight);
     }
 
