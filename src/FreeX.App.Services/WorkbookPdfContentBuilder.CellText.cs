@@ -1,3 +1,4 @@
+using Free.Shared.Drawing;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation;
 using FreeX.App.Presentation.PageLayout;
@@ -43,8 +44,8 @@ public static partial class WorkbookPdfContentBuilder
         var cfStyle = cell.ConditionalStyle;
         var bold = cell.IsTitle || (cfStyle?.BoldOverride ?? (style.Bold || (cfStyle?.Bold ?? false)));
         var italic = cfStyle?.ItalicOverride ?? (style.Italic || (cfStyle?.Italic ?? false));
-        var underline = style.Underline || (cfStyle?.Underline ?? false);
-        var doubleUnderline = style.DoubleUnderline;
+        var underline = (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false);
+        var doubleUnderline = !style.AccountingUnderline && style.DoubleUnderline;
         var strikethrough = style.Strikethrough;
         var fontSize = (double.IsFinite(style.FontSize) && style.FontSize > 0
             ? style.FontSize : CellStyle.Default.FontSize) * textScale;
@@ -99,9 +100,18 @@ public static partial class WorkbookPdfContentBuilder
                 ops.AddRange(transformed);
         }
 
+        void AddAccountingUnderline()
+        {
+            if (!style.AccountingUnderline)
+                return;
+            foreach (var stroke in AccountingUnderlineLayout.Plan(new LayoutRect(x, -(y + h), w, h),
+                         style.DoubleUnderline, textScale))
+                ops.Add(new PdfLine(stroke.X1, -stroke.Y, stroke.X2, -stroke.Y, color, stroke.Thickness));
+        }
+
         if (sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
         {
-            var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors);
+            var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
             var forceColor = sheet.PrintBlackAndWhite || cfStyle?.FontColor is not null ||
                 cell.NumberFormatColorHex is { Length: > 0 };
             PresentationRgb? forced = null;
@@ -140,6 +150,7 @@ public static partial class WorkbookPdfContentBuilder
                             span.X + span.Width, -span.Baseline + span.Font.FontSize * 0.3, spanColor, thickness));
                 }
                 AppendTextOps(richOps, rich.Rotation, rich.Clip);
+                AddAccountingUnderline();
                 return layout;
             }
         }
@@ -153,6 +164,7 @@ public static partial class WorkbookPdfContentBuilder
         // Text stays inside its (possibly widened) cell, and inside the row: Excel never lets
         // text bleed into the row above or below. Only text that would cross the boundary is clipped.
         AppendTextOps(lineOps, layout.Rotation, layout.Clip);
+        AddAccountingUnderline();
         return layout;
     }
 
