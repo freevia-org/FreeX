@@ -131,6 +131,52 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
         public TextDocument Document { get; } = document;
         public OdtStyleTable Styles { get; } = styles;
         public OdtPictureStore Pictures { get; } = pictures;
+        private int _tableRows;
+        private int _tableCells;
+        private long _repeatWork;
+
+        public void ReserveTableItems(int count, bool rows)
+        {
+            // Count across nested tables too: repeated rows can contain repeated cells/tables.
+            const int maxRows = 16_384;
+            const int maxCells = 65_536;
+            ref int used = ref (rows ? ref _tableRows : ref _tableCells);
+            var limit = rows ? maxRows : maxCells;
+            if (count > limit - used)
+                throw new InvalidDataException("OpenDocument table expansion exceeds the supported size.");
+            used += count;
+        }
+
+        public void ReserveRepeatContent(XElement element, int count)
+        {
+            // Repeated rows/cells can amplify a large subtree even with modest item counts.
+            const long maxRepeatWork = 64_000_000;
+            long size = 0;
+            foreach (var node in element.DescendantNodes())
+                size += node is XText text ? text.Value.Length : 32;
+            size += 32;
+            if (size > (maxRepeatWork - _repeatWork) / count)
+                throw new InvalidDataException("OpenDocument repeated table content exceeds the supported size.");
+            _repeatWork += size * count;
+        }
+    }
+
+    private static IEnumerable<XElement> ExpandTableItems(IEnumerable<XElement> elements, ReadContext ctx, bool rows)
+    {
+        var repeatName = TableNs + (rows ? "number-rows-repeated" : "number-columns-repeated");
+        foreach (var element in elements)
+        {
+            var value = (string?)element.Attribute(repeatName);
+            var count = 1;
+            if (value is not null &&
+                (!int.TryParse(value, NumberStyles.Integer, CultureInfo.InvariantCulture, out count) || count < 1))
+                throw new InvalidDataException("Invalid OpenDocument table repeat count.");
+            ctx.ReserveTableItems(count, rows);
+            if (count > 1)
+                ctx.ReserveRepeatContent(element, count);
+            for (var i = 0; i < count; i++)
+                yield return element;
+        }
     }
 
     /// <summary>
@@ -454,12 +500,13 @@ public sealed class OdtFileAdapter : IDocumentFileAdapter
 
         // Only direct table-row children: table.Descendants would also walk into the rows of any table
         // NESTED inside a cell, splicing the inner table's rows into this outer table as bogus rows.
-        foreach (var rowEl in table.Elements(TableNs + "table-row"))
+        foreach (var rowEl in ExpandTableItems(table.Elements(TableNs + "table-row"), ctx, rows: true))
         {
             var row = new TableRow();
             var col = 0;
             var pendingGroupCols = 0;
-            foreach (var cellEl in rowEl.Elements())
+            foreach (var cellEl in ExpandTableItems(rowEl.Elements().Where(e =>
+                e.Name == TableNs + "table-cell" || e.Name == TableNs + "covered-table-cell"), ctx, rows: false))
             {
                 if (cellEl.Name == TableNs + "table-cell")
                 {
