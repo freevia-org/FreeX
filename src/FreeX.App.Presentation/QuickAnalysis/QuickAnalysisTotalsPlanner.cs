@@ -6,10 +6,27 @@ public static class QuickAnalysisTotalsPlanner
 {
     public static IReadOnlyList<(CellAddress Address, Cell NewCell)> BuildAggregateEdits(
         GridRange range,
-        string functionName) =>
-        BuildAdjacentFormulaEdits(
-            range,
-            row => $"{functionName}({RowRangeReference(range, row)})");
+        string functionName,
+        QuickAnalysisTotalOrientation orientation = QuickAnalysisTotalOrientation.Column)
+    {
+        if (orientation == QuickAnalysisTotalOrientation.Row)
+        {
+            if (range.End.Row >= CellAddress.MaxRow)
+                return [];
+
+            var edits = new List<(CellAddress Address, Cell NewCell)>();
+            for (var col = range.Start.Col; col <= range.End.Col; col++)
+            {
+                var start = new CellAddress(range.Start.Sheet, range.Start.Row, col);
+                var end = new CellAddress(range.Start.Sheet, range.End.Row, col);
+                var destination = new CellAddress(range.Start.Sheet, range.End.Row + 1, col);
+                edits.Add((destination, Cell.FromFormula($"{functionName}({RelativeAddress(start)}:{RelativeAddress(end)})")));
+            }
+            return edits;
+        }
+
+        return BuildAdjacentFormulaEdits(range, row => $"{functionName}({RowRangeReference(range, row)})");
+    }
 
     public static IReadOnlyList<(CellAddress Address, Cell NewCell)> BuildPercentTotalEdits(GridRange range)
     {

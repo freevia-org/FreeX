@@ -32,6 +32,8 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("chart.pie")]
     [InlineData("chart.bar")]
     [InlineData("total.sum")]
+    [InlineData("total.sum.row")]
+    [InlineData("total.average.row")]
     [InlineData("total.average")]
     [InlineData("total.count")]
     [InlineData("total.percenttotal")]
@@ -180,13 +182,45 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 else if (itemId == "format.iconset")
                 {
-                    var iconColors = layer.Children.OfType<Ellipse>()
-                        .Select(icon => ((ISolidColorBrush)icon.Fill!).Color)
+                    var icons = layer.Children.OfType<Canvas>().ToArray();
+                    icons.Should().HaveCount(4, "text and blank cells do not receive icons");
+                    var iconColors = icons.Select(icon => icon.Children.OfType<Ellipse>()
+                        .Select(shape => (shape.Fill as ISolidColorBrush)?.Color)
+                        .First(color => color is not null))
                         .ToArray();
-                    iconColors.Should().HaveCount(4, "text and blank cells do not receive icons");
                     iconColors.Should().Equal(
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(248, 105, 107),
+                        Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
+                    icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
+                }
+                else if (itemId is "total.sum.row" or "total.average.row")
+                {
+                    item.HoverPreview.Range.Should().Be(new GridRange(
+                        new CellAddress(sheet.Id, 4, 1), new CellAddress(sheet.Id, 4, 3)));
+                    var targets = layer.Children.OfType<Border>()
+                        .Where(border => border.Background is ISolidColorBrush brush &&
+                            brush.Color == Color.FromArgb(70, 198, 239, 206)).ToArray();
+                    targets.Should().HaveCount(3, "the preview covers the row below the selection");
+                    targets.Select(target => Canvas.GetTop(target)).Distinct().Should().ContainSingle();
+                }
+                else if (itemId.StartsWith("sparkline.", StringComparison.Ordinal))
+                {
+                    var sparklines = layer.Children.OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "SparklineCellPanel")
+                        .OrderBy(panel => Canvas.GetTop(panel))
+                        .ToArray();
+                    sparklines.Should().HaveCount(2, "the header row has no sparkline");
+                    GetPrivateField<IReadOnlyList<double>>(sparklines[0], "_values").Should().Equal(1d, 2d);
+                    GetPrivateField<IReadOnlyList<double>>(sparklines[1], "_values").Should().Equal(3d, 4d);
+                    var models = sparklines.Select(panel => GetPrivateField<SparklineModel>(panel, "_sparkline")!).ToArray();
+                    models.Select(model => model.Location.Col).Should().Equal(4u, 4u);
+                    var expectedKind = itemId switch
+                    {
+                        "sparkline.column" => SparklineKind.Column,
+                        "sparkline.winloss" => SparklineKind.WinLoss,
+                        _ => SparklineKind.Line
+                    };
+                    models.Should().OnlyContain(model => model.Kind == expectedKind);
                 }
                 else if (itemId == "chart.pie")
                 {

@@ -30,6 +30,50 @@ public sealed class WorkbookSessionQuickAnalysisOwnershipTests
         sheet.GetCell(new CellAddress(sheet.Id, 3, 3)).Should().BeNull();
     }
 
+    [Theory]
+    [InlineData("total.sum.row", "SUM")]
+    [InlineData("total.average.row", "AVERAGE")]
+    public void ExecuteQuickAnalysisTotal_ColumnTotalsApplyBelowEveryArea(string itemId, string function)
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = Range(sheet.Id, 1, 1, 2, 2);
+        var second = Range(sheet.Id, 5, 5, 6, 6);
+        SeedNumericRange(sheet, first);
+        SeedNumericRange(sheet, second);
+        session.SelectRanges(second, [second, first]);
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, itemId));
+
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.AppliedItemCount.Should().Be(4);
+        session.ActiveCell.Should().Be(new CellAddress(sheet.Id, 7, 6));
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 1))!.FormulaText.Should().Be($"{function}(A1:A2)");
+        sheet.GetCell(new CellAddress(sheet.Id, 7, 6))!.FormulaText.Should().Be($"{function}(F5:F6)");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 1)).Should().BeNull();
+        sheet.GetCell(new CellAddress(sheet.Id, 7, 6)).Should().BeNull();
+        session.CanUndo.Should().BeFalse();
+    }
+
+    [Fact]
+    public void ExecuteQuickAnalysisTotal_RejectsColumnDestinationInsideAnotherArea()
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = Range(sheet.Id, 1, 1, 2, 2);
+        var second = Range(sheet.Id, 3, 2, 4, 3);
+        SeedNumericRange(sheet, first);
+        SeedNumericRange(sheet, second);
+        session.SelectRanges(first, [first, second]);
+
+        var result = session.ExecuteQuickAnalysisTotal(Operation(session, "total.sum.row"));
+
+        result.Failure.Should().Be(QuickAnalysisWorkbookOperationFailure.InvalidOperation);
+        sheet.GetCell(new CellAddress(sheet.Id, 3, 1)).Should().BeNull();
+        session.CanUndo.Should().BeFalse();
+    }
+
     [Fact]
     public void ExecuteQuickAnalysisTotal_AppliesToEveryAreaInOneUndo()
     {

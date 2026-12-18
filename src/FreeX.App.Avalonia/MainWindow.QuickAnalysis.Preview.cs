@@ -3,7 +3,9 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.QuickAnalysis;
+using FreeX.App.Presentation.Sparklines;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -38,10 +40,10 @@ public sealed partial class MainWindow
             item.HoverPreview.PreviewKind is QuickAnalysisPreviewKind.ConditionalFormat or
                 QuickAnalysisPreviewKind.Total or QuickAnalysisPreviewKind.Sparkline
             ? _session.SelectedRanges.Distinct().Select(area =>
-                QuickAnalysisPlanner.BuildPreviewRange(area, item.HoverPreview.PreviewKind)).ToArray()
-            : [plan.Range!.Value];
+                (Source: area, Preview: QuickAnalysisPlanner.BuildPreviewRange(area, item.HoverPreview.PreviewKind, item.HoverPreview.Route.TotalOrientation))).ToArray()
+            : [(Source: _session.SelectedRange, Preview: plan.Range!.Value)];
         foreach (var area in areas)
-            AddQuickAnalysisPreviewArea(layer, area, plan.Visual, item.HoverPreview.Route.ConditionalFormat);
+            AddQuickAnalysisPreviewArea(layer, area.Preview, area.Source, plan.Visual, item.HoverPreview.Route.ConditionalFormat);
 
         if (layer.Children.Count == 0)
             return;
@@ -50,7 +52,7 @@ public sealed partial class MainWindow
     }
 
     private void AddQuickAnalysisPreviewArea(
-        Canvas layer, GridRange range, QuickAnalysisPreviewVisualKind kind, QuickAnalysisConditionalFormatCommand? command)
+        Canvas layer, GridRange range, GridRange sourceRange, QuickAnalysisPreviewVisualKind kind, QuickAnalysisConditionalFormatCommand? command)
     {
         var initialChildCount = layer.Children.Count;
         var viewport = _session.Viewport;
@@ -114,7 +116,7 @@ public sealed partial class MainWindow
                  QuickAnalysisPreviewVisualKind.ColumnSparkline or
                  QuickAnalysisPreviewVisualKind.WinLossSparkline)
         {
-            AddSparklineQuickAnalysisPreview(layer, kind, rows, columns, zoom, rowHeaderWidth, columnHeaderHeight);
+            AddSparklineQuickAnalysisPreview(layer, kind, sourceRange, rows, columns, zoom, rowHeaderWidth, columnHeaderHeight);
         }
         else
         {
@@ -154,16 +156,17 @@ public sealed partial class MainWindow
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {
-                    var radius = Math.Min(width, height) / 4;
-                    var icon = new Ellipse
+                    var instruction = ConditionalFormatCellRenderPlanner.PlanIcon(
+                        new ConditionalFormatIcon(iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue));
+                    var layout = ConditionalIconCellLayoutPlanner.CalculateCellLayout(
+                        cellLeft, cellTop, cellWidth, cellHeight, iconSet.ShowValue, sheet.IsRightToLeft);
+                    if (instruction is { } glyph && layout.IconSize > 0)
                     {
-                        Width = radius * 2,
-                        Height = radius * 2,
-                        Fill = IconSetBrush(iconSet.BucketIndex),
-                    };
-                    Canvas.SetLeft(icon, left + 2);
-                    Canvas.SetTop(icon, top + height / 2 - radius);
-                    layer.Children.Add(icon);
+                        var icon = ConditionalFormatIconGlyphFactory.Create(glyph, layout.IconSize);
+                        Canvas.SetLeft(icon, layout.IconLeft);
+                        Canvas.SetTop(icon, layout.IconTop);
+                        layer.Children.Add(icon);
+                    }
                 }
                 else if (!ReferenceEquals(cellOverlayFill, Brushes.Transparent))
                 {
@@ -378,51 +381,53 @@ public sealed partial class MainWindow
         return geometry;
     }
 
-    private static void AddSparklineQuickAnalysisPreview(
+    private void AddSparklineQuickAnalysisPreview(
         Canvas canvas,
         QuickAnalysisPreviewVisualKind kind,
+        GridRange sourceRange,
         IReadOnlyList<RowMetric> rows,
         IReadOnlyList<ColMetric> columns,
         double zoom,
         double rowHeaderWidth,
         double columnHeaderHeight)
     {
-        var targetColumn = columns.FirstOrDefault(column => GetDisplayedColumnWidth(column, zoom) >= 18);
-        if (targetColumn is null)
+        var targetColumn = columns.FirstOrDefault(column => column.Col == sourceRange.End.Col + 1);
+        if (targetColumn is null || sourceRange.End.Col >= CellAddress.MaxCol)
             return;
+
+        var sheet = _session.ActiveSheet;
+        var description = QuickAnalysisSelectionReader.Describe(sheet, sourceRange);
+        if (!QuickAnalysisSparklinePlanner.TryGetDataColumns(sourceRange, description.ColumnKinds, out var firstCol, out var lastCol))
+            return;
+
+        var sparklineKind = kind switch
+        {
+            QuickAnalysisPreviewVisualKind.ColumnSparkline => SparklineKind.Column,
+            QuickAnalysisPreviewVisualKind.WinLossSparkline => SparklineKind.WinLoss,
+            _ => SparklineKind.Line
+        };
+        var firstRow = description.HasHeaderRow && sourceRange.RowCount > 1
+            ? sourceRange.Start.Row + 1 : sourceRange.Start.Row;
         foreach (var row in rows)
         {
-            var rowHeight = GetDisplayedRowHeight(row, zoom);
-            if (rowHeight < 4)
+            if (row.Row < firstRow || row.Row > sourceRange.End.Row)
                 continue;
-            var height = Math.Max(4, Math.Floor(rowHeight / 3));
-            var left = targetColumn.LeftOffset * zoom + rowHeaderWidth + 6;
-            var top = row.TopOffset * zoom + columnHeaderHeight + Math.Round((rowHeight - height) / 2);
-            var plotWidth = GetDisplayedColumnWidth(targetColumn, zoom) - 12;
-            var mid = top + height / 2;
-            var gap = Math.Min(2, plotWidth / 8);
-            var barWidth = Math.Max(1, (plotWidth - 2 * gap) / 3);
-            if (kind == QuickAnalysisPreviewVisualKind.WinLossSparkline)
-            {
-                var halfHeight = Math.Max(2, height / 2);
-                AddPreviewRectangle(canvas, left, top, barWidth, halfHeight, Brush(180, 84, 130, 53), Brushes.Transparent, 0);
-                AddPreviewRectangle(canvas, left + barWidth + gap, mid, barWidth, halfHeight, Brush(180, 192, 80, 77), Brushes.Transparent, 0);
-                AddPreviewRectangle(canvas, left + 2 * (barWidth + gap), top, barWidth, halfHeight, Brush(180, 84, 130, 53), Brushes.Transparent, 0);
+            var width = GetDisplayedColumnWidth(targetColumn, zoom);
+            var height = GetDisplayedRowHeight(row, zoom);
+            if (width <= 0 || height <= 0)
                 continue;
-            }
 
-            var color = Brush(68, 114, 196);
-            if (kind == QuickAnalysisPreviewVisualKind.ColumnSparkline)
+            var model = new SparklineModel
             {
-                AddPreviewRectangle(canvas, left, top + height * .35, barWidth, height * .65, Brush(156, 91, 155, 213), Brushes.Transparent, 0);
-                AddPreviewRectangle(canvas, left + barWidth + gap, top, barWidth, height, Brush(156, 91, 155, 213), Brushes.Transparent, 0);
-                AddPreviewRectangle(canvas, left + 2 * (barWidth + gap), top + height * .55, barWidth, height * .45, Brush(156, 91, 155, 213), Brushes.Transparent, 0);
-            }
-            else
-            {
-                AddPreviewLine(canvas, new Point(left, top + height), new Point(left + plotWidth * .45, top), color, 1.5);
-                AddPreviewLine(canvas, new Point(left + plotWidth * .45, top), new Point(left + plotWidth, top + height * .65), color, 1.5);
-            }
+                DataRange = new GridRange(new CellAddress(sheet.Id, row.Row, firstCol), new CellAddress(sheet.Id, row.Row, lastCol)),
+                Location = new CellAddress(sheet.Id, row.Row, targetColumn.Col),
+                Kind = sparklineKind
+            };
+            var values = SparklineSeriesReader.ReadSeries(_session.Workbook, sheet, model);
+            var panel = new SparklineCellPanel(values, model) { Width = width, Height = height };
+            Canvas.SetLeft(panel, targetColumn.LeftOffset * zoom + rowHeaderWidth);
+            Canvas.SetTop(panel, row.TopOffset * zoom + columnHeaderHeight);
+            canvas.Children.Add(panel);
         }
     }
 
@@ -436,12 +441,5 @@ public sealed partial class MainWindow
             StrokeThickness = thickness,
         });
     }
-
-    private static IBrush IconSetBrush(int index) => Math.Abs(index % 3) switch
-    {
-        0 => Brush(255, 248, 105, 107),
-        1 => Brush(255, 255, 192, 0),
-        _ => Brush(255, 99, 190, 123),
-    };
 
 }
