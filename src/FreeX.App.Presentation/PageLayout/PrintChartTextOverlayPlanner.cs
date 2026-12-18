@@ -293,7 +293,7 @@ public static class PrintChartTextOverlayPlanner
             .Select(point => new PrintedChartSeries(point.Category, point.Index, [point]))
             .ToList();
         AddLegendEntryOverlays(overlays, chart, workbookTheme, chartRect, legendEntries, measureText);
-        AddPieDataLabelOverlays(overlays, chart, workbookTheme, plotRect, resolvedPieSeries, measureText);
+        AddPieDataLabelOverlays(overlays, chart, workbookTheme, plotRect, chartRect, resolvedPieSeries, measureText);
     }
 
     private static PrintedChartSeries? BuildPieSeries(
@@ -1035,6 +1035,7 @@ public static class PrintChartTextOverlayPlanner
         ChartModel chart,
         WorkbookTheme workbookTheme,
         LayoutRect plotRect,
+        LayoutRect chartRect,
         PrintedChartSeries pieSeries,
         PrintChartTextMeasure measureText)
     {
@@ -1044,7 +1045,6 @@ public static class PrintChartTextOverlayPlanner
         if (total <= 0)
             return;
 
-        var maxWidth = Math.Max(42, Math.Min(110, plotRect.Width * 0.42));
         var accumulatedAngle = chart.FirstSliceAngle;
         var labelCount = 0;
         foreach (var point in pieSeries.Points)
@@ -1065,15 +1065,18 @@ public static class PrintChartTextOverlayPlanner
             var color = ResolveDataLabelOverlayColor(chart, workbookTheme, seriesFormat, pointFormat);
             var text = rangeLabel?.Text ?? ChartDataLabelTextPlanner.FormatPieDataLabel(
                 chart, pieSeries.Name, point.Category, point.Value, positiveValue / total, seriesFormat, pointFormat);
-            var bounded = BoundOverlayText(text, maxWidth, fontSize, measureText);
-            if (bounded.Length == 0)
+            if (string.IsNullOrWhiteSpace(text))
                 continue;
 
             var position = GetPieDataLabelPoint(chart, plotRect, midAngle, fontSize);
+            var centerX = Math.Clamp(position.X, plotRect.Left, plotRect.Right);
+            // Pie labels can extend beyond the plot into the chart's available space.
+            // Bound only at the chart edge, where the printed visual itself is clipped.
+            var maxWidth = Math.Max(1, 2 * Math.Min(centerX - chartRect.Left, chartRect.Right - centerX));
             AddCenteredOverlay(
                 overlays,
-                bounded,
-                Math.Clamp(position.X, plotRect.Left, plotRect.Right),
+                text,
+                centerX,
                 Math.Clamp(position.Y, plotRect.Top, Math.Max(plotRect.Top, plotRect.Bottom - fontSize)),
                 maxWidth,
                 fontSize,
