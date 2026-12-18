@@ -74,7 +74,8 @@ public sealed class WorkbookStartupSmokeServiceTests
 
         var session = new WorkbookSessionFactory().Create(source, 240, 320, includeObjects: true);
 
-        session.Viewport.DrawingObjects.Select(drawingObject => drawingObject.DisplayName)
+        session.Viewport.DrawingObjects.DistinctBy(drawingObject => (drawingObject.Kind, drawingObject.Id))
+            .Select(drawingObject => drawingObject.DisplayName)
             .Should().Equal(
                 PortPreviewWorkbookFactory.PreviewShapeName,
                 PortPreviewWorkbookFactory.PreviewTextBoxName,

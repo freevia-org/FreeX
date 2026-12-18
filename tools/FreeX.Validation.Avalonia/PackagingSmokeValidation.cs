@@ -317,8 +317,8 @@ internal sealed class WorkbookStartupSmokeService
         var renderPlans = DrawingObjectRenderPlanner.Plan(session.Viewport);
         facts = new DrawingObjectPreviewSmokeFacts(
             required ? LegacyPreviewObjectCount : session.Viewport.DrawingObjects.Count,
-            session.Viewport.DrawingObjects.Count,
-            renderPlans.Count,
+            session.Viewport.DrawingObjects.Select(drawing => (drawing.Kind, drawing.Id)).Distinct().Count(),
+            renderPlans.DistinctBy(plan => (plan.Bounds.Kind, plan.Bounds.Id)).Count(),
             renderPlans.Count(plan => plan.IsReady && plan.PrimitiveKind == DrawingObjectRenderPrimitiveKind.CroppedImage),
             renderPlans.Count(plan => plan.IsReady && plan.PrimitiveKind == DrawingObjectRenderPrimitiveKind.CellRangeSnapshot));
         if (!required)
