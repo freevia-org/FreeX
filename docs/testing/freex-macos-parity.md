@@ -13,6 +13,7 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 | Date | Feature | Result | Evidence and limits |
 | --- | --- | --- | --- |
+| 2026-12-18 | Imported embedded packages | Core and Avalonia checks pass | Save Embedded File reads generic Package objects from the source XLSX on demand. Extraction survives sheet duplication and save/reopen. Linked objects and other OLE servers are excluded. Focused core checks passed 13/13 and Avalonia checks passed 46/46. Native interaction remains open. No WPF tests ran. |
 | 2026-12-18 | Embedded package context menu | Avalonia checks pass | Right-click selects an OLE object and offers deletion and saving the original file for FreeX-authored generic packages. Package extraction and invalid payload handling are covered. Focused object and picker checks passed 46/46. Imported packages without a retained payload remain unsupported for extraction. Native interaction remains open. No WPF tests ran. |
 | 2026-12-18 | Chartsheet element editing | Avalonia checks pass | Chartsheets use viewport-sized element hit testing, selection and drag editing. Moving a title preserves the chart's worksheet dimensions. Focused chartsheet, selection and zoom checks passed 19/19. Native comparison remains open. No WPF tests ran. |
 | 2026-12-18 | Chart legend resizing | Shared and Avalonia checks | Legend resize handles preserve the authored rectangle and reflow labels and swatches within it. Small legends remain selectable for resizing. Native visual comparison remains open. No WPF tests ran. |
