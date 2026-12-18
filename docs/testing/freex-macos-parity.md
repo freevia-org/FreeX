@@ -561,3 +561,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 - 2026-12-18: Long side-legend labels now fit the available gutter in Avalonia and PDF output, preserving at least half the plot width. Focused layout checks passed 22/22, Skia raster checks 2/2 and PDF checks 2/2. Native comparison remains open. No WPF tests ran.
 - 2026-12-18: Quick Analysis Top 10 previews use numeric values from the full selected area and include ties at the cutoff. Text and blanks remain unhighlighted. Native visual comparison remains open.
+
+- 2026-12-18: Insert Object now shows a cached image preview for embedded image packages on macOS. Original file bytes remain extractable. Preview dimensions are limited to 1024 DIPs per side. Other packages retain the document icon. Focused Avalonia picker checks passed 43/43, XLSX checks 9/9, and the Skia pixel check 1/1. Native comparison remains open.
