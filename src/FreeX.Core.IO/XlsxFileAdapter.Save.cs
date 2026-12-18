@@ -952,11 +952,55 @@ public sealed partial class XlsxFileAdapter
 
                 cellElement.SetAttributeValue("cm", cellMetadataIndex);
                 changed = true;
+
+                if (cellElement.Element(worksheetNs + "f")?.Attribute("ref")?.Value is { } spillRef &&
+                    spillRef.Contains(':', StringComparison.Ordinal))
+                    changed |= ConvertSpillMemberInlineStrings(sheetData, worksheetNs, spillRef, reference);
             }
 
             if (changed)
                 XlsxPackageXmlEditor.ReplaceXml(archive, worksheetPath, worksheetXml);
         }
+    }
+
+    /// <summary>
+    /// Excel stores a spilled text result as a formula-string cell (t="str" with a cached v), and
+    /// shows #VALUE! for a member of a dynamic array saved as an inline string until it
+    /// recalculates. Rewrites plain inline-string members of <paramref name="spillRef"/>.
+    /// </summary>
+    private static bool ConvertSpillMemberInlineStrings(XElement sheetData, XNamespace ns, string spillRef, string anchorReference)
+    {
+        var parts = spillRef.Split(':');
+        if (parts.Length != 2 ||
+            !CellAddress.TryParse(parts[0], default, out var start) ||
+            !CellAddress.TryParse(parts[1], default, out var end))
+            return false;
+
+        var changed = false;
+        foreach (var row in sheetData.Elements(ns + "row"))
+        {
+            foreach (var cell in row.Elements(ns + "c"))
+            {
+                if (cell.Attribute("t")?.Value != "inlineStr" ||
+                    cell.Attribute("r")?.Value is not { } reference ||
+                    string.Equals(reference, anchorReference, StringComparison.OrdinalIgnoreCase) ||
+                    !CellAddress.TryParse(reference, default, out var member) ||
+                    member.Row < start.Row || member.Row > end.Row || member.Col < start.Col || member.Col > end.Col)
+                    continue;
+
+                var inline = cell.Element(ns + "is");
+                var text = inline?.Element(ns + "t");
+                if (inline is null || text is null || inline.Elements().Count() != 1)
+                    continue;
+
+                inline.Remove();
+                cell.SetAttributeValue("t", "str");
+                cell.Add(new XElement(ns + "v", text.Value));
+                changed = true;
+            }
+        }
+
+        return changed;
     }
 
     /// <summary>Ensures a metadataTypes/metadataType[@name='XLDAPR'] entry exists; returns its 1-based index.</summary>

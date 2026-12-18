@@ -21,6 +21,12 @@ public sealed class SpilledDynamicArrayMetadataTests
         var workbook = new Workbook("Spill");
         var sheet = workbook.AddSheet("Sheet1");
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("a"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("b"));
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new TextValue("c"));
+        var textSpill = Cell.FromFormula("FILTER(B1:B3,A1:A3>5)");
+        textSpill.ArrayMode = FormulaArrayMode.Dynamic;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 5), textSpill);
         sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(8));
         sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(9));
         var anchor = Cell.FromFormula("FILTER(A1:A3,A1:A3>5)");
@@ -35,7 +41,9 @@ public sealed class SpilledDynamicArrayMetadataTests
         using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
         {
             using var reader = new StreamReader(archive.GetEntry("xl/worksheets/sheet1.xml")!.Open());
-            reader.ReadToEnd().Should().MatchRegex(@"<(\w+:)?c r=""C1""[^>]*\bcm=""\d+""");
+            var xml = reader.ReadToEnd();
+            xml.Should().MatchRegex(@"<(\w+:)?c r=""C1""[^>]*\bcm=""\d+""");
+            xml.Should().MatchRegex(@"<(\w+:)?c r=""E2""[^>]*t=""str""", "Excel keeps a spilled text result as a formula string, not an inline string");
             using var metadata = new StreamReader(archive.GetEntry("xl/metadata.xml")!.Open());
             metadata.ReadToEnd().Should().Contain("fCollapsed=\"0\"");
         }
