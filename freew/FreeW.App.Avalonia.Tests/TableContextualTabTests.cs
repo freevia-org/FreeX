@@ -908,6 +908,82 @@ public sealed class TableContextualTabTests
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    [Fact]
+    public async Task Table_selection_commands_can_follow_each_other()
+    {
+        await Session.Dispatch(() =>
+        {
+            var (view, index, _) = MakeTableView();
+            var registry = FreeWAvaloniaRibbonCommands.Build(view, NoopCallbacks());
+            void Select(string id)
+            {
+                Assert.True(registry.TryGet(new RibbonCommandId(id), out var command));
+                command!.Execute(RibbonCommandContext.Empty);
+            }
+
+            view.PlaceCaretInCell(index, 1, 1, 0, 0);
+            Select("freew.table-select-row");
+            Assert.Equal((index, 1, 0, 1, 2), view.SelectedCellRange);
+            Select("freew.table-select-table");
+            Assert.Equal((index, 0, 0, 2, 2), view.SelectedCellRange);
+            Select("freew.table-select-col");
+            Assert.Equal((index, 0, 0, 2, 0), view.SelectedCellRange);
+            Select("freew.table-select-cell");
+            Assert.Equal((index, 0, 0, 0, 0), view.SelectedCellRange);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Table_selection_uses_the_logical_start_of_a_merged_cell()
+    {
+        await Session.Dispatch(() =>
+        {
+            var (view, index, table) = MakeTableView();
+            table.Rows[0].Cells[0].GridSpan = 2;
+            table.Rows[0].Cells.RemoveAt(1);
+            view.PlaceCaretInCell(index, 0, 0, 0, 0);
+            view.SelectTableCell();
+            Assert.Equal((index, 0, 0, 0, 1), view.SelectedCellRange);
+            view.SelectTableColumn();
+            Assert.Equal((index, 0, 0, 2, 1), view.SelectedCellRange);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Table_selection_does_not_redirect_to_replacement_table()
+    {
+        await Session.Dispatch(() =>
+        {
+            var (view, index, _) = MakeTableView();
+            view.PlaceCaretInCell(index, 1, 1, 0, 0);
+            view.SelectTableRow();
+            var previous = view.SelectedCellRange;
+            // Load a replacement document with a table at the same block index.
+            // A stale selection must never select an unrelated table.
+            var replacement = TextDocument.CreateEmpty();
+            replacement.Blocks.Add(Table.Create(3, 3));
+            view.LoadDocument(replacement);
+            view.SelectTable();
+            Assert.NotNull(previous);
+            Assert.Equal(previous, view.SelectedCellRange);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Table_selection_outside_a_table_is_a_no_op()
+    {
+        await Session.Dispatch(() =>
+        {
+            var view = new DocumentView();
+            view.LoadDocument(TextDocument.CreateEmpty());
+            view.SelectTable();
+            view.SelectTableRow();
+            view.SelectTableColumn();
+            view.SelectTableCell();
+            Assert.Null(view.SelectedCellRange);
+        }, CancellationToken.None);
+    }
+
     private static (DocumentView View, int TableBlockIdx, Table Tbl) MakeTableView()
     {
         var doc = TextDocument.CreateEmpty();
