@@ -231,11 +231,20 @@ public sealed partial class MainWindow
         var dialog = NewChartDialog(UiText.Get("MoveChart_Title"), ChartMovePlanner.DialogAutomationId, objectRadio);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("MoveChart");
-        okButton.Click += (_, _) =>
+        okButton.Click += (_, _) => RunGuarded(async () =>
         {
             var kind = newSheetRadio.IsChecked == true ? ChartMoveTargetKind.NewSheet : ChartMoveTargetKind.ObjectInSheet;
-            dialog.Close((ChartMoveInput?)new ChartMoveInput(kind, targetBox.Text ?? string.Empty));
-        };
+            var input = new ChartMoveInput(kind, targetBox.Text ?? string.Empty);
+            var plan = ChartMovePlanner.Plan(input, _ => true);
+            if (!plan.IsValid)
+            {
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, UiText.Get("MoveChart_TargetNameRequiredMessage"), dialog.Title ?? string.Empty);
+                targetBox.Focus();
+                targetBox.SelectAll();
+                return;
+            }
+            dialog.Close((ChartMoveInput?)new ChartMoveInput(plan.TargetKind, plan.TargetName));
+        });
         cancelButton.Click += (_, _) => dialog.Close((ChartMoveInput?)null);
 
         // WPF MoveChartDialog (340x210): the second radio carries a 0,4,0,8 margin, the label sits 4px
