@@ -112,7 +112,7 @@ public sealed partial class MainWindow
             {
                 AddObjectPlaceholder(overlay, left, top, width, height,
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Chart", chart.Name, index), zoomFactor,
-                    $"ScreenPicturePlaceholderChart{chart.Id:N}");
+                    $"ScreenPicturePlaceholderChart{chart.Id:N}", new(SelectionPaneObjectKind.Chart, chart.Id));
             }
             index++;
         }
@@ -152,8 +152,33 @@ public sealed partial class MainWindow
                 AddObjectPlaceholder(overlay, drawingObject.Left, drawingObject.Top, width, height,
                     DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel(objectType, objectName, objectIndex),
                     zoomFactor,
-                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}");
+                    $"ScreenPicturePlaceholder{drawingObject.Kind}{drawingObject.Id:N}", new(drawingObject.Kind, drawingObject.Id));
             }
+        }
+
+        var oleIndex = 0;
+        foreach (var ole in sheet.OleObjects)
+        {
+            oleIndex++;
+            if (!ole.IsVisible || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null ||
+                !TryResolveDrawingAnchorBounds(sheet, viewport, anchor, showHeadings: false, zoomFactor,
+                    wholeCells: false, minimumWidth: 1, minimumHeight: 1, out var bounds))
+                continue;
+
+            AddObjectPlaceholder(overlay, bounds.Left / zoomFactor, bounds.Top / zoomFactor,
+                bounds.Width / zoomFactor, bounds.Height / zoomFactor,
+                DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Object", ole.FileName ?? ole.ShapeName ?? ole.ProgId, oleIndex),
+                zoomFactor, $"ScreenPicturePlaceholderOleObject{ole.Id:N}", new(SelectionPaneObjectKind.OleObject, ole.Id));
+        }
+
+        // Match the worksheet stacking order for the same objects in the captured range.
+        if (sheet.DrawingObjectZOrder.Count > 0)
+        {
+            var ordered = overlay.Children.Where(child => child.Tag is DrawingObjectZOrderEntry)
+                .ToDictionary(child => (DrawingObjectZOrderEntry)child.Tag!, child => child);
+            foreach (var child in ordered.Values)
+                overlay.Children.Remove(child);
+            AddObjectsInRecordedZOrder(overlay, sheet, ordered);
         }
 
         var nativeFilters = SlicerTimelinePanePlanner.GetNativeVisualFilters(_session.Workbook, _session.ActiveSheet);

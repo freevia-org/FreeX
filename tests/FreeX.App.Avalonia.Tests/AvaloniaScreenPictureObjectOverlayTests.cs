@@ -315,6 +315,15 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                     OutlineHasNoFill = true,
                 };
                 sheet.DrawingShapes.Add(shape);
+                var anchor = new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0),
+                    new DrawingAnchorPoint(1, 0, 2, 0));
+                var ole = new OleObjectModel { Anchor = anchor, FileName = "report.docx" };
+                var hiddenOle = new OleObjectModel { Anchor = anchor, IsVisible = false };
+                sheet.OleObjects.Add(ole);
+                sheet.OleObjects.Add(hiddenOle);
+                sheet.DrawingObjectZOrder.Add(new(SelectionPaneObjectKind.OleObject, ole.Id));
+                sheet.DrawingObjectZOrder.Add(new(SelectionPaneObjectKind.Shape, shape.Id));
+                sheet.DrawingObjectZOrder.Add(new(SelectionPaneObjectKind.Chart, chart.Id));
 
                 ScreenPictureViewportPlanner.TryPlan(
                         window.Session.ComputeRangeMetrics,
@@ -344,6 +353,25 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                         (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderShape{shape.Id:N}");
                     placeholders.Children.Should().NotContain(child =>
                         (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"Chart{chart.Id:N}");
+                    placeholders.Children.Should().Contain(child =>
+                        AutomationProperties.GetAutomationId(child) == $"WorksheetPlaceholderOleObject{ole.Id:N}");
+                    placeholders.Children.Should().NotContain(child =>
+                        AutomationProperties.GetAutomationId(child) == $"WorksheetPlaceholderOleObject{hiddenOle.Id:N}");
+                    var resources = new List<IDisposable>();
+                    var capture = (Canvas)InvokePrivate(window, "CreateScreenPictureObjectOverlay", viewport, plan, 1d, resources)!;
+                    capture.Children.Should().Contain(child =>
+                        AutomationProperties.GetAutomationId(child) == $"ScreenPicturePlaceholderOleObject{ole.Id:N}");
+                    capture.Children.Should().NotContain(child =>
+                        AutomationProperties.GetAutomationId(child) == $"ScreenPicturePlaceholderOleObject{hiddenOle.Id:N}");
+                    var captureIds = capture.Children.Select(AutomationProperties.GetAutomationId).ToList();
+                    captureIds.IndexOf($"ScreenPicturePlaceholderOleObject{ole.Id:N}").Should()
+                        .BeLessThan(captureIds.IndexOf($"ScreenPicturePlaceholderShape{shape.Id:N}"));
+                    captureIds.IndexOf($"ScreenPicturePlaceholderShape{shape.Id:N}").Should()
+                        .BeLessThan(captureIds.IndexOf($"ScreenPicturePlaceholderChart{chart.Id:N}"));
+                    var liveIds = placeholders.Children.Select(AutomationProperties.GetAutomationId).ToList();
+                    liveIds.IndexOf($"WorksheetPlaceholderOleObject{ole.Id:N}").Should()
+                        .BeLessThan(liveIds.IndexOf($"WorksheetPlaceholderShape{shape.Id:N}"));
+
 
                     options.ObjectsDisplay = AppOptionsObjectDisplay.Nothing;
                     var hidden = (Canvas)InvokePrivate(window, "BuildDrawingObjectOverlay", viewport)!;
@@ -355,6 +383,8 @@ public sealed class AvaloniaScreenPictureObjectOverlayTests
                         (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderChart{chart.Id:N}");
                     hidden.Children.Should().NotContain(child =>
                         (AutomationProperties.GetAutomationId(child) ?? string.Empty) == $"WorksheetPlaceholderShape{shape.Id:N}");
+                    hidden.Children.Should().NotContain(child =>
+                        AutomationProperties.GetAutomationId(child) == $"WorksheetPlaceholderOleObject{ole.Id:N}");
                 }
                 finally
                 {
