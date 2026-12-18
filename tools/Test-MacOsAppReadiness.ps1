@@ -1693,7 +1693,7 @@ function Test-SourceWiring {
                 "private async Task PasteSpecialExternalTextFromClipboardAsync(string label)",
                 "_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)",
                 "_session.ShouldPreferExternalClipboardImage(text)",
-                "private async Task<bool> TryPasteClipboardImageAsync()",
+                "private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)",
                 "await _platformClipboard.ReadImageAsync()",
                 "read.Value is not { PngBytes.Length: > 0 } image",
                 "var pngBytes = image.PngBytes;",

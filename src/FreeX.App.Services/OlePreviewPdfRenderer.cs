@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Free.Shared.Drawing;
 using Free.Shared.Pdf;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.Drawing.Metafile;
@@ -90,8 +91,8 @@ internal static class OlePreviewPdfRenderer
     }
 
     private static string? RasterMimeType(byte[] bytes) =>
-        bytes.AsSpan().StartsWith(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 }) ? "image/png" :
-        bytes.AsSpan().StartsWith(new byte[] { 0xff, 0xd8, 0xff }) ? "image/jpeg" : null;
+        ImageHeader.HasPngSignature(bytes) ? "image/png" :
+        ImageHeader.Detect(bytes) == ImageHeaderFormat.Jpeg ? "image/jpeg" : null;
 
     private static (byte[] Bytes, string Mime)? ResolvePdfRaster(byte[] bytes)
     {
@@ -110,7 +111,7 @@ internal static class OlePreviewPdfRenderer
             (long)image.PixelWidth * image.PixelHeight * 4 > pixels.Length)
             return null;
         using var output = new MemoryStream();
-        output.Write(new byte[] { 137, 80, 78, 71, 13, 10, 26, 10 });
+        output.Write(ImageHeader.PngSignature);
         void Chunk(string name, byte[] data)
         {
             Span<byte> size = stackalloc byte[4];
