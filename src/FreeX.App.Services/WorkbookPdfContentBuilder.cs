@@ -2793,22 +2793,10 @@ public static partial class WorkbookPdfContentBuilder
         var width = originalPlotArea.Width;
         var top = originalPlotArea.Y + originalPlotArea.Height - height;
         var rowHeight = height / rows.Count;
-        var columnCount = Math.Max(1, rows.Max(row => row.Count));
-        var preferredWidths = Enumerable.Range(0, columnCount)
-            .Select(column => Math.Max(28, rows
-                .Select((row, index) => (row, index))
-                .Where(item => column < item.row.Count)
-                .Select(item =>
-                {
-                    var hasKey = item.index == 0 && legendKeys.ContainsKey(column);
-                    var label = ChartDataTableLegendKeyPlanner.GetLabel(item.row[column], hasKey);
-                    return textMeasurer.Measure(label, null, fontSize, false, false).Width + 10 + (hasKey ? 12 : 0);
-                })
-                .DefaultIfEmpty(28)
-                .Max()))
-            .ToArray();
-        var preferredWidthTotal = preferredWidths.Sum();
-        var columnWidths = preferredWidths.Select(value => value * width / preferredWidthTotal).ToArray();
+        var columns = ChartDataTableLayoutPlanner.PlanColumns(rows, legendKeys, width, fontSize, textMeasurer);
+        var columnWidths = columns.Widths;
+        fontSize = columns.FontSize;
+        var columnCount = columnWidths.Count;
 
         var tableFill = table.ResolveFillColor(theme) ?? CellColor.White;
         var tableText = table.ResolveTextColor(theme) ?? new CellColor(64, 64, 64);
@@ -2857,7 +2845,7 @@ public static partial class WorkbookPdfContentBuilder
         }
 
         var columnLeft = left;
-        for (var column = 0; column < columnWidths.Length - 1; column++)
+        for (var column = 0; column < columnWidths.Count - 1; column++)
         {
             columnLeft += columnWidths[column];
             if (lineWidth > 0 && showVertical)
@@ -2868,7 +2856,7 @@ public static partial class WorkbookPdfContentBuilder
         for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
             var cellLeft = left;
-            for (var column = 0; column < columnWidths.Length; column++)
+            for (var column = 0; column < columnWidths.Count; column++)
             {
                 var text = column < rows[rowIndex].Count ? rows[rowIndex][column] : string.Empty;
                 if (!string.IsNullOrEmpty(text))
