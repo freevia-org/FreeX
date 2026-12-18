@@ -3461,7 +3461,13 @@ public sealed partial class WorkbookSession : IDisposable
             "Workbook View",
             targetSheetIds,
             sheetId => new SetWorksheetViewModeCommand(sheetId, viewMode),
-            sheetId => _viewModeOverrides[sheetId] = viewMode);
+            sheetId =>
+            {
+                _viewModeOverrides[sheetId] = viewMode;
+                // Switching view restores that view's own zoom (SetWorksheetViewModeCommand).
+                if (Workbook.GetSheet(sheetId) is { } sheet)
+                    _viewZoomOverrides[sheetId] = sheet.ZoomPercent;
+            });
     }
 
     public WorkbookCellEditResult SetZoomPercent(int zoomPercent)

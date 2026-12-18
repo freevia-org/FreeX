@@ -608,6 +608,12 @@ public sealed partial class Sheet
     /// <summary>Worksheet zoom percentage for the editing view.</summary>
     public int ZoomPercent { get; set; } = 100;
 
+    /// <summary>
+    /// Zoom last used in each view mode this session, as Excel remembers it per view
+    /// (zoomScaleNormal / zoomScaleSheetLayoutView / zoomScalePageLayoutView).
+    /// </summary>
+    public Dictionary<WorksheetViewMode, int> ViewModeZoomMemory { get; set; } = [];
+
     /// <summary>Whether formulas are displayed in cells instead of their calculated values.</summary>
     public bool ShowFormulas { get; set; }
 

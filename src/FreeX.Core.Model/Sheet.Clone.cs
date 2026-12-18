@@ -35,6 +35,7 @@ public sealed partial class Sheet
             ShowHeadings                  = ShowHeadings,
             ShowRulers                    = ShowRulers,
             ZoomPercent                   = ZoomPercent,
+            ViewModeZoomMemory            = new Dictionary<WorksheetViewMode, int>(ViewModeZoomMemory),
             ShowFormulas                  = ShowFormulas,
             ShowZeros                     = ShowZeros,
             FullCalculationOnLoad         = FullCalculationOnLoad,
