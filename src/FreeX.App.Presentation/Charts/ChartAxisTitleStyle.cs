@@ -41,6 +41,36 @@ public static class ChartAxisTitleStyle
             .Max();
     }
 
+    /// <summary>Measures the gap between an axis and its title, including tick and group labels.</summary>
+    public static double OutwardGap(ChartModel chart, AxisLayout axis, ITextMeasurer measurer,
+        bool secondary = false, bool categoryAxis = false, string? fontFamily = null)
+    {
+        const double tickLength = 4;
+        var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
+        var groupExtent = axis.GroupLabels.Select(label => label.OutwardOffset + label.Extent).DefaultIfEmpty(0).Max();
+        if (ChartAxisLabelPlacement.ResolveSide(axis.Side, ChartAxisLabelPlacement.GetPosition(chart, axis.Side)) != axis.Side)
+            groupExtent = 0;
+        var categoryGap = categoryAxis && chart.Type is not (ChartType.Scatter or ChartType.Bubble)
+            ? Math.Max(0, ChartAxisLabelPlacement.CategoryGap(ChartAxisLabelStyle.FontSize(chart, horizontal), chart.XAxisLabelOffset) - tickLength - 1)
+            : 0;
+        double extent;
+        if (horizontal)
+        {
+            var angle = Math.Abs(axis.LabelAngle) * Math.PI / 180;
+            var fontSize = ChartAxisLabelStyle.FontSize(chart, true, secondary);
+            extent = chart.ShowXAxisLabels
+                ? axis.Ticks.Where(tick => !string.IsNullOrEmpty(tick.Label)).Select(tick =>
+                {
+                    var size = measurer.Measure(tick.Label, fontFamily, fontSize, false, false);
+                    return size.Width / 2 * Math.Abs(Math.Sin(angle)) + size.Height * Math.Abs(Math.Cos(angle));
+                }).DefaultIfEmpty(0).Max()
+                : 0;
+        }
+        else
+            extent = VerticalLabelOutwardExtent(chart, axis, measurer, fontFamily, secondary);
+        return Math.Max(tickLength + 1 + categoryGap + extent + 2, groupExtent + 2);
+    }
+
     /// <summary>Places a rotated title outside its axis using its visible bounds.</summary>
     public static LayoutRect Place(AxisSide side, LayoutRect plot, double axisPosition,
         double textWidth, double textHeight, double rotation, double outwardGap,
@@ -62,7 +92,11 @@ public static class ChartAxisTitleStyle
         var bounds = new LayoutRect(centerX - width / 2, centerY - height / 2, width, height);
         if (ChartManualLayoutGeometry.TryResolveOrigin(manual, chartWidth, chartHeight,
                 new LayoutPoint(bounds.Left, bounds.Top), out var origin))
-            bounds = ChartManualLayoutGeometry.ClampInside(new LayoutRect(origin.X, origin.Y, width, height), chartWidth, chartHeight);
+            bounds = new LayoutRect(origin.X, origin.Y, width, height);
+        // Clamp the visible, rotated bounds before converting back to the text's layout
+        // rectangle. Automatic titles can otherwise extend beyond a small chart frame.
+        if (chartWidth > 0 && chartHeight > 0)
+            bounds = ChartManualLayoutGeometry.ClampInside(bounds, chartWidth, chartHeight);
         return new LayoutRect(bounds.Center.X - textWidth / 2, bounds.Center.Y - textHeight / 2, textWidth, textHeight);
     }
 
