@@ -31,7 +31,7 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex)");
         source.Should().Contain("GetSelectedChartElement(chart)");
-        source.Should().Contain("element.SeriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart)");
+        source.Should().Contain("!ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, element.SeriesIndex)");
         source.Should().Contain("ChartWorkflowTargetPolicy.SelectedOrFirst, command, element.SeriesIndex");
         source.Should().Contain("ChartWorkflowUnsupportedStatus(ChartWorkflowCommandCatalog.ComboChart)");
         source.Should().Contain("ChartWorkflowUnsupportedStatus(ChartWorkflowCommandCatalog.FormatDataSeries)");
