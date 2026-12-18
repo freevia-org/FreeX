@@ -1,6 +1,7 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Free.Shared.Drawing;
 using Free.Shared.Pdf;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.Drawing.Metafile;
@@ -73,7 +74,7 @@ internal static class OlePreviewPdfRenderer
                         var bytes = image.EncodedImage ?? EncodePng(image);
                         if (bytes is null) break;
                         var dest = image.Destination;
-                        var type = bytes.Length > 2 && bytes[0] == 0xff && bytes[1] == 0xd8 ? "image/jpeg" : "image/png";
+                        var type = ImageHeader.Detect(bytes) == ImageHeaderFormat.Jpeg ? "image/jpeg" : "image/png";
                         ops.Add(new PdfImage(X(dest.X), Y(dest.Bottom), dest.Width * dx, dest.Height * dy, bytes, type));
                         break;
                 }

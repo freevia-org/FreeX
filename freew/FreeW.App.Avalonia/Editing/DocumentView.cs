@@ -223,6 +223,18 @@ public sealed partial class DocumentView : Control
     // under the pointer. Non-null only while a multi-cell selection is active.
     private (int TableBlock, int Row, int Col)? _cellBlockAnchor;
     private (int TableBlock, int Row, int Col)? _cellBlockFocus;
+    private Table? _cellBlockTable;
+
+    private void ClearCellBlockSelection()
+    {
+        _cellBlockAnchor = null;
+        _cellBlockFocus = null;
+        _cellBlockTable = null;
+    }
+
+    private bool IsCellBlockTableCurrent => _cellBlockAnchor is { } anchor
+        && anchor.TableBlock >= 0 && anchor.TableBlock < _doc.Blocks.Count
+        && _cellBlockTable is not null && ReferenceEquals(_doc.Blocks[anchor.TableBlock], _cellBlockTable);
 
     // ── AV-HFEDIT: in-region header/footer caret ──────────────────────────────────────────────────
     // Non-null when the caret is inside a rendered header or footer region. Stores which section
@@ -635,6 +647,7 @@ public sealed partial class DocumentView : Control
         _selectionAnchor = null;
         _cellCaret = null; // AV-TBL: clear cell state on document load
         _cellAnchor = null;
+        ClearCellBlockSelection();
         _outlineCollapse.Clear();
         _hfCaret = null; // AV-HFEDIT: clear header/footer caret on document load
         _selectedFloating = null; // AV-PICTAB: clear float selection on document load
@@ -666,6 +679,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal void RefreshFromSharedDocument()
     {
+        if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
+            ClearCellBlockSelection();
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
     }
@@ -1857,6 +1872,7 @@ public sealed partial class DocumentView : Control
             return;
         var maxOffset = ParaCells(para).Count;
         offset = Math.Clamp(offset, 0, maxOffset);
+        ClearCellBlockSelection();
         _cellCaret = (tableBlockIndex, row, col, paraIdx, offset);
         _cellAnchor = _cellCaret;
         _caret = new DocPosition(tableBlockIndex, FindCellGlyphOffset(tableBlockIndex, row, col, paraIdx, offset));
@@ -3292,7 +3308,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
-            if (_cellBlockAnchor is not { } a || _cellBlockFocus is not { } f)
+            if (!IsCellBlockTableCurrent || _cellBlockAnchor is not { } a || _cellBlockFocus is not { } f)
                 return null;
             if (a.TableBlock != f.TableBlock)
                 return null;
@@ -3340,6 +3356,7 @@ public sealed partial class DocumentView : Control
         }
         _cellBlockAnchor = (tableBlock, anchorRow, anchorCol);
         _cellBlockFocus  = (tableBlock, focusRow,  focusCol);
+        _cellBlockTable = tableBlock >= 0 && tableBlock < _doc.Blocks.Count ? _doc.Blocks[tableBlock] as Table : null;
         // Clear single-cell text selection state to avoid ambiguity.
         _cellCaret  = null;
         _cellAnchor = null;
@@ -18586,6 +18603,8 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
+            ClearCellBlockSelection();
         var previousCellBlockSelection = SelectedCellRange;
         if (!TryHitTest(point, out var pos))
             return;
@@ -18609,6 +18628,8 @@ public sealed partial class DocumentView : Control
             // Different cell than where the drag started → activate block selection.
             _cellBlockAnchor = (anchor.TableBlock, anchor.Row, anchor.Col);
             _cellBlockFocus  = (focus.TableBlock,  focus.Row,  focus.Col);
+            _cellBlockTable = anchor.TableBlock >= 0 && anchor.TableBlock < _doc.Blocks.Count
+                ? _doc.Blocks[anchor.TableBlock] as Table : null;
             // BF4: clear single-cell caret/anchor so SelectedCellRange and CellCaretInfo are
             // never both non-null (mirrors SetCellBlockSelection invariant).
             _cellCaret  = null;
@@ -29262,6 +29283,13 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (sd.LayoutGeometry is { Nodes.Count: > 0 } cycleGeometry
+            && TryGetSmartArtCycleTarget(sd.LayoutId, cycleGeometry.Kind, rect, out var cycleTarget))
+        {
+            DrawSmartArtLayoutGeometry(context, sd, cycleGeometry, cycleTarget);
+            return;
+        }
+
         // Frame.
         context.FillRectangle(ChartFrameFill, rect);
         context.DrawRectangle(null, ChartFramePen, rect);
@@ -29332,6 +29360,23 @@ public sealed partial class DocumentView : Control
                 }
             }
         }
+    }
+
+    // Match the native cycle canvas used by the desktop renderer. The generic fallback's
+    // caption and frame would consume space needed by the circular node layout.
+    internal static bool TryGetSmartArtCycleTarget(
+        string? layoutId, SmartArtLayoutGeometryKind kind, Rect bounds, out Rect target)
+    {
+        target = default;
+        if (!string.Equals(layoutId, "cycle1", StringComparison.OrdinalIgnoreCase)
+            || kind != SmartArtLayoutGeometryKind.Cycle
+            || bounds.Width <= 0 || bounds.Height <= 0)
+            return false;
+
+        var inset = Math.Min(6, Math.Min(bounds.Width, bounds.Height) / 4);
+        target = new Rect(bounds.X + inset, bounds.Y + inset,
+            bounds.Width - 2 * inset, bounds.Height - 2 * inset);
+        return true;
     }
 
     private void DrawSmartArtLayoutGeometry(

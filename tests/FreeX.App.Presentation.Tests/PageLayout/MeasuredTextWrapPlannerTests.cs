@@ -6,6 +6,16 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class MeasuredTextWrapPlannerTests
 {
+    [Theory]
+    [InlineData("ab😀cd")]
+    [InlineData("abe\u0301cd")]
+    public void WrapWithCharacterEllipsis_DoesNotSplitTextElements(string text)
+    {
+        var lines = MeasuredTextWrapPlanner.WrapWithCharacterEllipsis(text, 4, value => value.Length, 1);
+
+        lines.Should().Equal("ab" + MeasuredTextWrapPlanner.Ellipsis);
+    }
+
     [Fact]
     public void WrapWithCharacterEllipsis_GreedilyWrapsAndEllipsizesAtLineBudget()
     {

@@ -71,7 +71,8 @@ public sealed class AvaloniaPictureCropRuntimeTests
                 "CreateSelectableDrawingObjectVisual",
                 renderPlan,
                 picture.Width,
-                picture.Height)!;
+                picture.Height,
+                1d)!;
             var cropAdorner = container.Children[1].Should().BeOfType<Canvas>().Subject;
             cropAdorner.Children.Should().HaveCount(9, "the crop border and eight shared planner handles must be rendered");
 

@@ -282,7 +282,7 @@ public static class WorksheetPrintPageContentPlanner
             metrics.PageWidth * commentScale,
             metrics.PageHeight * commentScale);
         var displayedComments = profile.RenderDisplayedComments
-            ? BuildDisplayedComments(sheet, page, measurement, gridLeft, gridTop, commentPageBounds, commentScale)
+            ? BuildDisplayedComments(sheet, page, measurement, gridLeft, gridTop, commentPageBounds, textMeasurer, commentScale)
             : [];
         layout = layout with { Comments = displayedComments };
 
@@ -514,6 +514,7 @@ public static class WorksheetPrintPageContentPlanner
         double gridLeft,
         double gridTop,
         LayoutRect pageBounds,
+        ITextMeasurer textMeasurer,
         double scale)
     {
         var overlays = PrintDisplayedCommentPlanner.GetOverlays(sheet, page.Rows, page.Columns);
@@ -525,7 +526,7 @@ public static class WorksheetPrintPageContentPlanner
                 gridTop + measurement.RowOffset(overlay.RowIndex),
                 measurement.ColumnWidthAt(overlay.ColumnIndex),
                 measurement.RowHeightAt(overlay.RowIndex));
-            result.Add(PrintDisplayedCommentPlanner.BuildBlock(overlay, cellBounds, pageBounds, scale));
+            result.Add(PrintDisplayedCommentPlanner.BuildBlock(overlay, cellBounds, pageBounds, textMeasurer, scale));
         }
 
         return result;

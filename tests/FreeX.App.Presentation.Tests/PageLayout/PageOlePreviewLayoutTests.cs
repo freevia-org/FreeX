@@ -8,8 +8,13 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 
 public sealed class PageOlePreviewLayoutTests
 {
-    [Fact]
-    public void PreviewIncludesAnchoredObjectsBeyondUsedCellsAndClipsToPrintArea()
+    [Theory]
+    [InlineData(0L, 0L, 6u, 4u)]
+    [InlineData(1L, 0L, 6u, 5u)]
+    [InlineData(0L, 1L, 7u, 4u)]
+    [InlineData(1L, 1L, 7u, 5u)]
+    public void PreviewIncludesAnchoredObjectsBeyondUsedCellsAndClipsToPrintArea(
+        long endColumnOffset, long endRowOffset, uint lastRow, uint lastColumn)
     {
         var workbook = new Workbook("Objects");
         var sheet = workbook.AddSheet("Sheet");
@@ -18,14 +23,14 @@ public sealed class PageOlePreviewLayoutTests
         {
             ProgId = "Word.Document.12",
             Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(2, 0, 3, 0),
-                new DrawingAnchorPoint(4, 0, 6, 0)),
+                new DrawingAnchorPoint(4, endColumnOffset, 6, endRowOffset)),
             PreviewImageBytes = [137, 80, 78, 71, 13, 10, 26, 10]
         });
         var extent = PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange())!.Value;
-        // The end anchor is at the start of row 7 and column E, so those cells
-        // have no object area. The last occupied cells are row 6 and column D.
-        extent.End.Row.Should().Be(6);
-        extent.End.Col.Should().Be(4);
+        // A zero end offset stops at the cell boundary; a positive offset includes
+        // row 7 or column E, even when the offset is only one EMU.
+        extent.End.Row.Should().Be(lastRow);
+        extent.End.Col.Should().Be(lastColumn);
         sheet.PrintArea = GridRange.Parse("A1:F8", sheet.Id);
         PrintPreviewPaginationContext.TryCreate(workbook, sheet, new FakeTextMeasurer(), out var context).Should().BeTrue();
         var layout = context.BuildPage(0)!;

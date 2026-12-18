@@ -5,6 +5,8 @@ using Avalonia.Media;
 using FluentAssertions;
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Services;
+using Free.Shared.Pdf;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Tests;
@@ -67,6 +69,37 @@ public sealed class PrintPreviewDisplayedCommentsTests
                 .Should().NotContain(block => block.Text == "Pinned note");
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public Task CommentAppendixKeepsLongTextInPreviewAndPdf() => Session.Dispatch(() =>
+    {
+        var workbook = new Workbook("Comment appendix");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(address, new TextValue("Value"));
+        sheet.PrintArea = new GridRange(address, address);
+        sheet.PrintComments = WorksheetPrintComments.AtEnd;
+        sheet.Comments[address] = string.Join(" ", Enumerable.Repeat("Review this detail", 300)) + "\nFINAL-REPLY";
+
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, new AvaloniaTextMeasurer(), out var preview)
+            .Should().BeTrue();
+        var previewText = Enumerable.Range(0, preview.PageCount)
+            .SelectMany(index => preview.BuildPainting(index)!.Instructions)
+            .Where(instruction => instruction.Kind == PrintPreviewPaintKind.Text)
+            .Select(instruction => instruction.Text).ToArray();
+        previewText.Should().Contain(text => text.Contains("FINAL-REPLY"));
+
+        var printPlan = WorkbookExportPrintPlanner.CreatePlan(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.VisibleWorkbook, WorkbookExportPrintOutputKind.Pdf),
+            new WorkbookExportPrintPageCapacity(RowsPerPage: 20, ColumnsPerPage: 20),
+            WorkbookExportPrintSurface.MacOs);
+        var pdfPlan = PortablePdfExportPlanner.CreatePlan(printPlan, workbook);
+        pdfPlan.TotalPageCount.Should().Be(preview.PageCount);
+        var pdf = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, pdfPlan);
+        pdf.Pages.SelectMany(page => page.Ops.OfType<PdfText>())
+            .Should().Contain(text => text.Text.Contains("FINAL-REPLY"));
+        return true;
+    }, CancellationToken.None);
 
     private static Canvas BuildCanvas(Workbook workbook, Sheet sheet)
     {
