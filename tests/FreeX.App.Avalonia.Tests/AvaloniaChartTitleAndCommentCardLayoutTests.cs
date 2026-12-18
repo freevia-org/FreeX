@@ -169,6 +169,39 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
     }
 
     [Fact]
+    public async Task ResizedLegend_RendersLabelsInsideItsManualBounds()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = true, LegendPosition = ChartLegendPosition.Right,
+                LegendLayout = new ChartManualLayoutModel { XMode = "edge", YMode = "edge", X = .5, Y = .2, Width = .4, Height = .4 }
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Q1", "Q2"],
+                Series =
+                [
+                    new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [1, 2] },
+                    new ChartSeriesData { SeriesIndex = 1, Name = "South", Values = [2, 3] },
+                    new ChartSeriesData { SeriesIndex = 2, Name = "West", Values = [3, 4] }
+                ],
+                PlotArea = new PlotRect(40, 30, 320, 220), TextMeasurer = new AvaloniaTextMeasurer()
+            }.WithChartSize(400, 300);
+            var layout = ChartLayoutEngine.Layout(request);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 300);
+            layout.Legend.Entries.Count.Should().BeGreaterThan(0);
+            foreach (var entry in layout.Legend.Entries)
+            {
+                var label = canvas.Children.OfType<TextBlock>().Single(t => t.Text == entry.Label);
+                Canvas.GetLeft(label).Should().BeInRange(layout.Legend.Bounds.Left, layout.Legend.Bounds.Right);
+                Canvas.GetTop(label).Should().BeInRange(layout.Legend.Bounds.Top, layout.Legend.Bounds.Bottom);
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ManuallyPositionedTitle_UsesChartHeightInsteadOfTopPlotGutter()
     {
         await Session.Dispatch(() =>
