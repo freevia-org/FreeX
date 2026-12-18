@@ -995,7 +995,10 @@ public sealed partial class XlsxFileAdapter
 
                 inline.Remove();
                 cell.SetAttributeValue("t", "str");
-                cell.Add(new XElement(ns + "v", text.Value));
+                var value = new XElement(ns + "v", text.Value);
+                if (text.Attribute(XNamespace.Xml + "space") is { } space)
+                    value.SetAttributeValue(XNamespace.Xml + "space", space.Value);
+                cell.Add(value);
                 changed = true;
             }
         }
