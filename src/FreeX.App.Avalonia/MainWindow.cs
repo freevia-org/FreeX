@@ -27760,6 +27760,9 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         if (TryHandleDrawingObjectPaste(textRead))
             return;
 
+        // An external clipboard replacement may clear the stale drawing snapshot above.
+        drawingMarker = _drawingObjectClipboard.Marker;
+
         var (text, clipboardReadFailed) = (textRead.Text, textRead.ReadFailed);
         if (_session.ShouldPreferExternalClipboardImage(text) &&
             await TryPasteClipboardImageAsync(replacement))
