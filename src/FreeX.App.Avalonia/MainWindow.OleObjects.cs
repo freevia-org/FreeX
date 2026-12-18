@@ -52,6 +52,11 @@ public sealed partial class MainWindow
                     var point = args.GetCurrentPoint(visual);
                     if (!point.Properties.IsLeftButtonPressed && !point.Properties.IsRightButtonPressed)
                         return;
+                    if (point.Properties.IsRightButtonPressed)
+                    {
+                        HandleDrawingObjectPointerContext(drawingObject, visual, args);
+                        return;
+                    }
                     if (point.Properties.IsLeftButtonPressed && IsSelectedDrawingObject(drawingObject))
                     {
                         BeginOleObjectDrag(visual, overlay, args, oleObject.Id, viewport,
