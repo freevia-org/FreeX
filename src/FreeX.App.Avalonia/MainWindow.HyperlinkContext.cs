@@ -39,6 +39,8 @@ public sealed partial class MainWindow
             var target = initialExecution ? address : session.SelectedRange.Start;
             var sheetIds = initialExecution ? targetSheetIds : session.GetCurrentGroupedEditSheetIds();
             initialExecution = false;
+            if (session.AuthorizeHyperlinkInsertion(target) is { } protectionFailure)
+                return new FailedWorkbookCommand(protectionFailure.ErrorMessage ?? UiText.Get("MainLoc_InsertHyperlinkFailed"));
             var commands = sheetIds.Select(sheetId => (IWorkbookCommand)new SetHyperlinkCommand(
                 sheetId, new CellAddress(sheetId, target.Row, target.Col), plan.Target, plan.DisplayText, metadata)).ToArray();
             return commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Hyperlink", commands);

@@ -333,6 +333,77 @@ public sealed class ProtectedRangeEditTests
         sheet.GetCell(range.End)!.Value.Should().Be(new TextValue("value"));
     }
 
+    [Fact]
+    public void HyperlinkInsertion_RequiresSheetPermissionAndRangePassword()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        var plan = new HyperlinkDialogPlan(HyperlinkTargetKind.ExistingFileOrWebPage,
+            "https://example.test", "Example", "", "");
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+
+        session.SetSelectedRangeHyperlink(plan).Success.Should().BeFalse();
+        prompts.Should().Be(0);
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.InsertHyperlinks);
+        session.AllowEditRangePasswordResolver = (_, _) => null;
+        session.SetSelectedRangeHyperlink(plan).Success.Should().BeFalse();
+        sheet.Hyperlinks.Should().BeEmpty();
+
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+        session.SetSelectedRangeHyperlink(plan).Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.Hyperlinks[range.Start].Should().Be(plan.Target);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Hyperlinks.Should().BeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void HyperlinkRemoval_PromptsOnlyForExistingLinks(bool removeFormatting)
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        session.SelectRange(range);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+        WorkbookCellEditResult Remove() => removeFormatting
+            ? session.RemoveSelectedRangeHyperlinks()
+            : session.ClearSelectedRangeHyperlinks();
+
+        Remove().Success.Should().BeTrue();
+        prompts.Should().Be(0);
+        sheet.Hyperlinks[range.End] = "https://example.test";
+        session.AllowEditRangePasswordResolver = (_, _) => "wrong";
+        Remove().Success.Should().BeFalse();
+        sheet.Hyperlinks.Should().ContainKey(range.End);
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            prompts++;
+            requested.Should().Be(range);
+            return "secret";
+        };
+        Remove().Success.Should().BeTrue();
+        prompts.Should().Be(1);
+        sheet.Hyperlinks.Should().BeEmpty();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Hyperlinks.Should().ContainKey(range.End);
+    }
+
     private static (WorkbookSession Session, Sheet Sheet, GridRange Range) CreateProtectedSession()
     {
         var workbook = new Workbook("Book");
