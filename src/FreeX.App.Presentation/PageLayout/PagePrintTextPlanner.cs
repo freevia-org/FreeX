@@ -29,6 +29,8 @@ public static class PagePrintTextPlanner
     ///   <item><c>&amp;"fontname,style"</c> – set font family and optionally bold/italic from style word</item>
     ///   <item><c>&amp;nnn</c> – set font size (1–3 digit number; Excel supports sizes up to 409)</item>
     ///   <item><c>&amp;KRRGGBB</c> – set RGB color (6 hex digits)</item>
+    ///   <item><c>&amp;Kxx+nnn</c> / <c>&amp;Kxx-nnn</c> – set a theme color and tint</item>
+    ///   <item><c>&amp;"+"</c> / <c>&amp;"-"</c> – use the theme heading or body font</item>
     ///   <item><c>&amp;&amp;</c> – literal <c>&amp;</c></item>
     ///   <item><c>&amp;+</c> / <c>&amp;-</c> / <c>&amp;X</c> / <c>&amp;Y</c> – legacy script codes</item>
     ///   <item><c>&amp;P</c> / <c>&amp;[Page]</c> – current page number; <c>&amp;P+n</c> and <c>&amp;P-n</c> apply an offset</item>
@@ -54,8 +56,10 @@ public static class PagePrintTextPlanner
         string workbookName,
         string workbookDirectory,
         string sheetName,
-        DateTime now)
+        DateTime now,
+        WorkbookTheme? theme = null)
     {
+        theme ??= WorkbookTheme.Office;
         var runs = new List<HeaderFooterFormattedRun>();
         if (string.IsNullOrEmpty(text))
             return runs;
@@ -151,14 +155,31 @@ public static class PagePrintTextPlanner
 
                 FlushRun();
                 var inner = span.Slice(i + 2, close).ToString();
-                ParseFontCode(inner, ref fontName, ref bold, ref italic);
+                if (inner is "+" or "-")
+                    fontName = inner == "+" ? theme.MajorFontName : theme.MinorFontName;
+                else
+                    ParseFontCode(inner, ref fontName, ref bold, ref italic);
                 i += 3 + close; // &, ", inner, "
                 continue;
             }
 
-            // --- Color code: &KRRGGBB (6 hex digits) ---
+            // Theme colors use a two-digit slot, a sign, and a three-digit tint percentage.
             if (next is 'K' or 'k')
             {
+                if (i + 7 < span.Length &&
+                    char.IsAsciiDigit(span[i + 2]) && char.IsAsciiDigit(span[i + 3]) &&
+                    span[i + 4] is '+' or '-' &&
+                    char.IsAsciiDigit(span[i + 5]) && char.IsAsciiDigit(span[i + 6]) && char.IsAsciiDigit(span[i + 7]))
+                {
+                    FlushRun();
+                    var slot = Math.Clamp((span[i + 2] - '0') * 10 + span[i + 3] - '0', 1, 12);
+                    var percent = Math.Min(100, (span[i + 5] - '0') * 100 + (span[i + 6] - '0') * 10 + span[i + 7] - '0');
+                    var tint = percent / 100d * (span[i + 4] == '+' ? 1 : -1);
+                    color = PresentationRgb.FromCellColor(theme.ResolveColor((WorkbookThemeColorSlot)(slot - 1), tint));
+                    i += 8;
+                    continue;
+                }
+                // RGB colors use six hexadecimal digits.
                 if (i + 7 < span.Length && IsHex6(span.Slice(i + 2, 6)))
                 {
                     FlushRun();
