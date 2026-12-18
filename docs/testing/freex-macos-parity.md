@@ -579,3 +579,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Quick Analysis sparkline hover previews now render the selected rows’ actual values in the adjacent destination cells. Source columns and header handling follow the insertion planner. Focused raster checks cover line, column and win-loss previews. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Quick Analysis Sum (column) and Average (column) now preview and insert a total row beneath each selected area. The command preserves undo and rejects overlapping destinations. Sheet-edge suggestions respect the available output direction. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Quick Analysis totals now request protected-range passwords for destination cells before writing. Both output directions and canceled multi-area operations are covered. Source cells remain read-only. Native interaction remains open. No WPF tests ran.
