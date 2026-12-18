@@ -18,6 +18,8 @@ public sealed class MailMergeEmailDeliveryPlannerSourceTests
         // host now drives the session and the workflow and owns none of the policy itself.
         source.Should().Contain("new MailMergeEmailDeliveryDialogSession(data, currentRecordIndex, selectedRecordIndexes)");
         source.Should().Contain("workflow.ExecuteEmailDrafts(");
+        source.Should().Contain("workflow.ExportEmailDrafts(template, intent, folder.FolderName)");
+        source.Should().Contain("Microsoft.Win32.OpenFolderDialog");
         source.Should().Contain("ExternalUriLauncher.Open(");
         source.Should().Contain("launch.Message");
         source.Should().NotContain("MailMergeEmailDeliveryPlanner.");

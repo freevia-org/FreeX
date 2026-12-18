@@ -443,6 +443,22 @@ public sealed class MailMergeSessionWorkflow
                 launchedDraftCount));
     }
 
+    public MailMergeEmlExportResult ExportEmailDrafts(
+        TextDocument currentDocument, MailMergeEmailDeliveryIntent intent, string directory)
+    {
+        var validation = Validate(MailMergeOperation.SendEmail);
+        if (!validation.IsValid)
+            return new([], [validation.Message], []);
+        var data = Session.Data!;
+        var plan = MailMerge.CreateEmailDeliveryPlan(data, intent);
+        var template = Session.IsPreviewing ? Session.Template! : currentDocument;
+        return MailMergeEmlDraftExporter.Export(template, data, plan, directory, row => Session.AugmentRow(row));
+    }
+
+    public static string DescribeEmailDraftExport(MailMergeEmlExportResult result) =>
+        string.Join(Environment.NewLine, new[] { $"Created {result.Files.Count} unsent .eml draft(s). No messages were sent." }
+            .Concat(result.Errors).Concat(result.Warnings));
+
     private MailMergeEmailExecution PlanEmailCore(
         TextDocument? currentDocument,
         MailMergeEmailDeliveryIntent? intent)

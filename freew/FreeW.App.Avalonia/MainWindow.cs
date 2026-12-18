@@ -2739,7 +2739,25 @@ public sealed partial class MainWindow : Window
         if (intent is null)
             return;
 
-        _mailMerge.PlanEmailMerge(intent);
+        if (intent.OutputFormat == MailMergeEmailOutputFormat.Attachment || intent.BodyFormat == MailMergeEmailBodyFormat.Html)
+        {
+            var folders = await StorageProvider.OpenFolderPickerAsync(new FolderPickerOpenOptions
+            {
+                Title = "Choose a folder for unsent .eml drafts",
+                AllowMultiple = false
+            });
+            if (folders.Count == 0)
+                return;
+            var directory = folders[0].TryGetLocalPath();
+            if (directory is null)
+            {
+                _status.Text = "Choose a local folder for unsent .eml drafts.";
+                return;
+            }
+            _mailMerge.ExportEmailDrafts(intent, directory);
+        }
+        else
+            _mailMerge.PlanEmailMerge(intent);
         _editor.Focus();
     }
 
