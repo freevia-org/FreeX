@@ -5064,6 +5064,19 @@ public sealed partial class WorkbookSession : IDisposable
 
     public WorkbookCellEditResult ClearSelectedRangeAll()
     {
+        var ranges = GetSelectionSizingRanges();
+        // A protected sheet can still allow cell formatting and edits in password ranges.
+        // Avoid prompting when another part of Clear All is forbidden on any grouped sheet.
+        var canUnlock = CurrentGroupedEditSheetIds().Select(Workbook.GetSheet)
+            .Where(sheet => sheet is not null && sheet.IsProtected)
+            .All(sheet => sheet!.ProtectionPermissions.Contains(SheetProtectionPermission.FormatCells) &&
+                ranges.Select(range => RemapRangeToSheet(range, sheet.Id)).All(range =>
+                    !sheet.DataValidations.Any(rule => rule.Overlaps(range)) &&
+                    (sheet.ProtectionPermissions.Contains(SheetProtectionPermission.EditObjects) ||
+                     !HasCommentsInRange(sheet, range))));
+        if (canUnlock && AuthorizeProtectedEdit(ranges) is { } protectionFailure)
+            return protectionFailure;
+
         // Built via GetSelectionSizingRanges()/CreateClearAllCommand's multi-range overload (rather
         // than the single-range CreateClearAllCommand(SelectedRange)) so that Home>Clear>Clear All
         // clears every disjoint area of a Ctrl+click multi-area selection, matching Excel and the WPF
@@ -5073,13 +5086,17 @@ public sealed partial class WorkbookSession : IDisposable
         var preservedActiveCell = ActiveCell;
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,
-            CreateClearAllCommand(GetSelectionSizingRanges()));
+            CreateClearAllCommand(ranges));
         if (!result.Success)
             return result;
 
         ApplySuccessfulSelectionEditResult(result, preservedRange, preservedRanges, preservedActiveCell);
         return result;
     }
+
+    private static bool HasCommentsInRange(Sheet sheet, GridRange range) =>
+        sheet.Comments.Keys.Concat(sheet.ThreadedComments.Keys)
+            .Concat(sheet.CommentAuthors.Keys).Concat(sheet.ShownComments).Any(range.Contains);
 
     public WorkbookDataValidationMutationResult ClearSelectedRangeDataValidation()
     {
@@ -7029,16 +7046,20 @@ public sealed partial class WorkbookSession : IDisposable
         foreach (var sheetId in targetSheetIds)
         {
             var sheetRange = RemapRangeToSheet(range, sheetId);
-            commands.Add(new CompositeWorkbookCommand(
-                "Clear All",
-                [
-                    new ClearContentsCommand(sheetId, sheetRange),
-                    new ApplyStyleCommand(sheetId, sheetRange, CellStyleDiffPlanner.ClearFormatsDiff()),
-                    new ClearConditionalFormatsCommand(sheetId, sheetRange),
-                    new ClearDataValidationCommand(sheetId, sheetRange),
-                    new ClearCommentsCommand(sheetId, sheetRange),
-                    new ClearHyperlinksCommand(sheetId, sheetRange)
-                ]));
+            var sheet = Workbook.GetSheet(sheetId)!;
+            var parts = new List<IWorkbookCommand>
+            {
+                new ClearContentsCommand(sheetId, sheetRange),
+                new ApplyStyleCommand(sheetId, sheetRange, ClearFormatsForSheet(sheet)),
+                new ClearConditionalFormatsCommand(sheetId, sheetRange)
+            };
+            // These commands reject protected sheets before checking for an empty selection.
+            if (!sheet.IsProtected || sheet.DataValidations.Any(rule => rule.Overlaps(sheetRange)))
+                parts.Add(new ClearDataValidationCommand(sheetId, sheetRange));
+            if (!sheet.IsProtected || HasCommentsInRange(sheet, sheetRange))
+                parts.Add(new ClearCommentsCommand(sheetId, sheetRange));
+            parts.Add(new ClearHyperlinksCommand(sheetId, sheetRange));
+            commands.Add(new CompositeWorkbookCommand("Clear All", parts));
         }
 
         return ToCommand("Clear All", commands);
@@ -7069,15 +7090,22 @@ public sealed partial class WorkbookSession : IDisposable
         foreach (var sheetId in targetSheetIds)
         {
             var sheetRange = RemapRangeToSheet(range, sheetId);
+            var sheet = Workbook.GetSheet(sheetId)!;
             commands.Add(new CompositeWorkbookCommand(
                 "Clear Formats",
                 [
-                    new ApplyStyleCommand(sheetId, sheetRange, CellStyleDiffPlanner.ClearFormatsDiff()),
+                    new ApplyStyleCommand(sheetId, sheetRange, ClearFormatsForSheet(sheet)),
                     new ClearConditionalFormatsCommand(sheetId, sheetRange)
                 ]));
         }
 
         return ToCommand("Clear Formats", commands);
+    }
+
+    private static StyleDiff ClearFormatsForSheet(Sheet sheet)
+    {
+        var diff = CellStyleDiffPlanner.ClearFormatsDiff();
+        return sheet.IsProtected ? diff with { Locked = null, Hidden = null } : diff;
     }
 
     /// <summary>

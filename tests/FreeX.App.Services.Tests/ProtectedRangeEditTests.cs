@@ -12,6 +12,78 @@ namespace FreeX.App.Services.Tests;
 
 public sealed class ProtectedRangeEditTests
 {
+    [Theory]
+    [InlineData("secret", true)]
+    [InlineData("wrong", false)]
+    [InlineData(null, false)]
+    public void ClearAll_UnlocksEditableCellsBeforeClearing(string? password, bool succeeds)
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.FormatCells);
+        sheet.SetCell(range.Start, new TextValue("keep until authorized"));
+        sheet.Hyperlinks[range.Start] = "https://example.com";
+        session.SelectRange(range);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, requested) =>
+        {
+            requested.Should().Be(range);
+            prompts++;
+            return password;
+        };
+
+        var result = session.ClearSelectedRangeAll();
+        result.Success.Should().Be(succeeds, result.ErrorMessage);
+        prompts.Should().Be(1);
+        if (succeeds)
+        {
+            sheet.GetValue(range.Start.Row, range.Start.Col).Should().Be(BlankValue.Instance);
+            sheet.Hyperlinks.Should().NotContainKey(range.Start);
+            session.UndoLastEdit().Success.Should().BeTrue();
+        }
+        sheet.GetValue(range.Start.Row, range.Start.Col).Should().Be(new TextValue("keep until authorized"));
+        sheet.Hyperlinks[range.Start].Should().Be("https://example.com");
+    }
+
+    [Fact]
+    public void ClearAll_WithProtectedValidation_DoesNotRequestAnIneffectivePassword()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.FormatCells);
+        sheet.DataValidations.Add(new DataValidation { AppliesTo = range, Type = DvType.List, Formula1 = "Yes,No" });
+        sheet.SetCell(range.Start, new TextValue("unchanged"));
+        session.SelectRange(range);
+        var prompts = 0;
+        session.AllowEditRangePasswordResolver = (_, _) => { prompts++; return "secret"; };
+
+        session.ClearSelectedRangeAll().Success.Should().BeFalse();
+        prompts.Should().Be(0);
+        sheet.GetValue(range.Start.Row, range.Start.Col).Should().Be(new TextValue("unchanged"));
+        sheet.DataValidations.Should().ContainSingle();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ClearFormatsAndAll_PreserveProtectionFlagsOnProtectedSheets(bool clearAll)
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.ProtectionPermissions.Add(SheetProtectionPermission.FormatCells);
+        sheet.SetCell(range.Start, new TextValue("editable"));
+        var cell = sheet.GetCell(range.Start)!;
+        cell.StyleId = session.Workbook.RegisterStyle(new CellStyle { Bold = true, Locked = false, Hidden = true });
+        session.SelectCell(range.Start);
+        session.AllowEditRangePasswordResolver = (_, _) => throw new InvalidOperationException("Unlocked cells need no password.");
+
+        var result = clearAll ? session.ClearSelectedRangeAll() : session.ClearSelectedRangeFormats();
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        var style = session.Workbook.GetStyle(sheet.GetEffectiveStyleId(range.Start.Row, range.Start.Col));
+        style.Bold.Should().BeFalse();
+        style.Locked.Should().BeFalse();
+        style.Hidden.Should().BeTrue();
+        session.UndoLastEdit().Success.Should().BeTrue();
+        session.Workbook.GetStyle(sheet.GetEffectiveStyleId(range.Start.Row, range.Start.Col)).Bold.Should().BeTrue();
+    }
+
     [Fact]
     public void ReplaceAll_UnlocksOnlyMatchingCellsBeforeChangingAnySheet()
     {
