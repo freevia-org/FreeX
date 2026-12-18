@@ -63,9 +63,19 @@ public sealed class R111_MultiLinePdfHeaderFooterTests
         down.Y.Should().BeLessThan(normal.Y);
     }
 
-    private static PdfContentPage BuildPageWithFooter(string center)
+    [Fact]
+    public void FooterThemeCodes_UseWorkbookFontAndColor()
     {
-        var workbook = new Workbook("MultiLineFooter");
+        var theme = WorkbookTheme.Office.WithFonts("Heading Test", "Body Test")
+            .WithColor(WorkbookThemeColorSlot.Accent1, new CellColor(40, 80, 120));
+        var page = BuildPageWithFooter("&\"+\"Heading&K05+000Accent", theme);
+        page.Ops.OfType<PdfText>().Single(t => t.Text == "Heading").FontFamily.Should().Be("Heading Test");
+        page.Ops.OfType<PdfText>().Single(t => t.Text == "Accent").Color.Should().Be(new PdfColor(40, 80, 120));
+    }
+
+    private static PdfContentPage BuildPageWithFooter(string center, WorkbookTheme? theme = null)
+    {
+        var workbook = new Workbook("MultiLineFooter") { Theme = theme ?? WorkbookTheme.Office };
         var sheet = workbook.AddSheet("Sheet1");
         sheet.PageFooter = new WorksheetHeaderFooter("", center, "");
         var cell = Cell.FromValue(new TextValue("Hi"));

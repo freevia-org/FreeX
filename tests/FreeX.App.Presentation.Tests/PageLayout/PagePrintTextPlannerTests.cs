@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Tests.PageLayout;
@@ -40,6 +41,35 @@ public sealed class PagePrintTextPlannerTests
         PagePrintTextPlanner.ExpandHeaderFooterText(
             text, 3, 10, "Book.xlsx", "Sheet1", new DateTime(2026, 1, 1))
             .Should().Be(expected);
+    }
+
+    [Fact]
+    public void TokenizeSectionText_ResolvesThemeFontsAndTintedColors()
+    {
+        var theme = WorkbookTheme.Office.WithFonts("Heading Test", "Body Test")
+            .WithColor(WorkbookThemeColorSlot.Accent1, new CellColor(40, 80, 120));
+        var runs = PagePrintTextPlanner.TokenizeSectionText(
+            "&\"+\"Heading&\"-\"Body&K05+000Accent&K05+100Light&K05-100Dark&KFF0000Red",
+            1, 1, "Book", "", "Sheet", new DateTime(2026, 1, 1), theme);
+
+        runs.Select(run => run.Text).Should().Equal("Heading", "Body", "Accent", "Light", "Dark", "Red");
+        runs[0].FontName.Should().Be("Heading Test");
+        runs[1].FontName.Should().Be("Body Test");
+        runs[2].Color.Should().Be(new PresentationRgb(40, 80, 120));
+        runs[3].Color.Should().Be(new PresentationRgb(255, 255, 255));
+        runs[4].Color.Should().Be(new PresentationRgb(0, 0, 0));
+        runs[5].Color.Should().Be(new PresentationRgb(255, 0, 0));
+    }
+
+    [Fact]
+    public void TokenizeSectionText_ClampsThemeCodesAndPreservesEscapes()
+    {
+        var theme = WorkbookTheme.Office.WithColor(WorkbookThemeColorSlot.FollowedHyperlink, new CellColor(10, 20, 30));
+        var runs = PagePrintTextPlanner.TokenizeSectionText(
+            "&K99+999White&K00-999Black &&K05+000", 1, 1, "Book", "", "Sheet", new DateTime(2026, 1, 1), theme);
+        runs[0].Color.Should().Be(new PresentationRgb(255, 255, 255));
+        runs[1].Color.Should().Be(new PresentationRgb(0, 0, 0));
+        runs[1].Text.Should().Be("Black &K05+000");
     }
 
     [Fact]

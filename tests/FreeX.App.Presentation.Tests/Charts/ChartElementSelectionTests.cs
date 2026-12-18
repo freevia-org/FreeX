@@ -119,14 +119,31 @@ public sealed class ChartElementSelectionTests
     public void Click_on_axis_titles_selects_the_title_not_the_axis()
     {
         var (_, layout, map) = Build(ChartType.Column);
-        var plot = layout.PlotArea;
-        var bottom = layout.CategoryAxis!;
+        foreach (var kind in new[] { ChartElementKind.CategoryAxisTitle, ChartElementKind.ValueAxisTitle })
+        {
+            var element = new ChartElementRef(kind);
+            var bounds = map.GetHighlightBounds(element).Should().ContainSingle().Subject;
+            map.HitTest(bounds.Center).Should().Be(element);
+        }
+    }
 
-        // Bottom title is centered under the labels.
-        map.HitTest(new LayoutPoint(plot.Left + (plot.Width / 2), bottom.LinePosition + 4 + 14 + 2 + 6))
-            .Should().Be(new ChartElementRef(ChartElementKind.CategoryAxisTitle));
-        map.HitTest(new LayoutPoint(layout.ValueAxis!.LinePosition - 4 - 18 - 6, plot.Top + (plot.Height / 2)))
-            .Should().Be(new ChartElementRef(ChartElementKind.ValueAxisTitle));
+    [Fact]
+    public void Rotated_axis_titles_use_visible_bounds_for_selection()
+    {
+        var (_, _, map) = Build(ChartType.Column, chart =>
+        {
+            chart.XAxisTitleRotation = 5400000;
+            chart.YAxisTitleRotation = 0;
+        });
+
+        var category = new ChartElementRef(ChartElementKind.CategoryAxisTitle);
+        var value = new ChartElementRef(ChartElementKind.ValueAxisTitle);
+        var categoryBounds = map.GetHighlightBounds(category).Should().ContainSingle().Subject;
+        var valueBounds = map.GetHighlightBounds(value).Should().ContainSingle().Subject;
+        categoryBounds.Height.Should().BeGreaterThan(categoryBounds.Width);
+        valueBounds.Width.Should().BeGreaterThan(valueBounds.Height);
+        map.HitTest(categoryBounds.Center).Should().Be(category);
+        map.HitTest(valueBounds.Center).Should().Be(value);
     }
 
     [Fact]

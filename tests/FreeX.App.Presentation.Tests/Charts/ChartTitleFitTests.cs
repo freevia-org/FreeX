@@ -13,6 +13,34 @@ namespace FreeX.App.Presentation.Tests.Charts;
 /// </summary>
 public sealed class ChartTitleFitTests
 {
+    [Theory]
+    [InlineData(AxisSide.Left)]
+    [InlineData(AxisSide.Right)]
+    [InlineData(AxisSide.Top)]
+    [InlineData(AxisSide.Bottom)]
+    public void Rotated_axis_title_visible_bounds_stay_inside_chart(AxisSide side)
+    {
+        var plot = new Free.Shared.Drawing.LayoutRect(0, 0, 100, 100);
+        var axisPosition = side is AxisSide.Left or AxisSide.Top ? 0 : 100;
+        var placed = ChartAxisTitleStyle.Place(side, plot, axisPosition, 60, 16, 45, 10, null, 100, 100);
+        var (width, height) = ChartAxisTitleStyle.RotatedSize(60, 16, 45);
+
+        (placed.Center.X - width / 2).Should().BeGreaterThanOrEqualTo(0);
+        (placed.Center.Y - height / 2).Should().BeGreaterThanOrEqualTo(0);
+        (placed.Center.X + width / 2).Should().BeLessThanOrEqualTo(100);
+        (placed.Center.Y + height / 2).Should().BeLessThanOrEqualTo(100);
+    }
+
+    [Fact]
+    public void Automatic_title_with_less_than_two_margins_of_space_is_centered()
+    {
+        var plot = new Free.Shared.Drawing.LayoutRect(0, 0, 100, 100);
+        var placed = ChartAxisTitleStyle.Place(AxisSide.Bottom, plot, 100, 96, 95, 0, 10, null, 100, 100);
+
+        placed.Left.Should().BeApproximately(2, 1e-8);
+        placed.Top.Should().BeApproximately(2.5, 1e-8);
+    }
+
     [Fact]
     public void Title_that_already_fits_keeps_its_natural_font_size()
     {

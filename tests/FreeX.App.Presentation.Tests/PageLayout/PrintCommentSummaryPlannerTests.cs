@@ -59,6 +59,38 @@ public sealed class PrintCommentSummaryPlannerTests
     }
 
     [Fact]
+    public void BuildPages_PreservesLongCommentsAcrossPages()
+    {
+        var address = Address(1, 1);
+        var text = string.Join(" ", Enumerable.Repeat("review 👩‍💻 e\u0301", 60)) + "\r\nFinal reply";
+        var pages = PrintCommentSummaryPlanner.BuildPages(
+            new Dictionary<CellAddress, string> { [address] = text },
+            new Dictionary<CellAddress, ThreadedComment>(), 180, 20, 200, 55);
+
+        pages.Count.Should().BeGreaterThan(1);
+        var fragments = pages.SelectMany(page => page.Entries).ToArray();
+        fragments.Should().OnlyContain(entry => entry.Address == address && entry.Lines != null && entry.Lines.Count <= 3);
+        string.Concat(fragments.Select(entry => entry.Text)).Should().Be(text);
+        string.Join(" ", fragments.SelectMany(entry => entry.Lines!)).Should().Contain("Final reply");
+    }
+
+    [Fact]
+    public void BuildPages_ReservesSpaceForWrappedCommentsAtThePaperWidth()
+    {
+        var comments = Enumerable.Range(1, 5).ToDictionary(
+            row => Address((uint)row, 1),
+            _ => string.Join(" ", Enumerable.Repeat("word", 20)));
+        var threads = new Dictionary<CellAddress, ThreadedComment>();
+
+        var narrow = PrintCommentSummaryPlanner.BuildPages(comments, threads, 180, 20, 200, 55);
+        var wide = PrintCommentSummaryPlanner.BuildPages(comments, threads, 180, 20, 1600, 55);
+
+        narrow.Count.Should().BeGreaterThan(wide.Count);
+        narrow.SelectMany(page => page.Entries).Select(entry => entry.Address).Distinct()
+            .Should().Equal(wide.SelectMany(page => page.Entries).Select(entry => entry.Address).Distinct());
+    }
+
+    [Fact]
     public void BuildPages_ReturnsEmptyWhenNoPrintableCommentsExist()
     {
         PrintCommentSummaryPlanner.BuildPages(

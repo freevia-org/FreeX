@@ -589,3 +589,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Chart data tables now follow saved series display order, including bubble size columns and legend keys. Cached category charts show their numeric values in the table. Focused checks cover live and cached sources. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Print preview and PDF apply the cell-error print setting to actual error values, including newer errors such as #SPILL!. Literal text resembling an error remains visible. Focused checks cover all four print policies. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: Printed comment and drawing text truncation now preserves Unicode text elements, including emoji and combining marks. Focused regression cases and the full presentation suite pass. Native visual comparison remains open. No WPF tests ran.

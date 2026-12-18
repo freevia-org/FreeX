@@ -36,13 +36,13 @@ public static class ChartLegendTextStyle
     {
         if (width <= 0 || string.IsNullOrEmpty(label))
             return "";
-        // The layout derives the available width from rectangle coordinates. Subtraction can
-        // leave it a few floating-point units below the measured width of an exact fit.
+        // Layout derives available width by subtracting rectangle coordinates.
         const double layoutTolerance = 1e-6;
-        if (measurer.Measure(label, fontFamily, fontSize, bold, italic).Width <= width + layoutTolerance)
+        var fittingWidth = width + layoutTolerance;
+        if (measurer.Measure(label, fontFamily, fontSize, bold, italic).Width <= fittingWidth)
             return label;
         const string ellipsis = "…";
-        if (measurer.Measure(ellipsis, fontFamily, fontSize, bold, italic).Width > width)
+        if (measurer.Measure(ellipsis, fontFamily, fontSize, bold, italic).Width > fittingWidth)
             return "";
         var starts = StringInfo.ParseCombiningCharacters(label);
         var low = 0;
@@ -52,7 +52,7 @@ public static class ChartLegendTextStyle
             var count = (low + high + 1) / 2;
             var end = count == starts.Length ? label.Length : starts[count];
             var candidate = label[..end] + ellipsis;
-            if (measurer.Measure(candidate, fontFamily, fontSize, bold, italic).Width <= width)
+            if (measurer.Measure(candidate, fontFamily, fontSize, bold, italic).Width <= fittingWidth)
                 low = count;
             else
                 high = count - 1;

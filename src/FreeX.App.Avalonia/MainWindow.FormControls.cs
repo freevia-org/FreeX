@@ -204,9 +204,15 @@ internal sealed class FormControlVisual : Control
             _control,
             ToLayoutRect(rect),
             new LayoutPoint(point.X, point.Y),
-            rect.Width);
-        if (_control.Kind == FormControlKind.ListBox)
-            interaction = interaction with { ListItemIndex = _listFirstIndex + Math.Max(1, (int)Math.Floor(point.Y / (FormControlRenderPlanner.ListItemRowHeight * _zoom)) + 1) };
+            rect.Width,
+            _zoom,
+            _listFirstIndex);
+        if (_control.Kind == FormControlKind.ListBox &&
+            (_listItems is null || interaction.ListItemIndex < 1 || interaction.ListItemIndex > _listItems.Count))
+        {
+            e.Handled = true;
+            return;
+        }
         _clickCallback(_control, interaction);
         InvalidateVisual();
         e.Handled = true;
@@ -332,7 +338,19 @@ internal sealed class FormControlVisual : Control
     {
         context.DrawRectangle(BoxFill, BoxBorderPen, rect);
         var rowHeight = FormControlRenderPlanner.ListItemRowHeight * _zoom;
-        if (_listItems is null || rowHeight <= 0)
+        if (_listItems is not null && rowHeight > 0)
+        {
+            DrawListBoxItems(context, rect, rowHeight);
+        }
+
+        var rowPen = new Pen(new SolidColorBrush(Color.FromRgb(224, 224, 224)), 1);
+        foreach (var y in FormControlRenderPlanner.GetListRowSeparatorYCoordinates(ToLayoutRect(rect), _zoom))
+            context.DrawLine(rowPen, new Point(rect.Left + 1, y), new Point(rect.Right - 1, y));
+    }
+
+    private void DrawListBoxItems(DrawingContext context, Rect rect, double rowHeight)
+    {
+        if (_listItems is null)
             return;
 
         var visible = Math.Max(1, (int)Math.Floor(rect.Height / rowHeight));
