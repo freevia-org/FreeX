@@ -962,10 +962,30 @@ public sealed class TableContextualTabTests
             // A stale selection must never select an unrelated table.
             var replacement = TextDocument.CreateEmpty();
             replacement.Blocks.Add(Table.Create(3, 3));
+            var replacementTable = replacement.Blocks.OfType<Table>().Single();
             view.LoadDocument(replacement);
             view.SelectTable();
             Assert.NotNull(previous);
-            Assert.Equal(previous, view.SelectedCellRange);
+            Assert.Null(view.SelectedCellRange);
+            view.SetCellShading("#FF0000");
+            Assert.All(replacementTable.Rows.SelectMany(row => row.Cells), cell => Assert.Null(cell.ShadingColorHex));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Table_selection_cannot_format_a_table_replaced_in_the_shared_document()
+    {
+        await Session.Dispatch(() =>
+        {
+            var (view, index, _) = MakeTableView();
+            view.PlaceCaretInCell(index, 1, 1, 0, 0);
+            view.SelectTableRow();
+            Assert.NotNull(view.SelectedCellRange);
+            var replacement = Table.Create(3, 3);
+            view.Document.Blocks[index] = replacement;
+            Assert.Null(view.SelectedCellRange);
+            view.SetCellShading("#FF0000");
+            Assert.All(replacement.Rows.SelectMany(row => row.Cells), cell => Assert.Null(cell.ShadingColorHex));
         }, CancellationToken.None);
     }
 

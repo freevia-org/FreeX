@@ -223,6 +223,21 @@ public sealed partial class DocumentView : Control
     // under the pointer. Non-null only while a multi-cell selection is active.
     private (int TableBlock, int Row, int Col)? _cellBlockAnchor;
     private (int TableBlock, int Row, int Col)? _cellBlockFocus;
+    private Table? _cellBlockTable;
+
+    private void ClearCellBlockSelection()
+    {
+        _cellBlockAnchor = null;
+        _cellBlockFocus = null;
+        _cellBlockTable = null;
+        _ribbonSelectionTable = null;
+        _ribbonSelectionAnchor = null;
+        _ribbonSelectionFocus = null;
+    }
+
+    private bool IsCellBlockTableCurrent => _cellBlockAnchor is { } anchor
+        && anchor.TableBlock >= 0 && anchor.TableBlock < _doc.Blocks.Count
+        && _cellBlockTable is not null && ReferenceEquals(_doc.Blocks[anchor.TableBlock], _cellBlockTable);
 
     // ── AV-HFEDIT: in-region header/footer caret ──────────────────────────────────────────────────
     // Non-null when the caret is inside a rendered header or footer region. Stores which section
@@ -635,6 +650,7 @@ public sealed partial class DocumentView : Control
         _selectionAnchor = null;
         _cellCaret = null; // AV-TBL: clear cell state on document load
         _cellAnchor = null;
+        ClearCellBlockSelection();
         _outlineCollapse.Clear();
         _hfCaret = null; // AV-HFEDIT: clear header/footer caret on document load
         _selectedFloating = null; // AV-PICTAB: clear float selection on document load
@@ -666,6 +682,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal void RefreshFromSharedDocument()
     {
+        if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
+            ClearCellBlockSelection();
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
     }
@@ -3292,7 +3310,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
-            if (_cellBlockAnchor is not { } a || _cellBlockFocus is not { } f)
+            if (!IsCellBlockTableCurrent || _cellBlockAnchor is not { } a || _cellBlockFocus is not { } f)
                 return null;
             if (a.TableBlock != f.TableBlock)
                 return null;
@@ -3340,6 +3358,7 @@ public sealed partial class DocumentView : Control
         }
         _cellBlockAnchor = (tableBlock, anchorRow, anchorCol);
         _cellBlockFocus  = (tableBlock, focusRow,  focusCol);
+        _cellBlockTable = tableBlock >= 0 && tableBlock < _doc.Blocks.Count ? _doc.Blocks[tableBlock] as Table : null;
         // Clear single-cell text selection state to avoid ambiguity.
         _cellCaret  = null;
         _cellAnchor = null;
@@ -18586,6 +18605,8 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
+            ClearCellBlockSelection();
         var previousCellBlockSelection = SelectedCellRange;
         if (!TryHitTest(point, out var pos))
             return;
@@ -18609,6 +18630,8 @@ public sealed partial class DocumentView : Control
             // Different cell than where the drag started → activate block selection.
             _cellBlockAnchor = (anchor.TableBlock, anchor.Row, anchor.Col);
             _cellBlockFocus  = (focus.TableBlock,  focus.Row,  focus.Col);
+            _cellBlockTable = anchor.TableBlock >= 0 && anchor.TableBlock < _doc.Blocks.Count
+                ? _doc.Blocks[anchor.TableBlock] as Table : null;
             // BF4: clear single-cell caret/anchor so SelectedCellRange and CellCaretInfo are
             // never both non-null (mirrors SetCellBlockSelection invariant).
             _cellCaret  = null;
