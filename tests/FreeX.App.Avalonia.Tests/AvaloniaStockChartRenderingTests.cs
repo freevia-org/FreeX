@@ -84,6 +84,52 @@ public sealed class AvaloniaStockChartRenderingTests
     }
 
     [Fact]
+    public void DropLines_UsePriceAxisAndAuthoredStyle()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Stock,
+            ShowDropLines = true,
+            DropLineColor = new CellColor(210, 30, 45),
+            DropLineThickness = 2.5,
+            DropLineDashStyle = ChartLineDashStyle.Dash,
+        };
+
+        var line = RenderStock(chart, withPriceAxis: true).Children.OfType<Line>()
+            .Single(item => item.StrokeThickness == 2.5);
+        line.StartPoint.Should().Be(new Point(50, 50), "the secondary price axis crosses zero halfway up");
+        line.EndPoint.Should().Be(new Point(50, 60));
+        ((ISolidColorBrush)line.Stroke!).Color.Should().Be(Color.FromRgb(210, 30, 45));
+        line.StrokeDashArray.Should().Equal(4, 3);
+
+        chart.ShowDropLines = false;
+        RenderStock(chart, withPriceAxis: true).Children.OfType<Line>()
+            .Should().NotContain(item => item.StrokeThickness == 2.5);
+    }
+
+    [Fact]
+    public void PdfStockLines_IncludeAuthoredDropAndHighLowOverlays()
+    {
+        var drop = new CellColor(210, 30, 45);
+        var highLow = new CellColor(30, 170, 45);
+        var page = BuildStockPdf(new ChartModel
+        {
+            Type = ChartType.Stock,
+            ShowDropLines = true,
+            DropLineColor = drop,
+            DropLineThickness = 2.5,
+            DropLineDashStyle = ChartLineDashStyle.Dash,
+            ShowHighLowLines = true,
+            HighLowLineColor = highLow,
+            HighLowLineThickness = 3,
+            HighLowLineDashStyle = ChartLineDashStyle.Dot,
+        });
+        var lines = Flatten(page.Ops).OfType<PdfLine>().ToArray();
+        lines.Where(line => line.Color == ToPdfColor(drop)).Should().HaveCountGreaterThan(2);
+        lines.Where(line => line.Color == ToPdfColor(highLow)).Should().HaveCountGreaterThan(2);
+    }
+
+    [Fact]
     public Task StockDateCategories_UseCalendarPositionsAndUniformCategoryScaledCandles() =>
         Session.Dispatch(() =>
         {
@@ -191,12 +237,14 @@ public sealed class AvaloniaStockChartRenderingTests
         plottedOps.OfType<PdfStrokeRect>().Should().Contain(rectangle => rectangle.Color == ToPdfColor(border));
     }
 
-    private static Canvas RenderStock(ChartModel chart)
+    private static Canvas RenderStock(ChartModel chart, bool withPriceAxis = false)
     {
         var layout = new ChartLayout
         {
             Type = ChartType.Stock,
             PlotArea = new LayoutRect(0, 0, 100, 100),
+            ValueAxis = withPriceAxis ? Axis(-20, -10) : null,
+            SecondaryValueAxis = withPriceAxis ? Axis(-10, 10) : null,
             Series =
             [
                 new SeriesLayout
@@ -214,6 +262,14 @@ public sealed class AvaloniaStockChartRenderingTests
 
         return new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 100, 100);
     }
+
+    private static AxisLayout Axis(double min, double max) => new()
+    {
+        Side = AxisSide.Left,
+        Ticks = [],
+        Scale = AxisScale.CreateValueAxis(min, max, new PlotRect(0, 0, 100, 100),
+            AxisSide.Left, explicitMin: min, explicitMax: max),
+    };
 
     private static PdfContentPage BuildStockPdf(ChartModel chart)
     {
