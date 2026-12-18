@@ -31,8 +31,7 @@ namespace FreeX.App.Avalonia.Charts;
 /// </summary>
 public sealed class AvaloniaChartRenderer
 {
-    private const double ExcelDefaultMarkerSizePoints = 5;
-    private const double MarkerRadius = ExcelDefaultMarkerSizePoints * 2.0 / 3.0;
+    private const double MarkerRadius = ChartMarkerSizing.DefaultSizePoints * 2.0 / 3.0;
 
     /// <summary>
     /// Radius (DIP) of a marker whose Excel size (<c>&lt;c:marker&gt;&lt;c:size&gt;</c>, points) is
@@ -40,7 +39,7 @@ public sealed class AvaloniaChartRenderer
     /// 4/3 DIP, so size 5 (the default) is a 6.67 DIP wide marker. Match WPF's 1–30 point clamp.
     /// </summary>
     internal static double MarkerRadiusFor(double? markerSizePoints) =>
-        Math.Clamp(markerSizePoints ?? ExcelDefaultMarkerSizePoints, 1, 30) * 2.0 / 3.0;
+        ChartMarkerSizing.RadiusInDips(markerSizePoints);
     private const double AxisLabelFontSize = 10;
     private const double DefaultDataLabelFontSize = 10;
     private const double TickLength = 4;
