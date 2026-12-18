@@ -270,40 +270,42 @@ public sealed partial class DocumentView : Control
         _cellCaretParagraph = value is { } p && _cellCaretCell is { } currentCell ? ParagraphAt(currentCell, p.ParaIdx) : null;
     }
 
-    // A splice deliberately replaces paragraph objects. Reconcile only the splice we
-    // issued, and only while its original document, cell and placement still exist.
+    // A splice deliberately replaces paragraph objects. Stage the expected witness
+    // before Execute, because Changed subscribers can read the caret synchronously
+    // after Apply and before Execute returns.
     private void SpliceCellParagraphs(
         int block, int row, int col, int first, int count, IReadOnlyList<Paragraph> replacement)
     {
-        var witness = CaptureCellCaretWitness();
-        var oldCaret = _storedCellCaret;
-        var oldParagraph = _cellCaretParagraph;
-        _bus.Execute(new SpliceCellParagraphsCommand(block, row, col, first, count, replacement));
-        if (oldCaret is not { } caret || oldParagraph is null || _cellCaretInvalidated
-            || _storedCellCaret != oldCaret || !ReferenceEquals(_doc, witness.Document)
-            || !ReferenceEquals(_bus, witness.Bus) || _cellPlacementVersion != witness.PlacementVersion
-            || !ReferenceEquals(_cellCaretTable, witness.Table)
-            || block < 0 || block >= _doc.Blocks.Count || !ReferenceEquals(_doc.Blocks[block], witness.Table)
-            || !ReferenceEquals(CellAt(caret.TableBlock, caret.Row, caret.Col), witness.Cell)
-            || caret.TableBlock != block || caret.Row != row || caret.Col != col)
-            return;
+        if (IsStoredCellCaretCurrent && _storedCellCaret is { } caret
+            && caret.TableBlock == block && caret.Row == row && caret.Col == col
+            && _cellCaretCell is { } cell)
+        {
+            var at = Math.Clamp(first, 0, cell.Paragraphs.Count);
+            var removed = Math.Clamp(count, 0, cell.Paragraphs.Count - at);
+            var index = caret.ParaIdx;
+            Paragraph? expected;
+            if (index >= at && index < at + removed)
+            {
+                index = at;
+                expected = replacement.Count > 0 ? replacement[0] : null;
+            }
+            else
+            {
+                if (index >= at + removed)
+                    index += replacement.Count - removed;
+                expected = _cellCaretParagraph;
+            }
 
-        var index = caret.ParaIdx;
-        if (index >= first && index < first + count)
-        {
-            if (replacement.Count == 0 || !ReferenceEquals(ParagraphAt(witness.Cell!, first), replacement[0]))
-                return;
-            index = first;
-            _cellCaretParagraph = replacement[0];
+            if (expected is not null)
+            {
+                var staged = caret with { ParaIdx = index };
+                _storedCellCaret = staged;
+                _cellCaretParagraph = expected;
+                if (_cellAnchor == caret)
+                    _cellAnchor = staged;
+            }
         }
-        else
-        {
-            if (index >= first + count)
-                index += replacement.Count - count;
-            if (!ReferenceEquals(ParagraphAt(witness.Cell!, index), oldParagraph))
-                return;
-        }
-        _storedCellCaret = caret with { ParaIdx = index };
+        _bus.Execute(new SpliceCellParagraphsCommand(block, row, col, first, count, replacement));
     }
 
     private readonly record struct CellCaretWitness(

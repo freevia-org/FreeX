@@ -125,6 +125,34 @@ public sealed class CellCaretIdentityTests
     }, CancellationToken.None);
 
     [Fact]
+    public Task BackspaceMerge_StatusReadDuringChangePreservesCaret() => Session.Dispatch(() =>
+    {
+        var doc = TextDocument.CreateEmpty();
+        var table = Table.Create(1, 1);
+        var cell = table.Rows[0].Cells[0];
+        cell.Paragraphs[0].Runs.Add(new Run("one"));
+        cell.Paragraphs.Add(new Paragraph { Runs = { new Run("two") } });
+        doc.Blocks.Add(table);
+        var view = new DocumentView();
+        view.LoadDocument(doc);
+        view.PlaceCaretInCell(doc.Blocks.IndexOf(table), 0, 0, 1, 0);
+        var reads = 0;
+        view.DocumentChanged += () =>
+        {
+            _ = view.SelectedText;
+            reads++;
+        };
+
+        view.Backspace();
+        Assert.True(reads > 0);
+        Assert.Equal("onetwo", Assert.Single(cell.Paragraphs).PlainText);
+        Assert.Equal(0, view.CellCaretInfo!.Value.ParaIdx);
+        Assert.Equal(3, view.CellCaretInfo!.Value.Offset);
+        view.InsertText("!");
+        Assert.Equal("one!two", cell.PlainText);
+    }, CancellationToken.None);
+
+    [Fact]
     public Task SharedParagraphSplice_InvalidatesShiftedCaret() => Session.Dispatch(() =>
     {
         var doc = TextDocument.CreateEmpty();
