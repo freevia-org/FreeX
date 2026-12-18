@@ -13,6 +13,9 @@ public static class DeleteSheetPromptPlanner
     public static bool HasContent(Sheet sheet) =>
         sheet.IsChartsheet ||
         sheet.EnumerateCells().Any(entry => entry.Cell.HasFormula || entry.Cell.Value is not BlankValue) ||
+        // Notes and threaded comments can sit on blank cells and would be lost without a prompt.
+        sheet.Comments.Count > 0 ||
+        sheet.ThreadedComments.Count > 0 ||
         sheet.Charts.Count > 0 ||
         sheet.PivotTables.Count > 0 ||
         sheet.StructuredTables.Count > 0 ||
