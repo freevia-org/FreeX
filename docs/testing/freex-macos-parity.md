@@ -567,3 +567,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Paste Link now requests passwords for protected destination ranges, including transposed and grouped targets. The copied source remains read-only. Canceling a later sheet's prompt leaves all destinations unchanged. Focused shared checks passed 23/23 and Avalonia Paste Special checks 10/10. Native interaction remains open.
 
 - 2026-12-18: Worksheet and PDF chart markers share Excel’s five-point default and 1–30 point size limits. Legend labels retain their full text when coordinate rounding makes an exact-fit box fractionally smaller than its measured width. Focused checks cover marker dimensions and the imported chartsheet legend. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-18: AutoSum requests protected-range passwords for its planned total cells on each grouped sheet. Source cells remain read-only, and canceling a later prompt leaves all totals unchanged. Native interaction remains open. No WPF tests ran.

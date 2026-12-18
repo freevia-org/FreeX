@@ -4113,6 +4113,9 @@ public sealed partial class WorkbookSession : IDisposable
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
 
         var edits = plans.Select(plan => (plan.Target, Cell.FromFormula(plan.Formula))).ToArray();
+        if (AuthorizeProtectedEdit(edits.Select(edit => new GridRange(edit.Target, edit.Target))) is { } protectionFailure)
+            return protectionFailure;
+
         // Validate every destination before applying any totals, so a rejected cell leaves the
         // entire operation unchanged.
         foreach (var (target, cell) in edits)
