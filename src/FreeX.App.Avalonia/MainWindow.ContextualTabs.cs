@@ -63,9 +63,9 @@ public sealed partial class MainWindow
             ["Move Chart"] = () => RunGuarded(ShowMoveChartDialog),
 
             // --- Chart Format (chart.selected) — real handlers via SetChartLayoutCommand. ---
-            ["Chart Area Fill"] = () => RunGuarded(ShowChartShapeFillDialog),
-            ["Plot Area Fill"] = () => RunGuarded(ShowChartPlotAreaFillDialog),
-            ["Plot Area Border"] = () => RunGuarded(ShowChartShapeOutlineDialog),
+            ["Chart Area Fill"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.ChartAreaFill),
+            ["Plot Area Fill"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaFill),
+            ["Plot Area Border"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaBorder),
             // WPF routes both Series Color and Series Marker through the full per-series
             // fill/line/marker dialog. Keep the Avalonia route on the same shared planner-backed
             // dialog so Series Color can also edit the selected series, dash, marker, and size.

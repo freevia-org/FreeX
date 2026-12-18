@@ -15,6 +15,31 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartFormatValidationTests
 {
+    [Theory]
+    [InlineData("Chart Area Fill")]
+    [InlineData("Plot Area Fill")]
+    [InlineData("Plot Area Border")]
+    public Task AreaFormatting_UsesRepeatableWindowsQuickCommands(string name) => Run(async f =>
+    {
+        var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
+            .GetMethod("BuildContextualTabCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, null)!;
+        var before = f.Capture();
+        static FreeX.Core.Model.CellColor? Color(ChartModel chart, string command) => command switch
+        {
+            "Chart Area Fill" => chart.ChartAreaFillColor,
+            "Plot Area Fill" => chart.PlotAreaFillColor,
+            _ => chart.PlotAreaBorderColor
+        };
+        var first = ChartQuickFormatCycler.NextSeriesColor(Color(f.Chart, name));
+        commands[name]();
+        Color(f.Chart, name).Should().Be(first);
+        var second = ChartQuickFormatCycler.NextSeriesColor(first);
+        commands[name]();
+        Color(f.Chart, name).Should().Be(second);
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart => Color(chart, name).Should().Be(second));
+    });
+
     [Fact]
     public Task DataLabelPosition_OpensTheSameOwnedEditorAsWindows() => Run(async f =>
     {
