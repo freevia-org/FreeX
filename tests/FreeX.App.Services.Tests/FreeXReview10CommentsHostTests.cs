@@ -87,6 +87,26 @@ public sealed class FreeXReview10CommentsHostTests
         text.Should().NotContain("Unpinned note").And.NotContain("Outside selection");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BuildPdf_DisplayedCommentIncludesLinesBeyondTheInitialBox(bool legacy)
+    {
+        var workbook = new Workbook("Budget");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.PrintComments = WorksheetPrintComments.AsDisplayed;
+        var address = new CellAddress(sheet.Id, 2, 2);
+        sheet.Comments[address] = "First line\nSecond line\nThird line\nFourth line\nFinal line";
+        sheet.ShownComments.Add(address);
+        var plan = PlanSelectedRange(workbook, sheet);
+        var page = legacy
+            ? WorkbookPdfContentBuilder.BuildPage(workbook, plan, plan.PageRequests[0], new PortablePdfDocumentOptions())
+            : WorkbookPdfContentBuilder.BuildPageWithPageSetup(workbook, plan, plan.PageRequests[0]);
+
+        string.Join(" ", page.Ops.OfType<PdfText>().Select(op => op.Text))
+            .Should().Contain("Fourth line").And.Contain("Final line");
+    }
+
     [Fact]
     public void DraftQuality_OmitsDisplayedCommentFromRenderingAndPortableTextPreflight()
     {
