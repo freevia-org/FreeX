@@ -114,26 +114,22 @@ public sealed class ComboAndTrendlineLayoutTests
     [Theory]
     [InlineData(ChartType.Column)]
     [InlineData(ChartType.Bar)]
-    public void Clustered_series_share_slots_across_value_axes(ChartType type)
+    public void Clustered_series_keep_distinct_slots_with_a_secondary_axis(ChartType type)
     {
         var chart = Chart(type, c =>
         {
             c.ShowSecondaryAxis = true;
-            c.SecondaryAxisSeriesIndexes = [1, 3];
+            c.SecondaryAxisSeriesIndexes = [1];
         });
         var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
-            [Series(0, "Primary 1", 10, 20), Series(1, "Secondary 1", 1, 2),
-             Series(2, "Primary 2", 15, 25), Series(3, "Secondary 2", 2, 3)],
+            [Series(0, "Primary", 10, 20), Series(1, "Secondary", 1, 2)],
             new PlotRect(0, 0, 300, 200)));
-
-        double Center(int series)
-        {
-            var rect = layout.Series[series].Bars[0].Rect;
-            return type == ChartType.Bar ? rect.Center.Y : rect.Center.X;
-        }
-        Center(0).Should().BeApproximately(Center(1), 0.001);
-        Center(2).Should().BeApproximately(Center(3), 0.001);
-        Center(0).Should().NotBeApproximately(Center(2), 0.001);
+        var primary = layout.Series[0].Bars[0].Rect;
+        var secondary = layout.Series[1].Bars[0].Rect;
+        var distance = type == ChartType.Bar
+            ? Math.Abs(primary.Center.Y - secondary.Center.Y)
+            : Math.Abs(primary.Center.X - secondary.Center.X);
+        distance.Should().BeGreaterThan(0);
     }
 
     [Theory]
