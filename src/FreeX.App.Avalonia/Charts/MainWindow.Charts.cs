@@ -207,17 +207,23 @@ public sealed partial class MainWindow
     }
 
     private Control CreateSelectableChartContainer(
+        ChartModel chart, ChartLayout layout, Control visual, double width, double height,
+        IReadOnlyList<int>? sourcePointIndexes) =>
+        CreateSelectableChartContainerCore(chart, layout, visual, width, height, sourcePointIndexes, false);
+
+    private Control CreateSelectableChartContainerCore(
         ChartModel chart,
         ChartLayout layout,
         Control visual,
         double width,
         double height,
-        IReadOnlyList<int>? sourcePointIndexes)
+        IReadOnlyList<int>? sourcePointIndexes,
+        bool isChartsheet)
     {
         var selected = IsSelectedChart(chart);
         var pointLegend = ChartTypeSupport.IsPieFamily(chart.Type);
-        var chartWidth = Math.Max(1, chart.Width);
-        var chartHeight = Math.Max(1, chart.Height);
+        var chartWidth = Math.Max(1, isChartsheet ? width : chart.Width);
+        var chartHeight = Math.Max(1, isChartsheet ? height : chart.Height);
         var scale = width / chartWidth;
         var elementMap = ChartElementMapPlanner.Plan(chart, layout, chartWidth, chartHeight, ChartTextMeasurer)
             .WithSourcePointIndexes(sourcePointIndexes, pointLegend);
@@ -255,7 +261,7 @@ public sealed partial class MainWindow
         container.PointerMoved += (_, args) =>
         {
             var point = args.GetCurrentPoint(container).Position;
-            var kind = ResolveChartHoverDragKind(
+            var kind = isChartsheet ? ObjectDragKind.None : ResolveChartHoverDragKind(
                 selected,
                 new LayoutPoint(point.X, point.Y),
                 width,
@@ -297,7 +303,7 @@ public sealed partial class MainWindow
 
                 var handle = ResolveChartHoverDragKind(selected, new LayoutPoint(local.X, local.Y), width, height);
                 var isResizeHandle = handle is not (ObjectDragKind.None or ObjectDragKind.Move or ObjectDragKind.Rotate);
-                if (selected && (isResizeHandle || hit.IsChartArea) && TryBeginChartDrag(chart, container, args))
+                if (!isChartsheet && selected && (isResizeHandle || hit.IsChartArea) && TryBeginChartDrag(chart, container, args))
                 {
                     _selectedChartElement = null;
                     return;
@@ -311,11 +317,14 @@ public sealed partial class MainWindow
                     return;
                 }
 
-                // Pressing on a draggable element and moving repositions it (Excel); a plain click never moves.
+                // Selection rebuilds the chart visual. Capture the pointer after that rebuild.
+                if (!selected || (hit.IsChartArea ? selectedElement is not null : selectedElement != hit))
+                    SelectChartElement(chart, hit, elementMap);
+
+                // Pressing on a draggable element and moving repositions it; a plain click never moves.
                 if (args.ClickCount < 2)
                     TryBeginChartElementDrag(chart, elementMap, hit, localPoint, args, ChartResizeHandle.None, scale);
 
-                SelectChartElement(chart, hit, elementMap);
                 args.Handled = true;
             }
         };
@@ -328,7 +337,7 @@ public sealed partial class MainWindow
             }
         };
 
-        if (selected)
+        if (selected && !isChartsheet)
             WireChartDragMoveRelease(chart, container);
 
         container.Children.Add(ScaleChartVisual(visual, width, height, scale));
@@ -342,7 +351,7 @@ public sealed partial class MainWindow
             container.Children.Add(fieldButtons);
         if (selected && selectedElement is { } innerElement)
             container.Children.Add(ScaleChartVisual(CreateChartElementHighlight(elementMap, innerElement), width, height, scale));
-        else if (selected)
+        else if (selected && !isChartsheet)
             container.Children.Add(CreateChartSelectionAdorner(width, height));
 
         return container;
