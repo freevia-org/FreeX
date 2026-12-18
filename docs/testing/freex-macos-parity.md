@@ -601,3 +601,7 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-19: Cut with Values and Number Formats, Values and Source Formatting, and All Except Borders now updates dependent references and preserves the requested formatting across sheets. Session checks cover undo and redo. No WPF tests ran.
 
 - 2026-12-19: Cut with All Using Source Theme and All Merging Conditional Formats now moves references and rules across sheets, preserving destination rules for the merge option. Focused session checks cover same-sheet and cross-sheet moves and undo. No WPF tests ran.
+
+- 2026-12-19: Chart data tables reduce their font size for long headers before compressing columns, within the minimum font size limit. Avalonia aligns the table to the final plot width. Focused host checks passed 6/6 and the Skia clipboard legend-key check passed 1/1. Native visual comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia chart quick formatting for series width, dash and marker size follows the selected series or data point. With no series selected it continues to target the first series. Shipping host checks passed 3/3 with undo, redo and XLSX reopen, and shared chart editing checks passed 182/182. The Windows quick buttons still target the first series. Native comparison remains open. No WPF tests ran.

@@ -97,31 +97,36 @@ public static class ChartQuickFormatCycler
 
     /// <summary>
     /// Reads the first data series' (index 0) current format, or a fresh empty format if none is stored.
-    /// The quick Shape-Styles buttons always edit series 0.
+    /// Used when a quick command has no selected series.
     /// </summary>
-    public static ChartSeriesFormat ReadFirstSeriesFormat(ChartModel chart)
+    public static ChartSeriesFormat ReadFirstSeriesFormat(ChartModel chart) => ReadSeriesFormat(chart, 0);
+
+    public static ChartSeriesFormat ReadSeriesFormat(ChartModel chart, int seriesIndex)
     {
         ArgumentNullException.ThrowIfNull(chart);
         foreach (var format in chart.SeriesFormats)
         {
-            if (format.SeriesIndex == 0)
+            if (format.SeriesIndex == seriesIndex)
                 return format;
         }
 
-        return new ChartSeriesFormat(0);
+        return new ChartSeriesFormat(seriesIndex);
     }
 
     /// <summary>
-    /// Merges an updated series-0 format into the chart's series-format list (replacing or appending) and
+    /// Merges an updated series format into the chart's series-format list (replacing or appending) and
     /// returns the resulting list, so a quick dash/marker change preserves every other series.
     /// </summary>
-    public static IReadOnlyList<ChartSeriesFormat> MergeFirstSeriesFormat(ChartModel chart, ChartSeriesFormat updated)
+    public static IReadOnlyList<ChartSeriesFormat> MergeFirstSeriesFormat(ChartModel chart, ChartSeriesFormat updated) =>
+        MergeSeriesFormat(chart, updated with { SeriesIndex = 0 });
+
+    public static IReadOnlyList<ChartSeriesFormat> MergeSeriesFormat(ChartModel chart, ChartSeriesFormat updated)
     {
         ArgumentNullException.ThrowIfNull(chart);
         var formats = new List<ChartSeriesFormat>(chart.SeriesFormats);
         for (var index = 0; index < formats.Count; index++)
         {
-            if (formats[index].SeriesIndex == 0)
+            if (formats[index].SeriesIndex == updated.SeriesIndex)
             {
                 formats[index] = updated;
                 return formats;
