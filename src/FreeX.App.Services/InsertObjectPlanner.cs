@@ -8,12 +8,7 @@ public enum InsertObjectRendering
     /// <summary>The file is an image; embed its bytes directly as a picture (true visual content).</summary>
     EmbedImageAsPicture,
 
-    /// <summary>
-    /// The file is not an image; place a generated icon/label placeholder picture standing in for the
-    /// object. This is an honest placeholder — the original file's content is NOT embedded in the model,
-    /// because the Core model has no first-class OLE-object part. The placeholder carries the file name
-    /// (and, when linked, the source path) so the user can identify the object.
-    /// </summary>
+    /// <summary>A non-image file uses a labeled icon preview.</summary>
     IconPlaceholder
 }
 
@@ -25,13 +20,7 @@ public enum InsertObjectValidationError
     FileNotFound
 }
 
-/// <summary>
-/// A planned Insert ▸ Object placement. The UI shell turns this into the existing
-/// <c>InsertPictureCommand</c>: for <see cref="InsertObjectRendering.EmbedImageAsPicture"/> it reads the
-/// file bytes; for <see cref="InsertObjectRendering.IconPlaceholder"/> it renders a small icon bitmap
-/// labelled with <see cref="DisplayName"/>. <see cref="DisplayName"/> / <see cref="LinkPath"/> are
-/// suitable for the picture's title/alt-text so the placeholder is self-describing.
-/// </summary>
+/// <summary>File information and preview selection for an Insert Object operation.</summary>
 public sealed record InsertObjectPlan(
     InsertObjectRendering Rendering,
     string FilePath,
@@ -41,14 +30,9 @@ public sealed record InsertObjectPlan(
     string? LinkPath);
 
 /// <summary>
-/// Portable planner for Insert ▸ Object (create-from-file). It validates the chosen file and decides how
-/// to render it, keeping all the decision logic out of the UI so macOS inherits it.
-///
-/// HONESTY NOTE: the FreeX Core model has no editable embedded-OLE-object part (OLE XML is only preserved
-/// on XLSX round-trip, never created from the UI). True OLE embedding is therefore NOT implemented. This
-/// planner delivers the realistic subset: an image file is embedded as a real picture, and any other file
-/// becomes an icon/label placeholder picture (optionally "linked" — the link path is recorded on the
-/// placeholder for identification, but FreeX does not auto-refresh from the source).
+/// Validates Insert Object requests and selects a preview. Hosts can embed generic packages with
+/// image or icon previews. Linked images use the picture workflow. Other linked files use a
+/// labeled placeholder that records the source path.
 /// </summary>
 public static class InsertObjectPlanner
 {

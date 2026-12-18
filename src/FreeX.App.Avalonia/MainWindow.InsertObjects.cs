@@ -579,13 +579,8 @@ public sealed partial class MainWindow
         AvaloniaFilePickerTypeAdapter.CreateFileType("All Files", ["*.*"]);
 
     /// <summary>
-    /// Insert ▸ Object (create from file) — honest scope. The FreeX Core model has no editable embedded-OLE
-    /// part (OLE XML is only preserved on XLSX round-trip, never authored from the UI), so true OLE embedding
-    /// is NOT implemented. The realistic subset, decided by the portable <see cref="InsertObjectPlanner"/>:
-    /// an image file is embedded as a real picture; any other file is placed as an icon/label placeholder
-    /// picture carrying the file name (and, when "link" is chosen, the source path). The placeholder uses the
-    /// existing <see cref="FreeX.Core.Commands.InsertPictureCommand"/> rendering path, so it is selectable and
-    /// movable like other drawing objects. This method is only Avalonia chrome + platform glue.
+    /// Insert a generic embedded package with an image or labeled icon preview. Linked images use the
+    /// picture path. Other linked files retain a labeled placeholder with the source path.
     /// </summary>
     private async Task ShowInsertObjectDialogAsync()
     {
@@ -865,13 +860,15 @@ public sealed partial class MainWindow
         if (embeddedFile is not null)
         {
             // A package remains extractable even when its cached preview shows the image contents.
-            var preview = plan.Rendering == InsertObjectRendering.EmbedImageAsPicture
-                ? TryCreateEmbeddedImagePreview(embeddedFile.Bytes)
-                : null;
+            (byte[] Png, PictureInsertionSize Size)? preview =
+                plan.Rendering == InsertObjectRendering.EmbedImageAsPicture
+                    ? TryCreateEmbeddedImagePreview(embeddedFile.Bytes)
+                    : (imageBytes, new PictureInsertionSize(ObjectIconWidth, ObjectIconHeight));
             var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
                 .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
                     session.Workbook.GetSheet(id)!, new CellAddress(id, anchor.Row, anchor.Col),
-                    embeddedFile.FileName, path, embeddedFile.Bytes, preview?.Png, preview?.Size)).ToArray();
+                    embeddedFile.FileName, path, embeddedFile.Bytes, preview?.Png, preview?.Size,
+                    displayAsIcon: plan.Rendering != InsertObjectRendering.EmbedImageAsPicture)).ToArray();
             command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
         }
         else
