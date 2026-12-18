@@ -2151,9 +2151,7 @@ public sealed class AvaloniaChartRenderer
                 RenderTransform = new RotateTransform(rotation),
             };
             title.Measure(Size.Infinity);
-            var gap = horizontal
-                ? Math.Max(TickLength + 1 + categoryGapExtra + MeasureHorizontalAxisLabelOutwardExtent(axis) + 2, groupExtent + 2)
-                : Math.Max(TickLength + 1 + categoryGapExtra + MeasureVerticalAxisLabelOutwardExtent(axis, isSecondary) + 2, groupExtent + 2);
+            var gap = ChartAxisTitleStyle.OutwardGap(_chart, axis, new AvaloniaTextMeasurer(), isSecondary, categoryAxis);
             var manual = isSecondary ? _chart.SecondaryAxisTitleLayout : horizontal ? _chart.XAxisTitleLayout : _chart.YAxisTitleLayout;
             var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition,
                 title.DesiredSize.Width, title.DesiredSize.Height, rotation, gap, manual, _canvasWidth, _canvasHeight);
