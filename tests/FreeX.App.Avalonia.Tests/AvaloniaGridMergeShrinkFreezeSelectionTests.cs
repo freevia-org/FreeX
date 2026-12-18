@@ -95,7 +95,7 @@ public sealed class AvaloniaGridMergeShrinkFreezeSelectionTests
         var source = MainWindowSource();
 
         source.Should().Contain(
-            "if (style?.ShrinkToFit == true && textWrapping != TextWrapping.Wrap && !isFillAlign)",
+            "if (style?.ShrinkToFit == true && effectiveTextWrapping != TextWrapping.Wrap && !isFillAlign)",
             "Shrink to fit is disabled for wrapping and Fill alignment");
         source.Should().Contain("adjustedFontSize = ResolveShrinkToFitFontSize(effectiveText, fontWeight, fontStyle, adjustedFontSize, availableWidth, fontFamily);");
     }

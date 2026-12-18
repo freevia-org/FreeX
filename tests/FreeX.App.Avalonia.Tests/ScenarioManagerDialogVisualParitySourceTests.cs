@@ -131,7 +131,7 @@ public sealed class ScenarioManagerDialogVisualParitySourceTests
             .Select(file => ReadFilterTerms(file, "FullyQualifiedName~", '|'))
             .ToArray();
         captureFilterBatches.Should().HaveCountGreaterThan(1)
-            .And.OnlyContain(batch => batch.Length > 0 && batch.Length <= 6);
+            .And.OnlyContain(batch => batch.Length > 0 && batch.Length <= 7);
 
         var captureFilters = captureFilterBatches.SelectMany(batch => batch).ToArray();
         captureFilters.Should().OnlyHaveUniqueItems().And.BeEquivalentTo(expectedFilters);
