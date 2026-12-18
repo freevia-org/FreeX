@@ -20,6 +20,9 @@ public sealed class OleObjectDeleteTests
         bytes.Should().Equal(source);
         OlePackagePayloadBuilder.TryExtract(null, out _, out _).Should().BeFalse();
         OlePackagePayloadBuilder.TryExtract([1, 2, 3], out _, out _).Should().BeFalse();
+        var damaged = new byte[512];
+        new byte[] { 0xD0, 0xCF, 0x11, 0xE0, 0xA1, 0xB1, 0x1A, 0xE1 }.CopyTo(damaged, 0);
+        OlePackagePayloadBuilder.TryExtract(damaged, out _, out _).Should().BeFalse();
     }
 
     [Fact]

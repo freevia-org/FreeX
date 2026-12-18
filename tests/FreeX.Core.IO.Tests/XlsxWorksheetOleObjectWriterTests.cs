@@ -90,6 +90,36 @@ public sealed class XlsxWorksheetOleObjectWriterTests
         loadedOle.PreviewImageBytes.Should().Equal(PreviewPng);
         loadedOle.FileName.Should().Be("sample.dat");
         loadedOle.IsSourceLoaded.Should().BeTrue();
+        loadedOle.EmbeddedPackageBytes.Should().BeNull("imported payloads are read on demand");
+        XlsxFileAdapter.TryReadOlePackage(loaded, loadedOle, out var loadedPayload).Should().BeTrue();
+        OlePackagePayloadBuilder.TryExtract(loadedPayload, out var loadedName, out var loadedFile).Should().BeTrue();
+        loadedName.Should().Be("sample.dat");
+        loadedFile.Should().Equal(sourceFile);
+        loadedOle.IsLinked = true;
+        XlsxFileAdapter.TryReadOlePackage(loaded, loadedOle, out _).Should().BeFalse();
+        loadedOle.IsLinked = false;
+        loadedOle.ProgId = "Word.Document.12";
+        XlsxFileAdapter.TryReadOlePackage(loaded, loadedOle, out _).Should().BeFalse();
+        loadedOle.ProgId = OlePackagePayloadBuilder.ProgId;
+
+        new DuplicateSheetCommand(loaded.GetSheetAt(0).Id, "Copy").Apply(new TestCommandContext(loaded)).Success.Should().BeTrue();
+        var copiedOle = loaded.GetSheetAt(1).OleObjects.Should().ContainSingle().Subject;
+        XlsxFileAdapter.TryReadOlePackage(loaded, copiedOle, out var copiedPayload).Should().BeTrue();
+        copiedPayload.Should().Equal(loadedPayload!);
+
+        loaded.GetSheetAt(0).SetCell(new CellAddress(loaded.GetSheetAt(0).Id, 1, 1), new TextValue("edited"));
+        using var resaved = new MemoryStream();
+        adapter.Save(loaded, resaved);
+        resaved.Position = 0;
+        var reloadedBook = adapter.Load(resaved);
+        var reloaded = reloadedBook.GetSheetAt(0).OleObjects.Should().ContainSingle().Subject;
+        XlsxFileAdapter.TryReadOlePackage(reloadedBook, reloaded, out var reloadedPayload).Should().BeTrue();
+        reloadedPayload.Should().Equal(loadedPayload!);
+        OlePackagePayloadBuilder.TryExtract(reloadedPayload, out _, out var reloadedFile).Should().BeTrue();
+        reloadedFile.Should().Equal(sourceFile);
+        var reloadedCopy = reloadedBook.GetSheetAt(1).OleObjects.Should().ContainSingle().Subject;
+        XlsxFileAdapter.TryReadOlePackage(reloadedBook, reloadedCopy, out var copiedReloadedPayload).Should().BeTrue();
+        copiedReloadedPayload.Should().Equal(loadedPayload!);
     }
 
     [Fact]

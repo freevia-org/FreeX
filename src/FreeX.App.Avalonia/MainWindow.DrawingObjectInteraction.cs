@@ -73,11 +73,15 @@ public sealed partial class MainWindow
         return null;
     }
 
-    private byte[]? GetSelectedEmbeddedPackage() =>
+    private OleObjectModel? GetSelectedOlePackage() =>
         _selectedDrawingObjectKind == SelectionPaneObjectKind.OleObject && _selectedDrawingObjectId is { } id
-            ? _session.ActiveSheet.OleObjects.FirstOrDefault(item => item.Id == id &&
-                string.Equals(item.ProgId, FreeX.Core.IO.OlePackagePayloadBuilder.ProgId, StringComparison.OrdinalIgnoreCase))?.EmbeddedPackageBytes
+            ? _session.ActiveSheet.OleObjects.FirstOrDefault(item => item.Id == id && !item.IsLinked &&
+                string.Equals(item.ProgId, FreeX.Core.IO.OlePackagePayloadBuilder.ProgId, StringComparison.OrdinalIgnoreCase))
             : null;
+
+    private byte[]? GetSelectedEmbeddedPackage() =>
+        GetSelectedOlePackage() is { } item && FreeX.Core.IO.XlsxFileAdapter.TryReadOlePackage(_session.Workbook, item, out var payload)
+            ? payload : null;
 
     private async Task SaveEmbeddedFileAsync(PictureEmbeddedFile file)
     {
@@ -184,7 +188,8 @@ public sealed partial class MainWindow
         if (kind == SelectionPaneObjectKind.OleObject)
         {
             var items = new List<RibbonMenuItem>();
-            if (GetSelectedEmbeddedPackage() is not null)
+            if (GetSelectedOlePackage() is { } item && (item.EmbeddedPackageBytes is { Length: > 0 } ||
+                item.IsSourceLoaded || item.SourceObjectForClone is not null || item.SourceCapsule is not null))
                 items.Add(new RibbonMenuItem(UiText.Get("WfInsertObject_SaveEmbeddedFile"), CommandId: new RibbonCommandId(SaveEmbeddedFileCommandId)));
             items.Add(new RibbonMenuItem(UiText.Get("InsertLoc_DeleteButton"), CommandId: new RibbonCommandId(nameof(WorksheetContextMenuAction.DeleteObject))));
             BuildWorksheetContextMenu(new RibbonMenu(items), DispatchDrawingObjectContextMenuCommand).Open(anchor);
@@ -277,9 +282,14 @@ public sealed partial class MainWindow
             if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } pictureId &&
                 _session.ActiveSheet.Pictures.FirstOrDefault(picture => picture.Id == pictureId)?.EmbeddedFile is { } file)
                 RunGuarded(() => SaveEmbeddedFileAsync(file));
-            else if (GetSelectedEmbeddedPackage() is { } package &&
-                FreeX.Core.IO.OlePackagePayloadBuilder.TryExtract(package, out var name, out var bytes))
-                RunGuarded(() => SaveEmbeddedFileAsync(new PictureEmbeddedFile(name, bytes)));
+            else if (GetSelectedOlePackage() is not null)
+            {
+                if (GetSelectedEmbeddedPackage() is { } package &&
+                    FreeX.Core.IO.OlePackagePayloadBuilder.TryExtract(package, out var name, out var bytes))
+                    RunGuarded(() => SaveEmbeddedFileAsync(new PictureEmbeddedFile(name, bytes)));
+                else
+                    ShowEditIssue(UiText.Get("WfInsertObject_ErrorGeneric"));
+            }
             return;
         }
         if (commandId.Value == OpenDrawingHyperlinkCommandId)
