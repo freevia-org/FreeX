@@ -114,17 +114,19 @@ public static class QuickAnalysisModelBuilder
     /// </summary>
     private static IReadOnlyList<QuickAnalysisSuggestion> BuildTotals(QuickAnalysisSelectionDescription selection)
     {
-        if (!selection.HasNumericColumn || !selection.HasDataRows || !selection.CanWriteAdjacentColumn)
+        if (!selection.HasNumericColumn || !selection.HasDataRows)
             return [];
 
-        var suggestions = QuickAnalysisCatalog.BuildSuggestions(
-            QuickAnalysisCommand.Sum,
-            QuickAnalysisCommand.Average,
-            QuickAnalysisCommand.Count,
-            QuickAnalysisCommand.PercentTotal,
-            QuickAnalysisCommand.RunningTotal).ToList();
+        var suggestions = selection.CanWriteAdjacentColumn
+            ? QuickAnalysisCatalog.BuildSuggestions(
+                QuickAnalysisCommand.Sum,
+                QuickAnalysisCommand.Average,
+                QuickAnalysisCommand.Count,
+                QuickAnalysisCommand.PercentTotal,
+                QuickAnalysisCommand.RunningTotal).ToList()
+            : new List<QuickAnalysisSuggestion>();
 
-        if (selection.NumericColumnCount > 1)
+        if (selection.NumericColumnCount > 1 && selection.Range.End.Row < CellAddress.MaxRow)
         {
             suggestions.Add(QuickAnalysisCatalog.BuildSuggestion("total.sum.row"));
             suggestions.Add(QuickAnalysisCatalog.BuildSuggestion("total.average.row"));

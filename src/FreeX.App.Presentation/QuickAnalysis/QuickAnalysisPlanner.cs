@@ -37,7 +37,7 @@ public static class QuickAnalysisPlanner
     {
         ArgumentNullException.ThrowIfNull(item);
 
-        var previewRange = BuildPreviewRange(selection, item.PreviewKind);
+        var previewRange = BuildPreviewRange(selection, item.PreviewKind, item.Route.TotalOrientation);
 
         return new QuickAnalysisDisplayHoverPreview(
             previewRange,
@@ -48,8 +48,18 @@ public static class QuickAnalysisPlanner
             item.PreviewVisual);
     }
 
-    public static GridRange BuildPreviewRange(GridRange selection, QuickAnalysisPreviewKind previewKind)
+    public static GridRange BuildPreviewRange(GridRange selection, QuickAnalysisPreviewKind previewKind,
+        QuickAnalysisTotalOrientation orientation = QuickAnalysisTotalOrientation.Column)
     {
+        if (previewKind == QuickAnalysisPreviewKind.Total && orientation == QuickAnalysisTotalOrientation.Row)
+        {
+            if (selection.End.Row >= CellAddress.MaxRow)
+                return selection;
+            return new GridRange(
+                new CellAddress(selection.Start.Sheet, selection.End.Row + 1, selection.Start.Col),
+                new CellAddress(selection.Start.Sheet, selection.End.Row + 1, selection.End.Col));
+        }
+
         if (previewKind is not (QuickAnalysisPreviewKind.Total or QuickAnalysisPreviewKind.Sparkline) ||
             selection.End.Col >= CellAddress.MaxCol)
         {

@@ -1584,6 +1584,15 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
+        // Prompt only for the cells that receive formulas. Source cells remain read-only,
+        // and every destination is authorized before the single undoable edit begins.
+        if (AuthorizeProtectedEdit(allEdits.Select(edit => new GridRange(edit.Address, edit.Address)), grouped: false) is { } protectionFailure)
+        {
+            return new QuickAnalysisWorkbookOperationResult(
+                protectionFailure, QuickAnalysisWorkbookOperationFailure.CommandFailed,
+                0, selectedRange, null, title);
+        }
+
         var result = ExecuteRepeatableCommandPreservingSelection(
             () => new EditCellsCommand(ActiveSheet.Id, allEdits));
         if (!result.Success || result.IsNoOp)
@@ -1599,7 +1608,9 @@ public sealed partial class WorkbookSession : IDisposable
                 title);
         }
 
-        var selectedCell = new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
+        var selectedCell = operation.Route.TotalOrientation == QuickAnalysisTotalOrientation.Row
+            ? new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row + 1, selectedRange.End.Col)
+            : new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
         SelectCell(selectedCell);
         return new QuickAnalysisWorkbookOperationResult(
             result,

@@ -158,7 +158,7 @@ public static class QuickAnalysisHostOperationPlanner
         edits = operation.TotalFormulaKind switch
         {
             QuickAnalysisTotalFormulaKind.Aggregate when !string.IsNullOrWhiteSpace(operation.TotalFunction) =>
-                QuickAnalysisTotalsPlanner.BuildAggregateEdits(range, operation.TotalFunction),
+                QuickAnalysisTotalsPlanner.BuildAggregateEdits(range, operation.TotalFunction, operation.Route.TotalOrientation),
             QuickAnalysisTotalFormulaKind.PercentTotal =>
                 QuickAnalysisTotalsPlanner.BuildPercentTotalEdits(range),
             QuickAnalysisTotalFormulaKind.RunningTotal =>

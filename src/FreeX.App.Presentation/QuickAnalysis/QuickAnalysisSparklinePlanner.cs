@@ -34,25 +34,7 @@ public static class QuickAnalysisSparklinePlanner
         IReadOnlyList<QuickAnalysisColumnKind>? columnKinds = null,
         int? allocatedGroupId = null)
     {
-        if (range.ColCount < 2)
-            return [];
-
-        var firstDataColumn = range.Start.Col;
-        var lastDataColumn = range.End.Col;
-        if (columnKinds is { Count: > 0 })
-        {
-            var numericColumns = columnKinds
-                .Select((columnKind, offset) => (columnKind, offset))
-                .Where(entry => entry.columnKind == QuickAnalysisColumnKind.Numeric)
-                .Select(entry => entry.offset)
-                .ToArray();
-            if (numericColumns.Length < 2)
-                return [];
-
-            firstDataColumn = range.Start.Col + (uint)numericColumns[0];
-            lastDataColumn = range.Start.Col + (uint)numericColumns[^1];
-        }
-        if (lastDataColumn <= firstDataColumn)
+        if (!TryGetDataColumns(range, columnKinds, out var firstDataColumn, out var lastDataColumn))
             return [];
 
         var targetCol = range.End.Col + 1;
@@ -82,4 +64,30 @@ public static class QuickAnalysisSparklinePlanner
 
         return commands;
     }
+    /// <summary>Resolves the same source columns for insertion and its hover preview.</summary>
+    public static bool TryGetDataColumns(
+        GridRange range, IReadOnlyList<QuickAnalysisColumnKind>? columnKinds,
+        out uint firstDataColumn, out uint lastDataColumn)
+    {
+        firstDataColumn = range.Start.Col;
+        lastDataColumn = range.End.Col;
+        if (range.ColCount < 2)
+            return false;
+
+        if (columnKinds is { Count: > 0 })
+        {
+            var numericColumns = columnKinds
+                .Select((columnKind, offset) => (columnKind, offset))
+                .Where(entry => entry.columnKind == QuickAnalysisColumnKind.Numeric)
+                .Select(entry => entry.offset)
+                .ToArray();
+            if (numericColumns.Length < 2)
+                return false;
+
+            firstDataColumn = range.Start.Col + (uint)numericColumns[0];
+            lastDataColumn = range.Start.Col + (uint)numericColumns[^1];
+        }
+        return lastDataColumn > firstDataColumn;
+    }
+
 }
