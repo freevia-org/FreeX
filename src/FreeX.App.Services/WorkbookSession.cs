@@ -8617,6 +8617,12 @@ public sealed partial class WorkbookSession : IDisposable
         // Operations, Skip Blanks, Formats-only) still falls back to the legacy copy+clear
         // behaviour below, which does not fix up references either direction.
         var isPlainPaste = mode == PasteCellsMode.All && options == default;
+        // Within one workbook the source theme is already the workbook theme. A move also
+        // retains existing destination conditional-format rules when merging rules.
+        var isFullMove = isPlainPaste ||
+            mode == PasteCellsMode.All && !options.Transpose &&
+            options.Operation == PasteSpecialOperation.None && !options.SkipBlanks &&
+            options.ContentKind is PasteSpecialContentKind.AllUsingSourceTheme or PasteSpecialContentKind.AllMergingConditionalFormats;
         var isPasteSpecialValuesOnly = mode == PasteCellsMode.Values && options == default;
         var isPasteSpecialFormulasOnly = mode == PasteCellsMode.Formulas && options == default;
         var isPasteSpecialFormulasAndNumberFormats =
@@ -8635,7 +8641,7 @@ public sealed partial class WorkbookSession : IDisposable
                 _ => (CutPasteFinalizeKind?)null
             }
             : null;
-        if (!isPlainPaste &&
+        if (!isFullMove &&
             !isPasteSpecialValuesOnly &&
             !isPasteSpecialFormulasOnly &&
             !isPasteSpecialFormulasAndNumberFormats && formatVariant is null)
@@ -8658,7 +8664,7 @@ public sealed partial class WorkbookSession : IDisposable
         // Paste Special uses the same move across sheets and restores formatting on the
         // destination sheet after the reference fixup.
 
-        if (isPlainPaste)
+        if (isFullMove)
         {
             command = new MoveRangeCommand(clipboard.SourceRange.Start.Sheet, clipboard.SourceRange, destination);
             return true;
