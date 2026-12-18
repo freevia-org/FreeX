@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     // Persisting across recalcs is intentionally out of scope for v1.
     private readonly List<FormulaTraceArrow> _formulaTraceArrows = new();
 
-    private void TraceFormulaPrecedents() => TraceFormulaPrecedentsForCell(_session.ActiveCell);
+    private void TraceFormulaPrecedents() => TraceFormulaPrecedentsForCell(_session.SelectedRange.Start);
 
     private void TraceFormulaPrecedentsForCell(CellAddress activeCell)
     {
@@ -49,7 +49,7 @@ public sealed partial class MainWindow
     private void TraceFormulaDependents()
     {
         var workbook = _session.Workbook;
-        var activeCell = _session.ActiveCell;
+        var activeCell = _session.SelectedRange.Start;
         var added = FormulaTraceArrowPlanner.GetNextDependentTraceArrows(workbook, activeCell, _formulaTraceArrows);
 
         if (added.Count == 0)
