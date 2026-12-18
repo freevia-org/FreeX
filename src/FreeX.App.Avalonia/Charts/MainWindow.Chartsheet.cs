@@ -1,7 +1,6 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
-using Avalonia.Input;
 using Avalonia.Media;
 
 using FreeX.App.Avalonia.Charts;
@@ -94,37 +93,13 @@ public sealed partial class MainWindow
         request = FreeX.App.Services.ChartRangeDataLabelResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
         try
         {
-            var visual = AvaloniaChartVisualFactory.Render(chart, request, _session.Workbook.Theme, width, height).Canvas;
-            var container = new AvaloniaGrid
-            {
-                Width = width,
-                Height = height,
-                Background = Brushes.Transparent,
-            };
-            container.Children.Add(visual);
-            if (BuildPivotChartFieldButtonOverlay(chart) is { } fieldButtons)
-                container.Children.Add(fieldButtons);
-            return container;
+            var rendered = AvaloniaChartVisualFactory.Render(chart, request, _session.Workbook.Theme, width, height);
+            return CreateSelectableChartContainerCore(chart, rendered.Layout, rendered.Canvas, width, height,
+                request.SourcePointIndexes, isChartsheet: true);
         }
         catch (NotSupportedException)
         {
             return null;
-        }
-    }
-
-    private void SelectChartsheetChart(ChartModel chart, PointerPressedEventArgs args, Control anchor)
-    {
-        var point = args.GetCurrentPoint(anchor);
-        if (point.Properties.IsRightButtonPressed)
-        {
-            HandleChartPointerContext(chart, anchor, args);
-            return;
-        }
-
-        if (point.Properties.IsLeftButtonPressed)
-        {
-            SelectChart(chart);
-            args.Handled = true;
         }
     }
 
@@ -152,7 +127,6 @@ public sealed partial class MainWindow
 
             if (chart is not null)
             {
-                PointerPressed += (_, args) => _owner.SelectChartsheetChart(chart, args, this);
                 owner._sheetScrollViewer.SizeChanged += OnViewportSizeChanged;
                 DetachedFromVisualTree += (_, _) => owner._sheetScrollViewer.SizeChanged -= OnViewportSizeChanged;
             }
