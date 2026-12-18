@@ -119,14 +119,12 @@ public sealed class ChartElementSelectionTests
     public void Click_on_axis_titles_selects_the_title_not_the_axis()
     {
         var (_, layout, map) = Build(ChartType.Column);
-        var plot = layout.PlotArea;
-        var bottom = layout.CategoryAxis!;
-
-        // Bottom title is centered under the labels.
-        map.HitTest(new LayoutPoint(plot.Left + (plot.Width / 2), bottom.LinePosition + 4 + 14 + 2 + 6))
-            .Should().Be(new ChartElementRef(ChartElementKind.CategoryAxisTitle));
-        map.HitTest(new LayoutPoint(layout.ValueAxis!.LinePosition - 4 - 18 - 6, plot.Top + (plot.Height / 2)))
-            .Should().Be(new ChartElementRef(ChartElementKind.ValueAxisTitle));
+        foreach (var kind in new[] { ChartElementKind.CategoryAxisTitle, ChartElementKind.ValueAxisTitle })
+        {
+            var element = new ChartElementRef(kind);
+            var bounds = map.GetHighlightBounds(element).Should().ContainSingle().Subject;
+            map.HitTest(bounds.Center).Should().Be(element);
+        }
     }
 
     [Fact]
