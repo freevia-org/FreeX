@@ -233,7 +233,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
                 }
             }
 
-            if (RewriteTextBoxVisualProperties(textBoxElement, textBox, drawingNs))
+            if (RewriteTextBoxVisualProperties(textBoxElement, textBox, drawingNs, bindTextRelationship, textRelationshipsMatch))
                 changed = true;
         }
 
@@ -414,11 +414,15 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// keeps the edit instead of silently replaying the original source text. Returns true when the
     /// XML was modified.
     /// </summary>
-    private static bool RewriteTextBoxVisualProperties(XElement textBoxElement, TextBoxModel textBox, XNamespace drawingNs)
+    private static bool RewriteTextBoxVisualProperties(XElement textBoxElement, TextBoxModel textBox, XNamespace drawingNs,
+        Func<DrawingObjectHyperlink, string> bindTextHyperlink, Func<DrawingShapeTextDocument, bool> textRelationshipsMatch)
     {
         var changed = RewriteShapeAltTextAndTitle(textBoxElement, textBox.AltText, textBox.Title);
 
-        if (RewriteDrawingTextBody(textBoxElement, textBox.Text ?? "", drawingNs)) changed = true;
+        if (textBox.SourceTextDocument is { } source
+            ? RewriteShapeRichText(textBoxElement, source, source, drawingNs, bindTextHyperlink, textRelationshipsMatch,
+                textBox.Text ?? "", textBox.SourceTextEdits)
+            : RewriteDrawingTextBody(textBoxElement, textBox.Text ?? "", drawingNs)) changed = true;
         return changed;
     }
 
@@ -485,10 +489,11 @@ internal static class XlsxSourceDrawingGeometryRewriter
     }
 
     private static bool RewriteShapeRichText(XElement shapeElement, DrawingShapeTextDocument document, DrawingShapeTextDocument? originalDocument, XNamespace drawingNs,
-        Func<DrawingObjectHyperlink, string> bindTextRelationship, Func<DrawingShapeTextDocument, bool> textRelationshipsMatch)
+        Func<DrawingObjectHyperlink, string> bindTextRelationship, Func<DrawingShapeTextDocument, bool> textRelationshipsMatch,
+        string? editedPlainText = null, IReadOnlyList<string>? textEdits = null)
     {
         var existing = shapeElement.Element(SpreadsheetDrawingNs + "txBody");
-        var candidate = XlsxShapeTextDocumentCodec.Write(document, allowSourceRelationships: true);
+        var candidate = CreateCandidate(allowSourceRelationships: true);
         // Insets can have changed on a previous save while the immutable rich-text source
         // snapshot still reflects the original body. The current body properties belong to
         // the live drawing, not the paragraph snapshot.
@@ -533,8 +538,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
                         !known.ContainsKey(candidateAttributes[index].Value))
                         (opaqueRelationshipValues ??= [])[index] = currentAttributes[index].Value;
         }
-        candidate = XlsxShapeTextDocumentCodec.Write(document, allowSourceRelationships: false, bindTextRelationship,
-            preserveOpaqueRelationships: sameSource);
+        candidate = CreateCandidate(allowSourceRelationships: false, preserveOpaqueRelationships: sameSource);
         if (existing?.Element(drawingNs + "bodyPr") is { } properties &&
             candidate.Element(drawingNs + "bodyPr") is { } replacementProperties)
             replacementProperties.ReplaceWith(new XElement(properties));
@@ -547,6 +551,21 @@ internal static class XlsxSourceDrawingGeometryRewriter
         else if (shapeElement.Element(SpreadsheetDrawingNs + "extLst") is { } extension) extension.AddBeforeSelf(candidate);
         else shapeElement.Add(candidate);
         return true;
+
+        XElement CreateCandidate(bool allowSourceRelationships, bool preserveOpaqueRelationships = false)
+        {
+            var body = XlsxShapeTextDocumentCodec.Write(document, allowSourceRelationships,
+                bindTextRelationship, preserveOpaqueRelationships);
+            // Replay the actual edits against the authored body. The immutable edit list
+            // is restored by undo and survives package rebasing after a save.
+            if (textEdits is not null)
+                foreach (var edit in textEdits)
+                    RewriteTextBodyPlainText(body, edit, drawingNs);
+            if (editedPlainText is not null &&
+                !string.Equals(XlsxWorksheetDrawingPartReader.ReadShapeTextBodyPlainText(body, drawingNs), editedPlainText, StringComparison.Ordinal))
+                RewriteTextBodyPlainText(body, editedPlainText, drawingNs);
+            return body;
+        }
     }
 
     /// <summary>
@@ -627,10 +646,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
     }
 
     /// <summary>
-    /// Sets a single paragraph's text to <paramref name="text"/>: the first <c>&lt;a:r&gt;</c> (or
-    /// <c>&lt;a:fld&gt;</c>) run's <c>&lt;a:t&gt;</c> receives the text (a bare run is created if the
-    /// paragraph had none), and any additional runs/fields/<c>&lt;a:br/&gt;</c> breaks are removed so
-    /// the paragraph doesn't end up with stale leftover text appended after the new content.
+    /// Sets a single paragraph's text, preserving unchanged rich runs where possible.
     /// </summary>
     private static bool SetParagraphPlainText(XElement paragraph, string text, XNamespace drawingNs)
     {
@@ -639,6 +655,8 @@ internal static class XlsxSourceDrawingGeometryRewriter
         // More general replacements still use the existing plain-text rewrite below.
         if (TrySetParagraphTextBySuffixEdit(paragraph, text, drawingNs, out var suffixChanged))
             return suffixChanged;
+        if (TrySetParagraphTextByRangeEdit(paragraph, text, drawingNs))
+            return true;
 
         var changed = false;
         var contentNodes = paragraph.Elements()
@@ -696,6 +714,93 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
 
         return changed;
+    }
+
+    private static bool TrySetParagraphTextByRangeEdit(XElement paragraph, string text, XNamespace drawingNs)
+    {
+        if (paragraph.Elements().Any(element =>
+                element.Name != drawingNs + "pPr" && element.Name != drawingNs + "endParaRPr" &&
+                element.Name != drawingNs + "r" && element.Name != drawingNs + "fld"))
+            return false;
+
+        var runs = paragraph.Elements()
+            .Where(element => element.Name == drawingNs + "r" || element.Name == drawingNs + "fld")
+            .ToList();
+        if (runs.Count == 0 || runs.Any(run => run.Element(drawingNs + "t") is null))
+            return false;
+
+        var runTexts = runs.Select(run => run.Element(drawingNs + "t")!.Value).ToArray();
+        var oldText = string.Concat(runTexts);
+        var prefix = 0;
+        while (prefix < oldText.Length && prefix < text.Length && oldText[prefix] == text[prefix])
+            prefix++;
+        if (prefix == oldText.Length && prefix == text.Length)
+            return false;
+        if (SplitsSurrogate(oldText, prefix) || SplitsSurrogate(text, prefix))
+            prefix--;
+
+        var suffix = 0;
+        while (suffix < oldText.Length - prefix && suffix < text.Length - prefix &&
+               oldText[oldText.Length - suffix - 1] == text[text.Length - suffix - 1])
+            suffix++;
+        if (SplitsSurrogate(oldText, oldText.Length - suffix) || SplitsSurrogate(text, text.Length - suffix))
+            suffix--;
+
+        var replacement = new List<XElement>();
+        AddSlice(0, prefix);
+        var inserted = text.Substring(prefix, text.Length - prefix - suffix);
+        if (inserted.Length > 0)
+        {
+            // Replacement text inherits the run at the edit point. A field is never
+            // duplicated as a field when its displayed text is edited.
+            var offset = 0;
+            var styleRun = runs[^1];
+            for (var i = 0; i < runs.Count; i++)
+            {
+                if (prefix < offset + runTexts[i].Length || (prefix == offset && i == 0))
+                {
+                    styleRun = runs[i];
+                    break;
+                }
+                offset += runTexts[i].Length;
+            }
+            replacement.Add(PlainRun(styleRun, inserted));
+        }
+        AddSlice(oldText.Length - suffix, oldText.Length);
+
+        var first = runs[0];
+        foreach (var run in replacement)
+            first.AddBeforeSelf(run);
+        foreach (var run in runs)
+            run.Remove();
+        return true;
+
+        void AddSlice(int start, int end)
+        {
+            var offset = 0;
+            for (var i = 0; i < runs.Count; i++)
+            {
+                var next = offset + runTexts[i].Length;
+                var sliceStart = Math.Max(start, offset);
+                var sliceEnd = Math.Min(end, next);
+                if (sliceStart < sliceEnd)
+                {
+                    replacement.Add(sliceStart == offset && sliceEnd == next
+                        ? new XElement(runs[i])
+                        : PlainRun(runs[i], runTexts[i][(sliceStart - offset)..(sliceEnd - offset)]));
+                }
+                offset = next;
+            }
+        }
+
+        XElement PlainRun(XElement source, string value) =>
+            new(drawingNs + "r",
+                source.Element(drawingNs + "rPr") is { } properties ? new XElement(properties) : null,
+                new XElement(drawingNs + "t", value));
+
+        static bool SplitsSurrogate(string value, int index) =>
+            index > 0 && index < value.Length &&
+            char.IsHighSurrogate(value[index - 1]) && char.IsLowSurrogate(value[index]);
     }
 
     private static bool TrySetParagraphTextBySuffixEdit(

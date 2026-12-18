@@ -281,7 +281,8 @@ public sealed partial class XlsxFileAdapter
                 TextHAlign = textBoxPart.TextHAlign,
                 TextVAnchor = textBoxPart.TextVAnchor,
                 // R97-model-drawing-hyperlink-2-2: see the matching comment on the picture path above.
-                Hyperlink = textBoxPart.Hyperlink
+                Hyperlink = textBoxPart.Hyperlink,
+                SourceTextDocument = textBoxPart.TextDocument
             };
             XlsxDrawingAnchorApplier.ApplyToTextBox(textBox, textBoxPart.Anchor, sheet);
             textBox.IsSourceLoaded = true;

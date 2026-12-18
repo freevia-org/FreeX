@@ -149,7 +149,8 @@ internal sealed record XlsxTextBoxPackagePart(
     bool? DrawingNoResize = null,
     IReadOnlyDictionary<string, string>? DrawingLockAttributes = null,
     string? DrawingLockChildrenXml = null,
-    bool PrintObject = true);
+    bool PrintObject = true,
+    DrawingShapeTextDocument? TextDocument = null);
 
 internal sealed record XlsxShapePackagePart(
     DrawingShapeKind Kind,
@@ -1091,7 +1092,8 @@ internal static partial class XlsxWorksheetDrawingPartReader
                 DrawingNoResize: ReadDrawingLockFlag(shapeElement, "spLocks", "noResize"),
                 DrawingLockAttributes: ReadOtherDrawingLockAttributes(shapeElement, "spLocks", includeAspect: false),
                 DrawingLockChildrenXml: ReadDrawingLockChildren(shapeElement, "spLocks"),
-                PrintObject: ReadPrintsWithSheet(shapeElement)));
+                PrintObject: ReadPrintsWithSheet(shapeElement),
+                TextDocument: XlsxShapeTextDocumentCodec.Read(txBodyElement, hyperlinkRelsById)));
             return;
         }
 

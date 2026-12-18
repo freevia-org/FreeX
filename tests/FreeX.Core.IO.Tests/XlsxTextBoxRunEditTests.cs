@@ -47,6 +47,30 @@ public sealed class XlsxTextBoxRunEditTests
         var loadedSheet = loaded.Sheets[0];
         var box = loadedSheet.TextBoxes.Single();
         var context = new CommandContext(loaded);
+        // Saving replaces the package snapshot. Undo must still recover the deleted
+        // run's authored formatting, including across another edit and save.
+        var delete = new SetTextBoxTextCommand(loadedSheet.Id, box.Id, "Bold");
+        delete.Apply(context).Success.Should().BeTrue();
+        using (var deleted = new MemoryStream()) adapter.Save(loaded, deleted);
+        var replace = new SetTextBoxTextCommand(loadedSheet.Id, box.Id, "Bolder");
+        replace.Apply(context).Success.Should().BeTrue();
+        using (var replaced = new MemoryStream()) adapter.Save(loaded, replaced);
+        replace.Revert(context);
+        using (var restored = new MemoryStream()) adapter.Save(loaded, restored);
+        delete.Revert(context);
+        AssertRuns(loaded, "Red");
+
+        // Deleting and retyping can restore the same plain text with different
+        // formatting. This must invalidate the source-copy fingerprint.
+        var removeAgain = new SetTextBoxTextCommand(loadedSheet.Id, box.Id, "Bold");
+        var retype = new SetTextBoxTextCommand(loadedSheet.Id, box.Id, "BoldRed");
+        removeAgain.Apply(context);
+        retype.Apply(context);
+        ReadBody(loaded).Descendants(Drawing + "srgbClr").Should().BeEmpty();
+        retype.Revert(context);
+        removeAgain.Revert(context);
+        AssertRuns(loaded, "Red");
+
         var command = new SetTextBoxTextCommand(loadedSheet.Id, box.Id, "BoldRed!");
         command.Apply(context).Success.Should().BeTrue();
         var appended = AssertRuns(loaded, "Red!");
@@ -59,6 +83,128 @@ public sealed class XlsxTextBoxRunEditTests
         AssertRuns(reloaded, "Red");
         command.Revert(context);
         AssertRuns(loaded, "Red");
+
+        foreach (var (text, bold, red) in new[]
+                 {
+                     ("BoXldRed", "BoXld", "Red"),
+                     ("BoXXRed", "BoXX", "Red"),
+                     ("BRed", "B", "Red"),
+                     ("BoldRxxd", "Bold", "Rxxd"),
+                     ("XBoldRed", "XBold", "Red")
+                 })
+        {
+            var edit = new SetTextBoxTextCommand(loadedSheet.Id, box.Id, text);
+            edit.Apply(context).Success.Should().BeTrue();
+            using var saved = new MemoryStream();
+            adapter.Save(loaded, saved);
+            saved.Position = 0;
+            using var zip = new ZipArchive(saved, ZipArchiveMode.Read);
+            using var drawing = zip.GetEntry("xl/drawings/drawing1.xml")!.Open();
+            var runs = XDocument.Load(drawing).Descendants(SpreadsheetDrawing + "txBody").Single()
+                .Descendants(Drawing + "r").ToArray();
+            string TextOf(XElement run) => run.Element(Drawing + "t")!.Value;
+            string.Concat(runs.Select(TextOf)).Should().Be(text);
+            string.Concat(runs.Where(run => run.Element(Drawing + "rPr")?.Attribute("b")?.Value == "1")
+                .Select(TextOf)).Should().Be(bold);
+            string.Concat(runs.Where(run => run.Descendants(Drawing + "srgbClr").Any(color =>
+                    color.Attribute("val")?.Value == "FF0000")).Select(TextOf)).Should().Be(red);
+            edit.Revert(context);
+        }
+
+        using (var fieldSource = new MemoryStream())
+        {
+            fieldSource.Write(source.ToArray());
+            fieldSource.Position = 0;
+            using (var zip = new ZipArchive(fieldSource, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                var entry = zip.GetEntry("xl/drawings/drawing1.xml")!;
+                XDocument xml;
+                using (var stream = entry.Open())
+                    xml = XDocument.Load(stream);
+                var paragraph = xml.Descendants(SpreadsheetDrawing + "txBody").Single().Element(Drawing + "p")!;
+                var field = new XElement(Drawing + "fld",
+                    new XAttribute("id", "{11111111-1111-1111-1111-111111111111}"),
+                    new XAttribute("type", "slidenum"),
+                    new XElement(Drawing + "rPr", new XAttribute("i", "1")),
+                    new XElement(Drawing + "t", "Field"));
+                paragraph.Elements(Drawing + "r").Last().AddAfterSelf(field);
+                entry.Delete();
+                using var output = zip.CreateEntry("xl/drawings/drawing1.xml").Open();
+                xml.Save(output);
+            }
+            fieldSource.Position = 0;
+            var withField = adapter.Load(fieldSource);
+            var fieldSheet = withField.Sheets.Single();
+            var fieldBox = fieldSheet.TextBoxes.Single();
+            var fieldContext = new CommandContext(withField);
+            new SetTextBoxTextCommand(fieldSheet.Id, fieldBox.Id, "BoXldRedField")
+                .Apply(fieldContext).Success.Should().BeTrue();
+            var preserved = ReadBody(withField).Descendants(Drawing + "fld").Single();
+            preserved.Attribute("id")!.Value.Should().Be("{11111111-1111-1111-1111-111111111111}");
+            preserved.Element(Drawing + "t")!.Value.Should().Be("Field");
+
+            new SetTextBoxTextCommand(fieldSheet.Id, fieldBox.Id, "BoXldRedFiXeld")
+                .Apply(fieldContext).Success.Should().BeTrue();
+            var edited = ReadBody(withField);
+            edited.Descendants(Drawing + "fld").Should().BeEmpty();
+            string.Concat(edited.Descendants(Drawing + "t").Select(t => t.Value))
+                .Should().Be("BoXldRedFiXeld");
+            string.Concat(edited.Descendants(Drawing + "r")
+                    .Where(run => run.Element(Drawing + "rPr")?.Attribute("i")?.Value == "1")
+                    .Select(run => run.Element(Drawing + "t")!.Value))
+                .Should().Be("FiXeld");
+        }
+
+        using (var linkedSource = new MemoryStream())
+        {
+            XNamespace rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+            XNamespace packageRel = "http://schemas.openxmlformats.org/package/2006/relationships";
+            linkedSource.Write(source.ToArray());
+            linkedSource.Position = 0;
+            using (var zip = new ZipArchive(linkedSource, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                var drawingEntry = zip.GetEntry("xl/drawings/drawing1.xml")!;
+                XDocument drawing;
+                using (var stream = drawingEntry.Open()) drawing = XDocument.Load(stream);
+                drawing.Descendants(Drawing + "rPr").Last().Add(new XElement(Drawing + "hlinkClick", new XAttribute(rel + "id", "rIdTextProbe")));
+                drawingEntry.Delete();
+                using (var stream = zip.CreateEntry("xl/drawings/drawing1.xml").Open()) drawing.Save(stream);
+                var rels = new XDocument(new XElement(packageRel + "Relationships",
+                    new XElement(packageRel + "Relationship", new XAttribute("Id", "rIdTextProbe"),
+                        new XAttribute("Type", rel.NamespaceName + "/hyperlink"), new XAttribute("Target", "https://example.com/text"),
+                        new XAttribute("TargetMode", "External"))));
+                using var newRelStream = zip.CreateEntry("xl/drawings/_rels/drawing1.xml.rels").Open();
+                rels.Save(newRelStream);
+            }
+            linkedSource.Position = 0;
+            var linked = adapter.Load(linkedSource);
+            var linkedSheet = linked.Sheets.Single();
+            var linkedBox = linkedSheet.TextBoxes.Single();
+            var linkedContext = new CommandContext(linked);
+            var removeLink = new SetTextBoxTextCommand(linkedSheet.Id, linkedBox.Id, "Bold");
+            removeLink.Apply(linkedContext);
+            using (var deleted = new MemoryStream()) adapter.Save(linked, deleted);
+            removeLink.Revert(linkedContext);
+            using var restored = new MemoryStream();
+            adapter.Save(linked, restored);
+            restored.Position = 0;
+            using var result = new ZipArchive(restored, ZipArchiveMode.Read);
+            using var drawingStream = result.GetEntry("xl/drawings/drawing1.xml")!.Open();
+            var id = (string)XDocument.Load(drawingStream).Descendants(Drawing + "hlinkClick").Single().Attribute(rel + "id")!;
+            using var relStream = result.GetEntry("xl/drawings/_rels/drawing1.xml.rels")!.Open();
+            XDocument.Load(relStream).Descendants(packageRel + "Relationship").Single(r => (string?)r.Attribute("Id") == id)
+                .Attribute("Target")!.Value.Should().Be("https://example.com/text");
+        }
+
+        XElement ReadBody(Workbook model)
+        {
+            using var saved = new MemoryStream();
+            adapter.Save(model, saved);
+            saved.Position = 0;
+            using var zip = new ZipArchive(saved, ZipArchiveMode.Read);
+            using var drawing = zip.GetEntry("xl/drawings/drawing1.xml")!.Open();
+            return XDocument.Load(drawing).Descendants(SpreadsheetDrawing + "txBody").Single();
+        }
 
         byte[] AssertRuns(Workbook model, string secondText)
         {
