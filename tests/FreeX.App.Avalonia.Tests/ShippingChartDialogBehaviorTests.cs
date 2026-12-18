@@ -54,6 +54,34 @@ public sealed class ShippingChartDialogBehaviorTests
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData("CycleChartSeriesWidth", ChartElementKind.Series)]
+    [InlineData("CycleChartSeriesDash", ChartElementKind.DataPoint)]
+    [InlineData("CycleChartMarkerSize", ChartElementKind.Series)]
+    public Task QuickSeriesFormatting_UsesSelectedSeries(string method, ChartElementKind kind) => Run(async f =>
+    {
+        var first = new ChartSeriesFormat(0, StrokeThickness: 2, DashStyle: ChartLineDashStyle.Solid, MarkerSize: 5);
+        var second = new ChartSeriesFormat(1, StrokeThickness: 2.25, DashStyle: ChartLineDashStyle.Dash, MarkerSize: 7);
+        f.Chart.SeriesFormats.AddRange([first, second]);
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var unchanged = chart.SeriesFormats.Single(format => format.SeriesIndex == 0);
+            unchanged.StrokeThickness.Should().Be(first.StrokeThickness);
+            unchanged.MarkerSize.Should().Be(first.MarkerSize);
+            var actual = chart.SeriesFormats.Single(format => format.SeriesIndex == 1);
+            actual.StrokeThickness.Should().Be(method == "CycleChartSeriesWidth" ? 3 : second.StrokeThickness);
+            actual.DashStyle.Should().Be(method == "CycleChartSeriesDash" ? ChartLineDashStyle.Dot : second.DashStyle);
+            actual.MarkerSize.Should().Be(method == "CycleChartMarkerSize" ? 9 : second.MarkerSize);
+        });
+    }, ChartType.Line);
+
     [Fact]
     public Task ChartTypePicker_SelectsAndReturnsVolumeStockSubtype() => Run(async f =>
     {
