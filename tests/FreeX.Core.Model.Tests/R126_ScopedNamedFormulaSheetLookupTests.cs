@@ -135,7 +135,7 @@ public class R126_ScopedNamedFormulaSheetLookupTests
         const int smallSheetCount = 100;
         const int largeSheetCount = 3_000; // 30x more sheets, with the scoped-name count held fixed
         const int scopedNameCount = 100;   // constant on both sides -- see BuildWorkbook's remarks
-        const int iterations = 15;
+        const int iterations = 150;
 
         // Best-of-N on BOTH sides: see BestOfMeasureRewriteNamedFormulasMsPerCall. Taking the mean
         // here made the gate report a scaling regression that did not exist.
