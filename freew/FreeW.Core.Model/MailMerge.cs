@@ -2060,6 +2060,34 @@ public static class MailMerge
         state.SkipRecordRequested = false;
         state.CancelRequested = false;
 
+        return CloneDocument(template,
+            block => CloneBlockWithRules(template, block, row, state, recordIndex),
+            source => CloneHeaderFooterWithRules(template, source, row, state, recordIndex));
+    }
+
+    /// <summary>Copies a merge template without evaluating fields, for use by a background merge.</summary>
+    public static TextDocument SnapshotTemplate(TextDocument template)
+    {
+        ArgumentNullException.ThrowIfNull(template);
+        Block CloneBlock(Block block) => DocumentModelCloner.CloneBlock(block, RevisionClonePolicy.Preserve);
+        HeaderFooter? CloneHeader(HeaderFooter? source)
+        {
+            if (source is null) return null;
+            var clone = new HeaderFooter();
+            foreach (var paragraph in source.Paragraphs)
+                clone.Paragraphs.Add((Paragraph)CloneBlock(paragraph));
+            return clone;
+        }
+        var snapshot = CloneDocument(template, CloneBlock, CloneHeader);
+        foreach (var (id, style) in template.Styles)
+            snapshot.Styles[id] = new DocumentStyle(style);
+        return snapshot;
+    }
+
+    private static TextDocument CloneDocument(TextDocument template, Func<Block, Block> cloneBlock,
+        Func<HeaderFooter?, HeaderFooter?> cloneHeader)
+    {
+
         var doc = new TextDocument
         {
             DefaultRun = template.DefaultRun,
@@ -2091,14 +2119,13 @@ public static class MailMerge
             doc.Styles[id] = style;
 
         doc.CompatibilityFlags.AddRange(template.CompatibilityFlags);
-        CopyDocumentState(template, doc, block => CloneBlockWithRules(template, block, row, state, recordIndex));
+        CopyDocumentState(template, doc, cloneBlock);
         doc.Preserved.CopyFrom(template.Preserved);
         CopyPageSettings(template.Page, doc.Page);
-        CopySectionHeadersFooters(template.FinalSectionHeadersFooters, doc.FinalSectionHeadersFooters,
-            source => CloneHeaderFooterWithRules(template, source, row, state, recordIndex));
+        CopySectionHeadersFooters(template.FinalSectionHeadersFooters, doc.FinalSectionHeadersFooters, cloneHeader);
 
         foreach (var block in template.Blocks)
-            doc.Blocks.Add(CloneBlockWithRules(template, block, row, state, recordIndex));
+            doc.Blocks.Add(cloneBlock(block));
 
         return doc;
     }

@@ -2754,7 +2754,16 @@ public sealed partial class MainWindow : Window
                 _status.Text = "Choose a local folder for unsent .eml drafts.";
                 return;
             }
-            _mailMerge.ExportEmailDrafts(intent, directory);
+            try
+            {
+                var request = _mailMerge.PrepareEmailDraftExport(intent, directory);
+                var result = await MailMergeEmlProgressDialog.RunAsync(this, request);
+                _status.Text = MailMergeSessionWorkflow.DescribeEmailDraftExport(result);
+            }
+            catch (InvalidOperationException ex)
+            {
+                _status.Text = ex.Message;
+            }
         }
         else
             _mailMerge.PlanEmailMerge(intent);

@@ -451,11 +451,8 @@ internal sealed class MailMergeEngine
         return launch.Execution.Plan;
     }
 
-    public void ExportEmailDrafts(MailMergeEmailDeliveryIntent intent, string directory)
-    {
-        var result = _workflow.ExportEmailDrafts(_editor.Document, intent, directory);
-        ShowInfo(MailMergeSessionWorkflow.DescribeEmailDraftExport(result));
-    }
+    public MailMergeEmlExportRequest PrepareEmailDraftExport(MailMergeEmailDeliveryIntent intent, string directory) =>
+        _workflow.PrepareEmailDraftExport(_editor.Document, intent, directory);
 
     // ── Helpers ─────────────────────────────────────────────────────────────────────
 

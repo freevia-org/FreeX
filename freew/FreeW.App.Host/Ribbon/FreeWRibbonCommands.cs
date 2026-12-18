@@ -5929,9 +5929,17 @@ internal static partial class FreeWRibbonCommands
                 var folder = new Microsoft.Win32.OpenFolderDialog { Title = "Choose a folder for unsent .eml drafts" };
                 if (folder.ShowDialog(owner) != true)
                     return;
-                var result = workflow.ExportEmailDrafts(template, intent, folder.FolderName);
-                DialogMessageHelper.ShowInfo(owner, MailMergeSessionWorkflow.DescribeEmailDraftExport(result),
-                    MailMergeDialogMetadata.MailMergeTitle);
+                try
+                {
+                    var request = workflow.PrepareEmailDraftExport(template, intent, folder.FolderName);
+                    var result = MailMergeEmlProgressDialog.Run(owner, request);
+                    DialogMessageHelper.ShowInfo(owner, MailMergeSessionWorkflow.DescribeEmailDraftExport(result),
+                        MailMergeDialogMetadata.MailMergeTitle);
+                }
+                catch (InvalidOperationException ex)
+                {
+                    DialogMessageHelper.ShowInfo(owner, ex.Message, MailMergeDialogMetadata.MailMergeTitle);
+                }
                 editor.Focus();
                 return;
             }
