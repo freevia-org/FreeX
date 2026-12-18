@@ -208,9 +208,61 @@ public sealed partial class DocumentView : Control
     // Non-null when the caret is inside a table cell. Stores the fully-qualified cell address and the
     // character offset within that cell's paragraph. When _cellCaret is set, _caret.Block = the table
     // block index and _caret.Offset = the PlacedChar.Offset emitted for that glyph (for hit-test lookup).
-    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _cellCaret;
+    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _storedCellCaret;
+    private Table? _cellCaretTable;
+    private TableCell? _cellCaretCell;
+    private bool _cellCaretInvalidated;
+
+    private TableCell? CellAt(int block, int row, int col) =>
+        block >= 0 && block < _doc.Blocks.Count && _doc.Blocks[block] is Table table
+            ? TableGridProjection.At(table, row, col)?.Cell : null;
+
+    private bool IsStoredCellCaretCurrent => !_cellCaretInvalidated && _storedCellCaret is { } caret
+        && caret.TableBlock >= 0 && caret.TableBlock < _doc.Blocks.Count
+        && _cellCaretTable is not null && ReferenceEquals(_doc.Blocks[caret.TableBlock], _cellCaretTable)
+        && _cellCaretCell is not null && ReferenceEquals(CellAt(caret.TableBlock, caret.Row, caret.Col), _cellCaretCell);
+
+    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _cellCaret
+    {
+        get
+        {
+            if (_storedCellCaret is null || IsStoredCellCaretCurrent) return _storedCellCaret;
+            _cellCaretInvalidated = true;
+            _cellAnchor = null;
+            _selectionAnchor = null;
+            return null;
+        }
+        set
+        {
+            // A cached caret may be assigned after a synchronous command notification.
+            // Keep the stale witness until an explicit placement or clear, so that
+            // offset-only updates cannot silently bind to a replacement cell.
+            if (value is not null && _storedCellCaret is not null && !IsStoredCellCaretCurrent)
+            {
+                _cellCaretInvalidated = true;
+                _cellAnchor = null;
+                _selectionAnchor = null;
+                return;
+            }
+            _storedCellCaret = value;
+            _cellCaretInvalidated = false;
+            _cellCaretTable = value is { } c && c.TableBlock >= 0 && c.TableBlock < _doc.Blocks.Count
+                ? _doc.Blocks[c.TableBlock] as Table : null;
+            _cellCaretCell = value is { } cell ? CellAt(cell.TableBlock, cell.Row, cell.Col) : null;
+        }
+    }
     // Non-null when there is a selection anchor inside a cell (same encoding as _cellCaret).
     private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _cellAnchor;
+
+    private void PrepareCellCaretPlacement()
+    {
+        if (_storedCellCaret is not null && !IsStoredCellCaretCurrent)
+        {
+            _cellAnchor = null;
+            _selectionAnchor = null;
+            _cellCaret = null;
+        }
+    }
     // AV-CCEDIT: the content control the pointer is currently over, so the hover tooltip is set once per
     // field rather than on every pointer move, and whether the layout holds any field at all (the hover
     // search is skipped entirely in the ordinary document).
@@ -679,6 +731,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal void RefreshFromSharedDocument()
     {
+        _ = _cellCaret; // Invalidate a caret whose source cell moved or was replaced.
         if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
             ClearCellBlockSelection();
         ClearBitmapCache();
@@ -1079,6 +1132,7 @@ public sealed partial class DocumentView : Control
             var caret = hit.IsSpanning
                 ? anchor with { ParaIdx = hit.EndParagraphIndex!.Value, Offset = hit.EndOffset!.Value }
                 : anchor with { Offset = hit.Start + hit.Length };
+            PrepareCellCaretPlacement();
             _cellAnchor = anchor;
             _cellCaret = caret;
             _selectionAnchor = new DocPosition(hit.Block, FindCellGlyphOffset(
@@ -1438,6 +1492,7 @@ public sealed partial class DocumentView : Control
             Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
             var cell = (TableBlock: match.Block, Row: match.TableRow!.Value, Col: match.TableCol!.Value,
                 ParaIdx: paragraph, Offset: offset);
+            PrepareCellCaretPlacement();
             _cellAnchor = cell;
             _cellCaret = cell;
             var glyph = FindCellGlyphOffset(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cell.Offset);
@@ -1873,6 +1928,7 @@ public sealed partial class DocumentView : Control
         var maxOffset = ParaCells(para).Count;
         offset = Math.Clamp(offset, 0, maxOffset);
         ClearCellBlockSelection();
+        PrepareCellCaretPlacement();
         _cellCaret = (tableBlockIndex, row, col, paraIdx, offset);
         _cellAnchor = _cellCaret;
         _caret = new DocPosition(tableBlockIndex, FindCellGlyphOffset(tableBlockIndex, row, col, paraIdx, offset));
@@ -22820,6 +22876,7 @@ public sealed partial class DocumentView : Control
 
         var delimiter = paragraph.PlainText.Contains('\t', StringComparison.Ordinal) ? '\t' : ',';
         _editingSession.ConvertParagraphsToTable([block], delimiter, showBorders: true);
+        PrepareCellCaretPlacement();
         _cellCaret = (block, 0, 0, 0, 0);
         _hfCaret = null;
         _selectionAnchor = _caret = new DocPosition(block, 0);
@@ -22838,6 +22895,7 @@ public sealed partial class DocumentView : Control
         var first = _editingSession.ConvertParagraphsToTable(indices, delimiter, showBorders: true);
         if (first < 0)
             return;
+        PrepareCellCaretPlacement();
         _cellCaret = (first, 0, 0, 0, 0);
         _hfCaret = null;
         _selectionAnchor = _caret = new DocPosition(first, 0);
@@ -26398,6 +26456,7 @@ public sealed partial class DocumentView : Control
 
         if (navigation.TableCaret is { } tableCaret)
         {
+            PrepareCellCaretPlacement();
             _cellCaret = (
                 tableCaret.TableBlockIndex,
                 tableCaret.RowIndex,
@@ -26516,6 +26575,7 @@ public sealed partial class DocumentView : Control
             // Find the PlacedChar that matches the target cell address+offset so we can use its
             // PlacedChar.Offset as _caret.Offset (needed for TryGetCaretRect lookup).
             var matchingGlyphOffset = FindCellGlyphOffset(b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
+            PrepareCellCaretPlacement();
             _cellCaret = (b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
             pos = new DocPosition(b.Block, matchingGlyphOffset);
             return true;
