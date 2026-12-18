@@ -402,6 +402,9 @@ public static class PrintPreviewInstructionBuilder
             else if (!string.IsNullOrEmpty(cell.Text))
                 instructions.Add(PrintPreviewPaintInstruction.TextRun(
                     cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left));
+            foreach (var stroke in cell.AccountingUnderlines)
+                instructions.Add(PrintPreviewPaintInstruction.Line(new(stroke.X1, stroke.Y),
+                    new(stroke.X2, stroke.Y), cell.Font.Color, stroke.Thickness));
         }
 
         // 7b. Data Validation circles are a print-visible overlay above cell text and gridlines.

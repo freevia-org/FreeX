@@ -21,7 +21,7 @@ namespace FreeX.App.Presentation.PageLayout;
 ///   </item>
 ///   <item>
 ///     Run colors are stored as <see cref="CellRunColor"/> which may reference the workbook
-///     theme.  Pass the theme and indexed-color palette to <see cref="Resolve(IReadOnlyList{CellTextRun}?,CellStyle,WorkbookTheme,WorkbookIndexedColorPalette)"/>
+///     theme.  Pass the theme and indexed-color palette to <see cref="Resolve(IReadOnlyList{CellTextRun}?,CellStyle,WorkbookTheme,WorkbookIndexedColorPalette,bool)"/>
 ///     for accurate resolution; the two-argument overload falls back to the cell-style color.
 ///   </item>
 /// </list>
@@ -69,6 +69,7 @@ public static class CellRichRunLayoutPlanner
     /// <param name="cellStyle">The resolved cell style (base font, color, …).</param>
     /// <param name="theme">Workbook theme used to resolve theme-color references on runs.</param>
     /// <param name="indexedColors">Indexed-color palette used to resolve legacy indexed colors on runs.</param>
+    /// <param name="suppressAccountingUnderline">Whether the renderer draws inherited accounting underlines separately.</param>
     /// <returns>
     /// A list of fully-resolved runs ready for the renderer.  Never null; an empty list means
     /// no rich runs (caller falls back to plain-text rendering).
@@ -77,7 +78,8 @@ public static class CellRichRunLayoutPlanner
         IReadOnlyList<CellTextRun>? runs,
         CellStyle cellStyle,
         WorkbookTheme theme,
-        WorkbookIndexedColorPalette indexedColors)
+        WorkbookIndexedColorPalette indexedColors,
+        bool suppressAccountingUnderline = false)
     {
         if (runs is null or { Count: 0 })
             return [];
@@ -87,7 +89,7 @@ public static class CellRichRunLayoutPlanner
         {
             var bold         = run.Bold         ?? cellStyle.Bold;
             var italic       = run.Italic       ?? cellStyle.Italic;
-            var underline    = run.Underline     ?? cellStyle.Underline;
+            var underline    = run.Underline     ?? (cellStyle.Underline && !(suppressAccountingUnderline && cellStyle.AccountingUnderline));
             var strikethrough = run.Strikethrough ?? cellStyle.Strikethrough;
             var fontName     = run.FontName ?? cellStyle.FontName;
             var baseSize     = run.FontSize ?? cellStyle.FontSize;
@@ -113,7 +115,7 @@ public static class CellRichRunLayoutPlanner
                 color,
                 vertAlign)
             {
-                DoubleUnderline = run.DoubleUnderline ?? (run.Underline is false ? false : cellStyle.DoubleUnderline)
+                DoubleUnderline = run.DoubleUnderline ?? (run.Underline is false ? false : cellStyle.DoubleUnderline && !(suppressAccountingUnderline && cellStyle.AccountingUnderline))
             });
         }
 
