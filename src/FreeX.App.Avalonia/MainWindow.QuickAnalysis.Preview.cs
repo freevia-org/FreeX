@@ -3,6 +3,7 @@ using Avalonia.Controls;
 using Avalonia.Controls.Shapes;
 using Avalonia.Media;
 
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.Core.Model;
 
@@ -154,16 +155,17 @@ public sealed partial class MainWindow
                 }
                 else if (kind == QuickAnalysisPreviewVisualKind.IconSet && result.IconSet is { } iconSet)
                 {
-                    var radius = Math.Min(width, height) / 4;
-                    var icon = new Ellipse
+                    var instruction = ConditionalFormatCellRenderPlanner.PlanIcon(
+                        new ConditionalFormatIcon(iconSet.Style, iconSet.BucketIndex, iconSet.IconCount, iconSet.ShowValue));
+                    var layout = ConditionalIconCellLayoutPlanner.CalculateCellLayout(
+                        cellLeft, cellTop, cellWidth, cellHeight, iconSet.ShowValue, sheet.IsRightToLeft);
+                    if (instruction is { } glyph && layout.IconSize > 0)
                     {
-                        Width = radius * 2,
-                        Height = radius * 2,
-                        Fill = IconSetBrush(iconSet.BucketIndex),
-                    };
-                    Canvas.SetLeft(icon, left + 2);
-                    Canvas.SetTop(icon, top + height / 2 - radius);
-                    layer.Children.Add(icon);
+                        var icon = ConditionalFormatIconGlyphFactory.Create(glyph, layout.IconSize);
+                        Canvas.SetLeft(icon, layout.IconLeft);
+                        Canvas.SetTop(icon, layout.IconTop);
+                        layer.Children.Add(icon);
+                    }
                 }
                 else if (!ReferenceEquals(cellOverlayFill, Brushes.Transparent))
                 {
@@ -436,12 +438,5 @@ public sealed partial class MainWindow
             StrokeThickness = thickness,
         });
     }
-
-    private static IBrush IconSetBrush(int index) => Math.Abs(index % 3) switch
-    {
-        0 => Brush(255, 248, 105, 107),
-        1 => Brush(255, 255, 192, 0),
-        _ => Brush(255, 99, 190, 123),
-    };
 
 }
