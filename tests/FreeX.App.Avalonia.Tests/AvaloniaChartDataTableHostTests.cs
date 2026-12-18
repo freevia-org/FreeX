@@ -18,6 +18,36 @@ public sealed class AvaloniaChartDataTableHostTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public Task NarrowChartTable_FitsLongHeadersWithinFinalPlotWidth() =>
+        Session.Dispatch(() =>
+        {
+            const string name = "International revenue forecast";
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, FirstRowIsHeader = true, ShowLegend = false,
+                DataRange = new GridRange(new CellAddress(default, 1, 1), new CellAddress(default, 1, 1)),
+                DataTable = new ChartDataTableModel { ShowLegendKeys = true, FontSize = 12 },
+                EmbeddedSeriesData =
+                [
+                    new ChartEmbeddedSeriesData(0, name, ["Q1", "Q2"], [4, 5]),
+                    new ChartEmbeddedSeriesData(1, "Operating expenses forecast", ["Q1", "Q2"], [6, 7])
+                ]
+            };
+            var measurer = new global::FreeX.App.Avalonia.Charts.AvaloniaTextMeasurer();
+            var request = global::FreeX.App.Presentation.Charts.ChartLayoutRequestBuilder.TryBuild(
+                chart, new global::FreeX.App.Presentation.Charts.PlotRect(20, 20, 500, 240),
+                (uint row, uint col, out double value, out string text) => { value = 0; text = ""; return false; },
+                measurer)!;
+            var visual = global::FreeX.App.Avalonia.Charts.AvaloniaChartVisualFactory.Render(
+                chart, request, WorkbookTheme.Office, 540, 280);
+            var header = visual.Canvas.Children.OfType<TextBlock>().Last(label => label.Text == name);
+            header.FontSize.Should().BeLessThan(12);
+            var measured = measurer.Measure(name, header.FontFamily.Name, header.FontSize, false, false).Width;
+            (header.Width - 8).Should().BeGreaterThanOrEqualTo(measured - 1);
+            return true;
+        }, CancellationToken.None);
+
     [Theory]
     [InlineData(ChartType.Scatter)]
     [InlineData(ChartType.Bubble)]

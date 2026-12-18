@@ -675,6 +675,7 @@ public partial class MainWindow
         SheetGrid.FormControls = keepObjectData ? sheet?.FormControls : null;
         SheetGrid.OleObjects = keepObjectData ? sheet?.OleObjects : null;
         SheetGrid.WorksheetBackground = sheet?.BackgroundImage;
+        SheetGrid.WorksheetBackgroundSheet = sheet;
         SheetGrid.ActiveSheetId = _currentSheetId;
         // Mirror the Avalonia shell (MainWindow.cs MapCellFlowDirection/MapCellTextAlignment): bind the
         // active sheet's Sheet.IsRightToLeft (Excel's sheetView rightToLeft="1") to the grid so

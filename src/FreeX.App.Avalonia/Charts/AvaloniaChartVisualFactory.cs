@@ -33,7 +33,7 @@ internal static class AvaloniaChartVisualFactory
         }
 
         if (dataTable is not null)
-            dataTable = dataTable.AlignToPlotArea(layout.PlotArea.Left, layout.PlotArea.Width);
+            dataTable = dataTable.AlignToPlotArea(layout.PlotArea.Left, layout.PlotArea.Width, request.TextMeasurer);
         var canvas = new AvaloniaChartRenderer(chart, theme).Render(layout, width, height, dataTable);
         return new AvaloniaChartVisual(layout, canvas);
     }

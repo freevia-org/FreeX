@@ -87,11 +87,13 @@ public static class ChartQuickCommandPlanner
         };
     }
 
-    public static ChartLayoutOptions Plan(ChartModel chart, ChartQuickCommand command)
+    public static ChartLayoutOptions Plan(ChartModel chart, ChartQuickCommand command, int seriesIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(chart);
         if (!CanApply(chart, command))
             throw new InvalidOperationException($"Chart quick command '{command}' is not supported by the current chart.");
+        if (seriesIndex < 0 || seriesIndex >= Math.Max(1, ChartOptionCycler.GetSeriesCount(chart)))
+            throw new ArgumentOutOfRangeException(nameof(seriesIndex));
 
         return command switch
         {
@@ -198,20 +200,20 @@ public static class ChartQuickCommandPlanner
             ChartQuickCommand.SecondaryAxisSeries => PlanSecondaryAxisSeries(chart),
             ChartQuickCommand.ComboToggle => PlanComboToggle(chart),
             ChartQuickCommand.ComboSeries => PlanComboSeries(chart),
-            ChartQuickCommand.SeriesWidth => PlanFirstSeriesFormat(
-                chart,
+            ChartQuickCommand.SeriesWidth => PlanSeriesFormat(
+                chart, seriesIndex,
                 format => format with
                 {
                     StrokeThickness = format.StrokeThickness is null or >= 4 ? 1.5 : format.StrokeThickness.Value + 0.75
                 }),
-            ChartQuickCommand.SeriesDash => PlanFirstSeriesFormat(
-                chart,
+            ChartQuickCommand.SeriesDash => PlanSeriesFormat(
+                chart, seriesIndex,
                 format => format with
                 {
                     DashStyle = ChartQuickFormatCycler.NextSeriesDash(format.DashStyle)
                 }),
-            ChartQuickCommand.SeriesMarkerSize => PlanFirstSeriesFormat(
-                chart,
+            ChartQuickCommand.SeriesMarkerSize => PlanSeriesFormat(
+                chart, seriesIndex,
                 format => format with
                 {
                     MarkerSize = ChartQuickFormatCycler.NextMarkerSize(format.MarkerSize)
@@ -287,13 +289,14 @@ public static class ChartQuickCommandPlanner
             ComboLineSeriesIndexes: nextIndexes);
     }
 
-    private static ChartLayoutOptions PlanFirstSeriesFormat(
+    private static ChartLayoutOptions PlanSeriesFormat(
         ChartModel chart,
+        int seriesIndex,
         Func<ChartSeriesFormat, ChartSeriesFormat> update)
     {
-        var current = ChartQuickFormatCycler.ReadFirstSeriesFormat(chart);
+        var current = ChartQuickFormatCycler.ReadSeriesFormat(chart, seriesIndex);
         var updated = update(current);
-        return new ChartLayoutOptions(SeriesFormats: ChartQuickFormatCycler.MergeFirstSeriesFormat(chart, updated));
+        return new ChartLayoutOptions(SeriesFormats: ChartQuickFormatCycler.MergeSeriesFormat(chart, updated));
     }
 
     private static int IndexOfPointDataLabelFormat(
