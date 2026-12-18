@@ -206,8 +206,9 @@ public sealed class R163_HeaderDoubleClickAutoFitTests
                 InvokeAutoFitRowFromHeader(window, 2);
 
                 sheet.HiddenRows.Should().BeEmpty();
-                sheet.RowHeights[2].Should().Be(sheet.DefaultRowHeight);
-                sheet.RowHeights[3].Should().Be(sheet.DefaultRowHeight);
+                // Excel fits one line of the default Aptos Narrow 11 font to 14.5pt.
+                sheet.RowHeights[2].Should().BeApproximately(14.5 * 96.0 / 72.0, 0.01);
+                sheet.RowHeights[3].Should().BeApproximately(14.5 * 96.0 / 72.0, 0.01);
                 window.Session.SelectedRange.Should().Be(
                     new GridRange(
                         new CellAddress(sheet.Id, 2, 1),
