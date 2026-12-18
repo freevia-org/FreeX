@@ -21,10 +21,11 @@
       project, and an exact 1:1 correspondence between capture methods and filter terms). That
       guard is the thing that surfaced this; keep it strict.
     -->
-    <VSTestTestCaseFilter>FullyQualifiedName~AssignedProductionDialogsBatch1_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~AssignedProductionDialogsBatch2_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~AssignedProductionDialogsBatch3_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~AssignedProductionDialogsBatch4_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~TargetedGoalSeekStatusCapture_WritesNonBlank380x190Png</VSTestTestCaseFilter>
+    <VSTestTestCaseFilter>FullyQualifiedName~AssignedProductionDialogsBatch1_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~AssignedProductionDialogsBatch2_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~AssignedProductionDialogsBatch3_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~AssignedProductionDialogsBatch4_PassOwnedFocusTabAndEscapeContracts|FullyQualifiedName~TargetedGoalSeekStatusCapture_WritesNonBlank380x190Png|FullyQualifiedName~AdvancedChartFamilyPixelTests</VSTestTestCaseFilter>
   </PropertyGroup>
   <ItemGroup>
     <Compile Include="Batch6HeadlessTestApp.cs" />
+    <Compile Include="AdvancedChartFamilyPixelTests.cs" />
     <PackageReference Include="Avalonia.Skia" />
   </ItemGroup>
 </Project>
