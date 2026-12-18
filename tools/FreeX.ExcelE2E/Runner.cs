@@ -216,13 +216,13 @@ internal sealed class Runner(RunOptions options)
                 var token = tokens[i].ToLowerInvariant();
                 if (i == 0)
                 {
-                    Input.Send(app, "%" + Step.EscapeSendKeys(token[..1]));
+                    Input.Send(app, "%" + Step.EscapeSendKeys(token[..1]), asKeys: true);
                     token = token[1..];
                 }
 
                 foreach (var ch in token)
                 {
-                    Input.Send(app, Step.EscapeSendKeys(ch.ToString()));
+                    Input.Send(app, Step.EscapeSendKeys(ch.ToString()), asKeys: true);
                 }
             }
 

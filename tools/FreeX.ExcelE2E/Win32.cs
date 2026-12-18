@@ -47,6 +47,18 @@ internal static class Win32
             return;
         }
 
+        // Try the plain route first: become the last-input owner with a zero-distance mouse move,
+        // then take the foreground. Attaching our input queue to the foreground thread (below) is
+        // only a fallback: attached to Explorer's desktop window it left Excel and FreeX receiving
+        // Ctrl+G as a bare "g".
+        mouse_event(MOUSEEVENTF_MOVE, 0, 0, 0, UIntPtr.Zero);
+        if (SetForegroundWindow(handle) && GetForegroundWindow() == handle)
+        {
+            return;
+        }
+
+        foreground = GetForegroundWindow();
+
         var foregroundThread = GetWindowThreadProcessId(foreground, out _);
         var targetThread = GetWindowThreadProcessId(handle, out _);
         var currentThread = GetCurrentThreadId();
