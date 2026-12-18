@@ -73,6 +73,12 @@ public sealed partial class MainWindow
         return null;
     }
 
+    private byte[]? GetSelectedEmbeddedPackage() =>
+        _selectedDrawingObjectKind == SelectionPaneObjectKind.OleObject && _selectedDrawingObjectId is { } id
+            ? _session.ActiveSheet.OleObjects.FirstOrDefault(item => item.Id == id &&
+                string.Equals(item.ProgId, FreeX.Core.IO.OlePackagePayloadBuilder.ProgId, StringComparison.OrdinalIgnoreCase))?.EmbeddedPackageBytes
+            : null;
+
     private async Task SaveEmbeddedFileAsync(PictureEmbeddedFile file)
     {
         if (!AvaloniaFilePickerService.CanSave(StorageProvider))
@@ -141,7 +147,9 @@ public sealed partial class MainWindow
             return;
 
         SelectDrawingObject(drawingObject);
-        OpenDrawingObjectContextMenu(container, drawingObject.Kind);
+        // Selection refreshes the drawing overlay. Anchor the menu to the persistent sheet host
+        // for OLE objects so it remains attached after the refresh.
+        OpenDrawingObjectContextMenu(drawingObject.Kind == SelectionPaneObjectKind.OleObject ? _sheetGridHost : container, drawingObject.Kind);
         args.Handled = true;
     }
 
@@ -173,6 +181,15 @@ public sealed partial class MainWindow
     /// </summary>
     private void OpenDrawingObjectContextMenu(Control anchor, SelectionPaneObjectKind kind)
     {
+        if (kind == SelectionPaneObjectKind.OleObject)
+        {
+            var items = new List<RibbonMenuItem>();
+            if (GetSelectedEmbeddedPackage() is not null)
+                items.Add(new RibbonMenuItem(UiText.Get("WfInsertObject_SaveEmbeddedFile"), CommandId: new RibbonCommandId(SaveEmbeddedFileCommandId)));
+            items.Add(new RibbonMenuItem(UiText.Get("InsertLoc_DeleteButton"), CommandId: new RibbonCommandId(nameof(WorksheetContextMenuAction.DeleteObject))));
+            BuildWorksheetContextMenu(new RibbonMenu(items), DispatchDrawingObjectContextMenuCommand).Open(anchor);
+            return;
+        }
         var canEditText = kind == SelectionPaneObjectKind.TextBox ||
             (kind == SelectionPaneObjectKind.Shape && _selectedDrawingObjectId is { } id &&
              _session.ActiveSheet.DrawingShapes.Any(shape => shape.Id == id && shape.CanContainText));
@@ -260,6 +277,9 @@ public sealed partial class MainWindow
             if (_selectedDrawingObjectKind == SelectionPaneObjectKind.Picture && _selectedDrawingObjectId is { } pictureId &&
                 _session.ActiveSheet.Pictures.FirstOrDefault(picture => picture.Id == pictureId)?.EmbeddedFile is { } file)
                 RunGuarded(() => SaveEmbeddedFileAsync(file));
+            else if (GetSelectedEmbeddedPackage() is { } package &&
+                FreeX.Core.IO.OlePackagePayloadBuilder.TryExtract(package, out var name, out var bytes))
+                RunGuarded(() => SaveEmbeddedFileAsync(new PictureEmbeddedFile(name, bytes)));
             return;
         }
         if (commandId.Value == OpenDrawingHyperlinkCommandId)
