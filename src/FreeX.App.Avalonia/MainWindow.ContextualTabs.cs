@@ -71,8 +71,7 @@ public sealed partial class MainWindow
             // dialog so Series Color can also edit the selected series, dash, marker, and size.
             ["Series Color"] = () => RunGuarded(ShowChartSeriesFormatDialog),
             ["Series Width"] = CycleChartSeriesWidth,
-            // The Legend button opens the show/hide + position options dialog (ChartLegendPlanner).
-            ["Legend Text"] = () => RunGuarded(ShowChartLegendDialog),
+            ["Legend Text"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.LegendTextColor),
             // The Axis Bounds buttons open the per-axis min/max/format/gridlines dialog (ChartAxisPlanner);
             // the Gridlines buttons keep their quick cycle.
             ["X Axis Bounds"] = () => RunGuarded(ShowChartXAxisFormatDialog),

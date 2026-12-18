@@ -15,6 +15,22 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartFormatValidationTests
 {
+    [Fact]
+    public Task LegendText_UsesRepeatableWindowsColorCommand() => Run(async f =>
+    {
+        var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
+            .GetMethod("BuildContextualTabCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, null)!;
+        var before = f.Capture();
+        var first = ChartQuickFormatCycler.NextSeriesColor(f.Chart.LegendTextColor);
+        commands["Legend Text"]();
+        f.Chart.LegendTextColor.Should().Be(first);
+        var second = ChartQuickFormatCycler.NextSeriesColor(first);
+        commands["Legend Text"]();
+        f.Window.OwnedWindows.Should().BeEmpty();
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart => chart.LegendTextColor.Should().Be(second));
+    });
+
     [Theory]
     [InlineData("Chart Area Fill")]
     [InlineData("Plot Area Fill")]
