@@ -314,6 +314,7 @@ public sealed record PageContentLayout(
     /// <summary>Printable worksheet shapes resolved for this page.</summary>
     public IReadOnlyList<PageShapeBlock> Shapes { get; init; } = [];
     public IReadOnlyList<PageOleObjectBlock> OleObjects { get; init; } = [];
+    public IReadOnlyList<PageFormControlBlock> FormControls { get; init; } = [];
     /// <summary>Back-to-front worksheet object order for the drawing layer.</summary>
     public IReadOnlyList<DrawingObjectZOrderEntry> DrawingOrder { get; init; } = [];
 

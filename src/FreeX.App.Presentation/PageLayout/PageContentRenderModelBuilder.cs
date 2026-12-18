@@ -301,6 +301,9 @@ public static class PageContentRenderModelBuilder
             [],
             headerFooterPictures)
         {
+            FormControls = sheet.PrintDraftQuality ? [] : PageFormControlLayoutPlanner.Build(sheet.FormControls, sheet, workbook,
+                pageRows, pageColumns, gridLeft, gridTop, measurement, scaleRatio,
+                BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
             OleObjects = sheet.PrintDraftQuality ? [] : PageOleObjectLayoutPlanner.Build(sheet.OleObjects, sheet,
                 pageRows, pageColumns, gridLeft, gridTop, measurement, scaleRatio,
                 BuildSegmentIndexes(rowSegment), BuildSegmentIndexes(colSegment)),
