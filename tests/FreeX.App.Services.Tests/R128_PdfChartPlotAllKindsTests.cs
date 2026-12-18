@@ -141,10 +141,10 @@ public sealed class R128_PdfChartPlotAllKindsTests
         var page = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, exportPlan)
             .Pages.Should().ContainSingle().Subject;
 
-        page.Ops.OfType<PdfText>()
-            .Should().Contain(text => text.Text == "Value",
+        Flatten(page.Ops).OfType<PdfText>().Select(text => text.Text)
+            .Should().Contain("Value",
                 "the right-side chartsheet legend must be emitted by the shared PDF/Print rendering path");
-        page.Ops.OfType<PdfText>().Where(text => text.Text == "Value")
+        Flatten(page.Ops).OfType<PdfText>().Where(text => text.Text == "Value")
             .Should().OnlyContain(text => text.X >= 0 && text.X < page.WidthPoints && text.Y >= 0 && text.Y <= page.HeightPoints,
                 "the legend text baseline must remain inside the PDF media box");
     }

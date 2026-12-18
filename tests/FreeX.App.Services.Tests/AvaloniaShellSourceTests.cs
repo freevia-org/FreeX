@@ -4724,7 +4724,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? UiText.Get(\"MainLoc_WrapTextFailed\"));");
         source.Should().Contain("enabled ? \"MainLoc_WrappedStatusFormat\" : \"MainLoc_UnwrappedStatusFormat\",");
         source.Should().Contain("var textWrapping = style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap;");
-        source.Should().Contain("var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap : textWrapping;");
+        source.Should().Contain("var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap");
+        source.Should().Contain(": horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;");
         source.Should().Contain("TextWrapping = isFillAlign ? TextWrapping.NoWrap : effectiveTextWrapping,");
         source.Should().Contain("TextTrimming = TextTrimming.None,");
         source.Should().Contain("AddCellTextOverflowOverlayToGrid(");
@@ -4761,7 +4762,7 @@ public sealed class AvaloniaShellSourceTests
         // The indent insets from the side the text is anchored to: for a right-anchored (right-aligned
         // or RTL) cell the indent is added to the RIGHT margin, otherwise to the left.
         source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? 0 : scaledIndentPadding),");
-        source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? scaledIndentPadding : 0),");
+        source.Should().Contain("scaledHorizontalPadding + (isRightAnchored || horizontalAlignment == CellHAlign.Distributed ? scaledIndentPadding : 0),");
     }
 
     [Fact]
