@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System;
 using System.IO;
 using System.Linq;
@@ -13,7 +14,7 @@ using FluentAssertions;
 
 using FreeX.Core.Model;
 
-using AvaloniaRectangle = FreeX.App.Avalonia.ClipboardMarqueeVisual;
+using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -51,15 +52,17 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             var sheet = window.Session.ActiveSheet.Id;
             var first = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 2, 1));
             var second = new GridRange(new CellAddress(sheet, 1, 3), new CellAddress(sheet, 2, 3));
-            window.SetClipboardMarqueeAreasForTest(first, [first, second]);
+            window.Show();
+            SetMarquee(window, first, false, [first, second]);
             var built = window.RebuildSheetGridForTest();
-            var visuals = built.GetVisualDescendants().OfType<AvaloniaRectangle>().ToArray();
+            var visuals = built.GetVisualDescendants().OfType<AvaloniaRectangle>()
+                .Where(rect => AutomationProperties.GetAutomationId(rect) == "WorksheetClipboardCopyMarquee").ToArray();
             visuals.Should().HaveCount(2);
             foreach (var visual in visuals)
             {
-                var phase = visual.Phase;
-                visual.AdvancePhase();
-                visual.Phase.Should().NotBe(phase);
+                var phase = visual.StrokeDashOffset;
+                AdvanceMarquee(window);
+                visual.StrokeDashOffset.Should().NotBe(phase);
             }
             window.AllowCloseWithoutDirtyPromptForParityCapture();
             window.Close();
@@ -109,12 +112,13 @@ public sealed class R75_ClipboardMarqueeOverlayTests
         await Session.Dispatch(() =>
         {
             var window = new MainWindow([]);
+            window.Show();
             var sheet = window.Session.ActiveSheet;
             var range = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
 
             // Simulates what CopySelectedRangeToClipboardAsync does to the marquee state after a
             // successful OS-clipboard write (SetClipboardMarquee(_session.SelectedRange, isCut: false)).
-            window.SetClipboardMarqueeForTest(range, isCut: false);
+            SetMarquee(window, range, false);
 
             var built = window.RebuildSheetGridForTest();
             var marquee = FindByAutomationId<AvaloniaRectangle>(built, "WorksheetClipboardCopyMarquee");
@@ -122,9 +126,9 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             marquee.Should().NotBeNull(
                 "after a Copy, the source range must render a marquee overlay -- previously the Avalonia " +
                 "shell drew nothing at all for an active Copy/Cut, unlike the WPF host's marching ants");
-            var phase = marquee!.Phase;
-            marquee.AdvancePhase();
-            marquee.Phase.Should().NotBe(phase);
+            var phase = marquee!.StrokeDashOffset;
+            AdvanceMarquee(window);
+            marquee.StrokeDashOffset.Should().NotBe(phase);
 
             window.AllowCloseWithoutDirtyPromptForParityCapture();
 
@@ -142,7 +146,7 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             var sheet = window.Session.ActiveSheet;
             var range = new GridRange(new CellAddress(sheet.Id, 5, 5), new CellAddress(sheet.Id, 5, 5));
 
-            window.SetClipboardMarqueeForTest(range, isCut: true);
+            SetMarquee(window, range, true);
 
             var built = window.RebuildSheetGridForTest();
             FindByAutomationId<AvaloniaRectangle>(built, "WorksheetClipboardCutMarquee").Should().NotBeNull(
@@ -168,18 +172,19 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             var sheet = window.Session.ActiveSheet;
             var range = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
 
-            window.SetClipboardMarqueeForTest(range, isCut: false);
+            SetMarquee(window, range, false);
             FindByAutomationId<AvaloniaRectangle>(window.RebuildSheetGridForTest(), "WorksheetClipboardCopyMarquee")
                 .Should().NotBeNull("sanity check: the marquee must render before it is cleared");
 
-            window.SetClipboardMarqueeForTest(null);
+            SetMarquee(window, null, false);
             var builtAfterClear = window.RebuildSheetGridForTest();
 
             FindByAutomationId<AvaloniaRectangle>(builtAfterClear, "WorksheetClipboardCopyMarquee").Should().BeNull(
                 "clearing the marquee (Paste/Escape/edit-commit) must remove the overlay from the next rebuild");
             FindByAutomationId<AvaloniaRectangle>(builtAfterClear, "WorksheetClipboardCutMarquee").Should().BeNull();
 
-            window.ClipboardMarqueeRangeForTest.Should().BeNull();
+            typeof(MainWindow).GetField("_clipboardMarqueeRange", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+                .GetValue(window).Should().BeNull();
 
             window.AllowCloseWithoutDirtyPromptForParityCapture();
 
@@ -202,7 +207,7 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             var otherSheet = window.Session.Workbook.AddSheet("Elsewhere");
 
             var range = new GridRange(new CellAddress(originalSheet.Id, 2, 2), new CellAddress(originalSheet.Id, 3, 3));
-            window.SetClipboardMarqueeForTest(range, isCut: false);
+            SetMarquee(window, range, false);
 
             window.Session.SelectSheet(otherSheet.Id);
             var built = window.RebuildSheetGridForTest();
@@ -332,6 +337,14 @@ public sealed class R75_ClipboardMarqueeOverlayTests
     }
 
     // ── Helpers ──────────────────────────────────────────────────────────────────────────────────
+
+    private static void SetMarquee(MainWindow window, GridRange? range, bool isCut, IReadOnlyList<GridRange>? areas = null) =>
+        typeof(MainWindow).GetMethod("SetClipboardMarquee", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(window, [range, isCut, areas]);
+
+    private static void AdvanceMarquee(MainWindow window) =>
+        typeof(MainWindow).GetMethod("AdvanceClipboardMarquee", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .Invoke(window, null);
 
     private static int CountOccurrences(string haystack, string needle)
     {

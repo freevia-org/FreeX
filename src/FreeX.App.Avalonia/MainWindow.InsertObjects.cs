@@ -796,7 +796,7 @@ public sealed partial class MainWindow
         PictureInsertionSize? size;
         PictureEmbeddedFile? embeddedFile = null;
 
-        if (plan.Rendering == InsertObjectRendering.EmbedImageAsPicture && plan.ImageContentType is not null)
+        if (linkToFile && plan.Rendering == InsertObjectRendering.EmbedImageAsPicture && plan.ImageContentType is not null)
         {
             var readResult = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync, cancellationToken);
             if (readResult.Outcome == FileByteReadOutcome.Canceled)

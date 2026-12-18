@@ -21,7 +21,7 @@ public sealed partial class MainWindow
     // Persisting across recalcs is intentionally out of scope for v1.
     private readonly List<FormulaTraceArrow> _formulaTraceArrows = new();
 
-    private void TraceFormulaPrecedents() => TraceFormulaPrecedentsForCell(_session.ActiveCell);
+    private void TraceFormulaPrecedents() => TraceFormulaPrecedentsForCell(_session.SelectedRange.Start);
 
     private void TraceFormulaPrecedentsForCell(CellAddress activeCell)
     {
@@ -31,12 +31,12 @@ public sealed partial class MainWindow
         if (added.Count == 0)
         {
             var address = FormulaAuditFormatter.FormatAddress(workbook, activeCell);
-            if (FormulaAuditingService.GetDirectPrecedents(workbook, activeCell).Count > 0)
-                RefreshShell($"{address} has no more precedent cells to trace.");
-            else if (FormulaAuditingService.HasExternalPrecedentReference(workbook, activeCell))
-                RefreshShell($"{address} references another workbook. FreeX cannot trace precedents outside this workbook.");
-            else
-                RefreshShell($"{address} has no direct precedents.");
+            var message = FormulaAuditingService.GetDirectPrecedents(workbook, activeCell).Count > 0
+                ? $"{address} has no more precedent cells to trace."
+                : FormulaAuditingService.HasExternalPrecedentReference(workbook, activeCell)
+                    ? $"{address} references another workbook. FreeX cannot trace precedents outside this workbook."
+                    : $"{address} has no direct precedents.";
+            ShowFormulaTraceInfo(message, "Trace Precedents");
             return;
         }
 
@@ -49,15 +49,15 @@ public sealed partial class MainWindow
     private void TraceFormulaDependents()
     {
         var workbook = _session.Workbook;
-        var activeCell = _session.ActiveCell;
+        var activeCell = _session.SelectedRange.Start;
         var added = FormulaTraceArrowPlanner.GetNextDependentTraceArrows(workbook, activeCell, _formulaTraceArrows);
 
         if (added.Count == 0)
         {
             var address = FormulaAuditFormatter.FormatAddress(workbook, activeCell);
-            RefreshShell(FormulaAuditingService.GetDirectDependents(workbook, activeCell).Count == 0
+            ShowFormulaTraceInfo(FormulaAuditingService.GetDirectDependents(workbook, activeCell).Count == 0
                 ? $"{address} has no direct dependents."
-                : $"{address} has no more dependent cells to trace.");
+                : $"{address} has no more dependent cells to trace.", "Trace Dependents");
             return;
         }
 
