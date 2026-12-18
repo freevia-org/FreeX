@@ -9,6 +9,7 @@
     <Project Path="tests/FreeX.App.Avalonia.CaptureTests/FreeX.App.Avalonia.CaptureTests.Batch5.csproj" />
     <Project Path="tests/FreeX.App.Avalonia.CaptureTests/FreeX.App.Avalonia.CaptureTests.Batch6.csproj" />
     <Project Path="tests/FreeX.App.Avalonia.CaptureTests/FreeX.App.Avalonia.CaptureTests.Batch7.csproj" />
+    <Project Path="tests/FreeX.App.Avalonia.CaptureTests/FreeX.App.Avalonia.CaptureTests.Batch8.csproj" />
     <Project Path="tests/FreeX.App.Presentation.Tests/FreeX.App.Presentation.Tests.csproj" />
     <Project Path="tests/FreeX.App.Host.Logic.Tests/FreeX.App.Host.Logic.Tests.csproj" />
     <Project Path="tests/FreeX.Tools.Tests/FreeX.Tools.Tests.csproj" />
