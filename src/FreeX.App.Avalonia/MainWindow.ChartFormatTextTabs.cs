@@ -129,16 +129,24 @@ public sealed partial class MainWindow
             var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
                 ? _selectedDrawingObjectId
                 : null;
+            if (command.Command == ChartQuickCommand.PointDataLabel &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } pointChart &&
+                GetSelectedChartElement(pointChart) is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } point &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(pointChart, point.SeriesIndex) &&
+                point.PointIndex < ChartTypeSupport.GetDataPointCount(pointChart))
+            {
+                return ChartCommandWorkflowPlanner.PlanQuickCommand(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, command, point.SeriesIndex, point.PointIndex);
+            }
             if (command.Command == ChartQuickCommand.SecondaryAxisSeries &&
                 _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } selectedChart &&
                 GetSelectedChartElement(selectedChart) is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint } selected &&
                 ChartQuickCommandPlanner.IsSeriesIndexInRange(selectedChart, selected.SeriesIndex))
             {
-                return ChartCommandWorkflowPlanner.PlanLayoutCommand(
+                return ChartCommandWorkflowPlanner.PlanSecondaryAxisForSeries(
                     _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
-                    ChartWorkflowTargetPolicy.SelectedOrFirst,
-                    chart => ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, selected.SeriesIndex),
-                    chart => ChartQuickCommandPlanner.CanApply(chart, command.Command));
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, selected.SeriesIndex);
             }
             var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
                 _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
