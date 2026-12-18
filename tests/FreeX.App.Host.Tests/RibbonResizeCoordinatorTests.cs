@@ -167,8 +167,8 @@ public sealed class RibbonResizeCoordinatorTests
             return inner.GetViewport(workbook, sheetId, request);
         }
 
-        public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address) =>
-            inner.ResolveDisplayCell(workbook, address);
+        public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address, bool? showFormulasOverride = null) =>
+            inner.ResolveDisplayCell(workbook, address, showFormulasOverride);
 
         public (uint LastVisibleRow, IReadOnlyList<OutlineGroupRange> RowOutlineGroups)
             ComputeRowMetricsSummary(Workbook workbook, SheetId sheetId, ViewportRequest request) =>
