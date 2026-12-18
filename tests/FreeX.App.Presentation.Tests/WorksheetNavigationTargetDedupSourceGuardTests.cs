@@ -61,9 +61,11 @@ public sealed class WorksheetNavigationTargetDedupSourceGuardTests
         wpfEditing.Should().NotContain("GridSelectionNavigationPlanner.PlanCycle(");
         avalonia.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
 
-        // Ready-mode navigation also uses the shared selectable-cell cycle.
-        CountOccurrences(avalonia, "GridSelectionNavigationPlanner.PlanCycle(").Should().Be(0);
+        // Ready-mode navigation also respects selectable cells. Edit commits use the shared
+        // edit-commit planner, which delegates to the selectable cycle when needed.
         CountOccurrences(avalonia, "GridSelectionNavigationPlanner.PlanSelectableCycle(").Should().Be(1);
+        avalonia.Should().NotContain("GridSelectionNavigationPlanner.PlanCycle(");
+        planner.Should().Contain("PlanSelectableCycle(workbook, sheet, primaryRange, selectedAreas, current, key, forward)");
 
         // The R139 rationale lives once, on the planner, not duplicated on each host.
         CountOccurrences(wpfEditing, "must CYCLE the active cell within a") .Should().Be(0);
