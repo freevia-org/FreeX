@@ -1,4 +1,5 @@
 using FreeX.Core.Model;
+using FreeX.Core.Formula;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -416,13 +417,53 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         for (uint row = firstDataRow; row <= lastDataRow; row++)
         {
             var value = sheet.GetValue(row, filterCol);
-            var matches = dynamicDate is not null
-                ? dynamicDate.Matches(value, effectiveDate)
-                : _criterion.Matches(value);
+            var matches = MatchesCriterion(_criterion, value, ctx.Workbook, sheet, row, filterCol, effectiveDate);
             FilterHiddenRowUpdater.ApplyColumnOwnedVisibility(sheet, filterCol, row, matches);
         }
 
         return new CommandOutcome(true, IsNoOp: NothingChanged(sheet));
+    }
+
+    private static bool MatchesCriterion(IFilterCriterion criterion, ScalarValue value, Workbook workbook,
+        Sheet sheet, uint row, uint col, DateOnly today)
+    {
+        if (criterion is CompositeFilterCriterion composite)
+        {
+            bool First() => MatchesCriterion(composite.First, value, workbook, sheet, row, col, today);
+            bool Second() => MatchesCriterion(composite.Second, value, workbook, sheet, row, col, today);
+            return composite.UseAnd ? First() && Second() : First() || Second();
+        }
+
+        if (criterion is not (DateEqualsFilterCriterion or DateNotEqualsFilterCriterion or DateAfterFilterCriterion or
+            DateOnOrAfterFilterCriterion or DateBeforeFilterCriterion or DateOnOrBeforeFilterCriterion or
+            DateBetweenFilterCriterion or DynamicDateFilterCriterion))
+            return criterion.Matches(value);
+
+        // Formula results are numeric serials. Only date-formatted numbers participate in date filters.
+        if (value is NumberValue number)
+        {
+            var cell = sheet.GetCell(row, col);
+            var styleId = cell is not null && cell.StyleId != StyleId.Default
+                ? cell.StyleId : sheet.GetStyleOnly(row, col) ?? StyleId.Default;
+            if (NumberFormatter.IsDateTimeNumberFormat(workbook.GetStyle(styleId).NumberFormat))
+                value = new DateTimeValue(number.Value);
+        }
+
+        if (workbook.Uses1904DateSystem && value is DateTimeValue date)
+        {
+            try
+            {
+                value = DateTimeValue.FromDateTime(new DateTime(1904, 1, 1).AddDays(date.Value));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                value = BlankValue.Instance;
+            }
+        }
+
+        return criterion is DynamicDateFilterCriterion dynamicDate
+            ? dynamicDate.Matches(value, today)
+            : criterion.Matches(value);
     }
 
 
