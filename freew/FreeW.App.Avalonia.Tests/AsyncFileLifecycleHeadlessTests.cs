@@ -22,6 +22,32 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
     public void Dispose() => _temporaryDirectory.Dispose();
 
     [Fact]
+    public Task PendingNote_SnapshotAndDeleteUndoPreserveLatestContent() => RunOnUiThread(() =>
+    {
+        var window = new MainWindow([], new FreeWOptions(),
+            ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(TempDirectory, "settings.json")));
+        var document = TextDocument.CreateEmpty();
+        document.Footnotes[1] = new Footnote(1, "old");
+        var body = window.BodyEditorForNotesTest;
+        body.LoadDocument(document);
+        var notes = window.NotesPaneForTest;
+        notes.ShowAndSelect(true, 1);
+        var sub = notes.SubEditorForTest;
+        sub.SetSelectionRangePublic(0, 0, 0, 3);
+        sub.InsertText("latest");
+        var store = new AutosaveSnapshotStore(TempDirectory);
+        using var autosave = window.CreateNotesAutosaveForTest(store);
+        autosave.TryEmergencySnapshot();
+        DocxReader.Read(store.GetSnapshotPath(autosave.SnapshotIdForTests)).Footnotes[1].PlainText.Should().Be("latest");
+        sub.SetSelectionRangePublic(0, 0, 0, 6);
+        sub.InsertText("deleted");
+        notes.DeleteForTest();
+        body.Undo();
+        body.Document.Footnotes[1].PlainText.Should().Be("deleted");
+        return Task.CompletedTask;
+    });
+
+    [Fact]
     public Task FocusedNoteEdit_MarksDirtyAndSaveCopyWritesCurrentNote() => RunOnUiThread(async () =>
     {
         var window = new MainWindow([], new FreeWOptions(),

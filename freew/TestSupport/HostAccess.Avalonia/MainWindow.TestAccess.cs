@@ -16,6 +16,10 @@ public sealed partial class MainWindow
 {
     internal DocumentView BodyEditorForNotesTest => _editor;
     internal TextDocument DocumentForFileWorkflowTest() => GetDocumentForFileWorkflow();
+    internal AutosaveAdapter CreateNotesAutosaveForTest(Free.Shared.AppServices.AutosaveSnapshotStore store) =>
+        new(_editor, _fileWorkflow.Workflow, ports => new FreeWAutosaveSession(ports, store),
+            getMailMergeTemplate: () => _mailMerge?.Session.Template,
+            documentFileWorkflow: _documentFileWorkflow, commitPendingPanes: CommitPendingNotesForSnapshot);
     internal Task ObserveUiTaskForTests(Func<Task> operation) => ObserveUiTaskAsync(operation);
     internal NavigationPane NavPane => _navPane;
     internal ReviewingPane ReviewingPane => _reviewingPane;

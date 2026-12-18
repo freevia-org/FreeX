@@ -14,6 +14,39 @@ namespace FreeW.App.Host.Tests;
 public sealed class NotesPaneWindowWorkflowTests
 {
     [StaFact]
+    public void PendingNote_SnapshotAndDeleteUndoPreserveLatestContent()
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.NotesSnapshot-");
+        var store = new AutosaveSnapshotStore(temp.Path);
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" latest");
+                var autosave = window.CreateNotesAutosaveForTest(store);
+                autosave.TryEmergencySnapshot();
+                DocxReader.Read(store.GetSnapshotPath(autosave.SnapshotIdForTests))
+                    .Footnotes[1].PlainText.Should().Be("first footnote latest");
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" deleted");
+                window.DeleteNoteForTest();
+                body.Undo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote latest deleted");
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
+    [StaFact]
     public void FocusedNoteEdit_MarksDirtyAndSaveCopyFlushesOnce()
     {
         using var temp = new TestTemporaryDirectory("FreeW.NotesSave-");

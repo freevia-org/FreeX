@@ -171,6 +171,7 @@ internal sealed partial class NotesPane : Border
 
     private void DeleteSelected()
     {
+        CommitPending();
         Render(_session.DeleteSelected());
     }
 

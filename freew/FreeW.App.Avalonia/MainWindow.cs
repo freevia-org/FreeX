@@ -369,7 +369,8 @@ public sealed partial class MainWindow : Window
             // FreeWDocumentFileWorkflow (built above) so a crash-recovery restore re-arms the same
             // external-modification write-time guard a normal Ctrl+S save reads, instead of the
             // adapter falling back to its own throwaway default instance.
-            documentFileWorkflow: _documentFileWorkflow);
+            documentFileWorkflow: _documentFileWorkflow,
+            commitPendingPanes: CommitPendingNotesForSnapshot);
         _closeCoordinator = new SisterAvaloniaAsyncWindowCloseCoordinator(
             confirmCloseAllowedAsync: ConfirmCloseAllowedAndStopAutosaveAsync,
             requestClose: () =>
@@ -3768,6 +3769,8 @@ public sealed partial class MainWindow : Window
                     _documentPersistence.BuildPdfImportPickerPlan().FileTypes)));
         return file?.LocalPath;
     }
+
+    private void CommitPendingNotesForSnapshot() => _notesPane?.CommitPending();
 
     private TextDocument GetDocumentForFileWorkflow()
     {

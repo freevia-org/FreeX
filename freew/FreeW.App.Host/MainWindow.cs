@@ -561,7 +561,8 @@ public sealed partial class MainWindow : Window
         editor.SelectionChanged += (_, _) => OnDocumentEditorSelectionChanged(editor);
         // The Equation tab also stays up while the equation editor is open.
         editor.EquationEditor.StateChanged += (_, _) => RefreshContextualTabs();
-        _autosave = new AutosaveCoordinator(editor, _file, recoverInNewWindow: OpenNewWindowWithRecoveredSnapshot);
+        _autosave = new AutosaveCoordinator(editor, _file, recoverInNewWindow: OpenNewWindowWithRecoveredSnapshot,
+            commitPendingPanes: CommitPendingPaneEdits);
         Loaded += (_, _) =>
         {
             // R133-remediation: OfferRecovery now enumerates and offers EVERY pending snapshot, not
@@ -2289,6 +2290,7 @@ public sealed partial class MainWindow : Window
     // Delete the selected note from the model and strip its marker run from the body, then refresh.
     private void DeleteSelectedNote()
     {
+        ApplyPendingNoteEdit();
         var outcome = _documentNotesPaneSession.DeleteSelected();
         if (outcome.MutationApplied)
             MarkDirtyOutsideBodyUndo();
