@@ -135,7 +135,7 @@ public sealed partial class MainWindow
             if (plan.Chart is not { } chart ||
                 command.Command is not (ChartQuickCommand.SeriesWidth or ChartQuickCommand.SeriesDash or ChartQuickCommand.SeriesMarkerSize) ||
                 GetSelectedChartElement(chart) is not { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: > 0 } element ||
-                element.SeriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart))
+                !ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, element.SeriesIndex))
                 return plan;
 
             return ChartCommandWorkflowPlanner.PlanQuickCommand(

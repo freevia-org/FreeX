@@ -5512,7 +5512,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("internal sealed record FindOptionsControls(");
         source.Should().Contain("private sealed record GoToSpecialDialogResult(GoToSpecialKind Kind, GoToSpecialOptions Options);");
         source.Should().Contain("GoToDialogPlanner.BuildReferenceChoices(");
-        source.Should().Contain("GoToSpecialDialogPlanner.BuildChoices().ToArray()");
+        source.Should().Contain("GoToSpecialDialogPlanner.BuildChoices(new GoToSpecialDialogText(");
+        source.Should().Contain("UiText.Get(\"GoToSpecial_VisibleCellsOnly\")");
         source.Should().Contain("GoToSpecialDialogPlanner.BuildOptions(choice.Kind, GetValueTypes())");
         catalogSource.Should().Contain("new(NativeMenuItemId.Find, \"Find...\", NativeMenuGesture(WorkbookShortcutRoute.Find))");
         source.Should().Contain("_findMenuItem.Click += (_, _) => RunGuarded(ShowFindDialogAsync);");
