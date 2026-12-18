@@ -22,7 +22,8 @@ public sealed class PageOlePreviewLayoutTests
             PreviewImageBytes = [137, 80, 78, 71, 13, 10, 26, 10]
         });
         var extent = PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange())!.Value;
-        // A zero-offset end anchor lies on the leading edge of the next cell.
+        // The end anchor is at the start of row 7 and column E, so those cells
+        // have no object area. The last occupied cells are row 6 and column D.
         extent.End.Row.Should().Be(6);
         extent.End.Col.Should().Be(4);
         sheet.PrintArea = GridRange.Parse("A1:F8", sheet.Id);
@@ -33,6 +34,22 @@ public sealed class PageOlePreviewLayoutTests
         picture.Bounds.Width.Should().BeGreaterThan(0);
         picture.Bounds.Height.Should().BeGreaterThan(0);
         PrintPreviewInstructionBuilder.Build(layout).Instructions.Should().Contain(i => i.PictureBlock == picture);
+    }
+
+    [Fact]
+    public void PreviewOmitsHiddenAndNonPrintingObjects()
+    {
+        var workbook = new Workbook("Objects");
+        var sheet = workbook.AddSheet("Sheet");
+        sheet.PrintArea = GridRange.Parse("A1:F8", sheet.Id);
+        var anchor = new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0),
+            new DrawingAnchorPoint(2, 0, 2, 0));
+        sheet.OleObjects.Add(new OleObjectModel { Anchor = anchor });
+        sheet.OleObjects.Add(new OleObjectModel { Anchor = anchor, IsVisible = false });
+        sheet.OleObjects.Add(new OleObjectModel { Anchor = anchor, PrintObject = false });
+
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, new FakeTextMeasurer(), out var context).Should().BeTrue();
+        context.BuildPage(0)!.Pictures.Should().ContainSingle();
     }
 
     [Fact]
