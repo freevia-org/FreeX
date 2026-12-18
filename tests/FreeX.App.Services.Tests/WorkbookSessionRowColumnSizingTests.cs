@@ -105,10 +105,9 @@ public sealed class WorkbookSessionRowColumnSizingTests
     }
 
     [Fact]
-    public void AutoFitRowHeight_HorizontalSingleLineText_StaysAtDefaultHeight()
+    public void AutoFitRowHeight_HorizontalSingleLineText_UsesExcelFontHeight()
     {
-        // Sibling no-regression: a normal (unrotated) single-line cell must still autofit to the
-        // default row height, exactly as before the TextRotation wiring fix.
+        // Excel's Calibri 11 AutoFit height is 14.5 points, even when the sheet default is 15 points.
         var workbook = CreateWorkbook();
         var sheet = workbook.Sheets.Single();
         sheet.DefaultRowHeight = 20;
@@ -119,7 +118,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
         session.AutoFitSelectedRowHeight().Success.Should().BeTrue();
 
         sheet.RowHeights.Should().ContainKey(1u);
-        sheet.RowHeights[1].Should().Be(sheet.DefaultRowHeight);
+        sheet.RowHeights[1].Should().BeApproximately(14.5 * 96 / 72, 0.001);
     }
 
     [Fact]
@@ -144,10 +143,9 @@ public sealed class WorkbookSessionRowColumnSizingTests
     }
 
     [Fact]
-    public void AutoFitRowHeight_DefaultFontSizeCell_StaysAtDefaultHeight()
+    public void AutoFitRowHeight_DefaultFontSizeCell_UsesExcelFontHeight()
     {
-        // Sibling no-regression: a plain default-font (11pt) unwrapped/unrotated cell must still
-        // autofit to the default row height exactly as before FontSize was wired in.
+        // Calibri 11 measures 14.5 points in Excel.
         var workbook = CreateWorkbook();
         var sheet = workbook.Sheets.Single();
         sheet.DefaultRowHeight = 20;
@@ -158,7 +156,7 @@ public sealed class WorkbookSessionRowColumnSizingTests
         session.AutoFitSelectedRowHeight().Success.Should().BeTrue();
 
         sheet.RowHeights.Should().ContainKey(5u);
-        sheet.RowHeights[5].Should().Be(sheet.DefaultRowHeight);
+        sheet.RowHeights[5].Should().BeApproximately(14.5 * 96 / 72, 0.001);
     }
 
     [Fact]
