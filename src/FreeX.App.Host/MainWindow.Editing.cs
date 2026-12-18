@@ -1032,6 +1032,14 @@ public partial class MainWindow
             return;
         }
 
+        // F3 while typing in a cell opens Paste Name and inserts the chosen name at the caret, as in Excel.
+        if (e.Key == Key.F3 && Keyboard.Modifiers == ModifierKeys.None && _inlineEditor is not null)
+        {
+            OpenPasteNamesDialog();
+            e.Handled = true;
+            return;
+        }
+
         if (e.Key == Key.Escape)
         {
             HideInlineEditor(commit: false);

@@ -232,6 +232,16 @@ public partial class MainWindow
 
     private void InsertDefinedNameIntoFormula(string name)
     {
+        // Typing in the cell (F3 there opens Paste Name): insert at the in-cell caret and keep editing there.
+        if (_inlineEditor is { IsVisible: true } inlineEditor)
+        {
+            var inlineResult = FormulaInsertionService.InsertDefinedName(inlineEditor.Text, inlineEditor.CaretIndex, name);
+            inlineEditor.Text = inlineResult.Text;
+            inlineEditor.CaretIndex = inlineResult.CaretIndex;
+            inlineEditor.Focus();
+            return;
+        }
+
         var formulaText = FormulaBar.Text;
         var caretIndex = FormulaBar.CaretIndex;
         if (ShouldSeedDefinedNameFormula(formulaText))

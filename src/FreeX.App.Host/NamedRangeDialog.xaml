@@ -58,7 +58,7 @@
             <Label Content="{local:Loc Key=NamedRange_RefersTo2}" Target="{Binding ElementName=RefersToBox}" VerticalAlignment="Center"/>
             <TextBox x:Name="RefersToBox" Grid.Column="1" IsReadOnly="True"
                      ToolTip="{local:Loc Key=NamedRange_SelectedNameReference}"/>
-            <Button x:Name="RefersToPickerButton" Grid.Column="2" Content="..." Width="26" Margin="4,0,0,0"
+            <Button x:Name="RefersToPickerButton" Grid.Column="2" Content="..." IsTabStop="False" Width="26" Margin="4,0,0,0"
                     ToolTip="{local:Loc Key=NamedRange_CollapseDialogAndSelectTheReferencedRange}"
                     AutomationProperties.Name="{local:Loc Key=NamedRange_SelectReferencedRange}"
                     AutomationProperties.HelpText="{local:Loc Key=NamedRange_CollapseDialogAndSelectTheReferencedRangeFromTheWorkshee}"
