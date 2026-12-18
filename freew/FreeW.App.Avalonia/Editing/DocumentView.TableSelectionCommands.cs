@@ -6,12 +6,6 @@ public sealed partial class DocumentView
 {
     private enum TableSelectionCommand { Table, Row, Column, Cell }
 
-    // Remember the table behind a ribbon selection so a replacement at the same
-    // block index cannot redirect the next command to an unrelated table.
-    private Table? _ribbonSelectionTable;
-    private (int TableBlock, int Row, int Col)? _ribbonSelectionAnchor;
-    private (int TableBlock, int Row, int Col)? _ribbonSelectionFocus;
-
     public void SelectTable() => SelectTableStructure(TableSelectionCommand.Table);
     public void SelectTableRow() => SelectTableStructure(TableSelectionCommand.Row);
     public void SelectTableColumn() => SelectTableStructure(TableSelectionCommand.Column);
@@ -29,9 +23,6 @@ public sealed partial class DocumentView
                 || start.TableBlock != end.TableBlock
                 || start.TableBlock < 0 || start.TableBlock >= _doc.Blocks.Count
                 || _doc.Blocks[start.TableBlock] is not Table selectedTable)
-                return;
-            if (_ribbonSelectionAnchor == start && _ribbonSelectionFocus == end
-                && _ribbonSelectionTable is not null && !ReferenceEquals(_ribbonSelectionTable, selectedTable))
                 return;
             var (boundRow, boundColumn) = GetTableBounds(start.TableBlock);
             if (start.Row < 0 || start.Row > boundRow || end.Row < 0 || end.Row > boundRow
@@ -89,8 +80,5 @@ public sealed partial class DocumentView
                 break;
         }
 
-        _ribbonSelectionTable = table;
-        _ribbonSelectionAnchor = _cellBlockAnchor;
-        _ribbonSelectionFocus = _cellBlockFocus;
     }
 }

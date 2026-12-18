@@ -230,9 +230,6 @@ public sealed partial class DocumentView : Control
         _cellBlockAnchor = null;
         _cellBlockFocus = null;
         _cellBlockTable = null;
-        _ribbonSelectionTable = null;
-        _ribbonSelectionAnchor = null;
-        _ribbonSelectionFocus = null;
     }
 
     private bool IsCellBlockTableCurrent => _cellBlockAnchor is { } anchor
