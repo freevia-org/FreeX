@@ -62,6 +62,11 @@ public sealed class QuickAnalysisPreviewPixelTests
                     sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(4));
                     sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(-8));
                 }
+                else if (itemId == "format.top10")
+                {
+                    sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(0));
+                    sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("ignore"));
+                }
                 else if (itemId is "format.colorscale" or "format.iconset")
                 {
                     // Arrange values out of row-major order so a position-based preview cannot pass.
@@ -130,7 +135,15 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
-                if (itemId == "format.databars")
+                if (itemId == "format.top10")
+                {
+                    var highlights = layer.Children.OfType<Border>()
+                        .Where(border => border.Background is ISolidColorBrush brush &&
+                            brush.Color == Color.FromArgb(96, 255, 235, 156))
+                        .ToArray();
+                    highlights.Should().HaveCount(3, "only numeric cells receive the top-ten highlight");
+                }
+                else if (itemId == "format.databars")
                 {
                     blueDataBarPixels.Should().BeGreaterThan(100,
                         "the data-bar preview should contain blue value bars, not only an empty selection frame");

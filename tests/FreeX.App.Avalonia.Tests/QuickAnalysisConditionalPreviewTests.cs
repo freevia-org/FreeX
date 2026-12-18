@@ -46,4 +46,23 @@ public sealed class QuickAnalysisConditionalPreviewTests
         negative.AxisFraction.Should().BeApproximately(positive.AxisFraction, .001);
         preview.Evaluate(new TextValue("ignore")).DataBar.Should().BeNull();
     }
+    [Fact]
+    public void TopTenHighlightsIncludeTiesAcrossTheWholeSelection()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        CellAddress At(uint row) => new(sheet.Id, row, 1);
+        for (uint row = 1; row <= 11; row++)
+            sheet.SetCell(At(row), new NumberValue(Math.Max(2, row)));
+        sheet.SetCell(At(12), new TextValue("ignore"));
+        sheet.SetCell(At(13), new NumberValue(1000));
+        var range = new GridRange(At(1), At(12));
+        var preview = QuickAnalysisConditionalPreview.Create(
+            QuickAnalysisPreviewVisualKind.Highlight, sheet, range, QuickAnalysisConditionalFormatCommand.Top10Items)!;
+        preview.Evaluate(new NumberValue(2)).HighlightMatches.Should().BeTrue("the cutoff includes ties");
+        preview.Evaluate(new NumberValue(1)).HighlightMatches.Should().BeFalse();
+        preview.Evaluate(new NumberValue(11)).HighlightMatches.Should().BeTrue();
+        preview.Evaluate(new TextValue("ignore")).HighlightMatches.Should().BeFalse();
+        preview.Evaluate(BlankValue.Instance).HighlightMatches.Should().BeFalse();
+    }
+
 }

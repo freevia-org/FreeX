@@ -41,7 +41,7 @@ public sealed partial class MainWindow
                 QuickAnalysisPlanner.BuildPreviewRange(area, item.HoverPreview.PreviewKind)).ToArray()
             : [plan.Range!.Value];
         foreach (var area in areas)
-            AddQuickAnalysisPreviewArea(layer, area, plan.Visual);
+            AddQuickAnalysisPreviewArea(layer, area, plan.Visual, item.HoverPreview.Route.ConditionalFormat);
 
         if (layer.Children.Count == 0)
             return;
@@ -49,7 +49,8 @@ public sealed partial class MainWindow
         _quickAnalysisPreviewLayer = layer;
     }
 
-    private void AddQuickAnalysisPreviewArea(Canvas layer, GridRange range, QuickAnalysisPreviewVisualKind kind)
+    private void AddQuickAnalysisPreviewArea(
+        Canvas layer, GridRange range, QuickAnalysisPreviewVisualKind kind, QuickAnalysisConditionalFormatCommand? command)
     {
         var initialChildCount = layer.Children.Count;
         var viewport = _session.Viewport;
@@ -67,7 +68,7 @@ public sealed partial class MainWindow
             return;
 
         var sheet = _session.ActiveSheet;
-        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range);
+        var conditionalPreview = QuickAnalysisConditionalPreview.Create(kind, sheet, range, command);
         var selectionLeft = columns.Min(metric => metric.LeftOffset * zoom) + rowHeaderWidth;
         var selectionTop = rows.Min(metric => metric.TopOffset * zoom) + columnHeaderHeight;
         var selectionRight = columns.Max(metric => metric.LeftOffset * zoom + GetDisplayedColumnWidth(metric, zoom)) + rowHeaderWidth;
@@ -132,7 +133,12 @@ public sealed partial class MainWindow
                     continue;
 
                 var result = conditionalPreview?.Evaluate(sheet.GetValue(row.Row, column.Col)) ?? default;
-                if (kind == QuickAnalysisPreviewVisualKind.DataBars && result.DataBar is { } bar)
+                if (kind == QuickAnalysisPreviewVisualKind.Highlight && conditionalPreview is not null)
+                {
+                    if (result.HighlightMatches)
+                        AddPreviewRectangle(layer, left, top, width, height, cellOverlayFill, cellOverlayBorder);
+                }
+                else if (kind == QuickAnalysisPreviewVisualKind.DataBars && result.DataBar is { } bar)
                 {
                     AddPreviewRectangle(layer, left + width * bar.StartFraction, cellTop + 4, width * bar.Length,
                         Math.Max(0, cellHeight - 8), Brush(156, bar.FillColor.R, bar.FillColor.G, bar.FillColor.B),

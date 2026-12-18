@@ -15,13 +15,17 @@ public sealed class QuickAnalysisConditionalPreview
         _statistics = statistics;
     }
 
-    public static QuickAnalysisConditionalPreview? Create(QuickAnalysisPreviewVisualKind kind, Sheet sheet, GridRange range)
+    public static QuickAnalysisConditionalPreview? Create(
+        QuickAnalysisPreviewVisualKind kind, Sheet sheet, GridRange range,
+        QuickAnalysisConditionalFormatCommand? command = null)
     {
         ConditionalFormatPreset? preset = kind switch
         {
             QuickAnalysisPreviewVisualKind.DataBars => ConditionalFormatPreset.DataBar,
             QuickAnalysisPreviewVisualKind.ColorScale => ConditionalFormatPreset.ColorScale,
             QuickAnalysisPreviewVisualKind.IconSet => ConditionalFormatPreset.IconSet,
+            QuickAnalysisPreviewVisualKind.Highlight when command == QuickAnalysisConditionalFormatCommand.Top10Items =>
+                ConditionalFormatPreset.Top10,
             _ => null
         };
         if (preset is null)
@@ -44,6 +48,8 @@ public sealed class QuickAnalysisConditionalPreview
             CfRuleType.DataBar => new(DataBar: ConditionalFormatEvaluator.EvaluateDataBar(_rule, number, _statistics)),
             CfRuleType.ColorScale => new(ColorScale: ConditionalFormatEvaluator.EvaluateColorScale(_rule, number, _statistics)),
             CfRuleType.IconSet => new(IconSet: ConditionalFormatEvaluator.EvaluateIconSet(_rule, number, _statistics)),
+            CfRuleType.Top10 when _statistics.Count > 0 =>
+                new(HighlightMatches: number >= _statistics.SortedValues[Math.Max(0, _statistics.Count - _rule.TopBottomRank)]),
             _ => default
         };
     }
@@ -61,4 +67,4 @@ public sealed class QuickAnalysisConditionalPreview
 }
 
 public readonly record struct QuickAnalysisConditionalPreviewResult(
-    DataBarLayout? DataBar = null, ColorScaleResult? ColorScale = null, IconSetResult? IconSet = null);
+    DataBarLayout? DataBar = null, ColorScaleResult? ColorScale = null, IconSetResult? IconSet = null, bool HighlightMatches = false);

@@ -864,10 +864,14 @@ public sealed partial class MainWindow
         IWorkbookCommand command;
         if (embeddedFile is not null)
         {
+            // A package remains extractable even when its cached preview shows the image contents.
+            var preview = plan.Rendering == InsertObjectRendering.EmbedImageAsPicture
+                ? TryCreateEmbeddedImagePreview(embeddedFile.Bytes)
+                : null;
             var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
                 .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
                     session.Workbook.GetSheet(id)!, new CellAddress(id, anchor.Row, anchor.Col),
-                    embeddedFile.FileName, path, embeddedFile.Bytes)).ToArray();
+                    embeddedFile.FileName, path, embeddedFile.Bytes, preview?.Png, preview?.Size)).ToArray();
             command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
         }
         else
@@ -891,6 +895,35 @@ public sealed partial class MainWindow
                 ? UiText.Format("WfInsertObject_StatusEmbedded", plan.DisplayName)
                 : UiText.Format("WfInsertObject_StatusPlaceholder", plan.DisplayName));
         return true;
+    }
+
+    private static (byte[] Png, PictureInsertionSize Size)? TryCreateEmbeddedImagePreview(byte[] bytes)
+    {
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            using var bitmap = new Bitmap(stream);
+            var native = PictureInsertionPlacementPlanner.NormalizeSize(
+                PictureDecodePixelsToDip(bitmap.PixelSize.Width, bitmap.Dpi.X),
+                PictureDecodePixelsToDip(bitmap.PixelSize.Height, bitmap.Dpi.Y));
+            if (native is not { } size)
+                return null;
+
+            // Bound the cached preview and its sheet footprint while retaining the original package bytes.
+            var scale = Math.Min(1, 1024 / Math.Max(size.Width, size.Height));
+            var displaySize = new PictureInsertionSize(Math.Max(1, size.Width * scale), Math.Max(1, size.Height * scale));
+            var pixels = new PixelSize((int)Math.Ceiling(displaySize.Width), (int)Math.Ceiling(displaySize.Height));
+            using var target = new RenderTargetBitmap(pixels, new Vector(96, 96));
+            using (var context = target.CreateDrawingContext())
+                context.DrawImage(bitmap, new Rect(bitmap.Size), new Rect(0, 0, pixels.Width, pixels.Height));
+            using var output = new MemoryStream();
+            target.Save(output);
+            return (output.ToArray(), displaySize);
+        }
+        catch (Exception)
+        {
+            return null;
+        }
     }
 
     private const double ObjectIconWidth = 160d;
