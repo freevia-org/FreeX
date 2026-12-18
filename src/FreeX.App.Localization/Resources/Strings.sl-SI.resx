@@ -7366,7 +7366,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Nastavitve</value>
+    <value>Nastavitve</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Send poročila o sesutju za ta tester gradijo?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Počisti</value>
+    <value>Počisti</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Izberite iz celice...</value>
+    <value>Izberite iz celice...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

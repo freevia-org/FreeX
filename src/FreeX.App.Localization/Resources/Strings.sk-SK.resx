@@ -7372,7 +7372,7 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Nastavenia</value>
+    <value>Nastavenia</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7580,11 +7580,11 @@ Pokračovať v ukladaní?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Vymazať</value>
+    <value>Vymazať</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Vybrať z bunky...</value>
+    <value>Vybrať z bunky...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">
