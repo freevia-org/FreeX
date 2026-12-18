@@ -32,6 +32,16 @@ public sealed class ChartTitleFitTests
     }
 
     [Fact]
+    public void Automatic_title_with_less_than_two_margins_of_space_is_centered()
+    {
+        var plot = new Free.Shared.Drawing.LayoutRect(0, 0, 100, 100);
+        var placed = ChartAxisTitleStyle.Place(AxisSide.Bottom, plot, 100, 96, 95, 0, 10, null, 100, 100);
+
+        placed.Left.Should().BeApproximately(2, 1e-8);
+        placed.Top.Should().BeApproximately(2.5, 1e-8);
+    }
+
+    [Fact]
     public void Title_that_already_fits_keeps_its_natural_font_size()
     {
         // Sibling "already-working" case: default 16pt title measuring ~20px tall comfortably fits

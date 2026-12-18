@@ -59,6 +59,23 @@ public sealed class PrintCommentSummaryPlannerTests
     }
 
     [Fact]
+    public void BuildPages_ReservesSpaceForWrappedCommentsAtThePaperWidth()
+    {
+        var comments = Enumerable.Range(1, 5).ToDictionary(
+            row => Address((uint)row, 1),
+            _ => string.Join(" ", Enumerable.Repeat("word", 20)));
+        var threads = new Dictionary<CellAddress, ThreadedComment>();
+
+        var narrow = PrintCommentSummaryPlanner.BuildPages(comments, threads, 180, 20, 200, 55);
+        var wide = PrintCommentSummaryPlanner.BuildPages(comments, threads, 180, 20, 1600, 55);
+
+        narrow.Select(page => page.Entries.Count).Should().Equal(1, 1, 1, 1, 1);
+        wide.Select(page => page.Entries.Count).Should().Equal(4, 1);
+        narrow.SelectMany(page => page.Entries).Select(entry => entry.Address)
+            .Should().Equal(wide.SelectMany(page => page.Entries).Select(entry => entry.Address));
+    }
+
+    [Fact]
     public void BuildPages_ReturnsEmptyWhenNoPrintableCommentsExist()
     {
         PrintCommentSummaryPlanner.BuildPages(

@@ -359,7 +359,9 @@ public static class PortablePdfExportPlanner
             printedComments.Comments,
             printedComments.ThreadedComments,
             metrics.PageHeight,
-            metrics.MarginTop);
+            metrics.MarginTop,
+            metrics.PageWidth,
+            metrics.MarginLeft);
 
         var sheetPlan = sheetPlans[lastAreaIndex];
         var gridPageCount = areas.Sum(area => area.PageCount);
