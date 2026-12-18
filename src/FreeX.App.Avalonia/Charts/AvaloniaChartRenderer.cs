@@ -2194,6 +2194,11 @@ public sealed class AvaloniaChartRenderer
                 left = movedX.Left;
                 top = movedX.Top;
             }
+            else if (_canvasHeight > titleHeight + 8)
+            {
+                // Keep automatically positioned title glyphs clear of the raster edge.
+                top = Math.Clamp(top, 4, _canvasHeight - titleHeight - 4);
+            }
 
             Canvas.SetLeft(tb, left);
             Canvas.SetTop(tb, top);
