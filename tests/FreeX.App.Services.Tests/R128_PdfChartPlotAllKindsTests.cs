@@ -797,6 +797,36 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_LineMarkersUseExcelDefaultAndClampPointSizes()
+    {
+        var workbook = new Workbook { Name = "MarkerSizes.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var fill = new CellColor(40, 120, 210);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Line, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            ShowLegend = false, ShowXAxisLabels = false, ShowYAxisLabels = false,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: fill, MarkerStyle: ChartMarkerStyle.Circle, NoLine: true)],
+            PointMarkerFormats =
+            [
+                new ChartPointMarkerFormat(0, 0, MarkerSize: 0),
+                new ChartPointMarkerFormat(0, 1, MarkerSize: 45),
+            ]
+        });
+
+        var ops = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops);
+        var widths = ops.OfType<PdfFillEllipse>()
+            .Where(ellipse => ellipse.Color == new PdfColor(fill.R, fill.G, fill.B))
+            .Select(ellipse => ellipse.Width).OrderBy(width => width).ToArray();
+        widths.Should().HaveCount(3);
+        widths[1].Should().BeApproximately(widths[0] * 5, 0.001, "the default is five points");
+        widths[2].Should().BeApproximately(widths[0] * 30, 0.001, "the maximum is thirty points");
+    }
+
+    [Fact]
     public void BuildWithPageSetup_LineChartEmitsPointMarkerOverridesAndIndependentSeriesAlpha()
     {
         var workbook = new Workbook { Name = "LineMarkersAndAlpha.pdf" };

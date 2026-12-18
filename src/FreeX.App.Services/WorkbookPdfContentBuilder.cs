@@ -2564,7 +2564,7 @@ public static partial class WorkbookPdfContentBuilder
                             labelOps, pageHeightPoints, scaleX, scaleY, key.StrokeOpacity);
                     if (key.Marker != ChartMarkerStyle.None)
                         AddChartMarker(chartBounds, new LayoutPoint(bounds.Left + keySize / 2, centerY),
-                            Math.Min(keySize / 2, ResolvePdfMarkerRadius(key.MarkerSize)), key.Marker,
+                            Math.Min(keySize / 2, ChartMarkerSizing.RadiusInDips(key.MarkerSize)), key.Marker,
                             ToPdfColor(key.MarkerFill), ToPdfColor(key.MarkerStroke), key.MarkerFillOpacity, key.MarkerStrokeOpacity,
                             key.MarkerStrokeWidth, labelOps, pageHeightPoints, scaleX, scaleY);
                 }
@@ -2903,7 +2903,7 @@ public static partial class WorkbookPdfContentBuilder
                                         ops, pageHeightPoints, scaleX, scaleY, key.StrokeOpacity);
                                 if (key.Marker != ChartMarkerStyle.None)
                                     AddChartMarker(chartBounds, new LayoutPoint(keyLeft + size / 2, keyCenterY),
-                                        Math.Min(size / 2, ResolvePdfMarkerRadius(key.MarkerSize)), key.Marker,
+                                        Math.Min(size / 2, ChartMarkerSizing.RadiusInDips(key.MarkerSize)), key.Marker,
                                         ToPdfColor(key.MarkerFill), ToPdfColor(key.MarkerStroke), key.MarkerFillOpacity,
                                         key.MarkerStrokeOpacity, key.MarkerStrokeWidth, ops, pageHeightPoints, scaleX, scaleY);
                             }
@@ -3375,7 +3375,7 @@ public static partial class WorkbookPdfContentBuilder
             if (style == ChartMarkerStyle.None)
                 continue;
 
-            var radius = ResolvePdfMarkerRadius(pointFormat?.MarkerSize ?? seriesMarkerSize);
+            var radius = ChartMarkerSizing.RadiusInDips(pointFormat?.MarkerSize ?? seriesMarkerSize);
             var center = point.Position;
             var pointFillOverride = pointFormat?.ResolveFillColor(theme);
             var pointStrokeOverride = pointFormat?.ResolveBorderColor(theme);
@@ -3484,9 +3484,6 @@ public static partial class WorkbookPdfContentBuilder
 
         return null;
     }
-
-    private static double ResolvePdfMarkerRadius(double? markerSize) =>
-        markerSize is { } size and > 0 ? size * 2.0 / 3.0 : ChartMarkerRadius;
 
     private static void AddChartTrendlineOps(
         Workbook workbook,
@@ -3705,7 +3702,6 @@ public static partial class WorkbookPdfContentBuilder
     // Radar uses opaque fill unless the workbook authors an explicit series FillAlpha.
     private const double ChartAreaFillOpacity = 0x64 / 255.0;
     private const double ChartBubbleFillOpacity = 0x99 / 255.0;
-    private const double ChartMarkerRadius = 3.5;
     private static readonly PdfColor ChartWhite = new(0xFF, 0xFF, 0xFF);
 
     private static void AddChartAreaOps(
