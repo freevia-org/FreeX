@@ -1332,7 +1332,7 @@ public sealed partial class MainWindowSourceHygieneTests
         hostSource.Should().Contain("_session.ExecuteQuickAnalysisTotal(operation)");
         executorSource.Should().Contain("QuickAnalysisHostOperationKind.InsertPercentTotalFormula");
         executorSource.Should().Contain("QuickAnalysisHostOperationKind.InsertRunningTotalFormula");
-        sessionSource.Should().Contain("QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, range, out var edits)");
+        sessionSource.Should().Contain("QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(operation, ActiveSheet, range, out var edits)");
         hostSource.Should().NotContain("QuickAnalysisTotalsPlanner.BuildPercentTotalEdits");
         hostSource.Should().NotContain("QuickAnalysisTotalsPlanner.BuildRunningTotalEdits");
         catalogSource.Should().Contain("QuickAnalysisCommand.PercentTotal");
