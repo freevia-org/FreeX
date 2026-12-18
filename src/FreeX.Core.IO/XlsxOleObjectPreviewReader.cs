@@ -28,7 +28,8 @@ internal static class XlsxOleObjectPreviewReader
     public static IReadOnlyList<OleObjectModel> ReadWorksheet(
         ZipArchive archive,
         string worksheetPath,
-        XDocument worksheetXml)
+        XDocument worksheetXml,
+        XlsxWorksheetDrawingPackageParts? drawingParts = null)
     {
         var root = worksheetXml.Root;
         var oleObjectsElement = root?.Element(WorksheetNs + "oleObjects");
@@ -55,12 +56,34 @@ internal static class XlsxOleObjectPreviewReader
             return [];
         }
 
+        var visibility = XlsxOleObjectVisibility.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id));
+        var print = XlsxOleObjectPrint.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id));
+        var names = XlsxOleObjectName.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id));
+        var stacking = XlsxOleObjectStacking.Load(archive, root!,
+            id => worksheetRels.GetValueOrDefault(id), drawingParts);
+        var legacyId = (string?)root!.Element(WorksheetNs + "legacyDrawing")?.Attribute(RelNs + "id");
+        var legacyPath = legacyId is null ? null : worksheetRels.GetValueOrDefault(legacyId);
         var objects = new List<OleObjectModel>(oleElements.Count);
         foreach (var oleElement in oleElements)
         {
             try
             {
-                objects.Add(ReadObject(archive, worksheetPath, oleElement, worksheetRels));
+                var item = ReadObject(archive, legacyPath, oleElement, worksheetRels);
+                item.PrintObject = print.Read(oleElement, item.ShapeId);
+                item.SourceXlsxPrintObject = item.PrintObject;
+                var state = visibility.Find(item.ShapeId);
+                item.IsVisible = state.IsVisible;
+                item.CanSetVisibility = state.CanSet;
+                var name = names.Find(item.ShapeId);
+                item.ShapeName = name.Name;
+                item.CanRename = name.CanRename;
+                var order = stacking.Find(item.ShapeId);
+                item.DrawingOrderIndex = order.Position;
+                item.CanReorder = order.CanReorder;
+                objects.Add(item);
             }
             catch
             {
@@ -73,12 +96,13 @@ internal static class XlsxOleObjectPreviewReader
 
     private static OleObjectModel ReadObject(
         ZipArchive archive,
-        string worksheetPath,
+        string? legacyPath,
         XElement oleElement,
         IReadOnlyDictionary<string, string> worksheetRels)
     {
         var model = new OleObjectModel
         {
+            IsSourceLoaded = true,
             ProgId = NullIfWhiteSpace(oleElement.Attribute("progId")?.Value),
             DisplayAsIcon = string.Equals(oleElement.Attribute("dvAspect")?.Value, "DVASPECT_ICON", StringComparison.Ordinal),
             IsLinked = oleElement.Attribute("link") is not null,
@@ -87,6 +111,8 @@ internal static class XlsxOleObjectPreviewReader
             model.ShapeId = shapeId;
 
         var objectPr = oleElement.Element(WorksheetNs + "objectPr");
+        if (string.Equals(model.ProgId, OlePackagePayloadBuilder.ProgId, StringComparison.OrdinalIgnoreCase))
+            model.FileName = NullIfWhiteSpace(objectPr?.Attribute("altText")?.Value);
         if (objectPr?.Element(WorksheetNs + "anchor") is { } anchor)
             model.Anchor = XlsxFormControlMapper.ReadAnchorOffsets(anchor);
 
@@ -97,18 +123,23 @@ internal static class XlsxOleObjectPreviewReader
         }
 
         if (model.Anchor is null || model.PreviewImageBytes is null)
-            ApplyVmlFallback(archive, worksheetPath, worksheetRels, model);
+            ApplyVmlFallback(archive, legacyPath, model);
 
         return model;
     }
 
     private static void ApplyVmlFallback(
         ZipArchive archive,
-        string worksheetPath,
-        IReadOnlyDictionary<string, string> worksheetRels,
+        string? vmlPath,
         OleObjectModel model)
     {
-        var shape = XlsxFormControlMapper.ResolveVmlShape(archive, worksheetPath, model.ShapeId, worksheetRels);
+        if (model.ShapeId is not { } shapeId || vmlPath is null || archive.GetEntry(vmlPath) is not { } entry)
+            return;
+        XDocument vml;
+        try { vml = XlsxPackageXmlEditor.LoadXml(entry); }
+        catch (Exception ex) when (ex is System.Xml.XmlException or IOException) { return; }
+        if (!XlsxOleVmlIdentity.TryFind(vml, shapeId, out var shape))
+            return;
         if (shape is null)
             return;
 
@@ -123,10 +154,6 @@ internal static class XlsxOleObjectPreviewReader
         if (string.IsNullOrWhiteSpace(relId))
             return;
 
-        var vmlPath = FindVmlPartPath(archive, worksheetPath, worksheetRels, shape);
-        if (vmlPath is null)
-            return;
-
         var vmlRels = XlsxRelationshipReader.LoadTargets(
             archive,
             XlsxPackagePath.GetRelationshipPartPath(vmlPath),
@@ -134,36 +161,6 @@ internal static class XlsxOleObjectPreviewReader
             PackageRelNs);
         if (vmlRels.TryGetValue(relId, out var imagePath))
             TryReadImage(archive, imagePath, model);
-    }
-
-    private static string? FindVmlPartPath(
-        ZipArchive archive,
-        string worksheetPath,
-        IReadOnlyDictionary<string, string> worksheetRels,
-        XElement shape)
-    {
-        // ResolveVmlShape loads the worksheet's legacy VML part; find which part holds this shape id.
-        var shapeId = shape.Attribute("id")?.Value;
-        foreach (var target in worksheetRels.Values)
-        {
-            if (!target.EndsWith(".vml", StringComparison.OrdinalIgnoreCase))
-                continue;
-            var entry = archive.GetEntry(target);
-            if (entry is null)
-                continue;
-            try
-            {
-                var doc = XlsxPackageXmlEditor.LoadXml(entry);
-                if (doc.Root?.Descendants(VmlNs + "shape").Any(s => s.Attribute("id")?.Value == shapeId) == true)
-                    return target;
-            }
-            catch
-            {
-                // Ignore unreadable VML parts.
-            }
-        }
-
-        return null;
     }
 
     private static void TryReadImage(ZipArchive archive, string imagePath, OleObjectModel model)

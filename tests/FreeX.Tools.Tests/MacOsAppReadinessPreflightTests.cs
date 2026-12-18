@@ -2534,7 +2534,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     _clearCommentsMenuItem.Header = "Clear Comments and Notes";
                     _clearCommentsMenuItem.Click += (_, _) => ClearSelectedRangeComments();
                     _clearHyperlinksMenuItem.Header = "Clear Hyperlinks";
-                    _clearHyperlinksMenuItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();
+                    _clearHyperlinksMenuItem.Click += (_, _) => ClearSelectedRangeHyperlinks();
                     homeMenu.Items.Add(_clearMenuItem);
                     _clearButton.IsEnabled = isIdle;
                     _clearMenuItem.IsEnabled = _clearButton.IsEnabled;
@@ -2994,6 +2994,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     case WorkbookApplicationCommandIntent.Replace:
                     case WorkbookApplicationCommandIntent.GoTo:
                     e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U;
+                    if (IsTextEditingEventSource(e)) { }
                     else if (e.Key == Key.A && HasOnlyCommandModifier(e.KeyModifiers)) { }
                     case WorkbookApplicationCommandIntent.FillDown:
                     case WorkbookApplicationCommandIntent.FillRight:

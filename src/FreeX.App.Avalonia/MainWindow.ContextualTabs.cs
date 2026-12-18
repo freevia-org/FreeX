@@ -35,10 +35,9 @@ public sealed partial class MainWindow
             // --- Chart Design (chart.selected) — real handlers via SetChartLayoutCommand /
             // ChangeChartTypeCommand / ChangeChartSourceCommand / SetChartStyleCommand (MainWindow.ChartTabs). ---
             ["Chart Titles"] = () => RunGuarded(ShowChartTitlesDialog),
-            // The Data Labels button opens the full show/hide + position + which-values dialog
-            // (ChartDataLabelsPlanner); Data Label Position keeps its quick cycle.
+            // Both commands open the show/hide, position and value options dialog, as on Windows.
             ["Data Labels"] = () => RunGuarded(ShowChartDataLabelsDialog),
-            ["Data Label Position"] = CycleChartDataLabelPosition,
+            ["Data Label Position"] = () => RunGuarded(ShowChartDataLabelsDialog),
             // The Trendline button opens the type/period/order + equation/R-squared dialog
             // (ChartTrendlinePlanner).
             ["Trendline"] = () => RunGuarded(ShowChartTrendlineDialog),
@@ -61,17 +60,15 @@ public sealed partial class MainWindow
             ["Move Chart"] = () => RunGuarded(ShowMoveChartDialog),
 
             // --- Chart Format (chart.selected) — real handlers via SetChartLayoutCommand. ---
-            ["Chart Area Fill"] = () => RunGuarded(ShowChartShapeFillDialog),
-            ["Plot Area Fill"] = () => RunGuarded(ShowChartPlotAreaFillDialog),
-            ["Plot Area Border"] = () => RunGuarded(ShowChartShapeOutlineDialog),
+            ["Chart Area Fill"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.ChartAreaFill),
+            ["Plot Area Fill"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaFill),
+            ["Plot Area Border"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaBorder),
             // WPF routes both Series Color and Series Marker through the full per-series
             // fill/line/marker dialog. Keep the Avalonia route on the same shared planner-backed
             // dialog so Series Color can also edit the selected series, dash, marker, and size.
             ["Series Color"] = () => RunGuarded(ShowChartSeriesFormatDialog),
-            // The Series Width button also opens the full per-series fill/line/marker dialog.
-            ["Series Width"] = () => RunGuarded(ShowChartSeriesFormatDialog),
-            // The Legend button opens the show/hide + position options dialog (ChartLegendPlanner).
-            ["Legend Text"] = () => RunGuarded(ShowChartLegendDialog),
+            ["Series Width"] = CycleChartSeriesWidth,
+            ["Legend Text"] = () => ExecuteChartQuickCommand(ChartQuickCommandCatalog.LegendTextColor),
             // The Axis Bounds buttons open the per-axis min/max/format/gridlines dialog (ChartAxisPlanner);
             // the Gridlines buttons keep their quick cycle.
             ["X Axis Bounds"] = () => RunGuarded(ShowChartXAxisFormatDialog),
@@ -105,7 +102,7 @@ public sealed partial class MainWindow
             ["Format Bubble Chart"] = () => RunGuarded(ShowChartBubbleFormatDialog),
             ["Format Stock Chart"] = () => RunGuarded(ShowChartStockFormatDialog),
             // Shape Styles ▸ Series Dash / Marker Size quick cycles; Series Marker opens the full series dialog
-            // (same ChartSeriesFormatPlanner dialog as Series Width).
+            // Series Width uses the shared quick command.
             ["Series Dash"] = CycleChartSeriesDash,
             ["Series Marker"] = () => RunGuarded(ShowChartSeriesFormatDialog),
             ["Marker Size"] = CycleChartMarkerSize,

@@ -9,6 +9,46 @@ namespace FreeX.App.Services.Tests;
 public sealed class WorkbookPrintWorkflowTests
 {
     [Theory]
+    [InlineData(PrintRangeAndOrientationHandling.PreparedPdf)]
+    [InlineData(PrintRangeAndOrientationHandling.PrinterSubmission)]
+    public async Task ExecutePortableAsync_HandsSelectedPagesToTheBackendThatCanApplyThem(
+        PrintRangeAndOrientationHandling handling)
+    {
+        var workbook = PrintableWorkbook();
+        workbook.Sheets[0].RowPageBreaks.Add(2);
+        workbook.Sheets[0].RowPageBreaks.Add(3);
+        var plan = WorkbookPrintWorkflow.CreatePlan(
+            workbook, false,
+            new PrintJobRequest(WorkbookExportPrintScope.ActiveSheet,
+                PageRangeKind: PrintJobPageRangeKind.PageRange, FromPage: 2, ToPage: 2),
+            PrintExportHostCapabilities.AvaloniaPortable(true, true));
+        var service = new RecordingPrintService([]) { Handling = handling };
+        PortablePdfExportPlan? rendered = null;
+        var result = await WorkbookPrintWorkflow.ExecutePortableAsync(
+            plan, "office", "Budget",
+            (pdf, _) =>
+            {
+                rendered = pdf;
+                return Task.FromResult(new WorkbookPrintRenderResult([1, 2, 3], []));
+            },
+            service, (_, _) => throw new InvalidOperationException("Unexpected fallback."));
+
+        result.Succeeded.Should().BeTrue();
+        var selection = service.SubmittedSelection!;
+        if (handling == PrintRangeAndOrientationHandling.PreparedPdf)
+        {
+            rendered!.PageRequests.Should().ContainSingle().Which
+                .OriginalDocumentPagination.Should().Be((2, 3));
+            selection.EffectivePageRange.Should().Be(PrintPageRange.All);
+        }
+        else
+        {
+            rendered!.TotalPageCount.Should().Be(3);
+            selection.EffectivePageRange.Should().Be(PrintPageRange.Single(2));
+        }
+    }
+
+    [Theory]
     [InlineData("office", "office", true)]
     [InlineData(" OFFICE ", "office", true)]
     [InlineData("office", "warehouse", false)]
@@ -281,6 +321,8 @@ public sealed class WorkbookPrintWorkflowTests
     private sealed class RecordingPrintService(List<string> events) : IPlatformPrintService
     {
         public bool IsSupported => true;
+        public PrintRangeAndOrientationHandling Handling { get; init; }
+        public PrintRangeAndOrientationHandling RangeAndOrientationHandling => Handling;
 
         public string? SubmittedPath { get; private set; }
 

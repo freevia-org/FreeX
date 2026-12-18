@@ -129,10 +129,24 @@ public static partial class BuiltInFunctions
         if (days != 0 && mask.All(m => m)) return ErrorValue.Value;
 
         int sign = days < 0 ? -1 : 1;
+        double maxSerial = ExcelDateSystem.DateToSerial(DateTime.MaxValue.Date, uses1904DateSystem);
+        // A workday cannot consume fewer than one calendar day. Check this lower
+        // bound first so extreme offsets do not walk billions of invalid dates.
+        if (Math.Abs((long)days) > (sign < 0 ? serial : maxSerial - serial))
+            return ErrorValue.Num;
         int remaining = Math.Abs(days);
+        if (remaining > 0 && holidays.Count == 0)
+        {
+            int workdaysPerWeek = mask.Count(isWeekend => !isWeekend);
+            int fullWeeks = (remaining - 1) / workdaysPerWeek;
+            serial += (double)sign * fullWeeks * 7;
+            remaining -= fullWeeks * workdaysPerWeek;
+            if (serial < 0 || serial > maxSerial) return ErrorValue.Num;
+        }
         while (remaining > 0)
         {
             serial += sign;
+            if (serial < 0 || serial > maxSerial) return ErrorValue.Num;
             if (mask[ExcelDowToMonIndex(serial, uses1904DateSystem)]) continue;
             if (holidays.Contains(serial)) continue;
             remaining--;

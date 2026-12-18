@@ -12766,7 +12766,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Értékek és számformátumok beillesztése.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Értékek és forrásformázás</value>
+    <value>Értékek és forrásformázás</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Illessze be az értékeket és a forrás formázását</value>
@@ -12775,7 +12775,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Értékek beillesztése a másolt forrásformázással.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Szöveg</value>
+    <value>Szöveg</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Szöveg beillesztése</value>
@@ -12784,7 +12784,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Vágólapszöveg beillesztése.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode szöveg</value>
+    <value>Unicode szöveg</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Unicode szöveg beillesztése</value>
@@ -12793,7 +12793,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>Vágólap beillesztése Unicode-szöveg.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Kép</value>
+    <value>Kép</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Kép beillesztése</value>
@@ -12802,7 +12802,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>A másolt cellák beillesztése képként.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linkelt kép</value>
+    <value>Linkelt kép</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Kapcsolt kép beillesztése</value>
@@ -12838,7 +12838,7 @@ Elküldi az összeomlási jelentéseket ehhez a tesztelő buildhez?</value>
     <value>A másolt sorok és oszlopok váltása beillesztés közben.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_A forrásoszlop szélességének megőrzése</value>
+    <value>A forrásoszlop szélességének megőrzése</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>A forrásoszlop szélességének megőrzése</value>
@@ -14265,9 +14265,6 @@ Cellaérték módosítása: {2}</value>
   </data>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Nincsenek megjegyzések ehhez a laphoz.</value>
-  </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Nincsenek rejtett lapok.</value>
   </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Nem állnak rendelkezésre importadapterek.</value>
@@ -15698,7 +15695,7 @@ Mentett XPS fájl:
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15713,7 +15710,7 @@ Mentett XPS fájl:
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15734,7 +15731,7 @@ Mentett XPS fájl:
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

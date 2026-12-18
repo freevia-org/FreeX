@@ -57,7 +57,7 @@ public sealed partial class ChartRendererTests
         var model = BuildPlotModel(chart, viewport);
 
         model.Should().NotBeNull("EmbeddedSeriesData must be used when live cells are absent");
-        var series = model!.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model!.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(2, "2 cached values → 2 bars");
         Math.Max(series.Items[0].Y0, series.Items[0].Y1)
             .Should().BeApproximately(6.0, 0.001, "first cached value is 6");
@@ -107,7 +107,7 @@ public sealed partial class ChartRendererTests
         var model = BuildPlotModel(chart, viewport);
 
         model.Should().NotBeNull();
-        var series = model!.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model!.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(2);
         Math.Max(series.Items[0].Y0, series.Items[0].Y1)
             .Should().BeApproximately(99.0, 0.001, "live cell value 99 should take priority over cached 6");
@@ -145,7 +145,7 @@ public sealed partial class ChartRendererTests
         var model = BuildPlotModel(chart, viewport);
 
         model.Should().NotBeNull();
-        var series = model!.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model!.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(5, "5 cached values → 5 bars");
         Math.Max(series.Items[0].Y0, series.Items[0].Y1).Should().BeApproximately(4.0, 0.001);
         Math.Max(series.Items[2].Y0, series.Items[2].Y1).Should().BeApproximately(3.0, 0.001);

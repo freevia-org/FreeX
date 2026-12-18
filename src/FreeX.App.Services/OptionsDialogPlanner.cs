@@ -176,7 +176,8 @@ public static class OptionsDialogPlanner
         bool? ProofingFlagRepeatedWords = null,
         bool? ShowQuickAnalysisOptionsOnSelection = null,
         PivotReportLayout? NewPivotTableReportLayout = null,
-        bool? NewPivotTableAutofitColumnsOnUpdate = null);
+        bool? NewPivotTableAutofitColumnsOnUpdate = null,
+        bool? ShowWorksheetContextMiniToolbar = null);
 
     public sealed record OptionsDialogSupplementalInput(
         bool EnableFillHandleAndCellDragAndDrop,
@@ -184,7 +185,9 @@ public static class OptionsDialogPlanner
         bool QuickAccessToolbarBelowRibbon,
         IReadOnlyList<string> QuickAccessToolbarCommands,
         IReadOnlyList<string> SpellCheckCustomDictionaryWords,
-        bool? FormulaBarExpanded = null)
+        bool? FormulaBarExpanded = null,
+        bool? ShowQuickAccessToolbar = null,
+        bool? ShowQuickAccessToolbarCommandLabels = null)
     {
         /// <summary>Excel's Advanced > "Automatically Flash Fill"; null keeps the existing value.</summary>
         public bool? AutomaticallyFlashFill { get; init; }
@@ -257,7 +260,8 @@ public static class OptionsDialogPlanner
         bool? proofingFlagRepeatedWords = null,
         bool? showQuickAnalysisOptionsOnSelection = null,
         PivotReportLayout? newPivotTableReportLayout = null,
-        bool? newPivotTableAutofitColumnsOnUpdate = null)
+        bool? newPivotTableAutofitColumnsOnUpdate = null,
+        bool? showWorksheetContextMiniToolbar = null)
     {
         input = null!;
 
@@ -299,7 +303,8 @@ public static class OptionsDialogPlanner
             proofingFlagRepeatedWords,
             showQuickAnalysisOptionsOnSelection,
             newPivotTableReportLayout,
-            newPivotTableAutofitColumnsOnUpdate);
+            newPivotTableAutofitColumnsOnUpdate,
+            showWorksheetContextMiniToolbar);
         return true;
     }
 
@@ -331,6 +336,7 @@ public static class OptionsDialogPlanner
             ProofingIgnoreNumbers = input.ProofingIgnoreNumbers,
             ProofingFlagRepeatedWords = input.ProofingFlagRepeatedWords ?? existing.ProofingFlagRepeatedWords,
             ShowQuickAnalysisOptionsOnSelection = input.ShowQuickAnalysisOptionsOnSelection ?? existing.ShowQuickAnalysisOptionsOnSelection,
+            ShowWorksheetContextMiniToolbar = input.ShowWorksheetContextMiniToolbar ?? existing.ShowWorksheetContextMiniToolbar,
             ShowFormulaBar = input.ShowFormulaBar,
             // These controls edit the current worksheet's persisted view state, not AppOptions.
             // Keep the legacy fields unchanged so committing an Options dialog cannot turn a
@@ -365,6 +371,8 @@ public static class OptionsDialogPlanner
             StatusBarShowViewShortcuts = existing.StatusBarShowViewShortcuts,
             StatusBarShowZoom = existing.StatusBarShowZoom,
             StatusBarShowZoomSlider = existing.StatusBarShowZoomSlider,
+            ShowQuickAccessToolbar = existing.ShowQuickAccessToolbar,
+            ShowQuickAccessToolbarCommandLabels = existing.ShowQuickAccessToolbarCommandLabels,
             QuickAccessToolbarBelowRibbon = existing.QuickAccessToolbarBelowRibbon,
             QuickAccessToolbarCommands = existing.QuickAccessToolbarCommands,
             CrashAnalyticsEnabled = input.CrashAnalyticsEnabled ?? existing.CrashAnalyticsEnabled,
@@ -390,6 +398,10 @@ public static class OptionsDialogPlanner
         options.EnableAutoCompleteForCellValues = supplemental.EnableAutoCompleteForCellValues;
         if (supplemental.AutomaticallyFlashFill is { } automaticallyFlashFill)
             options.AutomaticallyFlashFill = automaticallyFlashFill;
+        if (supplemental.ShowQuickAccessToolbar is { } showQuickAccessToolbar)
+            options.ShowQuickAccessToolbar = showQuickAccessToolbar;
+        if (supplemental.ShowQuickAccessToolbarCommandLabels is { } showCommandLabels)
+            options.ShowQuickAccessToolbarCommandLabels = showCommandLabels;
         options.QuickAccessToolbarBelowRibbon = supplemental.QuickAccessToolbarBelowRibbon;
         options.QuickAccessToolbarCommands = supplemental.QuickAccessToolbarCommands.ToList();
         options.SpellCheckCustomDictionaryWords = supplemental.SpellCheckCustomDictionaryWords.ToList();
@@ -443,6 +455,7 @@ public static class OptionsDialogPlanner
         if (edited.ProofingIgnoreNumbers != openTimeSnapshot.ProofingIgnoreNumbers) merged.ProofingIgnoreNumbers = edited.ProofingIgnoreNumbers;
         if (edited.ProofingFlagRepeatedWords != openTimeSnapshot.ProofingFlagRepeatedWords) merged.ProofingFlagRepeatedWords = edited.ProofingFlagRepeatedWords;
         if (edited.ShowQuickAnalysisOptionsOnSelection != openTimeSnapshot.ShowQuickAnalysisOptionsOnSelection) merged.ShowQuickAnalysisOptionsOnSelection = edited.ShowQuickAnalysisOptionsOnSelection;
+        if (edited.ShowWorksheetContextMiniToolbar != openTimeSnapshot.ShowWorksheetContextMiniToolbar) merged.ShowWorksheetContextMiniToolbar = edited.ShowWorksheetContextMiniToolbar;
         if (edited.ShowFormulaBar != openTimeSnapshot.ShowFormulaBar) merged.ShowFormulaBar = edited.ShowFormulaBar;
         if (edited.FormulaBarExpanded != openTimeSnapshot.FormulaBarExpanded) merged.FormulaBarExpanded = edited.FormulaBarExpanded;
         if (edited.MoveSelectionAfterEnter != openTimeSnapshot.MoveSelectionAfterEnter) merged.MoveSelectionAfterEnter = edited.MoveSelectionAfterEnter;
@@ -456,6 +469,8 @@ public static class OptionsDialogPlanner
         if (edited.ObjectsDisplay != openTimeSnapshot.ObjectsDisplay) merged.ObjectsDisplay = edited.ObjectsDisplay;
         if (!string.Equals(edited.DefaultFormat, openTimeSnapshot.DefaultFormat, StringComparison.Ordinal)) merged.DefaultFormat = edited.DefaultFormat;
         if (edited.QuickAccessToolbarBelowRibbon != openTimeSnapshot.QuickAccessToolbarBelowRibbon) merged.QuickAccessToolbarBelowRibbon = edited.QuickAccessToolbarBelowRibbon;
+        if (edited.ShowQuickAccessToolbar != openTimeSnapshot.ShowQuickAccessToolbar) merged.ShowQuickAccessToolbar = edited.ShowQuickAccessToolbar;
+        if (edited.ShowQuickAccessToolbarCommandLabels != openTimeSnapshot.ShowQuickAccessToolbarCommandLabels) merged.ShowQuickAccessToolbarCommandLabels = edited.ShowQuickAccessToolbarCommandLabels;
         if (!edited.QuickAccessToolbarCommands.SequenceEqual(openTimeSnapshot.QuickAccessToolbarCommands)) merged.QuickAccessToolbarCommands = edited.QuickAccessToolbarCommands;
         if (!edited.SpellCheckCustomDictionaryWords.SequenceEqual(openTimeSnapshot.SpellCheckCustomDictionaryWords)) merged.SpellCheckCustomDictionaryWords = edited.SpellCheckCustomDictionaryWords;
         if (!edited.CustomLists.Select(l => string.Join('', l)).SequenceEqual(openTimeSnapshot.CustomLists.Select(l => string.Join('', l)))) merged.CustomLists = edited.CustomLists;

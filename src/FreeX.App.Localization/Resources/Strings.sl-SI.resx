@@ -12766,7 +12766,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
     <value>Prilepi vrednosti in formate števil.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Vrednosti in oblikovanje virov</value>
+    <value>Vrednosti in oblikovanje virov</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Prilepi vrednosti in oblikovanje virov</value>
@@ -12775,7 +12775,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
     <value>Prilepi vrednosti s kopiranim oblikovanjem vira.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Besedilo</value>
+    <value>Besedilo</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Prilepi besedilo</value>
@@ -12784,7 +12784,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
     <value>Prilepi besedilo odložišča.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Besedilo Unicode</value>
+    <value>Besedilo Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Prilepi besedilo Unicode</value>
@@ -12793,7 +12793,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
     <value>Prilepi besedilo Unicode.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Slika</value>
+    <value>Slika</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Prilepi sliko</value>
@@ -12802,7 +12802,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
     <value>Prilepi kopirane celice kot sliko.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Povezana slika</value>
+    <value>Povezana slika</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Prilepi povezano sliko</value>
@@ -12838,7 +12838,7 @@ Send poročila o sesutju za ta tester gradijo?</value>
     <value>Preklopi kopirane vrstice in stolpce med lepljenjem.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Obdrži širino stolpca vira</value>
+    <value>Obdrži širino stolpca vira</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Obdrži širino stolpca vira</value>
@@ -14265,9 +14265,6 @@ Vrednost spreminjajoče se celice: {2}</value>
   </data>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Na tem listu ni komentarjev.</value>
-  </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Ni skritih rjuh.</value>
   </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Na voljo ni nobenih uvoznih adapterjev.</value>
@@ -15698,7 +15695,7 @@ in {0} več.</value>
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15713,7 +15710,7 @@ in {0} več.</value>
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15734,7 +15731,7 @@ in {0} več.</value>
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

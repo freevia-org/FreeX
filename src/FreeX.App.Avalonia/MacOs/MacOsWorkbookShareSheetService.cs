@@ -23,7 +23,7 @@ internal sealed partial class MacOsWorkbookShareSheetService : IWorkbookShareShe
 
     public WorkbookShareSheetCapability Capability { get; }
 
-    public async Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath)
+    public async Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null)
     {
         ArgumentNullException.ThrowIfNull(owner);
         ArgumentException.ThrowIfNullOrWhiteSpace(filePath);

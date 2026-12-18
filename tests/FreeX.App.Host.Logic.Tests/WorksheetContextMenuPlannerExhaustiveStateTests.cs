@@ -75,6 +75,8 @@ public sealed class WorksheetContextMenuPlannerExhaustiveStateTests
             .Should().HaveCount(state.HasHyperlink ? 2 : 0, caseId);
         actions.Where(command => command.Action == WorksheetContextMenuAction.PivotTableOptions)
             .Should().HaveCount(state.HasPivotTableTarget ? 1 : 0, caseId);
+        actions.Where(command => command.Action == WorksheetContextMenuAction.RefreshPivotTable)
+            .Should().HaveCount(state.HasPivotTableTarget ? 1 : 0, caseId);
     }
 
     private static bool IsSet(int bits, int axis) => (bits & (1 << axis)) != 0;

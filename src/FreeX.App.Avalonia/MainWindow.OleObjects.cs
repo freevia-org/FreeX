@@ -3,12 +3,15 @@ using System.Collections.Generic;
 using System.IO;
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
+using Avalonia.Controls.Shapes;
 using Avalonia.Media.Imaging;
 using Avalonia.Media.Immutable;
 using Avalonia.Platform;
 using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.Drawing.Metafile;
+using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia;
@@ -27,6 +30,8 @@ public sealed partial class MainWindow
         var zoomFactor = GetActiveZoomFactor();
         foreach (var oleObject in sheet.OleObjects)
         {
+            if (!oleObject.IsVisible)
+                continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchor) || anchor is null)
                 continue;
             foreach (var (bounds, clip) in ResolveDrawingPaneBounds(sheet, viewport, anchor, showHeadings,
@@ -36,12 +41,35 @@ public sealed partial class MainWindow
                 {
                     Width = Math.Max(1, bounds.Width),
                     Height = Math.Max(1, bounds.Height),
-                    IsHitTestVisible = false,
+                    IsHitTestVisible = true,
                 };
                 ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
+                var drawingObject = new DrawingObjectBounds(
+                    SelectionPaneObjectKind.OleObject, oleObject.Id, "Object",
+                    anchor.From.Row + 1, anchor.From.Column + 1, bounds.Left, bounds.Top, bounds.Width, bounds.Height);
+                visual.PointerPressed += (_, args) =>
+                {
+                    var point = args.GetCurrentPoint(visual);
+                    if (!point.Properties.IsLeftButtonPressed && !point.Properties.IsRightButtonPressed)
+                        return;
+                    if (point.Properties.IsLeftButtonPressed && IsSelectedDrawingObject(drawingObject))
+                    {
+                        BeginOleObjectDrag(visual, overlay, args, oleObject.Id, viewport,
+                            new LayoutRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height), ObjectDragKind.Move);
+                        return;
+                    }
+                    SelectDrawingObject(drawingObject);
+                    args.Handled = true;
+                };
                 Canvas.SetLeft(visual, bounds.Left);
                 Canvas.SetTop(visual, bounds.Top);
-                GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor).Children.Add(visual);
+                var layer = GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor);
+                (layer == overlay ? (Control)visual : layer).Tag =
+                    new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, oleObject.Id);
+                layer.Children.Add(visual);
+                if (IsSelectedDrawingObject(drawingObject))
+                    AddOleObjectResizeHandles(overlay, viewport, oleObject.Id,
+                        new LayoutRect(bounds.Left, bounds.Top, bounds.Width, bounds.Height));
             }
         }
     }

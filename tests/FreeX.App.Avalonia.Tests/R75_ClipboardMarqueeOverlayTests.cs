@@ -13,7 +13,7 @@ using FluentAssertions;
 
 using FreeX.Core.Model;
 
-using AvaloniaRectangle = Avalonia.Controls.Shapes.Rectangle;
+using AvaloniaRectangle = FreeX.App.Avalonia.ClipboardMarqueeVisual;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -41,6 +41,31 @@ public sealed class R75_ClipboardMarqueeOverlayTests
 {
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public async Task MultipleAreas_RenderSeparateAnimatedMarquees()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sheet = window.Session.ActiveSheet.Id;
+            var first = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 2, 1));
+            var second = new GridRange(new CellAddress(sheet, 1, 3), new CellAddress(sheet, 2, 3));
+            window.SetClipboardMarqueeAreasForTest(first, [first, second]);
+            var built = window.RebuildSheetGridForTest();
+            var visuals = built.GetVisualDescendants().OfType<AvaloniaRectangle>().ToArray();
+            visuals.Should().HaveCount(2);
+            foreach (var visual in visuals)
+            {
+                var phase = visual.Phase;
+                visual.AdvancePhase();
+                visual.Phase.Should().NotBe(phase);
+            }
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+            return true;
+        }, CancellationToken.None);
+    }
 
     // ── Overlay rendering: the marquee must appear after "Copy" and disappear after "Paste/Escape" ──
 
@@ -97,7 +122,9 @@ public sealed class R75_ClipboardMarqueeOverlayTests
             marquee.Should().NotBeNull(
                 "after a Copy, the source range must render a marquee overlay -- previously the Avalonia " +
                 "shell drew nothing at all for an active Copy/Cut, unlike the WPF host's marching ants");
-            marquee!.StrokeDashArray.Should().NotBeNullOrEmpty("the marquee must be a DASHED outline, not a solid border");
+            var phase = marquee!.Phase;
+            marquee.AdvancePhase();
+            marquee.Phase.Should().NotBe(phase);
 
             window.AllowCloseWithoutDirtyPromptForParityCapture();
 

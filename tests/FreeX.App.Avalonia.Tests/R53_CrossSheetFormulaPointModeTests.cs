@@ -50,6 +50,41 @@ public sealed class R53_CrossSheetFormulaPointModeTests
     }
 
     [Fact]
+    public async Task FormulaPointingSynchronizesSelectedSheetBeforeApplyingRange()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            var sourceSheet = window.Session.ActiveSheet;
+            var otherSheet = window.Session.Workbook.AddSheet("Other");
+            var source = new CellAddress(sourceSheet.Id, 1, 1);
+            var pointed = new CellAddress(sourceSheet.Id, 2, 2);
+            var formulaBox = GetField<global::Avalonia.Controls.TextBox>(window, "_formulaBox");
+
+            try
+            {
+                window.BeginFormulaEditForTest(source, "=");
+                window.RaiseSheetTabModifierClickForTest(otherSheet.Id, KeyModifiers.None);
+                window.Session.ActiveSheet.Should().BeSameAs(otherSheet);
+                window.Session.FormulaEditAddress.Should().Be(source);
+
+                window.SetFormulaBoxSelectionForTest(1, 0);
+                Invoke<bool>(window, "TryInsertFormulaPointReference", pointed).Should().BeTrue();
+
+                window.Session.ActiveSheet.Should().BeSameAs(sourceSheet);
+                window.Session.FormulaEditAddress.Should().Be(source);
+                window.Session.SelectedRange.Should().Be(new GridRange(pointed, pointed));
+                formulaBox.Text.Should().Be("=B2");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task ModifierSheetTabsAndCtrlPointing_KeepSourceAndAppendQualifiedReference()
     {
         await Session.Dispatch(() =>

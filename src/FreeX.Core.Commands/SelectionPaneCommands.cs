@@ -35,6 +35,9 @@ public sealed class SetSelectionPaneObjectVisibilityCommand : IWorkbookCommand
         if (SelectionPaneObjectAccess.RejectIfEditObjectsBlocked(sheet, target) is { } protectedOutcome)
             return protectedOutcome;
 
+        if (!target.SupportsVisibility)
+            return new CommandOutcome(false, "Object visibility cannot be edited for this object.");
+
         // r228: an equal-value setter with an eye icon on top of it. The Selection pane shows each
         // object's current visibility, and the shells also drive this from a Show All / Hide All
         // sweep that sets every object to the same value -- so the objects already in that state
@@ -96,7 +99,7 @@ public sealed class MoveSelectionPaneObjectCommand : IWorkbookCommand
             SelectionPaneObjectKind.Chart or
                 SelectionPaneObjectKind.Picture or
                 SelectionPaneObjectKind.TextBox or
-                SelectionPaneObjectKind.Shape => MoveDrawingObject(sheet),
+                SelectionPaneObjectKind.Shape or SelectionPaneObjectKind.OleObject => MoveDrawingObject(sheet),
             // R113-model-drawing-object-lock-1-1: the per-object Locked check lives inside
             // MoveDrawingObject (it needs the resolved object); an unsupported kind has no object to
             // consult, so it keeps the original sheet-only protection check ahead of its error.
@@ -140,6 +143,10 @@ public sealed class MoveSelectionPaneObjectCommand : IWorkbookCommand
         var toIndex = _forward ? index + 1 : index - 1;
         if (toIndex < 0 || toIndex >= normalizedOrder.Count)
             return new CommandOutcome(true, IsNoOp: true); // already at the front/back: no undo entry, so redo survives
+
+        var adjacent = normalizedOrder[toIndex];
+        if (!DrawingObjectZOrder.CanExchangeAdjacent(sheet, entry, adjacent))
+            return new CommandOutcome(false, "This OLE object's drawing order cannot be changed.");
 
         _hadExplicitDrawingOrder = sheet.DrawingObjectZOrder.Count > 0;
         _previousDrawingOrder = sheet.DrawingObjectZOrder.ToList();
@@ -208,6 +215,20 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
         if (SelectionPaneObjectAccess.RejectIfEditObjectsBlocked(sheet, target) is { } protectedOutcome)
             return protectedOutcome;
 
+        if (_kind == SelectionPaneObjectKind.OleObject)
+        {
+            var ole = sheet.OleObjects.Find(item => item.Id == _objectId)!;
+            if (!ole.CanRename)
+                return new CommandOutcome(false, "Object renaming is not supported.");
+            if (string.Equals(ole.ShapeName, _newName, StringComparison.Ordinal))
+                return new CommandOutcome(true, AffectedCells: [target.Anchor], IsNoOp: true);
+            _previousName = ole.ShapeName;
+            ole.ShapeName = _newName;
+            ole.IsNameDirty = true;
+            _applied = true;
+            return new CommandOutcome(true, AffectedCells: [target.Anchor]);
+        }
+
         // r217: this one is worse than a phantom undo entry. The R124 comment below deliberately
         // clears IsSourceLoaded so the writer regenerates the anchor under the new name -- correct
         // for a real rename, but on a rename to the SAME name (the pane edits in place, so pressing
@@ -259,6 +280,15 @@ public sealed class RenameSelectionPaneObjectCommand : IWorkbookCommand
         if (target is null)
             return;
 
+        if (_kind == SelectionPaneObjectKind.OleObject)
+        {
+            var ole = sheet.OleObjects.Find(item => item.Id == _objectId)!;
+            ole.ShapeName = _previousName;
+            ole.IsNameDirty = true;
+            _applied = false;
+            return;
+        }
+
         // Undo restores the original name, so the original anchor must stop being superseded --
         // otherwise undoing a rename would delete the object's source XML instead of restoring it.
         if (_supersededSourceName is { } supersededName)
@@ -301,6 +331,22 @@ internal static class SelectionPaneObjectAccess
     public static List<SelectionPaneObjectRef> GetList(Sheet sheet, SelectionPaneObjectKind kind) =>
         kind switch
         {
+            SelectionPaneObjectKind.OleObject => sheet.OleObjects
+                .Select(item => new SelectionPaneObjectRef(
+                    item.Id,
+                    item.Anchor is { } anchor
+                        ? new CellAddress(sheet.Id, Math.Min(anchor.From.Row, CellAddress.MaxRow - 1) + 1,
+                            Math.Min(anchor.From.Column, CellAddress.MaxCol - 1) + 1)
+                        : new CellAddress(sheet.Id, 1, 1),
+                    () => item.IsVisible,
+                    value => { item.IsVisible = value; item.IsVisibilityDirty = true; },
+                    () => null,
+                    _ => { },
+                    () => true,
+                    null,
+                    null,
+                    () => item.CanSetVisibility))
+                .ToList(),
             SelectionPaneObjectKind.Chart => sheet.Charts
                 .Select(chart => new SelectionPaneObjectRef(
                     chart.Id,
@@ -376,7 +422,8 @@ internal sealed record SelectionPaneObjectRef(
     Action<string?> SetName,
     Func<bool> GetLocked,
     Func<bool>? GetIsSourceLoaded,
-    Action<bool>? SetIsSourceLoaded)
+    Action<bool>? SetIsSourceLoaded,
+    Func<bool>? GetCanSetVisibility = null)
 {
     /// <summary>
     /// R113-model-drawing-object-lock-1-1: the underlying model's per-object Locked flag, so the
@@ -384,6 +431,8 @@ internal sealed record SelectionPaneObjectRef(
     /// <see cref="SelectionPaneObjectAccess.RejectIfEditObjectsBlocked(Sheet, SelectionPaneObjectRef)"/>.
     /// </summary>
     public bool Locked => GetLocked();
+
+    public bool SupportsVisibility => GetCanSetVisibility?.Invoke() ?? true;
 
     public bool IsVisible
     {

@@ -414,7 +414,68 @@ public sealed class WorkbookCellEditService
         if (!plan.Success)
             return new WorkbookCellEditResult(false, plan.ErrorMessage, [], RecalcReport: null);
 
-        return ExecuteEditCommand(workbook, new EditCellsCommand(sheetId, plan.Edits));
+        var edit = new EditCellsCommand(sheetId, plan.Edits);
+        if (PlanEntryColumnWiden(workbook, address, plan.Edits) is { } widen)
+            return ExecuteEditCommand(workbook, new CompositeWorkbookCommand(edit.Label, [edit, widen]));
+
+        return ExecuteEditCommand(workbook, edit);
+    }
+
+    /// <summary>
+    /// Excel widens a default-width column when a typed number picks up a number format
+    /// ("$1,234.50", a date, a time) that would not fit, instead of showing "####".
+    /// </summary>
+    public static IWorkbookCommand? PlanEntryColumnWiden(
+        Workbook workbook,
+        CellAddress address,
+        IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+    {
+        if (edits.Count != 1 || workbook.GetSheet(address.Sheet) is not { } sheet ||
+            sheet.ColumnWidths.ContainsKey(address.Col))
+        {
+            return null;
+        }
+
+        var newCell = edits[0].NewCell;
+        if (newCell.HasFormula || newCell.Value is not (NumberValue or DateTimeValue))
+            return null;
+
+        var previousStyleId = sheet.GetCell(address.Row, address.Col)?.StyleId ?? StyleId.Default;
+        var style = workbook.GetStyle(newCell.StyleId);
+        var isGeneral = string.IsNullOrEmpty(style.NumberFormat) ||
+            string.Equals(style.NumberFormat, "General", StringComparison.OrdinalIgnoreCase);
+
+        // A typed date shows as the short date even in a General cell.
+        var isTypedDate = isGeneral && newCell.Value is DateTimeValue { Value: >= 1 };
+        if (!isTypedDate && (newCell.StyleId == previousStyleId || isGeneral))
+            return null;
+
+        // Built-in format 14 (and a typed date) shows the Windows short date, as the grid draws it.
+        var isShortDate = isTypedDate ||
+            (BuiltInNumberFormatCatalog.TryResolveNumberFormatIdForCode(style.NumberFormat, out var formatId) && formatId == 14);
+        var text = isShortDate
+            ? ShortDateText(newCell.Value, workbook.Uses1904DateSystem)
+            : NumberFormatter.Format(newCell.Value, style.NumberFormat);
+        if (text is null)
+            return null;
+
+        var width = AutoFitSizingService.EstimateEntryColumnWidth(text, style.NumberFormat, style.FontSize, sheet.DefaultColumnWidth);
+        return width is { } wider
+            ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, wider)
+            : null;
+    }
+
+    private static string? ShortDateText(ScalarValue value, bool uses1904DateSystem)
+    {
+        var serial = value switch
+        {
+            NumberValue number => number.Value,
+            DateTimeValue dateTime => dateTime.Value,
+            _ => double.NaN,
+        };
+        return ExcelDateSystem.TrySerialToDate(serial, uses1904DateSystem, out var date)
+            ? date.ToString(System.Globalization.CultureInfo.CurrentCulture.DateTimeFormat.ShortDatePattern, System.Globalization.CultureInfo.CurrentCulture)
+            : null;
     }
 
     private WorkbookCellEditResult ApplyHistoryOutcome(Workbook workbook, CommandOutcome outcome)

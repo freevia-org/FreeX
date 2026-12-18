@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using System.Reflection;
 using Avalonia.Interactivity;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
@@ -14,6 +15,87 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartFormatValidationTests
 {
+    [Fact]
+    public Task MoveChart_BlankDestinationWarnsAndKeepsEditorOpen() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowMoveChartDialog", "MoveChartDialog");
+        var target = Find<TextBox>(dialog, "MoveChartTargetBox");
+        target.Text = "   ";
+        Click(dialog, "MoveChartOkButton");
+        await DrainAsync();
+        var warning = dialog.OwnedWindows.OfType<AvaloniaUserMessageDialog>().Should().ContainSingle().Which;
+        warning.Owner.Should().BeSameAs(dialog);
+        warning.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await DrainAsync();
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(target);
+        target.SelectionEnd.Should().Be(target.Text!.Length);
+        f.AssertUnchanged(before);
+        Click(dialog, "MoveChartCancelButton");
+        await f.AwaitClosedAsync();
+        f.AssertUnchanged(before);
+    });
+
+    [Fact]
+    public Task LegendText_UsesRepeatableWindowsColorCommand() => Run(async f =>
+    {
+        var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
+            .GetMethod("BuildContextualTabCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, null)!;
+        var before = f.Capture();
+        var first = ChartQuickFormatCycler.NextSeriesColor(f.Chart.LegendTextColor);
+        commands["Legend Text"]();
+        f.Chart.LegendTextColor.Should().Be(first);
+        var second = ChartQuickFormatCycler.NextSeriesColor(first);
+        commands["Legend Text"]();
+        f.Window.OwnedWindows.Should().BeEmpty();
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart => chart.LegendTextColor.Should().Be(second));
+    });
+
+    [Theory]
+    [InlineData("Chart Area Fill")]
+    [InlineData("Plot Area Fill")]
+    [InlineData("Plot Area Border")]
+    public Task AreaFormatting_UsesRepeatableWindowsQuickCommands(string name) => Run(async f =>
+    {
+        var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
+            .GetMethod("BuildContextualTabCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, null)!;
+        var before = f.Capture();
+        static FreeX.Core.Model.CellColor? Color(ChartModel chart, string command) => command switch
+        {
+            "Chart Area Fill" => chart.ChartAreaFillColor,
+            "Plot Area Fill" => chart.PlotAreaFillColor,
+            _ => chart.PlotAreaBorderColor
+        };
+        var first = ChartQuickFormatCycler.NextSeriesColor(Color(f.Chart, name));
+        commands[name]();
+        Color(f.Chart, name).Should().Be(first);
+        var second = ChartQuickFormatCycler.NextSeriesColor(first);
+        commands[name]();
+        Color(f.Chart, name).Should().Be(second);
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart => Color(chart, name).Should().Be(second));
+    });
+
+    [Fact]
+    public Task DataLabelPosition_OpensTheSameOwnedEditorAsWindows() => Run(async f =>
+    {
+        var before = f.Capture();
+        var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
+            .GetMethod("BuildContextualTabCommands", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, null)!;
+        commands["Data Label Position"]();
+        await DrainAsync();
+        var dialog = f.Window.OwnedWindows.Should().ContainSingle().Which;
+        dialog.Owner.Should().BeSameAs(f.Window);
+        Find<ComboBox>(dialog, "ChartDataLabelsPositionCombo").Should().NotBeNull();
+        Click(dialog, "ChartDataLabelsCancelButton");
+        await DrainAsync();
+        f.Window.OwnedWindows.Should().BeEmpty();
+        f.AssertUnchanged(before);
+    });
+
     public enum Mode { Labels, Series, Polynomial, MovingAverage, SeriesPolynomial, Bar, Pie, Doughnut, Bubble, Stock, Area }
 
     [Theory]

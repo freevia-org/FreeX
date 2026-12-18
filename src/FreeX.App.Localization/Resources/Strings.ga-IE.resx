@@ -12756,7 +12756,7 @@
     <value>Greamaigh luachanna agus formáidí uimhreacha.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Luachanna agus f_ormatting foinse</value>
+    <value>Luachanna agus formatting foinse</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Greamaigh luachanna agus formáidiú foinse</value>
@@ -12765,7 +12765,7 @@
     <value>Greamaigh luachanna le formáidiú foinse cóipeáilte.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>T_ext</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Greamaigh téacs</value>
@@ -12774,7 +12774,7 @@
     <value>Greamaigh téacs gearrthaisce.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Téacs</value>
+    <value>Unicode Téacs</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Greamaigh téacs Unicode</value>
@@ -12783,7 +12783,7 @@
     <value>Greamaigh téacs Unicode ón gcipléad.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Pictiúr</value>
+    <value>Pictiúr</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Greamaigh pictiúr</value>
@@ -12792,7 +12792,7 @@
     <value>Greamaigh cealla cóipithe mar phictiúr.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Pictiúr nasctha</value>
+    <value>Pictiúr nasctha</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Greamaigh pictiúr nasctha</value>
@@ -12828,7 +12828,7 @@
     <value>Athraigh rónna agus colúin cóipithe agus iad á ngreamú.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>Coinnigh _leitheadanna colúin na foinse</value>
+    <value>Coinnigh leitheadanna colúin na foinse</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Coinnigh leitheadanna colúin na foinse</value>
@@ -14246,9 +14246,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Níl aon tráchtanna ar an mbileog seo.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Níl aon bhileoga i bhfolach.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Níl aon oiriúntóirí allmhairithe ar fáil.</value>
   </data>
@@ -15661,7 +15658,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15676,7 +15673,7 @@
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15697,7 +15694,7 @@
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

@@ -266,7 +266,9 @@ public sealed class GoToDialogsTests
         source.Should().Contain("resolveScopedName: (name, sheetId) => _workbook.TryGetNamedRange(name, sheetId, out var scoped) ? scoped : null");
         source.Should().Contain("dialog.SelectedSpecialKind is { } specialKind");
         source.Should().Contain("SelectGoToSpecialMatches(specialKind, dialog.SelectedSpecialOptions, showEmptyMessage: true)");
-        source.Should().Contain("dialog.SelectedRange is { } selectedRange");
+        source.Should().Contain("dialog.SelectedRange is { } dialogRange");
+        source.Should().Contain("GoToDialogPlanner.ResolveAgainstLiveWorkbook(");
+        source.Should().Contain("is { } selectedRange)");
         source.Should().Contain("SheetGrid.SelectedRange = selectedRange");
         source.Should().Contain("CellAddressBox.Text = FormatNameBoxSelectionText(selectedRange)");
     }
@@ -371,10 +373,10 @@ public sealed class GoToDialogsTests
     {
         var source = DialogSourceTestSupport.ReadHostSources("GoToSpecialDialog.cs");
 
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Numbers\")");
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Text\")");
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Logicals\")");
-        source.Should().Contain("Content = UiText.Get(\"GoToSpecial_Errors\")");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Numbers\") }");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Text\") }");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Logicals\") }");
+        source.Should().Contain("Content = new AccessText { Text = UiText.Get(\"GoToSpecial_Errors\") }");
         source.Should().Contain("RefreshValueTypeOptions");
         source.Should().Contain("GoToSpecialDialogPlanner.UsesValueTypeOptions(kind)");
         source.Should().Contain("GoToSpecialDialogPlanner.BuildOptions(SelectedKind, GetSelectedValueTypes())");

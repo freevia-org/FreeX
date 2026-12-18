@@ -14,8 +14,14 @@ public sealed class PlatformAppDiagnosticsPathProvider : IAppDiagnosticsPathProv
     public PlatformAppDiagnosticsPathProvider()
         : this(
             OperatingSystem.IsMacOS,
-            () => Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
-            () => Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
+            PlatformApplicationDataPathProvider.GetUserProfilePath,
+            () => OperatingSystem.IsLinux()
+                ? PlatformApplicationDataPathProvider.ResolveLinuxBasePath(
+                    Environment.GetEnvironmentVariable("XDG_DATA_HOME"),
+                    PlatformApplicationDataPathProvider.GetUserProfilePath(),
+                    Path.Combine(".local", "share"),
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
+                : Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData))
     {
     }
 

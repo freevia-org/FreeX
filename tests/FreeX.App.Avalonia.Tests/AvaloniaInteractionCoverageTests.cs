@@ -70,14 +70,14 @@ public sealed class AvaloniaInteractionCoverageTests
         // ships that FreeX was missing. The Insert Form Controls group adds one dropdown and seven
         // menu commands. The Data tab Analysis group adds Data Analysis; Home > Copy adds Copy as Picture; Home > Underline adds its Underline and Double Underline menu.
         // Insert adds one Recommended PivotTables dropdown alongside the blank PivotTable command.
-        Assert.Equal(664, rows.Length);
-        Assert.Equal(314, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
-        Assert.Equal(350, rows.Count(row => row.Kind == nameof(RibbonMenuItem)));
-        Assert.Equal(626, rows.Select(row => row.CommandId).Distinct().Count());
+        Assert.Equal(686, rows.Length);
+        Assert.Equal(315, rows.Count(row => row.Kind != nameof(RibbonMenuItem)));
+        Assert.Equal(371, rows.Count(row => row.Kind == nameof(RibbonMenuItem)));
+        Assert.Equal(648, rows.Select(row => row.CommandId).Distinct().Count());
         Assert.Equal(77, definition.Tabs.Sum(tab => tab.Groups.Count));
 
         var runner = File.ReadAllText(RepoFile("tools", "Run-FreeXLinuxInteractionValidation.ps1"));
-        Assert.Contains("$authoritativeRibbonBindingRowCount = 664", runner, StringComparison.Ordinal);
+        Assert.Contains("$authoritativeRibbonBindingRowCount = 686", runner, StringComparison.Ordinal);
         Assert.Contains("$authoritativeCollapsedRibbonGroupRowCount = 77", runner, StringComparison.Ordinal);
     }
 
@@ -119,9 +119,9 @@ public sealed class AvaloniaInteractionCoverageTests
                     ribbonOnly: false,
                     coreSection: "ribbon-bindings");
 
-                Assert.Equal(664, results.Count(result => result.Category == "ribbon-command"));
+                Assert.Equal(686, results.Count(result => result.Category == "ribbon-command"));
                 Assert.Equal(77, results.Count(result => result.Category == "ribbon-collapsed-group"));
-                Assert.Equal(741, results.Count);
+                Assert.Equal(763, results.Count);
                 Assert.All(results, result => Assert.Equal("passed", result.Status));
                 Assert.DoesNotContain(results, result => result.Category == "ribbon-command-behavior");
             }
@@ -289,7 +289,7 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("outline-columns-group-physical", runner, StringComparison.Ordinal);
         Assert.Contains("column-header-drag-B:D", probe, StringComparison.Ordinal);
         Assert.Contains("xdotool mousedown 1", probe, StringComparison.Ordinal);
-        Assert.Contains("group-gesture=column-header-right-click,End,Up,Up,Up,Enter", probe, StringComparison.Ordinal);
+        Assert.Contains("group-gesture=Data-keytips-Alt+A,G,G", probe, StringComparison.Ordinal);
         Assert.Contains("column-gutter-height=$column_gutter_height", probe, StringComparison.Ordinal);
         Assert.Contains("copy_cell_formula_by_keyboard", probe, StringComparison.Ordinal);
         Assert.Contains("probe_outline_nested_rows_physical", probe, StringComparison.Ordinal);
@@ -341,7 +341,7 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("xdotool_mousemove_sync", probe, StringComparison.Ordinal);
         Assert.Contains("probe_sheet_tabs", probe, StringComparison.Ordinal);
         Assert.Contains("sheet-tab-overflow-create-physical", probe, StringComparison.Ordinal);
-        Assert.Contains("shortcut_create_count=9", probe, StringComparison.Ordinal);
+        Assert.Contains("shortcut_create_count=12", probe, StringComparison.Ordinal);
         Assert.Contains("send_key shift+F11", probe, StringComparison.Ordinal);
         Assert.Contains("sheet-tab-overflow-navigation-physical", probe, StringComparison.Ordinal);
         Assert.Contains("sheet-tab-overflow-activate-dialog-physical", probe, StringComparison.Ordinal);
@@ -373,7 +373,7 @@ public sealed class AvaloniaInteractionCoverageTests
         Assert.Contains("copy_cell_formula_allow_empty", probe, StringComparison.Ordinal);
         Assert.Contains("__FREEX_NO_FORMULA__", probe, StringComparison.Ordinal);
         Assert.Contains("row_header_x=\"$((window_x + (a1_x - window_x) / 2))\"", probe, StringComparison.Ordinal);
-        Assert.Contains("Enter reaches the formula commit path instead of accepting BAHTTEXT", probe, StringComparison.Ordinal);
+        Assert.Contains("Enter commits it.", probe, StringComparison.Ordinal);
         Assert.True(
             probe.Split("type_text \"=SUM()\"", StringSplitOptions.None).Length - 1 >= 3,
             "each whole-range case must preserve a closing parenthesis around the pointed reference");

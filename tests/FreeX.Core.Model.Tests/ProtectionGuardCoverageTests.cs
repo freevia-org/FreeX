@@ -546,6 +546,19 @@ public class ProtectionGuardCoverageTests
                     new CellAddress(sheet.Id, 1, 1),
                     FormControlKind.CheckBox),
 
+            ["SetOleObjectAnchorCommand"] = (wb, sheet) =>
+            {
+                var item = new OleObjectModel();
+                sheet.OleObjects.Add(item);
+                return new SetOleObjectAnchorCommand(sheet.Id, item.Id,
+                    new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(1, 0, 1, 0)));
+            },
+
+            ["InsertOleObjectCommand"] = (wb, sheet) =>
+                new InsertOleObjectCommand(sheet.Id, new CellAddress(sheet.Id, 1, 1),
+                    new DrawingAnchorRange(new DrawingAnchorPoint(0, 0, 0, 0), new DrawingAnchorPoint(1, 0, 1, 0)),
+                    "sample.dat", [1], [1]),
+
             // R91-io-clipboard-image-formats-5-2: pasting a floating picture anchored inside the
             // copied range is EditObjects-gated, mirroring InsertPictureCommand/PasteMergedRegionsCommand.
             ["PastePicturesCommand"] = (wb, sheet) =>
@@ -823,6 +836,9 @@ public class ProtectionGuardCoverageTests
 
             ["SetColumnWidthCommand"] = (wb, sheet) =>
                 new SetColumnWidthCommand(sheet.Id, 1, 1, 20),
+
+            ["SetDefaultColumnWidthCommand"] = (wb, sheet) =>
+                new SetDefaultColumnWidthCommand(sheet.Id, 12),
 
             ["SetRowsHiddenCommand"] = (wb, sheet) =>
                 new SetRowsHiddenCommand(sheet.Id, 1, 1, hidden: true),

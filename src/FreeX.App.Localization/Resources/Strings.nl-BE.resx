@@ -12756,7 +12756,7 @@
     <value>Plak waarden en getalnotaties.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Waarden en bronopmaak</value>
+    <value>Waarden en bronopmaak</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Plak waarden en bronopmaak</value>
@@ -12765,7 +12765,7 @@
     <value>Plak waarden met gekopieerde bronopmaak.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Tekst plakken</value>
@@ -12774,7 +12774,7 @@
     <value>Klembordtekst plakken.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode-tekst</value>
+    <value>Unicode-tekst</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Unicode-tekst plakken</value>
@@ -12783,7 +12783,7 @@
     <value>Plak Unicode-tekst op het klembord.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Beeld</value>
+    <value>Beeld</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Afbeelding plakken</value>
@@ -12792,7 +12792,7 @@
     <value>Plak gekopieerde cellen als afbeelding.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Gekoppelde afbeelding</value>
+    <value>Gekoppelde afbeelding</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Gekoppelde afbeelding plakken</value>
@@ -12828,7 +12828,7 @@
     <value>Wissel tijdens het plakken tussen gekopieerde rijen en kolommen.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Houd de bronkolombreedtes behouden</value>
+    <value>Houd de bronkolombreedtes behouden</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Houd de bronkolombreedtes behouden</value>
@@ -14246,9 +14246,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Geen opmerkingen op dit blad.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Geen verborgen lakens.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Er zijn geen importadapters beschikbaar.</value>
   </data>
@@ -15661,7 +15658,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15676,7 +15673,7 @@
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15697,7 +15694,7 @@
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

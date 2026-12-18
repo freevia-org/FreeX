@@ -177,9 +177,10 @@ public sealed partial class MainWindow
         var removed = _formulaTraceArrows.RemoveAll(arrow => arrow.Kind == kind);
         if (removed == 0)
         {
-            RefreshShell(kind == FormulaTraceArrowKind.Precedent
-                ? UiText.Get("RibbonWire_NoPrecedentArrows")
-                : UiText.Get("RibbonWire_NoDependentArrows"));
+            ShowFormulaTraceInfo(UiText.Get(_formulaTraceArrows.Count == 0
+                    ? "MainWindowMessage_TraceArrowsNoneToRemove"
+                    : "MainWindowMessage_TraceArrowsNoMatchingToRemove"),
+                UiText.Get("MainWindow_Content_RemoveArrows"));
             return;
         }
 
@@ -381,23 +382,29 @@ public sealed partial class MainWindow
 
     private async Task ChooseSheetBackgroundAsync()
     {
-        if (!((IStorageProvider)StorageProvider).CanOpen)
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+
+        if (!CanPickInsertObjectFile())
         {
             ShowEditIssue(UiText.Get("RibbonWire_BackgroundUnavailable"));
             return;
         }
 
-        if (!TryCommitPendingFormulaEdit())
+        using var lifetime = new InsertObjectPickerLifetime(this);
+        var session = _session;
+        var target = new PicturePickerTarget(session, session.ActiveSheet, session.SelectedRange.Start,
+            session.GetCurrentGroupedEditSheetIds().ToArray(), lifetime);
+        if (!IsPicturePickerTargetCurrent(target))
             return;
 
         var pickerPlan = SheetBackgroundPickerPlanner.BuildOpenPickerPlan();
-        var file = await AvaloniaFilePickerService.PickSingleOpenFileAsync(
-            StorageProvider,
+        using var file = await PickInsertObjectFileAsync(
             AvaloniaFilePickerOpenRequest.FromDescriptors(
                 UiText.Get("RibbonWire_BackgroundPickerTitle"),
                 pickerPlan.FileTypes));
 
-        if (file is null)
+        if (file is null || !IsPicturePickerTargetCurrent(target))
             return;
 
         if (!SheetBackgroundPickerPlanner.IsSupportedImagePath(file.Name))
@@ -406,7 +413,9 @@ public sealed partial class MainWindow
             return;
         }
 
-        var readResult = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync);
+        var readResult = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync, lifetime.Token);
+        if (!IsPicturePickerTargetCurrent(target))
+            return;
         if (readResult.Outcome == FileByteReadOutcome.Canceled)
             return;
         if (readResult.Outcome == FileByteReadOutcome.Failed)
@@ -435,6 +444,9 @@ public sealed partial class MainWindow
 
     private void DeleteSheetBackground()
     {
+        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
+            return;
+
         ExecutePageLayoutCommandWithShellRefresh(
             CreatePageLayoutCommandSession().PlanClearBackground());
     }

@@ -12766,7 +12766,7 @@ Vil du sende nedbrudsrapporter for denne testversion?</value>
     <value>Indsæt værdier og talformater.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Værdier og kildeformatering</value>
+    <value>Værdier og kildeformatering</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Indsæt værdier og kildeformatering</value>
@@ -12775,7 +12775,7 @@ Vil du sende nedbrudsrapporter for denne testversion?</value>
     <value>Indsæt værdier med kopieret kildeformatering.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekst</value>
+    <value>Tekst</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Indsæt tekst</value>
@@ -12784,7 +12784,7 @@ Vil du sende nedbrudsrapporter for denne testversion?</value>
     <value>Indsæt udklipsholdertekst.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode tekst</value>
+    <value>Unicode tekst</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Indsæt Unicode-tekst</value>
@@ -12793,7 +12793,7 @@ Vil du sende nedbrudsrapporter for denne testversion?</value>
     <value>Indsæt Unicode-tekst fra udklipsholderen.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Billede</value>
+    <value>Billede</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Indsæt billede</value>
@@ -12802,7 +12802,7 @@ Vil du sende nedbrudsrapporter for denne testversion?</value>
     <value>Indsæt kopierede celler som et billede.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linket billede</value>
+    <value>Linket billede</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Indsæt linket billede</value>
@@ -12838,7 +12838,7 @@ Vil du sende nedbrudsrapporter for denne testversion?</value>
     <value>Skift kopierede rækker og kolonner, mens du indsætter.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Behold kildekolonnens bredder</value>
+    <value>Behold kildekolonnens bredder</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Behold kildekolonnens bredder</value>
@@ -14265,9 +14265,6 @@ Nuværende værdi: {1}
   </data>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Ingen kommentarer til dette ark.</value>
-  </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Ingen skjulte ark.</value>
   </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Ingen importadaptere er tilgængelige.</value>
@@ -15698,7 +15695,7 @@ og {0} mere.</value>
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15713,7 +15710,7 @@ og {0} mere.</value>
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15734,7 +15731,7 @@ og {0} mere.</value>
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

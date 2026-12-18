@@ -443,13 +443,20 @@ public partial class MainWindow
     private bool TryPlanSelectedDrawingObjectNudge(
         Key key,
         ModifierKeys modifiers,
-        out DrawingObjectNudgePlan plan) =>
-        DrawingObjectNudgePlanner.TryPlan(
+        out DrawingObjectNudgePlan plan)
+    {
+        if (SheetGrid.SelectedObjectKind == FreeX.App.UI.ObjectKind.OleObject)
+        {
+            plan = default!;
+            return false;
+        }
+        return DrawingObjectNudgePlanner.TryPlan(
             ToDrawingObjectNudgeDirection(key),
             ToDrawingObjectNudgeModifiers(modifiers),
             ToSelectionPaneObjectKindIncludingChart(SheetGrid.SelectedObjectKind),
             SheetGrid.SelectedObjectId,
             out plan);
+    }
 
     private void ExecuteSelectedDrawingObjectNudge(DrawingObjectNudgePlan plan)
     {
@@ -485,6 +492,7 @@ public partial class MainWindow
             FreeX.App.UI.ObjectKind.Shape => SelectionPaneObjectKind.Shape,
             FreeX.App.UI.ObjectKind.TextBox => SelectionPaneObjectKind.TextBox,
             FreeX.App.UI.ObjectKind.Chart => SelectionPaneObjectKind.Chart,
+            FreeX.App.UI.ObjectKind.OleObject => SelectionPaneObjectKind.OleObject,
             _ => null
         };
 
@@ -856,6 +864,12 @@ public partial class MainWindow
         return DrawingTargetResolver.GetTargetDrawingZOrderObject(sheet, SheetGrid.SelectedRange?.Start, preferredKind);
     }
 
+    private void OnOleObjectAnchorChanged(Guid id, DrawingAnchorRange anchor)
+    {
+        TryExecuteCommand(new SetOleObjectAnchorCommand(_currentSheetId, id, anchor), "Move or Resize Object");
+        UpdateViewport();
+    }
+
     private void OnObjectMoved(Guid id, FreeX.App.UI.ObjectKind kind, Core.Model.CellAddress newAnchor)
     {
         var anchor = new Core.Model.CellAddress(_currentSheetId, newAnchor.Row, newAnchor.Col);
@@ -974,4 +988,37 @@ public partial class MainWindow
         UpdateViewport();
     }
 
+}
+
+public partial class MainWindow
+{
+    private void InsertObjectBtn_Click(object sender, RoutedEventArgs e) =>
+        RunGuardedUiCommand("Insert Object", InsertEmbeddedObjectAsync);
+
+    private async Task InsertEmbeddedObjectAsync()
+    {
+        if (_isOpeningFile || _isSavingFile || SheetGrid.SelectedRange is not { } range)
+            return;
+        var workbook = _session.Workbook;
+        var sheetId = _currentSheetId;
+        var groupedSheets = CurrentGroupedEditSheetIds().ToHashSet();
+        var result = WpfFileDialogService.ShowOpenDialog(this, "All files (*.*)|*.*",
+            checkFileExists: true, multiselect: false, title: UiText.Get("WfInsertObject_Title"));
+        if (!result.Chosen)
+            return;
+        var read = await FileByteReadWorkflow.ReadLocalPathAsync(result.FileName!);
+        if (_isOpeningFile || _isSavingFile || !ReferenceEquals(workbook, _session.Workbook) ||
+            sheetId != _currentSheetId || !groupedSheets.SetEquals(CurrentGroupedEditSheetIds()))
+            return;
+        if (!read.IsReadable)
+        {
+            ShowOwnedMessage(UiText.Format("WfInsertObject_ErrorRead", read.FailureMessage),
+                UiText.Get("WfInsertObject_Title"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        TryExecuteGroupedSheetCommand("Insert Object", sheetId =>
+            EmbeddedObjectInsertion.Create(_session.Workbook.GetSheet(sheetId)!,
+                new CellAddress(sheetId, range.Start.Row, range.Start.Col),
+                System.IO.Path.GetFileName(result.FileName!), result.FileName!, read.Bytes));
+    }
 }

@@ -16,6 +16,7 @@ public sealed partial class XlsxFileAdapter
         bool removeSourceCalcChain = false,
         bool preserveVbaProject = true)
     {
+        PrepareOleObjectClones(workbook);
         var featurePlan = XlsxPostProcessingFeaturePlan.Create(workbook);
         XlsxWorkbookWorksheetPathMap? worksheetPathMap = null;
         SourceDrawingSaveMetadata? sourceDrawingSaveMetadata = null;
@@ -411,6 +412,12 @@ public sealed partial class XlsxFileAdapter
             XlsxWorksheetFormControlWriter.Save(packageStream, workbook, GetWorksheetPathMap());
         }
 
+        if (!hasSourcePackage && featurePlan.HasNewOleObjects)
+        {
+            packageStream.Position = 0;
+            XlsxWorksheetOleObjectWriter.Save(packageStream, workbook, GetWorksheetPathMap(), sourcePackageCaptured: false);
+        }
+
         if (!hasSourcePackage)
         {
             SaveSourcePackageIndependentPostProcessingMetadata();
@@ -484,6 +491,12 @@ public sealed partial class XlsxFileAdapter
         {
             packageStream.Position = 0;
             XlsxWorksheetFormControlWriter.Save(packageStream, workbook, GetWorksheetPathMap());
+        }
+
+        if (featurePlan.HasNewOleObjects)
+        {
+            packageStream.Position = 0;
+            XlsxWorksheetOleObjectWriter.Save(packageStream, workbook, GetWorksheetPathMap(), sourcePackageCaptured: true);
         }
 
         // Re-apply after source-part preservation: PreserveSourcePackageParts restores Excel's
@@ -647,18 +660,41 @@ public sealed partial class XlsxFileAdapter
         // without this two saves of an unchanged workbook differ.
         packageStream.Position = 0;
         XlsxRootRelationshipIdNormalizer.Normalize(packageStream);
+        if (featurePlan.HasNewOleObjects && sourcePackage is not null)
+            RestoreCloneSharedOleVmlRelationships(workbook, packageStream, sourcePackage);
+
+        // Keep deletion tombstones until all package processing succeeds. A failed
+        // save must still remove the objects on the next attempt.
+        if (featurePlan.HasNewOleObjects)
+        {
+            foreach (var sheet in workbook.Sheets)
+            {
+                sheet.DeletedOleObjectShapeIds.Clear();
+                sheet.DeletedOleObjects.Clear();
+                foreach (var item in sheet.OleObjects)
+                {
+                    item.IsAnchorDirty = false;
+                    item.IsVisibilityDirty = false;
+                    item.IsNameDirty = false;
+                    item.SourceXlsxPrintObject = item.PrintObject;
+                    if (item.IsSourceLoaded)
+                        item.SourceObjectForClone = null;
+                }
+            }
+        }
 
         packageStream.Position = 0;
         SourcePackages.Remove(workbook);
         SourcePackages.Add(workbook, XlsxSourcePackage.Capture(
             packageStream,
             workbook,
-            currentModelFingerprint,
+            featurePlan.HasNewOleObjects ? CreateSourceModelFingerprint(workbook) : currentModelFingerprint,
             sourcePackage?.WorksheetsWithPreservableSourceMetadata,
             sourcePackage?.HasUnsupportedConditionalFormatting) with
             {
                 SourceNeedsPackageGraphNormalization = false
             });
+        RememberOleSourceLocations(workbook, packageStream);
 
         void SaveSourcePackageIndependentPostProcessingMetadata()
         {
@@ -2312,6 +2348,7 @@ public sealed partial class XlsxFileAdapter
         public bool HasCellFormulas;
         public bool HasLegacyNotes;
         public bool HasFormControls;
+        public bool HasNewOleObjects;
         /// <summary>
         /// True when any sheet has a rich-text run with <see cref="CellRunColorKind.Auto"/> color.
         /// The full-save (ClosedXML) path cannot emit <c>&lt;color auto="1"/&gt;</c> directly;
@@ -2398,6 +2435,8 @@ public sealed partial class XlsxFileAdapter
             HasSourceIndependentMetadata |= XlsxWorksheetSourceIndependentMetadataBatchWriter.HasMetadata(sheet);
             HasLegacyNotes |= sheet.Comments.Count > 0;
             HasFormControls |= XlsxWorksheetFormControlWriter.HasPersistableControls(sheet.FormControls);
+            HasNewOleObjects |= sheet.OleObjects.Any(item => !item.IsSourceLoaded || item.IsAnchorDirty || item.IsVisibilityDirty || item.IsNameDirty || item.SourceXlsxPrintObject != item.PrintObject) ||
+                sheet.DeletedOleObjectShapeIds.Count > 0;
             HasStyleOnlyCells |= sheet.HasStyleOnlyCells;
             if (!HasRichAutoColorRuns)
                 HasRichAutoColorRuns = HasRichTextAutoColorRuns(sheet);

@@ -431,7 +431,9 @@ public sealed partial class MainWindowSourceHygieneTests
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.SheetTabs.cs");
         var duplicate = ExtractMethodSource(source, "private void SheetCtxDuplicate_Click(");
-        var moveOrCopy = ExtractMethodSource(source, "private void SheetCtxMoveOrCopy_Click(");
+        var moveOrCopyRoute = ExtractMethodSource(source, "private void SheetCtxMoveOrCopy_Click(");
+        // The tab context menu and Home > Format > Move or Copy Sheet share one MoveOrCopySheet(sheetId) path.
+        var moveOrCopy = ExtractMethodSource(source, "private void MoveOrCopySheet(SheetId sheetId)");
 
         duplicate.Should().Contain("SynchronizeWorkbookSessionSelection()");
         duplicate.Should().Contain("_session.DuplicateSelectedSheets(tab.Id)");
@@ -439,7 +441,8 @@ public sealed partial class MainWindowSourceHygieneTests
         duplicate.Should().NotContain("RecalculateWorkbook()");
         moveOrCopy.Should().Contain("SynchronizeWorkbookSessionSelection()");
         moveOrCopy.Should().Contain("_session.MoveOrCopySelectedSheets(");
-        moveOrCopy.Should().Contain("tab.Id,");
+        moveOrCopyRoute.Should().Contain("MoveOrCopySheet(tab.Id)");
+        moveOrCopy.Should().Contain("sheetId,");
         moveOrCopy.Should().NotContain("new DuplicateSheetCommand(");
         moveOrCopy.Should().NotContain("new MoveSheetsCommand(");
     }

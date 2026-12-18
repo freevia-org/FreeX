@@ -176,6 +176,7 @@ public sealed class MainWindowWorksheetContextMenuSourceTests
     {
         var contextSource = DialogSourceTestSupport.ReadHostSources("MainWindow.ApplicationCommandRouting.cs");
         var designSource = DialogSourceTestSupport.ReadHostSources("MainWindow.PivotDesignCommands.cs");
+        var sessionSource = DialogSourceTestSupport.ReadHostSources("MainWindow.PivotApplicationSession.cs");
 
         contextSource.Should().Contain("PivotTableOptions = Handled<CellAddress>");
         contextSource.Should().Contain("ShowPivotTableOptionsDialog(address)");
@@ -183,5 +184,18 @@ public sealed class MainWindowWorksheetContextMenuSourceTests
         designSource.Should().Contain("PivotUiPlanner.FindPivotTableContainingCell(sheet, address)");
         designSource.Should().Contain("private void ShowPivotTableOptionsDialog(PivotTableModel pivotTable)");
         designSource.Should().Contain("new PivotTableOptionsDialog(pivotTable, cache)");
+        contextSource.Should().Contain("RefreshPivotTable = Handled<CellAddress>(RefreshPivotTableAtAddress)");
+        sessionSource.Should().Contain("PivotApplication.ResolveTarget(address.Sheet, new GridRange(address, address))");
+        sessionSource.Should().Contain("PivotApplication.PlanRefresh(target)");
+    }
+
+    [Fact]
+    public void RefreshPivotTableContextMenuActionTargetsTheClickedPivotCell()
+    {
+        var hostRouting = DialogSourceTestSupport.ReadHostSources("MainWindow.ApplicationCommandRouting.cs");
+        var hostSession = DialogSourceTestSupport.ReadHostSources("MainWindow.PivotApplicationSession.cs");
+        hostRouting.Should().Contain("RefreshPivotTable = Handled<CellAddress>(RefreshPivotTableAtAddress)");
+        hostSession.Should().Contain("PivotApplication.ResolveTarget(address.Sheet, new GridRange(address, address))");
+        hostSession.Should().Contain("PivotApplication.PlanRefresh(target)");
     }
 }

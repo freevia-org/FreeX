@@ -170,6 +170,7 @@ public sealed class WorkbookApplicationWorkareaCommandEndpointProfile
     public WorkbookApplicationWorkareaEndpoint<CellAddress>? OpenHyperlink { get; init; }
     public WorkbookApplicationWorkareaEndpoint<WorkbookApplicationCommandInvocation>? EditHyperlink { get; init; }
     public WorkbookApplicationWorkareaEndpoint<CellAddress>? PivotTableOptions { get; init; }
+    public WorkbookApplicationWorkareaEndpoint<CellAddress>? RefreshPivotTable { get; init; }
     public WorkbookApplicationWorkareaEndpoint? ClearAll { get; init; }
     public WorkbookApplicationWorkareaEndpoint? ClearFormats { get; init; }
     public WorkbookApplicationWorkareaEndpoint? ClearComments { get; init; }
@@ -319,6 +320,8 @@ public static class WorkbookApplicationWorkareaCommandDispatcher
             WorkbookApplicationCommandIntent.EditHyperlink => Invoke(request, endpoints.EditHyperlink, request.Invocation),
             WorkbookApplicationCommandIntent.PivotTableOptions =>
                 Invoke(request, endpoints.PivotTableOptions, RequiredTarget(request)),
+            WorkbookApplicationCommandIntent.RefreshPivotTable =>
+                Invoke(request, endpoints.RefreshPivotTable, RequiredTarget(request)),
             WorkbookApplicationCommandIntent.ClearAll => Invoke(request, endpoints.ClearAll),
             WorkbookApplicationCommandIntent.ClearFormats => Invoke(request, endpoints.ClearFormats),
             WorkbookApplicationCommandIntent.ClearComments => Invoke(request, endpoints.ClearComments),

@@ -47,6 +47,8 @@ param(
     [string]$PublishDir = "",
     [string]$Image = "freex-linux-interactive:ubuntu24.04",
     [string]$DocumentPath = "",
+
+    [switch]$NoDocument,
     [string[]]$AppArgument = @(),
     [string[]]$AppEnvironment = @(),
     [switch]$CupsDryRun,
@@ -413,7 +415,7 @@ if (-not [string]::IsNullOrWhiteSpace($DocumentPath)) {
     $documentName = Split-Path -Leaf $resolvedDocument
     Copy-Item -LiteralPath $resolvedDocument -Destination (Join-Path $documentsDir $documentName) -Force
     $containerDocument = "/documents/$documentName"
-} elseif ($App -eq "FreeX") {
+} elseif ($App -eq "FreeX" -and -not $NoDocument) {
     $demoPath = Join-Path $documentsDir "linux-interactive-demo.csv"
     @"
 Region,Q1,Q2,Total

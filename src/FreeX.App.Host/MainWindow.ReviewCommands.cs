@@ -258,7 +258,12 @@ public partial class MainWindow
 
         EnsureCellVisible(target.Address);
         UpdateViewport();
-        SheetGrid.BeginNoteInlineEdit(target.Address, target.Address.ToA1(), target.NoteText);
+        // Excel starts a new note with the author's name on its own line ("Name:").
+        var initialText = string.IsNullOrEmpty(target.NoteText) &&
+            AppOptions.NormalizeUserName(_options.UserName) is { Length: > 0 } author
+            ? author + ":\n"
+            : target.NoteText;
+        SheetGrid.BeginNoteInlineEdit(target.Address, target.Address.ToA1(), initialText);
     }
 
     private void ReviewNewThreadedCommentBtn_Click(object sender, RoutedEventArgs e)
@@ -574,9 +579,7 @@ public partial class MainWindow
         if (!outcome.Success)
             return;
 
-        _messageService.ShowInfo(
-            UiText.Get(outcome.SuccessMessageResourceKey),
-            UiText.Get(outcome.TitleResourceKey));
+        // Like Excel, protecting or unprotecting reports nothing; the ribbon and tabs show the new state.
         RefreshSheetTabs();
     }
 
@@ -623,9 +626,7 @@ public partial class MainWindow
             return;
         }
 
-        _messageService.ShowInfo(
-            UiText.Get(outcome.SuccessMessageResourceKey),
-            UiText.Get(outcome.TitleResourceKey));
+        // Like Excel, protecting or unprotecting reports nothing; the ribbon and tabs show the new state.
         RefreshWorkbookProtectionUi();
         RefreshSheetTabs();
     }

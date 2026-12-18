@@ -45,6 +45,9 @@ public sealed class CellEntryExcelEntryCorrectionsTests
     [InlineData("10.5%", 0.105d, "0.00%")]
     [InlineData("$5", 5d, "$#,##0_);[Red]($#,##0)")]
     [InlineData("$5.50", 5.5d, "$#,##0.00_);[Red]($#,##0.00)")]
+    [InlineData("€5", 5d, "[$€-2] #,##0;[Red]-[$€-2] #,##0")]
+    [InlineData("€5.50", 5.5d, "[$€-2] #,##0.00;[Red]-[$€-2] #,##0.00")]
+    [InlineData("-€1,234", -1234d, "[$€-2] #,##0;[Red]-[$€-2] #,##0")]
     [InlineData("1E3", 1000d, "0.00E+00")]
     public void CreateCell_InfersTheNumberFormatExcelUsesForTheTypedShape(string typed, double value, string format)
     {
@@ -188,5 +191,28 @@ public sealed class CellEntryExcelEntryCorrectionsTests
         var cell = CellEntryParser.CreateCell(typed, new CellAddress(sheet.Id, 1, 1), useR1C1ReferenceStyle: false, workbook);
 
         workbook.GetStyle(cell.StyleId).NumberFormat.Should().Be("General");
+    }
+
+    [Theory]
+    [InlineData("12", 0.12d)]
+    [InlineData("150", 1.5d)]
+    [InlineData("-3", -0.03d)]
+    [InlineData("0.5", 0.005d)]
+    [InlineData("25%", 0.25d)]
+    public void CreateCell_ReadsANumberTypedIntoAPercentCellAsAPercent(string typed, double expected)
+    {
+        // Excel automatic percent entry: every plain number is read as a percent (checked in Excel).
+        using var cultureScope = TestCultureScope.CurrentCulture("en-US");
+        var workbook = new Workbook("Book1");
+        var sheet = workbook.AddSheet("Sheet1");
+        var style = workbook.GetStyle(StyleId.Default).Clone();
+        style.NumberFormat = "0%";
+        var formatted = Cell.FromValue(BlankValue.Instance);
+        formatted.StyleId = workbook.RegisterStyle(style);
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), formatted);
+
+        var cell = CellEntryParser.CreateCell(typed, new CellAddress(sheet.Id, 1, 1), useR1C1ReferenceStyle: false, workbook);
+
+        ((NumberValue)cell.Value).Value.Should().BeApproximately(expected, 1e-12);
     }
 }

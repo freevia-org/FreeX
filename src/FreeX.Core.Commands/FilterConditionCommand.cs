@@ -1,4 +1,5 @@
 using FreeX.Core.Model;
+using FreeX.Core.Formula;
 using System.Globalization;
 using System.Text;
 using System.Text.RegularExpressions;
@@ -357,7 +358,7 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         // persisted. Blank/non-blank criteria have no <customFilter> representation in Excel's schema
         // (they are the checklist's "Blanks" mechanism instead), so those intentionally leave the
         // model unmodified rather than emit a misleading customFilters entry.
-        var built = FilterCriterionAutoFilterModelBuilder.Build(criterionToPersist);
+        var built = FilterCriterionAutoFilterModelBuilder.Build(criterionToPersist, ctx.Workbook.Uses1904DateSystem);
         if (built is not null || dynamicFilter is not null)
         {
             var customFilters = built.HasValue ? built.Value.Filters : [];
@@ -416,13 +417,53 @@ public sealed class FilterConditionCommand : IWorkbookCommand
         for (uint row = firstDataRow; row <= lastDataRow; row++)
         {
             var value = sheet.GetValue(row, filterCol);
-            var matches = dynamicDate is not null
-                ? dynamicDate.Matches(value, effectiveDate)
-                : _criterion.Matches(value);
+            var matches = MatchesCriterion(_criterion, value, ctx.Workbook, sheet, row, filterCol, effectiveDate);
             FilterHiddenRowUpdater.ApplyColumnOwnedVisibility(sheet, filterCol, row, matches);
         }
 
         return new CommandOutcome(true, IsNoOp: NothingChanged(sheet));
+    }
+
+    private static bool MatchesCriterion(IFilterCriterion criterion, ScalarValue value, Workbook workbook,
+        Sheet sheet, uint row, uint col, DateOnly today)
+    {
+        if (criterion is CompositeFilterCriterion composite)
+        {
+            bool First() => MatchesCriterion(composite.First, value, workbook, sheet, row, col, today);
+            bool Second() => MatchesCriterion(composite.Second, value, workbook, sheet, row, col, today);
+            return composite.UseAnd ? First() && Second() : First() || Second();
+        }
+
+        if (criterion is not (DateEqualsFilterCriterion or DateNotEqualsFilterCriterion or DateAfterFilterCriterion or
+            DateOnOrAfterFilterCriterion or DateBeforeFilterCriterion or DateOnOrBeforeFilterCriterion or
+            DateBetweenFilterCriterion or DynamicDateFilterCriterion))
+            return criterion.Matches(value);
+
+        // Formula results are numeric serials. Only date-formatted numbers participate in date filters.
+        if (value is NumberValue number)
+        {
+            var cell = sheet.GetCell(row, col);
+            var styleId = cell is not null && cell.StyleId != StyleId.Default
+                ? cell.StyleId : sheet.GetStyleOnly(row, col) ?? StyleId.Default;
+            if (NumberFormatter.IsDateTimeNumberFormat(workbook.GetStyle(styleId).NumberFormat))
+                value = new DateTimeValue(number.Value);
+        }
+
+        if (workbook.Uses1904DateSystem && value is DateTimeValue date)
+        {
+            try
+            {
+                value = DateTimeValue.FromDateTime(new DateTime(1904, 1, 1).AddDays(date.Value));
+            }
+            catch (ArgumentOutOfRangeException)
+            {
+                value = BlankValue.Instance;
+            }
+        }
+
+        return criterion is DynamicDateFilterCriterion dynamicDate
+            ? dynamicDate.Matches(value, today)
+            : criterion.Matches(value);
     }
 
 
@@ -468,12 +509,14 @@ public sealed class FilterConditionCommand : IWorkbookCommand
 /// </summary>
 internal static class FilterCriterionAutoFilterModelBuilder
 {
-    public static (IReadOnlyList<WorksheetAutoFilterCustomFilterModel> Filters, bool And)? Build(IFilterCriterion criterion)
+    public static (IReadOnlyList<WorksheetAutoFilterCustomFilterModel> Filters, bool And)? Build(
+        IFilterCriterion criterion, bool uses1904DateSystem = false)
     {
         switch (criterion)
         {
             case CompositeFilterCriterion composite:
-                return BuildSingle(composite.First) is { } first && BuildSingle(composite.Second) is { } second
+                return BuildSingle(composite.First, uses1904DateSystem) is { } first &&
+                    BuildSingle(composite.Second, uses1904DateSystem) is { } second
                     ? (new[] { first, second }, composite.UseAnd)
                     : null;
 
@@ -487,16 +530,16 @@ internal static class FilterCriterionAutoFilterModelBuilder
             case DateBetweenFilterCriterion between:
                 return (new[]
                 {
-                    new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDate(between.Start)),
-                    new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatDate(between.End))
+                    new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDate(between.Start, uses1904DateSystem)),
+                    new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatDate(between.End, uses1904DateSystem))
                 }, true);
 
             default:
-                return BuildSingle(criterion) is { } single ? (new[] { single }, false) : null;
+                return BuildSingle(criterion, uses1904DateSystem) is { } single ? (new[] { single }, false) : null;
         }
     }
 
-    private static WorksheetAutoFilterCustomFilterModel? BuildSingle(IFilterCriterion criterion) => criterion switch
+    private static WorksheetAutoFilterCustomFilterModel? BuildSingle(IFilterCriterion criterion, bool uses1904DateSystem) => criterion switch
     {
         TextContainsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, $"*{c.Text}*"),
         TextDoesNotContainFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", $"*{c.Text}*"),
@@ -510,12 +553,12 @@ internal static class FilterCriterionAutoFilterModelBuilder
         NumberLessThanOrEqualFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatNumber(c.Threshold)),
         NumberEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, FormatNumber(c.Expected)),
         NumberNotEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", FormatNumber(c.Expected)),
-        DateEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, FormatDate(c.Expected)),
-        DateNotEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", FormatDate(c.Expected)),
-        DateAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThan", FormatDate(c.Threshold)),
-        DateOnOrAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDate(c.Threshold)),
-        DateBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDate(c.Threshold)),
-        DateOnOrBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatDate(c.Threshold)),
+        DateEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel(null, FormatDate(c.Expected, uses1904DateSystem)),
+        DateNotEqualsFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("notEqual", FormatDate(c.Expected, uses1904DateSystem)),
+        DateAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThan", FormatDate(c.Threshold, uses1904DateSystem)),
+        DateOnOrAfterFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("greaterThanOrEqual", FormatDate(c.Threshold, uses1904DateSystem)),
+        DateBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThan", FormatDate(c.Threshold, uses1904DateSystem)),
+        DateOnOrBeforeFilterCriterion c => new WorksheetAutoFilterCustomFilterModel("lessThanOrEqual", FormatDate(c.Threshold, uses1904DateSystem)),
         // Blank/NonBlank criteria have no <customFilter> equivalent in Excel's schema.
         _ => null
     };
@@ -527,10 +570,15 @@ internal static class FilterCriterionAutoFilterModelBuilder
     // not. This value is written into the worksheet's <customFilters> XML, so an OADate here means
     // the saved filter threshold disagrees with real Excel -- and with the NumberValue branch of
     // PersistedCustomFilterCriterion.Matches sitting a few lines below, which compares a genuine
-    // Excel serial against it. DateTimeValue.FromDateTime is the model's one conversion.
-    private static string FormatDate(DateOnly date) =>
-        DateTimeValue.FromDateTime(date.ToDateTime(TimeOnly.MinValue)).Value
-            .ToString(CultureInfo.InvariantCulture);
+    // Excel serial against it. The 1904 system counts days from 1904-01-01 instead.
+    private static string FormatDate(DateOnly date, bool uses1904DateSystem)
+    {
+        var dateTime = date.ToDateTime(TimeOnly.MinValue);
+        var serial = uses1904DateSystem
+            ? (dateTime - new DateTime(1904, 1, 1)).TotalDays
+            : DateTimeValue.FromDateTime(dateTime).Value;
+        return serial.ToString(CultureInfo.InvariantCulture);
+    }
 }
 
 /// <summary>
@@ -613,14 +661,10 @@ internal sealed record PersistedCustomFilterCriterion(string? Operator, string V
                 // type, which already yields Excel's "unconvertible value doesn't match a
                 // comparison operator, but non-blank text still resolves through notEqual"
                 // behaviour.
-                case DateTimeValue date when date.TryToDateTime(out var dateValue):
-                    // r156-remediation: Excel serial, matching what FormatDate now writes and what
-                    // the NumberValue case above compares. Round to whole days first so a cell
-                    // carrying a time-of-day still compares against a date-only threshold.
-                    var cellSerial = DateTimeValue
-                        .FromDateTime(DateOnly.FromDateTime(dateValue).ToDateTime(TimeOnly.MinValue))
-                        .Value;
-                    return CompareNumeric(cellSerial, threshold, Operator);
+                case DateTimeValue date when date.TryToDateTime(out _):
+                    // The stored serial is already in the workbook's date system. Converting through
+                    // a calendar date loses the 1904 offset and Excel's fictitious leap day.
+                    return CompareNumeric(Math.Floor(date.Value), threshold, Operator);
             }
         }
 

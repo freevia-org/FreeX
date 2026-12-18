@@ -12756,7 +12756,7 @@
     <value>Werte und Zahlenformate einfügen.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Werte und Quellformatierung</value>
+    <value>Werte und Quellformatierung</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Werte und Quellformatierung einfügen</value>
@@ -12765,7 +12765,7 @@
     <value>Werte mit kopierter Quellformatierung einfügen.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Text einfügen</value>
@@ -12774,7 +12774,7 @@
     <value>Text aus der Zwischenablage einfügen.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode-Text</value>
+    <value>Unicode-Text</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Unicode-Text einfügen</value>
@@ -12783,7 +12783,7 @@
     <value>Unicode-Text aus der Zwischenablage einfügen.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Bild</value>
+    <value>Bild</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Bild einfügen</value>
@@ -12792,7 +12792,7 @@
     <value>Kopierte Zellen als Bild einfügen.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Verlinktes Bild</value>
+    <value>Verlinktes Bild</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Verlinktes Bild einfügen</value>
@@ -12828,7 +12828,7 @@
     <value>Vertauschen Sie kopierte Zeilen und Spalten beim Einfügen.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Behalten Sie die Breite der Quellspalten bei</value>
+    <value>Behalten Sie die Breite der Quellspalten bei</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Behalten Sie die Breite der Quellspalten bei</value>
@@ -14246,9 +14246,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Keine Kommentare zu diesem Blatt.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Keine versteckten Blätter.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Es sind keine Importadapter verfügbar.</value>
   </data>
@@ -15661,7 +15658,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Einfügen vor:</value>
+    <value>_Einfügen vor:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Vor Blatt</value>
@@ -15676,7 +15673,7 @@
     <value>Schließen, ohne das Blatt zu verschieben oder zu kopieren.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Das ausgewählte Blatt kopieren, statt es zu verschieben.</value>
@@ -15697,7 +15694,7 @@
     <value>Verschieben oder kopieren</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

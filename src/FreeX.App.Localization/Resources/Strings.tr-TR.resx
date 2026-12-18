@@ -11935,7 +11935,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Değerleri ve sayı biçimlerini yapıştırın.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Değerler ve kaynak biçimlendirmesi</value>
+    <value>Değerler ve kaynak biçimlendirmesi</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Değerleri ve kaynak biçimlendirmesini yapıştırma</value>
@@ -11944,7 +11944,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Değerleri kopyalanan kaynak formatıyla yapıştırın.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Metin</value>
+    <value>Metin</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Metni yapıştır</value>
@@ -11953,7 +11953,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Pano metnini yapıştırın.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Metin</value>
+    <value>Unicode Metin</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Unicode metni yapıştır</value>
@@ -11962,7 +11962,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Pano Unicode metnini yapıştırın.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Resim</value>
+    <value>Resim</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Resmi yapıştır</value>
@@ -11971,7 +11971,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Kopyalanan hücreleri resim olarak yapıştırın.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Bağlantılı resim</value>
+    <value>Bağlantılı resim</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Bağlantılı resmi yapıştır</value>
@@ -12007,7 +12007,7 @@ Bu test cihazı yapısı için kilitlenme raporları gönderilsin mi?</value>
     <value>Yapıştırırken kopyalanan satırları ve sütunları değiştirin.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Kaynak sütun genişliklerini koru</value>
+    <value>Kaynak sütun genişliklerini koru</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Kaynak sütun genişliklerini koru</value>
@@ -13435,9 +13435,6 @@ Hücre değerini değiştirme: {2}</value>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Bu sayfaya yorum yapılmadı.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Gizli sayfa yok.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>İçe aktarma bağdaştırıcısı mevcut değil.</value>
   </data>
@@ -14844,7 +14841,7 @@ Kayıtlı XPS dosyası:
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -14859,7 +14856,7 @@ Kayıtlı XPS dosyası:
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -14880,7 +14877,7 @@ Kayıtlı XPS dosyası:
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

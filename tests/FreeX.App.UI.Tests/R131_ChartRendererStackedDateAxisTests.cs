@@ -61,7 +61,7 @@ public sealed class R131_ChartRendererStackedDateAxisTests
         var axis = model.Axes.Should().ContainSingle(a => a.Position == AxisPosition.Bottom).Which;
         axis.Should().BeOfType<DateTimeAxis>();
 
-        var series = model.Series.Should().ContainSingle(s => s is RectangleBarSeries).Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle(s => s is RectangleBarSeries).Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.Items.Should().HaveCount(3);
 
         var expectedDay1 = DateTimeAxis.ToDouble(Day1);
@@ -107,7 +107,7 @@ public sealed class R131_ChartRendererStackedDateAxisTests
         var axis = model.Axes.Should().ContainSingle(a => a.Position == AxisPosition.Bottom).Which;
         axis.Should().NotBeOfType<DateTimeAxis>();
 
-        var series = model.Series.Should().ContainSingle(s => s is RectangleBarSeries).Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle(s => s is RectangleBarSeries).Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         ((series.Items[0].X0 + series.Items[0].X1) / 2).Should().BeApproximately(0, 0.01);
         ((series.Items[1].X0 + series.Items[1].X1) / 2).Should().BeApproximately(1, 0.01);
     }

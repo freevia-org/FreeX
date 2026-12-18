@@ -313,6 +313,7 @@ public sealed record PageContentLayout(
 {
     /// <summary>Printable worksheet shapes resolved for this page.</summary>
     public IReadOnlyList<PageShapeBlock> Shapes { get; init; } = [];
+    public IReadOnlyList<PageOleObjectBlock> OleObjects { get; init; } = [];
     /// <summary>Back-to-front worksheet object order for the drawing layer.</summary>
     public IReadOnlyList<DrawingObjectZOrderEntry> DrawingOrder { get; init; } = [];
 
@@ -328,7 +329,8 @@ public sealed record PageContentLayout(
         var present = Charts.Select(item => new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Chart, item.Id))
             .Concat(Shapes.Select(item => new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Shape, item.Id)))
             .Concat(Pictures.Select(item => new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Picture, item.Id)))
-            .Concat(TextBoxes.Select(item => new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, item.Id))).ToArray();
+            .Concat(TextBoxes.Select(item => new DrawingObjectZOrderEntry(SelectionPaneObjectKind.TextBox, item.Id)))
+            .Concat(OleObjects.Select(item => new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, item.Id))).ToArray();
         var remaining = present.ToHashSet();
         var result = new List<DrawingObjectZOrderEntry>(present.Length);
         foreach (var entry in DrawingOrder.Concat(present))

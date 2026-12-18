@@ -2828,6 +2828,9 @@
   <data name="WfInsertObject_Note" xml:space="preserve">
     <value>Image files are embedded as pictures. Other files are placed as an icon placeholder labelled with the file name; the original file content is not embedded (this build has no OLE-object model).</value>
   </data>
+  <data name="WfInsertObject_EmbeddedObjectStatus" xml:space="preserve">
+    <value>Inserted "{0}" as an embedded object.</value>
+  </data>
   <data name="WfInsertObject_InsertButton" xml:space="preserve">
     <value>Insert</value>
   </data>
@@ -5756,7 +5759,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Date Filters</value>
   </data>
   <data name="Subtotal_AddSubtotalTo" xml:space="preserve">
-    <value>_Add subtotal to:</value>
+    <value>A_dd subtotal to:</value>
   </data>
   <data name="PrintPreview_StatusAutomationName" xml:space="preserve">
     <value>Print status</value>
@@ -6491,7 +6494,7 @@ Use Show Calculation Steps to trace the formula, Ignore Error to suppress this i
     <value>Duplicate Values</value>
   </data>
   <data name="GoToSpecial_Objects" xml:space="preserve">
-    <value>_Objects</value>
+    <value>O_bjects</value>
   </data>
   <data name="AutoFilter_ValueForTheSecondTypedFilter" xml:space="preserve">
     <value>Value for the second typed filter</value>
@@ -7136,7 +7139,7 @@ Changing cell value: {2}</value>
     <value>Get Add-ins</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linked Picture</value>
+    <value>Linked Picture</value>
   </data>
   <data name="HeaderFooter_Time" xml:space="preserve">
     <value>Time</value>
@@ -7792,9 +7795,6 @@ Changing cell value: {2}</value>
   <data name="FormatCells_Style" xml:space="preserve">
     <value>_Style:</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>No hidden sheets.</value>
-  </data>
   <data name="DataValidation_ErrorAlert" xml:space="preserve">
     <value>_Error Alert</value>
   </data>
@@ -8446,7 +8446,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Zoom Out</value>
   </data>
   <data name="GoTo_Special" xml:space="preserve">
-    <value>S_pecial...</value>
+    <value>_Special...</value>
   </data>
   <data name="MainWindow_Content_LegalNotices" xml:space="preserve">
     <value>Legal Notices</value>
@@ -8482,7 +8482,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>Pattern Color</value>
   </data>
   <data name="Subtotal_ReplaceCurrentSubtotals" xml:space="preserve">
-    <value>_Replace current subtotals</value>
+    <value>Replace _current subtotals</value>
   </data>
   <data name="ChartAxisFormat_MinorUnitLabel" xml:space="preserve">
     <value>Minor u_nit</value>
@@ -8584,7 +8584,7 @@ Do you want to expand the selection to include the adjacent data, or continue wi
     <value>_Copies:</value>
   </data>
   <data name="GoToSpecial_RowDifferences" xml:space="preserve">
-    <value>Row _differences</value>
+    <value>Ro_w differences</value>
   </data>
   <data name="PrintPreview_NoInstalledPrintersHelpText" xml:space="preserve">
     <value>No installed printers were detected. Use Print to choose a printer in the Windows print dialog.</value>
@@ -10352,7 +10352,7 @@ Saved PDF file:&#xD;
     <value>_Prevent changes</value>
   </data>
   <data name="GoToSpecial_Dependents" xml:space="preserve">
-    <value>Depe_ndents</value>
+    <value>_Dependents</value>
   </data>
   <data name="PrintPreview_MarginsButton" xml:space="preserve">
     <value>_Margins</value>
@@ -10451,7 +10451,7 @@ Saved PDF file:&#xD;
     <value>Label Filter</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="ThreadedComment_EditCommentAutomationName" xml:space="preserve">
     <value>Edit comment</value>
@@ -11552,7 +11552,7 @@ Saved PDF file:&#xD;
     <value>Enter the first value for the between filter.</value>
   </data>
   <data name="GoToSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Te_xt</value>
   </data>
   <data name="MainWindow_TooltipTitle_YAxisLabelAngle" xml:space="preserve">
     <value>Y Axis Label Angle</value>
@@ -11638,7 +11638,7 @@ Saved PDF file:&#xD;
     <value>3 Traffic Lights</value>
   </data>
   <data name="GoToSpecial_Numbers" xml:space="preserve">
-    <value>_Numbers</value>
+    <value>N_umbers</value>
   </data>
   <data name="FillSeriesStep_InvalidStepMessage" xml:space="preserve">
     <value>Enter a numeric step value.</value>
@@ -11755,7 +11755,7 @@ Saved PDF file:&#xD;
     <value>Prevent changes to the scenario when the sheet is protected.</value>
   </data>
   <data name="DataValidation_WholeNumber" xml:space="preserve">
-    <value>Whole Number</value>
+    <value>Whole number</value>
   </data>
   <data name="MainWindowMessage_OpenErrorTitle" xml:space="preserve">
     <value>Open Error</value>
@@ -11851,7 +11851,7 @@ Saved PDF file:&#xD;
     <value>Make the font larger.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Picture</value>
+    <value>Picture</value>
   </data>
   <data name="MainWindow_TooltipDescription_ChangeTheWorkbookThemeEffectSetName" xml:space="preserve">
     <value>Change the workbook theme effect set name.</value>
@@ -12416,7 +12416,7 @@ Saved PDF file:&#xD;
     <value>Collapse dialog and select the set cell reference from the worksheet.</value>
   </data>
   <data name="GoToSpecial_Blanks" xml:space="preserve">
-    <value>_Blanks</value>
+    <value>Blan_ks</value>
   </data>
   <data name="MainWindow_ToolTip_Zoom" xml:space="preserve">
     <value>Zoom</value>
@@ -12693,6 +12693,18 @@ Saved PDF file:&#xD;
   </data>
   <data name="Options_ShowQuickAccessToolbarBelowTheRibbon" xml:space="preserve">
     <value>Show Quick Access Toolbar _below the Ribbon</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbar" xml:space="preserve">
+    <value>Show the Quick Access Toolbar</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbarHelpText" xml:space="preserve">
+    <value>Show or hide the Quick Access Toolbar in the window chrome.</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbarCommandLabels" xml:space="preserve">
+    <value>Show command labels when the toolbar is below the Ribbon</value>
+  </data>
+  <data name="Options_ShowQuickAccessToolbarCommandLabelsHelpText" xml:space="preserve">
+    <value>Display command names beside their icons when the Quick Access Toolbar is below the Ribbon.</value>
   </data>
   <data name="MainWindow_TooltipDescription_ShowOrHideExpandCollapseButtonsForTheSelectedPivotTable" xml:space="preserve">
     <value>Show or hide expand and collapse buttons for the selected PivotTable.</value>
@@ -13042,6 +13054,9 @@ Saved PDF file:&#xD;
   <data name="Options_ShowQuickAnalysisOptionsOnSelection" xml:space="preserve">
     <value>Show _Quick Analysis options on selection</value>
   </data>
+  <data name="Options_ShowWorksheetContextMiniToolbar" xml:space="preserve">
+    <value>Show the Mini Toolbar in worksheet context menus</value>
+  </data>
   <data name="MainWindow_TooltipTitle_ColumnSparkline" xml:space="preserve">
     <value>Column Sparkline</value>
   </data>
@@ -13197,7 +13212,7 @@ Saved PDF file:&#xD;
     <value>Body font</value>
   </data>
   <data name="PasteSpecial_OperationAdd" xml:space="preserve">
-    <value>_Add</value>
+    <value>A_dd</value>
   </data>
   <data name="MainWindow_TooltipDescription_ViewAddShowAndDeleteSavedWorkbookViews" xml:space="preserve">
     <value>View, add, show, and delete saved workbook views.</value>
@@ -13355,7 +13370,7 @@ Send crash reports for this tester build?</value>
     <value>Layout</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>T_ext</value>
+    <value>Text</value>
   </data>
   <data name="MainWindow_TooltipTitle_DataLabels" xml:space="preserve">
     <value>Data Labels</value>
@@ -14303,7 +14318,7 @@ Send crash reports for this tester build?</value>
     <value>Share Workbook</value>
   </data>
   <data name="DataValidation_AnyValue" xml:space="preserve">
-    <value>Any Value</value>
+    <value>Any value</value>
   </data>
   <data name="GoToSpecial_CurrentRegion" xml:space="preserve">
     <value>Current _region</value>
@@ -14640,7 +14655,7 @@ A new blank workbook was opened instead.</value>
     <value>Neutral</value>
   </data>
   <data name="PasteSpecial_AllMergingConditionalFormats" xml:space="preserve">
-    <value>All merging conditional _formats</value>
+    <value>All mer_ging conditional formats</value>
   </data>
   <data name="MainWindow_TooltipTitle_InkToShape" xml:space="preserve">
     <value>Ink to Shape</value>
@@ -14700,7 +14715,7 @@ A new blank workbook was opened instead.</value>
     <value>_Comments and notes</value>
   </data>
   <data name="GoToSpecial_VisibleCellsOnly" xml:space="preserve">
-    <value>_Visible cells only</value>
+    <value>Visible cells onl_y</value>
   </data>
   <data name="MainWindow_TooltipTitle_Paste" xml:space="preserve">
     <value>Paste</value>
@@ -15171,7 +15186,7 @@ A new blank workbook was opened instead.</value>
     <value>Box and Whisker Chart</value>
   </data>
   <data name="PasteSpecial_SkipBlanks" xml:space="preserve">
-    <value>S_kip blanks</value>
+    <value>Skip _blanks</value>
   </data>
   <data name="PivotLabelFilter_Between" xml:space="preserve">
     <value>Between</value>
@@ -15504,7 +15519,7 @@ A new blank workbook was opened instead.</value>
     <value>Go to character code</value>
   </data>
   <data name="PasteSpecial_OperationDivide" xml:space="preserve">
-    <value>_Divide</value>
+    <value>D_ivide</value>
   </data>
   <data name="ChartStockFormat_DownBarFillLabel" xml:space="preserve">
     <value>_Down bar fill</value>
@@ -15645,7 +15660,7 @@ A new blank workbook was opened instead.</value>
     <value>No Errors</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Keep Source Column Widths</value>
+    <value>Keep Source Column Widths</value>
   </data>
   <data name="DeferredCommand_UnsupportedXlsxFeatureSaveWarning_Body" xml:space="preserve">
     <value>This workbook contains features FreeX retains as opaque package parts, but does not run, render, author, or deeply edit: {0}.{1}
@@ -15998,10 +16013,10 @@ Continue saving?</value>
     <value>Angle Clockwise</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="FindReplace_FindAll" xml:space="preserve">
-    <value>Find _All</value>
+    <value>F_ind All</value>
   </data>
   <data name="SelectionPane_FilterHidden" xml:space="preserve">
     <value>Hidden</value>
@@ -16589,7 +16604,7 @@ Continue saving?</value>
     <value>Update ready</value>
   </data>
   <data name="GoToSpecial_LastCell" xml:space="preserve">
-    <value>_Last cell</value>
+    <value>La_st cell</value>
   </data>
   <data name="MainWindow_TooltipTitle_ComboChartSeries" xml:space="preserve">
     <value>Combo Chart Series</value>
@@ -17223,7 +17238,7 @@ Continue saving?</value>
     <value>4 Arrows</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>
@@ -17529,7 +17544,7 @@ Continue saving?</value>
     <value>Enter a single destination cell, such as F2.</value>
   </data>
   <data name="GoToSpecial_DataValidation" xml:space="preserve">
-    <value>Data valid_ation</value>
+    <value>Data _validation</value>
   </data>
   <data name="MainWindow_TooltipDescription_ToggleBandedRowFormattingForTheSelectedPivotTable" xml:space="preserve">
     <value>Toggle banded row formatting for the selected PivotTable.</value>
@@ -17539,6 +17554,12 @@ Continue saving?</value>
   </data>
   <data name="Backstage_Info_ByteSizeWithUnitFormat" xml:space="preserve">
     <value>{0} {1} ({2} bytes)</value>
+  </data>
+  <data name="Remaining_StandardWidth" xml:space="preserve">
+    <value>Standard Width</value>
+  </data>
+  <data name="Remaining_StandardColumnWidth" xml:space="preserve">
+    <value>_Standard column width:</value>
   </data>
   <data name="Remaining_ColumnWidth2" xml:space="preserve">
     <value>Column _width:</value>
@@ -17763,7 +17784,7 @@ Continue saving?</value>
     <value>Cancel</value>
   </data>
   <data name="PasteSpecial_ValuesAndNumberFormats" xml:space="preserve">
-    <value>Values and number for_mats</value>
+    <value>Values and n_umber formats</value>
   </data>
   <data name="MainWindow_TooltipTitle_NewWindow" xml:space="preserve">
     <value>New Window</value>
@@ -17826,7 +17847,7 @@ Continue saving?</value>
     <value>Bottom 10</value>
   </data>
   <data name="PasteSpecial_OperationNone" xml:space="preserve">
-    <value>_None</value>
+    <value>N_one</value>
   </data>
   <data name="MainWindowMessage_UpToDate" xml:space="preserve">
     <value>You're up to date.</value>
@@ -17969,7 +17990,7 @@ Options: {1}</value>
     <value>_Right:</value>
   </data>
   <data name="GoToSpecial_Constants" xml:space="preserve">
-    <value>_Constants</value>
+    <value>C_onstants</value>
   </data>
   <data name="SpellCheck_IgnoreAllOccurrencesHelpText" xml:space="preserve">
     <value>Ignore all occurrences.</value>
@@ -18143,7 +18164,7 @@ Options: {1}</value>
     <value>To_p</value>
   </data>
   <data name="GoToSpecial_Comments" xml:space="preserve">
-    <value>Co_mments</value>
+    <value>_Comments</value>
   </data>
   <data name="MainWindow_TooltipDescription_ConvertDrawnInkIntoAnOfficeShapeInkConversionIsNotYetImplementedInFreeX" xml:space="preserve">
     <value>Convert drawn ink into an Office shape. Ink conversion is not yet implemented in FreeX.</value>
@@ -18152,7 +18173,7 @@ Options: {1}</value>
     <value>Select a source range with a header row before creating a PivotTable.</value>
   </data>
   <data name="GoToSpecial_ColumnDifferences" xml:space="preserve">
-    <value>Column diff_erences</value>
+    <value>Colu_mn differences</value>
   </data>
   <data name="MainWindow_TooltipDescription_BrowseAndInsertMathAndTrigonometryFunctions" xml:space="preserve">
     <value>Browse and insert math and trigonometry functions.</value>
@@ -18624,7 +18645,7 @@ and {0} more.</value>
     <value>What's New</value>
   </data>
   <data name="DataValidation_TextLength" xml:space="preserve">
-    <value>Text Length</value>
+    <value>Text length</value>
   </data>
   <data name="Hyperlink_EnterAddress" xml:space="preserve">
     <value>Enter an address.</value>
@@ -18759,7 +18780,7 @@ and {0} more.</value>
     <value>Formula Bar</value>
   </data>
   <data name="FindReplace_ReplaceAll" xml:space="preserve">
-    <value>_Replace All</value>
+    <value>Replace _All</value>
   </data>
   <data name="ReviewCommentList_CellColumnHeader" xml:space="preserve">
     <value>Cell</value>
@@ -18768,7 +18789,7 @@ and {0} more.</value>
     <value>Insert or select a pie or doughnut chart before changing first-slice angle.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Text</value>
+    <value>Unicode Text</value>
   </data>
   <data name="MainWindow_Content_ConvertToRange" xml:space="preserve">
     <value>Convert to Range</value>
@@ -18840,7 +18861,7 @@ and {0} more.</value>
     <value>Show Formulas</value>
   </data>
   <data name="GoToSpecial_Logicals" xml:space="preserve">
-    <value>_Logicals</value>
+    <value>Lo_gicals</value>
   </data>
   <data name="WorkbookTheme_CustomizeThemeTitle" xml:space="preserve">
     <value>Customize Theme</value>
@@ -19980,7 +20001,7 @@ and {0} more.</value>
     <value>_Date</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>Values &amp; Source F_ormatting</value>
+    <value>Values &amp; Source Formatting</value>
   </data>
   <data name="MainWindow_TooltipDescription_InsertAColumnChartToCompareValuesAcrossCategories" xml:space="preserve">
     <value>Insert a column chart to compare values across categories.</value>
@@ -19992,7 +20013,7 @@ and {0} more.</value>
     <value>Insert or select a chart before changing secondary axes.</value>
   </data>
   <data name="PasteSpecial_PasteLink" xml:space="preserve">
-    <value>_Paste Link</value>
+    <value>Paste _Link</value>
   </data>
   <data name="Export_QualityStandard" xml:space="preserve">
     <value>standard quality</value>

@@ -186,7 +186,7 @@ public sealed class LinuxFreeXInteractionValidationToolTests
         probe.Should().Contain("regions_match \"$output/split-pane-before-grid.png\" \"$output/split-pane-restored-grid.png\" 300");
         probe.Should().Contain("scrollbar_x=\"$((split_column_x + top_right_width / 4))\"");
         probe.Should().Contain("local scrollbar_changed_pixels=0 scrollbar_change_threshold=50");
-        probe.Should().Contain("scrollbar_crop_top=\"$((top_right_top + 40))\"");
+        probe.Should().Contain("scrollbar_crop_top=\"$((top_right_top - cell_height))\"");
         probe.Should().Contain("mini-scrollbar-crop=top-right-content-scrollbar-band");
         probe.Should().Contain("mini-scrollbar-changed-pixels=$scrollbar_changed_pixels");
         probe.Should().Contain("mini-scrollbar-change-threshold=$scrollbar_change_threshold");
@@ -194,8 +194,8 @@ public sealed class LinuxFreeXInteractionValidationToolTests
         probe.Should().Contain("cleanup=$split_cleanup_restored");
         probe.Should().Contain("copy_cell_formula_by_address E2");
         probe.Should().Contain("copy_cell_formula_by_address B2");
-        probe.Should().Contain("copy_cell_formula_by_address C2");
-        probe.Should().Contain("copy_cell_formula_by_address D2");
+        probe.Should().Contain("copy_cell_formula_by_keyboard 2 1");
+        probe.Should().Contain("copy_cell_formula_by_keyboard 3 1");
     }
 
     [Fact]
@@ -442,7 +442,7 @@ public sealed class LinuxFreeXInteractionValidationToolTests
         runner.Should().Contain("outline-group-physical");
         probe.Should().Contain("probe_outline_group_physical()");
         probe.Should().Contain("selection-gesture=row-header-drag-2:4");
-        probe.Should().Contain("group-gesture=row-header-right-click,End,Up,Up,Up,Enter");
+        probe.Should().Contain("group-gesture=Data-keytips-Alt+A,G,G");
         probe.Should().Contain("outline_toggle_visible");
         probe.Should().Contain("row-gutter-width=$row_gutter_width");
         probe.Should().Contain("collapsed-visible-slot=$collapsed_slot");
@@ -452,7 +452,7 @@ public sealed class LinuxFreeXInteractionValidationToolTests
         probe.Should().Contain("values-restored=$values_restored");
         probe.Should().Contain("xdotool_mousemove_sync \"$toggle_x\" \"$toggle_y\" click 1");
         probe.Should().MatchRegex(
-            @"probe_window_management\r?\nprobe_split_pane_pointer\r?\nprobe_outline_group_physical");
+            @"probe_window_management\r?\nprobe_split_pane_pointer[\s\S]*run_fresh_outline_probe probe_outline_group_physical");
         runner.Split("\"outline-group-physical\"").Should().HaveCountGreaterThanOrEqualTo(4,
             "the focused selector and default all lane must both require the physical outline result and artifacts");
     }
@@ -517,7 +517,7 @@ public sealed class LinuxFreeXInteractionValidationToolTests
         probe.Should().Contain("if ! $dialog_closed");
         probe.Should().Contain("authoritative formula field");
         probe.Should().Contain("restore_calibrated_window_geometry");
-        probe.Should().Contain("send_key ctrl+F2");
+        probe.Should().Contain("send_key F2");
         probe.Should().Contain("__FREEX_ADDRESS_FORMULA__");
         probe.Should().Contain("stop_clipboard_sentinel");
         probe.Should().Contain("trap stop_clipboard_sentinel EXIT");
@@ -541,12 +541,12 @@ public sealed class LinuxFreeXInteractionValidationToolTests
         var save = probe[saveStart..filterStart];
         var filter = probe[filterStart..];
 
-        rows.Should().Contain("copy_cell_formula_by_address B13");
-        rows.Should().Contain("copy_cell_formula_by_address B15");
+        rows.Should().Contain("copy_cell_display 1 12");
+        rows.Should().Contain("copy_cell_display 1 13");
         rows.Should().NotContain("copy_cell_formula 1 10");
         rows.Should().NotContain("copy_cell_formula 1 9");
-        columns.Should().Contain("copy_cell_formula_by_address L2");
-        columns.Should().Contain("copy_cell_formula_by_address M2");
+        columns.Should().Contain("copy_cell_display 11 1");
+        columns.Should().Contain("copy_cell_display 11 1 outline-column-restored-L");
         columns.Should().NotContain("copy_cell_formula 8 1");
         columns.Should().NotContain("copy_cell_formula 7 1");
         save.Should().Contain("copy_cell_formula_by_address B10");

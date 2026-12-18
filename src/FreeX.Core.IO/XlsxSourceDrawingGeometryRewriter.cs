@@ -634,6 +634,12 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// </summary>
     private static bool SetParagraphPlainText(XElement paragraph, string text, XNamespace drawingNs)
     {
+        // Plain-text editing must not flatten unaffected rich runs. Handle suffix edits
+        // directly, retaining fields and their identities in the unchanged prefix.
+        // More general replacements still use the existing plain-text rewrite below.
+        if (TrySetParagraphTextBySuffixEdit(paragraph, text, drawingNs, out var suffixChanged))
+            return suffixChanged;
+
         var changed = false;
         var contentNodes = paragraph.Elements()
             .Where(e => e.Name == drawingNs + "r" || e.Name == drawingNs + "fld")
@@ -690,6 +696,80 @@ internal static class XlsxSourceDrawingGeometryRewriter
         }
 
         return changed;
+    }
+
+    private static bool TrySetParagraphTextBySuffixEdit(
+        XElement paragraph, string text, XNamespace drawingNs, out bool changed)
+    {
+        changed = false;
+        // Breaks and unknown inline elements need the existing general rewrite path.
+        if (paragraph.Elements().Any(element =>
+                element.Name != drawingNs + "pPr" && element.Name != drawingNs + "endParaRPr" &&
+                element.Name != drawingNs + "r" && element.Name != drawingNs + "fld"))
+            return false;
+
+        var runs = paragraph.Elements()
+            .Where(element => element.Name == drawingNs + "r" || element.Name == drawingNs + "fld")
+            .ToList();
+        if (runs.Count == 0 || runs.Any(run => run.Element(drawingNs + "t") is null))
+            return false;
+
+        var oldText = string.Concat(runs.Select(run => run.Element(drawingNs + "t")!.Value));
+        if (string.Equals(oldText, text, StringComparison.Ordinal))
+            return true;
+
+        if (text.StartsWith(oldText, StringComparison.Ordinal))
+        {
+            var last = runs[^1];
+            var suffix = text[oldText.Length..];
+            if (last.Name == drawingNs + "r")
+                last.Element(drawingNs + "t")!.Value += suffix;
+            else
+            {
+                // A field has its own identity and computed text. Do not edit or
+                // duplicate it when the user types after it.
+                var added = new XElement(drawingNs + "r",
+                    last.Element(drawingNs + "rPr") is { } properties ? new XElement(properties) : null,
+                    new XElement(drawingNs + "t", suffix));
+                last.AddAfterSelf(added);
+            }
+            changed = true;
+            return true;
+        }
+
+        if (!oldText.StartsWith(text, StringComparison.Ordinal))
+            return false;
+
+        var retained = text.Length;
+        // A suffix deletion may remove ordinary runs, but never partially rewrite
+        // or remove a field through this fast path.
+        foreach (var run in runs)
+        {
+            var length = run.Element(drawingNs + "t")!.Value.Length;
+            if (run.Name == drawingNs + "fld" && retained < length)
+                return false;
+            retained = Math.Max(0, retained - length);
+        }
+
+        retained = text.Length;
+        foreach (var run in runs)
+        {
+            var runText = run.Element(drawingNs + "t")!;
+            if (retained >= runText.Value.Length)
+            {
+                retained -= runText.Value.Length;
+                continue;
+            }
+            if (retained == 0)
+                run.Remove();
+            else
+            {
+                runText.Value = runText.Value[..retained];
+                retained = 0;
+            }
+        }
+        changed = true;
+        return true;
     }
 
     private static XElement? FindNearestAnchorElement(XElement element)

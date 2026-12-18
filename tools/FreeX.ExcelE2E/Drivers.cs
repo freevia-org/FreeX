@@ -15,6 +15,7 @@ internal interface IAppDriver : IDisposable
     /// <summary>Saves the open workbook; false when the app wrote nothing because nothing changed.</summary>
     bool Save();
     Rectangle GridBounds();
+    string? ReadSelectedCell();
     /// <summary>Closes the open document; returns a description of any prompt that had to be dismissed.</summary>
     string? CloseDocument();
 }
@@ -27,6 +28,12 @@ internal static class Input
 
     public static void Send(IAppDriver app, string sendKeys)
     {
+        // A person is using the PC: stop now, the scenario is redone once it is idle.
+        if (HumanInputGuard.Current is { } guard && guard.IdleFor < TimeSpan.FromSeconds(10))
+        {
+            throw new HumanInputInterruptedException();
+        }
+
         EnsureForeground(app);
         SendKeys.SendWait(sendKeys);
         SendKeys.Flush();
@@ -90,7 +97,10 @@ internal sealed class ExcelDriver : IAppDriver
                 }
                 catch (Exception ex) when (ExcelComAutomation.LooksLikeDeadServer(ex))
                 {
+                    // Excel can stop answering (a cell left in edit mode, a stuck dialog). End that
+                    // instance before starting another, so no stray Excel window takes later keys.
                     _app = null;
+                    StartedProcesses.End(ProcessId);
                 }
             }
 
@@ -100,6 +110,7 @@ internal sealed class ExcelDriver : IAppDriver
             _app.DisplayAlerts = true;
             _app.ScreenUpdating = true;
             ProcessId = ExcelComAutomation.TryGetExcelProcessId(_app) ?? 0;
+            StartedProcesses.Record(ProcessId);
             return _app;
         }
     }
@@ -159,6 +170,24 @@ internal sealed class ExcelDriver : IAppDriver
         return desk == IntPtr.Zero ? Win32.GetBounds(MainWindow) : Win32.GetBounds(desk);
     }
 
+    public string? ReadSelectedCell()
+    {
+        if (_workbook is null)
+            return null;
+
+        // Read the selection in this driver's workbook without changing it.
+        // A non-range selection (or a different active workbook) must not authorize deletion.
+        dynamic app = App;
+        if (!string.Equals((string)app.ActiveWorkbook.FullName, (string)_workbook.FullName, StringComparison.OrdinalIgnoreCase))
+            return null;
+
+        dynamic selection = app.Selection;
+        if ((double)selection.CountLarge != 1)
+            return null;
+
+        return (string)selection.Address;
+    }
+
     public string? CloseDocument()
     {
         if (_workbook is null)
@@ -177,6 +206,13 @@ internal sealed class ExcelDriver : IAppDriver
                 {
                     Input.Send(this, "{ESC}");
                 }
+            }
+
+            // A scenario can end with a cell still in edit mode, where Excel refuses COM calls.
+            if (Win32.IsForegroundProcess(ProcessId))
+            {
+                SendKeys.SendWait("{ESC}{ESC}");
+                Thread.Sleep(200);
             }
 
             App.DisplayAlerts = false;
@@ -251,17 +287,7 @@ internal sealed class ExcelDriver : IAppDriver
 
     private void KillExcel()
     {
-        try
-        {
-            if (ProcessId != 0)
-            {
-                Process.GetProcessById(ProcessId).Kill();
-            }
-        }
-        catch
-        {
-        }
-
+        StartedProcesses.End(ProcessId);
         _app = null;
     }
 
@@ -281,6 +307,23 @@ internal sealed class ExcelDriver : IAppDriver
         {
             KillExcel();
         }
+
+        // Excel ignores Quit while a cell is in edit mode or a dialog is open. A leftover Excel
+        // window can then take the foreground in the next scenario and swallow its keys, so make
+        // sure the instance this driver started is gone.
+        try
+        {
+            if (ProcessId != 0)
+            {
+                using var process = Process.GetProcessById(ProcessId);
+                process.WaitForExit(15000);
+            }
+        }
+        catch
+        {
+        }
+
+        StartedProcesses.End(ProcessId);
 
         _app = null;
         ExcelComAutomation.CollectComReferences();
@@ -308,6 +351,7 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
         };
         psi.Environment["FREEX_CRASH_ANALYTICS"] = "0";
         _process = Process.Start(psi) ?? throw new InvalidOperationException("FreeX did not start");
+        StartedProcesses.Record(_process.Id);
         var stem = Path.GetFileNameWithoutExtension(path);
         var sw = Stopwatch.StartNew();
         while (sw.Elapsed < TimeSpan.FromSeconds(90))
@@ -401,6 +445,22 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
         return Win32.GetBounds(MainWindow);
     }
 
+    public string? ReadSelectedCell()
+    {
+        var root = AutomationElement.FromHandle(MainWindow);
+        var grid = root.FindFirst(TreeScope.Descendants,
+            new PropertyCondition(AutomationElement.AutomationIdProperty, "SheetGrid"));
+        if (grid is null || !grid.TryGetCurrentPattern(SelectionPattern.Pattern, out var pattern))
+            return null;
+
+        var selected = ((SelectionPattern)pattern).Current.GetSelection();
+        if (selected.Length != 1)
+            return null;
+
+        var id = selected[0].Current.AutomationId;
+        return id.StartsWith("Cell_", StringComparison.Ordinal) ? id[5..] : null;
+    }
+
     public string? CloseDocument()
     {
         if (_process is null || _process.HasExited)
@@ -420,6 +480,7 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
             _process.WaitForExit(5000);
         }
 
+        StartedProcesses.End(_process.Id);
         _process.Dispose();
         _process = null;
         MainWindow = IntPtr.Zero;

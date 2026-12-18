@@ -25,6 +25,7 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         source.Should().Contain("ChartQuickCommandCatalog.SecondaryAxisSeries");
         source.Should().Contain("private void ExecuteChartQuickCommand(");
         source.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
+        source.Should().Contain("_session.ExecuteRepeatableCommandPreservingSelection(");
         source.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         source.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
@@ -62,9 +63,12 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         var source = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ContextualTabs.cs"));
 
         source.Should().Contain("[\"Series Color\"] = () => RunGuarded(ShowChartSeriesFormatDialog)");
-        source.Should().Contain("[\"Series Width\"] = () => RunGuarded(ShowChartSeriesFormatDialog)");
+        source.Should().Contain("[\"Series Width\"] = CycleChartSeriesWidth");
+        var quickSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartFormatTextTabs.cs"));
+        quickSource.Should().Contain("ChartQuickCommandCatalog.SeriesWidth");
         source.Should().NotContain("[\"Series Color\"] = () => RunGuarded(ShowChartSeriesColorDialog)");
-        source.Should().Contain("ChartSeriesFormatPlanner");
+        var dialogSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ChartFormatDialogs.cs"));
+        dialogSource.Should().Contain("ChartSeriesFormatPlanner");
     }
 
     [Fact]

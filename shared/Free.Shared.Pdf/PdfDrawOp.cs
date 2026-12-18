@@ -293,7 +293,8 @@ public sealed record PdfPath(
     PdfColor? FillColor,
     PdfColor? StrokeColor,
     double StrokeWidth,
-    PdfDashPattern? StrokeDash = null) : PdfDrawOp;
+    PdfDashPattern? StrokeDash = null,
+    bool EvenOddFill = false) : PdfDrawOp;
 
 /// <summary>Draws arbitrary contours with a shared tiled pattern and optional solid outline.</summary>
 public sealed record PdfPathPattern(

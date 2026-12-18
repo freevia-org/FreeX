@@ -21,7 +21,7 @@ public class R83_AutoFitSizingServiceFontSizeAndClampTests
 
         var height = AutoFitSizingService.EstimateRowHeight([heading], defaultHeight: 20);
 
-        height.Should().BeApproximately(87.27, 0.01); // 48pt * (20px / 11pt) default-font line-height ratio
+        height.Should().BeApproximately(84.36, 0.01); // 48pt * (19.33px / 11pt); Excel makes this row 63pt = 84px
         height.Should().BeGreaterThan(20 * 3);
     }
 

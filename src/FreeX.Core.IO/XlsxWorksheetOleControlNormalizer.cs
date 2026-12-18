@@ -930,11 +930,13 @@ internal static class XlsxWorksheetOleControlNormalizer
         XElement relationship,
         ZipArchive archive)
     {
-        if (string.Equals(relationship.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
-            return false;
-
         if (!IsOleObjectRelationshipType(relationship))
             return false;
+
+        // A linked object may point outside the package. Its existing relationship
+        // must not be discarded and rebound to an unrelated embedded object.
+        if (string.Equals(relationship.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
+            return !string.IsNullOrWhiteSpace(relationship.Attribute("Target")?.Value);
 
         var targetPart = ResolveRelationshipTarget(worksheetPath, relationship);
         return IsOleObjectPart(targetPart) &&
@@ -1022,6 +1024,8 @@ internal static class XlsxWorksheetOleControlNormalizer
         XElement relationship,
         string worksheetPath)
     {
+        if (string.Equals(relationship.Attribute("TargetMode")?.Value, "External", StringComparison.OrdinalIgnoreCase))
+            return;
         var targetPart = ResolveRelationshipTarget(worksheetPath, relationship);
         if (!string.IsNullOrWhiteSpace(targetPart) &&
             targetPart.EndsWith(".bin", StringComparison.OrdinalIgnoreCase))

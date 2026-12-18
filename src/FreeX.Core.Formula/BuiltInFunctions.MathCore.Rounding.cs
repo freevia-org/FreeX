@@ -316,15 +316,22 @@ public static partial class BuiltInFunctions
         {
             if (digits >= 0)
             {
-                var decimalFactor = DecimalPower10(digits);
-                if (decimalFactor is not null)
-                    return (double)(Math.Truncate(decimalNumber * decimalFactor.Value) / decimalFactor.Value);
+                return (double)Math.Round(decimalNumber, digits, MidpointRounding.ToZero);
             }
             else
             {
                 var decimalFactor = DecimalPower10(-digits);
                 if (decimalFactor is not null)
-                    return (double)(Math.Truncate(decimalNumber / decimalFactor.Value) * decimalFactor.Value);
+                {
+                    try
+                    {
+                        return (double)(Math.Truncate(decimalNumber / decimalFactor.Value) * decimalFactor.Value);
+                    }
+                    catch (OverflowException)
+                    {
+                        // Fall back to double when the decimal intermediate cannot fit.
+                    }
+                }
             }
         }
 
@@ -336,7 +343,9 @@ public static partial class BuiltInFunctions
         // matching RoundWithExcelDigits's behavior for the same inputs, so guard on
         // factor == 0 too and return 0 directly.
         if (!double.IsFinite(factor) || factor == 0) return 0.0;
-        return (number >= 0 ? Math.Floor(number * factor) : Math.Ceiling(number * factor)) / factor;
+        var scaled = number * factor;
+        if (!double.IsFinite(scaled)) return number;
+        return (number >= 0 ? Math.Floor(scaled) : Math.Ceiling(scaled)) / factor;
     }
 
     // Round away from zero using Excel's 15-significant-digit correction.
@@ -346,13 +355,9 @@ public static partial class BuiltInFunctions
         {
             if (digits >= 0)
             {
-                var decimalFactor = DecimalPower10(digits);
-                if (decimalFactor is not null)
-                {
-                    var shifted = decimalNumber * decimalFactor.Value;
-                    var rounded = decimalNumber >= 0 ? Math.Ceiling(shifted) : Math.Floor(shifted);
-                    return (double)(rounded / decimalFactor.Value);
-                }
+                return (double)Math.Round(decimalNumber, digits, decimalNumber >= 0
+                    ? MidpointRounding.ToPositiveInfinity
+                    : MidpointRounding.ToNegativeInfinity);
             }
             else
             {
@@ -361,7 +366,14 @@ public static partial class BuiltInFunctions
                 {
                     var shifted = decimalNumber / decimalFactor.Value;
                     var rounded = decimalNumber >= 0 ? Math.Ceiling(shifted) : Math.Floor(shifted);
-                    return (double)(rounded * decimalFactor.Value);
+                    try
+                    {
+                        return (double)(rounded * decimalFactor.Value);
+                    }
+                    catch (OverflowException)
+                    {
+                        // The rounded result can exceed decimal's range while fitting in double.
+                    }
                 }
             }
         }
@@ -370,7 +382,9 @@ public static partial class BuiltInFunctions
         // See the matching comment in TruncateWithExcelDigits: a very-negative digits
         // underflows factor to a finite 0.0, which would otherwise produce 0/0 = NaN.
         if (!double.IsFinite(factor) || factor == 0) return 0.0;
-        return (number >= 0 ? Math.Ceiling(number * factor) : Math.Floor(number * factor)) / factor;
+        var scaled = number * factor;
+        if (!double.IsFinite(scaled)) return number;
+        return (number >= 0 ? Math.Ceiling(scaled) : Math.Floor(scaled)) / factor;
     }
 
     private static double MroundWithExcelDigits(double number, double multiple)

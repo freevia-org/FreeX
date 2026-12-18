@@ -181,7 +181,7 @@ public partial class MainWindow
             return null;
 
         var style = _workbook.GetStyle(cell.StyleId);
-        return new AutoFitCellText(GetAutoFitDisplayText(sheet, cell), style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
+        return new AutoFitCellText(GetAutoFitDisplayText(sheet, cell), style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize, FontName: style.ResolveEffectiveFontName(_workbook.Theme));
     }
 
     private string GetAutoFitDisplayText(Sheet sheet, Cell cell)
@@ -358,7 +358,17 @@ public partial class MainWindow
         return TryExecuteRepeatableCommand(CreateCommand, title, out _);
     }
 
-    private void FormatDefaultWidthMenuItem_Click(object sender, RoutedEventArgs e) { FormatColWidthMenuItem_Click(sender, e); }
+    private void FormatDefaultWidthMenuItem_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new ColumnWidthDialog(_session.GetDefaultColumnWidth(), standardWidth: true) { Owner = this };
+        if (dialog.ShowDialog() != true)
+            return;
+        if (!TryExecuteWorksheetLayout(
+                () => _session.SetDefaultColumnWidth(dialog.Result.Width),
+                "Standard Width"))
+            return;
+        UpdateViewport();
+    }
     private void FormatHideRowMenuItem_Click(object sender, RoutedEventArgs e)
     {
         ExecuteRowsHidden(hidden: true);
@@ -543,6 +553,13 @@ public partial class MainWindow
     private void ExecuteKeyboardInsert()
     {
         if (SheetGrid.SelectedRange is not { } range) return;
+
+        // Excel: with a copy marquee showing, Ctrl+Shift+= inserts the copied cells (Insert Paste).
+        if (_workbookClipboardSession.HasContent)
+        {
+            ExecuteInsertCopiedCells();
+            return;
+        }
 
         WorkbookWorksheetStructureResult result;
         var plan = KeyboardInsertDeletePlanner.PlanInsert(range);

@@ -308,9 +308,9 @@ public sealed class AvaloniaRibbonHostCallbackTests
     [InlineData("Protect Sheet")]
     [InlineData("Unhide Sheet")]
     [InlineData("New Rule")]
-    [InlineData("Clear Rules")]
-    [InlineData("Data Bars")]
-    [InlineData("Color Scales")]
+    [InlineData("Clear Rules from Selected Cells")]
+    [InlineData("Data Bar GradientBlue")]
+    [InlineData("Color Scale GreenYellowRed")]
     [InlineData("Greater Than")]
     [InlineData("Top 10 Items")]
     public void NewTabCommands_AreRealCommandIds_AndBindViaExtraCommands(string commandId)

@@ -534,9 +534,20 @@ public sealed class CreateNamedRangesFromSelectionCommand : IWorkbookCommand
     {
         var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
+        // With both a top row and a left column, Excel names the body after the top-left corner
+        // label and leaves the corner out of the row and column names.
+        var usesCorner = _useTopRow && _useLeftColumn && _selection.RowCount > 1 && _selection.ColCount > 1;
+        if (usesCorner &&
+            TryCreateName(workbook, sheet, _selection.Start.Row, _selection.Start.Col, usedNames, out var cornerName))
+        {
+            yield return (cornerName, new GridRange(
+                new CellAddress(sheet.Id, _selection.Start.Row + 1, _selection.Start.Col + 1),
+                new CellAddress(sheet.Id, _selection.End.Row, _selection.End.Col)));
+        }
+
         if (_useTopRow && _selection.RowCount > 1)
         {
-            for (var col = _selection.Start.Col; col <= _selection.End.Col; col++)
+            for (var col = usesCorner ? _selection.Start.Col + 1 : _selection.Start.Col; col <= _selection.End.Col; col++)
             {
                 if (TryCreateName(workbook, sheet, _selection.Start.Row, col, usedNames, out var name))
                     yield return (name, new GridRange(
@@ -558,7 +569,7 @@ public sealed class CreateNamedRangesFromSelectionCommand : IWorkbookCommand
 
         if (_useLeftColumn && _selection.ColCount > 1)
         {
-            for (var row = _selection.Start.Row; row <= _selection.End.Row; row++)
+            for (var row = usesCorner ? _selection.Start.Row + 1 : _selection.Start.Row; row <= _selection.End.Row; row++)
             {
                 if (TryCreateName(workbook, sheet, row, _selection.Start.Col, usedNames, out var name))
                     yield return (name, new GridRange(

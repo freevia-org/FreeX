@@ -216,13 +216,13 @@ public sealed class AvaloniaMainWindowChromeSourceTests
             "Editing",
             "ChartCommandWorkflowPlanner.cs"));
 
-        chartTabsSource.Should().Contain("ChartQuickFormatCycler.NextDataLabelPosition(");
+        var contextualTabsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ContextualTabs.cs"));
+        contextualTabsSource.Should().Contain("[\"Data Label Position\"] = () => RunGuarded(ShowChartDataLabelsDialog)");
         chartTabsSource.Should().Contain("ChartAxisWorkflowCommandCatalog.Gridlines(useXAxis: true)");
         chartTabsSource.Should().Contain("ChartAxisPlanner.PlanQuickCommand(chart, command.UseXAxis, quickCommand)");
-        chartTabsSource.Should().Contain("ChartQuickFormatCycler.DefaultSeriesColor");
         chartTabsSource.Should().Contain("ChartWorkflowTargetPlanner.FindSelectedChart(_session.ActiveSheet, _selectedDrawingObjectId)");
         chartTabsSource.Should().Contain("RunGuarded(ShowChartStyleDialogAsync)");
-        chartTabsSource.Should().Contain("ChartQuickFormatCycler.NextPlotAreaBorderThickness(chart.PlotAreaBorderThickness)");
+        contextualTabsSource.Should().Contain("ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaBorder)");
         chartQuickSource.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
@@ -230,9 +230,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command)");
         chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.ReadFirstSeriesFormat(chart)");
         chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.MergeFirstSeriesFormat(chart, updated)");
-        // The chart dialogs seed their picker from the typed color text (WPF ChartDialogHelpers); the
-        // quick fill/outline commands keep the shared default series color.
-        chartTabsSource.Should().Contain("ChartQuickFormatCycler.DefaultSeriesColor");
+        // The chart dialogs seed their picker from the typed color text (WPF ChartDialogHelpers).
         chartDialogSources.Should().Contain("ParseChartColorText(box.Text)");
 
         var combined = string.Join(

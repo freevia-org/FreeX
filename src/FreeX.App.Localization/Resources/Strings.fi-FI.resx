@@ -12766,7 +12766,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
     <value>Liitä arvot ja numeromuodot.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Arvot ja lähteen muotoilu</value>
+    <value>Arvot ja lähteen muotoilu</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Liitä arvot ja lähteen muotoilu</value>
@@ -12775,7 +12775,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
     <value>Liitä arvot kopioidulla lähdemuotoilulla.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Teksti</value>
+    <value>Teksti</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Liitä tekstiä</value>
@@ -12784,7 +12784,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
     <value>Liitä leikepöydän teksti.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode Teksti</value>
+    <value>Unicode Teksti</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Liitä Unicode teksti</value>
@@ -12793,7 +12793,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
     <value>Liitä leikepöydän Unicode teksti.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Kuva</value>
+    <value>Kuva</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Liitä kuva</value>
@@ -12802,7 +12802,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
     <value>Liitä kopioidut solut kuvana.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Linkitetty kuva</value>
+    <value>Linkitetty kuva</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Liitä linkitetty kuva</value>
@@ -12838,7 +12838,7 @@ Lähetetäänkö tämän testausversion kaatumisraportit?</value>
     <value>Vaihda kopioituja rivejä ja sarakkeita liittämisen aikana.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Säilytä lähdesarakkeiden leveydet</value>
+    <value>Säilytä lähdesarakkeiden leveydet</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Säilytä lähdesarakkeiden leveydet</value>
@@ -14265,9 +14265,6 @@ Solun arvon muuttaminen: {2}</value>
   </data>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Ei kommentteja tälle sivulle.</value>
-  </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Ei piilotettuja arkkeja.</value>
   </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Tuontisovittimia ei ole saatavilla.</value>
@@ -15698,7 +15695,7 @@ ja {0} muuta.</value>
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15713,7 +15710,7 @@ ja {0} muuta.</value>
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15734,7 +15731,7 @@ ja {0} muuta.</value>
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

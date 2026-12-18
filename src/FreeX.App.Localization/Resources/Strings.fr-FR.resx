@@ -11891,7 +11891,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Collez les valeurs et les formats de nombres.</value>&#xD;
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">&#xD;
-    <value>_Valeurs et mise en forme source</value>&#xD;
+    <value>Valeurs et mise en forme source</value>&#xD;
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">&#xD;
     <value>Coller les valeurs et la mise en forme source</value>&#xD;
@@ -11900,7 +11900,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Collez les valeurs avec la mise en forme source copiée.</value>&#xD;
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">&#xD;
-    <value>_Texte</value>&#xD;
+    <value>Texte</value>&#xD;
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">&#xD;
     <value>Coller le texte</value>&#xD;
@@ -11909,7 +11909,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Colle le texte du Presse-papiers.</value>&#xD;
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">&#xD;
-    <value>_Texte Unicode</value>&#xD;
+    <value>Texte Unicode</value>&#xD;
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">&#xD;
     <value>Coller le texte Unicode</value>&#xD;
@@ -11918,7 +11918,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Collez le texte Unicode du Presse-papiers.</value>&#xD;
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">&#xD;
-    <value>_Image</value>&#xD;
+    <value>Image</value>&#xD;
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">&#xD;
     <value>Coller l'image</value>&#xD;
@@ -11927,7 +11927,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Colle les cellules copiées sous forme d'image.</value>&#xD;
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">&#xD;
-    <value>_Photo liée</value>&#xD;
+    <value>Photo liée</value>&#xD;
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">&#xD;
     <value>Coller l'image liée</value>&#xD;
@@ -11963,7 +11963,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Changez les lignes et les colonnes copiées lors du collage.</value>&#xD;
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">&#xD;
-    <value>_Conserver les largeurs des colonnes source</value>&#xD;
+    <value>Conserver les largeurs des colonnes source</value>&#xD;
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">&#xD;
     <value>Conserver les largeurs des colonnes source</value>&#xD;
@@ -13390,9 +13390,6 @@ Valeur de la cellule variable : {2}</value>&#xD;
   </data>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">&#xD;
     <value>Aucun commentaire sur cette fiche.</value>&#xD;
-  </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">&#xD;
-    <value>Aucune feuille cachée.</value>&#xD;
   </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">&#xD;
     <value>Aucun adaptateur d'importation n'est disponible.</value>&#xD;
@@ -14828,7 +14825,7 @@ et {0} plus.</value>&#xD;
     <value>Enter</value>&#xD;
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">&#xD;
-    <value>Before sheet:</value>&#xD;
+    <value>_Before sheet:</value>&#xD;
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">&#xD;
     <value>Before sheet</value>&#xD;
@@ -14843,7 +14840,7 @@ et {0} plus.</value>&#xD;
     <value>Close without moving or copying the sheet.</value>&#xD;
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">&#xD;
-    <value>Create a copy</value>&#xD;
+    <value>_Create a copy</value>&#xD;
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">&#xD;
     <value>Copy the selected sheet instead of moving it.</value>&#xD;
@@ -14864,7 +14861,7 @@ et {0} plus.</value>&#xD;
     <value>Move or Copy</value>&#xD;
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">&#xD;
-    <value>To book:</value>&#xD;
+    <value>_To book:</value>&#xD;
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">&#xD;
     <value>To book</value>&#xD;

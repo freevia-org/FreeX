@@ -44,7 +44,17 @@ public sealed class RemoveDuplicatesDialog : Window
         _hasHeadersBox.Unchecked += (_, _) => RefreshColumnLabels();
         _columnsPanel.Focusable = true;
         _columnsPanel.GotKeyboardFocus += (_, _) => FocusFirstColumnChoice();
-        root.Children.Add(_hasHeadersBox);
+        // Excel lays out Select All, Unselect All and "My data has headers" in one row, in that
+        // keyboard order, and opens with Select All focused.
+        var bulkButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        _selectAllButton.Click += SelectAllButton_Click;
+        _unselectAllButton.Click += UnselectAllButton_Click;
+        _hasHeadersBox.VerticalAlignment = System.Windows.VerticalAlignment.Center;
+        _hasHeadersBox.Margin = new Thickness(8, 0, 0, 0);
+        bulkButtons.Children.Add(_selectAllButton);
+        bulkButtons.Children.Add(_unselectAllButton);
+        bulkButtons.Children.Add(_hasHeadersBox);
+        root.Children.Add(bulkButtons);
         root.Children.Add(new Label
         {
             Content = UiText.Get("RemoveDuplicates_Columns"),
@@ -52,13 +62,6 @@ public sealed class RemoveDuplicatesDialog : Window
             Margin = new Thickness(0, 0, 0, 4),
             Padding = new Thickness(0)
         });
-        var bulkButtons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        _selectAllButton.Click += SelectAllButton_Click;
-        _unselectAllButton.Click += UnselectAllButton_Click;
-        bulkButtons.Children.Add(_selectAllButton);
-        bulkButtons.Children.Add(_unselectAllButton);
-        root.Children.Add(bulkButtons);
-
         foreach (var column in _headerColumns)
         {
             var box = new CheckBox
@@ -109,8 +112,8 @@ public sealed class RemoveDuplicatesDialog : Window
 
     private void FocusInitialKeyboardTarget()
     {
-        _hasHeadersBox.Focus();
-        Keyboard.Focus(_hasHeadersBox);
+        _selectAllButton.Focus();
+        Keyboard.Focus(_selectAllButton);
     }
 
     private void FocusFirstColumnChoice()
@@ -172,9 +175,9 @@ public sealed class RemoveDuplicatesDialog : Window
 
     private void RefreshBulkButtonState()
     {
-        var selectedCount = _boxes.Count(box => box.IsChecked == true);
-        _selectAllButton.IsEnabled = selectedCount < _boxes.Count;
-        _unselectAllButton.IsEnabled = selectedCount > 0;
+        // Excel keeps both buttons enabled whatever is checked.
+        _selectAllButton.IsEnabled = _boxes.Count > 0;
+        _unselectAllButton.IsEnabled = _boxes.Count > 0;
     }
 
     private void Accept()

@@ -12784,7 +12784,7 @@
     <value>Налепите вредности и формате бројева.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Вредности и форматирање извора</value>
+    <value>Вредности и форматирање извора</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Налепите вредности и изворно обликовање</value>
@@ -12793,7 +12793,7 @@
     <value>Налепите вредности с копираним изворним обликовањем.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Текст</value>
+    <value>Текст</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Налепи текст</value>
@@ -12802,7 +12802,7 @@
     <value>Налепи текст оставе.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Уницоде текст</value>
+    <value>Уницоде текст</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Налепи Уницоде текст</value>
@@ -12811,7 +12811,7 @@
     <value>Налепи Уницоде текст оставе.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Слика</value>
+    <value>Слика</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Налепи слику</value>
@@ -12820,7 +12820,7 @@
     <value>Налепите копиране ћелије као слику.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Повезана слика</value>
+    <value>Повезана слика</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Налепи повезану слику</value>
@@ -12856,7 +12856,7 @@
     <value>Мијењајте копиране редове и колоне током лепљења.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Задржите ширине изворних колона</value>
+    <value>Задржите ширине изворних колона</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Задржите ширине изворних колона</value>
@@ -14274,9 +14274,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Нема коментара на овом листу.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Нема скривених листова.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Нема доступних адаптера за увоз.</value>
   </data>
@@ -15668,7 +15665,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15683,7 +15680,7 @@
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15704,7 +15701,7 @@
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

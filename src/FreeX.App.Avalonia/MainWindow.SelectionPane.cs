@@ -464,6 +464,7 @@ public sealed partial class MainWindow
             var visibilityBox = new CheckBox
             {
                 IsChecked = row.IsVisible,
+                IsEnabled = row.Item.CanSetVisibility,
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,
                 VerticalContentAlignment = AvaloniaVerticalAlignment.Center,
                 HorizontalAlignment = AvaloniaHorizontalAlignment.Left,
@@ -481,6 +482,7 @@ public sealed partial class MainWindow
             var nameBox = new TextBox
             {
                 Text = row.Name,
+                IsReadOnly = row.Kind == SelectionPaneObjectKind.OleObject,
                 BorderThickness = new Thickness(0),
                 Background = Brushes.Transparent,
                 VerticalAlignment = AvaloniaVerticalAlignment.Center,

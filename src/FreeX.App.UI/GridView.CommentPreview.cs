@@ -1102,7 +1102,11 @@ public partial class GridView
 
         if (Keyboard.Modifiers == ModifierKeys.None && e.Key == Key.Escape)
         {
-            CancelCommentInlineEdit();
+            // Like Excel, Escape leaves the note and keeps what was typed; an empty note is dropped.
+            if (string.IsNullOrWhiteSpace(_noteEditBox?.Text))
+                CancelCommentInlineEdit();
+            else
+                SubmitNoteInlineEdit();
             e.Handled = true;
         }
     }

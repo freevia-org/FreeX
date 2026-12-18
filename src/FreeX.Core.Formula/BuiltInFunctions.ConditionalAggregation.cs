@@ -4,6 +4,11 @@ namespace FreeX.Core.Formula;
 
 public static partial class BuiltInFunctions
 {
+    // Excel rejects criteria longer than 255 UTF-16 code units, even when the value
+    // comes from a cell or is assembled by concatenation.
+    internal static bool IsConditionalCriteriaTooLong(ScalarValue criteria) =>
+        criteria is TextValue { Value.Length: > 255 };
+
     // Conditional aggregation functions.
 
     // ── Array-criteria helpers ──────────────────────────────────────────────────
@@ -43,6 +48,7 @@ public static partial class BuiltInFunctions
         if (args.Count > 2 && args[2] is not RangeValue { IsSheetReference: true }) return ErrorValue.Value;
 
         RangeValue? sumRange = args.Count > 2 ? (RangeValue)args[2] : null;
+        if (IsConditionalCriteriaTooLong(criteria)) return ErrorValue.Value;
         var criteriaMatcher = CompileCriteriaAllowingErrors(criteria);
 
         double total = 0;
@@ -75,6 +81,7 @@ public static partial class BuiltInFunctions
         if (criteria is RangeValue criteriaArray)
             return ExpandConditionalArrayCriteria(criteriaArray, args, 1, ctx, Countif);
 
+        if (IsConditionalCriteriaTooLong(criteria)) return ErrorValue.Value;
         var criteriaMatcher = CompileCriteriaAllowingErrors(criteria);
         return new NumberValue(CountMatchingCells(rangeArg, criteriaMatcher));
     }
@@ -96,6 +103,7 @@ public static partial class BuiltInFunctions
         if (args.Count > 2 && args[2] is not RangeValue { IsSheetReference: true }) return ErrorValue.Value;
 
         RangeValue? avgRange = args.Count > 2 ? (RangeValue)args[2] : null;
+        if (IsConditionalCriteriaTooLong(criteria)) return ErrorValue.Value;
         var criteriaMatcher = CompileCriteriaAllowingErrors(criteria);
 
         double total = 0;
@@ -466,6 +474,7 @@ public static partial class BuiltInFunctions
             if (!SameShape(shapeRange, criteriaRange)) return ErrorValue.Value;
 
             var criteria = args[criteriaIndex];
+            if (IsConditionalCriteriaTooLong(criteria)) return ErrorValue.Value;
             pairs[p] = new ConditionalCriteriaPair(criteriaRange, CompileCriteriaAllowingErrors(criteria));
         }
 

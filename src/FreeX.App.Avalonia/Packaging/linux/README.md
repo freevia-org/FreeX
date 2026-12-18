@@ -41,6 +41,6 @@ Then `tar xzf dist/freex-0.1.0-linux-x64.tar.gz` and run `freex-0.1.0-linux-x64/
   bundled SkiaSharp/HarfBuzz native libraries; no system .NET is needed.
 - Linux has no Gatekeeper/notarization equivalent. Distribution trust is left to
   the channel (tarball checksum, AppImage signature, or distro package signing).
-- The native share sheet is macOS-only; on Linux the shared share action planner
-  falls back to opening the containing folder, and external links use the
-  Avalonia launcher (xdg-open).
+- Linux Share opens the default email application with the saved workbook attached
+  through `xdg-email`; if that launcher is unavailable, the action falls back to
+  opening the containing folder. External links use the Avalonia launcher (`xdg-open`).

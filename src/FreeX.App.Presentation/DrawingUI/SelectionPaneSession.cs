@@ -18,7 +18,7 @@ public sealed class SelectionPaneSessionItem
     public string Name { get; internal set; }
     public bool IsVisible { get; internal set; }
 
-    internal SelectionPaneItemState ToState() => new(Kind, Id, Name, IsVisible);
+    internal SelectionPaneItemState ToState() => new(Kind, Id, Name, IsVisible, Source.CanReorder);
 }
 
 public sealed record SelectionPaneSessionOutcome(
@@ -68,8 +68,8 @@ public sealed class SelectionPaneSession
     public string Filter { get; private set; } = SelectionPaneFilterValues.All;
     public Guid? DraggedId => _draggedId;
     public SelectionPaneDropVisualPlan? DropVisual { get; private set; }
-    public bool CanRename => SelectedItem is not null;
-    public bool CanToggleVisibility => SelectedItem is not null;
+    public bool CanRename => SelectedItem?.Source.CanRename == true;
+    public bool CanToggleVisibility => SelectedItem?.Source.CanSetVisibility == true;
     public bool CanDelete => SelectedItem is not null;
     public bool CanMoveUp => CanMoveSelected(forward: true);
     public bool CanMoveDown => CanMoveSelected(forward: false);
@@ -155,6 +155,8 @@ public sealed class SelectionPaneSession
     {
         var item = FindItem(id);
         var next = name ?? string.Empty;
+        if (item is { Source.CanRename: false })
+            return SelectionPaneSessionOutcome.Handled;
         if (item is null || string.Equals(item.Name, next, StringComparison.Ordinal))
             return item is null ? SelectionPaneSessionOutcome.NotHandled : SelectionPaneSessionOutcome.Handled;
 
@@ -164,6 +166,8 @@ public sealed class SelectionPaneSession
 
     public SelectionPaneSessionOutcome RenameSelected(string? name)
     {
+        if (!CanRename)
+            return SelectionPaneSessionOutcome.NotHandled;
         var normalized = name?.Trim() ?? string.Empty;
         return normalized.Length == 0 || _selectedId is not { } selectedId
             ? SelectionPaneSessionOutcome.NotHandled
@@ -173,6 +177,8 @@ public sealed class SelectionPaneSession
     public SelectionPaneSessionOutcome SetVisibility(Guid id, bool isVisible)
     {
         var item = FindItem(id);
+        if (item is { Source.CanSetVisibility: false })
+            return SelectionPaneSessionOutcome.Handled;
         if (item is null || item.IsVisible == isVisible)
             return item is null ? SelectionPaneSessionOutcome.NotHandled : SelectionPaneSessionOutcome.Handled;
 
@@ -194,6 +200,8 @@ public sealed class SelectionPaneSession
         for (var index = 0; index < _items.Count; index++)
         {
             var item = _items[index];
+            if (!item.Source.CanSetVisibility)
+                continue;
             changed |= item.IsVisible != isVisible;
             item.IsVisible = isVisible;
         }

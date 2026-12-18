@@ -39,6 +39,21 @@ public static class PrintedObjectExtentPlanner
 
     private static IEnumerable<(uint FirstRow, uint FirstCol, uint LastRow, uint LastCol)> EnumerateObjectExtents(Sheet sheet)
     {
+        foreach (var ole in sheet.OleObjects)
+        {
+            if (!ole.IsVisible || !ole.PrintObject || ole.Anchor is not { } anchor ||
+                anchor.From.Row >= CellAddress.MaxRow || anchor.From.Column >= CellAddress.MaxCol ||
+                anchor.To.Row >= CellAddress.MaxRow || anchor.To.Column >= CellAddress.MaxCol)
+                continue;
+            var firstRow = anchor.From.Row + 1;
+            var firstCol = anchor.From.Column + 1;
+            var lastRow = anchor.To.Row + 1;
+            var lastCol = anchor.To.Column + 1;
+            if (anchor.To.RowOffsetEmu == 0 && lastRow > firstRow) lastRow--;
+            if (anchor.To.ColumnOffsetEmu == 0 && lastCol > firstCol) lastCol--;
+            if (lastRow >= firstRow && lastCol >= firstCol)
+                yield return (firstRow, firstCol, lastRow, lastCol);
+        }
         foreach (var shape in sheet.DrawingShapes)
         {
             if (shape.IsVisible && shape.PrintObject &&

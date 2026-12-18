@@ -275,7 +275,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("await ShowWorkbookShareSheetAsync(plan);");
         source.Should().Contain("private async Task ShowWorkbookShareSheetAsync(DocumentShareActionPlan plan)");
         source.Should().Contain("if (refreshedPlan.Kind != DocumentShareActionPlanKind.ShareSheet)");
-        source.Should().Contain("await _workbookShareSheetService.ShowShareSheetAsync(this, filePath)");
+        source.Should().Contain("await _workbookShareSheetService.ShowShareSheetAsync(this, filePath, _session.Workbook.Name)");
         source.Should().Contain("await FallbackToOpenContainingFolderAfterShareSheetFailureAsync(refreshedPlan);");
         source.Should().Contain("with { CanShowShareSheet = false }");
         source.Should().Contain("await OpenWorkbookContainingFolderAsync(fallbackPlan);");
@@ -290,7 +290,7 @@ public sealed class AvaloniaShellSourceTests
 
         serviceSource.Should().Contain("internal sealed record WorkbookShareSheetCapability(");
         serviceSource.Should().Contain("internal interface IWorkbookShareSheetService");
-        serviceSource.Should().Contain("Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath);");
+        serviceSource.Should().Contain("Task<WorkbookShareSheetResult> ShowShareSheetAsync(Window owner, string filePath, string? workbookName = null);");
         serviceSource.Should().Contain("internal static class WorkbookShareSheetServiceFactory");
         serviceSource.Should().Contain("OperatingSystem.IsMacOS()");
         serviceSource.Should().Contain("? new MacOsWorkbookShareSheetService(shareSheetLabel)");
@@ -318,7 +318,8 @@ public sealed class AvaloniaShellSourceTests
         serviceSource.Should().NotContain("DataTransferManager");
         serviceSource.Should().NotContain("WindowInteropHelper");
         serviceSource.Should().NotContain("Microsoft.Win32");
-        serviceSource.Should().NotContain("ProcessStartInfo");
+        serviceSource.Should().Contain("internal sealed class LinuxEmailWorkbookShareService");
+        serviceSource.Should().Contain("FileName = \"xdg-email\"");
         serviceSource.Should().NotContain("System.Windows");
         macOsServiceSource.Should().NotContain("DataTransferManager");
         macOsServiceSource.Should().NotContain("WindowInteropHelper");
@@ -909,10 +910,8 @@ public sealed class AvaloniaShellSourceTests
         catalogSource.Should().Contain("new(NativeMenuItemId.ClearComments, \"Clear Comments and Notes\", RequiresGestureInSmoke: false)");
         source.Should().Contain("_clearCommentsMenuItem.Click += (_, _) => ClearSelectedRangeComments();");
         catalogSource.Should().Contain("new(NativeMenuItemId.ClearHyperlinks, \"Clear Hyperlinks\", RequiresGestureInSmoke: false)");
-        // Same Home > Clear > Clear Hyperlinks semantics as the flyout item above -- strips both the
-        // hyperlink and its formatting, so it is wired through RemoveSelectedRangeHyperlinks rather
-        // than the format-preserving ClearSelectedRangeHyperlinks.
-        source.Should().Contain("_clearHyperlinksMenuItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();");
+        // Checked against Excel: Home > Clear > Clear Hyperlinks keeps the blue underline.
+        source.Should().Contain("_clearHyperlinksMenuItem.Click += (_, _) => ClearSelectedRangeHyperlinks();");
         catalogSource.Should().Contain("new(NativeMenuItemId.Bold, \"Bold\", NativeMenuGesture(WorkbookShortcutRoute.ToggleBold))");
         source.Should().Contain("_boldMenuItem.Click += (_, _) => ToggleSelectedRangeBold();");
         catalogSource.Should().Contain("new(NativeMenuItemId.Italic, \"Italic\", NativeMenuGesture(WorkbookShortcutRoute.ToggleItalic))");
@@ -1031,7 +1030,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("RefreshViewportSizeForZoom();");
         source.Should().Contain("RefreshShell(showHeadings ? \"Showing headings\" : \"Hiding headings\");");
         source.Should().Contain("[\"Zoom\"] = () => RunGuarded(ShowZoomDialogAsync),");
-        source.Should().Contain("[FreeXRibbonCommandIds.ViewZoomCustom] = () => RunGuarded(ShowZoomDialogAsync),");
+        source.Should().Contain("[\"Zoom\"] = () => RunGuarded(ShowZoomDialogAsync),");
         source.Should().Contain("private void ZoomIn() =>");
         source.Should().Contain("ApplyZoomPercent(_session.ZoomPercent + StatusBarZoomSliderPlanner.ZoomStepPercent, \"Zoom In failed.\")");
         source.Should().Contain("private void ZoomOut() =>");
@@ -2065,7 +2064,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("private void SelectCurrentRegionOrAll()");
         source.Should().Contain("var range = _session.SelectCurrentRegionOrAll();");
         source.Should().Contain("if (_formulaBox.IsFocused &&");
-        source.Should().Contain("e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U or Key.D4 or Key.NumPad4 or Key.D5 or Key.NumPad5)");
+        source.Should().Contain("if (IsTextEditingEventSource(e))");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "Cut", "WorkbookShortcutKey.X", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "Copy", "WorkbookShortcutKey.C", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "Paste", "WorkbookShortcutKey.V", "FreeKeyModifiers.Control");
@@ -2729,7 +2728,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("AutomationProperties.SetAutomationId(button, automationId);");
         source.Should().Contain("CreateGoalSeekPickerButton(setCellBox, \"GoalSeekSetCellPickerButton\")");
         source.Should().Contain("CreateGoalSeekPickerButton(changingCellBox, \"GoalSeekChangingCellPickerButton\")");
-        source.Should().Contain("AutomationProperties.SetAutomationId(errorText, \"GoalSeekErrorText\");");
+        source.Should().NotContain("GoalSeekErrorText");
+        source.Should().Contain("ShowEditIssue(validation.Message.Resolve(UiText.Get, UiText.Format),");
         source.Should().Contain("AutomationProperties.SetAutomationId(okButton, \"GoalSeekOkButton\");");
         source.Should().Contain("AutomationProperties.SetAutomationId(cancelButton, \"GoalSeekCancelButton\");");
         source.Should().Contain("GetGoalSeekErrorField(validation.FocusTarget, setCellBox, targetValueBox, changingCellBox));");
@@ -3682,7 +3682,8 @@ public sealed class AvaloniaShellSourceTests
         dataValidationMenuIndex.Should().BeGreaterThan(subtotalMenuIndex);
 
         source.Should().Contain("private async Task ShowSubtotalDialogAsync()");
-        source.Should().Contain("var selection = await ShowSubtotalInputDialogAsync();");
+        source.Should().Contain("_session.ExpandSingleCellSelectionToCurrentRegion()");
+        source.Should().Contain("var selection = await ShowSubtotalInputDialogAsync(sourceRange);");
         source.Should().Contain("_session.RemoveSelectedRangeSubtotals()");
         source.Should().Contain("_session.ExecuteSubtotalOptions(selection.ToInputOptions())");
         source.Should().Contain("private async Task<SubtotalDialogPlanResult?> ShowSubtotalInputDialogAsync(");
@@ -4005,7 +4006,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("WorksheetCommandPresentationCatalog.FormatFillFailure(direction)");
         source.Should().Contain("WorksheetCommandPresentationCatalog.FormatFillStatus(direction, rangeReference)");
         source.Should().NotContain("FormatFillCellsAction");
-        source.Should().Contain("e.Key is Key.Z or Key.Y or Key.X or Key.C or Key.V or Key.A or Key.B or Key.D or Key.E or Key.I or Key.R or Key.U");
+        source.Should().Contain("if (IsTextEditingEventSource(e))");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "FillDown", "WorkbookShortcutKey.D", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "FillRight", "WorkbookShortcutKey.R", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutRouteHandled(source, "FillDown", "FillSelectedRange(FillCellsDirection.Down);");
@@ -4098,11 +4099,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("_clearCommentsFlyoutItem.Header = UiText.Get(\"MainWindow_Header_ClearCommentsAndNotes\");");
         source.Should().Contain("_clearCommentsFlyoutItem.Click += (_, _) => ClearSelectedRangeComments();");
         source.Should().Contain("_clearHyperlinksFlyoutItem.Header = UiText.Get(\"MainWindow_Header_ClearHyperlinks\");");
-        // Home > Clear > Clear Hyperlinks strips the hyperlink AND its blue/underline formatting in
-        // Excel (unlike the right-click "Remove Hyperlink" item, which keeps the formatting and stays
-        // wired to ClearSelectedRangeHyperlinks) -- so this flyout item is wired through
-        // RemoveSelectedRangeHyperlinks (see WorkbookSession.cs).
-        source.Should().Contain("_clearHyperlinksFlyoutItem.Click += (_, _) => RemoveSelectedRangeHyperlinks();");
+        // Checked against Excel: Home > Clear > Clear Hyperlinks keeps the blue underline.
+        source.Should().Contain("_clearHyperlinksFlyoutItem.Click += (_, _) => ClearSelectedRangeHyperlinks();");
         catalogSource.Should().Contain("new(NativeMenuItemId.Clear, \"Clear\", RequiresGestureInSmoke: false)");
         source.Should().Contain("_clearMenuItem.Menu = CreateNativeClearMenu();");
         catalogSource.Should().Contain("Item(NativeMenuItemId.Clear)");
@@ -6024,7 +6022,7 @@ public sealed class AvaloniaShellSourceTests
 
         // The dialog gathers options and previews via the portable ImportDataPlanner.
         getDataSource.Should().Contain("private void GetDataFromText() => RunGuarded(ShowGetDataDialogAsync);");
-        getDataSource.Should().Contain("ImportDataFilePickerPlanner.BuildTextOpenPickerPlan(UiText.Get(\"GetData_FileTypeName\"))");
+        getDataSource.Should().Contain("ImportDataFilePickerPlanner.BuildImportOpenPickerPlan(UiText.Get(\"GetData_FileTypeName\"), _session.FileAdapters)");
         getDataSource.Should().Contain("AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(");
         getDataSource.Should().Contain("AvaloniaFilePickerOpenRequest.FromDescriptors(");
         getDataSource.Should().NotContain("Patterns = [\"*.csv\", \"*.tsv\", \"*.tab\", \"*.txt\"]");

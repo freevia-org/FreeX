@@ -12756,7 +12756,7 @@
     <value>Vložte hodnoty a číselné formáty.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Hodnoty a formátování zdroje</value>
+    <value>Hodnoty a formátování zdroje</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Vložit hodnoty a formátování zdroje</value>
@@ -12765,7 +12765,7 @@
     <value>Vložit hodnoty s formátováním zkopírovaného zdroje.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Text</value>
+    <value>Text</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Vložit text</value>
@@ -12774,7 +12774,7 @@
     <value>Vložit text schránky.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Text Unicode</value>
+    <value>Text Unicode</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Vložte text Unicode</value>
@@ -12783,7 +12783,7 @@
     <value>Vložit text Unicode do schránky.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Obrázek</value>
+    <value>Obrázek</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Vložit obrázek</value>
@@ -12792,7 +12792,7 @@
     <value>Vložte zkopírované buňky jako obrázek.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Propojený obrázek</value>
+    <value>Propojený obrázek</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Vložte propojený obrázek</value>
@@ -12828,7 +12828,7 @@
     <value>Při vkládání přepínejte zkopírované řádky a sloupce.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Zachovat šířky zdrojových sloupců</value>
+    <value>Zachovat šířky zdrojových sloupců</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Zachovat šířky zdrojových sloupců</value>
@@ -14246,9 +14246,6 @@
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>K tomuto listu nejsou žádné komentáře.</value>
   </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Žádné skryté listy.</value>
-  </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Nejsou k dispozici žádné importní adaptéry.</value>
   </data>
@@ -15661,7 +15658,7 @@
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15676,7 +15673,7 @@
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15697,7 +15694,7 @@
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

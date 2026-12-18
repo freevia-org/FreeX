@@ -5,5 +5,6 @@ public enum SelectionPaneObjectKind
     Chart,
     Picture,
     TextBox,
-    Shape
+    Shape,
+    OleObject
 }

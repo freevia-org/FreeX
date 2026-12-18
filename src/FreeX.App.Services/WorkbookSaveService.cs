@@ -122,6 +122,11 @@ public sealed class WorkbookSaveService
                     // built on that shared pipeline surface it, without every call site (WPF host,
                     // Avalonia shell, ...) needing to special-case each concrete adapter type.
                     IReadOnlyList<string> writtenWarnings;
+                    // Excel files keep table cells unformatted and let the table style draw them;
+                    // take FreeX's painted table look off the cells while writing one.
+                    using var tableStyleScope = KeepsTableStylesDynamic(path)
+                        ? FreeX.Core.Commands.StructuredTableStyleSaveScope.StripPaintedTableStyles(workbook)
+                        : null;
                     if (adapter is IWarningCollectingFileAdapter warningAdapter)
                     {
                         var result = warningAdapter.SaveWithWarnings(workbook, file);
@@ -395,6 +400,9 @@ public sealed class WorkbookSaveService
             return DateTime.MinValue;
         }
     }
+
+    private static bool KeepsTableStylesDynamic(string path) =>
+        Path.GetExtension(path).ToLowerInvariant() is ".xlsx" or ".xlsm" or ".xltx" or ".xltm" or ".xlsb";
 
     private static string GetBackupSearchDirectory(string path)
     {

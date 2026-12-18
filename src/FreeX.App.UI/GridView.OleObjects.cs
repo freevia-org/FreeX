@@ -11,6 +11,15 @@ namespace FreeX.App.UI;
 
 public partial class GridView
 {
+    private Rect TryGetOleObjectRect(OleObjectModel ole)
+    {
+        if (!ole.IsVisible || Viewport is null || !OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null)
+            return Rect.Empty;
+        var metrics = GetRenderMetricLookups(Viewport);
+        return TryCreateDrawingAnchorRect(metrics, anchor, out var rect)
+            ? rect : Rect.Empty;
+    }
+
     // Embedded/linked OLE objects: like Excel when it cannot activate the object, draw each one's
     // cached preview picture (EMF or raster) stretched to its anchor rectangle.
 
@@ -31,6 +40,8 @@ public partial class GridView
 
         foreach (var oleObject in OleObjects)
         {
+            if (!oleObject.IsVisible)
+                continue;
             if (!OleObjectPreviewPlanner.TryCreateAnchorRange(oleObject, out var anchorRange) ||
                 anchorRange is not { } anchor)
                 continue;
@@ -49,6 +60,13 @@ public partial class GridView
 
             DrawOleObjectPreview(dc, OleObjectPreviewPlanner.GetPlan(oleObject), rect, pixelsPerDip);
         }
+    }
+
+    private void RenderOleObject(DrawingContext dc, OleObjectModel ole)
+    {
+        var rect = TryGetOleObjectRect(ole);
+        if (!rect.IsEmpty)
+            DrawOleObjectPreview(dc, OleObjectPreviewPlanner.GetPlan(ole), rect, VisualTreeHelper.GetDpi(this).PixelsPerDip);
     }
 
     private static void DrawOleObjectPreview(DrawingContext dc, OleObjectPreviewPlan plan, Rect rect, double pixelsPerDip)
@@ -83,7 +101,7 @@ public partial class GridView
 }
 
 /// <summary>Replays a decoded <see cref="MetafileDrawing"/> onto a WPF drawing context.</summary>
-internal static class WpfMetafileRenderer
+public static class WpfMetafileRenderer
 {
     private static readonly ConditionalWeakTable<MetafileImageCommand, BitmapSource?> Bitmaps = new();
 

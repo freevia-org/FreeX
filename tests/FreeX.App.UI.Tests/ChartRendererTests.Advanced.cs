@@ -35,7 +35,7 @@ public sealed partial class ChartRendererTests
             []));
 
         model.Series.Should().HaveCount(2);
-        model.Series[0].Should().BeOfType<RectangleBarSeries>();
+        model.Series[0].Should().BeAssignableTo<RectangleBarSeries>();
         model.Series[1].Should().BeOfType<LineSeries>();
         var percentAxis = model.Axes.Should().Contain(a => a.Position == AxisPosition.Right).Which;
         percentAxis.MajorStep.Should().Be(20);
@@ -67,7 +67,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var bars = model.Series[0].Should().BeOfType<RectangleBarSeries>().Subject;
+        var bars = model.Series[0].Should().BeAssignableTo<RectangleBarSeries>().Subject;
         bars.Items.Select(item => Math.Max(item.Y0, item.Y1)).Should().Equal(50, 35, 20);
         var cumulativeLine = model.Series[1].Should().BeOfType<LineSeries>().Subject;
         cumulativeLine.Points.Select(point => point.Y).Should().Equal(
@@ -262,7 +262,7 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>();
+        model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>();
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Bottom);
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Left);
         model.Annotations.OfType<PolygonAnnotation>().Should().HaveCount(4,
@@ -348,9 +348,11 @@ public sealed partial class ChartRendererTests
             [],
             []));
 
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
-        series.Items.Should().HaveCount(4);
-        series.Items.Select(item => item.Color).Should().OnlyHaveUniqueItems();
+        // Surface charts are drawn as the shared SurfaceChartPlanner mesh (polygon annotations), not series.
+        model.Series.Should().BeEmpty();
+        var mesh = model.Annotations.OfType<PolygonAnnotation>().ToList();
+        mesh.Should().NotBeEmpty();
+        mesh.Select(polygon => polygon.Fill).Distinct().Should().HaveCountGreaterThan(1, "value bands use distinct fills");
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Bottom);
         model.Axes.Should().Contain(axis => axis.Position == AxisPosition.Left);
     }
@@ -414,30 +416,40 @@ public sealed partial class ChartRendererTests
     [Fact]
     public void SurfaceRenderer_ParsesInvariantDecimalValues()
     {
+        var sheetId = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Surface,
+            DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 3, 3))
+        };
+        var viewport = new ViewportModel(
+            [
+                Cell(1, 1, "Quarter"),
+                Cell(1, 2, "North"),
+                Cell(1, 3, "South"),
+                Cell(2, 1, "Q1"),
+                Cell(2, 2, "1.5"),
+                Cell(2, 3, "2.5"),
+                Cell(3, 1, "Q2"),
+                Cell(3, 2, "3.5"),
+                Cell(3, 3, "0.5")
+            ],
+            [],
+            []);
+
+        static string MeshSignature(PlotModel model) => string.Join(";",
+            model.Annotations.OfType<PolygonAnnotation>().Select(polygon =>
+                polygon.Fill + ":" + string.Join(",", polygon.Points.Select(point =>
+                    point.X.ToString("R", System.Globalization.CultureInfo.InvariantCulture) + "/" +
+                    point.Y.ToString("R", System.Globalization.CultureInfo.InvariantCulture)))));
+
+        string invariantMesh = "";
+        RunWithCulture("en-US", () => invariantMesh = MeshSignature(BuildPlotModel(chart, viewport)));
         RunWithCulture("de-DE", () =>
         {
-            var sheetId = SheetId.New();
-            var chart = new ChartModel
-            {
-                Type = ChartType.Surface,
-                DataRange = new GridRange(new CellAddress(sheetId, 1, 1), new CellAddress(sheetId, 2, 3))
-            };
-
-            var model = BuildPlotModel(chart, new ViewportModel(
-                [
-                    Cell(1, 1, "Quarter"),
-                    Cell(1, 2, "North"),
-                    Cell(1, 3, "South"),
-                    Cell(2, 1, "Q1"),
-                    Cell(2, 2, "1.5"),
-                    Cell(2, 3, "2.5")
-                ],
-                [],
-                []));
-
-            var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
-            series.Items.Should().HaveCount(2);
-            series.Items.Select(item => item.Color).Should().OnlyHaveUniqueItems();
+            var model = BuildPlotModel(chart, viewport);
+            model.Annotations.OfType<PolygonAnnotation>().Should().NotBeEmpty();
+            MeshSignature(model).Should().Be(invariantMesh, "\"1.5\" is read as one and a half under a comma-decimal culture too");
         });
     }
 

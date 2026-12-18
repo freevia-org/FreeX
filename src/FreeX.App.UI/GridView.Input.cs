@@ -763,6 +763,8 @@ public partial class GridView
             var dragKind = ObjectDragKind.None;
             if (!IsSelectedPictureCropModeActive())
                 dragKind = HitTestObjectHandle(pos, selRect);
+            if (SelectedObjectKind == ObjectKind.OleObject && dragKind == ObjectDragKind.Rotate)
+                dragKind = ObjectDragKind.None;
             if (SelectedObjectKind == ObjectKind.TextBox &&
                 e.ClickCount >= 2 &&
                 dragKind == ObjectDragKind.Move)
@@ -819,6 +821,7 @@ public partial class GridView
             SelectedObjectKind = hit.Kind;
             _selectedObjectId = hit.Id;
             _selectedObjectKind = hit.Kind;
+
             if (hit.Kind == ObjectKind.Chart && TrySelectChartElementAt(pos, isDoubleClick: false))
             {
                 _objectDragKind = ObjectDragKind.None;
@@ -1165,7 +1168,12 @@ public partial class GridView
             Cursor = null;
             ReleaseMouseCapture();
 
-            if (kind == ObjectKind.Chart)
+            if (kind == ObjectKind.OleObject)
+            {
+                if (startRect != currentRect && !currentFlipHorizontal && !currentFlipVertical)
+                    CommitOleObjectAnchorChange(id, currentRect);
+            }
+            else if (kind == ObjectKind.Chart)
             {
                 CommitChartObjectBoundsChange(id, startRect, currentRect);
             }

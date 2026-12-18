@@ -279,6 +279,7 @@ public sealed partial class MainWindow
 
         BeginFormulaEdit(address, "=");
         _formulaBox.Text = formulaText;
+        _formulaRangeEditingSession.SetPointMode(true);
         MoveFormulaBoxCaretToEnd();
     }
 
@@ -622,6 +623,9 @@ public sealed partial class MainWindow
     internal void SetClipboardMarqueeForTest(GridRange? range, bool isCut = false) =>
         SetClipboardMarquee(range, isCut);
 
+    internal void SetClipboardMarqueeAreasForTest(GridRange primary, IReadOnlyList<GridRange> ranges) =>
+        SetClipboardMarquee(primary, false, ranges);
+
     internal GridRange? ClipboardMarqueeRangeForTest => _clipboardMarqueeRange;
 
     internal bool ClipboardMarqueeIsCutForTest => _clipboardMarqueeIsCut;
@@ -797,6 +801,13 @@ public sealed partial class MainWindow
 
     partial void ResolveSaveFailureNoticeHandler(ref Action<string, string, UserMessageIcon>? handler) =>
         handler = SaveFailureNoticeOverrideForTest;
+
+    internal Action<string, string>? FormulaTraceInfoForTest;
+    partial void ResolveFormulaTraceInfoHandler(ref Action<string, string>? handler) =>
+        handler = FormulaTraceInfoForTest;
+    internal void TraceFormulaPrecedentsForTest() => TraceFormulaPrecedents();
+    internal void TraceFormulaDependentsForTest() => TraceFormulaDependents();
+    internal IReadOnlyList<FormulaTraceArrow> FormulaTraceArrowsForTest => _formulaTraceArrows;
 
     internal static IReadOnlyList<(TextToColumnsColumnFormat Format, string Label)>
         TextToColumnsFormatChoicesForTest => TextToColumnsFormatChoices;

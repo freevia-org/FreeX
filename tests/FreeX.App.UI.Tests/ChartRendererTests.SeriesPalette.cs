@@ -275,7 +275,7 @@ public sealed partial class ChartRendererTests
             classicTheme);
 
         // The explicit series fill colour must still win over the theme palette.
-        var series = model.Series.Should().ContainSingle().Which.Should().BeOfType<RectangleBarSeries>().Subject;
+        var series = model.Series.Should().ContainSingle().Which.Should().BeAssignableTo<RectangleBarSeries>().Subject;
         series.FillColor.Should().Be(OxyColor.FromRgb(200, 0, 0),
             "explicit <c:spPr><a:solidFill> must override the workbook theme palette");
     }

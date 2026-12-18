@@ -70,7 +70,7 @@ public sealed partial class AutoFilterDropdownMenuPlannerHostResourceTests
 
         items.Should().Equal(
             new AutoFilterChecklistItem("12.5", "12.5"),
-            new AutoFilterChecklistItem("2026-05-19", "2026-05-19"),
+            new AutoFilterChecklistItem("2026-05-19", "2026-05-19", DateYear: 2026, DateMonth: 5),
             new AutoFilterChecklistItem("TRUE", "TRUE"),
             new AutoFilterChecklistItem("#DIV/0!", "#DIV/0!"),
             new AutoFilterChecklistItem(UiText.Get("AutoFilter_BlankDisplayText"), ""));

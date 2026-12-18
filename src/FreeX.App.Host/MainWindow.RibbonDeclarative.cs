@@ -398,7 +398,8 @@ public partial class MainWindow
             if (_wiredRenderedRibbonCombos.Add(fontBox))
             {
                 fontBox.SelectionChanged += FontNameBox_SelectionChanged;
-                fontBox.KeyDown += FontNameBox_KeyDown;
+                // handledEventsToo: an open drop-down (key tip FF) marks Enter handled before it bubbles here.
+                fontBox.AddHandler(PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler(FontNameBox_KeyDown), handledEventsToo: true);
                 fontBox.LostKeyboardFocus += FontNameBox_LostKeyboardFocus;
             }
         }
@@ -410,7 +411,7 @@ public partial class MainWindow
             if (_wiredRenderedRibbonCombos.Add(sizeBox))
             {
                 sizeBox.SelectionChanged += FontSizeBox_SelectionChanged;
-                sizeBox.KeyDown += FontSizeBox_KeyDown;
+                sizeBox.AddHandler(PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler(FontSizeBox_KeyDown), handledEventsToo: true);
                 sizeBox.LostKeyboardFocus += FontSizeBox_LostKeyboardFocus;
             }
         }
@@ -427,7 +428,16 @@ public partial class MainWindow
                 _suppressToolbarSync = false;
             }
             if (_wiredRenderedRibbonCombos.Add(numberBox))
+            {
                 numberBox.SelectionChanged += NumberFormatBox_SelectionChanged;
+                _renderedNumberFormatCombos.Add(numberBox);
+                if (!_numberFormatWindowKeyHandlerAttached)
+                {
+                    // At window level so it runs before the ribbon combo's own class key handling.
+                    AddHandler(PreviewKeyDownEvent, new System.Windows.Input.KeyEventHandler(NumberFormatWindow_PreviewKeyDown), handledEventsToo: false);
+                    _numberFormatWindowKeyHandlerAttached = true;
+                }
+            }
         }
 
     }

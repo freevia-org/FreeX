@@ -75,6 +75,29 @@ public sealed class WorkbookSessionMultiRangeCopyTests
     }
 
     [Fact]
+    public void CopyMultipleAreas_InternalPastePreservesValuesAndLeavesGapUntouched()
+    {
+        var (session, sheet) = CreateSeededSession();
+        var a = new GridRange(Cell(sheet, 1, 1), Cell(sheet, 2, 1));
+        var c = new GridRange(Cell(sheet, 1, 3), Cell(sheet, 2, 3));
+        session.SelectRanges(a, new[] { a, c });
+        var copied = session.TryCopySelectedRangeText();
+        copied.ClipboardMarker.Should().NotBeNullOrWhiteSpace();
+        var destination = Cell(sheet, 5, 1);
+        var gap = Cell(sheet, 5, 2);
+        sheet.SetCell(gap, new TextValue("keep"));
+        session.SelectCell(destination);
+
+        var result = session.PasteClipboardTextAtActiveCell(copied.Text, clipboardMarker: copied.ClipboardMarker);
+
+        result.Success.Should().BeTrue();
+        sheet.GetValue(destination).Should().Be(new TextValue("a1"));
+        sheet.GetValue(gap).Should().Be(new TextValue("keep"));
+        sheet.GetValue(Cell(sheet, 5, 3)).Should().Be(new TextValue("c1"));
+        sheet.GetValue(Cell(sheet, 6, 3)).Should().Be(new TextValue("c2"));
+    }
+
+    [Fact]
     public void TryCopySelectedRangeText_SameRowAreas_ProducesSideBySideBlock()
     {
         var (session, sheet) = CreateSeededSession();

@@ -456,9 +456,17 @@ internal static class XlsxWorksheetDrawingPartMerger
             namesByEntry.TryAdd(new DrawingObjectZOrderEntry(SelectionPaneObjectKind.Shape, shape.Id), shape.Name);
 
         var nameOrderIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var oleOrderIndex = new Dictionary<string, int>(StringComparer.Ordinal);
+        var oleById = sheet.OleObjects.ToDictionary(item => item.Id);
         for (var index = 0; index < normalizedOrder.Count; index++)
         {
             var entry = normalizedOrder[index];
+            if (entry.Kind == SelectionPaneObjectKind.OleObject &&
+                oleById.TryGetValue(entry.Id, out var ole) && ole.CanReorder && ole.ShapeId is { } shapeId)
+            {
+                oleOrderIndex.TryAdd("_x0000_s" + shapeId.ToString(System.Globalization.CultureInfo.InvariantCulture), index);
+                continue;
+            }
             // Chart entries deliberately have no map entry: graphicFrame anchors remain positionally
             // matched by XlsxWorksheetChartWriter rather than by their non-reliable cNvPr names.
             namesByEntry.TryGetValue(entry, out var name);
@@ -471,7 +479,7 @@ internal static class XlsxWorksheetDrawingPartMerger
                 nameOrderIndex.TryAdd(name, index);
         }
 
-        if (nameOrderIndex.Count == 0)
+        if (nameOrderIndex.Count == 0 && oleOrderIndex.Count == 0)
             return false;
 
         var elements = drawingRoot.Elements().ToList();
@@ -479,6 +487,17 @@ internal static class XlsxWorksheetDrawingPartMerger
         var matchedZOrderIndexes = new List<int>();
         for (var position = 0; position < elements.Count; position++)
         {
+            XNamespace compat = "http://schemas.microsoft.com/office/drawing/2010/main";
+            var spids = elements[position].Descendants(compat + "compatExt").Attributes("spid").Select(a => a.Value).ToArray();
+            if (spids.Length > 0)
+            {
+                if (spids.Length == 1 && oleOrderIndex.TryGetValue(spids[0], out var oleIndex))
+                {
+                    matchedPositions.Add(position);
+                    matchedZOrderIndexes.Add(oleIndex);
+                }
+                continue;
+            }
             var name = ReadFirstNonVisualPropertyName(elements[position], spreadsheetDrawingNs);
             if (name is not null && nameOrderIndex.TryGetValue(name, out var zOrderIndex))
             {

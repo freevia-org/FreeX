@@ -478,6 +478,7 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
         SheetGrid.SplitDividerMoved += OnSplitDividerMoved;
         SheetGrid.SplitPaneScrollbarScrolled += OnSplitPaneScrollbarScrolled;
         SheetGrid.ObjectMoved   += OnObjectMoved;
+        SheetGrid.OleObjectAnchorChanged += OnOleObjectAnchorChanged;
         SheetGrid.ChartBoundsChanged += OnChartBoundsChanged;
         SheetGrid.ChartElementFormatRequested += OnChartElementFormatRequested;
         SheetGrid.ChartElementSelected += OnChartElementSelectedForPane;

@@ -2046,9 +2046,7 @@ public static class PortablePdfWriter
                 content.AppendLine("h");
         }
 
-        content.AppendLine(path.FillColor is not null && path.StrokeColor is not null
-            ? "B"
-            : path.FillColor is not null ? "f" : "S");
+        content.AppendLine(path.FillColor is not null && path.StrokeColor is not null ? (path.EvenOddFill ? "B*" : "B") : path.FillColor is not null ? (path.EvenOddFill ? "f*" : "f") : "S");
         content.AppendLine("Q");
     }
 

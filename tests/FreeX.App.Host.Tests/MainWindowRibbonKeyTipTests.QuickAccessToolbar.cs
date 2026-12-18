@@ -1,3 +1,4 @@
+using System.Windows.Controls;
 using System.Windows.Input;
 using FluentAssertions;
 
@@ -104,6 +105,37 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.QuickAccessToolbarChromeHitTestVisibility
                 .Should()
                 .OnlyContain(isHitTestVisible => isHitTestVisible);
+        });
+    }
+
+    [Fact]
+    public void QuickAccessToolbar_CanBeHiddenAndShowsCommandLabelsOnlyBelowRibbon()
+    {
+        RunSta(() =>
+        {
+            using var harness = MainWindowHarness.Create();
+            harness.ConfigureQuickAccessToolbar(
+                [QuickAccessToolbarCommandIds.Save, QuickAccessToolbarCommandIds.Bold],
+                belowRibbon: true,
+                showCommandLabels: true);
+
+            harness.BelowRibbonQatIsVisible.Should().BeTrue();
+            var saveButton = harness.NamedButton("SaveQatBtn");
+            saveButton.Should().NotBeNull();
+            saveButton!.Content.Should().BeOfType<StackPanel>()
+                .Which.Children.OfType<TextBlock>().Should().ContainSingle()
+                .Which.Text.Should().Be("Save");
+
+            harness.ConfigureQuickAccessToolbar(
+                [QuickAccessToolbarCommandIds.Save, QuickAccessToolbarCommandIds.Bold],
+                belowRibbon: true,
+                showToolbar: false,
+                showCommandLabels: true);
+
+            harness.TitleBarQatIsVisible.Should().BeFalse();
+            harness.BelowRibbonQatIsVisible.Should().BeFalse();
+            harness.QuickAccessToolbarAutomationIds.Should().BeEmpty();
+            harness.QuickAccessToolbarKeyTips.Should().BeEmpty();
         });
     }
 

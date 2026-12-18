@@ -105,6 +105,7 @@ public enum WorkbookApplicationCommandIntent
     OpenHyperlink,
     EditHyperlink,
     PivotTableOptions,
+    RefreshPivotTable,
     ClearAll,
     ClearFormats,
     ClearComments,
@@ -502,6 +503,7 @@ public static class WorkbookApplicationCommandRouter
         yield return Route(source, "OpenHyperlink", WorkbookApplicationCommandIntent.OpenHyperlink, selection);
         yield return Route(source, "Hyperlink", WorkbookApplicationCommandIntent.EditHyperlink, selection);
         yield return Route(source, "PivotTableOptions", WorkbookApplicationCommandIntent.PivotTableOptions, selection);
+        yield return Route(source, "RefreshPivotTable", WorkbookApplicationCommandIntent.RefreshPivotTable, selection);
         yield return Route(source, "FormatCells", WorkbookApplicationCommandIntent.OpenFormatCells, selection);
         yield return Route(source, "ClearAll", WorkbookApplicationCommandIntent.ClearAll, selection);
         yield return Route(source, "ClearFormats", WorkbookApplicationCommandIntent.ClearFormats, selection);

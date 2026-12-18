@@ -80,13 +80,47 @@ internal static class Program
         Directory.CreateDirectory(options.OutputRoot);
         Console.WriteLine($"Running {scenarios.Count} scenario(s); output {options.OutputRoot}");
         var results = new List<ScenarioResult>();
+        var leftovers = StartedProcesses.EndLeftoversFromEarlierRuns();
+        if (leftovers > 0)
+        {
+            Console.WriteLine($"Ended {leftovers} Excel/FreeX process(es) left by an earlier run.");
+        }
+
         var runner = new Runner(options);
+        // End everything this run started even when it is stopped (Ctrl+C or closing the console).
+        AppDomain.CurrentDomain.ProcessExit += (_, _) => StartedProcesses.EndAll();
+        Console.CancelKeyPress += (_, _) => StartedProcesses.EndAll();
+        using var guard = new HumanInputGuard();
+        HumanInputGuard.Current = guard;
+        var quiet = TimeSpan.FromMinutes(2);
         try
         {
             foreach (var scenario in scenarios)
             {
-                Console.Write($"  {scenario.Name} ... ");
-                var result = runner.Run(scenario);
+                ScenarioResult result;
+                var attempt = 0;
+                while (true)
+                {
+                    // Start only on an idle PC, and redo a scenario a person typed or clicked into.
+                    guard.WaitForQuiet(quiet);
+                    attempt++;
+                    Console.Write($"  {scenario.Name} ... ");
+                    var started = guard.LastHumanInputTicks;
+                    result = runner.Run(scenario);
+                    if (!guard.HumanInputSince(started))
+                    {
+                        break;
+                    }
+
+                    if (attempt >= 20)
+                    {
+                        result.Notes.Add("The PC was in use during every attempt; this result may be scrambled.");
+                        break;
+                    }
+
+                    Console.WriteLine("interrupted by keyboard/mouse use; will redo when the PC is idle.");
+                }
+
                 results.Add(result);
                 Console.WriteLine($"{result.Status} ({result.DiscrepancyCount} diffs, live {result.LiveGridPixelDiffPercent?.ToString("0.0", CultureInfo.InvariantCulture) ?? "-"}%, {result.Seconds}s){(result.Errors.Count > 0 ? " " + string.Join(" / ", result.Errors) : "")}");
                 WriteSummary(options.OutputRoot, results);
@@ -95,6 +129,7 @@ internal static class Program
         finally
         {
             runner.Dispose();
+            StartedProcesses.EndAll();
         }
 
         WriteSummary(options.OutputRoot, results);

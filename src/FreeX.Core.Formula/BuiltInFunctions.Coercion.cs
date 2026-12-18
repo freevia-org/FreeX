@@ -196,7 +196,16 @@ public static partial class BuiltInFunctions
 
             var decimalFactor = DecimalPower10(-digits);
             if (decimalFactor is not null)
-                return (double)(Math.Round(decimalNumber / decimalFactor.Value, 0, MidpointRounding.AwayFromZero) * decimalFactor.Value);
+            {
+                try
+                {
+                    return (double)(Math.Round(decimalNumber / decimalFactor.Value, 0, MidpointRounding.AwayFromZero) * decimalFactor.Value);
+                }
+                catch (OverflowException)
+                {
+                    // The rounded result can exceed decimal's range while fitting in double.
+                }
+            }
         }
 
         if (digits >= 0)

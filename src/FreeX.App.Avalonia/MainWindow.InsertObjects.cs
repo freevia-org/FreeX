@@ -861,10 +861,22 @@ public sealed partial class MainWindow
         var altText = plan.LinkToFile && plan.LinkPath is not null
             ? UiText.Format("WfInsertObject_AltLinked", plan.LinkPath)
             : UiText.Format("WfInsertObject_AltEmbedded", plan.DisplayName);
-        var command = PictureInsertionPlacementPlanner.CreateInsertObjectPictureCommand(
-            anchor, target.SheetIds, imageBytes, contentType, size, plan.DisplayName, altText,
-            plan.LinkToFile ? plan.LinkPath : null, embeddedFile,
-            linkImage: plan.LinkToFile && plan.Rendering == InsertObjectRendering.EmbedImageAsPicture);
+        IWorkbookCommand command;
+        if (embeddedFile is not null)
+        {
+            var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
+                .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
+                    session.Workbook.GetSheet(id)!, new CellAddress(id, anchor.Row, anchor.Col),
+                    embeddedFile.FileName, path, embeddedFile.Bytes)).ToArray();
+            command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
+        }
+        else
+        {
+            command = PictureInsertionPlacementPlanner.CreateInsertObjectPictureCommand(
+                anchor, target.SheetIds, imageBytes, contentType, size, plan.DisplayName, altText,
+                plan.LinkToFile ? plan.LinkPath : null,
+                linkImage: plan.LinkToFile && plan.Rendering == InsertObjectRendering.EmbedImageAsPicture);
+        }
         var result = session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -935,4 +947,9 @@ public sealed partial class MainWindow
         target.Save(output);
         return output.ToArray();
     }
+}
+
+public sealed partial class MainWindow
+{
+    private Task InsertEmbeddedObjectAsync() => ShowInsertObjectDialogAsync();
 }

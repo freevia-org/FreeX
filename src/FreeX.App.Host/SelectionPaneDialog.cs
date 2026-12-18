@@ -14,6 +14,9 @@ internal sealed class SelectionPaneDialogItem(
     SelectionPaneSessionItem item)
 {
     public SelectionPaneItem Source => item.Source;
+    public bool CanEdit => item.Kind != SelectionPaneObjectKind.OleObject;
+    public bool CanSetVisibility => item.Source.CanSetVisibility;
+    public bool IsReadOnly => !CanEdit;
     public string Name
     {
         get => item.Name;
@@ -256,6 +259,7 @@ public sealed partial class SelectionPaneDialog : Window
         var checkBox = new FrameworkElementFactory(typeof(CheckBox));
         checkBox.SetValue(CheckBox.VerticalAlignmentProperty, System.Windows.VerticalAlignment.Center);
         checkBox.SetValue(FrameworkElement.WidthProperty, 24.0);
+        checkBox.SetBinding(UIElement.IsEnabledProperty, new System.Windows.Data.Binding(nameof(SelectionPaneDialogItem.CanSetVisibility)));
         checkBox.SetValue(CheckBox.ToolTipProperty, UiText.Get("SelectionPane_ItemVisibilityToolTip"));
         checkBox.SetValue(AutomationProperties.NameProperty, UiText.Get("SelectionPane_ItemVisibilityAutomationName"));
         checkBox.SetBinding(AutomationProperties.AutomationIdProperty, new System.Windows.Data.Binding(nameof(SelectionPaneDialogItem.VisibilityAutomationId)));
@@ -266,6 +270,7 @@ public sealed partial class SelectionPaneDialog : Window
         var name = new FrameworkElementFactory(typeof(TextBox));
         name.SetValue(TextBox.MarginProperty, new Thickness(8, 0, 0, 0));
         name.SetValue(TextBox.WidthProperty, 160.0);
+        name.SetBinding(TextBox.IsReadOnlyProperty, new System.Windows.Data.Binding(nameof(SelectionPaneDialogItem.IsReadOnly)));
         name.SetValue(TextBox.BorderThicknessProperty, new Thickness(0));
         name.SetValue(TextBox.BackgroundProperty, Brushes.Transparent);
         name.SetValue(TextBox.ToolTipProperty, UiText.Get("SelectionPane_ItemRenameToolTip"));

@@ -1340,6 +1340,21 @@ public sealed partial class WorkbookSession : IDisposable
         return nextSelection;
     }
 
+    /// <summary>Expand a single cell to its surrounding data region for data commands.</summary>
+    public GridRange ExpandSingleCellSelectionToCurrentRegion()
+    {
+        var range = SelectedRange;
+        if (range.RowCount == 1 && range.ColCount == 1 &&
+            SelectionRangeService.GetCurrentRegion(ActiveSheet, range.Start) is { } region &&
+            (region.RowCount > 1 || region.ColCount > 1))
+        {
+            SelectRange(region);
+            return region;
+        }
+
+        return range;
+    }
+
     public WorkbookNavigationResult GoToCell(CellAddress address) =>
         GoToRange(new GridRange(address, address));
 
@@ -1873,6 +1888,25 @@ public sealed partial class WorkbookSession : IDisposable
     }
 
     // Worksheet structure edits
+    public GridRange? ClipboardSourceRange => _workbookClipboardSession.Content?.SourceRange;
+
+    public WorkbookCellEditResult InsertCopiedCells(KeyboardInsertDeleteDialogChoice choice)
+    {
+        if (_workbookClipboardSession.Content is not { } clipboard)
+            return new WorkbookCellEditResult(false, "Copy or cut cells first.", [], RecalcReport: null);
+
+        var result = ExecuteRepeatableCommandPreservingSelection(() =>
+            InsertCopiedCellsPlanner.CreateCommand(
+                Workbook, ActiveSheet.Id, clipboard.SourceRange, clipboard.Cells, SelectedRange, choice,
+                clipboard.IsCut, clipboard.SourceAreas, clipboard.SourceSheet, clipboard.SourceWorkbook),
+            mayShiftStructuralBoundaries: true);
+        if (result.Success && clipboard.IsCut)
+        {
+            _workbookClipboardSession.CompletePaste(clipboard);
+            result = result with { ClipboardCutMoveCompleted = true };
+        }
+        return result;
+    }
 
     public WorkbookWorksheetStructureResult InsertSelectedCells(InsertCellsShiftDirection direction) =>
         ExecuteSelectedWorksheetStructureOperation(direction == InsertCellsShiftDirection.Right
@@ -3009,6 +3043,17 @@ public sealed partial class WorkbookSession : IDisposable
     public double GetSelectedColumnWidth() =>
         Ribbon.RowColumnSizingPlanner.GetColumnWidthDialogValue(ActiveSheet, SelectedRange);
 
+    /// <summary>The active sheet's standard column width, as Excel's Standard Width dialog shows it.</summary>
+    public double GetDefaultColumnWidth() =>
+        Math.Round(ActiveSheet?.DefaultColumnWidth ?? 8.43, 2);
+
+    /// <summary>Excel's Format > Default Width: sets the standard width on every grouped sheet.</summary>
+    public WorkbookCellEditResult SetDefaultColumnWidth(double width) =>
+        ExecuteRepeatableStructureCommand(() =>
+            CreateGroupedSheetCommand(
+                "Standard Width",
+                sheetId => new SetDefaultColumnWidthCommand(sheetId, width)));
+
     /// <summary>Applies an explicit height (points) to every selected row on every grouped sheet.</summary>
     public WorkbookCellEditResult SetSelectedRowsHeight(double height) =>
         ExecuteRepeatableStructureCommand(() =>
@@ -3237,10 +3282,11 @@ public sealed partial class WorkbookSession : IDisposable
         // Populated cells and spill members can inherit row or column formatting.
         var style = Workbook.GetStyle(sheet.GetEffectiveStyleId(row, col));
         if (IsShowingFormulas && cell?.FormulaText is { } formula)
-            return new AutoFitCellText("=" + formula, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
+            return new AutoFitCellText("=" + formula, style.WrapText, TextRotation: style.TextRotation,
+                FontSize: style.FontSize, FontName: style.ResolveEffectiveFontName(Workbook.Theme));
 
         var text = FreeX.Core.Formula.NumberFormatter.Format(value, style.NumberFormat);
-        return new AutoFitCellText(text, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
+        return new AutoFitCellText(text, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize, FontName: style.ResolveEffectiveFontName(Workbook.Theme));
     }
 
     public WorkbookCellEditResult GroupSelectedOutline() =>
@@ -3751,6 +3797,8 @@ public sealed partial class WorkbookSession : IDisposable
         var editCommand = address.Sheet.Equals(ActiveSheet.Id)
             ? CreateEditCellsCommand(edits)
             : new EditCellsCommand(address.Sheet, edits);
+        if (WorkbookCellEditService.PlanEntryColumnWiden(Workbook, address, edits) is { } widen)
+            editCommand = new CompositeWorkbookCommand(editCommand.Label, [editCommand, widen]);
         var result = _cellEditService.ExecuteEditCommand(Workbook, editCommand);
 
         if (!result.Success)
@@ -8436,7 +8484,7 @@ public sealed partial class WorkbookSession : IDisposable
             for (var c = range.Start.Col; c <= range.End.Col; c++)
             {
                 var address = new CellAddress(range.Start.Sheet, r, c);
-                var cell = sheet?.GetCell(address)?.Clone() ?? Cell.FromValue(BlankValue.Instance);
+                var cell = sheet?.GetCell(address)?.Clone() ?? Cell.FromValue(sheet?.GetValue(address) ?? BlankValue.Instance);
                 cells.Add((address, cell));
             }
         }

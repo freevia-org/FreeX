@@ -23,6 +23,30 @@ public sealed class CreateNamedRangesFromSelectionCommandTests
     }
 
     [Fact]
+    public void CreateFromTopRowAndLeftColumn_NamesTheBodyAfterTheCornerLabelLikeExcel()
+    {
+        var wb = new Workbook("test");
+        var sheet = wb.AddSheet("Sheet1");
+        var ctx = new TestCommandContext(wb);
+        Set(sheet, 1, 1, "Item");
+        Set(sheet, 1, 2, "Qty");
+        Set(sheet, 2, 1, "Pear");
+        Set(sheet, 2, 2, 5);
+
+        new CreateNamedRangesFromSelectionCommand(
+            new GridRange(Addr(sheet, 1, 1), Addr(sheet, 2, 2)),
+            UseTopRow: true,
+            UseLeftColumn: true,
+            UseBottomRow: false,
+            UseRightColumn: false).Apply(ctx).Success.Should().BeTrue();
+
+        wb.NamedRanges.Keys.Should().BeEquivalentTo(["Item", "Qty", "Pear"]);
+        wb.NamedRanges["Item"].Should().Be(new GridRange(Addr(sheet, 2, 2), Addr(sheet, 2, 2)));
+        wb.NamedRanges["Qty"].Should().Be(new GridRange(Addr(sheet, 2, 2), Addr(sheet, 2, 2)));
+        wb.NamedRanges["Pear"].Should().Be(new GridRange(Addr(sheet, 2, 2), Addr(sheet, 2, 2)));
+    }
+
+    [Fact]
     public void CreateFromTopRow_DefinesEachColumnNameOverRowsBelowLabels()
     {
         var wb = new Workbook("test");

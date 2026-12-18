@@ -19,12 +19,10 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.RibbonComboBoxIsEnabled("Scale Width").Should().BeTrue();
             harness.RibbonComboBoxIsEnabled("Scale Height").Should().BeTrue();
             harness.RibbonComboBoxIsEnabled("Scale Percent").Should().BeTrue();
-            harness.VisibleCommandKeyTips("SW").Should().ContainSingle("Scale Width");
-            harness.VisibleCommandKeyTips("SH").Should().ContainSingle("Scale Height");
-            harness.VisibleCommandKeyTips("SC").Should().ContainSingle("Scale Percent");
+            harness.VisibleCommandKeyTips("W").Should().ContainSingle("Scale Width");
+            harness.VisibleCommandKeyTips("H").Should().ContainSingle("Scale Height");
+            harness.VisibleCommandKeyTips("X").Should().ContainSingle("Scale Percent");
 
-            harness.HandleKeyTip(Key.S);
-            harness.KeyTipScope.Should().Be("Commands");
             harness.HandleKeyTip(Key.W);
 
             harness.RibbonComboBoxDropDownIsOpen("Scale Width").Should().BeTrue();
@@ -44,7 +42,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.ActiveSheetRowPageBreaks.Should().BeEmpty();
             harness.ActiveSheetColumnPageBreaks.Should().BeEmpty();
 
-            harness.OpenRibbonMenu(Key.P, Key.B, Key.K);
+            harness.OpenRibbonMenu(Key.P, Key.B);
             harness.ActiveMenuItemGestureText("Insert Page Break").Should().Be("I");
             harness.HandleKeyTip(Key.I);
 
@@ -53,7 +51,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.KeyTipScope.Should().Be("None");
             harness.ActiveMenuIsOpen.Should().BeFalse();
 
-            harness.OpenRibbonMenu(Key.P, Key.B, Key.K);
+            harness.OpenRibbonMenu(Key.P, Key.B);
             harness.ActiveMenuItemGestureText("Remove Page Break").Should().Be("R");
             harness.HandleKeyTip(Key.R);
 
@@ -62,9 +60,9 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.KeyTipScope.Should().Be("None");
             harness.ActiveMenuIsOpen.Should().BeFalse();
 
-            harness.OpenRibbonMenu(Key.P, Key.B, Key.K);
+            harness.OpenRibbonMenu(Key.P, Key.B);
             harness.HandleKeyTip(Key.I);
-            harness.OpenRibbonMenu(Key.P, Key.B, Key.K);
+            harness.OpenRibbonMenu(Key.P, Key.B);
             harness.ActiveMenuItemGestureText("Reset All Page Breaks").Should().Be("A");
             harness.HandleKeyTip(Key.A);
 
@@ -84,7 +82,9 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.ActiveSheetPageMargins.Should().Be(WorksheetPageMargins.Normal);
             harness.ActiveSheetPageOrientation.Should().Be(WorksheetPageOrientation.Portrait);
-            harness.ActiveSheetPaperSize.Should().Be(WorksheetPaperSize.A4);
+            // New workbooks take the machine's default paper size (WindowsDefaultPaperSizeResolver), so a
+            // US-locale runner starts on Letter and most other machines on A4.
+            harness.ActiveSheetPaperSize.Should().BeOneOf(WorksheetPaperSize.A4, WorksheetPaperSize.Letter);
 
             harness.EnterKeyTipScope("TopLevel");
             harness.HandleKeyTip(Key.P);
@@ -98,7 +98,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
             harness.ActiveSheetPageMargins.Should().Be(WorksheetPageMargins.Wide);
             harness.KeyTipScope.Should().Be("None");
 
-            harness.OpenRibbonMenu(Key.P, Key.O, Key.R);
+            harness.OpenRibbonMenu(Key.P, Key.O);
             harness.ActiveMenuItemGestureText("Landscape").Should().Be("L");
             harness.HandleKeyTip(Key.L);
 
@@ -132,14 +132,14 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             harness.SelectRange(2, 2, 4, 3);
             harness.ActiveSheetPrintArea.Should().BeNull();
-            harness.OpenRibbonMenu(Key.P, Key.P, Key.A);
+            harness.OpenRibbonMenu(Key.P, Key.R);
             harness.ActiveMenuItemGestureText("Set Print Area").Should().Be("S");
             harness.HandleKeyTip(Key.S);
 
             harness.ActiveSheetPrintArea.Should().Be((2u, 2u, 4u, 3u));
             harness.KeyTipScope.Should().Be("None");
 
-            harness.OpenRibbonMenu(Key.P, Key.P, Key.A);
+            harness.OpenRibbonMenu(Key.P, Key.R);
             harness.ActiveMenuItemGestureText("Clear Print Area").Should().Be("C");
             harness.HandleKeyTip(Key.C);
 

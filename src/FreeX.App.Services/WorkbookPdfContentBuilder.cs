@@ -1169,7 +1169,7 @@ public static partial class WorkbookPdfContentBuilder
 
         var layout = BuildPageContentLayout(workbook, sheet, exportPlan, request, textMeasurer);
         if (layout is null ||
-            (layout.Charts.Count == 0 && layout.TextBoxes.Count == 0 && layout.Pictures.Count == 0 && layout.Shapes.Count == 0))
+            (layout.Charts.Count == 0 && layout.TextBoxes.Count == 0 && layout.Pictures.Count == 0 && layout.Shapes.Count == 0 && layout.OleObjects.Count == 0))
         {
             return;
         }
@@ -1180,6 +1180,7 @@ public static partial class WorkbookPdfContentBuilder
         var shapeMap = layout.Shapes.ToDictionary(item => item.Id);
         var chartMap = layout.Charts.ToDictionary(item => item.Id);
         var pictureMap = layout.Pictures.ToDictionary(item => item.Id);
+        var oleMap = layout.OleObjects.ToDictionary(item => item.Id);
         var textMap = layout.TextBoxes.ToDictionary(item => item.Id);
         CellColor[]? seriesPalette = null;
         if (layout.Charts.Count > 0)
@@ -1247,6 +1248,9 @@ public static partial class WorkbookPdfContentBuilder
                             pictureClip.Width * scaleX, pictureClip.Height * scaleY, transformedPicture));
                     else
                         ops.AddRange(transformedPicture);
+                    break;
+                case SelectionPaneObjectKind.OleObject when oleMap.TryGetValue(entry.Id, out var ole):
+                    AddOleObjectOps(ops, ole, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SelectionPaneObjectKind.TextBox when textMap.TryGetValue(entry.Id, out var textBox):
                     var textBoxOps = new List<PdfDrawOp>();

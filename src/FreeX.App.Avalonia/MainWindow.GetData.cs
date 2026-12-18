@@ -8,6 +8,7 @@ using Avalonia.Media;
 using Avalonia.Platform.Storage;
 
 using FreeX.App.Presentation.Import;
+using FreeX.App.Presentation;
 using FreeX.App.Services;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
@@ -205,6 +206,7 @@ public sealed partial class MainWindow
         string? decodedText = null;
         byte[]? selectedBytes = null;
         WorkbookFileAccessIdentity? selectedIdentity = null;
+        byte[]? xmlBytes = null;
 
         ImportDataOptions BuildOptions()
         {
@@ -228,6 +230,41 @@ public sealed partial class MainWindow
 
         void RefreshPreview()
         {
+            var isXml = xmlBytes is not null;
+            delimiterBox.IsEnabled = encodingBox.IsEnabled = treatConsecutiveBox.IsEnabled = !isXml;
+            if (isXml)
+            {
+                try
+                {
+                    using var stream = new MemoryStream(xmlBytes!);
+                    var workbook = new SpreadsheetXmlFileAdapter().Load(stream);
+                    var used = workbook.Sheets.FirstOrDefault()?.GetUsedRange();
+                    var rows = new List<IReadOnlyList<string>>();
+                    if (used is { } range)
+                    {
+                        var sheet = workbook.Sheets[0];
+                        for (uint r = 0; r < Math.Min(range.RowCount, 30u); r++)
+                        {
+                            var row = new List<string>();
+                            for (uint c = 0; c < Math.Min(range.ColCount, 100u); c++)
+                                row.Add(SpreadsheetDisplayFormatter.FormatCellValue(sheet.GetValue(range.Start.Row + r, range.Start.Col + c)));
+                            rows.Add(row);
+                        }
+                    }
+                    previewSummary.Text = UiText.Format("GetData_ImportedStatus", Path.GetFileName(selectedPath), used?.RowCount ?? 0, used?.ColCount ?? 0);
+                    previewHost.Content = BuildGetDataPreviewGrid(new ImportDataPreview(
+                        (int)Math.Min(used?.ColCount ?? 0, 100u), rows, ',', "xml", (int)(used?.RowCount ?? 0)));
+                    warningText.IsVisible = false;
+                }
+                catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or System.Xml.XmlException)
+                {
+                    previewHost.Content = null;
+                    warningText.Text = UiText.Format("GetData_ImportFailed", ex.Message);
+                    warningText.IsVisible = true;
+                }
+                customDelimiterBox.IsVisible = false;
+                return;
+            }
             customDelimiterBox.IsVisible =
                 GetDataDelimiterChoices[Math.Max(0, delimiterBox.SelectedIndex)].Kind == ImportDelimiterKind.Custom;
 
@@ -251,7 +288,7 @@ public sealed partial class MainWindow
 
         async Task BrowseAsync()
         {
-            var pickerPlan = ImportDataFilePickerPlanner.BuildTextOpenPickerPlan(UiText.Get("GetData_FileTypeName"));
+            var pickerPlan = ImportDataFilePickerPlanner.BuildImportOpenPickerPlan(UiText.Get("GetData_FileTypeName"), _session.FileAdapters);
             using var pickedFile = await AvaloniaFilePickerService.PickSingleOpenFileWithLocalPathAsync(
                 StorageProvider,
                 AvaloniaFilePickerOpenRequest.FromDescriptors(
@@ -284,6 +321,7 @@ public sealed partial class MainWindow
             selectedBytes = readResult.Bytes;
             selectedIdentity = identity;
             fileBox.Text = path;
+            xmlBytes = string.Equals(Path.GetExtension(path), ".xml", StringComparison.OrdinalIgnoreCase) ? readResult.Bytes : null;
             var encodingKind = GetDataEncodingChoices[Math.Max(0, encodingBox.SelectedIndex)].Kind;
             decodedText = ImportDataPlanner.DecodeBytes(readResult.Bytes, encodingKind);
             warningText.IsVisible = false;
@@ -325,7 +363,11 @@ public sealed partial class MainWindow
             }
 
             var options = BuildOptions();
-            if (!TryImportFromText(selectedPath, decodedText, options, out var error))
+            string? error;
+            var imported = xmlBytes is not null
+                ? TryImportFromXml(selectedPath, xmlBytes, options, out error)
+                : TryImportFromText(selectedPath, decodedText, options, out error);
+            if (!imported)
             {
                 warningText.Text = error ?? UiText.Get("GetData_ImportFailed");
                 warningText.IsVisible = true;
@@ -440,6 +482,39 @@ public sealed partial class MainWindow
             return false;
         }
 
+        return ApplyImportedData(filePath, imported, adapter, options, out error, refreshTarget);
+    }
+
+    private bool TryImportFromXml(
+        string filePath, byte[] bytes, ImportDataOptions options, out string? error,
+        WorkbookImportRefreshSource? refreshTarget = null)
+    {
+        var adapter = new SpreadsheetXmlFileAdapter();
+        Workbook imported;
+        try
+        {
+            using var stream = new MemoryStream(bytes);
+            imported = adapter.Load(stream);
+        }
+        catch (Exception ex) when (ex is IOException or InvalidOperationException or ArgumentException or System.Xml.XmlException)
+        {
+            error = UiText.Format("GetData_ImportFailed", ex.Message);
+            return false;
+        }
+        return ApplyImportedData(filePath, imported, adapter, options, out error, refreshTarget);
+    }
+
+    private bool ApplyImportedData(
+        string filePath, Workbook imported, IFileAdapter adapter, ImportDataOptions options, out string? error,
+        WorkbookImportRefreshSource? refreshTarget)
+    {
+        error = null;
+        var workbook = _session.Workbook;
+        if (refreshTarget is not null && !refreshTarget.CanRefresh(workbook))
+        {
+            error = UiText.Get("GetData_RefreshNoSource");
+            return false;
+        }
         if (imported.Sheets.Count == 0 || (refreshTarget is null && imported.Sheets[0].GetUsedRange() is null))
         {
             error = UiText.Get("GetData_EmptyFile");
@@ -644,8 +719,11 @@ public sealed partial class MainWindow
             return;
         }
 
-        var decoded = ImportDataPlanner.DecodeBytes(readResult.Bytes, source.Options.Encoding);
-        if (!TryImportFromText(source.Target.FilePath, decoded, source.Options, out var error, source.Target))
+        string? error;
+        var imported = source.Target.Adapter is SpreadsheetXmlFileAdapter
+            ? TryImportFromXml(source.Target.FilePath, readResult.Bytes, source.Options, out error, source.Target)
+            : TryImportFromText(source.Target.FilePath, ImportDataPlanner.DecodeBytes(readResult.Bytes, source.Options.Encoding), source.Options, out error, source.Target);
+        if (!imported)
         {
             ShowEditIssue(error ?? UiText.Get("GetData_ImportFailed"));
             return;

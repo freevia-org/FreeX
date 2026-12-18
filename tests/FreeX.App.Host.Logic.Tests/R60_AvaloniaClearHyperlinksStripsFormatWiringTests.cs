@@ -21,11 +21,14 @@ public sealed class R60_AvaloniaClearHyperlinksStripsFormatWiringTests
     {
         var source = WorkspaceFileLocator.ReadAllText("src", "FreeX.App.Avalonia", "MainWindow.cs");
 
-        // Pre-fix this dictionary entry pointed at ClearSelectedRangeHyperlinks (format-preserving),
-        // so the ribbon's Home>Clear>Remove Hyperlinks action never actually stripped formatting.
+        // Checked against Excel: Alt H E L (Clear Hyperlinks) keeps the blue underline, while
+        // Alt H E R (Remove Hyperlinks) strips it.
         source.Should().Contain(
-            "[\"Clear Hyperlinks\"] = RemoveSelectedRangeHyperlinks,",
-            "the ribbon's Clear Hyperlinks entry must route to the format-stripping handler, matching Excel");
+            "[\"Clear Hyperlinks\"] = ClearSelectedRangeHyperlinks,",
+            "Excel's Clear Hyperlinks keeps the cells' formatting");
+        source.Should().Contain(
+            "[\"Remove Hyperlinks\"] = RemoveSelectedRangeHyperlinks,",
+            "Excel's Remove Hyperlinks strips the cells' formatting");
 
         var methodBody = ExtractMethodBody(source, "private void RemoveSelectedRangeHyperlinks()");
         methodBody.Should().NotBeEmpty("a dedicated format-stripping handler must exist");
@@ -33,12 +36,12 @@ public sealed class R60_AvaloniaClearHyperlinksStripsFormatWiringTests
     }
 
     [Fact]
-    public void AvaloniaContextMenuClearHyperlinksAction_RoutesToFormatStrippingHandler()
+    public void AvaloniaContextMenuClearHyperlinksAction_RoutesToFormatPreservingHandler()
     {
         var source = WorkspaceFileLocator.ReadAllText(
             "src", "FreeX.App.Avalonia", "MainWindow.ApplicationCommandRouting.cs");
         source.Should().Contain(
-            "ClearHyperlinks = Handled(() => RemoveSelectedRangeHyperlinks())");
+            "ClearHyperlinks = Handled(() => ClearSelectedRangeHyperlinks())");
     }
 
     [Fact]

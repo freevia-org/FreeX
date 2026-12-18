@@ -9,6 +9,8 @@ using FreeX.App.Services;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using Free.Shared.AppServices;
+using Free.Shared.Shell.Avalonia;
 
 namespace FreeX.App.Avalonia;
 
@@ -69,7 +71,8 @@ public sealed partial class MainWindow
     {
         if (_formulaTraceArrows.Count == 0)
         {
-            RefreshShell(UiText.Get("TableLoc_NoTraceArrowsToRemove"));
+            ShowFormulaTraceInfo(UiText.Get("MainWindowMessage_TraceArrowsNoneToRemove"),
+                UiText.Get("MainWindow_Content_RemoveArrows"));
             return;
         }
 
@@ -83,6 +86,28 @@ public sealed partial class MainWindow
             (result.InvalidatesFormulaTraceArrows || result.ClipboardCutMoveCompleted))
             ClearFormulaTraceArrowsAfterStructuralEdit();
     }
+
+    private void ShowFormulaTraceInfo(string message, string title)
+    {
+        Action<string, string>? handler = null;
+        ResolveFormulaTraceInfoHandler(ref handler);
+        if (handler is not null)
+        {
+            handler(message, title);
+            return;
+        }
+        if (!IsVisible || string.IsNullOrWhiteSpace(title))
+        {
+            RefreshShell(message);
+            return;
+        }
+
+        AvaloniaSynchronousUserMessageDialog.ShowMessage(this,
+            new UserMessageRequest(message, title, UserMessageButtons.Ok, UserMessageIcon.Information),
+            UserMessageResult.Ok);
+    }
+
+    partial void ResolveFormulaTraceInfoHandler(ref Action<string, string>? handler);
 
     // Called from BuildDrawingObjectOverlay so the portable trace plan is painted onto the same
     // overlay Canvas that hosts charts and drawing objects.

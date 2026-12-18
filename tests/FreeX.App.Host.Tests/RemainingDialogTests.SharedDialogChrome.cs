@@ -30,7 +30,7 @@ public sealed partial class RemainingDialogTests
 
         remainingSource.Should().Contain("UiText.Get(\"Remaining_FormatCellsGreaterThan\")");
         remainingSource.Should().Contain("UiText.Get(\"Remaining_RowHeight2\")");
-        remainingSource.Should().Contain("UiText.Get(\"Remaining_ColumnWidth2\")");
+        remainingSource.Should().Contain("UiText.Get(standardWidth ? \"Remaining_StandardColumnWidth\" : \"Remaining_ColumnWidth2\")");
         remainingSource.Should().Contain("UiText.Get(\"ForecastSheet_PeriodsLabel\")");
         remainingSource.Should().Contain("UiText.Get(\"SheetName_SheetName\")");
         remainingSource.Should().Contain("AutomationProperties.SetName(_thresholdBox, UiText.Get(\"Remaining_ConditionalFormatThreshold\"));");

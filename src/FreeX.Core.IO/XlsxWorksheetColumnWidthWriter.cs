@@ -108,7 +108,7 @@ internal static class XlsxWorksheetColumnWidthWriter
                 columns[colNum] = col;
             }
 
-            col.SetAttributeValue("width", width.ToString("0.################", CultureInfo.InvariantCulture));
+            col.SetAttributeValue("width", ExcelColumnWidthConverter.ColumnWidthToFileWidth(width).ToString("0.################", CultureInfo.InvariantCulture));
             col.SetAttributeValue("customWidth", "1");
 
             // ClosedXML stamps a style index on every <col> it emits (the default style "0" on plain

@@ -99,6 +99,8 @@ public sealed partial class MainWindow : Window
 
     private void Session_WorkbookChanged(object? sender, EventArgs e)
     {
+        if (_clipboardMarqueeAreas.Count > 1)
+            SetClipboardMarquee(null, isCut: false);
         WindowRegistry.NotifyWorkbookChanged(this);
     }
 
@@ -121,6 +123,7 @@ public sealed partial class MainWindow : Window
         previousSession.WorkbookChanged -= Session_WorkbookChanged;
         _drawingObjectClipboard.Clear();
         _formulaTraceArrows.Clear();
+        SetClipboardMarquee(null, isCut: false);
         _session = replacement;
         _session.AllowEditRangePasswordResolver = ResolveAllowEditRangePassword;
         ConfigureSessionFormulaReferenceStyle();

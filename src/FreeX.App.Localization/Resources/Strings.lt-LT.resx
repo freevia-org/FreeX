@@ -12766,7 +12766,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
     <value>Įklijuokite reikšmes ir skaičių formatus.</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormatting" xml:space="preserve">
-    <value>_Vertės ir šaltinio formatavimas</value>
+    <value>Vertės ir šaltinio formatavimas</value>
   </data>
   <data name="PasteSpecial_ValuesAndSourceFormattingAutomationName" xml:space="preserve">
     <value>Įklijuokite reikšmes ir šaltinio formatavimą</value>
@@ -12775,7 +12775,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
     <value>Įklijuokite vertes su nukopijuoto šaltinio formatavimu.</value>
   </data>
   <data name="PasteSpecial_Text" xml:space="preserve">
-    <value>_Tekstas</value>
+    <value>Tekstas</value>
   </data>
   <data name="PasteSpecial_TextAutomationName" xml:space="preserve">
     <value>Įklijuoti tekstą</value>
@@ -12784,7 +12784,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
     <value>Įklijuokite iškarpinės tekstą.</value>
   </data>
   <data name="PasteSpecial_UnicodeText" xml:space="preserve">
-    <value>_Unicode tekstas</value>
+    <value>Unicode tekstas</value>
   </data>
   <data name="PasteSpecial_UnicodeTextAutomationName" xml:space="preserve">
     <value>Įklijuokite Unicode tekstą</value>
@@ -12793,7 +12793,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
     <value>Įklijuokite iškarpinę Unicode tekstą.</value>
   </data>
   <data name="PasteSpecial_Picture" xml:space="preserve">
-    <value>_Paveikslėlis</value>
+    <value>Paveikslėlis</value>
   </data>
   <data name="PasteSpecial_PictureAutomationName" xml:space="preserve">
     <value>Įklijuoti paveikslėlį</value>
@@ -12802,7 +12802,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
     <value>Įklijuokite nukopijuotus langelius kaip paveikslėlį.</value>
   </data>
   <data name="PasteSpecial_LinkedPicture" xml:space="preserve">
-    <value>_Susieta nuotrauka</value>
+    <value>Susieta nuotrauka</value>
   </data>
   <data name="PasteSpecial_LinkedPictureAutomationName" xml:space="preserve">
     <value>Įklijuoti susietą paveikslėlį</value>
@@ -12838,7 +12838,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
     <value>Įklijuodami perjunkite nukopijuotas eilutes ir stulpelius.</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidths" xml:space="preserve">
-    <value>_Išsaugokite šaltinio stulpelių plotį</value>
+    <value>Išsaugokite šaltinio stulpelių plotį</value>
   </data>
   <data name="PasteSpecial_KeepSourceColumnWidthsAutomationName" xml:space="preserve">
     <value>Išsaugokite šaltinio stulpelių plotį</value>
@@ -14265,9 +14265,6 @@ Keičiamo langelio reikšmė: {2}</value>
   </data>
   <data name="MainWindowMessage_NoCommentsOnSheet" xml:space="preserve">
     <value>Šiame lape komentarų nėra.</value>
-  </data>
-  <data name="MainWindowMessage_NoHiddenSheets" xml:space="preserve">
-    <value>Nėra paslėptų lapų.</value>
   </data>
   <data name="MainWindowMessage_NoImportAdapters" xml:space="preserve">
     <value>Nėra jokių importavimo adapterių.</value>
@@ -15698,7 +15695,7 @@ Išsaugotas XPS failas:
     <value>Enter</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheet" xml:space="preserve">
-    <value>Before sheet:</value>
+    <value>_Before sheet:</value>
   </data>
   <data name="MoveOrCopySheet_BeforeSheetAutomationName" xml:space="preserve">
     <value>Before sheet</value>
@@ -15713,7 +15710,7 @@ Išsaugotas XPS failas:
     <value>Close without moving or copying the sheet.</value>
   </data>
   <data name="MoveOrCopySheet_CreateACopy" xml:space="preserve">
-    <value>Create a copy</value>
+    <value>_Create a copy</value>
   </data>
   <data name="MoveOrCopySheet_CreateCopyHelpText" xml:space="preserve">
     <value>Copy the selected sheet instead of moving it.</value>
@@ -15734,7 +15731,7 @@ Išsaugotas XPS failas:
     <value>Move or Copy</value>
   </data>
   <data name="MoveOrCopySheet_ToBook" xml:space="preserve">
-    <value>To book:</value>
+    <value>_To book:</value>
   </data>
   <data name="MoveOrCopySheet_ToBookAutomationName" xml:space="preserve">
     <value>To book</value>

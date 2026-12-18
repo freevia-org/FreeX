@@ -349,19 +349,32 @@ public partial class MainWindow
 
         refreshedTab.EditName = refreshedTab.Name;
         refreshedTab.IsRenaming = true;
-        Dispatcher.BeginInvoke(() =>
-        {
-            var target = FindSheetTab(refreshedTab.Id);
-            var tabChrome = target is null ? null : FindSheetTabContextMenuTarget(target);
-            var editor = tabChrome is null
-                ? null
-                : FindVisualDescendant<TextBox>(tabChrome, static control => control.Name == "SheetTabRenameEditor");
-            if (editor is null)
-                return;
+        Dispatcher.BeginInvoke(() => TryFocusRenamingSheetTabEditor(), DispatcherPriority.ContextIdle);
+    }
 
+    /// <summary>
+    /// Focuses the name box of a sheet tab being renamed in place. A ribbon menu or key tip that
+    /// started the rename hands focus back once it closes; this lets that focus go to the name box
+    /// instead of the grid.
+    /// </summary>
+    private bool TryFocusRenamingSheetTabEditor()
+    {
+        var target = _sheetTabs.FirstOrDefault(static tab => tab.IsRenaming);
+        var tabChrome = target is null ? null : FindSheetTabContextMenuTarget(target);
+        var editor = tabChrome is null
+            ? null
+            : FindVisualDescendant<TextBox>(tabChrome, static control => control.Name == "SheetTabRenameEditor");
+        if (editor is null)
+            return false;
+
+        if (!editor.IsKeyboardFocusWithin)
+        {
             editor.Focus();
+            Keyboard.Focus(editor);
             editor.SelectAll();
-        }, DispatcherPriority.Input);
+        }
+
+        return true;
     }
 
     private void SheetTabRenameEditor_PreviewKeyDown(object sender, KeyEventArgs e)
@@ -1891,7 +1904,8 @@ public partial class MainWindow
     {
         var tab = GetContextMenuTab(sender);
         if (tab == null) return;
-        RenameSheet(tab.Name);
+        // Like Excel, Rename edits the name in place on the tab.
+        BeginInlineSheetTabRename(tab);
     }
 
     private void RenameCurrentSheet()
@@ -1899,6 +1913,13 @@ public partial class MainWindow
         var sheet = _workbook.GetSheet(_currentSheetId);
         if (sheet is null)
             return;
+
+        // Like Excel, Format > Rename Sheet edits the name in place on the tab.
+        if (FindSheetTab(sheet.Id) is { } tab)
+        {
+            BeginInlineSheetTabRename(tab);
+            return;
+        }
 
         RenameSheet(sheet.Name);
     }
@@ -2056,14 +2077,21 @@ public partial class MainWindow
     {
         var tab = GetContextMenuTab(sender);
         if (tab == null) return;
+        MoveOrCopySheet(tab.Id);
+    }
 
-        var dialog = new MoveOrCopySheetDialog(_workbook, tab.Id) { Owner = this };
+    /// <summary>Home > Format > Move or Copy Sheet (Alt H O M) acts on the active sheet.</summary>
+    private void FormatMoveOrCopySheetMenuItem_Click(object sender, RoutedEventArgs e) => MoveOrCopySheet(_currentSheetId);
+
+    private void MoveOrCopySheet(SheetId sheetId)
+    {
+        var dialog = new MoveOrCopySheetDialog(_workbook, sheetId) { Owner = this };
         if (dialog.ShowDialog() != true)
             return;
 
         SynchronizeWorkbookSessionSelection();
         var result = _session.MoveOrCopySelectedSheets(
-            tab.Id,
+            sheetId,
             dialog.Result.InsertBeforeIndex,
             dialog.Result.CreateCopy);
         if (!result.Success)
@@ -2131,13 +2159,9 @@ public partial class MainWindow
     private void UnhideSheet()
     {
         var hiddenSheets = _workbook.Sheets.Where(s => s.IsHidden && !s.IsVeryHidden).ToList();
+        // Excel greys Unhide Sheet out when nothing is hidden, so the command quietly does nothing.
         if (hiddenSheets.Count == 0)
-        {
-            _messageService.ShowInfo(
-                UiText.Get("MainWindowMessage_NoHiddenSheets"),
-                UiText.Get("MainWindowMessage_UnhideSheetTitle"));
             return;
-        }
 
         var dialog = new UnhideSheetDialog(hiddenSheets.Select(sheet => sheet.Name)) { Owner = this };
         if (dialog.ShowDialog() != true)

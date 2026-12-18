@@ -44,6 +44,8 @@ public sealed class NumeralAndImageHeaderDedupGuardTests(ITestOutputHelper outpu
         ["shared/Free.Shared.Drawing/ImageHeader.cs"] = "the one shared image header reader",
         ["freep/FreeP.App.Presentation/EditingSession.cs"] =
             "WRITES a 1x1 PNG (emits the signature); it parses nothing",
+        ["src/FreeX.App.Services/EmbeddedObjectInsertion.cs"] =
+            "writes the embedded package icon as a PNG; it parses nothing",
         ["freep/FreeP.App.Presentation/PresentationRasterPdfExporter.cs"] =
             "a literal blank-white PNG constant used as an export fallback; it parses nothing",
         ["shared/Free.Shared.Shell.Avalonia/AvaloniaPlatformClipboard.cs"] =

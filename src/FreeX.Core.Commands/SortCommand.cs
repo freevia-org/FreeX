@@ -1311,7 +1311,7 @@ public sealed class SortCommand : IWorkbookCommand, IAffectedCellsCommand, IEsti
             {
                 RowColumnShiftHelpers.SetFormulaTextPreservingArrayIdentity(
                     clone,
-                    FormulaRewriter.Rewrite(formula, new PasteOffsetOp(rowDelta, colDelta), sheetName) ?? formula);
+                    FormulaRewriter.Rewrite(formula, new PasteOffsetOp(rowDelta, colDelta, ClampRangeStart: true), sheetName) ?? formula);
             }
             sheet.SetCell(address, clone);
         }

@@ -120,7 +120,7 @@ public partial class MainWindow
                 await ShowGoToDialogAsync()),
             OpenSelectionPane = Handled<WorkbookApplicationCommandInvocation>(async invocation =>
                 await OpenSelectionPaneDialogAsync()),
-            InsertCopiedCells = Handled(async () => await ShowInsertCellsDialogAsync()),
+            InsertCopiedCells = Handled(async () => await InsertCopiedCellsAsync()),
             InsertCells = Handled(async () => await ShowInsertCellsDialogAsync()),
             InsertRow = Handled<uint>(index => InsertContextRow(index)),
             InsertColumn = Handled<uint>(index => InsertContextColumn(index)),
@@ -168,10 +168,11 @@ public partial class MainWindow
             EditHyperlink = Handled<WorkbookApplicationCommandInvocation>(async invocation =>
                 await ShowHyperlinkForTargetAsync(invocation.TargetAddress)),
             PivotTableOptions = Handled<CellAddress>(address => OpenPivotTableOptions(address)),
+            RefreshPivotTable = Handled<CellAddress>(RefreshPivotTableAtAddress),
             ClearAll = Handled(() => ClearSelectedRangeAll()),
             ClearFormats = Handled(() => ClearSelectedRangeFormats()),
             ClearComments = Handled(() => ClearSelectedRangeComments()),
-            ClearHyperlinks = Handled(() => RemoveSelectedRangeHyperlinks()),
+            ClearHyperlinks = Handled(() => ClearSelectedRangeHyperlinks()),
             RemoveHyperlinks = Handled(() => ClearSelectedRangeHyperlinks()),
             ClearContents = Handled(() => ClearSelectedRangeContents()),
             FillDown = Handled(() => FillSelectedRange(FillCellsDirection.Down)),
