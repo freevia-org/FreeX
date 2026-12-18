@@ -61,9 +61,9 @@ public sealed class WorksheetNavigationTargetDedupSourceGuardTests
         wpfEditing.Should().NotContain("GridSelectionNavigationPlanner.PlanCycle(");
         avalonia.Should().Contain("GridSelectionNavigationPlanner.PlanEditCommitMove(");
 
-        // Avalonia keeps exactly one direct PlanCycle call: the ready-mode Enter/Tab path in
-        // NavigateActiveCell. The edit-commit copy must not return.
-        CountOccurrences(avalonia, "GridSelectionNavigationPlanner.PlanCycle(").Should().Be(1);
+        // Ready-mode navigation also checks protected-cell eligibility through the shared planner.
+        CountOccurrences(avalonia, "GridSelectionNavigationPlanner.PlanSelectableCycle(").Should().Be(1);
+        CountOccurrences(avalonia, "GridSelectionNavigationPlanner.PlanCycle(").Should().Be(0);
 
         // The R139 rationale lives once, on the planner, not duplicated on each host.
         CountOccurrences(wpfEditing, "must CYCLE the active cell within a") .Should().Be(0);

@@ -18,7 +18,7 @@ public sealed class PageOlePreviewLayoutTests
         {
             ProgId = "Word.Document.12",
             Anchor = new DrawingAnchorRange(new DrawingAnchorPoint(2, 0, 3, 0),
-                new DrawingAnchorPoint(4, 0, 6, 0)),
+                new DrawingAnchorPoint(4, 1, 6, 1)),
             PreviewImageBytes = [137, 80, 78, 71, 13, 10, 26, 10]
         });
         var extent = PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange())!.Value;
