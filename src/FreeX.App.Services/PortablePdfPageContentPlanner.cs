@@ -249,7 +249,7 @@ public static class PortablePdfPageContentPlanner
         // N47: honor Page Setup > Sheet > "Cell errors as" (blank/dashes/#N/A) the same way the WPF
         // PrintRenderer path does via PagePrintTextPlanner.FormatPrintedCellText, so error cells print
         // consistently substituted on the Avalonia/portable PDF path too.
-        return formatted with { Text = PagePrintTextPlanner.FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue) };
+        return formatted with { Text = PagePrintTextPlanner.FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue, cell.Value) };
     }
 
     /// <summary>

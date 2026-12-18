@@ -49,6 +49,24 @@ public sealed class PageContentRenderModelBuilderTests
         layout.Cells.Should().Contain(c => c.Row == 2 && c.Column == 2 && c.Text == "42");
     }
 
+    [Theory]
+    [InlineData(WorksheetPrintErrorValue.Displayed, "#SPILL!")]
+    [InlineData(WorksheetPrintErrorValue.Dash, "--")]
+    [InlineData(WorksheetPrintErrorValue.NotAvailable, "#N/A")]
+    [InlineData(WorksheetPrintErrorValue.Blank, "")]
+    public void Build_PrintErrorPolicyDistinguishesErrorsFromText(WorksheetPrintErrorValue policy, string expected)
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.PrintErrorValue = policy;
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("#DIV/0!"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), ErrorValue.Spill);
+
+        var layout = BuildFirstPage(workbook, sheet)!;
+        layout.Cells.Should().Contain(cell => cell.Row == 1 && cell.Column == 1 && cell.Text == "#DIV/0!");
+        layout.Cells.Where(cell => cell.Row == 1 && cell.Column == 2).Select(cell => cell.Text)
+            .Should().Equal(expected.Length == 0 ? Array.Empty<string>() : [expected]);
+    }
+
     [Fact]
     public void Build_NumberCellIsRightAlignedByGeneralAlignment()
     {

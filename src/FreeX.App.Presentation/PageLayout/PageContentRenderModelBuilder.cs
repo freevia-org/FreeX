@@ -1493,11 +1493,9 @@ public static class PageContentRenderModelBuilder
                     workbook.Theme,
                     workbook.Uses1904DateSystem);
 
-        return formatted with { Text = FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue) };
+        var value = sheet.ShowFormulas && cell.FormulaText is not null ? null : cell.Value;
+        return formatted with { Text = PagePrintTextPlanner.FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue, value) };
     }
-
-    private static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue)
-        => PagePrintTextPlanner.FormatPrintedCellText(displayText, printErrorValue);
 
     /// <summary>
     /// True when <paramref name="numberFormat"/> defines a third (zero-specific) section --
