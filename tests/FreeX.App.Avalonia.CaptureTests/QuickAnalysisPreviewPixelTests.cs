@@ -27,6 +27,8 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("format.iconset")]
     [InlineData("format.greaterthan")]
     [InlineData("format.top10")]
+    [InlineData("format.aboveaverage")]
+    [InlineData("format.belowaverage")]
     [InlineData("chart.clusteredcolumn")]
     [InlineData("chart.line")]
     [InlineData("chart.pie")]
@@ -130,7 +132,28 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
-                if (itemId == "format.databars")
+                if (itemId is "format.aboveaverage" or "format.belowaverage")
+                {
+                    var highlights = layer.Children.OfType<Border>()
+                        .Where(border => border.Background is ISolidColorBrush brush &&
+                            brush.Color == Color.FromArgb(96, 255, 235, 156))
+                        .OrderBy(border => Canvas.GetTop(border))
+                        .ThenBy(border => Canvas.GetLeft(border))
+                        .ToArray();
+                    highlights.Should().HaveCount(2, "only numeric cells strictly on the selected side of the average match");
+                    var firstRow = itemId == "format.aboveaverage" ? 1 : 0;
+                    Canvas.GetTop(highlights[0]).Should().BeApproximately(
+                        Canvas.GetTop(highlights[1]), 0.01, "both matches are on the same row");
+                    var frame = layer.Children.OfType<Border>().First();
+                    Canvas.GetTop(highlights[0]).Should().BeGreaterThan(Canvas.GetTop(frame));
+                    if (firstRow == 1)
+                        Canvas.GetTop(highlights[0]).Should().BeGreaterThan(
+                            (Canvas.GetTop(frame) + frame.Height / 2), "above-average values occupy the last data row");
+                    else
+                        Canvas.GetTop(highlights[0]).Should().BeLessThan(
+                            (Canvas.GetTop(frame) + frame.Height / 2), "below-average values occupy the first data row");
+                }
+                else if (itemId == "format.databars")
                 {
                     blueDataBarPixels.Should().BeGreaterThan(100,
                         "the data-bar preview should contain blue value bars, not only an empty selection frame");

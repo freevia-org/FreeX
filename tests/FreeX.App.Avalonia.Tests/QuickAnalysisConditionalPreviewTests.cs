@@ -46,4 +46,27 @@ public sealed class QuickAnalysisConditionalPreviewTests
         negative.AxisFraction.Should().BeApproximately(positive.AxisFraction, .001);
         preview.Evaluate(new TextValue("ignore")).DataBar.Should().BeNull();
     }
+    [Fact]
+    public void AverageHighlightsUseTheWholeSelectionAndExcludeNonNumericValues()
+    {
+        var sheet = new Workbook("Preview").AddSheet("Data");
+        CellAddress At(uint row) => new(sheet.Id, row, 1);
+        sheet.SetCell(At(1), new NumberValue(0));
+        sheet.SetCell(At(2), new TextValue("ignore"));
+        sheet.SetCell(At(3), new NumberValue(10));
+        sheet.SetCell(At(100), new NumberValue(20));
+        sheet.SetCell(At(101), new NumberValue(1000));
+        var range = new GridRange(At(1), At(100));
+        var above = QuickAnalysisConditionalPreview.Create(
+            QuickAnalysisPreviewVisualKind.Highlight, sheet, range, QuickAnalysisConditionalFormatCommand.AboveAverage)!;
+        var below = QuickAnalysisConditionalPreview.Create(
+            QuickAnalysisPreviewVisualKind.Highlight, sheet, range, QuickAnalysisConditionalFormatCommand.BelowAverage)!;
+        above.Evaluate(new NumberValue(20)).HighlightMatches.Should().BeTrue();
+        above.Evaluate(new NumberValue(10)).HighlightMatches.Should().BeFalse();
+        below.Evaluate(new NumberValue(0)).HighlightMatches.Should().BeTrue();
+        below.Evaluate(new NumberValue(10)).HighlightMatches.Should().BeFalse();
+        below.Evaluate(new TextValue("ignore")).HighlightMatches.Should().BeFalse();
+        below.Evaluate(BlankValue.Instance).HighlightMatches.Should().BeFalse();
+    }
+
 }
