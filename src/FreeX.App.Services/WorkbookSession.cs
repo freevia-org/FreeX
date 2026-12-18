@@ -5197,6 +5197,9 @@ public sealed partial class WorkbookSession : IDisposable
         // Hyperlink" item clears every disjoint area of a Ctrl+click multi-area selection, matching
         // Excel and the WPF host's TryExecuteRepeatableCurrentSelectionRangesCommand
         // (R128-cellscmds-multiarea-clear-2).
+        if (AuthorizeHyperlinkRemoval() is { } protectionFailure)
+            return protectionFailure;
+
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
@@ -5227,6 +5230,9 @@ public sealed partial class WorkbookSession : IDisposable
         // calls this method) clears every disjoint area of a Ctrl+click multi-area selection, matching
         // Excel and the WPF host's ClearHyperlinksMenuItem_Click/
         // TryExecuteRepeatableCurrentSelectionRangesCommand (R128-cellscmds-multiarea-clear-2).
+        if (AuthorizeHyperlinkRemoval() is { } protectionFailure)
+            return protectionFailure;
+
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
@@ -5252,6 +5258,8 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(plan);
 
         var range = SelectedRange;
+        if (AuthorizeHyperlinkInsertion(range.Start) is { } protectionFailure)
+            return protectionFailure;
         var metadata = new HyperlinkMetadata(plan.LinkType, plan.ScreenTip, plan.Bookmark);
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,

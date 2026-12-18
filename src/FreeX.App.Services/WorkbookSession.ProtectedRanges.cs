@@ -91,6 +91,32 @@ public sealed partial class WorkbookSession
         return null;
     }
 
+    private WorkbookCellEditResult? AuthorizeHyperlinkRemoval()
+    {
+        if (AllowEditRangePasswordResolver is null)
+            return null;
+
+        var areas = GetSelectionSizingRanges();
+        var targets = CurrentGroupedEditSheetIds().Select(Workbook.GetSheet)
+            .Where(sheet => sheet is not null)
+            .SelectMany(sheet => sheet!.Hyperlinks.Keys.Where(address =>
+                areas.Any(area => RemapRangeToSheet(area, sheet.Id).Contains(address))))
+            .Distinct()
+            .Select(address => new GridRange(address, address));
+        return AuthorizeProtectedEdit(targets, grouped: false);
+    }
+
+    public WorkbookCellEditResult? AuthorizeHyperlinkInsertion(CellAddress address)
+    {
+        // A range password cannot grant the sheet's Insert Hyperlinks permission.
+        if (CurrentGroupedEditSheetIds().Select(Workbook.GetSheet).Any(sheet =>
+                sheet is { IsProtected: true } &&
+                !sheet.ProtectionPermissions.Contains(SheetProtectionPermission.InsertHyperlinks)))
+            return null;
+
+        return AuthorizeProtectedEdit([new GridRange(address, address)]);
+    }
+
     private static IEnumerable<GridRange> GetFlashFillTargets(Sheet sheet, FlashFillCommandPlan plan)
     {
         for (var row = plan.StartRow; row <= plan.EndRow; row++)
