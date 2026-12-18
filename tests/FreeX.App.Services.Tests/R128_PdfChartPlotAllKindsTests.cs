@@ -1353,13 +1353,6 @@ public sealed class R128_PdfChartPlotAllKindsTests
 
     private static string FindRepositoryFile(string relativePath)
     {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            var candidate = Path.Combine(directory.FullName, relativePath);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-
-        throw new FileNotFoundException($"Could not find repository fixture '{relativePath}'.");
+        return TestWorkspaceFileLocator.Find(relativePath);
     }
 }

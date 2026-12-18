@@ -173,6 +173,9 @@ public sealed class R101_DrawingChartHyperlinkPatchSafetyGuardTests
     // of it was reviewed.)
     private static readonly (string FileName, Regex RhsPattern)[] AnchoredReviewedExemptions =
     [
+        // InsertPictureCommand initializes a new picture. The picture's identity and hyperlink
+        // are both included in the drawing fingerprint, forcing a full save after insertion.
+        ("PictureCommands.cs", new Regex(@"^hyperlink$", RegexOptions.Compiled)),
         // R106-drawing-object-hyperlink-duplicate-rebase (see audit note above): DuplicateSheetDrawingCloner
         // is the only file that legitimately computes a rebased same-sheet hyperlink target this way.
         ("DuplicateSheetDrawingCloner.cs", AllowedRewriteSameSheetHyperlinkTargetRhs),

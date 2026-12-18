@@ -398,8 +398,24 @@ public static partial class XlsxChartPartReader
 
         if (ranges.Count == 0)
         {
-            chart = new ChartModel();
-            return false;
+            // A chart can contain full-column formulas without caches, or only series
+            // titles. Retain the series metadata and use a bounded placeholder until
+            // the source formulas can be resolved by the host.
+            var titles = allBarSeriesElements.Select(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "tx"))
+                .Where(formula => formula is not null)
+                .Select(formula => XlsxChartSeriesRangeReader.TryParseFormulaRange(formula!, sheetId, sheetNameResolver, out var title)
+                    ? (GridRange?)title : null)
+                .Where(range => range.HasValue && range.Value.End.Row < CellAddress.MaxRow)
+                .Select(range => range!.Value).ToList();
+            if (titles.Count == 0)
+            {
+                chart = new ChartModel();
+                return false;
+            }
+            ranges.AddRange(titles.Select(title => new GridRange(
+                hasCategoryRange && title.Start.Col > 1 ? title.Start with { Col = title.Start.Col - 1 } : title.Start,
+                title.End with { Row = title.End.Row + 1 })));
+            hasTitleRange = true;
         }
 
         result.SecondaryAxisSeriesIndexes = result.SecondaryAxisSeriesIndexes

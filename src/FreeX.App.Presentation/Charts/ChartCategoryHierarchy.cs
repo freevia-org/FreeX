@@ -2,6 +2,7 @@ using System.Globalization;
 using System.IO;
 using System.Xml;
 using System.Xml.Linq;
+using Free.Shared.Opc;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Charts;
@@ -19,12 +20,7 @@ internal static class ChartCategoryHierarchy
     {
         if (string.IsNullOrWhiteSpace(rawXml) || rawXml.Length > 4_000_000)
             return null;
-        using var reader = XmlReader.Create(new StringReader(rawXml), new XmlReaderSettings
-        {
-            DtdProcessing = DtdProcessing.Prohibit,
-            XmlResolver = null,
-            MaxCharactersInDocument = 4_000_000
-        });
+        using var reader = XmlReader.Create(new StringReader(rawXml), SecureXmlReaderSettings.Create(4_000_000));
         return XElement.Load(reader);
     }
 

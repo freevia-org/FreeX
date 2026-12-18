@@ -2622,10 +2622,13 @@ public partial class FileAdapterSmokeTests
 
         using var document = JsonDocument.Parse(ms);
         var sparklines = document.RootElement.GetProperty("Sheets")[0].GetProperty("Sparklines");
-        sparklines.GetArrayLength().Should().Be(1);
+        sparklines.GetArrayLength().Should().Be(2);
         sparklines[0].GetProperty("Kind").GetInt32().Should().Be((int)SparklineKind.Line);
         sparklines[0].GetProperty("DataRange").GetString().Should().Be("A1:C1");
         sparklines[0].GetProperty("Location").GetString().Should().Be("D1");
+        sparklines[1].GetProperty("Kind").GetInt32().Should().Be((int)SparklineKind.Column);
+        sparklines[1].GetProperty("DataRangeSheetName").GetString().Should().Be("Other");
+        sparklines[1].GetProperty("Location").GetString().Should().Be("D3");
     }
 
     [Fact]
