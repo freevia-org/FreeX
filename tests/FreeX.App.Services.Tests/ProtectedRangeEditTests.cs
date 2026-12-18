@@ -1,3 +1,4 @@
+using FreeX.App.Presentation.QuickAnalysis;
 using FluentAssertions;
 using FreeX.Core.Commands;
 using FreeX.Core.IO;
@@ -56,6 +57,55 @@ public sealed class ProtectedRangeEditTests
         session.UndoLastEdit().Success.Should().BeTrue();
         first.GetValue(1, 1).Should().Be(new TextValue("needle"));
         second.GetValue(1, 1).Should().Be(new TextValue("needle"));
+    }
+
+    [Theory]
+    [InlineData("total.sum", "C1:C2", "G5:G6", "SUM(A1:B1)")]
+    [InlineData("total.sum.row", "A3:B3", "E7:F7", "SUM(A1:A2)")]
+    public void QuickAnalysisTotals_UnlocksOnlyDestinationsBeforeEditing(
+        string itemId, string firstDestination, string secondDestination, string formula)
+    {
+        using var session = new WorkbookSessionFactory().CreateNew(240, 320);
+        var sheet = session.ActiveSheet;
+        var first = GridRange.Parse("A1:B2", sheet.Id);
+        var second = GridRange.Parse("E5:F6", sheet.Id);
+        var sourcePasswordRange = first;
+        var firstTarget = GridRange.Parse(firstDestination, sheet.Id);
+        var secondTarget = GridRange.Parse(secondDestination, sheet.Id);
+        sheet.IsProtected = true;
+        foreach (var (range, password) in new[] { (sourcePasswordRange, "source"), (firstTarget, "first"), (secondTarget, "second") })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash(password);
+        }
+        foreach (var address in first.AllCells().Concat(second.AllCells()))
+            sheet.SetCell(address, new NumberValue(1));
+        session.SelectRanges(first, [first, second]);
+
+        var plan = new QuickAnalysisShellSession().PlanOpen(sheet, first, QuickAnalysisShellCapabilities.DialogBacked);
+        var operation = QuickAnalysisHostOperationPlanner.Plan(plan.ShellPlan.AllItems().Single(item => item.Id == itemId));
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) =>
+        {
+            prompts.Add(range);
+            return range == firstTarget ? "first" : null;
+        };
+        var canceled = session.ExecuteQuickAnalysisTotal(operation);
+        canceled.Success.Should().BeFalse();
+        prompts.Should().Equal(firstTarget, secondTarget);
+        sheet.GetCell(firstTarget.Start).Should().BeNull();
+        session.CanUndo.Should().BeFalse();
+
+        session.AllowEditRangePasswordResolver = (_, range) =>
+        {
+            range.Should().Be(secondTarget);
+            return "second";
+        };
+        var result = session.ExecuteQuickAnalysisTotal(operation);
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        sheet.GetCell(firstTarget.Start)!.FormulaText.Should().Be(formula);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetCell(firstTarget.Start).Should().BeNull();
     }
 
     [Fact]
