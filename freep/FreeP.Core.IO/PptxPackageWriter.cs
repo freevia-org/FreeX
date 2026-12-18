@@ -3364,14 +3364,15 @@ public static class PptxPackageWriter
             switch (seg.Kind)
             {
                 case MotionPathSegmentKind.Move:
-                    sb.Append(System.FormattableString.Invariant($"M {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"M {FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Line:
-                    sb.Append(System.FormattableString.Invariant($"L {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"L {FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Cubic:
-                    sb.Append(System.FormattableString.Invariant(
-                        $"C {seg.X1:F6} {seg.Y1:F6} {seg.X2:F6} {seg.Y2:F6} {seg.X:F6} {seg.Y:F6} "));
+                    sb.Append($"C {FormatMotionCoordinate(seg.X1)} {FormatMotionCoordinate(seg.Y1)} " +
+                        $"{FormatMotionCoordinate(seg.X2)} {FormatMotionCoordinate(seg.Y2)} " +
+                        $"{FormatMotionCoordinate(seg.X)} {FormatMotionCoordinate(seg.Y)} ");
                     break;
                 case MotionPathSegmentKind.Close:
                     sb.Append("Z ");
@@ -3379,6 +3380,31 @@ public static class PptxPackageWriter
             }
         }
         return sb.Append('E').ToString();
+    }
+
+    private static string FormatMotionCoordinate(double value)
+    {
+        if (!double.IsFinite(value))
+            return "0";
+
+        var text = value.ToString("R", System.Globalization.CultureInfo.InvariantCulture);
+        var exponentIndex = text.IndexOf('E');
+        if (exponentIndex < 0)
+            return text;
+
+        // Expand round-trip scientific notation to decimal path coordinates.
+        var mantissa = text[..exponentIndex];
+        var exponent = int.Parse(text[(exponentIndex + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+        var sign = mantissa.StartsWith('-') ? "-" : "";
+        mantissa = mantissa.TrimStart('-');
+        var point = mantissa.IndexOf('.');
+        var decimalPosition = (point < 0 ? mantissa.Length : point) + exponent;
+        var digits = mantissa.Replace(".", "");
+        if (decimalPosition <= 0)
+            return sign + "0." + new string('0', -decimalPosition) + digits;
+        if (decimalPosition >= digits.Length)
+            return sign + digits + new string('0', decimalPosition - digits.Length);
+        return sign + digits.Insert(decimalPosition, ".");
     }
 
     private static void AddRepeatAttributes(List<object> attributes, ShapeAnimation animation)

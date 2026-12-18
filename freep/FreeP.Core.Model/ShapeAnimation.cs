@@ -298,41 +298,57 @@ public sealed class MotionPath
         if (move is null)
             return;
 
-        var drawable = source
-            .Where(segment => segment.Kind is MotionPathSegmentKind.Line or MotionPathSegmentKind.Cubic)
-            .ToList();
-        var endX = drawable.Count == 0 ? move.X : drawable[^1].X;
-        var endY = drawable.Count == 0 ? move.Y : drawable[^1].Y;
-        destination.Add(MotionPathSegment.MoveTo(endX, endY));
-
-        var points = new List<(double X, double Y)> { (move.X, move.Y) };
-        foreach (var segment in drawable)
+        var drawable = new List<MotionPathSegment>();
+        var start = (move.X, move.Y);
+        foreach (var segment in source.Skip(1))
         {
-            points.Add((segment.X, segment.Y));
-        }
-
-        for (var index = drawable.Count - 1; index >= 0; index--)
-        {
-            var segment = drawable[index];
-            var previous = points[index];
-            if (segment.Kind == MotionPathSegmentKind.Line)
+            if (segment.Kind == MotionPathSegmentKind.Close)
             {
-                destination.Add(MotionPathSegment.LineTo(previous.X, previous.Y));
+                AppendContour(true);
+                drawable.Clear();
             }
-            else
+            else if (segment.Kind is MotionPathSegmentKind.Line or MotionPathSegmentKind.Cubic)
             {
-                destination.Add(MotionPathSegment.CubicTo(
-                    segment.X2,
-                    segment.Y2,
-                    segment.X1,
-                    segment.Y1,
-                    previous.X,
-                    previous.Y));
+                drawable.Add(segment);
             }
         }
 
-        if (source[^1].Kind == MotionPathSegmentKind.Close)
-            destination.Add(MotionPathSegment.Close());
+        if (drawable.Count > 0 || source.Count == 1)
+            AppendContour(false);
+
+        void AppendContour(bool closed)
+        {
+            var end = drawable.Count == 0 ? start : (drawable[^1].X, drawable[^1].Y);
+            destination.Add(closed
+                ? MotionPathSegment.MoveTo(start.X, start.Y)
+                : MotionPathSegment.MoveTo(end.X, end.Y));
+            // Reverse the implicit closing edge before reversing the explicit segments.
+            if (closed && end != start)
+                destination.Add(MotionPathSegment.LineTo(end.X, end.Y));
+
+            for (var index = drawable.Count - 1; index >= 0; index--)
+            {
+                var segment = drawable[index];
+                var previous = index == 0 ? start : (drawable[index - 1].X, drawable[index - 1].Y);
+                if (segment.Kind == MotionPathSegmentKind.Line)
+                {
+                    destination.Add(MotionPathSegment.LineTo(previous.X, previous.Y));
+                }
+                else
+                {
+                    destination.Add(MotionPathSegment.CubicTo(
+                        segment.X2,
+                        segment.Y2,
+                        segment.X1,
+                        segment.Y1,
+                        previous.X,
+                        previous.Y));
+                }
+            }
+
+            if (closed)
+                destination.Add(MotionPathSegment.Close());
+        }
     }
 }
 

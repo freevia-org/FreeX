@@ -6,6 +6,69 @@ namespace FreeP.App.Compositor.Tests;
 
 public sealed class MotionPathGrammarTests
 {
+    [Fact]
+    public void Reverse_ClosedContourKeepsAnchorAndReversesClosingEdgeAndCurve()
+    {
+        var path = new MotionPath();
+        path.Segments.Add(MotionPathSegment.MoveTo(0.1, 0.2));
+        path.Segments.Add(MotionPathSegment.CubicTo(0.2, 0.6, 0.6, 0.7, 0.8, 0.3));
+        path.Segments.Add(MotionPathSegment.Close());
+        var reversed = MotionPath.ReversedClone(path);
+        reversed.Segments.Select(s => s.Kind).Should().Equal(
+            MotionPathSegmentKind.Move, MotionPathSegmentKind.Line,
+            MotionPathSegmentKind.Cubic, MotionPathSegmentKind.Close);
+        reversed.Segments[0].X.Should().Be(0.1);
+        reversed.Segments[0].Y.Should().Be(0.2);
+        reversed.Segments[1].X.Should().Be(0.8);
+        reversed.Segments[2].X1.Should().Be(0.6);
+        reversed.Segments[2].Y1.Should().Be(0.7);
+        reversed.Segments[2].X2.Should().Be(0.2);
+        reversed.Segments[2].Y2.Should().Be(0.6);
+        foreach (var t in new[] { 0d, 0.2, 0.5, 0.8, 1d })
+        {
+            var forward = MotionPathEvaluator.Sample(path, 1 - t);
+            var backward = MotionPathEvaluator.Sample(reversed, t);
+            backward.dx.Should().BeApproximately(forward.dx, 1e-5);
+            backward.dy.Should().BeApproximately(forward.dy, 1e-5);
+        }
+    }
+
+    [Fact]
+    public void Reverse_IntermediateClosePreservesFollowingAndSeparateOpenContours()
+    {
+        var path = new MotionPath();
+        path.Segments.Add(MotionPathSegment.MoveTo(0, 0));
+        path.Segments.Add(MotionPathSegment.LineTo(1, 0));
+        path.Segments.Add(MotionPathSegment.Close());
+        path.Segments.Add(MotionPathSegment.LineTo(0, 1));
+        path.Segments.Add(MotionPathSegment.MoveTo(2, 2));
+        path.Segments.Add(MotionPathSegment.LineTo(3, 2));
+        var reversed = MotionPath.ReversedClone(path);
+        reversed.Segments.Select(s => s.Kind).Should().Equal(
+            MotionPathSegmentKind.Move, MotionPathSegmentKind.Line, MotionPathSegmentKind.Line,
+            MotionPathSegmentKind.Close, MotionPathSegmentKind.Move, MotionPathSegmentKind.Line,
+            MotionPathSegmentKind.Move, MotionPathSegmentKind.Line);
+        reversed.Segments[4].Y.Should().Be(1);
+        reversed.Segments[5].Y.Should().Be(0);
+        reversed.Segments[6].X.Should().Be(3);
+        reversed.Segments[7].X.Should().Be(2);
+    }
+
+    [Fact]
+    public void RoundTrip_PreservesTinySignedCoordinatesAndCubicControls()
+    {
+        using var source = CreatePackage("M 0 0 C 0.0000000123 -0.0000000045 0.0000000678 0 0.00000009 0 E");
+        var presentation = PptxPackageReader.Read(source);
+        using var output = new MemoryStream();
+        PptxPackageWriter.Write(presentation, output);
+        output.Position = 0;
+        var curve = PptxPackageReader.Read(output).Slides[0].Animations.Single().Motion!.Segments[1];
+        curve.X1.Should().Be(0.0000000123);
+        curve.Y1.Should().Be(-0.0000000045);
+        curve.X2.Should().Be(0.0000000678);
+        curve.X.Should().Be(0.00000009);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

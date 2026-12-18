@@ -2892,7 +2892,7 @@ public sealed class Shape3dAndMotionRegressionTests
     public void U4_ParseMotionPath_PackedString_TwoSegments()
     {
         // "M0 0 L.5 0 E" — command letter glued to first number (packed PowerPoint format).
-        // Should parse to: MoveTo(0,0), LineTo(0.5,0), Close — 3 segments.
+        // E terminates the path without closing it.
         var pres = Presentation.CreateEmpty();
         var slide = pres.Slides[0];
         slide.Shapes.Add(new SlideShape
