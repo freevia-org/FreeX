@@ -4268,6 +4268,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("enabled ? \"MainLoc_UnderlinedStatusFormat\" : \"MainLoc_RemovedUnderlineStatusFormat\",");
         source.Should().Contain("var textDecorations = BuildTextDecorations(style);");
         source.Should().Contain("if (!style.AccountingUnderline && (style.Underline || style.DoubleUnderline))");
+        source.Should().Contain("AccountingUnderlineLayout.Plan(");
         source.Should().Contain("textBlock.TextDecorations = textDecorations;");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "ToggleUnderline", "WorkbookShortcutKey.U", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "ToggleUnderline", "WorkbookShortcutKey.D4", "FreeKeyModifiers.Control");
@@ -4297,6 +4298,7 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("var textDecorations = BuildTextDecorations(style);");
         source.Should().Contain("private const double DoubleUnderlineSecondStrokeOffset = 2;");
         source.Should().Contain("if (!style.AccountingUnderline && (style.Underline || style.DoubleUnderline))");
+        source.Should().Contain("new LayoutRect(0, 0, cellWidth, cellHeight), style.DoubleUnderline, zoomFactor");
         source.Should().Contain("if (style.DoubleUnderline)");
         source.Should().Contain("Location = TextDecorationLocation.Underline,");
         source.Should().Contain("StrokeThickness = 1,");

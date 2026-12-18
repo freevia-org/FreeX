@@ -1043,7 +1043,14 @@ public sealed class AvaloniaChartRenderer
         // WPF renderer represents that format as a LineSeries with MarkerType.None; mirror that
         // here instead of drawing the default circle markers over each vertex.
         if (!isFilledRadar)
-            AddMarkers(canvas, series.Points, series.SeriesIndex, SeriesFill(series.SeriesIndex), stroke, format?.MarkerStyle ?? ChartMarkerStyle.Circle);
+        {
+            // The final vertex closes the outline by repeating the first point. It has no
+            // corresponding data point and must not paint a second marker at that location.
+            var markerPoints = series.Points.Count > 1 && series.Points[0].Position == series.Points[^1].Position
+                ? series.Points.Take(series.Points.Count - 1).ToArray()
+                : series.Points;
+            AddMarkers(canvas, markerPoints, series.SeriesIndex, SeriesFill(series.SeriesIndex), stroke, format?.MarkerStyle ?? ChartMarkerStyle.Circle);
+        }
     }
 
     private void RenderStock(Canvas canvas, SeriesLayout series)

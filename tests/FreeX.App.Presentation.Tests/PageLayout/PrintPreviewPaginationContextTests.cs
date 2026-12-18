@@ -1,5 +1,6 @@
 using FluentAssertions;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.App.Presentation.Sparklines;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.Tests.Charts;
 using FreeX.Core.Model;
@@ -32,6 +33,41 @@ public sealed class PrintPreviewPaginationContextTests
         layout.FooterRuns.Select(run => run.Text).Should().ContainSingle("Page 1 of 1");
         var painting = context.BuildPainting(0)!;
         painting.PageBounds.Width.Should().BeGreaterThan(painting.PageBounds.Height);
+    }
+
+    [Theory]
+    [InlineData(SparklineKind.Column, false)]
+    [InlineData(SparklineKind.Column, true)]
+    [InlineData(SparklineKind.WinLoss, false)]
+    [InlineData(SparklineKind.WinLoss, true)]
+    public void ColumnSparklinePreviewHonorsDateSpacingAndDirection(SparklineKind kind, bool rightToLeft)
+    {
+        var (workbook, sheet) = CreateBook();
+        sheet.PrintArea = GridRange.Parse("A1:D2", sheet.Id);
+        double[] values = [2, 4, 3];
+        double[] dates = [1, 2, 10];
+        for (var index = 0; index < values.Length; index++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, 1, (uint)index + 1), new NumberValue(values[index]));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, (uint)index + 1), new NumberValue(dates[index]));
+        }
+        var color = new CellColor(12, 34, 56);
+        var sparkline = new SparklineModel
+        {
+            Kind = kind, DataRange = GridRange.Parse("A1:C1", sheet.Id),
+            DateAxisRange = GridRange.Parse("A2:C2", sheet.Id), Location = CellAddress.Parse("D1", sheet.Id),
+            RightToLeft = rightToLeft, SeriesColor = color
+        };
+        sheet.Sparklines.Add(sparkline);
+
+        PrintPreviewPaginationContext.TryCreate(workbook, sheet, Measurer, out var context).Should().BeTrue();
+        var block = context.BuildPage(0)!.Sparklines.Single();
+        var expected = SparklineLayoutEngine.CalculateColumnLayout(sparkline, values, block.Bounds,
+            block.AxisScale.MaximumAbsolute, dates).Bars.Select(bar => bar.Rect).ToArray();
+        var actual = context.BuildPainting(0)!.Instructions
+            .Where(item => item.Kind == PrintPreviewPaintKind.Rectangle && item.Fill == PresentationRgb.FromCellColor(color))
+            .Select(item => new LayoutRect(item.Left, item.Top, item.Width, item.Height)).ToArray();
+        actual.Should().Equal(expected);
     }
 
     [Fact]

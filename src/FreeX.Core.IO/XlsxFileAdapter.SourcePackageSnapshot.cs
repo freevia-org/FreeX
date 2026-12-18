@@ -246,6 +246,8 @@ public sealed partial class XlsxFileAdapter
         WriteFingerprintNumber(stream, textBox.AnchorOffsetY);
         WriteFingerprintToken(stream, "\t");
         WriteFingerprintString(stream, textBox.Text);
+        WriteFingerprintNumber(stream, textBox.SourceTextEdits.Count);
+        foreach (var edit in textBox.SourceTextEdits) WriteFingerprintString(stream, edit);
         WriteFingerprintString(stream, textBox.Title);
         WriteFingerprintString(stream, textBox.AltText);
         WriteFingerprintNumber(stream, textBox.Width);
@@ -355,6 +357,7 @@ public sealed partial class XlsxFileAdapter
         // picture, text box or chart) left the fingerprint identical and took the source-copy path,
         // which replays the original package bytes and silently discards the edit.
         WriteDrawingObjectHyperlinkModelFingerprint(workbook, stream);
+        WriteTextBoxEditFingerprint(workbook, stream);
         WriteOleObjectFingerprint(workbook, stream);
         stream.Flush();
         cryptoStream.FlushFinalBlock();
@@ -408,6 +411,20 @@ public sealed partial class XlsxFileAdapter
             WriteFingerprintToken(stream, ";");
             foreach (var shape in sheet.DrawingShapes)
                 WriteDrawingObjectHyperlinkFingerprint(stream, shape.Hyperlink);
+        }
+    }
+
+    private static void WriteTextBoxEditFingerprint(Workbook workbook, Stream stream)
+    {
+        WriteFingerprintToken(stream, "\nfreex-textbox-edit-fingerprint-v1\n");
+        foreach (var sheet in workbook.Sheets)
+        {
+            WriteFingerprintString(stream, sheet.Name);
+            foreach (var textBox in sheet.TextBoxes)
+            {
+                WriteFingerprintNumber(stream, textBox.SourceTextEdits.Count);
+                foreach (var edit in textBox.SourceTextEdits) WriteFingerprintString(stream, edit);
+            }
         }
     }
 
