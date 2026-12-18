@@ -4572,6 +4572,19 @@ public sealed partial class MainWindow : Window
     private void UpdateStatus(DocumentView? source = null)
     {
         var editor = source ?? ResolveActiveDocumentEditor();
+        var historyEditor = ResolveHistoryDocumentEditor();
+        foreach (var button in _quickAccessButtons)
+        {
+            switch (global::Avalonia.Automation.AutomationProperties.GetAutomationId(button))
+            {
+                case SisterQuickAccessToolbarCatalog.UndoCommandId:
+                    button.IsEnabled = historyEditor.CanUndo;
+                    break;
+                case SisterQuickAccessToolbarCatalog.RedoCommandId:
+                    button.IsEnabled = historyEditor.CanRedo;
+                    break;
+            }
+        }
         var (currentSection, totalSections) = editor.SectionInfo();
         var plan = _editorInteraction.BuildStatus(new FreeWEditorStatusContext(
             editor.Document,
