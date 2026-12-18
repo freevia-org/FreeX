@@ -1412,15 +1412,6 @@ public sealed class R128_PdfChartPlotAllKindsTests
         sheet.SetCell(new CellAddress(sheet.Id, 4, 2), new NumberValue(11));
     }
 
-    private static string FindRepositoryFile(string relativePath)
-    {
-        for (var directory = new DirectoryInfo(AppContext.BaseDirectory); directory is not null; directory = directory.Parent)
-        {
-            var candidate = Path.Combine(directory.FullName, relativePath);
-            if (File.Exists(candidate))
-                return candidate;
-        }
-
-        throw new FileNotFoundException($"Could not find repository fixture '{relativePath}'.");
-    }
+    private static string FindRepositoryFile(string relativePath) =>
+        TestWorkspaceFileLocator.FindFromWorkspaceRoot(relativePath.Split('/', StringSplitOptions.RemoveEmptyEntries));
 }
