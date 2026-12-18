@@ -343,9 +343,15 @@ public static class PagePrintTextPlanner
 
     public static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue)
     {
-        if (!IsErrorDisplayText(displayText))
-            return displayText;
+        return IsErrorDisplayText(displayText) ? ApplyPrintedErrorPolicy(displayText, printErrorValue) : displayText;
+    }
 
+    /// <summary>Applies print error settings only to actual error values, preserving text that resembles an error.</summary>
+    public static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue, ScalarValue? value) =>
+        value is ErrorValue ? ApplyPrintedErrorPolicy(displayText, printErrorValue) : displayText;
+
+    private static string ApplyPrintedErrorPolicy(string displayText, WorksheetPrintErrorValue printErrorValue)
+    {
         return printErrorValue switch
         {
             WorksheetPrintErrorValue.Blank => "",
