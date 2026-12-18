@@ -581,3 +581,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Quick Analysis Sum (column) and Average (column) now preview and insert a total row beneath each selected area. The command preserves undo and rejects overlapping destinations. Sheet-edge suggestions respect the available output direction. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: Quick Analysis totals now request protected-range passwords for destination cells before writing. Both output directions and canceled multi-area operations are covered. Source cells remain read-only. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-18: Stock-chart drop lines render from the visible price-axis zero baseline in Avalonia and PDF, including secondary price axes on volume charts. PDF exports also preserve authored high-low line styles. Focused checks cover line styles and axis selection. Native comparison remains open. No WPF tests ran.
