@@ -88,6 +88,7 @@ public readonly record struct PrintPreviewPaintInstruction(
 {
     public PageShapeBlock? ShapeBlock { get; init; }
     public PagePictureBlock? PictureBlock { get; init; }
+    public PageOleObjectBlock? OleObjectBlock { get; init; }
     public PageTextBoxBlock? TextBoxBlock { get; init; }
     public LayoutRect ShapeClip { get; init; }
     public PageChartBlock? ChartBlock { get; init; }
@@ -419,6 +420,7 @@ public static class PrintPreviewInstructionBuilder
         var shapes = layout.Shapes.ToDictionary(item => item.Id);
         var charts = layout.Charts.ToDictionary(item => item.Id);
         var pictures = layout.Pictures.ToDictionary(item => item.Id);
+        var oleObjects = layout.OleObjects.ToDictionary(item => item.Id);
         var textBoxes = layout.TextBoxes.ToDictionary(item => item.Id);
         foreach (var entry in layout.GetDrawingOrder())
         {
@@ -475,6 +477,11 @@ public static class PrintPreviewInstructionBuilder
                             instructions.Add(text);
                         }
                     }
+                    break;
+                case SelectionPaneObjectKind.OleObject when oleObjects.TryGetValue(entry.Id, out var ole):
+                    // Cached OLE previews share the image paint path and retain their page clip.
+                    instructions.Add(PrintPreviewPaintInstruction.Image(ole.Bounds, [], "application/x-ole-preview")
+                        with { OleObjectBlock = ole, Clip = ole.BodyClip });
                     break;
                 case SelectionPaneObjectKind.Picture when pictures.TryGetValue(entry.Id, out var picture):
                     var pictureInstruction = picture.CellRangeSnapshot is { } snapshot

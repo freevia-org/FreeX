@@ -22,6 +22,34 @@ public sealed class PrintPreviewPictureInstructionTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Fact]
+    public Task OlePreviewClipsTheCachedVisualToThePrintableBody()
+    {
+        var model = new OleObjectModel { FileName = "report.docx" };
+        var clip = new LayoutRect(20, 30, 150, 100);
+        var block = new PageOleObjectBlock(model.Id, new LayoutRect(-40, 30, 300, 100), model) { BodyClip = clip };
+        var layout = new PageContentLayout(1, new LayoutRect(0, 0, 200, 150), clip, clip,
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [],
+            TextBoxes: [], HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []) { OleObjects = [block] };
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+            var layer = canvas.Children.OfType<Canvas>().Single();
+            layer.ClipToBounds.Should().BeTrue();
+            layer.Width.Should().Be(150);
+            Canvas.GetLeft(layer).Should().Be(20);
+            var visual = layer.Children.Single();
+            visual.GetType().Name.Should().Be("OleObjectPreviewVisual");
+            Canvas.GetLeft(visual).Should().Be(-60);
+            visual.Width.Should().Be(300);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task ChartPreviewClipsTheFullVisualToThePrintableBody()
     {
         var workbook = new Workbook("Chart clip");
