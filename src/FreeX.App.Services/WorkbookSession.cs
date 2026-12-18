@@ -4786,6 +4786,10 @@ public sealed partial class WorkbookSession : IDisposable
         // GetSinglePasteDestinationRange) instead of only ever filling the selection's top-left
         // cell (R36-commands-paste-special-4-2).
         var destinationRange = GetSinglePasteDestinationRange(destination);
+        var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+        if (AuthorizePaste([destinationRange], pasteSize.RowCount, pasteSize.ColCount) is { } protectionFailure)
+            return protectionFailure;
+
         var command = CreatePasteLinkCommand(
             internalClipboard,
             sourceSheet.Name,
@@ -4799,7 +4803,6 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulEditResult(result, destination);
-        var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
         if (destinationRange.RowCount > pasteSize.RowCount || destinationRange.ColCount > pasteSize.ColCount)
         {
             pasteSize = (
