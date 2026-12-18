@@ -9,7 +9,7 @@ namespace FreeX.App.Services;
 public static class EmbeddedObjectInsertion
 {
     public static InsertOleObjectCommand Create(Sheet sheet, CellAddress cell, string name, string path, byte[] bytes,
-        byte[]? previewPng = null, PictureInsertionSize? previewSize = null)
+        byte[]? previewPng = null, PictureInsertionSize? previewSize = null, bool displayAsIcon = false)
     {
         var from = new DrawingAnchorPoint(cell.Col - 1, 0, cell.Row - 1, 0);
         // Place the preview within the sheet grid using the current column and row dimensions.
@@ -36,7 +36,7 @@ public static class EmbeddedObjectInsertion
         var to = new DrawingAnchorPoint(col, (long)(width * 9525), row, (long)(height * 9525));
         return new InsertOleObjectCommand(sheet.Id, cell, new DrawingAnchorRange(from, to), name,
             OlePackagePayloadBuilder.Create(name, path, bytes), validSize ? previewPng! : CreateIcon(),
-            displayAsIcon: !validSize);
+            displayAsIcon: !validSize || displayAsIcon);
     }
 
     private static byte[] CreateIcon()
