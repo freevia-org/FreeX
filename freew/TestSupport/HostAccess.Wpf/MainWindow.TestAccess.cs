@@ -64,6 +64,8 @@ public sealed partial class MainWindow
         _documentNotesPaneSession.State;
     internal void OpenNotesPaneAtNoteForTests(bool footnote, int id) => OpenNotesPaneAtNote(footnote, id);
     internal bool ApplyPendingNoteEditForTests() => ApplyPendingNoteEdit();
+    internal bool IsFileDirtyForNotesTest => _file.IsDirty;
+    internal bool SaveNotesCopyForTest(string path) => _file.SaveCopyToPath(path);
     internal void SelectNotesFilterForTests(int index) => _notesFilterBox.SelectedIndex = index;
     internal void ToggleNotesPaneForTests() => ToggleNotesPane();
 

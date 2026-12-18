@@ -503,7 +503,8 @@ public sealed partial class MainWindow : Window
                 ResolveFieldEditor: ResolveFieldCommandEditor));
         if (commands.TryGet("freew.read-aloud", out var readAloudCommand))
             _readAloudCommandLifetime = readAloudCommand as IDisposable;
-        _file = new FileCommands(this, editor, UpdateTitle, _options, messageService: _messageService);
+        _file = new FileCommands(this, editor, UpdateTitle, _options, messageService: _messageService,
+            commitPendingPanes: CommitPendingPaneEdits);
         _applicationCommands = new FreeWApplicationCommandRouter(new FreeWApplicationCommandActions(
             NewDocument: () => _file.New(),
             OpenDocument: () => _file.Open(),
@@ -577,6 +578,7 @@ public sealed partial class MainWindow : Window
             // Save-before-close gate (shared FileLifecyclePlanner). Cancel the close if the user
             // backs out; only stop autosave (which deletes the recovery snapshot) once we commit to
             // closing. Previously FreeW closed without prompting and silently lost unsaved work.
+            CommitPendingPaneEdits();
             if (!_file.ConfirmCloseAllowed())
             {
                 e.Cancel = true;

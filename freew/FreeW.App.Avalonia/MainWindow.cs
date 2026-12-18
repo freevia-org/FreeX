@@ -3379,6 +3379,7 @@ public sealed partial class MainWindow : Window
 
     private void OnWindowClosing(object? sender, WindowClosingEventArgs e)
     {
+        _notesPane.CommitPending();
         _printCancellation?.Cancel();
         StopReadAloud();
 

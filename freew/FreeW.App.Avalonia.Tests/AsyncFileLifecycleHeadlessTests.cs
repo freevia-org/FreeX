@@ -21,6 +21,28 @@ public sealed class AsyncFileLifecycleHeadlessTests : IDisposable
 
     public void Dispose() => _temporaryDirectory.Dispose();
 
+    [Fact]
+    public Task FocusedNoteEdit_MarksDirtyAndSaveCopyWritesCurrentNote() => RunOnUiThread(async () =>
+    {
+        var window = new MainWindow([], new FreeWOptions(),
+            ApplicationOptionsStore<FreeWOptions>.ForPath(Path.Combine(TempDirectory, "settings.json")));
+        var document = TextDocument.CreateEmpty();
+        document.Footnotes[1] = new Footnote(1, "old");
+        window.BodyEditorForNotesTest.LoadDocument(document);
+        var notes = window.NotesPaneForTest;
+        notes.ShowAndSelect(true, 1);
+        notes.CommitPending().Should().BeFalse();
+        notes.SubEditorForTest.SetSelectionRangePublic(0, 0, 0, 3);
+        notes.SubEditorForTest.InsertText("edited");
+        window.BuildBackstageCallbacks().GetIsDirty().Should().BeTrue();
+        var path = Path.Combine(TempDirectory, "copy.docx");
+        (await window.SaveCopyToPathAsync(path)).Should().BeTrue();
+        DocxReader.Read(path).Footnotes[1].PlainText.Should().Be("edited");
+        notes.CommitPending().Should().BeFalse();
+        window.BodyEditorForNotesTest.Undo();
+        document.Footnotes[1].PlainText.Should().Be("old");
+    });
+
     [Theory]
     [InlineData(true, "Ada Lovelace")]
     [InlineData(false, "stale author")]

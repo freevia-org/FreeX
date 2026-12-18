@@ -1,4 +1,6 @@
 using System.Linq;
+using Free.Shared.AppServices;
+using FreeW.Core.IO;
 using FreeW.App.Presentation.Panes;
 using FreeW.Core.Model;
 using Xunit;
@@ -11,6 +13,37 @@ namespace FreeW.App.Host.Tests;
 /// </summary>
 public sealed class NotesPaneWindowWorkflowTests
 {
+    [StaFact]
+    public void FocusedNoteEdit_MarksDirtyAndSaveCopyFlushesOnce()
+    {
+        using var temp = new TestTemporaryDirectory("FreeW.NotesSave-");
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" edited");
+                window.IsFileDirtyForNotesTest.Should().BeTrue();
+                var path = System.IO.Path.Combine(temp.Path, "copy.docx");
+                window.SaveNotesCopyForTest(path).Should().BeTrue();
+                DocxReader.Read(path).Footnotes[1].PlainText.Should().Be("first footnote edited");
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+                body.Undo();
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote");
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
     [StaFact]
     public void Refresh_DoesNotLosePendingEdit_AndProtectedNotesCannotBeChanged()
     {

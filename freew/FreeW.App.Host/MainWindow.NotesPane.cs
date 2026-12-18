@@ -53,8 +53,11 @@ public sealed partial class MainWindow
 
         _notesSubEditor.TextChanged += (_, _) =>
         {
-            if (!_notesEditorLoading)
+            if (!_notesEditorLoading && _documentNotesPaneSession.CanEdit)
+            {
                 _notesPending.Changed();
+                MarkDirtyOutsideBodyUndo();
+            }
         };
         // Leaving the note (back to the body, another note, the ribbon, ...) commits it, the way Word's
         // notes pane has no explicit "apply": the note simply is what was typed.
