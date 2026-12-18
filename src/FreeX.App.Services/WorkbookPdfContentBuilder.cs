@@ -3426,9 +3426,8 @@ public static partial class WorkbookPdfContentBuilder
                 AddMarkerLine(center.X - diagonal, center.Y - diagonal, center.X + diagonal, center.Y + diagonal, pointStrokeThickness);
                 AddMarkerLine(center.X - diagonal, center.Y + diagonal, center.X + diagonal, center.Y - diagonal, pointStrokeThickness);
                 break;
+            // The Windows and Avalonia chart renderers map Excel's Dash marker to a square.
             case ChartMarkerStyle.Dash:
-                AddMarkerLine(center.X - radius, center.Y, center.X + radius, center.Y, pointStrokeThickness);
-                break;
             case ChartMarkerStyle.Square:
                 AddSeriesFillOp(ops, new PdfFillRect(
                     ToPdfX(chartBounds.Left + center.X - radius, scaleX),
