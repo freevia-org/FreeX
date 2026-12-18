@@ -2,6 +2,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -369,12 +370,24 @@ public partial class MainWindow
             caption,
             missingMessage,
             unsupportedMessage,
-            (sheetId, sheet, selectedChartId) => ChartCommandWorkflowPlanner.PlanQuickCommand(
-                sheetId,
-                sheet,
-                selectedChartId,
-                ChartWorkflowTargetPolicy.SelectedOrFirst,
-                command));
+            (sheetId, sheet, selectedChartId) => PlanSelectedChartQuickCommand(
+                sheetId, sheet, selectedChartId, command, SheetGrid.SelectedChartElement));
+
+    internal static ChartLayoutCommandPlan PlanSelectedChartQuickCommand(
+        SheetId sheetId, Sheet? sheet, Guid? selectedChartId,
+        ChartQuickCommandDescriptor command, ChartElementRef? selectedElement)
+    {
+        var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
+            sheetId, sheet, selectedChartId, ChartWorkflowTargetPolicy.SelectedOrFirst, command);
+        if (plan.Chart is not { } chart || selectedChartId != chart.Id ||
+            command.Command is not (ChartQuickCommand.SeriesWidth or ChartQuickCommand.SeriesDash or ChartQuickCommand.SeriesMarkerSize) ||
+            selectedElement is not { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: > 0 } element ||
+            element.SeriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart))
+            return plan;
+
+        return ChartCommandWorkflowPlanner.PlanQuickCommand(
+            sheetId, sheet, selectedChartId, ChartWorkflowTargetPolicy.SelectedOrFirst, command, element.SeriesIndex);
+    }
 
     private bool TryExecuteRepeatableChartLayout(
         string caption,
