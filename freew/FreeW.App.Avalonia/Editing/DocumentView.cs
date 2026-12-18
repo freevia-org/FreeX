@@ -1872,6 +1872,7 @@ public sealed partial class DocumentView : Control
             return;
         var maxOffset = ParaCells(para).Count;
         offset = Math.Clamp(offset, 0, maxOffset);
+        ClearCellBlockSelection();
         _cellCaret = (tableBlockIndex, row, col, paraIdx, offset);
         _cellAnchor = _cellCaret;
         _caret = new DocPosition(tableBlockIndex, FindCellGlyphOffset(tableBlockIndex, row, col, paraIdx, offset));

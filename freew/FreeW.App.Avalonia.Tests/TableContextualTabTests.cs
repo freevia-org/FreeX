@@ -934,6 +934,23 @@ public sealed class TableContextualTabTests
     }
 
     [Fact]
+    public async Task Moving_the_cell_caret_ends_the_previous_table_selection()
+    {
+        await Session.Dispatch(() =>
+        {
+            var (view, index, _) = MakeTableView();
+            view.PlaceCaretInCell(index, 0, 0, 0, 0);
+            view.SelectTableRow();
+            Assert.NotNull(view.SelectedCellRange);
+
+            view.PlaceCaretInCell(index, 2, 1, 0, 0);
+            Assert.Null(view.SelectedCellRange);
+            view.SelectTableRow();
+            Assert.Equal((index, 2, 0, 2, 2), view.SelectedCellRange);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Table_selection_uses_the_logical_start_of_a_merged_cell()
     {
         await Session.Dispatch(() =>
