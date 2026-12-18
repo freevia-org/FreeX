@@ -66,6 +66,9 @@ public partial class App : Application
         // without needing to special-case the raised property.
         SystemParameters.StaticPropertyChanged += OnSystemParametersChanged;
 
+        // Dialog access keys follow the key pressed, not the layout's character (as in Excel).
+        LayoutIndependentAccessKeys.Register();
+
         // Velopack is invoked earlier, from Program.Main, before the WPF Application is created,
         // so install/update/uninstall hooks are serviced before any UI initializes.
         var optionsRuntimeSession = new FreeXOptionsRuntimeSession();

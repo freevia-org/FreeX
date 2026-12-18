@@ -372,9 +372,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     {
         e.Handled = true;
         // Excel's Font Color gallery opens on Automatic, which removes any explicit font color.
-        if (!TryShowColorPicker(
-                "Font Color",
-                _selectedFontColor,
+        if (!TryShowColorPicker("Font Color", _selectedFontColor,
                 allowNoColor: true,
                 out var color,
                 out var themeColor,
