@@ -393,7 +393,9 @@ public static class WorksheetPrintPageContentPlanner
             printed.Comments,
             printed.ThreadedComments,
             renderPlan.Metrics.PageHeight,
-            renderPlan.Metrics.MarginTop).Count;
+            renderPlan.Metrics.MarginTop,
+            renderPlan.Metrics.PageWidth,
+            renderPlan.Metrics.MarginLeft).Count;
     }
 
     public static IReadOnlyList<PrintCommentSummaryPagePlan> BuildCommentSummaryPages(
@@ -408,7 +410,9 @@ public static class WorksheetPrintPageContentPlanner
             printed.Comments,
             printed.ThreadedComments,
             renderPlan.Metrics.PageHeight,
-            renderPlan.Metrics.MarginTop);
+            renderPlan.Metrics.MarginTop,
+            renderPlan.Metrics.PageWidth,
+            renderPlan.Metrics.MarginLeft);
     }
 
     public static double ResolveScaleRatio(
