@@ -1710,27 +1710,35 @@ public static class ChartLayoutEngine
         var legend = LegendLayoutBuilder.Build(request, out var plot);
 
         var (xMin, xMax) = ScatterRange(request, useX: true);
-        var (yMin, yMax) = ScatterRange(request, useX: false);
+        var useSecondary = WantsSecondaryAxis(request);
+        bool IsSecondary(ChartSeriesData series) => ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, series.SeriesIndex);
+        var (yMin, yMax) = ScatterRange(request, useX: false, include: useSecondary ? series => !IsSecondary(series) : null);
 
         // Scatter has no zero-anchored geometry (just plotted points), so both axes auto-fit tight
         // to the actual data extents rather than being forced to include zero -- matching the WPF
         // renderer's plain LinearAxis (no Minimum/Maximum override) for ChartType.Scatter.
         var xScale = CreateXValueAxis(chart, xMin, xMax, plot, AxisSide.Bottom);
         var yScale = CreateYValueAxis(chart, yMin, yMax, plot, AxisSide.Left);
+        var secondaryRange = useSecondary ? ScatterRange(request, useX: false, include: IsSecondary) : (Min: 0.0, Max: 1.0);
+        var secondaryScale = useSecondary
+            ? CreateSecondaryValueAxis(chart, secondaryRange.Min, secondaryRange.Max, plot, AxisSide.Right)
+            : null;
 
         var seriesLayouts = new List<SeriesLayout>(request.Series.Count);
         var dataLabels = new List<DataLabelBox>();
         foreach (var series in request.Series)
         {
+            var onSecondary = useSecondary && IsSecondary(series);
+            var seriesScale = onSecondary ? secondaryScale! : yScale;
             var points = new List<SeriesPoint>();
             for (var i = 0; i < series.Values.Count; i++)
             {
                 if (series.Values[i] is not { } y)
                     continue;
                 var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
-                var pos = new LayoutPoint(xScale.Transform(x), yScale.Transform(y));
+                var pos = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
                 points.Add(new SeriesPoint(i, x, y, pos));
-                AddCartesianDataLabel(request, dataLabels, series, i, y, pos, yScale);
+                AddCartesianDataLabel(request, dataLabels, series, i, y, pos, seriesScale);
             }
 
             var connect = ChartStylePlanner.ScatterConnectsPoints(chart, series.SeriesIndex);
@@ -1738,6 +1746,7 @@ public static class ChartLayoutEngine
             {
                 SeriesIndex = series.SeriesIndex,
                 Name = series.Name,
+                UsesSecondaryAxis = onSecondary,
                 Kind = SeriesGeometryKind.ScatterPoints,
                 Points = points,
                 ConnectPoints = connect,
@@ -1747,9 +1756,9 @@ public static class ChartLayoutEngine
             });
         }
 
-        AddRangeDataLabels(request, dataLabels, seriesLayouts);
-        AttachScatterTrendline(request, seriesLayouts, xScale, yScale, plot.ToRect());
-        AttachScatterErrorBars(request, seriesLayouts, xScale, yScale);
+        AddRangeDataLabels(request, dataLabels, seriesLayouts, yScale, secondaryScale);
+        AttachScatterTrendline(request, seriesLayouts, xScale, yScale, plot.ToRect(), secondaryScale);
+        AttachScatterErrorBars(request, seriesLayouts, xScale, yScale, secondaryScale);
 
         var (xSide, xLine) = ApplyNumericAxisCrosses(
             chart.YAxisReverseOrder ? AxisSide.Top : AxisSide.Bottom,
@@ -1764,6 +1773,10 @@ public static class ChartLayoutEngine
             PlotArea = plot.ToRect(),
             CategoryAxis = BuildValueAxisLayout(chart, xScale, xSide, xLine, chart.XAxisNumberFormat, chart.XAxisNumberFormatCode, chart.XAxisLabelAngle),
             ValueAxis = BuildValueAxisLayout(chart, yScale, ySide, yLine, chart.YAxisNumberFormat, chart.YAxisNumberFormatCode, chart.YAxisLabelAngle),
+            SecondaryValueAxis = secondaryScale is null ? null :
+                BuildValueAxisLayout(chart, secondaryScale, AxisSide.Right, plot.Right,
+                    chart.SecondaryAxisNumberFormat, chart.SecondaryAxisNumberFormatCode,
+                    chart.SecondaryAxisLabelAngle ?? chart.YAxisLabelAngle, secondary: true),
             Series = seriesLayouts,
             Legend = legend,
             DataLabels = dataLabels,
@@ -3127,12 +3140,14 @@ public static class ChartLayoutEngine
         return total == 0 ? 0 : value / total * 100;
     }
 
-    private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX)
+    private static (double Min, double Max) ScatterRange(ChartLayoutRequest request, bool useX, Func<ChartSeriesData, bool>? include = null)
     {
         var min = double.PositiveInfinity;
         var max = double.NegativeInfinity;
         foreach (var series in request.Series)
         {
+            if (include is not null && !include(series))
+                continue;
             for (var i = 0; i < series.Values.Count; i++)
             {
                 double value;
@@ -3154,8 +3169,8 @@ public static class ChartLayoutEngine
             return (0, 1);
 
         // Whisker ends and the (forecast) trendline widen the scatter axes like any plotted extent.
-        ExtendRangeForErrorBars(request, null, scatter: true, useX, ref min, ref max);
-        ExtendRangeForTrendlines(request, null, scatter: true, swapAxes: false, useX, null, ref min, ref max);
+        ExtendRangeForErrorBars(request, include, scatter: true, useX, ref min, ref max);
+        ExtendRangeForTrendlines(request, include, scatter: true, swapAxes: false, useX, null, ref min, ref max);
         return (min, max);
     }
 
@@ -3273,7 +3288,8 @@ public static class ChartLayoutEngine
         List<SeriesLayout> seriesLayouts,
         AxisScale xScale,
         AxisScale yScale,
-        LayoutRect? clip = null)
+        LayoutRect? clip = null,
+        AxisScale? secondaryScale = null)
     {
         var chart = request.Chart;
         for (var s = 0; s < request.Series.Count && s < seriesLayouts.Count; s++)
@@ -3282,6 +3298,7 @@ public static class ChartLayoutEngine
             if (chart.ResolveTrendline(series.SeriesIndex) is not { } trendChart)
                 continue;
 
+            var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
             var sourcePoints = new List<TrendPoint>(series.Values.Count);
             for (var i = 0; i < series.Values.Count; i++)
             {
@@ -3297,12 +3314,12 @@ public static class ChartLayoutEngine
 
             var pixelPoints = new List<LayoutPoint>(plan.Points.Count);
             foreach (var point in plan.Points)
-                pixelPoints.Add(new LayoutPoint(xScale.Transform(point.X), yScale.Transform(point.Y)));
+                pixelPoints.Add(new LayoutPoint(xScale.Transform(point.X), seriesScale.Transform(point.Y)));
 
             seriesLayouts[s] = seriesLayouts[s] with
             {
                 Trendline = BuildTrendlineLayout(plan, pixelPoints,
-                    point => new LayoutPoint(xScale.Transform(point.X), yScale.Transform(point.Y)), trendChart, clip),
+                    point => new LayoutPoint(xScale.Transform(point.X), seriesScale.Transform(point.Y)), trendChart, clip),
             };
         }
     }
@@ -3568,7 +3585,8 @@ public static class ChartLayoutEngine
         ChartLayoutRequest request,
         List<SeriesLayout> seriesLayouts,
         AxisScale xScale,
-        AxisScale yScale)
+        AxisScale yScale,
+        AxisScale? secondaryScale = null)
     {
         var chart = request.Chart;
         if (!chart.HasAnyErrorBars())
@@ -3580,6 +3598,7 @@ public static class ChartLayoutEngine
             if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
                 continue;
 
+            var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
             var isHorizontal = errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X;
             var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
             for (var i = 0; i < series.Values.Count; i++)
@@ -3587,15 +3606,15 @@ public static class ChartLayoutEngine
                 if (series.Values[i] is not { } y || double.IsNaN(y))
                     continue;
                 var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
-                var pixel = new LayoutPoint(xScale.Transform(x), yScale.Transform(y));
+                var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
                 // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
                 // plotted value the whisker direction runs along, mirroring GetErrorBarAnchorPoints'
                 // `values[i] = isHorizontal ? points[i].X : points[i].Y`.
                 anchors.Add((i, isHorizontal ? x : y, isHorizontal ? y : x, pixel));
             }
 
-            var perpendicularScale = isHorizontal ? yScale : xScale;
-            var whiskers = BuildErrorBarWhiskers(errorChart, anchors, isHorizontal, isHorizontal ? xScale : yScale, perpendicularScale.Transform);
+            var perpendicularScale = isHorizontal ? seriesScale : xScale;
+            var whiskers = BuildErrorBarWhiskers(errorChart, anchors, isHorizontal, isHorizontal ? xScale : seriesScale, perpendicularScale.Transform);
             if (whiskers is not null)
                 seriesLayouts[s] = seriesLayouts[s] with { ErrorBars = whiskers };
         }
