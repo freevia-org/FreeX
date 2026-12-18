@@ -1,4 +1,5 @@
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -128,9 +129,18 @@ public sealed partial class MainWindow
             var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
                 ? _selectedDrawingObjectId
                 : null;
-            return ChartCommandWorkflowPlanner.PlanQuickCommand(
+            var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
                 _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                 ChartWorkflowTargetPolicy.SelectedOrFirst, command);
+            if (plan.Chart is not { } chart ||
+                command.Command is not (ChartQuickCommand.SeriesWidth or ChartQuickCommand.SeriesDash or ChartQuickCommand.SeriesMarkerSize) ||
+                GetSelectedChartElement(chart) is not { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: > 0 } element ||
+                element.SeriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart))
+                return plan;
+
+            return ChartCommandWorkflowPlanner.PlanQuickCommand(
+                _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                ChartWorkflowTargetPolicy.SelectedOrFirst, command, element.SeriesIndex);
         }
 
         var initialPlan = PlanCommand();
