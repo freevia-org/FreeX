@@ -74,7 +74,9 @@ public sealed class R69_AutoFitRotationTests
                 R49MainWindowTestHarness.Invoke(window, "FormatAutoRowMenuItem_Click", null, null);
 
                 sheet.RowHeights.Should().ContainKey(1u);
-                sheet.RowHeights[1].Should().Be(sheet.DefaultRowHeight);
+                // Excel fits one line of the default Aptos Narrow 11 font to 14.5pt, whatever the
+                // sheet's default height.
+                sheet.RowHeights[1].Should().BeApproximately(14.5 * 96.0 / 72.0, 0.01);
             }
             finally
             {
