@@ -597,3 +597,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-19: Worksheet background tiles use the displayed column widths in Show Formulas mode, including frozen and split sections and Copy as Picture. Focused Avalonia background checks passed 7/7. Native visual comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Cross-sheet Cut with Paste Special Values, Formulas, and Formulas and Number Formats now follows move reference updates and retains destination formatting. Focused session checks cover undo and redo. No WPF tests ran.
+
+- 2026-12-19: Cut with Values and Number Formats, Values and Source Formatting, and All Except Borders now updates dependent references and preserves the requested formatting across sheets. Session checks cover undo and redo. No WPF tests ran.
