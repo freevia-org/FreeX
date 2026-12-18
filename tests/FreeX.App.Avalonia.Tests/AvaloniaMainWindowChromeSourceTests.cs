@@ -224,7 +224,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         chartTabsSource.Should().Contain("RunGuarded(ShowChartStyleDialogAsync)");
         contextualTabsSource.Should().Contain("ExecuteChartQuickCommand(ChartQuickCommandCatalog.PlotAreaBorder)");
         chartQuickSource.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
-        chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
+        chartQuickSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
         chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex)");
