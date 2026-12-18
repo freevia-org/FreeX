@@ -397,6 +397,8 @@ public sealed partial class MainWindow
 
         var sheet = _session.ActiveSheet;
         var description = QuickAnalysisSelectionReader.Describe(sheet, sourceRange);
+        if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var dataRows))
+            return;
         if (!QuickAnalysisSparklinePlanner.TryGetDataColumns(sourceRange, description.ColumnKinds, out var firstCol, out var lastCol))
             return;
 
@@ -406,11 +408,9 @@ public sealed partial class MainWindow
             QuickAnalysisPreviewVisualKind.WinLossSparkline => SparklineKind.WinLoss,
             _ => SparklineKind.Line
         };
-        var firstRow = description.HasHeaderRow && sourceRange.RowCount > 1
-            ? sourceRange.Start.Row + 1 : sourceRange.Start.Row;
         foreach (var row in rows)
         {
-            if (row.Row < firstRow || row.Row > sourceRange.End.Row)
+            if (row.Row < dataRows.Start.Row || row.Row > dataRows.End.Row)
                 continue;
             var width = GetDisplayedColumnWidth(targetColumn, zoom);
             var height = GetDisplayedRowHeight(row, zoom);
