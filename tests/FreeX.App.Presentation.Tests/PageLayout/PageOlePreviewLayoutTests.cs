@@ -22,8 +22,9 @@ public sealed class PageOlePreviewLayoutTests
             PreviewImageBytes = [137, 80, 78, 71, 13, 10, 26, 10]
         });
         var extent = PrintedObjectExtentPlanner.ExtendUsedRange(sheet, sheet.GetUsedRange())!.Value;
-        extent.End.Row.Should().BeGreaterThanOrEqualTo(7);
-        extent.End.Col.Should().BeGreaterThanOrEqualTo(5);
+        // A zero-offset end anchor lies on the leading edge of the next cell.
+        extent.End.Row.Should().Be(6);
+        extent.End.Col.Should().Be(4);
         sheet.PrintArea = GridRange.Parse("A1:F8", sheet.Id);
         PrintPreviewPaginationContext.TryCreate(workbook, sheet, new FakeTextMeasurer(), out var context).Should().BeTrue();
         var layout = context.BuildPage(0)!;
