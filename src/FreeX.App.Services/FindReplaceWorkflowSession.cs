@@ -81,6 +81,7 @@ public sealed class FindReplaceWorkflowSession
     private readonly Func<CellAddress, WorkbookNavigationResult> _navigateTo;
     private readonly Func<IWorkbookCommand, WorkbookCellEditResult> _executeEdit;
     private readonly FindReplacePolicyTextSpec _policyText;
+    private readonly Func<IReadOnlyList<CellAddress>, WorkbookCellEditResult?>? _authorizeEdits;
     private string? _lastFindText;
     private FindOptions? _lastFindOptions;
     private bool _lastFindMatchCase;
@@ -93,7 +94,8 @@ public sealed class FindReplaceWorkflowSession
         Func<CellAddress?> getActiveCell,
         Func<CellAddress, WorkbookNavigationResult> navigateTo,
         Func<IWorkbookCommand, WorkbookCellEditResult> executeEdit,
-        FindReplacePolicyTextSpec? policyText = null)
+        FindReplacePolicyTextSpec? policyText = null,
+        Func<IReadOnlyList<CellAddress>, WorkbookCellEditResult?>? authorizeEdits = null)
     {
         ArgumentNullException.ThrowIfNull(getWorkbook);
         ArgumentNullException.ThrowIfNull(getActiveCell);
@@ -104,6 +106,7 @@ public sealed class FindReplaceWorkflowSession
         _getActiveCell = getActiveCell;
         _navigateTo = navigateTo;
         _executeEdit = executeEdit;
+        _authorizeEdits = authorizeEdits;
         _policyText = policyText ?? DefaultPolicyText;
     }
 
@@ -224,7 +227,10 @@ public sealed class FindReplaceWorkflowSession
                 matches);
         }
 
-        var editResult = _executeEdit(ToCommand("Replace All", commands));
+        if (_authorizeEdits?.Invoke(commands.Where(item => item.RequiresCellEdit).Select(item => item.Address).ToArray()) is { } authorizationFailure)
+            return FindReplaceWorkflowReplaceResult.Failed(authorizationFailure.ErrorMessage ?? "Replace All failed.");
+
+        var editResult = _executeEdit(ToCommand("Replace All", commands.Select(item => item.Command).ToArray()));
         if (!editResult.Success)
             return FindReplaceWorkflowReplaceResult.Failed(editResult.ErrorMessage ?? "Replace All failed.");
 
@@ -307,6 +313,13 @@ public sealed class FindReplaceWorkflowSession
                     out var command,
                     workbook))
             {
+                if (!string.IsNullOrEmpty(searchText) && match.Target == FindResultTarget.Cell &&
+                    _authorizeEdits?.Invoke([match.Address]) is { } authorizationFailure)
+                {
+                    ClearLastFindTargets();
+                    return FindReplaceWorkflowReplaceResult.Failed(authorizationFailure.ErrorMessage ?? "Replace failed.");
+                }
+
                 var editResult = _executeEdit(command);
                 if (!editResult.Success)
                 {
@@ -407,7 +420,7 @@ public sealed class FindReplaceWorkflowSession
         return effectiveOptions;
     }
 
-    private static IReadOnlyList<IWorkbookCommand> BuildReplacementCommands(
+    private static IReadOnlyList<(CellAddress Address, IWorkbookCommand Command, bool RequiresCellEdit)> BuildReplacementCommands(
         Workbook workbook,
         IReadOnlyList<FindResult> matches,
         string searchText,
@@ -417,7 +430,7 @@ public sealed class FindReplaceWorkflowSession
         bool matchEntireCell,
         StyleDiff? replacementFormat)
     {
-        var commands = new List<IWorkbookCommand>();
+        var commands = new List<(CellAddress Address, IWorkbookCommand Command, bool RequiresCellEdit)>();
         foreach (var match in matches)
         {
             var sheet = workbook.GetSheet(match.Address.Sheet);
@@ -434,7 +447,7 @@ public sealed class FindReplaceWorkflowSession
                     out var command,
                     workbook))
             {
-                commands.Add(command);
+                commands.Add((match.Address, command, !string.IsNullOrEmpty(searchText) && match.Target == FindResultTarget.Cell));
             }
         }
 
