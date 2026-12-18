@@ -174,7 +174,8 @@ public static class ChartCommandWorkflowPlanner
         Sheet? sheet,
         Guid? selectedChartId,
         ChartWorkflowTargetPolicy targetPolicy,
-        ChartQuickCommandDescriptor command)
+        ChartQuickCommandDescriptor command,
+        int seriesIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(command);
         return PlanLayoutCommand(
@@ -182,7 +183,7 @@ public static class ChartCommandWorkflowPlanner
             sheet,
             selectedChartId,
             targetPolicy,
-            chart => ChartQuickCommandPlanner.Plan(chart, command.Command),
+            chart => ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex),
             chart => ChartQuickCommandPlanner.CanApply(chart, command.Command));
     }
 

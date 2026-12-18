@@ -4,6 +4,7 @@ using Avalonia.Media;
 using Free.Shared.Drawing;
 
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Text;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Avalonia.Charts;
@@ -26,16 +27,12 @@ internal sealed record AvaloniaChartDataTablePlan(
     bool ShowVerticalBorder,
     IReadOnlyDictionary<int, int> LegendKeySeries)
 {
-    public AvaloniaChartDataTablePlan AlignToPlotArea(double left, double width)
+    public AvaloniaChartDataTablePlan AlignToPlotArea(double left, double width, ITextMeasurer measurer)
     {
         var alignedWidth = Math.Max(1, width);
-        var widthScale = alignedWidth / Math.Max(1, Width);
-        return this with
-        {
-            Left = left,
-            Width = alignedWidth,
-            ColumnWidths = ColumnWidths.Select(columnWidth => columnWidth * widthScale).ToArray(),
-        };
+        var columns = ChartDataTableLayoutPlanner.PlanColumns(
+            Rows, LegendKeySeries, alignedWidth, FontSize, measurer, AvaloniaChartRenderer.ChartUiFontFamily.Name);
+        return this with { Left = left, Width = alignedWidth, ColumnWidths = columns.Widths, FontSize = columns.FontSize };
     }
 
     public static AvaloniaChartDataTablePlan? TryCreate(
@@ -77,26 +74,12 @@ internal sealed record AvaloniaChartDataTablePlan(
         var thickness = table.BorderThickness is { } lineWidth && double.IsFinite(lineWidth)
             ? Math.Clamp(lineWidth, 0, 20)
             : 1;
-        var columnCount = Math.Max(1, rows.Max(row => row.Count));
         var legendKeys = ChartDataTableLegendKeyPlanner.GetKeys(chart, request, rows);
-        var preferredColumnWidths = Enumerable.Range(0, columnCount)
-            .Select(column => Math.Max(28, rows
-                .Select((row, index) => (row, index))
-                .Where(item => column < item.row.Count)
-                .Select(item =>
-                {
-                    var hasKey = item.index == 0 && legendKeys.ContainsKey(column);
-                    var label = ChartDataTableLegendKeyPlanner.GetLabel(item.row[column], hasKey);
-                    return request.TextMeasurer.Measure(label, AvaloniaChartRenderer.ChartUiFontFamily.Name,
-                        fittedFontSize, false, false).Width + 10 + (hasKey ? 12 : 0);
-                })
-                .DefaultIfEmpty(28)
-                .Max()))
-            .ToArray();
-        var totalPreferredWidth = preferredColumnWidths.Sum();
-        var columnWidths = preferredColumnWidths
-            .Select(columnWidth => columnWidth * request.PlotArea.Width / totalPreferredWidth)
-            .ToArray();
+        var columns = ChartDataTableLayoutPlanner.PlanColumns(
+            rows, legendKeys, request.PlotArea.Width, fittedFontSize, request.TextMeasurer,
+            AvaloniaChartRenderer.ChartUiFontFamily.Name);
+        fittedFontSize = columns.FontSize;
+        var columnWidths = columns.Widths;
 
         return new AvaloniaChartDataTablePlan(
             rows,
