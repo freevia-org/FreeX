@@ -503,6 +503,10 @@ public static class MotionPathEvaluator
 
             if (segment.Kind == MotionPathSegmentKind.Close)
             {
+                var closing = MotionPathSegment.LineTo(subpathStartX, subpathStartY);
+                var closingMeasure = CreateMeasure(closing, currentX, currentY);
+                if (closingMeasure.Length > double.Epsilon)
+                    measures.Add(closingMeasure);
                 currentX = subpathStartX;
                 currentY = subpathStartY;
                 continue;

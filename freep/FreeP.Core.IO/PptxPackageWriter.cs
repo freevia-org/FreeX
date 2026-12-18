@@ -3374,11 +3374,11 @@ public static class PptxPackageWriter
                         $"C {seg.X1:F6} {seg.Y1:F6} {seg.X2:F6} {seg.Y2:F6} {seg.X:F6} {seg.Y:F6} "));
                     break;
                 case MotionPathSegmentKind.Close:
-                    sb.Append("E ");
+                    sb.Append("Z ");
                     break;
             }
         }
-        return sb.ToString().TrimEnd();
+        return sb.Append('E').ToString();
     }
 
     private static void AddRepeatAttributes(List<object> attributes, ShapeAnimation animation)
