@@ -1608,7 +1608,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
-      contents: read
+      # Draft releases are invisible to a read-only token (gh release view says "release not found"),
+      # so verifying a draft=true run needs contents: write. Nothing in this job writes.
+      contents: write
     steps:
       - name: Checkout tag verification context
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
