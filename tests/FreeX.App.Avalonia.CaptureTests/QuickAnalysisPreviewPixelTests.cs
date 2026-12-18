@@ -32,6 +32,8 @@ public sealed class QuickAnalysisPreviewPixelTests
     [InlineData("chart.pie")]
     [InlineData("chart.bar")]
     [InlineData("total.sum")]
+    [InlineData("total.sum.row")]
+    [InlineData("total.average.row")]
     [InlineData("total.average")]
     [InlineData("total.count")]
     [InlineData("total.percenttotal")]
@@ -61,6 +63,11 @@ public sealed class QuickAnalysisPreviewPixelTests
                     sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(-4));
                     sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new NumberValue(4));
                     sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(-8));
+                }
+                else if (itemId == "format.top10")
+                {
+                    sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(0));
+                    sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new TextValue("ignore"));
                 }
                 else if (itemId is "format.colorscale" or "format.iconset")
                 {
@@ -130,18 +137,29 @@ public sealed class QuickAnalysisPreviewPixelTests
                 }
                 renderedPixels.Should().BeGreaterThan(100,
                     $"the {itemId} preview should contain visible pixels");
-                if (itemId == "format.databars")
+                if (itemId == "format.top10")
+                {
+                    var highlights = layer.Children.OfType<Border>()
+                        .Where(border => border.Background is ISolidColorBrush brush &&
+                            brush.Color == Color.FromArgb(96, 255, 235, 156))
+                        .ToArray();
+                    highlights.Should().HaveCount(3, "only numeric cells receive the top-ten highlight");
+                }
+                else if (itemId == "format.databars")
                 {
                     blueDataBarPixels.Should().BeGreaterThan(100,
                         "the data-bar preview should contain blue value bars, not only an empty selection frame");
                     var dataBars = layer.Children.OfType<Border>()
                         .Where(border => border.Background is ISolidColorBrush brush &&
-                            brush.Color == Color.FromArgb(156, 91, 155, 213))
+                            brush.Color == Color.FromArgb(156, 99, 142, 198))
                         .OrderBy(border => Canvas.GetTop(border))
                         .ThenBy(border => Canvas.GetLeft(border))
                         .ToArray();
                     dataBars.Should().HaveCount(2,
-                        "only the two positive values produce preview bars; negative values keep their cell backgrounds");
+                        "the two positive values use the preset's blue fill");
+                    layer.Children.OfType<Border>().Count(border => border.Background is ISolidColorBrush brush &&
+                        brush.Color == Color.FromArgb(156, 255, 0, 0)).Should().Be(2,
+                        "negative values use red bars on the other side of zero");
                     var positiveBars = dataBars.OrderBy(border => Canvas.GetTop(border)).ToArray();
                     Canvas.GetLeft(positiveBars[0]).Should().BeApproximately(Canvas.GetLeft(positiveBars[1]), 0.01,
                         "positive values in the same column share the left inset");
@@ -157,24 +175,52 @@ public sealed class QuickAnalysisPreviewPixelTests
                         .ThenBy(item => Canvas.GetLeft(item.Border))
                         .Select(item => item.Color)
                         .ToArray();
-                    scaleFills.Should().HaveCount(9,
-                        "the preview cycles across every visible cell, including text and blank cells");
-                    scaleFills.Should().Equal(
-                        Color.FromArgb(176, 248, 105, 107), Color.FromArgb(176, 255, 235, 132), Color.FromArgb(176, 99, 190, 123),
-                        Color.FromArgb(176, 248, 105, 107), Color.FromArgb(176, 255, 235, 132), Color.FromArgb(176, 99, 190, 123),
-                        Color.FromArgb(176, 248, 105, 107), Color.FromArgb(176, 255, 235, 132), Color.FromArgb(176, 99, 190, 123));
+                    scaleFills.Should().HaveCount(4, "text and blank cells do not receive a color scale");
+                    scaleFills[0].Should().Be(Color.FromArgb(176, 248, 105, 107), "the maximum is red");
+                    scaleFills[1].Should().Be(Color.FromArgb(176, 99, 190, 123), "the minimum is green");
+                    scaleFills[2].Should().NotBe(scaleFills[3], "intermediate values have different interpolated colors");
                 }
                 else if (itemId == "format.iconset")
                 {
-                    var iconColors = layer.Children.OfType<Ellipse>()
-                        .Select(icon => ((ISolidColorBrush)icon.Fill!).Color)
+                    var icons = layer.Children.OfType<Canvas>().ToArray();
+                    icons.Should().HaveCount(4, "text and blank cells do not receive icons");
+                    var iconColors = icons.Select(icon => icon.Children.OfType<Ellipse>()
+                        .Select(shape => (shape.Fill as ISolidColorBrush)?.Color)
+                        .First(color => color is not null))
                         .ToArray();
-                    iconColors.Should().HaveCount(9,
-                        "the preview cycles across every visible cell, including text and blank cells");
                     iconColors.Should().Equal(
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(255, 192, 0), Color.FromRgb(248, 105, 107),
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(255, 192, 0), Color.FromRgb(248, 105, 107),
-                        Color.FromRgb(99, 190, 123), Color.FromRgb(255, 192, 0), Color.FromRgb(248, 105, 107));
+                        Color.FromRgb(0, 176, 80), Color.FromRgb(192, 0, 0),
+                        Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
+                    icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
+                }
+                else if (itemId is "total.sum.row" or "total.average.row")
+                {
+                    item.HoverPreview.Range.Should().Be(new GridRange(
+                        new CellAddress(sheet.Id, 4, 1), new CellAddress(sheet.Id, 4, 3)));
+                    var targets = layer.Children.OfType<Border>()
+                        .Where(border => border.Background is ISolidColorBrush brush &&
+                            brush.Color == Color.FromArgb(70, 198, 239, 206)).ToArray();
+                    targets.Should().HaveCount(3, "the preview covers the row below the selection");
+                    targets.Select(target => Canvas.GetTop(target)).Distinct().Should().ContainSingle();
+                }
+                else if (itemId.StartsWith("sparkline.", StringComparison.Ordinal))
+                {
+                    var sparklines = layer.Children.OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "SparklineCellPanel")
+                        .OrderBy(panel => Canvas.GetTop(panel))
+                        .ToArray();
+                    sparklines.Should().HaveCount(2, "the header row has no sparkline");
+                    GetPrivateField<IReadOnlyList<double>>(sparklines[0], "_values").Should().Equal(1d, 2d);
+                    GetPrivateField<IReadOnlyList<double>>(sparklines[1], "_values").Should().Equal(3d, 4d);
+                    var models = sparklines.Select(panel => GetPrivateField<SparklineModel>(panel, "_sparkline")!).ToArray();
+                    models.Select(model => model.Location.Col).Should().Equal(4u, 4u);
+                    var expectedKind = itemId switch
+                    {
+                        "sparkline.column" => SparklineKind.Column,
+                        "sparkline.winloss" => SparklineKind.WinLoss,
+                        _ => SparklineKind.Line
+                    };
+                    models.Should().OnlyContain(model => model.Kind == expectedKind);
                 }
                 else if (itemId == "chart.pie")
                 {

@@ -55,21 +55,33 @@ internal static class LegendLayoutBuilder
         if (!(w > 0) || !(h > 0))
             return legend;
 
-        // A dragged legend no longer owns a gutter: the plot reclaims the space (Excel keeps the plot
-        // where the user left it, which is the automatic plot when it was not dragged too).
-        if (legend.Position != ChartLegendPosition.None &&
-            legend.Entries.Count > 0 &&
-            ChartManualLayoutGeometry.TryResolveOrigin(chart.LegendLayout, w, h, new(legend.Bounds.Left, legend.Bounds.Top), out var origin))
+        // A manually placed legend releases its automatic gutter. Resolve both the authored
+        // rectangle and its contents, since a resized legend can wrap into additional rows.
+        if (legend.Position != ChartLegendPosition.None && legend.Entries.Count > 0 &&
+            ChartManualLayoutGeometry.TryResolveRect(chart.LegendLayout, w, h, legend.Bounds, out var manual))
         {
-            var moved = ChartManualLayoutGeometry.ClampInside(
-                new(origin.X, origin.Y, legend.Bounds.Width, legend.Bounds.Height), w, h);
-            var dx = moved.Left - legend.Bounds.Left;
-            var dy = moved.Top - legend.Bounds.Top;
-            var entries = legend.Entries
-                .Select(e => e with { SwatchRect = Shift(e.SwatchRect, dx, dy), LabelRect = Shift(e.LabelRect, dx, dy) })
-                .ToList();
+            var sized = new LayoutRect(manual.Left, manual.Top,
+                Math.Clamp(manual.Width, Math.Min(1, w), w), Math.Clamp(manual.Height, Math.Min(1, h), h));
+            var moved = ChartManualLayoutGeometry.ClampInside(sized, w, h);
+            var resized = Math.Abs(moved.Width - legend.Bounds.Width) > 0.01 ||
+                          Math.Abs(moved.Height - legend.Bounds.Height) > 0.01;
+            IReadOnlyList<LegendEntry> entries;
+            if (resized)
+            {
+                entries = ReflowManualLegend(request, legend, moved);
+            }
+            else
+            {
+                var dx = moved.Left - legend.Bounds.Left;
+                var dy = moved.Top - legend.Bounds.Top;
+                entries = legend.Entries.Select(e => e with
+                {
+                    SwatchRect = Shift(e.SwatchRect, dx, dy),
+                    LabelRect = Shift(e.LabelRect, dx, dy)
+                }).ToList();
+            }
             legend = new LegendLayout { Position = legend.Position, Bounds = moved, Entries = entries };
-            plot = request.PlotArea;
+            plot = ReserveAxisTitleGutters(request, request.PlotArea);
         }
 
         if (chart.PlotAreaLayout is { } plotLayout &&
@@ -81,6 +93,40 @@ internal static class LegendLayoutBuilder
         }
 
         return legend;
+    }
+
+    private static IReadOnlyList<LegendEntry> ReflowManualLegend(
+        ChartLayoutRequest request, LegendLayout original, LayoutRect bounds)
+    {
+        var chart = request.Chart;
+        var measured = original.Entries.Select(e =>
+        {
+            var style = ChartLegendTextStyle.Entry(chart, e.SeriesIndex, e.IsTrendline);
+            var size = request.TextMeasurer.Measure(e.Label, null, ChartLegendTextStyle.FontSize(chart, style),
+                ChartLegendTextStyle.Bold(chart, style), ChartLegendTextStyle.Italic(chart, style));
+            return (e.SeriesIndex, e.Label, size.Width, size.Height, e.TrendlineStyle);
+        }).ToArray();
+        var entryHeight = Math.Max(SwatchSize, measured.Max(e => e.Height));
+
+        IReadOnlyList<LegendEntry> Arrange(bool vertical)
+        {
+            var positions = BuildEntries(measured, bounds, vertical, entryHeight);
+            var result = new List<LegendEntry>();
+            for (var i = 0; i < positions.Count; i++)
+            {
+                var p = positions[i];
+                if (p.SwatchRect.Right > bounds.Right || p.SwatchRect.Bottom > bounds.Bottom ||
+                    p.LabelRect.Bottom > bounds.Bottom)
+                    continue;
+                result.Add(original.Entries[i] with { SwatchRect = p.SwatchRect, LabelRect = p.LabelRect });
+            }
+            return result;
+        }
+
+        var preferVertical = original.Position is ChartLegendPosition.Left or ChartLegendPosition.Right or ChartLegendPosition.TopRight;
+        var preferred = Arrange(preferVertical);
+        var alternate = Arrange(!preferVertical);
+        return alternate.Count > preferred.Count ? alternate : preferred;
     }
 
     private static LayoutRect Shift(LayoutRect r, double dx, double dy) => new(r.X + dx, r.Y + dy, r.Width, r.Height);
@@ -326,7 +372,8 @@ internal static class LegendLayoutBuilder
 
         var entries = new List<(int, string, ChartModel?)>(request.Series.Count);
         // A column + area combo lists the area group first (Excel declares <c:areaChart> before <c:barChart>).
-        IEnumerable<ChartSeriesData> orderedSeries = chart.ComboAreaSeriesIndexes.Count > 0 && chart.SeriesPlotOrder.Count > 0
+        IEnumerable<ChartSeriesData> orderedSeries = chart.SeriesOrderOverrides.Count == 0 &&
+            chart.ComboAreaSeriesIndexes.Count > 0 && chart.SeriesPlotOrder.Count > 0
             ? request.Series.OrderBy(s => { var at = chart.SeriesPlotOrder.IndexOf(s.SeriesIndex); return at < 0 ? int.MaxValue : at; })
             : request.Series;
         foreach (var series in orderedSeries)

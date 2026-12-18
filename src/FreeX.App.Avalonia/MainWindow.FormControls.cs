@@ -1,5 +1,6 @@
 using System;
 using System.Globalization;
+using System.Collections;
 using Avalonia;
 using Avalonia.Controls;
 using Avalonia.Input;
@@ -43,7 +44,8 @@ public sealed partial class MainWindow
             foreach (var (bounds, clip) in ResolveDrawingPaneBounds(sheet, viewport, anchor, showHeadings,
                          zoomFactor, wholeCells: control.AnchorOffsets is null, minimumWidth: 1, minimumHeight: 1, showFormulas: _session.IsShowingFormulas))
             {
-                var visual = new FormControlVisual(control, zoomFactor, OnFormControlClicked)
+                var items = CreateFormControlListItems(control, sheet);
+                var visual = new FormControlVisual(control, zoomFactor, OnFormControlClicked, items)
                 {
                     Width = Math.Max(1, bounds.Width),
                     Height = Math.Max(1, bounds.Height),
@@ -54,6 +56,15 @@ public sealed partial class MainWindow
                 GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor).Children.Add(visual);
             }
         }
+    }
+
+    private IList? CreateFormControlListItems(FormControlModel control, Sheet sheet)
+    {
+        if (control.Kind is not (FormControlKind.DropDown or FormControlKind.ListBox))
+            return null;
+        var count = FormControlListResolver.EstimateItemCount(control, sheet, _session.Workbook);
+        return new FormControlListItems(count,
+            index => FormControlListResolver.ResolveItemText(control, sheet, _session.Workbook, index) ?? string.Empty);
     }
 
     internal static bool TryResolveFormControlBounds(
@@ -81,11 +92,11 @@ public sealed partial class MainWindow
         var sheetId = sheet.Id;
         var workbook = _session.Workbook;
 
-        var command = FormControlInteractionService.CreateCommand(
-            new FormControlInteractionRequest(control, interaction.Gesture, interaction.ListItemIndex),
-            sheet.FormControls,
-            sheetId,
-            workbook);
+        var command = control.Kind == FormControlKind.DropDown && interaction.ListItemIndex > 0
+            ? FormControlInteractionService.CreateSelectListItemCommand(control, interaction.ListItemIndex, sheetId, workbook)
+            : FormControlInteractionService.CreateCommand(
+                new FormControlInteractionRequest(control, interaction.Gesture, interaction.ListItemIndex),
+                sheet.FormControls, sheetId, workbook);
 
         if (command is null)
         {
@@ -122,15 +133,20 @@ internal sealed class FormControlVisual : Control
     private readonly FormControlModel _control;
     private readonly double _zoom;
     private readonly Action<FormControlModel, FormControlInteractionPlan>? _clickCallback;
+    private readonly IList? _listItems;
+    private int _listFirstIndex;
+    private bool _listInitialized;
 
     public FormControlVisual(
         FormControlModel control,
         double zoom,
-        Action<FormControlModel, FormControlInteractionPlan>? clickCallback = null)
+        Action<FormControlModel, FormControlInteractionPlan>? clickCallback = null,
+        IList? listItems = null)
     {
         _control = control;
         _zoom = zoom <= 0 ? 1 : zoom;
         _clickCallback = clickCallback;
+        _listItems = listItems;
 
         // Enable hit-testing for interactive controls; GroupBox and Label have no interaction.
         var isInteractive = FormControlRenderPlanner.IsInteractive(control.Kind) && clickCallback is not null;
@@ -139,6 +155,8 @@ internal sealed class FormControlVisual : Control
         if (isInteractive)
         {
             AddHandler(PointerPressedEvent, OnPointerPressed, handledEventsToo: false);
+            if (control.Kind == FormControlKind.ListBox)
+                AddHandler(PointerWheelChangedEvent, OnListWheelChanged, handledEventsToo: false);
             Cursor = new Cursor(StandardCursorType.Hand);
         }
     }
@@ -170,6 +188,15 @@ internal sealed class FormControlVisual : Control
         if (_clickCallback is null)
             return;
 
+        if (!e.GetCurrentPoint(this).Properties.IsLeftButtonPressed)
+            return;
+        if (_control.Kind == FormControlKind.DropDown && _listItems is { Count: > 0 })
+        {
+            ShowListPicker();
+            e.Handled = true;
+            return;
+        }
+
         var point = e.GetPosition(this);
         var rect = new Rect(0, 0, Bounds.Width, Bounds.Height);
 
@@ -178,9 +205,51 @@ internal sealed class FormControlVisual : Control
             ToLayoutRect(rect),
             new LayoutPoint(point.X, point.Y),
             rect.Width);
+        if (_control.Kind == FormControlKind.ListBox)
+            interaction = interaction with { ListItemIndex = _listFirstIndex + Math.Max(1, (int)Math.Floor(point.Y / (FormControlRenderPlanner.ListItemRowHeight * _zoom)) + 1) };
         _clickCallback(_control, interaction);
         InvalidateVisual();
         e.Handled = true;
+    }
+
+    private void OnListWheelChanged(object? sender, PointerWheelEventArgs e)
+    {
+        if (_listItems is null || e.Delta.Y == 0)
+            return;
+        var visible = Math.Max(1, (int)Math.Floor(Bounds.Height / (FormControlRenderPlanner.ListItemRowHeight * _zoom)));
+        var next = Math.Clamp(_listFirstIndex - Math.Sign(e.Delta.Y), 0, Math.Max(0, _listItems.Count - visible));
+        if (next == _listFirstIndex)
+            return;
+        _listFirstIndex = next;
+        InvalidateVisual();
+        e.Handled = true;
+    }
+
+    private void ShowListPicker()
+    {
+        CreateListPicker().ShowAt(this);
+    }
+
+    internal Flyout CreateListPicker()
+    {
+        var list = new ListBox
+        {
+            ItemsSource = _listItems,
+            SelectedIndex = _control.SelectedIndex is > 0 and var selected ? selected - 1 : -1,
+            MaxHeight = 280,
+            MinWidth = Math.Max(100, Bounds.Width)
+        };
+        var flyout = new Flyout { Content = list };
+        list.SelectionChanged += (_, _) =>
+        {
+            if (list.SelectedIndex < 0 || _clickCallback is null)
+                return;
+            _clickCallback(_control, new FormControlInteractionPlan(FormControlGesture.Body, list.SelectedIndex + 1));
+            flyout.Hide();
+            InvalidateVisual();
+        };
+        flyout.Opened += (_, _) => list.Focus();
+        return flyout;
     }
 
     // ── Drawing helpers ──────────────────────────────────────────────────────
@@ -255,18 +324,31 @@ internal sealed class FormControlVisual : Control
             var textLayout = FormControlRenderPlanner.GetDropDownTextRect(
                 ToLayoutRect(rect), buttonLayout);
             var textRect = ToAvaloniaRect(textLayout);
-            DrawCaption(context, textRect, textRect.Left + 3);
+            DrawText(context, textRect, textRect.Left + 3, text);
         }
     }
 
-    private static void DrawListBox(DrawingContext context, Rect rect)
+    private void DrawListBox(DrawingContext context, Rect rect)
     {
-        var borderPen = new Pen(ShadowBrush, 1);
-        context.DrawRectangle(BoxFill, borderPen, rect);
+        context.DrawRectangle(BoxFill, BoxBorderPen, rect);
+        var rowHeight = FormControlRenderPlanner.ListItemRowHeight * _zoom;
+        if (_listItems is null || rowHeight <= 0)
+            return;
 
-        var rowPen = new Pen(new SolidColorBrush(Color.FromRgb(224, 224, 224)), 1);
-        foreach (var y in FormControlRenderPlanner.GetListRowSeparatorYCoordinates(ToLayoutRect(rect)))
-            context.DrawLine(rowPen, new Point(rect.Left + 1, y), new Point(rect.Right - 1, y));
+        var visible = Math.Max(1, (int)Math.Floor(rect.Height / rowHeight));
+        if (!_listInitialized)
+        {
+            _listFirstIndex = Math.Clamp((_control.SelectedIndex ?? 1) - visible, 0, Math.Max(0, _listItems.Count - visible));
+            _listInitialized = true;
+        }
+        using var clip = context.PushClip(rect.Deflate(1));
+        for (var index = _listFirstIndex; index < _listItems.Count && (index - _listFirstIndex) * rowHeight < rect.Height - 1; index++)
+        {
+            var row = new Rect(rect.Left + 1, rect.Top + 1 + (index - _listFirstIndex) * rowHeight, Math.Max(0, rect.Width - 2), rowHeight);
+            if (_control.SelectedIndex == index + 1)
+                context.DrawRectangle(new SolidColorBrush(Color.FromRgb(204, 232, 255)), null, row);
+            DrawText(context, row, row.Left + 2, _listItems[index]?.ToString());
+        }
     }
 
     private void DrawButton(DrawingContext context, Rect rect)
@@ -326,7 +408,11 @@ internal sealed class FormControlVisual : Control
 
     private void DrawCaption(DrawingContext context, Rect rect, double textLeft)
     {
-        var caption = FormControlRenderPlanner.GetCaption(_control);
+        DrawText(context, rect, textLeft, FormControlRenderPlanner.GetCaption(_control));
+    }
+
+    private void DrawText(DrawingContext context, Rect rect, double textLeft, string? caption)
+    {
         if (string.IsNullOrWhiteSpace(caption))
             return;
 
@@ -351,4 +437,41 @@ internal sealed class FormControlVisual : Control
     private static LayoutRect ToLayoutRect(Rect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
 
     private static Rect ToAvaloniaRect(LayoutRect rect) => new(rect.X, rect.Y, rect.Width, rect.Height);
+}
+
+/// <summary>Read-only, lazily resolved items for the native list picker and list-box renderer.</summary>
+internal sealed class FormControlListItems(int count, Func<int, string> resolve) : IList
+{
+    public int Count => count;
+    public object? this[int index]
+    {
+        get => index >= 0 && index < count ? resolve(index + 1) : throw new ArgumentOutOfRangeException(nameof(index));
+        set => throw new NotSupportedException();
+    }
+    public bool IsReadOnly => true;
+    public bool IsFixedSize => true;
+    public bool IsSynchronized => false;
+    public object SyncRoot => this;
+    public IEnumerator GetEnumerator()
+    {
+        for (var i = 0; i < count; i++)
+            yield return this[i];
+    }
+    public int IndexOf(object? value)
+    {
+        for (var i = 0; i < count; i++)
+            if (Equals(this[i], value)) return i;
+        return -1;
+    }
+    public bool Contains(object? value) => IndexOf(value) >= 0;
+    public void CopyTo(Array array, int index)
+    {
+        for (var i = 0; i < count; i++)
+            array.SetValue(this[i], index + i);
+    }
+    public int Add(object? value) => throw new NotSupportedException();
+    public void Clear() => throw new NotSupportedException();
+    public void Insert(int index, object? value) => throw new NotSupportedException();
+    public void Remove(object? value) => throw new NotSupportedException();
+    public void RemoveAt(int index) => throw new NotSupportedException();
 }

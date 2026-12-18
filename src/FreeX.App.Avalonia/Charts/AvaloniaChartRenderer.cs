@@ -31,8 +31,7 @@ namespace FreeX.App.Avalonia.Charts;
 /// </summary>
 public sealed class AvaloniaChartRenderer
 {
-    private const double ExcelDefaultMarkerSizePoints = 5;
-    private const double MarkerRadius = ExcelDefaultMarkerSizePoints * 2.0 / 3.0;
+    private const double MarkerRadius = ChartMarkerSizing.DefaultSizePoints * 2.0 / 3.0;
 
     /// <summary>
     /// Radius (DIP) of a marker whose Excel size (<c>&lt;c:marker&gt;&lt;c:size&gt;</c>, points) is
@@ -40,7 +39,7 @@ public sealed class AvaloniaChartRenderer
     /// 4/3 DIP, so size 5 (the default) is a 6.67 DIP wide marker. Match WPF's 1–30 point clamp.
     /// </summary>
     internal static double MarkerRadiusFor(double? markerSizePoints) =>
-        Math.Clamp(markerSizePoints ?? ExcelDefaultMarkerSizePoints, 1, 30) * 2.0 / 3.0;
+        ChartMarkerSizing.RadiusInDips(markerSizePoints);
     private const double AxisLabelFontSize = 10;
     private const double DefaultDataLabelFontSize = 10;
     private const double TickLength = 4;
@@ -84,6 +83,7 @@ public sealed class AvaloniaChartRenderer
     // The plot rectangle of the layout being painted ("to max" column shapes run up to its edge).
     private LayoutRect _plotArea;
     private AxisScale? _categoryAxisScale;
+    private AxisScale? _stockPriceScale;
 
     public AvaloniaChartRenderer(ChartModel chart, WorkbookTheme theme)
     {
@@ -111,6 +111,7 @@ public sealed class AvaloniaChartRenderer
         _canvasHeight = Math.Max(1, height);
         _plotArea = layout.PlotArea;
         _categoryAxisScale = layout.CategoryAxis?.Scale;
+        _stockPriceScale = layout.SecondaryValueAxis?.Scale ?? layout.ValueAxis?.Scale;
 
         // Resolve chart-area fill (canvas background).
         // R44-meta-1: "No Fill" is an explicit user choice distinct from "nothing set" -- paint
@@ -312,7 +313,9 @@ public sealed class AvaloniaChartRenderer
         var measuredWidth = tb.DesiredSize.Width;
         var measuredHeight = tb.DesiredSize.Height > 0 ? tb.DesiredSize.Height : fontSize + 4;
 
-        var maxTitleHeight = Math.Max(0, availableHeight - topMargin);
+        // A manually positioned title can occupy the chart body, including over the plot.
+        var maxTitleHeight = Math.Max(0, (ChartManualLayoutGeometry.HasVerticalPosition(_chart.TitleLayout)
+            ? _canvasHeight : availableHeight) - topMargin);
         var maxTitleWidth = Math.Max(0, canvasWidth - (topMargin * 2));
         var fittedFontSize = ChartTitleFit.ResolveFittingFontSize(
             fontSize, measuredWidth, maxTitleWidth, measuredHeight, maxTitleHeight);
@@ -1074,6 +1077,29 @@ public sealed class AvaloniaChartRenderer
         candleBorderThickness = double.IsFinite(candleBorderThickness)
             ? Math.Clamp(candleBorderThickness, 1, 20)
             : 1.5;
+
+        if (_chart.ShowDropLines && _stockPriceScale is { } priceScale)
+        {
+            var thickness = double.IsFinite(_chart.DropLineThickness)
+                ? Math.Clamp(_chart.DropLineThickness, 0, 20) : 1;
+            var color = Resolve(_chart.DropLineThemeColor, _chart.DropLineColor) ?? CellColor.Black;
+            var baseline = ChartRenderPolicyPlanner.StockDropLineBaseline(priceScale);
+            if (thickness > 0)
+            {
+                foreach (var element in series.StockElements)
+                {
+                    var line = new Line
+                    {
+                        StartPoint = new AvaloniaPoint(element.X, baseline),
+                        EndPoint = new AvaloniaPoint(element.X, element.CloseY),
+                        Stroke = SolidBrush(color),
+                        StrokeThickness = thickness,
+                        StrokeDashArray = ToAvaloniaStrokeDashArray(_chart.DropLineDashStyle),
+                    };
+                    canvas.Children.Add(line);
+                }
+            }
+        }
 
         foreach (var element in series.StockElements)
         {
@@ -2395,7 +2421,7 @@ public sealed class AvaloniaChartRenderer
 
     private void RenderLegend(Canvas canvas, LegendLayout legend, IReadOnlyList<SeriesLayout> seriesLayouts)
     {
-        if (legend.Position == ChartLegendPosition.None || legend.Entries.Count == 0)
+        if (legend.Position == ChartLegendPosition.None)
             return;
 
         // Legend background + border (when set).

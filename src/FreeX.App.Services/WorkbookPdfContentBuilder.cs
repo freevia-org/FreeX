@@ -1169,7 +1169,7 @@ public static partial class WorkbookPdfContentBuilder
 
         var layout = BuildPageContentLayout(workbook, sheet, exportPlan, request, textMeasurer);
         if (layout is null ||
-            (layout.Charts.Count == 0 && layout.TextBoxes.Count == 0 && layout.Pictures.Count == 0 && layout.Shapes.Count == 0 && layout.OleObjects.Count == 0))
+            (layout.Charts.Count == 0 && layout.TextBoxes.Count == 0 && layout.Pictures.Count == 0 && layout.Shapes.Count == 0 && layout.OleObjects.Count == 0 && layout.FormControls.Count == 0))
         {
             return;
         }
@@ -1262,6 +1262,67 @@ public static partial class WorkbookPdfContentBuilder
                         ops.AddRange(textBoxOps);
                     break;
             }
+        }
+        foreach (var control in layout.FormControls)
+        {
+            var controlOps = new List<PdfDrawOp>();
+            foreach (var instruction in PrintFormControlPlanner.BuildInstructions(control, layout.PrintBlackAndWhite))
+            {
+                var painted = new List<PdfDrawOp>();
+                AddFormControlInstruction(painted, instruction, pageHeightPoints, scaleX, scaleY, textMeasurer);
+                if (instruction.Clip is { } clip && clip.Width > 0 && clip.Height > 0)
+                    controlOps.Add(new PdfClipGroup(clip.Left * scaleX, pageHeightPoints - clip.Bottom * scaleY,
+                        clip.Width * scaleX, clip.Height * scaleY, painted));
+            }
+            ops.AddRange(controlOps);
+        }
+    }
+
+    private static void AddFormControlInstruction(
+        List<PdfDrawOp> ops, PrintPreviewPaintInstruction instruction, double pageHeight,
+        double scaleX, double scaleY, ITextMeasurer measurer)
+    {
+        double X(double x) => x * scaleX;
+        double Y(double y) => pageHeight - y * scaleY;
+        var width = instruction.Width * scaleX;
+        var height = instruction.Height * scaleY;
+        var bottom = Y(instruction.Top + instruction.Height);
+        var strokeWidth = instruction.StrokeThickness * Math.Min(scaleX, scaleY);
+        switch (instruction.Kind)
+        {
+            case PrintPreviewPaintKind.Rectangle:
+                if (instruction.Fill is { } fill)
+                    ops.Add(new PdfFillRect(X(instruction.Left), bottom, width, height, ToPdfColor(fill)));
+                if (instruction.Stroke is { } stroke)
+                    ops.Add(new PdfStrokeRect(X(instruction.Left), bottom, width, height, ToPdfColor(stroke), strokeWidth));
+                break;
+            case PrintPreviewPaintKind.Ellipse:
+                if (instruction.Fill is { } ellipseFill)
+                    ops.Add(new PdfFillEllipse(X(instruction.Left), bottom, width, height, ToPdfColor(ellipseFill)));
+                if (instruction.Stroke is { } ellipseStroke)
+                    ops.Add(new PdfStrokeEllipse(X(instruction.Left), bottom, width, height, ToPdfColor(ellipseStroke), strokeWidth));
+                break;
+            case PrintPreviewPaintKind.Line when instruction.Stroke is { } line:
+                ops.Add(new PdfLine(X(instruction.X1), Y(instruction.Y1), X(instruction.X2), Y(instruction.Y2),
+                    ToPdfColor(line), strokeWidth));
+                break;
+            case PrintPreviewPaintKind.Polygon when instruction.Points is { Count: 3 } points && instruction.Fill is { } polygon:
+                ops.Add(new PdfFilledTriangle(X(points[0].X), Y(points[0].Y), X(points[1].X), Y(points[1].Y),
+                    X(points[2].X), Y(points[2].Y), ToPdfColor(polygon)));
+                break;
+            case PrintPreviewPaintKind.Text:
+                var font = instruction.Font;
+                var textWidth = measurer.Measure(instruction.Text, font.FontFamily, font.FontSize, font.Bold, font.Italic).Width;
+                var offset = instruction.Alignment switch
+                {
+                    PageTextAlignment.Center => Math.Max(0, (instruction.Width - textWidth) / 2),
+                    PageTextAlignment.Right => Math.Max(0, instruction.Width - textWidth),
+                    _ => 0
+                };
+                ops.Add(new PdfText(X(instruction.Left + offset), Y(instruction.Top + font.FontSize),
+                    font.FontSize * scaleY, ToPdfFontFace(font.Bold, font.Italic), ToPdfColor(font.Color),
+                    instruction.Text, font.FontFamily));
+                break;
         }
     }
 
@@ -1808,7 +1869,7 @@ public static partial class WorkbookPdfContentBuilder
                     AddChartRadarOps(workbook, chart, chartBlock.Bounds, series, palette, ops, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SeriesGeometryKind.StockBars:
-                    AddChartStockOps(workbook, chart, chartBlock.Bounds, chartLayout.CategoryAxis?.Scale, series, ops, pageHeightPoints, scaleX, scaleY);
+                    AddChartStockOps(workbook, chart, chartBlock.Bounds, chartLayout.CategoryAxis?.Scale, chartLayout.SecondaryValueAxis?.Scale ?? chartLayout.ValueAxis?.Scale, series, ops, pageHeightPoints, scaleX, scaleY);
                     break;
                 case SeriesGeometryKind.BoxWhiskers:
                     AddChartBoxWhiskerOps(chartBlock.Bounds, series, ops, pageHeightPoints, scaleX, scaleY);
@@ -2503,7 +2564,7 @@ public static partial class WorkbookPdfContentBuilder
                             labelOps, pageHeightPoints, scaleX, scaleY, key.StrokeOpacity);
                     if (key.Marker != ChartMarkerStyle.None)
                         AddChartMarker(chartBounds, new LayoutPoint(bounds.Left + keySize / 2, centerY),
-                            Math.Min(keySize / 2, ResolvePdfMarkerRadius(key.MarkerSize)), key.Marker,
+                            Math.Min(keySize / 2, ChartMarkerSizing.RadiusInDips(key.MarkerSize)), key.Marker,
                             ToPdfColor(key.MarkerFill), ToPdfColor(key.MarkerStroke), key.MarkerFillOpacity, key.MarkerStrokeOpacity,
                             key.MarkerStrokeWidth, labelOps, pageHeightPoints, scaleX, scaleY);
                 }
@@ -2842,7 +2903,7 @@ public static partial class WorkbookPdfContentBuilder
                                         ops, pageHeightPoints, scaleX, scaleY, key.StrokeOpacity);
                                 if (key.Marker != ChartMarkerStyle.None)
                                     AddChartMarker(chartBounds, new LayoutPoint(keyLeft + size / 2, keyCenterY),
-                                        Math.Min(size / 2, ResolvePdfMarkerRadius(key.MarkerSize)), key.Marker,
+                                        Math.Min(size / 2, ChartMarkerSizing.RadiusInDips(key.MarkerSize)), key.Marker,
                                         ToPdfColor(key.MarkerFill), ToPdfColor(key.MarkerStroke), key.MarkerFillOpacity,
                                         key.MarkerStrokeOpacity, key.MarkerStrokeWidth, ops, pageHeightPoints, scaleX, scaleY);
                             }
@@ -3314,7 +3375,7 @@ public static partial class WorkbookPdfContentBuilder
             if (style == ChartMarkerStyle.None)
                 continue;
 
-            var radius = ResolvePdfMarkerRadius(pointFormat?.MarkerSize ?? seriesMarkerSize);
+            var radius = ChartMarkerSizing.RadiusInDips(pointFormat?.MarkerSize ?? seriesMarkerSize);
             var center = point.Position;
             var pointFillOverride = pointFormat?.ResolveFillColor(theme);
             var pointStrokeOverride = pointFormat?.ResolveBorderColor(theme);
@@ -3365,9 +3426,8 @@ public static partial class WorkbookPdfContentBuilder
                 AddMarkerLine(center.X - diagonal, center.Y - diagonal, center.X + diagonal, center.Y + diagonal, pointStrokeThickness);
                 AddMarkerLine(center.X - diagonal, center.Y + diagonal, center.X + diagonal, center.Y - diagonal, pointStrokeThickness);
                 break;
+            // The Windows and Avalonia chart renderers map Excel's Dash marker to a square.
             case ChartMarkerStyle.Dash:
-                AddMarkerLine(center.X - radius, center.Y, center.X + radius, center.Y, pointStrokeThickness);
-                break;
             case ChartMarkerStyle.Square:
                 AddSeriesFillOp(ops, new PdfFillRect(
                     ToPdfX(chartBounds.Left + center.X - radius, scaleX),
@@ -3423,9 +3483,6 @@ public static partial class WorkbookPdfContentBuilder
 
         return null;
     }
-
-    private static double ResolvePdfMarkerRadius(double? markerSize) =>
-        markerSize is { } size and > 0 ? size * 2.0 / 3.0 : ChartMarkerRadius;
 
     private static void AddChartTrendlineOps(
         Workbook workbook,
@@ -3644,7 +3701,6 @@ public static partial class WorkbookPdfContentBuilder
     // Radar uses opaque fill unless the workbook authors an explicit series FillAlpha.
     private const double ChartAreaFillOpacity = 0x64 / 255.0;
     private const double ChartBubbleFillOpacity = 0x99 / 255.0;
-    private const double ChartMarkerRadius = 3.5;
     private static readonly PdfColor ChartWhite = new(0xFF, 0xFF, 0xFF);
 
     private static void AddChartAreaOps(
@@ -3965,6 +4021,7 @@ public static partial class WorkbookPdfContentBuilder
         ChartModel chart,
         LayoutRect chartBounds,
         AxisScale? categoryAxisScale,
+        AxisScale? priceScale,
         SeriesLayout series,
         List<PdfDrawOp> ops,
         double pageHeightPoints,
@@ -3996,6 +4053,18 @@ public static partial class WorkbookPdfContentBuilder
         var downFill = ToPdfColor(chart.DownBarFillThemeColor?.Resolve(workbook.Theme) ?? chart.DownBarFillColor ?? CellColor.Black);
         const double tickLength = 4;
 
+        if (chart.ShowDropLines && priceScale is not null)
+        {
+            var thickness = double.IsFinite(chart.DropLineThickness) ? Math.Clamp(chart.DropLineThickness, 0, 20) : 1;
+            var color = chart.DropLineThemeColor?.Resolve(workbook.Theme) ?? chart.DropLineColor ?? CellColor.Black;
+            var baseline = ChartRenderPolicyPlanner.StockDropLineBaseline(priceScale);
+            if (thickness > 0)
+                foreach (var element in series.StockElements)
+                    AddChartStyledLine(chartBounds, new LayoutPoint(element.X, baseline),
+                        new LayoutPoint(element.X, element.CloseY), color, thickness, chart.DropLineDashStyle,
+                        ops, pageHeightPoints, scaleX, scaleY);
+        }
+
         foreach (var element in series.StockElements)
         {
             var stockStrokeWidth = usesCandlesticks && element.HasOpen ? candleBorderThickness : 1.0;
@@ -4023,6 +4092,17 @@ public static partial class WorkbookPdfContentBuilder
                     ops, chartBounds, new LayoutPoint(element.X, element.CloseY), new LayoutPoint(element.X + tickLength, element.CloseY),
                     strokeColor, 1.0, pageHeightPoints, scaleX, scaleY);
             }
+        }
+
+        if (chart.ShowHighLowLines)
+        {
+            var thickness = double.IsFinite(chart.HighLowLineThickness) ? Math.Clamp(chart.HighLowLineThickness, 0, 20) : 1;
+            var color = chart.HighLowLineThemeColor?.Resolve(workbook.Theme) ?? chart.HighLowLineColor ?? CellColor.Black;
+            if (thickness > 0)
+                foreach (var element in series.StockElements)
+                    AddChartStyledLine(chartBounds, new LayoutPoint(element.X, element.HighY),
+                        new LayoutPoint(element.X, element.LowY), color, thickness, chart.HighLowLineDashStyle,
+                        ops, pageHeightPoints, scaleX, scaleY);
         }
     }
 

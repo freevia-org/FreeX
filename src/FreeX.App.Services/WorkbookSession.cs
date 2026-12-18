@@ -353,7 +353,9 @@ public sealed partial class WorkbookSession : IDisposable
             () => ActiveCell,
             GoToCell,
             command => _cellEditService.ExecuteEditCommand(Workbook, command),
-            _findReplacePolicyText);
+            _findReplacePolicyText,
+            addresses => AuthorizeProtectedEdit(
+                addresses.Select(address => new GridRange(address, address)), grouped: false));
     }
 
     public IReadOnlyList<IFileAdapter> FileAdapters => _adapters;
@@ -1582,6 +1584,15 @@ public sealed partial class WorkbookSession : IDisposable
             }
         }
 
+        // Prompt only for the cells that receive formulas. Source cells remain read-only,
+        // and every destination is authorized before the single undoable edit begins.
+        if (AuthorizeProtectedEdit(allEdits.Select(edit => new GridRange(edit.Address, edit.Address)), grouped: false) is { } protectionFailure)
+        {
+            return new QuickAnalysisWorkbookOperationResult(
+                protectionFailure, QuickAnalysisWorkbookOperationFailure.CommandFailed,
+                0, selectedRange, null, title);
+        }
+
         var result = ExecuteRepeatableCommandPreservingSelection(
             () => new EditCellsCommand(ActiveSheet.Id, allEdits));
         if (!result.Success || result.IsNoOp)
@@ -1597,7 +1608,9 @@ public sealed partial class WorkbookSession : IDisposable
                 title);
         }
 
-        var selectedCell = new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
+        var selectedCell = operation.Route.TotalOrientation == QuickAnalysisTotalOrientation.Row
+            ? new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row + 1, selectedRange.End.Col)
+            : new CellAddress(selectedRange.Start.Sheet, selectedRange.End.Row, selectedRange.End.Col + 1);
         SelectCell(selectedCell);
         return new QuickAnalysisWorkbookOperationResult(
             result,
@@ -4113,6 +4126,9 @@ public sealed partial class WorkbookSession : IDisposable
             return new WorkbookCellEditResult(false, "AutoSum target is outside the worksheet bounds.", [], null);
 
         var edits = plans.Select(plan => (plan.Target, Cell.FromFormula(plan.Formula))).ToArray();
+        if (AuthorizeProtectedEdit(edits.Select(edit => new GridRange(edit.Target, edit.Target))) is { } protectionFailure)
+            return protectionFailure;
+
         // Validate every destination before applying any totals, so a rejected cell leaves the
         // entire operation unchanged.
         foreach (var (target, cell) in edits)
@@ -4786,6 +4802,10 @@ public sealed partial class WorkbookSession : IDisposable
         // GetSinglePasteDestinationRange) instead of only ever filling the selection's top-left
         // cell (R36-commands-paste-special-4-2).
         var destinationRange = GetSinglePasteDestinationRange(destination);
+        var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
+        if (AuthorizePaste([destinationRange], pasteSize.RowCount, pasteSize.ColCount) is { } protectionFailure)
+            return protectionFailure;
+
         var command = CreatePasteLinkCommand(
             internalClipboard,
             sourceSheet.Name,
@@ -4799,7 +4819,6 @@ public sealed partial class WorkbookSession : IDisposable
             return result;
 
         ApplySuccessfulEditResult(result, destination);
-        var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
         if (destinationRange.RowCount > pasteSize.RowCount || destinationRange.ColCount > pasteSize.ColCount)
         {
             pasteSize = (
@@ -5197,6 +5216,9 @@ public sealed partial class WorkbookSession : IDisposable
         // Hyperlink" item clears every disjoint area of a Ctrl+click multi-area selection, matching
         // Excel and the WPF host's TryExecuteRepeatableCurrentSelectionRangesCommand
         // (R128-cellscmds-multiarea-clear-2).
+        if (AuthorizeHyperlinkRemoval() is { } protectionFailure)
+            return protectionFailure;
+
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
@@ -5227,6 +5249,9 @@ public sealed partial class WorkbookSession : IDisposable
         // calls this method) clears every disjoint area of a Ctrl+click multi-area selection, matching
         // Excel and the WPF host's ClearHyperlinksMenuItem_Click/
         // TryExecuteRepeatableCurrentSelectionRangesCommand (R128-cellscmds-multiarea-clear-2).
+        if (AuthorizeHyperlinkRemoval() is { } protectionFailure)
+            return protectionFailure;
+
         var preservedRange = SelectedRange;
         var preservedRanges = SelectedRanges;
         var preservedActiveCell = ActiveCell;
@@ -5252,6 +5277,8 @@ public sealed partial class WorkbookSession : IDisposable
         ArgumentNullException.ThrowIfNull(plan);
 
         var range = SelectedRange;
+        if (AuthorizeHyperlinkInsertion(range.Start) is { } protectionFailure)
+            return protectionFailure;
         var metadata = new HyperlinkMetadata(plan.LinkType, plan.ScreenTip, plan.Bookmark);
         var result = _cellEditService.ExecuteEditCommand(
             Workbook,

@@ -70,6 +70,29 @@ public sealed class PrintPreviewInstructionBuilderTests
     }
 
     [Fact]
+    public void Build_EmitsClippedOlePreviewInDrawingOrder()
+    {
+        var model = new OleObjectModel { FileName = "report.docx" };
+        var ole = new PageOleObjectBlock(model.Id, new LayoutRect(40, 50, 80, 60), model)
+        {
+            BodyClip = new LayoutRect(48, 48, 100, 100)
+        };
+        var picture = new PagePictureBlock(Guid.NewGuid(), new LayoutRect(50, 50, 20, 20), default, [], "image/png");
+        var layout = EmptyLayout() with
+        {
+            OleObjects = [ole],
+            Pictures = [picture],
+            DrawingOrder = [new(SelectionPaneObjectKind.OleObject, model.Id), new(SelectionPaneObjectKind.Picture, picture.Id)]
+        };
+        var images = PrintPreviewInstructionBuilder.Build(layout).Instructions
+            .Where(item => item.Kind == PrintPreviewPaintKind.Image).ToArray();
+        images.Should().HaveCount(2);
+        images[0].OleObjectBlock.Should().Be(ole);
+        images[0].Clip.Should().Be(ole.BodyClip);
+        images[1].PictureBlock.Should().Be(picture);
+    }
+
+    [Fact]
     public void Build_RespectsShapeAndTextBoxDrawingOrder()
     {
         var sheet = new Workbook("test").AddSheet("Sheet1");

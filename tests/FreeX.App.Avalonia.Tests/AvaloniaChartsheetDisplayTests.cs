@@ -1,7 +1,9 @@
 using System.Reflection;
 using System.Threading;
 
+using Avalonia;
 using Avalonia.Automation;
+using Avalonia.Input;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.VisualTree;
@@ -9,6 +11,7 @@ using Avalonia.VisualTree;
 using FluentAssertions;
 
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -86,6 +89,65 @@ public sealed class AvaloniaChartsheetDisplayTests
                 window.Session.SelectSheet(chartsheetId);
                 Invoke(window, "RefreshShell", "test");
                 window.IsChartsheetViewShowing.Should().BeTrue();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Chartsheet_TitleCanBeSelectedAndDraggedAtViewportSize()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var source = window.Session.ActiveSheet;
+                var chart = AddPieChart(source, "Item");
+                chart.Title = "Sales";
+                chart.Width = 123;
+                chart.Height = 87;
+                window.Session.ExecuteReviewCommand(new MoveChartToNewSheetCommand(source.Id, chart.Id, "Chart")).Success.Should().BeTrue();
+                var sheet = window.Session.Workbook.Sheets.Single(s => s.Name == "Chart");
+                window.Session.SelectSheet(sheet.Id);
+                window.Show();
+                window.Measure(new Size(1120, 720));
+                window.Arrange(new Rect(0, 0, 1120, 720));
+                Invoke(window, "RefreshShell", "test");
+                window.UpdateLayout();
+
+                Grid ChartView() => FindChartsheetHost(window)!.GetVisualDescendants().OfType<Grid>()
+                    .Single(g => AutomationProperties.GetAutomationId(g) == $"Chart{chart.Id:N}");
+                ChartElementMap Map() => (ChartElementMap)((System.Collections.IDictionary)GetField<object>(window, "_lastChartElementMaps"))[chart.Id]!;
+                var map = Map();
+                var view = ChartView();
+                map.Width.Should().BeApproximately(view.Width, .1);
+                map.Height.Should().BeApproximately(view.Height, .1);
+                map.Width.Should().NotBe(chart.Width);
+                var title = new ChartElementRef(ChartElementKind.ChartTitle);
+                Point TitlePoint()
+                {
+                    var center = Map().GetHighlightBounds(title).Single().Center;
+                    return ChartView().TranslatePoint(new Point(center.X, center.Y), window)!.Value;
+                }
+
+                var point = TitlePoint();
+                window.MouseMove(point, RawInputModifiers.None);
+                window.MouseDown(point, MouseButton.Left, RawInputModifiers.LeftMouseButton);
+                GetField<ChartElementRef?>(window, "_selectedChartElement").Should().Be(title);
+                GetField<ChartElementDragSession?>(window, "_elementDrag").Should().NotBeNull("the title press starts a drag");
+                window.MouseMove(point + new Vector(35, 25), RawInputModifiers.LeftMouseButton);
+                GetField<ChartElementDragSession?>(window, "_elementDrag")!.HasMoved.Should().BeTrue("the pointer moved");
+                window.MouseUp(point + new Vector(35, 25), MouseButton.Left, RawInputModifiers.None);
+                chart.TitleLayout.Should().NotBeNull();
+                chart.TitleLayout!.X.Should().NotBeNull();
+                chart.TitleLayout.Y.Should().NotBeNull();
+                chart.Width.Should().Be(123);
+                chart.Height.Should().Be(87);
             }
             finally
             {

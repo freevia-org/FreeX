@@ -68,7 +68,7 @@ public enum QuickAnalysisTotalFunction
     Min
 }
 
-/// <summary>Whether a Totals suggestion inserts a total row beneath the data or a total column beside it.</summary>
+/// <summary>The output direction for totals. Column places totals to the right, and Row places them below.</summary>
 public enum QuickAnalysisTotalOrientation
 {
     Column,

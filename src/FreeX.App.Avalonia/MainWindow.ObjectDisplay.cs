@@ -75,6 +75,25 @@ public sealed partial class MainWindow
             textBoxIndex++;
         }
 
+        var oleIndex = 0;
+        foreach (var ole in sheet.OleObjects)
+        {
+            oleIndex++;
+            if (!ole.IsVisible || !FreeX.App.Presentation.Drawing.OleObjectPreviewPlanner.TryCreateAnchorRange(ole, out var anchor) || anchor is null)
+                continue;
+
+            var order = new DrawingObjectZOrderEntry(SelectionPaneObjectKind.OleObject, ole.Id);
+            foreach (var (bounds, clip) in ResolveDrawingPaneBounds(sheet, viewport, anchor, showHeadings,
+                         zoomFactor, wholeCells: false, minimumWidth: 24, minimumHeight: 18,
+                         showFormulas: _session.IsShowingFormulas))
+            {
+                AddObjectPlaceholder(GetOrderedDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor, order),
+                    bounds.Left, bounds.Top, bounds.Width, bounds.Height,
+                    DrawingObjectViewportPlanner.CreateObjectPlaceholderLabel("Object", ole.FileName ?? ole.ShapeName ?? ole.ProgId, oleIndex),
+                    1, $"WorksheetPlaceholderOleObject{ole.Id:N}", order);
+            }
+        }
+
         var nativeVisualFilters = SlicerTimelinePanePlanner.GetNativeVisualFilters(_session.Workbook, sheet);
         var slicerIndex = 1;
         foreach (var slicer in nativeVisualFilters.Slicers)

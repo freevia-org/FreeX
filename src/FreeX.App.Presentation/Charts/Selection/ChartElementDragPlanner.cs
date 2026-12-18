@@ -45,14 +45,15 @@ public static class ChartElementDragPlanner
             or ChartElementKind.SecondaryAxisTitle
             or ChartElementKind.DataLabels;
 
-    /// <summary>True when the element can also be resized by handles (the plot area).</summary>
-    public static bool CanResize(ChartElementRef element) => element.Kind == ChartElementKind.PlotArea;
+    /// <summary>True when the element can also be resized by handles.</summary>
+    public static bool CanResize(ChartElementRef element, bool allowLegendResize = false) =>
+        element.Kind == ChartElementKind.PlotArea || allowLegendResize && element.Kind == ChartElementKind.Legend;
 
-    /// <summary>The resize grip of the selected plot area under <paramref name="point"/>, or None.</summary>
-    public static ChartResizeHandle HitTestHandle(ChartElementMap map, ChartElementRef element, LayoutPoint point)
+    /// <summary>The nearest resize grip under <paramref name="point"/>, or None.</summary>
+    public static ChartResizeHandle HitTestHandle(ChartElementMap map, ChartElementRef element, LayoutPoint point, bool allowLegendResize = false)
     {
         ArgumentNullException.ThrowIfNull(map);
-        if (!CanResize(element) || map.GetHighlightBounds(element) is not { Count: 1 } bounds)
+        if (!CanResize(element, allowLegendResize) || map.GetHighlightBounds(element) is not { Count: 1 } bounds)
             return ChartResizeHandle.None;
 
         var b = bounds[0];
@@ -70,13 +71,21 @@ public static class ChartElementDragPlanner
             (ChartResizeHandle.Left, b.Left, cy),
         };
 
+        var nearest = ChartResizeHandle.None;
+        var distance = double.PositiveInfinity;
         foreach (var (handle, x, y) in candidates)
         {
-            if (Math.Abs(point.X - x) <= HandleHitSlop && Math.Abs(point.Y - y) <= HandleHitSlop)
-                return handle;
+            var dx = point.X - x;
+            var dy = point.Y - y;
+            var squared = dx * dx + dy * dy;
+            if (Math.Abs(dx) <= HandleHitSlop && Math.Abs(dy) <= HandleHitSlop && squared < distance)
+            {
+                nearest = handle;
+                distance = squared;
+            }
         }
 
-        return ChartResizeHandle.None;
+        return nearest;
     }
 
     /// <summary>
@@ -88,7 +97,8 @@ public static class ChartElementDragPlanner
         ChartElementMap map,
         ChartElementRef element,
         LayoutPoint press,
-        ChartResizeHandle handle = ChartResizeHandle.None)
+        ChartResizeHandle handle = ChartResizeHandle.None,
+        bool allowLegendResize = false)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(map);
@@ -115,7 +125,7 @@ public static class ChartElementDragPlanner
 
         return new ChartElementDragSession(
             chart, map.Width, map.Height, element, press, bounds[0],
-            CanResize(element) ? handle : ChartResizeHandle.None, -1);
+            CanResize(element, allowLegendResize) ? handle : ChartResizeHandle.None, -1);
     }
 }
 
@@ -189,16 +199,17 @@ public sealed class ChartElementDragSession
         var top = StartBounds.Top;
         var right = StartBounds.Right;
         var bottom = StartBounds.Bottom;
-        const double min = ChartElementDragPlanner.MinPlotSize;
+        var minWidth = Math.Min(ChartElementDragPlanner.MinPlotSize, Math.Min(StartBounds.Width, _width));
+        var minHeight = Math.Min(ChartElementDragPlanner.MinPlotSize, Math.Min(StartBounds.Height, _height));
 
         if (_handle is ChartResizeHandle.TopLeft or ChartResizeHandle.Left or ChartResizeHandle.BottomLeft)
-            left = Math.Clamp(left + dx, 0, right - min);
+            left = Math.Clamp(left + dx, 0, right - minWidth);
         if (_handle is ChartResizeHandle.TopRight or ChartResizeHandle.Right or ChartResizeHandle.BottomRight)
-            right = Math.Clamp(right + dx, left + min, _width);
+            right = Math.Clamp(right + dx, left + minWidth, _width);
         if (_handle is ChartResizeHandle.TopLeft or ChartResizeHandle.Top or ChartResizeHandle.TopRight)
-            top = Math.Clamp(top + dy, 0, bottom - min);
+            top = Math.Clamp(top + dy, 0, bottom - minHeight);
         if (_handle is ChartResizeHandle.BottomLeft or ChartResizeHandle.Bottom or ChartResizeHandle.BottomRight)
-            bottom = Math.Clamp(bottom + dy, top + min, _height);
+            bottom = Math.Clamp(bottom + dy, top + minHeight, _height);
 
         return new LayoutRect(left, top, right - left, bottom - top);
     }

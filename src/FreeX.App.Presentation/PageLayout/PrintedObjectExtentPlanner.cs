@@ -39,6 +39,25 @@ public static class PrintedObjectExtentPlanner
 
     private static IEnumerable<(uint FirstRow, uint FirstCol, uint LastRow, uint LastCol)> EnumerateObjectExtents(Sheet sheet)
     {
+        foreach (var control in sheet.FormControls)
+        {
+            if (!FreeX.App.Presentation.Drawing.FormControlRenderPlanner.IsRenderable(control.Kind) ||
+                !FreeX.App.Presentation.Drawing.FormControlRenderPlanner.TryCreateAnchorRange(control, out var anchor) || anchor is null ||
+                anchor.From.Row >= CellAddress.MaxRow || anchor.From.Column >= CellAddress.MaxCol ||
+                anchor.To.Row >= CellAddress.MaxRow || anchor.To.Column >= CellAddress.MaxCol)
+                continue;
+            var firstRow = anchor.From.Row + 1;
+            var firstCol = anchor.From.Column + 1;
+            var lastRow = anchor.To.Row + 1;
+            var lastCol = anchor.To.Column + 1;
+            if (control.AnchorOffsets is not null)
+            {
+                if (anchor.To.RowOffsetEmu == 0 && lastRow > firstRow) lastRow--;
+                if (anchor.To.ColumnOffsetEmu == 0 && lastCol > firstCol) lastCol--;
+            }
+            if (lastRow >= firstRow && lastCol >= firstCol)
+                yield return (firstRow, firstCol, lastRow, lastCol);
+        }
         foreach (var ole in sheet.OleObjects)
         {
             if (!ole.IsVisible || !ole.PrintObject || ole.Anchor is not { } anchor ||
@@ -73,15 +92,6 @@ public static class PrintedObjectExtentPlanner
             if (textBox.IsVisible && textBox.PrintObject &&
                 TryAnchoredExtent(sheet, textBox.Anchor, textBox.AnchorOffsetX, textBox.AnchorOffsetY, textBox.Width, textBox.Height, textBox.RotationDegrees, out var extent))
                 yield return extent;
-        }
-
-        foreach (var oleObject in sheet.OleObjects)
-        {
-            if (oleObject.Anchor is { } anchor &&
-                anchor.From.Row < CellAddress.MaxRow && anchor.To.Row < CellAddress.MaxRow &&
-                anchor.From.Column < CellAddress.MaxCol && anchor.To.Column < CellAddress.MaxCol &&
-                anchor.To.Row >= anchor.From.Row && anchor.To.Column >= anchor.From.Column)
-                yield return (anchor.From.Row + 1, anchor.From.Column + 1, anchor.To.Row + 1, anchor.To.Column + 1);
         }
 
         if (sheet.IsChartsheet)

@@ -19,7 +19,8 @@ public sealed class InsertOleObjectCommand : IWorkbookCommand
         string fileName,
         byte[] packageBytes,
         byte[] previewImageBytes,
-        string previewContentType = "image/png")
+        string previewContentType = "image/png",
+        bool displayAsIcon = true)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(fileName);
         ArgumentNullException.ThrowIfNull(packageBytes);
@@ -32,7 +33,7 @@ public sealed class InsertOleObjectCommand : IWorkbookCommand
             EmbeddedPackageBytes = packageBytes.ToArray(),
             PreviewImageBytes = previewImageBytes.ToArray(),
             PreviewContentType = previewContentType,
-            DisplayAsIcon = true,
+            DisplayAsIcon = displayAsIcon,
             Anchor = anchorRange,
         };
         Anchor = anchor;

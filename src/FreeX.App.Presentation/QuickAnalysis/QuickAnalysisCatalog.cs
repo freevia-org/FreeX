@@ -439,7 +439,7 @@ internal static class QuickAnalysisCatalog
             QuickAnalysisPreviewKind.Total,
             TotalPreviewText(command),
             QuickAnalysisPreviewVisualKind.TotalFormula,
-            ToTotalRoute(function),
+            ToTotalRoute(function, orientation),
             QuickAnalysisActionKind.InsertTotals,
             Total: new QuickAnalysisTotalAction(function, orientation));
 
@@ -457,7 +457,7 @@ internal static class QuickAnalysisCatalog
             QuickAnalysisPreviewKind.Total,
             $"Preview {suggestionLabel.ToLowerInvariant()} totals next to the selected range.",
             QuickAnalysisPreviewVisualKind.TotalFormula,
-            ToTotalRoute(function),
+            ToTotalRoute(function, orientation),
             QuickAnalysisActionKind.InsertTotals,
             Total: new QuickAnalysisTotalAction(function, orientation),
             IncludeAsOption: false);
@@ -530,18 +530,18 @@ internal static class QuickAnalysisCatalog
             route,
             ActionKind: null);
 
-    private static QuickAnalysisCommandRoute ToTotalRoute(QuickAnalysisTotalFunction function) =>
-        function switch
+    private static QuickAnalysisCommandRoute ToTotalRoute(QuickAnalysisTotalFunction function, QuickAnalysisTotalOrientation orientation) =>
+        (function switch
         {
             QuickAnalysisTotalFunction.Sum => Aggregate("SUM"),
             QuickAnalysisTotalFunction.Average => Aggregate("AVERAGE"),
             QuickAnalysisTotalFunction.Count => Aggregate("COUNT"),
-            QuickAnalysisTotalFunction.PercentTotal => new(QuickAnalysisCommandKind.InsertTotalFormula, TotalFormulaKind: QuickAnalysisTotalFormulaKind.PercentTotal),
-            QuickAnalysisTotalFunction.RunningTotal => new(QuickAnalysisCommandKind.InsertTotalFormula, TotalFormulaKind: QuickAnalysisTotalFormulaKind.RunningTotal),
+            QuickAnalysisTotalFunction.PercentTotal => new QuickAnalysisCommandRoute(QuickAnalysisCommandKind.InsertTotalFormula, TotalFormulaKind: QuickAnalysisTotalFormulaKind.PercentTotal),
+            QuickAnalysisTotalFunction.RunningTotal => new QuickAnalysisCommandRoute(QuickAnalysisCommandKind.InsertTotalFormula, TotalFormulaKind: QuickAnalysisTotalFormulaKind.RunningTotal),
             QuickAnalysisTotalFunction.Max => Aggregate("MAX"),
             QuickAnalysisTotalFunction.Min => Aggregate("MIN"),
             _ => throw new ArgumentOutOfRangeException(nameof(function), function, "Unknown Quick Analysis total function.")
-        };
+        }) with { TotalOrientation = orientation };
 
     private static QuickAnalysisCommandRoute Aggregate(string function) =>
         new(

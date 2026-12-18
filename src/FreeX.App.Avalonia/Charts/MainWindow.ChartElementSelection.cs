@@ -91,7 +91,7 @@ public sealed partial class MainWindow
                 new(r.Left, r.Top), new(r.Right, r.Top),
                 new(r.Left, r.Bottom), new(r.Right, r.Bottom),
             };
-            if (ChartElementDragPlanner.CanResize(element))
+            if (ChartElementDragPlanner.CanResize(element, allowLegendResize: true))
             {
                 var mx = r.Left + (r.Width / 2);
                 var my = r.Top + (r.Height / 2);

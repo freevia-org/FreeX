@@ -798,7 +798,8 @@ function Assert-WindowsArtifactSigningContract {
             'xcrun notarytool submit',
             '"stapler", "staple"',
             '"stapler", "validate"',
-            'Apple notarization was not accepted')) {
+            'Apple notarization was not accepted',
+            'Invoke-MacOsDeveloperIdSigning.sh')) {
         if (-not $macPackager.Contains($requiredToken)) {
             throw "Canonical macOS signing/notarization integration is missing '$requiredToken'."
         }

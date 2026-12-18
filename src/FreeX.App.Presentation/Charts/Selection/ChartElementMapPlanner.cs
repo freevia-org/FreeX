@@ -136,7 +136,7 @@ public static class ChartElementMapPlanner
                 naturalWidth,
                 Math.Max(0, width - (ChartTitleTopMargin * 2)),
                 naturalHeight,
-                Math.Max(0, plot.Top - ChartTitleTopMargin));
+                Math.Max(0, (ChartManualLayoutGeometry.HasVerticalPosition(chart.TitleLayout) ? height : plot.Top) - ChartTitleTopMargin));
             if (fitted < fontSize)
                 size = measurer.Measure(chart.Title, null, fitted, true, false);
 
@@ -170,7 +170,7 @@ public static class ChartElementMapPlanner
         }
 
         var legend = layout?.Legend;
-        if (legend is null || legend.Position == ChartLegendPosition.None || legend.Entries.Count == 0)
+        if (legend is null || legend.Position == ChartLegendPosition.None || legend.Bounds.Width <= 0 || legend.Bounds.Height <= 0)
             return;
 
         regions.Add(Region(ChartElementKind.Legend, new RectHitShape(legend.Bounds)));
@@ -442,7 +442,7 @@ public static class ChartElementMapPlanner
         ChartElementFrame? frame)
     {
         var legend = layout?.Legend;
-        if (legend is null || legend.Position == ChartLegendPosition.None || legend.Entries.Count == 0)
+        if (legend is null || legend.Position == ChartLegendPosition.None || legend.Bounds.Width <= 0 || legend.Bounds.Height <= 0)
             return;
 
         var rects = new List<LayoutRect>(legend.Entries.Count);

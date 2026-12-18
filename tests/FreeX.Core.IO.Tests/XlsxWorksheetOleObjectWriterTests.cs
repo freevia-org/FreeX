@@ -16,8 +16,10 @@ public sealed class XlsxWorksheetOleObjectWriterTests
     private static readonly byte[] PreviewPng = Convert.FromBase64String(
         "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/p9sAAAAASUVORK5CYII=");
 
-    [Fact]
-    public void Save_AuthorsPackagePayloadAndAnchoredPreviewThatReloads()
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void Save_AuthorsPackagePayloadAndAnchoredPreviewThatReloads(bool displayAsIcon)
     {
         byte[] sourceFile = [0, 1, 2, 3, 0xFE, 0xFF];
         var workbook = new Workbook("OleInsertTest");
@@ -29,7 +31,7 @@ public sealed class XlsxWorksheetOleObjectWriterTests
             EmbeddedPackageBytes = OlePackagePayloadBuilder.Create("sample.dat", "sample.dat", sourceFile),
             PreviewImageBytes = PreviewPng,
             PreviewContentType = "image/png",
-            DisplayAsIcon = true,
+            DisplayAsIcon = displayAsIcon,
             Anchor = new DrawingAnchorRange(
                 new DrawingAnchorPoint(0, 0, 0, 0),
                 new DrawingAnchorPoint(2, 0, 3, 0)),
@@ -68,6 +70,7 @@ public sealed class XlsxWorksheetOleObjectWriterTests
             var oleRelId = (string)ole.Attribute(relNs + "id")!;
             var imageRelId = (string)ole.Element(worksheetNs + "objectPr")!.Attribute(relNs + "id")!;
             ole.Attribute("progId")!.Value.Should().Be("Package");
+            ole.Attribute("dvAspect")!.Value.Should().Be(displayAsIcon ? "DVASPECT_ICON" : "DVASPECT_CONTENT");
             worksheet.Root.Element(worksheetNs + "oleObjects")!.Element(worksheetNs + "oleObject")!
                 .Element(worksheetNs + "objectPr")!.Element(worksheetNs + "anchor")!
                 .Element(worksheetNs + "to")!.Element(drawingNs + "row")!.Value.Should().Be("3");
@@ -85,11 +88,41 @@ public sealed class XlsxWorksheetOleObjectWriterTests
         var loaded = adapter.Load(saved);
         var loadedOle = loaded.GetSheetAt(0).OleObjects.Should().ContainSingle().Subject;
         loadedOle.ProgId.Should().Be("Package");
-        loadedOle.DisplayAsIcon.Should().BeTrue();
+        loadedOle.DisplayAsIcon.Should().Be(displayAsIcon);
         loadedOle.Anchor!.To.Row.Should().Be(3);
         loadedOle.PreviewImageBytes.Should().Equal(PreviewPng);
         loadedOle.FileName.Should().Be("sample.dat");
         loadedOle.IsSourceLoaded.Should().BeTrue();
+        loadedOle.EmbeddedPackageBytes.Should().BeNull("imported payloads are read on demand");
+        XlsxFileAdapter.TryReadOlePackage(loaded, loadedOle, out var loadedPayload).Should().BeTrue();
+        OlePackagePayloadBuilder.TryExtract(loadedPayload, out var loadedName, out var loadedFile).Should().BeTrue();
+        loadedName.Should().Be("sample.dat");
+        loadedFile.Should().Equal(sourceFile);
+        loadedOle.IsLinked = true;
+        XlsxFileAdapter.TryReadOlePackage(loaded, loadedOle, out _).Should().BeFalse();
+        loadedOle.IsLinked = false;
+        loadedOle.ProgId = "Word.Document.12";
+        XlsxFileAdapter.TryReadOlePackage(loaded, loadedOle, out _).Should().BeFalse();
+        loadedOle.ProgId = OlePackagePayloadBuilder.ProgId;
+
+        new DuplicateSheetCommand(loaded.GetSheetAt(0).Id, "Copy").Apply(new TestCommandContext(loaded)).Success.Should().BeTrue();
+        var copiedOle = loaded.GetSheetAt(1).OleObjects.Should().ContainSingle().Subject;
+        XlsxFileAdapter.TryReadOlePackage(loaded, copiedOle, out var copiedPayload).Should().BeTrue();
+        copiedPayload.Should().Equal(loadedPayload!);
+
+        loaded.GetSheetAt(0).SetCell(new CellAddress(loaded.GetSheetAt(0).Id, 1, 1), new TextValue("edited"));
+        using var resaved = new MemoryStream();
+        adapter.Save(loaded, resaved);
+        resaved.Position = 0;
+        var reloadedBook = adapter.Load(resaved);
+        var reloaded = reloadedBook.GetSheetAt(0).OleObjects.Should().ContainSingle().Subject;
+        XlsxFileAdapter.TryReadOlePackage(reloadedBook, reloaded, out var reloadedPayload).Should().BeTrue();
+        reloadedPayload.Should().Equal(loadedPayload!);
+        OlePackagePayloadBuilder.TryExtract(reloadedPayload, out _, out var reloadedFile).Should().BeTrue();
+        reloadedFile.Should().Equal(sourceFile);
+        var reloadedCopy = reloadedBook.GetSheetAt(1).OleObjects.Should().ContainSingle().Subject;
+        XlsxFileAdapter.TryReadOlePackage(reloadedBook, reloadedCopy, out var copiedReloadedPayload).Should().BeTrue();
+        copiedReloadedPayload.Should().Equal(loadedPayload!);
     }
 
     [Fact]

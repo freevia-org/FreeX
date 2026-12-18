@@ -16,6 +16,7 @@ using Free.Shared.AppServices;
 using Free.Shared.AppServices.Printing;
 using FreeX.App.Avalonia.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.Drawing;
 using FreeX.App.Presentation.DrawingInteraction;
 using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.PageLayout;
@@ -2286,6 +2287,25 @@ public sealed partial class MainWindow
     {
         var width = Math.Max(0, instruction.Width);
         var height = Math.Max(0, instruction.Height);
+        if (instruction.OleObjectBlock is { } oleObject)
+        {
+            var visual = new OleObjectPreviewVisual(OleObjectPreviewPlanner.GetPlan(oleObject.Model))
+            {
+                Width = width, Height = height, IsHitTestVisible = false
+            };
+            var clip = oleObject.BodyClip;
+            var clipCanvas = new Canvas
+            {
+                Width = clip.Width, Height = clip.Height, ClipToBounds = true, IsHitTestVisible = false
+            };
+            Canvas.SetLeft(visual, instruction.Left - clip.Left);
+            Canvas.SetTop(visual, instruction.Top - clip.Top);
+            clipCanvas.Children.Add(visual);
+            Canvas.SetLeft(clipCanvas, clip.Left);
+            Canvas.SetTop(clipCanvas, clip.Top);
+            canvas.Children.Add(clipCanvas);
+            return;
+        }
         if (instruction.PictureBlock?.OlePreview is { } ole)
         {
             AddPreviewPictureVisual(canvas, new OleObjectPreviewVisual(ole)

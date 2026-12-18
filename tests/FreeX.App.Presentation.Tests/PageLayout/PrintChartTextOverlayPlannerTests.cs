@@ -57,6 +57,17 @@ public sealed class PrintChartTextOverlayPlannerTests
     }
 
     [Fact]
+    public void Build_ManualTitleWithOneCoordinatePreservesAutomaticOtherCoordinate()
+    {
+        var chart = new ChartModel { Type = ChartType.Column, Title = "Sales" };
+        var automatic = Build(chart).Single(item => item.Role == PrintChartTextOverlayRole.ChartTitle);
+        chart.TitleLayout = new ChartManualLayoutModel { YMode = "edge", Y = .5 };
+        var moved = Build(chart).Single(item => item.Role == PrintChartTextOverlayRole.ChartTitle);
+        moved.X.Should().BeApproximately(automatic.X, 1e-8);
+        moved.Y.Should().BeApproximately(24 + 210 * .5, 1e-8);
+    }
+
+    [Fact]
     public void Build_AxisTitlesUseTheirOwnFontSizesAndColors()
     {
         var chart = new ChartModel

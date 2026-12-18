@@ -12,6 +12,29 @@ public static class OlePackagePayloadBuilder
     private const string PackageClsid = "{0003000C-0000-0000-C000-000000000046}";
     private static readonly byte[] OleMarkerBytes = [1, 0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
 
+    /// <summary>Reads the original file from a generic Package payload.</summary>
+    public static bool TryExtract(byte[]? payload, out string fileName, out byte[] bytes)
+    {
+        fileName = string.Empty;
+        bytes = [];
+        if (payload is not { Length: > 0 })
+            return false;
+
+        try
+        {
+            using var stream = new MemoryStream(payload, writable: false);
+            var compound = new POIFSFileSystem(stream);
+            var native = Ole10Native.CreateFromEmbeddedOleObject(compound);
+            fileName = native.Label;
+            bytes = native.DataBuffer;
+            return !string.IsNullOrWhiteSpace(fileName) && bytes is not null;
+        }
+        catch (Exception ex) when (ex is IOException or ArgumentException or InvalidOperationException or IndexOutOfRangeException or FormatException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
     /// <summary>Creates a valid CFB payload containing the original file bytes and a standard OLE marker stream.</summary>
     public static byte[] Create(string fileName, string sourcePath, ReadOnlySpan<byte> fileBytes)
     {
