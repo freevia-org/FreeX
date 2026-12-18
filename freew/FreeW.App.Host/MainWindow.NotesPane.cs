@@ -112,7 +112,8 @@ public sealed partial class MainWindow
         finally
         {
             _notesEditorLoading = false;
-            _notesPending.Loaded(_documentNotesPaneSession.State.SelectedNote?.Key);
+            _notesPending.Loaded(_documentNotesPaneSession.CurrentDocument, _documentNotesPaneSession.State.SelectedNote?.Key);
+            _notesSubEditor.IsReadOnly = !_documentNotesPaneSession.CanEdit;
         }
     }
 
@@ -125,7 +126,7 @@ public sealed partial class MainWindow
         if (_notesSubEditor is null)
             return false;
 
-        return _notesPending.Commit(_documentNotesPaneSession.State.SelectedNote?.Key, () =>
+        return _notesPending.Commit(_documentNotesPaneSession.CurrentDocument, _documentNotesPaneSession.State.SelectedNote?.Key, () =>
         {
             _notesSubEditor.CommitToModel();
             var outcome = _documentNotesPaneSession.Apply(_notesSubEditor.Model.Blocks);

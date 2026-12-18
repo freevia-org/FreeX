@@ -12,6 +12,34 @@ namespace FreeW.App.Host.Tests;
 public sealed class NotesPaneWindowWorkflowTests
 {
     [StaFact]
+    public void Refresh_DoesNotLosePendingEdit_AndProtectedNotesCannotBeChanged()
+    {
+        ReusableFreeWMainWindowSession.Run(window =>
+        {
+            try
+            {
+                var body = window.BodyEditorForTests;
+                body.LoadModel(BuildDocument());
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                var sub = window.NotesSubEditorForTests;
+                sub.CaretPosition = sub.Document.ContentEnd;
+                sub.CaretPosition.InsertTextInRun(" edited");
+                window.OpenNotesPaneAtNoteForTests(true, 2);
+                body.Model.Footnotes[1].PlainText.Should().Be("first footnote edited");
+                body.SetProtection(ProtectionMode.ReadOnly);
+                window.OpenNotesPaneAtNoteForTests(true, 1);
+                sub.IsReadOnly.Should().BeTrue();
+                window.ApplyPendingNoteEditForTests().Should().BeFalse();
+            }
+            finally
+            {
+                if (window.IsNotesPaneVisibleForTests)
+                    window.ToggleNotesPaneForTests();
+            }
+        });
+    }
+
+    [StaFact]
     public void SwitchingNotes_CommitsThePreviousNoteOnce_AndKeepsUndoSeparate()
     {
         ReusableFreeWMainWindowSession.Run(window =>

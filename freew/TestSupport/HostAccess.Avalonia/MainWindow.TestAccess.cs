@@ -14,6 +14,9 @@ namespace FreeW.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    internal NotesPane NotesPaneForTest => _notesPane;
+    internal DocumentView BodyEditorForNotesTest => _editor;
+    internal TextDocument DocumentForFileWorkflowTest() => GetDocumentForFileWorkflow();
     internal Task ObserveUiTaskForTests(Func<Task> operation) => ObserveUiTaskAsync(operation);
     internal NavigationPane NavPane => _navPane;
     internal ReviewingPane ReviewingPane => _reviewingPane;

@@ -54,14 +54,16 @@ public sealed record DocumentNotesPaneOutcome(
 /// <summary>Tracks edits to the currently loaded note across host navigation and reloads.</summary>
 public sealed class DocumentNotesPendingEdit
 {
+    private TextDocument? _document;
     private DocumentNoteKey? _key;
     private bool _dirty;
     private bool _busy;
 
     public bool IsCommitting => _busy;
 
-    public void Loaded(DocumentNoteKey? key)
+    public void Loaded(TextDocument document, DocumentNoteKey? key)
     {
+        _document = document;
         _key = key;
         _dirty = false;
     }
@@ -72,10 +74,10 @@ public sealed class DocumentNotesPendingEdit
             _dirty = true;
     }
 
-    public bool Commit(DocumentNoteKey? selected, Func<bool> apply)
+    public bool Commit(TextDocument document, DocumentNoteKey? selected, Func<bool> apply)
     {
         ArgumentNullException.ThrowIfNull(apply);
-        if (_busy || !_dirty || !_key.HasValue || _key != selected)
+        if (_busy || !_dirty || !ReferenceEquals(_document, document) || !_key.HasValue || _key != selected)
             return false;
 
         _busy = true;
@@ -112,6 +114,8 @@ public sealed class DocumentNotesPaneSession
     }
 
     public DocumentNotesPaneViewState State { get; private set; }
+    public TextDocument CurrentDocument => _document();
+    public bool CanEdit => !CurrentDocument.Protection.IsProtected && !CurrentDocument.MarkedAsFinal;
 
     public DocumentNotesPaneOutcome Refresh() => Refresh(State.SelectedNote?.Key);
 
@@ -157,7 +161,7 @@ public sealed class DocumentNotesPaneSession
     public DocumentNotesPaneOutcome Apply(IReadOnlyList<Block> editedBlocks)
     {
         ArgumentNullException.ThrowIfNull(editedBlocks);
-        if (State.SelectedNote is not { } selected)
+        if (!CanEdit || State.SelectedNote is not { } selected)
             return new DocumentNotesPaneOutcome(State);
 
         var paragraphs = editedBlocks
@@ -178,7 +182,7 @@ public sealed class DocumentNotesPaneSession
 
     public DocumentNotesPaneOutcome DeleteSelected()
     {
-        if (State.SelectedNote is not { } selected
+        if (!CanEdit || State.SelectedNote is not { } selected
             || !_mutations.Delete(selected.Key.Id, selected.Key.IsFootnote))
         {
             return new DocumentNotesPaneOutcome(State);

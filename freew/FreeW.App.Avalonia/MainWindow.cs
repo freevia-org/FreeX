@@ -285,7 +285,7 @@ public sealed partial class MainWindow : Window
                 // a Copy alike) would bake the previewed recipient's literal values over every
                 // MERGEFIELD/ADDRESSBLOCK/GREETINGLINE in the user's template. Prefer the session's
                 // still-live Template whenever a preview is active, exactly as the WPF host does.
-                GetDocument: () => _mailMerge?.Session.Template ?? _editor.Document,
+                GetDocument: GetDocumentForFileWorkflow,
                 LoadDocumentAsync: (document, _) =>
                 {
                     LoadDocumentContent(document);
@@ -384,6 +384,7 @@ public sealed partial class MainWindow : Window
         _reviewBalloonsPane = new ReviewBalloonsPane(_editor);
         _revealPane = new RevealFormattingPane(_editor);
         _notesPane = new NotesPane(_editor);
+        _notesPane.EditPending += () => _fileWorkflow.MarkDirty();
         _thesaurusPane = new ThesaurusPane(
             _editor,
             async text => (await _platformClipboard.WriteAsync(
@@ -3765,6 +3766,12 @@ public sealed partial class MainWindow : Window
                 AvaloniaFilePickerTypeAdapter.ToFileTypes(
                     _documentPersistence.BuildPdfImportPickerPlan().FileTypes)));
         return file?.LocalPath;
+    }
+
+    private TextDocument GetDocumentForFileWorkflow()
+    {
+        _notesPane?.CommitPending();
+        return _mailMerge?.Session.Template ?? _editor.Document;
     }
 
     private Task<bool> SaveAsync() => _fileCommands.SaveAsync();

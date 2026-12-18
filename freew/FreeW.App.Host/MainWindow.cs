@@ -2234,9 +2234,10 @@ public sealed partial class MainWindow : Window
     // No-op when the pane is hidden. Tries to preserve the selected position.
     private void RefreshNotesPane()
     {
-        if (_notesList is null || !_notesPaneVisible)
+        if (_notesList is null || !_notesPaneVisible || _notesPending.IsCommitting)
             return;
 
+        ApplyPendingNoteEdit();
         RenderNotesOutcome(_documentNotesPaneSession.Refresh());
     }
 
@@ -2272,19 +2273,15 @@ public sealed partial class MainWindow : Window
         if (state.EditorDocument is { } editorDocument)
             LoadNoteIntoSubEditor(editorDocument);
         else
-            _notesPending.Loaded(null);
+            _notesPending.Loaded(_documentNotesPaneSession.CurrentDocument, null);
     }
 
     // Apply edits from the sub-editor back to the selected note's Content, then re-render the main editor
     // so marker tooltips (which show the note's plain text) refresh.
     private void ApplySelectedNote()
     {
-        _notesPending.Loaded(null);
-        _notesSubEditor.CommitToModel();
-        var outcome = _documentNotesPaneSession.Apply(_notesSubEditor.Model.Blocks);
-        if (outcome.MutationApplied)
-            MarkDirtyOutsideBodyUndo();
-        RenderNotesOutcome(outcome);
+        ApplyPendingNoteEdit();
+        RenderNotesOutcome(_documentNotesPaneSession.Refresh());
     }
 
     // Delete the selected note from the model and strip its marker run from the body, then refresh.

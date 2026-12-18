@@ -20,6 +20,7 @@ internal sealed partial class NotesPane : Border
     private readonly DocumentNotesPaneSession _session;
     private readonly DocumentNotesPendingEdit _pending = new();
     private bool _loading;
+    public event Action? EditPending;
 
     internal NotesPane(DocumentView editor)
     {
@@ -66,8 +67,11 @@ internal sealed partial class NotesPane : Border
         _subEditor = new DocumentView { MinHeight = 76, MaxHeight = 145, Margin = new Thickness(8, 0, 8, 4), IsVisible = false };
         _subEditor.DocumentChanged += () =>
         {
-            if (!_loading)
+            if (!_loading && _session.CanEdit)
+            {
                 _pending.Changed();
+                EditPending?.Invoke();
+            }
         };
         _apply = MakeButton(FreeWUiTextCatalog.NotesApply, ApplySelected);
         _delete = MakeButton(FreeWUiTextCatalog.NotesDelete, DeleteSelected);
@@ -126,7 +130,7 @@ internal sealed partial class NotesPane : Border
             Render(_session.ShowAndSelect(requested.Key.IsFootnote, requested.Key.Id));
     }
 
-    private void CommitPending() => _pending.Commit(_session.State.SelectedNote?.Key,
+    public bool CommitPending() => _pending.Commit(_session.CurrentDocument, _session.State.SelectedNote?.Key,
         () => _session.Apply(_subEditor.Document.Blocks).MutationApplied);
 
     private void Render(DocumentNotesPaneOutcome outcome)
@@ -141,6 +145,9 @@ internal sealed partial class NotesPane : Border
         _selectedLabel.Text = selected?.Label ?? string.Empty;
         _selectedLabel.IsVisible = state.HasSelection;
         _subEditor.IsVisible = state.HasSelection;
+        _subEditor.IsEnabled = _session.CanEdit;
+        _delete.IsEnabled = _session.CanEdit;
+        _apply.IsEnabled = _session.CanEdit;
         _apply.IsVisible = state.CanApply;
         _delete.IsVisible = state.CanDelete;
         _loading = true;
@@ -148,7 +155,7 @@ internal sealed partial class NotesPane : Border
         {
             if (state.EditorDocument is { } editorDocument)
                 _subEditor.LoadDocument(editorDocument);
-            _pending.Loaded(selected?.Key);
+            _pending.Loaded(_session.CurrentDocument, selected?.Key);
         }
         finally
         {
