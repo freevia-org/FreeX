@@ -32017,6 +32017,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
                     ApplyFileOperationProgress(update.Percent);
                 });
 
+            // Excel recalculates a Manual-mode workbook before saving ("Recalculate workbook before
+            // saving", on by default), so the file never carries stale formula results.
+            if (_session.Workbook.CalculationMode == WorkbookCalculationMode.Manual &&
+                _session.Workbook.HasPendingManualRecalculation)
+            {
+                _session.RecalculateWorkbook();
+            }
+
             // R120-corewriter-persist-saving-window-view-1: reconcile THIS view's own per-window
             // view state (zoom/view-mode/gridlines/headings/show-formulas/freeze/split) onto the
             // shared Sheet fields before the writer reads them, so a save from THIS view persists
