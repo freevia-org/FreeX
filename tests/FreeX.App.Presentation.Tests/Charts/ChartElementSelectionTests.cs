@@ -130,6 +130,25 @@ public sealed class ChartElementSelectionTests
     }
 
     [Fact]
+    public void Rotated_axis_titles_use_visible_bounds_for_selection()
+    {
+        var (_, _, map) = Build(ChartType.Column, chart =>
+        {
+            chart.XAxisTitleRotation = 5400000;
+            chart.YAxisTitleRotation = 0;
+        });
+
+        var category = new ChartElementRef(ChartElementKind.CategoryAxisTitle);
+        var value = new ChartElementRef(ChartElementKind.ValueAxisTitle);
+        var categoryBounds = map.GetHighlightBounds(category).Should().ContainSingle().Subject;
+        var valueBounds = map.GetHighlightBounds(value).Should().ContainSingle().Subject;
+        categoryBounds.Height.Should().BeGreaterThan(categoryBounds.Width);
+        valueBounds.Width.Should().BeGreaterThan(valueBounds.Height);
+        map.HitTest(categoryBounds.Center).Should().Be(category);
+        map.HitTest(valueBounds.Center).Should().Be(value);
+    }
+
+    [Fact]
     public void Click_on_legend_selects_legend()
     {
         var (_, layout, map) = Build(ChartType.Column, c =>
