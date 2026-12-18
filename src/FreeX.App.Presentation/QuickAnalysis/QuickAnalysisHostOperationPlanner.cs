@@ -190,6 +190,11 @@ public static class QuickAnalysisHostOperationPlanner
         }
 
         var description = QuickAnalysisSelectionReader.Describe(sheet, range);
+        if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var dataRows))
+        {
+            commands = [];
+            return false;
+        }
         commands = QuickAnalysisSparklinePlanner.BuildCommands(
             sheet.Id,
             range,
@@ -197,7 +202,8 @@ public static class QuickAnalysisHostOperationPlanner
             sparklineKind,
             sheet.Sparklines,
             description.ColumnKinds,
-            allocatedGroupId);
+            allocatedGroupId,
+            dataRows);
         return commands.Count > 0;
     }
 }
