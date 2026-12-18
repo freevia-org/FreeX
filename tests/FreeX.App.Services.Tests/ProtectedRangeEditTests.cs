@@ -12,6 +12,67 @@ namespace FreeX.App.Services.Tests;
 public sealed class ProtectedRangeEditTests
 {
     [Fact]
+    public void ReplaceAll_UnlocksOnlyMatchingCellsBeforeChangingAnySheet()
+    {
+        var (session, first, original) = CreateProtectedSession();
+        var second = session.Workbook.AddSheet("Second");
+        first.AllowEditRanges.Remove(original);
+        first.AllowEditRangePasswords.Remove(original);
+        foreach (var sheet in new[] { first, second })
+        {
+            var match = GridRange.Parse("A1:A1", sheet.Id);
+            var unrelated = GridRange.Parse("B1:B1", sheet.Id);
+            sheet.IsProtected = true;
+            sheet.AllowEditRanges.Add(match);
+            sheet.AllowEditRangePasswords[match] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("match");
+            sheet.AllowEditRanges.Add(unrelated);
+            sheet.AllowEditRangePasswords[unrelated] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("other");
+            sheet.SetCell(match.Start, new TextValue("needle"));
+            sheet.SetCell(unrelated.Start, new TextValue("unchanged"));
+        }
+
+        var prompts = new List<(SheetId, GridRange)>();
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            prompts.Add((sheet.Id, range));
+            return sheet == first ? "match" : null;
+        };
+        session.ReplaceAllValues("needle", "replacement", new FindOptions(FindWithin.Workbook)).Success.Should().BeFalse();
+        prompts.Should().Equal((first.Id, GridRange.Parse("A1:A1", first.Id)), (second.Id, GridRange.Parse("A1:A1", second.Id)));
+        first.GetValue(1, 1).Should().Be(new TextValue("needle"));
+        second.GetValue(1, 1).Should().Be(new TextValue("needle"));
+
+        session.AllowEditRangePasswordResolver = (sheet, range) =>
+        {
+            sheet.Should().BeSameAs(second);
+            range.Should().Be(GridRange.Parse("A1:A1", second.Id));
+            return "match";
+        };
+        var result = session.ReplaceAllValues("needle", "replacement", new FindOptions(FindWithin.Workbook));
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        result.ReplacedCount.Should().Be(2);
+        first.GetValue(1, 1).Should().Be(new TextValue("replacement"));
+        second.GetValue(1, 1).Should().Be(new TextValue("replacement"));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        first.GetValue(1, 1).Should().Be(new TextValue("needle"));
+        second.GetValue(1, 1).Should().Be(new TextValue("needle"));
+    }
+
+    [Fact]
+    public void ReplaceNext_CanceledPasswordLeavesMatchUnchanged()
+    {
+        var (session, sheet, range) = CreateProtectedSession();
+        sheet.SetCell(range.Start, new TextValue("needle"));
+        session.AllowEditRangePasswordResolver = (_, requested) => { requested.Should().Be(range); return null; };
+        session.ReplaceNextValue("needle", "replacement").Success.Should().BeFalse();
+        sheet.GetValue(range.Start).Should().Be(new TextValue("needle"));
+        session.AllowEditRangePasswordResolver = (_, _) => "secret";
+        var result = session.ReplaceNextValue("needle", "replacement");
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        sheet.GetValue(range.Start).Should().Be(new TextValue("replacement"));
+    }
+
+    [Fact]
     public void GroupedAutoSum_UnlocksOnlyTotalsBeforeWritingAnySheet()
     {
         var (session, first, original) = CreateProtectedSession();
