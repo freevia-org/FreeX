@@ -16,6 +16,28 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class ShippingChartFormatValidationTests
 {
     [Fact]
+    public Task MoveChart_BlankDestinationWarnsAndKeepsEditorOpen() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowMoveChartDialog", "MoveChartDialog");
+        var target = Find<TextBox>(dialog, "MoveChartTargetBox");
+        target.Text = "   ";
+        Click(dialog, "MoveChartOkButton");
+        await DrainAsync();
+        var warning = dialog.OwnedWindows.OfType<AvaloniaUserMessageDialog>().Should().ContainSingle().Which;
+        warning.Owner.Should().BeSameAs(dialog);
+        warning.GetVisualDescendants().OfType<Button>().Single(button => button.IsDefault)
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await DrainAsync();
+        dialog.FocusManager!.GetFocusedElement().Should().BeSameAs(target);
+        target.SelectionEnd.Should().Be(target.Text!.Length);
+        f.AssertUnchanged(before);
+        Click(dialog, "MoveChartCancelButton");
+        await f.AwaitClosedAsync();
+        f.AssertUnchanged(before);
+    });
+
+    [Fact]
     public Task LegendText_UsesRepeatableWindowsColorCommand() => Run(async f =>
     {
         var commands = (IReadOnlyDictionary<string, Action>)f.Window.GetType()
