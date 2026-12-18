@@ -106,7 +106,9 @@ public static class FormControlRenderPlanner
         FormControlModel control,
         LayoutRect rect,
         LayoutPoint position,
-        double spinnerButtonWidth)
+        double spinnerButtonWidth,
+        double listRowScale = 1,
+        int listFirstIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(control);
 
@@ -116,8 +118,8 @@ public static class FormControlRenderPlanner
             FormControlKind.ScrollBar => PlanScrollBarGesture(rect, position),
             _ => FormControlGesture.Body,
         };
-        var listItemIndex = control.Kind == FormControlKind.ListBox
-            ? Math.Max(1, (int)Math.Floor((position.Y - rect.Top) / ListItemRowHeight) + 1)
+        var listItemIndex = control.Kind == FormControlKind.ListBox && double.IsFinite(listRowScale) && listRowScale > 0
+            ? Math.Max(0, listFirstIndex) + Math.Max(1, (int)Math.Floor((position.Y - rect.Top) / (ListItemRowHeight * listRowScale)) + 1)
             : 0;
         return new FormControlInteractionPlan(gesture, listItemIndex);
     }

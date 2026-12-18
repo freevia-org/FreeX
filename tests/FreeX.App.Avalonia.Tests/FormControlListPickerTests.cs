@@ -1,4 +1,6 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Headless;
 using FreeX.App.Avalonia;
 using FreeX.App.Presentation.Drawing;
@@ -25,6 +27,36 @@ public sealed class FormControlListPickerTests
         Assert.Equal(0, list.SelectedIndex);
         list.SelectedIndex = 2;
         Assert.Equal(3, chosen);
+        return true;
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task ListBoxClicksUseScaledRowsAndIgnoreEmptySpace() => Session.Dispatch(() =>
+    {
+        var control = new FormControlModel { Kind = FormControlKind.ListBox };
+        var chosen = 0;
+        var visual = new FormControlVisual(control, 2, (_, interaction) => chosen = interaction.ListItemIndex,
+            new FormControlListItems(2, index => index.ToString()))
+        {
+            Width = 100, Height = 100
+        };
+        var canvas = new Canvas();
+        canvas.Children.Add(visual);
+        var window = new Window { Width = 120, Height = 120, Content = canvas };
+        window.Show();
+        try
+        {
+            window.MouseDown(new Point(10, 40), MouseButton.Left);
+            window.MouseUp(new Point(10, 40), MouseButton.Left);
+            chosen.Should().Be(2);
+            window.MouseDown(new Point(10, 80), MouseButton.Left);
+            window.MouseUp(new Point(10, 80), MouseButton.Left);
+            chosen.Should().Be(2);
+        }
+        finally
+        {
+            window.Close();
+        }
         return true;
     }, CancellationToken.None);
 
