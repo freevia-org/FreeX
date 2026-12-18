@@ -186,6 +186,27 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
 
         if (transfer is not null)
         {
+            // Read all requested formats from the same clipboard snapshot. The clipboard's
+            // convenience file API obtains a separate transfer, which can observe a different
+            // clipboard owner and may trigger another native access request.
+            if (request.IncludeFiles && filePaths is null)
+            {
+                try
+                {
+                    var items = await transfer.TryGetFilesAsync();
+                    filePaths = items?.Select(static item =>
+                        item.Path.IsFile ? item.Path.LocalPath : item.Path.AbsoluteUri).ToArray() ?? [];
+                }
+                catch (OperationCanceledException)
+                {
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    firstError ??= ex;
+                }
+            }
+
             if (request.IncludeText)
             {
                 try
@@ -341,19 +362,11 @@ public sealed class AvaloniaPlatformClipboard : IPlatformClipboard
         cancellationToken.ThrowIfCancellationRequested();
         try
         {
-            IReadOnlyList<string> files = [];
-            if (request.IncludeFiles)
-            {
-                var storageItems = await clipboard.TryGetFilesAsync();
-                files = storageItems?
-                    .Select(static item => item.Path.IsFile ? item.Path.LocalPath : item.Path.AbsoluteUri)
-                    .ToArray() ?? [];
-            }
-
-            using var transfer = request.IncludeText || request.IncludeImage || request.CustomFormats.Count > 0
+            using var transfer = request.IncludeFiles || request.IncludeText || request.IncludeImage || request.CustomFormats.Count > 0
                 ? await clipboard.TryGetDataAsync()
                 : null;
-            return await ReadDataTransferAsync(transfer, request, files);
+            cancellationToken.ThrowIfCancellationRequested();
+            return await ReadDataTransferAsync(transfer, request);
         }
         catch (OperationCanceledException)
         {
