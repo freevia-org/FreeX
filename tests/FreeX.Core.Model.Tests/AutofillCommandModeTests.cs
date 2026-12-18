@@ -177,6 +177,34 @@ public sealed class AutofillCommandModeTests
         sheet.GetCell(new CellAddress(sheet.Id, 4, 1))!.StyleId.Should().NotBe(bold, "no source format reaches a blank destination");
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WithoutFormatting_DoesNotCopySourceRichTextFormatting(bool merged)
+    {
+        var (wb, sheet, ctx) = Setup();
+        var italic = wb.RegisterStyle(new CellStyle { Italic = true });
+        var source = Range(sheet, 1, merged ? 2u : 1u);
+        var destination = merged ? Range(sheet, 3, 4) : Range(sheet, 2, 2);
+        sheet.SetCell(source.Start, new TextValue("Example"));
+        sheet.RichTextRuns[source.Start] = [new CellTextRun("Example", true, null, null, null, null, null, null)];
+        if (merged)
+            sheet.AddMergedRegion(source);
+        sheet.SetCell(destination.Start, new TextValue("old"));
+        sheet.GetCell(destination.Start)!.StyleId = italic;
+        sheet.RichTextRuns[destination.Start] = [new CellTextRun("old", null, true, null, null, null, null, null)];
+        var command = new AutofillCommand(sheet.Id, source, destination) { Mode = AutofillMode.WithoutFormatting };
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(destination.Start).Should().Be(new TextValue("Example"));
+        sheet.GetCell(destination.Start)!.StyleId.Should().Be(italic);
+        sheet.RichTextRuns.Should().NotContainKey(destination.Start);
+        sheet.RichTextRuns.Should().ContainKey(source.Start);
+        command.Revert(ctx);
+        sheet.GetValue(destination.Start).Should().Be(new TextValue("old"));
+        sheet.RichTextRuns[destination.Start].Should().ContainSingle(run => run.Italic == true);
+    }
+
     [Fact]
     public void DefaultMode_StillCopiesTheSourceFormatting()
     {
