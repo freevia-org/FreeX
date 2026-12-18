@@ -88,12 +88,13 @@ public sealed class TestGateMatrixTests
         var renderEvidence = gates.Where(gate =>
             gate.GetProperty("id").GetString()!.StartsWith("freex-render-evidence-", StringComparison.Ordinal)).ToArray();
         renderEvidence.Should().HaveCount(2);
-        renderEvidence.Sum(gate => gate.GetProperty("projects").GetArrayLength()).Should().Be(7);
+        renderEvidence.Sum(gate => gate.GetProperty("projects").GetArrayLength()).Should().Be(8);
+        renderEvidence.SelectMany(gate => gate.GetProperty("projects").EnumerateArray())
+            .Select(project => project.GetString()).Should().OnlyHaveUniqueItems();
         renderEvidence.Should().OnlyContain(gate =>
             gate.GetProperty("gate").GetString() == "release" &&
             gate.GetProperty("platforms").GetArrayLength() == 3 &&
-            (gate.GetProperty("projects").GetArrayLength() == 3 ||
-             gate.GetProperty("projects").GetArrayLength() == 4));
+            gate.GetProperty("projects").GetArrayLength() == 4);
     }
 
     [Fact]

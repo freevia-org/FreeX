@@ -13,6 +13,7 @@ using Avalonia.VisualTree;
 using Free.Shared.AppServices;
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Services;
 using FreeX.Core.IO;
@@ -53,6 +54,56 @@ public sealed class ShippingChartDialogBehaviorTests
     });
     private static readonly HeadlessUnitTestSession Headless =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public Task PointLabelPane_ChangesOnlySelectedPoint() => Run(async f =>
+    {
+        f.Chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        var type = typeof(ShippingMainWindow);
+        var point = ChartElementRef.ForDataPoint(1, 2);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, point);
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, [f.Chart, point]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(f.Window)!;
+        var category = body.Children.OfType<CheckBox>().ElementAt(2);
+        var before = f.Capture();
+        category.IsChecked = true;
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.ShowCategoryName == true);
+            chart.PointDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.PointIndex == 0 && format.FontSize == 12);
+            ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 2).Should().BeTrue();
+            chart.ShowDataLabels.Should().BeFalse();
+        });
+    }, ChartType.Line);
+
+    [Fact]
+    public Task PointLabelQuickCommand_FormatsSelectedPointAndKeepsOtherLabels() => Run(async f =>
+    {
+        var existing = new ChartPointDataLabelFormat(0, 0, FontSize: 12);
+        f.Chart.PointDataLabelFormats.Add(existing);
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataPoint(1, 2));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        type.GetMethod("ShowChartFormatPane", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .Invoke(f.Window, [f.Chart, ChartElementRef.ForDataPoint(1, 2)]);
+        var body = (StackPanel)type.GetField("_chartFormatPaneBody", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .GetValue(f.Window)!;
+        var button = body.Children.OfType<Button>()
+            .Single(control => AutomationProperties.GetAutomationId(control) == "FormatSelectedPointLabel");
+        var before = f.Capture();
+        button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        body.Children.OfType<Button>().Single(control => AutomationProperties.GetAutomationId(control) == "FormatSelectedPointLabel")
+            .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.PointDataLabelFormats.Should().Contain(existing);
+            chart.PointDataLabelFormats.Should().ContainSingle(format =>
+                format.SeriesIndex == 1 && format.PointIndex == 2 && format.FontSize == 10);
+        });
+    }, ChartType.Line);
 
     [Theory]
     [InlineData(ChartElementKind.Series)]
