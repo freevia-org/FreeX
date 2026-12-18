@@ -405,6 +405,7 @@ public static class ChartLayoutRequestBuilder
         if (embeddedSeries is { Count: > 0 } && !visibilityFiltered && !HasNumericSeriesData(series))
             return ResolveEmbeddedNames(BuildFromEmbeddedData(chart, embeddedSeries, plotArea, textMeasurer));
 
+        series = ChartRenderPolicyPlanner.OrderSeriesForDisplay(layoutChart, series).ToList();
         return new ChartLayoutRequest
         {
             Chart = layoutChart,
@@ -496,6 +497,7 @@ public static class ChartLayoutRequestBuilder
 
         ChartLayoutRequest ResolveEmbeddedNames(ChartLayoutRequest request)
         {
+            request = request.WithSeries(ChartRenderPolicyPlanner.OrderSeriesForDisplay(request.Chart, request.Series));
             ResolveValues(request.Series);
             ResolveNames(request.Series);
             var labels = PadCategories(ResolveCategories() ?? request.Categories, request.Series);
@@ -543,7 +545,14 @@ public static class ChartLayoutRequestBuilder
         {
             var row = new List<string> { ChartDataLabelTextPlanner.GetCategory(categories, point) };
             foreach (var item in ordered)
-                row.Add(item.DisplayValues is { } display && point < display.Count ? display[point] : string.Empty);
+            {
+                var value = item.DisplayValues is { } display && point < display.Count
+                    ? display[point]
+                    : point < item.Values.Count && item.Values[point] is { } number && double.IsFinite(number)
+                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, number)
+                        : string.Empty;
+                row.Add(value);
+            }
             rows.Add(row);
         }
         return rows;
