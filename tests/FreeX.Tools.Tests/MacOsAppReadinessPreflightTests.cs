@@ -2576,7 +2576,8 @@ public sealed class MacOsAppReadinessPreflightTests
                     _session.PasteCommentsFromClipboardAtActiveCell(text)
                     private async Task PasteDataValidationFromClipboardAsync(string label)
                     _session.PasteDataValidationFromClipboardAtActiveCell(text)
-                    private Task PasteLinkFromClipboardAsync(string label)
+                    private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
+                    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
                     _session.PasteLinkFromClipboardAtActiveCell(text)
                     HasNativePasteSpecialCommentsMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Comments and Notes")
                     HasNativePasteSpecialValidationMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Validation")
@@ -3457,7 +3458,10 @@ public sealed class MacOsAppReadinessPreflightTests
                 private async Task OpenRecentWorkbookAsync(string path, WorkbookFileAccessIdentity? fileAccessIdentity = null) => await Task.CompletedTask;
                 private void RecordStartupRecentWorkbook(StartupWorkbookLoadResult source) { }
                 private void RecordRecentWorkbook(string path, WorkbookFileAccessIdentity? fileAccessIdentity = null) { }
-                private static object ResolveDefaultPaperSize() => OperatingSystem.IsWindows() ? WindowsDefaultPaperSizeResolver.Resolve() : null;
+                private static Free.Shared.PageSetup.SharedPaperSize? ResolveDefaultPaperSize() =>
+                    OperatingSystem.IsWindows()
+                        ? Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve()
+                        : null;
                 private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
                 private async Task CreateNewWorkbookAsync()
                 {
@@ -4479,6 +4483,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 new RemoveSubtotalRowsCommand(sheetId, sheetRange)
                 WorksheetCommandPresentationCatalog.DescribeFill(direction).CommandTitle
                 GetCurrentSelectedRanges().Count <= 1 &&
+                QuickSortRangePlanner.ResolveCandidateRange(ActiveSheet, SelectedRange, ActiveCell).RowCount > 1
                 public WorkbookCellEditResult SortSelectedRange(bool ascending)
                 QuickSortRangePlanner.Create(ActiveSheet, range, ActiveCell)
                 sortPlan.Range
@@ -4486,6 +4491,7 @@ public sealed class MacOsAppReadinessPreflightTests
                 "Select at least two rows to sort."
                 public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
                 CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
+                CreateBorderPresetCommand(area, preset)
                 CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)
                 CellBorderPresetPlanner.RequiresPerCellPlanning(preset)
                 BorderShortcutService.HasBorderChanges(diff)
