@@ -272,7 +272,8 @@ jobs:
             echo "$binary_archs" | grep -qw x86_64
           fi
           if [[ "$signing_mode" == "developer-id" ]]; then
-            codesign --force --deep --options runtime --timestamp --sign "$MACOS_DEVELOPER_ID_APPLICATION" "$app"
+            # Notarization needs the .NET payload out of Contents/MacOS and each Mach-O signed inside out.
+            bash tools/packaging/Invoke-MacOsDeveloperIdSigning.sh "$app" "$MACOS_DEVELOPER_ID_APPLICATION" tools/packaging/macos/DeveloperId.entitlements
           else
             codesign --force --deep --sign - "$app"
           fi

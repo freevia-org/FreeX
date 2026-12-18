@@ -126,6 +126,8 @@ New-Item -ItemType Directory -Force -Path $OutputDir | Out-Null
 $OutputDir = (Resolve-Path -LiteralPath $OutputDir).Path
 $repoRoot = (Resolve-Path (Join-Path $PSScriptRoot "../..")).Path
 $installerScript = Join-Path $PSScriptRoot "New-AppInstallers.ps1"
+$developerIdSigningScript = Join-Path $PSScriptRoot "Invoke-MacOsDeveloperIdSigning.sh"
+$developerIdEntitlements = Join-Path $PSScriptRoot "macos/DeveloperId.entitlements"
 $workRoot = Join-Path $OutputDir ".signed-macos-work-$Runtime"
 $certificatePath = Join-Path $workRoot "developer-id-identities.p12"
 $keychainPath = Join-Path $workRoot "release-signing.keychain-db"
@@ -227,9 +229,11 @@ function New-SignedAppPackage {
 
     $notaryLogPath = $null
     if ($signPackages) {
-        Invoke-CheckedNativeCommand -Command "codesign" -Arguments @(
-            "--force", "--deep", "--options", "runtime", "--timestamp",
-            "--keychain", $keychainPath, "--sign", $applicationIdentity, $appPath
+        # Notarization rejects non-code files in Contents/MacOS and `codesign --deep` does not sign
+        # nested code the way Apple requires, so the helper relocates the .NET payload and signs
+        # each Mach-O file inside out before the bundle (with the allow-jit entitlement).
+        Invoke-CheckedNativeCommand -Command "bash" -Arguments @(
+            $developerIdSigningScript, $appPath, $applicationIdentity, $developerIdEntitlements, $keychainPath
         ) -FailureMessage "Developer ID signing failed for $App."
         Invoke-CheckedNativeCommand -Command "codesign" -Arguments @(
             "--verify", "--deep", "--strict", "--verbose=2", $appPath
