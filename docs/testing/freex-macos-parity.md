@@ -607,3 +607,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-19: Avalonia chart quick formatting for series width, dash and marker size follows the selected series or data point. With no series selected it continues to target the first series. Shipping host checks passed 3/3 with undo, redo and XLSX reopen, and shared chart editing checks passed 182/182. The Windows quick buttons still target the first series. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Clear All requests passwords for editable protected ranges when the sheet permits formatting and no protected validation or comment operation blocks the edit. Clear Formats and Clear All preserve cell protection flags on protected sheets. Focused session checks passed 35/35, including canceled passwords and undo. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-19: Embedded non-image files on macOS retain the labeled icon preview in the package, including the filename. The original file remains extractable. The Skia preview check passed 1/1 and picker workflow checks passed 43/43. Native comparison remains open. No WPF tests ran.
