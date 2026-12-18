@@ -569,3 +569,7 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-18: Worksheet and PDF chart markers share Excel’s five-point default and 1–30 point size limits. Legend labels retain their full text when coordinate rounding makes an exact-fit box fractionally smaller than its measured width. Focused checks cover marker dimensions and the imported chartsheet legend. Native comparison remains open. No WPF tests ran.
 
 - 2026-12-18: AutoSum requests protected-range passwords for its planned total cells on each grouped sheet. Source cells remain read-only, and canceling a later prompt leaves all totals unchanged. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-18: Find and Replace requests passwords for matched protected cells before editing. Replace All authorizes all matching sheets before applying changes, and canceled prompts leave the workbook unchanged. Comment and format-only replacements retain their separate sheet permissions. Native interaction remains open. No WPF tests ran.
+
+- 2026-12-18: PDF chart Dash markers use the same square geometry as the Windows and Avalonia worksheet renderers. Focused PDF checks cover both Dash and Square markers. Native comparison remains open. No WPF tests ran.

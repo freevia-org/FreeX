@@ -796,6 +796,37 @@ public sealed class R128_PdfChartPlotAllKindsTests
             && Math.Abs(path.StrokeWidth - 2 * 0.75) < 1e-8);
     }
 
+    [Theory]
+    [InlineData(ChartMarkerStyle.Dash)]
+    [InlineData(ChartMarkerStyle.Square)]
+    public void BuildWithPageSetup_DashAndSquareMarkersUseSquareGeometry(ChartMarkerStyle markerStyle)
+    {
+        var workbook = new Workbook { Name = "SquareMarkers.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var fill = new CellColor(40, 120, 210);
+        var stroke = new CellColor(120, 30, 60);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Line, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            ShowLegend = false, ShowXAxisLabels = false, ShowYAxisLabels = false,
+            SeriesFormats = [new ChartSeriesFormat(0, FillColor: fill, StrokeColor: stroke,
+                MarkerStyle: markerStyle, MarkerSize: 10, NoLine: true)]
+        });
+
+        var ops = Flatten(WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook))
+            .Pages.Single().Ops);
+        var fills = ops.OfType<PdfFillRect>().Where(rect => rect.Color == new PdfColor(fill.R, fill.G, fill.B)).ToArray();
+        var borders = ops.OfType<PdfStrokeRect>().Where(rect => rect.Color == new PdfColor(stroke.R, stroke.G, stroke.B)).ToArray();
+        fills.Should().HaveCount(3);
+        borders.Should().HaveCount(3);
+        fills.Should().OnlyContain(rect => Math.Abs(rect.Width / rect.Height - 1) < 1e-8);
+        foreach (var fillRect in fills)
+            borders.Should().Contain(rect => Math.Abs(rect.Width - fillRect.Width) < 1e-8 &&
+                Math.Abs(rect.Height - fillRect.Height) < 1e-8);
+    }
+
     [Fact]
     public void BuildWithPageSetup_LineMarkersUseExcelDefaultAndClampPointSizes()
     {

@@ -353,7 +353,9 @@ public sealed partial class WorkbookSession : IDisposable
             () => ActiveCell,
             GoToCell,
             command => _cellEditService.ExecuteEditCommand(Workbook, command),
-            _findReplacePolicyText);
+            _findReplacePolicyText,
+            addresses => AuthorizeProtectedEdit(
+                addresses.Select(address => new GridRange(address, address)), grouped: false));
     }
 
     public IReadOnlyList<IFileAdapter> FileAdapters => _adapters;
