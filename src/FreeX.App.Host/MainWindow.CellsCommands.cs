@@ -421,18 +421,26 @@ public partial class MainWindow
     private void FormatCellsNumberLauncherBtn_Click(object sender, RoutedEventArgs e) =>
         OpenFormatCellsDialog(FormatCellsDialogTab.Number);
 
+    // Insert Sheet Rows/Columns insert one row (column) per selected row (column) and repeat (F4)
+    // against the then-current selection, as in Excel and the Avalonia shell.
     internal void InsertRowBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (SheetGrid.SelectedRange is not { } range) return;
-        InsertRows(range.Start.Row);
+        if (SheetGrid.SelectedRange is null ||
+            !TryExecuteWorksheetStructure(_session.InsertSelectedRows, out var result))
+            return;
+
+        CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
     }
 
     private void DeleteRowBtn_Click(object sender, RoutedEventArgs e) => DeleteSelectedRows();
 
     private void InsertColBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (SheetGrid.SelectedRange is not { } range) return;
-        InsertColumns(range.Start.Col);
+        if (SheetGrid.SelectedRange is null ||
+            !TryExecuteWorksheetStructure(_session.InsertSelectedColumns, out var result))
+            return;
+
+        CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
     }
 
     private void DeleteColBtn_Click(object sender, RoutedEventArgs e) => DeleteSelectedColumns();
