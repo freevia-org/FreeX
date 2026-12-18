@@ -32,12 +32,48 @@ public static class MailMergeEmlDraftExporter
 {
     internal static void EnsureSnapshotSupported(TextDocument template)
     {
+        static bool Hidden(RunFormatting formatting) => formatting.Hidden || formatting.WebHidden;
+        if (Hidden(template.DefaultRun) || template.Styles.Values.Any(style => Hidden(style.Run)))
+            throw new InvalidOperationException("Hidden text in document defaults or styles is not supported in draft export.");
+
         foreach (var section in template.Sections)
         {
             var hf = section.HeadersFooters;
             if (new[] { hf.Header, hf.Footer, hf.EvenHeader, hf.EvenFooter, hf.FirstHeader, hf.FirstFooter }
                 .Any(item => item?.Table is not null))
                 throw new InvalidOperationException("Header/footer layout tables cannot be preserved by draft export.");
+        }
+
+        var options = TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeNestedTables;
+        foreach (var run in TextDocumentStoryTraversal.EnumerateParagraphs(template, TextDocumentStorySubset.All, options)
+                     .SelectMany(paragraph => paragraph.Runs))
+        {
+            if (Hidden(run.Formatting))
+                throw new InvalidOperationException("Hidden text is not supported in draft export.");
+            if (run.EmbeddedObject is not null || run.PreservedDrawing is not null || run.PreservedDrawingPreview is not null
+                || run.DrawingGroup is not null || run.Shape is not null || run.Chart is not null || run.SmartArt is not null
+                || run.WordArt is not null || run.Equation is not null || run.Ruby is not null || run.Control is not null
+                || run.SubDocument is not null || run.TableFormula is not null || run.Citation is not null || run.CrossReference is not null)
+                throw new InvalidOperationException("This template contains an opaque or unsupported object. Review it before exporting.");
+            if (run.Image is { } image && (image.LinkedImageTarget is not null || image.ResolvedLinkedImageBytes is not null
+                || image.NativeArtisticSourceBytes is not null || image.HasCrop))
+                throw new InvalidOperationException("Linked, cropped or source-preserving images are not supported in draft export.");
+            if (run.HyperlinkTooltip is not null || run.HyperlinkUrl is { } link &&
+                (!Uri.TryCreate(link, UriKind.Absolute, out var uri) || uri.Scheme is not ("https" or "http" or "mailto")))
+                throw new InvalidOperationException("Local or unsupported link metadata is not supported in draft export.");
+            if (run.FieldKind != RunFieldKind.None)
+                throw new InvalidOperationException("This field is not supported in draft export.");
+            if (run.ComplexField is { } field)
+            {
+                // Only a plain merge field is recomputed from this recipient. Never trust a cached
+                // result from an unknown field, including nested fields and switches.
+                if (field.Keyword != "MERGEFIELD" || field.NestedFields?.Count > 0 || field.FormField is not null
+                    || !System.Text.RegularExpressions.Regex.IsMatch(field.Instruction,
+                        @"\A\s*MERGEFIELD\s+(?:""[^""\\\r\n]+""|[^\s\\""\r\n]+)\s*\z",
+                        System.Text.RegularExpressions.RegexOptions.IgnoreCase | System.Text.RegularExpressions.RegexOptions.CultureInvariant))
+                    throw new InvalidOperationException("This field is not supported in draft export; cached results cannot be trusted.");
+            }
         }
     }
 

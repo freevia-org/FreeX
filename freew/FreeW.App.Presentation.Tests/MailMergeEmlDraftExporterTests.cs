@@ -295,6 +295,106 @@ public sealed class MailMergeEmlDraftExporterTests : IDisposable
         Directory.GetFiles(_directory.Path).Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData("hidden")]
+    [InlineData("web-hidden")]
+    [InlineData("style-hidden")]
+    [InlineData("default-hidden")]
+    [InlineData("embedded")]
+    [InlineData("unknown-field")]
+    [InlineData("nested-field")]
+    [InlineData("linked-image")]
+    [InlineData("linked-preview")]
+    [InlineData("local-link")]
+    [InlineData("cropped-image")]
+    public void Export_RejectsHiddenOrOpaqueContentWithoutLeakingPaths(string kind)
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        var paragraph = new Paragraph("Hello «Name» ");
+        var run = new Run("PrivateCachedValue");
+        switch (kind)
+        {
+            case "hidden": run.Formatting = run.Formatting with { Hidden = true }; break;
+            case "web-hidden": run.Formatting = run.Formatting with { WebHidden = true }; break;
+            case "style-hidden":
+                template.Styles["Secret"] = new DocumentStyle { Id = "Secret", Name = "Secret", Run = new RunFormatting { Hidden = true } };
+                run.StyleId = "Secret";
+                break;
+            case "default-hidden": template.DefaultRun = template.DefaultRun with { Hidden = true }; break;
+            case "embedded": run.EmbeddedObject = new EmbeddedObject([1, 2, 3], "Excel.Sheet"); break;
+            case "unknown-field": run.ComplexField = new ComplexField(" CUSTOMSECRET "); break;
+            case "nested-field":
+                run.ComplexField = new ComplexField("MERGEFIELD Name", NestedFields:
+                    [new NestedComplexField(new ComplexField("AUTHOR"), "", NestedComplexFieldPlacement.Instruction, 0, 0)]);
+                break;
+            case "linked-image":
+                run.Image = new InlineImage([], 20, 20) { LinkedImageTarget = @"C:\Private\secret.png" };
+                break;
+            case "linked-preview":
+                run.Image = new InlineImage([1, 2], 20, 20) { ResolvedLinkedImageBytes = [3, 4] };
+                break;
+            case "local-link": run.HyperlinkUrl = @"C:\Private\secret.txt"; break;
+            case "cropped-image": run.Image = new InlineImage([1, 2], 20, 20) { CropLeft = 0.1 }; break;
+        }
+        paragraph.Runs.Add(run);
+        template.Blocks.Add(paragraph);
+        var data = new MergeData(["Name", "Email"], [["Ada", "ada@example.test"]]);
+        foreach (var format in new[] { MailMergeEmailOutputFormat.MessageBody, MailMergeEmailOutputFormat.Attachment })
+        {
+            var intent = new MailMergeEmailDeliveryIntent("Email", "Report", format,
+                MailMergeEmailBodyFormat.Html, MailMergeEmailRecordScope.AllRecords);
+            var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path);
+            result.Errors.Should().ContainSingle().Which.Should().NotContain("Private").And.NotContain("secret.png");
+        }
+        Directory.GetFiles(_directory.Path).Should().BeEmpty();
+    }
+
+    [Fact]
+    public void Export_NativeMergeFieldReplacesCachedValueForEachRecipient()
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        template.Blocks.Add(new Paragraph { Runs = { Run.ComplexFieldRun(" MERGEFIELD Name ", "PrivateCachedValue") } });
+        var data = new MergeData(["Name", "Email"], [["Ada", "ada@example.test"], ["Grace", "grace@example.test"]]);
+        var intent = new MailMergeEmailDeliveryIntent("Email", "Report", MailMergeEmailOutputFormat.MessageBody,
+            MailMergeEmailBodyFormat.PlainText, MailMergeEmailRecordScope.AllRecords);
+        var result = MailMergeEmlDraftExporter.Export(template, data, MailMerge.CreateEmailDeliveryPlan(data, intent), _directory.Path);
+        result.Success.Should().BeTrue();
+        using var first = MimeMessage.Load(result.Files[0]);
+        using var second = MimeMessage.Load(result.Files[1]);
+        first.TextBody.Should().Contain("Ada").And.NotContain("PrivateCachedValue").And.NotContain("Grace");
+        second.TextBody.Should().Contain("Grace").And.NotContain("PrivateCachedValue").And.NotContain("Ada");
+    }
+
+    [Fact]
+    public void SnapshotTemplate_ClonesPreviewAndAllImageBuffers()
+    {
+        var template = TextDocument.CreateEmpty();
+        template.Blocks.Clear();
+        var image = new InlineImage([1, 2], 20, 20) { ResolvedLinkedImageBytes = [3], NativeArtisticSourceBytes = [4] };
+        var preview = new InlineImage([5, 6], 30, 30) { ResolvedLinkedImageBytes = [7], NativeArtisticSourceBytes = [8] };
+        template.Blocks.Add(new Paragraph { Runs = { new Run("") { Image = image, PreservedDrawingPreview = preview } } });
+        var snapshot = MailMerge.SnapshotTemplate(template);
+        var copy = ((Paragraph)snapshot.Blocks[0]).Runs[0];
+        image.Bytes[0] = 9;
+        image.ResolvedLinkedImageBytes![0] = 9;
+        image.NativeArtisticSourceBytes![0] = 9;
+        preview.Bytes[0] = 9;
+        preview.ResolvedLinkedImageBytes![0] = 9;
+        preview.NativeArtisticSourceBytes![0] = 9;
+        preview.WidthPt = 99;
+        var imageCopy = copy.Image!;
+        var previewCopy = copy.PreservedDrawingPreview!;
+        imageCopy.Bytes.Should().Equal(1, 2);
+        imageCopy.ResolvedLinkedImageBytes.Should().Equal(3);
+        imageCopy.NativeArtisticSourceBytes.Should().Equal(4);
+        previewCopy.Bytes.Should().Equal(5, 6);
+        previewCopy.ResolvedLinkedImageBytes.Should().Equal(7);
+        previewCopy.NativeArtisticSourceBytes.Should().Equal(8);
+        previewCopy.WidthPt.Should().Be(30);
+    }
+
     [Fact]
     public void SnapshotTemplate_DoesNotObserveSubsequentEditorChanges()
     {

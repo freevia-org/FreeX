@@ -2085,6 +2085,14 @@ public static class MailMerge
         var snapshot = CloneDocument(template, CloneBlock, CloneHeader);
         foreach (var (id, style) in template.Styles)
             snapshot.Styles[id] = new DocumentStyle(style);
+        var comments = snapshot.Comments.Values.SelectMany(comment => comment.ThreadInOrder()).SelectMany(comment => comment.Content);
+        var options = TextDocumentStoryTraversalOptions.IncludeShapeTextBoxes
+            | TextDocumentStoryTraversalOptions.IncludeTextBoxes | TextDocumentStoryTraversalOptions.IncludeNestedTables;
+        foreach (var run in TextDocumentStoryTraversal.EnumerateParagraphs(snapshot, comments, options).SelectMany(p => p.Runs))
+        {
+            run.Image = run.Image?.CloneWithIndependentBytes();
+            run.PreservedDrawingPreview = run.PreservedDrawingPreview?.CloneWithIndependentBytes();
+        }
         return snapshot;
     }
 

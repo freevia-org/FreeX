@@ -151,7 +151,7 @@ public enum ImageRecolorMode
 public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, ImageFormat format = ImageFormat.Png)
 {
     /// <summary>The raw image bytes, stored verbatim in their original <see cref="Format"/>.</summary>
-    public byte[] Bytes { get; } = bytes;
+    public byte[] Bytes { get; private set; } = bytes;
 
     /// <summary>
     /// The image's binary format. Defaults to <see cref="ImageFormat.Png"/> so existing construction is
@@ -195,6 +195,16 @@ public sealed class InlineImage(byte[] bytes, double widthPt, double heightPt, I
     {
         var clone = (InlineImage)MemberwiseClone();
         clone.ImportedEffects = ImportedEffects?.Clone();
+        return clone;
+    }
+
+    /// <summary>Copies mutable media buffers as well as the image model for detached snapshots.</summary>
+    public InlineImage CloneWithIndependentBytes()
+    {
+        var clone = Clone();
+        clone.Bytes = [.. Bytes];
+        clone.ResolvedLinkedImageBytes = ResolvedLinkedImageBytes is null ? null : [.. ResolvedLinkedImageBytes];
+        clone.NativeArtisticSourceBytes = NativeArtisticSourceBytes is null ? null : [.. NativeArtisticSourceBytes];
         return clone;
     }
 
