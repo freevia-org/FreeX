@@ -204,9 +204,15 @@ internal sealed class FormControlVisual : Control
             _control,
             ToLayoutRect(rect),
             new LayoutPoint(point.X, point.Y),
-            rect.Width);
-        if (_control.Kind == FormControlKind.ListBox)
-            interaction = interaction with { ListItemIndex = _listFirstIndex + Math.Max(1, (int)Math.Floor(point.Y / (FormControlRenderPlanner.ListItemRowHeight * _zoom)) + 1) };
+            rect.Width,
+            _zoom,
+            _listFirstIndex);
+        if (_control.Kind == FormControlKind.ListBox &&
+            (_listItems is null || interaction.ListItemIndex < 1 || interaction.ListItemIndex > _listItems.Count))
+        {
+            e.Handled = true;
+            return;
+        }
         _clickCallback(_control, interaction);
         InvalidateVisual();
         e.Handled = true;
