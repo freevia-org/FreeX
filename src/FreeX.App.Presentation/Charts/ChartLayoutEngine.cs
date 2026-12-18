@@ -126,11 +126,31 @@ public static class ChartLayoutEngine
     public static ChartLayout Layout(ChartLayoutRequest request)
     {
         ArgumentNullException.ThrowIfNull(request);
+        request = ApplySeriesDisplayOrder(request);
         var layout = LayoutCore(request);
         if (ResolveAxisTitleGutters(request, layout) is { } gutters)
             layout = LayoutCore(request.WithAxisTitleGutters(gutters.Left, gutters.Right, gutters.Bottom, gutters.Top));
 
         return ChartManualLayoutApplier.ApplyDataLabelOffsets(request, AddLegendKeySpace(request.Chart, layout));
+    }
+
+    private static ChartLayoutRequest ApplySeriesDisplayOrder(ChartLayoutRequest request)
+    {
+        // Stock and statistical charts combine or derive series by position. Their source
+        // extraction owns that ordering. Cartesian charts use the OOXML order for stacking,
+        // clustered slots, drawing order and legend entries while retaining stable series IDs.
+        if (request.Chart.SeriesOrderOverrides.Count == 0 || request.Chart.Type is not (
+            ChartType.Column or ChartType.StackedColumn or ChartType.PercentStackedColumn or ChartType.ThreeDColumn
+            or ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar
+            or ChartType.Line or ChartType.ThreeDLine or ChartType.Area or ChartType.StackedArea
+            or ChartType.PercentStackedArea or ChartType.ThreeDArea or ChartType.Scatter or ChartType.Bubble or ChartType.Radar))
+            return request;
+
+        var orders = request.Chart.SeriesOrderOverrides
+            .GroupBy(entry => entry.SeriesIndex)
+            .ToDictionary(group => group.Key, group => group.Last().Order);
+        var ordered = request.Series.OrderBy(series => orders.GetValueOrDefault(series.SeriesIndex, series.SeriesIndex)).ToArray();
+        return request.WithSeries(ordered);
     }
 
     private static ChartLayout AddLegendKeySpace(ChartModel chart, ChartLayout layout)
