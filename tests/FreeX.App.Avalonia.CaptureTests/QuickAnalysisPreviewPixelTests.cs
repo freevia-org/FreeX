@@ -191,6 +191,25 @@ public sealed class QuickAnalysisPreviewPixelTests
                         Color.FromRgb(255, 192, 0), Color.FromRgb(255, 192, 0));
                     icons.Should().OnlyContain(icon => icon.Width > 0 && icon.Height == icon.Width);
                 }
+                else if (itemId.StartsWith("sparkline.", StringComparison.Ordinal))
+                {
+                    var sparklines = layer.Children.OfType<Panel>()
+                        .Where(panel => panel.GetType().Name == "SparklineCellPanel")
+                        .OrderBy(panel => Canvas.GetTop(panel))
+                        .ToArray();
+                    sparklines.Should().HaveCount(2, "the header row has no sparkline");
+                    GetPrivateField<IReadOnlyList<double>>(sparklines[0], "_values").Should().Equal(1d, 2d);
+                    GetPrivateField<IReadOnlyList<double>>(sparklines[1], "_values").Should().Equal(3d, 4d);
+                    var models = sparklines.Select(panel => GetPrivateField<SparklineModel>(panel, "_sparkline")!).ToArray();
+                    models.Select(model => model.Location.Col).Should().Equal(4u, 4u);
+                    var expectedKind = itemId switch
+                    {
+                        "sparkline.column" => SparklineKind.Column,
+                        "sparkline.winloss" => SparklineKind.WinLoss,
+                        _ => SparklineKind.Line
+                    };
+                    models.Should().OnlyContain(model => model.Kind == expectedKind);
+                }
                 else if (itemId == "chart.pie")
                 {
                     layer.Children.OfType<Line>().Should().BeEmpty(
