@@ -165,6 +165,24 @@ public sealed class AvaloniaChartExcelLeftoverTests
     }
 
     [Fact]
+    public async Task Radar_closing_vertex_does_not_draw_an_extra_marker()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Radar, ShowLegend = false,
+                PointMarkerFormats = [new ChartPointMarkerFormat(0, 0, ChartMarkerStyle.Square)]
+            };
+            var series = new ChartSeriesData { SeriesIndex = 0, Name = "North", Values = [12, 19, 14, 22, 17] };
+            var canvas = Render(chart, ["Q1", "Q2", "Q3", "Q4", "Q5"], series);
+
+            canvas.Children.OfType<Ellipse>().Count(e => e.Width <= 10 && e.Height <= 10)
+                .Should().Be(4, "only the four points without square overrides use circles");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task Radar_draws_circular_grid_rings_and_only_fills_a_filled_radar()
     {
         await Session.Dispatch(() =>
