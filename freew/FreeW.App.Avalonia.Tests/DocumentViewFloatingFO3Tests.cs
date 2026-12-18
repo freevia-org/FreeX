@@ -53,6 +53,8 @@ public sealed class DocumentViewFloatingFO3Tests
         source.Should().Contain("DrawSmartArtLayoutGeometry(context, sd, nativePyramid, nativePyramidTarget);");
         source.Should().Contain("string.Equals(sd.LayoutId, \"orgchart1\", StringComparison.OrdinalIgnoreCase)");
         source.Should().Contain("DrawSmartArtHierarchy(context, sd, nativeWordHierarchy, rect);");
+        source.Should().Contain("TryGetSmartArtCycleTarget(sd.LayoutId, cycleGeometry.Kind, rect, out var cycleTarget)");
+        source.Should().Contain("DrawSmartArtLayoutGeometry(context, sd, cycleGeometry, cycleTarget);");
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────────────────────────
@@ -665,6 +667,42 @@ public sealed class DocumentViewFloatingFO3Tests
         values.GeometryKind.Should().Be("Radial");
         values.NodeCount.Should().Be(3);
         values.ConnectorCount.Should().Be(2);
+    }
+
+    [Theory]
+    [InlineData("cycle1", SmartArtLayoutGeometryKind.Cycle, true)]
+    [InlineData("CYCLE1", SmartArtLayoutGeometryKind.Cycle, true)]
+    [InlineData("unknown", SmartArtLayoutGeometryKind.Cycle, false)]
+    [InlineData("process1", SmartArtLayoutGeometryKind.BasicProcess, false)]
+    [InlineData("cycle1", SmartArtLayoutGeometryKind.BasicProcess, false)]
+    public void Smartart_cycle_target_preserves_the_full_canvas_without_a_caption(
+        string layoutId, SmartArtLayoutGeometryKind kind, bool expected)
+    {
+        var supported = DocumentView.TryGetSmartArtCycleTarget(
+            layoutId, kind, new Rect(10, 20, 200, 160), out var target);
+
+        supported.Should().Be(expected);
+        if (expected)
+            target.Should().Be(new Rect(16, 26, 188, 148));
+    }
+
+    [Fact]
+    public async Task Floating_smartart_cycle_uses_shared_closed_loop_geometry()
+    {
+        (string? Kind, int Nodes, int Connectors) values = default;
+        var ran = await OnUiThread(() =>
+        {
+            var doc = DocWithFloatingSmartArt(
+                SmartArtKind.List, ImageWrapping.Square, 0, 0,
+                configure: smartArt => smartArt.LayoutId = "cycle1");
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(816, 2000));
+            var geometry = view.FloatingSmartArtLayoutGeometries.Single();
+            values = (geometry.GeometryKind, geometry.GeometryNodeCount, geometry.GeometryConnectorCount);
+        });
+        if (!ran) return;
+        values.Should().Be(("Cycle", 3, 3));
     }
 
     [Theory]

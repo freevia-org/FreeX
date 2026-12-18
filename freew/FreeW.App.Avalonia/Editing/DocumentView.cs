@@ -29262,6 +29262,13 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (sd.LayoutGeometry is { Nodes.Count: > 0 } cycleGeometry
+            && TryGetSmartArtCycleTarget(sd.LayoutId, cycleGeometry.Kind, rect, out var cycleTarget))
+        {
+            DrawSmartArtLayoutGeometry(context, sd, cycleGeometry, cycleTarget);
+            return;
+        }
+
         // Frame.
         context.FillRectangle(ChartFrameFill, rect);
         context.DrawRectangle(null, ChartFramePen, rect);
@@ -29332,6 +29339,23 @@ public sealed partial class DocumentView : Control
                 }
             }
         }
+    }
+
+    // Match the native cycle canvas used by the desktop renderer. The generic fallback's
+    // caption and frame would consume space needed by the circular node layout.
+    internal static bool TryGetSmartArtCycleTarget(
+        string? layoutId, SmartArtLayoutGeometryKind kind, Rect bounds, out Rect target)
+    {
+        target = default;
+        if (!string.Equals(layoutId, "cycle1", StringComparison.OrdinalIgnoreCase)
+            || kind != SmartArtLayoutGeometryKind.Cycle
+            || bounds.Width <= 0 || bounds.Height <= 0)
+            return false;
+
+        var inset = Math.Min(6, Math.Min(bounds.Width, bounds.Height) / 4);
+        target = new Rect(bounds.X + inset, bounds.Y + inset,
+            bounds.Width - 2 * inset, bounds.Height - 2 * inset);
+        return true;
     }
 
     private void DrawSmartArtLayoutGeometry(
