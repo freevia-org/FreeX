@@ -407,32 +407,28 @@ public partial class GridView
 
         void DrawBackgroundPane(Rect clip, IReadOnlyList<RowMetric> rowMetrics, IReadOnlyList<ColMetric> colMetrics)
         {
-        if (clip.Width <= 0 || clip.Height <= 0) return;
-        var rows = BackgroundSections(rowMetrics.Select(m => (m.Row, m.TopOffset, m.Height)), BackgroundRowOffset);
-        var columns = BackgroundSections(colMetrics.Select(m => (m.Col, m.LeftOffset, m.Width)),
-            col => BackgroundColumnOffset(col, colMetrics));
-        foreach (var row in rows)
-        foreach (var column in columns)
-        {
-            var x = clip.Left + column.Start;
-            var y = clip.Top + row.Start;
-            var right = Math.Min(clip.Right, clip.Left + column.End);
-            var bottom = Math.Min(clip.Bottom, clip.Top + row.End);
-            if (right <= x || bottom <= y) continue;
-            var brush = GetWorksheetBackgroundBrush(WorksheetBackground, image,
-                x - Mod(column.Offset, image.Width), y - Mod(row.Offset, image.Height));
-            dc.DrawRectangle(brush, null, new Rect(x, y, right - x, bottom - y));
-        }
+            if (clip.Width <= 0 || clip.Height <= 0) return;
+            var rows = BackgroundSections(rowMetrics.Select(m => (m.Row, m.TopOffset, m.Height)), BackgroundRowOffset);
+            var columns = BackgroundSections(colMetrics.Select(m => (m.Col, m.LeftOffset, m.Width)),
+                col => BackgroundColumnOffset(col, colMetrics));
+            foreach (var row in rows)
+            foreach (var column in columns)
+            {
+                var x = clip.Left + column.Start;
+                var y = clip.Top + row.Start;
+                var right = Math.Min(clip.Right, clip.Left + column.End);
+                var bottom = Math.Min(clip.Bottom, clip.Top + row.End);
+                if (right <= x || bottom <= y) continue;
+                var brush = GetWorksheetBackgroundBrush(WorksheetBackground, image,
+                    x - Mod(column.Offset, image.Width), y - Mod(row.Offset, image.Height));
+                dc.DrawRectangle(brush, null, new Rect(x, y, right - x, bottom - y));
+            }
         }
     }
 
-    /// <summary>
-    /// Computes the pixel distance scrolled off-screen above/left-of the first visible row/column,
-    /// so the tiled background brush's origin can stay anchored to cell A1 (matching Excel) instead
-    /// of the fixed viewport rect. Each pane has its own worksheet origin.
-    /// </summary>
     public Sheet? WorksheetBackgroundSheet { get; set; }
 
+    /// <summary>Groups contiguous screen regions with a common worksheet background origin.</summary>
     internal sealed record BackgroundSection(double Start, double End, double Offset);
 
     internal static IReadOnlyList<BackgroundSection> BackgroundSections(
