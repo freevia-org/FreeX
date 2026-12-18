@@ -15,7 +15,8 @@ public static class PageOlePreviewLayoutPlanner
         var previews = new Dictionary<Guid, OleObjectPreviewPlan>();
         foreach (var item in sheet.OleObjects)
         {
-            if (!OleObjectPreviewPlanner.TryCreateAnchorRange(item, out var anchor) || anchor is null)
+            if (!item.IsVisible || !item.PrintObject ||
+                !OleObjectPreviewPlanner.TryCreateAnchorRange(item, out var anchor) || anchor is null)
                 continue;
             var from = anchor.From;
             var to = anchor.To;
