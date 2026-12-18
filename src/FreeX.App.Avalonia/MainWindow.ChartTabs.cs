@@ -1149,57 +1149,6 @@ public sealed partial class MainWindow
         }, ChartWorkflowUnsupportedStatus(command));
     }
 
-    // ---- Chart Format: shape fill / outline + formatting toggles (real, SetChartLayoutCommand) --------
-
-    private async Task ShowChartShapeFillDialog()
-    {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
-            return;
-        var commandLabel = UiText.Get("ChartLoc_ChartAreaFill");
-        if (!TryGetSelectedChart(commandLabel, out var chart))
-            return;
-
-        var color = await ShowMoreColorsDialogAsync(
-            UiText.Get("ChartLoc_ChartAreaFill"),
-            chart.ChartAreaFillColor ?? ChartQuickFormatCycler.DefaultSeriesColor);
-        if (color is { } chosen && TryGetSelectedChart(commandLabel, out chart))
-            ApplyChartLayout(commandLabel, chart, new ChartLayoutOptions(ChartAreaFillColor: chosen));
-    }
-
-    private async Task ShowChartShapeOutlineDialog()
-    {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
-            return;
-        var commandLabel = UiText.Get("ChartLoc_PlotAreaBorder");
-        if (!TryGetSelectedChart(commandLabel, out var chart))
-            return;
-
-        var color = await ShowMoreColorsDialogAsync(
-            UiText.Get("ChartLoc_PlotAreaBorder"),
-            chart.PlotAreaBorderColor ?? ChartQuickFormatCycler.DefaultSeriesColor);
-        if (color is { } chosen && TryGetSelectedChart(commandLabel, out chart))
-        {
-            ApplyChartLayout(commandLabel, chart, new ChartLayoutOptions(
-                PlotAreaBorderColor: chosen,
-                PlotAreaBorderThickness: ChartQuickFormatCycler.NextPlotAreaBorderThickness(chart.PlotAreaBorderThickness)));
-        }
-    }
-
-    private async Task ShowChartPlotAreaFillDialog()
-    {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
-            return;
-        var commandLabel = UiText.Get("ChartLoc_PlotAreaFill");
-        if (!TryGetSelectedChart(commandLabel, out var chart))
-            return;
-
-        var color = await ShowMoreColorsDialogAsync(
-            UiText.Get("ChartLoc_PlotAreaFill"),
-            chart.PlotAreaFillColor ?? ChartQuickFormatCycler.DefaultSeriesColor);
-        if (color is { } chosen && TryGetSelectedChart(commandLabel, out chart))
-            ApplyChartLayout(commandLabel, chart, new ChartLayoutOptions(PlotAreaFillColor: chosen));
-    }
-
     private void CycleChartXAxisGridlines()
     {
         ExecuteChartAxisQuickCommand(ChartAxisWorkflowCommandCatalog.Gridlines(useXAxis: true), "ChartLoc_NoAxesForGridlines");
