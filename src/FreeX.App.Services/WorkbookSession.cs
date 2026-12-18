@@ -8613,10 +8613,16 @@ public sealed partial class WorkbookSession : IDisposable
         //   - Formulas and Number Formats (mode == All, ContentKind ==
         //     FormulasAndNumberFormats, no Transpose/Operation/SkipBlanks): same as Formulas, but
         //     the destination's style keeps the MOVED (source) cell's number format merged in.
-        // Any other Paste Special mode/option (All/AllExceptBorders-style content kinds, Transpose,
+        // Other Paste Special modes/options (Transpose,
         // Operations, Skip Blanks, Formats-only) still falls back to the legacy copy+clear
         // behaviour below, which does not fix up references either direction.
         var isPlainPaste = mode == PasteCellsMode.All && options == default;
+        // Within one workbook the source theme is already the workbook theme. A move also
+        // retains existing destination conditional-format rules when merging rules.
+        var isFullMove = isPlainPaste ||
+            mode == PasteCellsMode.All && !options.Transpose &&
+            options.Operation == PasteSpecialOperation.None && !options.SkipBlanks &&
+            options.ContentKind is PasteSpecialContentKind.AllUsingSourceTheme or PasteSpecialContentKind.AllMergingConditionalFormats;
         var isPasteSpecialValuesOnly = mode == PasteCellsMode.Values && options == default;
         var isPasteSpecialFormulasOnly = mode == PasteCellsMode.Formulas && options == default;
         var isPasteSpecialFormulasAndNumberFormats =
@@ -8625,10 +8631,20 @@ public sealed partial class WorkbookSession : IDisposable
             !options.Transpose &&
             options.Operation == PasteSpecialOperation.None &&
             !options.SkipBlanks;
-        if (!isPlainPaste &&
+        var formatVariant = mode == PasteCellsMode.All &&
+            !options.Transpose && options.Operation == PasteSpecialOperation.None && !options.SkipBlanks
+            ? options.ContentKind switch
+            {
+                PasteSpecialContentKind.ValuesAndNumberFormats => CutPasteFinalizeKind.ValuesAndNumberFormat,
+                PasteSpecialContentKind.ValuesAndSourceFormatting => CutPasteFinalizeKind.ValuesAndSourceFormatting,
+                PasteSpecialContentKind.AllExceptBorders => CutPasteFinalizeKind.AllExceptBorders,
+                _ => (CutPasteFinalizeKind?)null
+            }
+            : null;
+        if (!isFullMove &&
             !isPasteSpecialValuesOnly &&
             !isPasteSpecialFormulasOnly &&
-            !isPasteSpecialFormulasAndNumberFormats)
+            !isPasteSpecialFormulasAndNumberFormats && formatVariant is null)
         {
             return false;
         }
@@ -8648,17 +8664,17 @@ public sealed partial class WorkbookSession : IDisposable
         // Paste Special uses the same move across sheets and restores formatting on the
         // destination sheet after the reference fixup.
 
-        if (isPlainPaste)
+        if (isFullMove)
         {
             command = new MoveRangeCommand(clipboard.SourceRange.Start.Sheet, clipboard.SourceRange, destination);
             return true;
         }
 
-        var finalizeKind = isPasteSpecialValuesOnly
+        var finalizeKind = formatVariant ?? (isPasteSpecialValuesOnly
             ? CutPasteFinalizeKind.Values
             : isPasteSpecialFormulasAndNumberFormats
                 ? CutPasteFinalizeKind.FormulasAndNumberFormat
-                : CutPasteFinalizeKind.Formulas;
+                : CutPasteFinalizeKind.Formulas);
         command = new CutPasteMoveCommand(
             clipboard.SourceRange.Start.Sheet, clipboard.SourceRange, destination, finalizeKind);
         return true;
@@ -8677,12 +8693,15 @@ public sealed partial class WorkbookSession : IDisposable
         Formulas,
 
         /// <summary>Paste Special &gt; Formulas and Number Formats: like Formulas, but merge the moved cell's number format into the destination's style.</summary>
-        FormulasAndNumberFormat
+        FormulasAndNumberFormat,
+        ValuesAndNumberFormat,
+        ValuesAndSourceFormatting,
+        AllExceptBorders
     }
 
     /// <summary>
     /// R20-paste-special-operations-1 / Backlog-paste-special-cut-routing-part-a: routes a Cut +
-    /// non-default Paste Special (Values / Formulas / Formulas-and-Number-Formats) through the same
+    /// non-default Paste Special formatting and value variants through the same
     /// move-based reference fixup as a plain Cut + Paste (see <see cref="TryCreateCutMoveCommand"/>),
     /// so that (a) the moved formula's own references are left untouched by the move (rather than
     /// mis-rewritten as a relative-copy offset) and (b) any OTHER formula that referenced the cut
@@ -8690,9 +8709,8 @@ public sealed partial class WorkbookSession : IDisposable
     /// gets wrong for every non-default Paste Special invocation. It delegates the actual cell
     /// relocation (and the accompanying formula/comment/hyperlink/sparkline/named-range fixups) to
     /// the real <see cref="MoveRangeCommand"/>, then finalizes each moved cell per
-    /// <see cref="CutPasteFinalizeKind"/>: the destination always keeps its own pre-paste style
-    /// (merged with the moved cell's number format for FormulasAndNumberFormat), and Values drops
-    /// the formula while Formulas/FormulasAndNumberFormat keep it as the move produced it.
+    /// <see cref="CutPasteFinalizeKind"/>. Each variant selects the source or destination style
+    /// components and retains or removes the moved formula as appropriate.
     /// </summary>
     private sealed class CutPasteMoveCommand : IWorkbookCommand, IAffectedCellsCommand, IChangesFormulaTraceCoordinates
     {
@@ -8720,9 +8738,8 @@ public sealed partial class WorkbookSession : IDisposable
             var rowDelta = (long)_destination.Row - _sourceRange.Start.Row;
             var colDelta = (long)_destination.Col - _sourceRange.Start.Col;
 
-            // Capture each destination cell's PRE-paste style before the move overwrites it: every
-            // routed Paste Special variant here keeps the destination's own existing formatting,
-            // unlike a plain move/paste which brings the source's style along.
+            // Capture destination formatting before the move overwrites it. Some variants retain
+            // the entire destination style and others retain its borders or other components.
             var originalDestinationStyles = new Dictionary<CellAddress, StyleId>();
             foreach (var source in _sourceRange.AllCells())
             {
@@ -8755,6 +8772,21 @@ public sealed partial class WorkbookSession : IDisposable
                         finalStyleId = MergeNumberFormat(ctx.Workbook, styleId, movedCell?.StyleId ?? styleId);
                         break;
 
+                    case CutPasteFinalizeKind.ValuesAndNumberFormat:
+                        finalCell = Cell.FromValue(movedCell?.Value ?? BlankValue.Instance);
+                        finalStyleId = MergeNumberFormat(ctx.Workbook, styleId, movedCell?.StyleId ?? styleId);
+                        break;
+
+                    case CutPasteFinalizeKind.ValuesAndSourceFormatting:
+                        finalCell = Cell.FromValue(movedCell?.Value ?? BlankValue.Instance);
+                        finalStyleId = movedCell?.StyleId ?? styleId;
+                        break;
+
+                    case CutPasteFinalizeKind.AllExceptBorders:
+                        finalCell = movedCell?.Clone() ?? Cell.FromValue(BlankValue.Instance);
+                        finalStyleId = MergeDestinationBorders(ctx.Workbook, movedCell?.StyleId ?? styleId, styleId);
+                        break;
+
                     default: // Values
                         finalCell = Cell.FromValue(movedCell?.Value ?? BlankValue.Instance);
                         finalStyleId = styleId;
@@ -8772,6 +8804,19 @@ public sealed partial class WorkbookSession : IDisposable
         {
             var style = workbook.GetStyle(destinationStyleId).Clone();
             style.NumberFormat = workbook.GetStyle(sourceStyleId).NumberFormat;
+            return workbook.RegisterStyle(style);
+        }
+
+        private static StyleId MergeDestinationBorders(Workbook workbook, StyleId sourceStyleId, StyleId destinationStyleId)
+        {
+            var style = workbook.GetStyle(sourceStyleId).Clone();
+            var destination = workbook.GetStyle(destinationStyleId);
+            style.BorderTop = destination.BorderTop;
+            style.BorderRight = destination.BorderRight;
+            style.BorderBottom = destination.BorderBottom;
+            style.BorderLeft = destination.BorderLeft;
+            style.BorderDiagonalDown = destination.BorderDiagonalDown;
+            style.BorderDiagonalUp = destination.BorderDiagonalUp;
             return workbook.RegisterStyle(style);
         }
 
