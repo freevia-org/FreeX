@@ -30,6 +30,36 @@ public sealed class QuickAnalysisSparklinePlannerTests
     }
 
     [Fact]
+    public void BuildCommands_SkipsTextCategoryColumnWhenNumericKindsAreProvided()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var range = new GridRange(
+            new CellAddress(sheet.Id, 1, 1),
+            new CellAddress(sheet.Id, 3, 3));
+
+        var commands = QuickAnalysisSparklinePlanner.BuildCommands(
+            sheet.Id,
+            range,
+            hasHeaderRow: true,
+            SparklineKind.Line,
+            columnKinds:
+            [
+                QuickAnalysisColumnKind.Text,
+                QuickAnalysisColumnKind.Numeric,
+                QuickAnalysisColumnKind.Numeric,
+            ]);
+
+        commands.Should().HaveCount(2);
+        var context = new TestCommandContext(workbook);
+        foreach (var command in commands)
+            command.Apply(context).Success.Should().BeTrue();
+        sheet.Sparklines.Should().HaveCount(2);
+        sheet.Sparklines.Should().OnlyContain(sparkline =>
+            sparkline.DataRange.Start.Col == 2 && sparkline.DataRange.End.Col == 3);
+    }
+
+    [Fact]
     public void BuildCommands_ReturnsEmpty_ForSingleColumn()
     {
         var sheetId = new SheetId(Guid.NewGuid());

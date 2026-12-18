@@ -369,7 +369,9 @@ public sealed partial class MainWindow
 
     private void SetPrintAreaFromSelection()
         => ExecutePageLayoutCommandWithShellRefresh(
-            CreatePageLayoutCommandSession().PlanSetPrintArea(_session.SelectedRange));
+            _session.SelectedRanges.Count > 1
+                ? CreatePageLayoutCommandSession().PlanSetPrintAreas(_session.SelectedRanges)
+                : CreatePageLayoutCommandSession().PlanSetPrintArea(_session.SelectedRange));
 
     private void ClearPrintArea()
         => ExecutePageLayoutCommandWithShellRefresh(

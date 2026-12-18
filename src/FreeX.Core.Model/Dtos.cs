@@ -45,7 +45,8 @@ public readonly record struct ConditionalFormatDataBar(
     double AxisFraction = 0d,
     RgbColor? NegativeFillColor = null,
     RgbColor? AxisColor = null,
-    RgbColor? BorderColor = null);
+    RgbColor? BorderColor = null,
+    bool IsRightToLeft = false);
 
 /// <summary>Represents a cell-level error for display purposes.</summary>
 public sealed record CellError(string Code, string? Message = null);
@@ -79,7 +80,9 @@ public sealed record ViewportRequest(
     bool? ShowOutlineSymbolsOverride = null,
     // Some hosts render drawing objects directly from Sheet models but still need chart data
     // projection. Let them skip the defensive drawing-object payload copies independently.
-    bool IncludeDrawingObjectBounds = true);
+    bool IncludeDrawingObjectBounds = true,
+    // Range-picture rendering also needs objects whose anchors lie outside the viewport.
+    bool IncludeIntersectingDrawingObjects = false);
 
 public sealed record SplitPaneViewportOffsets(
     uint? TopRightLeftCol = null,
@@ -196,10 +199,30 @@ public sealed record DrawingObjectBounds(
     CellColor? GradientFillEndColor = null,
     DrawingShapeGradientDirection GradientFillDirection = DrawingShapeGradientDirection.DiagonalDown,
     // Explicit <a:rPr><a:noFill/> for WordArt text. Trailing default preserves existing callers.
-    bool ShapeTextHasNoFill = false)
+    bool ShapeTextHasNoFill = false,
+    long ShapeTextGradientAngle = 5400000)
 {
+    public string? WordArtWarpPreset { get; init; }
+    public IReadOnlyList<DrawingShapeAdjustValue>? WordArtWarpAdjustValues { get; init; }
     public DrawingShapeTextInsets? ShapeTextInsets { get; init; }
+    public DrawingShapeTextDocument? ShapeTextDocument { get; init; }
+    public DrawingTextBoxStyle? TextBoxStyle { get; init; }
+    // A frozen pane can show a different slice of the same drawing. Coordinates are in
+    // viewport DIPs and exclude row and column headings.
+    public DrawingPaneClip? PaneClip { get; init; }
 }
+
+public sealed record DrawingPaneClip(double Left, double Top, double Width, double Height);
+
+/// <summary>Resolved first-run formatting and paragraph placement for a worksheet text box.</summary>
+public sealed record DrawingTextBoxStyle(
+    string? FontFamily,
+    double FontSizePoints,
+    bool Bold,
+    bool Italic,
+    CellColor? Color,
+    DrawingShapeTextHAlign HorizontalAlignment,
+    DrawingShapeTextVAnchor VerticalAlignment);
 
 /// <summary>
 /// Render-plan projection of a drawing object's authored visual effect (shadow / glow /

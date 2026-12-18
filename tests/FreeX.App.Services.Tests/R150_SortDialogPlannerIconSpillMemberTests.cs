@@ -17,6 +17,33 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class R150_SortDialogPlannerIconSpillMemberTests
 {
+    [Fact]
+    public void BuildIconChoices_UsesRelativeFormulaThresholds()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        CellAddress At(uint row, uint col) => new(sheet.Id, row, col);
+        sheet.SetCell(At(1, 1), new NumberValue(35));
+        sheet.SetCell(At(2, 1), new NumberValue(40));
+        sheet.SetCell(At(1, 2), new NumberValue(10));
+        sheet.SetCell(At(1, 3), new NumberValue(30));
+        sheet.SetCell(At(2, 2), new NumberValue(30));
+        sheet.SetCell(At(2, 3), new NumberValue(50));
+        var range = new GridRange(At(1, 1), At(2, 1));
+        var rule = new ConditionalFormat
+        {
+            AppliesTo = range, Priority = 1, RuleType = CfRuleType.IconSet, IconSetStyle = "3Arrows"
+        };
+        rule.IconSetThresholds.AddRange([
+            new CfThresholdModel(CfThresholdType.Formula, "B1"),
+            new CfThresholdModel(CfThresholdType.Formula, "C1")
+        ]);
+        sheet.ConditionalFormats.Add(rule);
+
+        SortDialogPlanner.BuildIconChoices(workbook, sheet, range, 0, false).Should().Equal(
+            new SortIconChoice(""), new SortIconChoice("3Arrows:1"), new SortIconChoice("3Arrows:2"));
+    }
+
     private static (Workbook workbook, Sheet sheet) BuildSpillWithThreeArrowsIconSet()
     {
         var workbook = new Workbook("test");

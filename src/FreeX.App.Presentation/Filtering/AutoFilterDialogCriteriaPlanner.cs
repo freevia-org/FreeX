@@ -140,6 +140,9 @@ public static class AutoFilterDialogCriteriaPlanner
             Action: AutoFilterDialogAction.Apply,
             SortByColorFilter: colorFilter);
 
+    public static AutoFilterDialogResult BuildSortByIconResult(AutoFilterIconFilter icon) =>
+        new(AutoFilterSortDirection.None, [], string.Empty, string.Empty, SortByIconFilter: icon);
+
     public static AutoFilterDialogResult CreateClearFilterResult() =>
         new(
             AutoFilterSortDirection.None,

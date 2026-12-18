@@ -173,7 +173,8 @@ public static class QuickAnalysisHostOperationPlanner
         QuickAnalysisHostOperation operation,
         Sheet sheet,
         GridRange range,
-        out IReadOnlyList<AddSparklineCommand> commands)
+        out IReadOnlyList<AddSparklineCommand> commands,
+        int? allocatedGroupId = null)
     {
         ArgumentNullException.ThrowIfNull(operation);
         ArgumentNullException.ThrowIfNull(sheet);
@@ -194,7 +195,9 @@ public static class QuickAnalysisHostOperationPlanner
             range,
             description.HasHeaderRow,
             sparklineKind,
-            sheet.Sparklines);
+            sheet.Sparklines,
+            description.ColumnKinds,
+            allocatedGroupId);
         return commands.Count > 0;
     }
 }

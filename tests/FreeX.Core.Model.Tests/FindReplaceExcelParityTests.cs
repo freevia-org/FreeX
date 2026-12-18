@@ -7,6 +7,34 @@ namespace FreeX.Core.Model.Tests;
 /// <summary>Replace behaviours pinned against real Excel (Range.Replace via COM).</summary>
 public class FindReplaceExcelParityTests
 {
+    [Fact]
+    public void FormatOnlyReplaceAll_PreservesFormulaAndSupportsUndo()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetFormula(address, "1+1.23456789");
+        var cell = sheet.GetCell(address)!;
+        cell.Value = new NumberValue(2.23456789);
+        cell.StyleId = workbook.RegisterStyle(new CellStyle { Bold = true, NumberFormat = "0.00" });
+        var originalStyle = cell.StyleId;
+        var bus = new CommandBus(_ => new TestCommandContext(workbook));
+
+        var result = FindReplaceService.TryReplaceAll(workbook, bus, "", "",
+            new FindOptions(RequiredFormat: new StyleDiff(Bold: true)),
+            replacementFormat: new StyleDiff(FillColor: new CellColor(255, 0, 0)));
+
+        result.Failure.Should().BeNull();
+        result.ReplacedCount.Should().Be(1);
+        sheet.GetCell(address)!.FormulaText.Should().Be("1+1.23456789");
+        sheet.GetCell(address)!.Value.Should().Be(new NumberValue(2.23456789));
+        workbook.GetStyle(sheet.GetCell(address)!.StyleId).FillColor.Should().Be(new CellColor(255, 0, 0));
+        bus.Undo(workbook.Id).Success.Should().BeTrue();
+        sheet.GetCell(address)!.StyleId.Should().Be(originalStyle);
+        sheet.GetCell(address)!.FormulaText.Should().Be("1+1.23456789");
+        sheet.GetCell(address)!.Value.Should().Be(new NumberValue(2.23456789));
+    }
+
     private static string ReplaceInText(string cellText, string find, string replace, bool whole = false)
     {
         var wb = new Workbook("t");

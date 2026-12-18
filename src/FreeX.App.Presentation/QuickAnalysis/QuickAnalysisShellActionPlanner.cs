@@ -87,6 +87,12 @@ public static class QuickAnalysisShellActionPlanner
         return route.Kind switch
         {
             QuickAnalysisCommandKind.ConditionalFormat
+                when route.ConditionalFormat is QuickAnalysisConditionalFormatCommand.DataBar
+                    or QuickAnalysisConditionalFormatCommand.ColorScale
+                    or QuickAnalysisConditionalFormatCommand.IconSet =>
+                ApplyConditionalFormat(route),
+
+            QuickAnalysisCommandKind.ConditionalFormat
                 when route.ConditionalFormat is { } command &&
                      capabilities.OpensConditionalFormatDialogs =>
                 new QuickAnalysisShellAction(
@@ -202,4 +208,13 @@ public static class QuickAnalysisShellActionPlanner
                     $"This total is not yet available on {capabilities.DeferredPlatformName}.",
                 _ => route.DeferredNote
             });
+
+    private static QuickAnalysisShellAction ApplyConditionalFormat(QuickAnalysisCommandRoute route) =>
+        new(
+            QuickAnalysisShellActionKind.ApplyConditionalFormat,
+            route,
+            ConditionalFormatPreset: route.ConditionalFormat is { } command &&
+                                     QuickAnalysisConditionalFormatPresetPlanner.TryResolve(command, out var preset)
+                ? preset
+                : null);
 }

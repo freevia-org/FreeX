@@ -75,8 +75,8 @@ public sealed class R144_PasteFormatsMergedDestinationCoveredCellTests
         var outcome = command.Apply(ctx);
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
 
-        sheet.GetCell(addr1)!.StyleId.Should().Be(style1);
-        sheet.GetCell(addr2)!.StyleId.Should().Be(style2);
+        sheet.GetStyleOnly(addr1.Row, addr1.Col).Should().Be(style1);
+        sheet.GetStyleOnly(addr2.Row, addr2.Col).Should().Be(style2);
 
         command.Revert(ctx);
         sheet.GetCell(addr1).Should().BeNull();

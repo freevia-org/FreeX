@@ -51,13 +51,15 @@ public sealed class PrintPreviewPaginationContext
         out PrintPreviewPaginationContext context,
         string workbookDirectory,
         bool ignorePrintArea,
-        GridRange? printRangeOverride)
+        GridRange? printRangeOverride,
+        IReadOnlyList<GridRange>? printRangesOverride = null)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(sheet);
         ArgumentNullException.ThrowIfNull(textMeasurer);
 
-        if (printRangeOverride is { } selection && (selection.Start.Sheet != sheet.Id || selection.End.Sheet != sheet.Id))
+        if ((printRangeOverride is { } selection && (selection.Start.Sheet != sheet.Id || selection.End.Sheet != sheet.Id)) ||
+            (printRangesOverride?.Any(range => range.Start.Sheet != sheet.Id || range.End.Sheet != sheet.Id) ?? false))
         {
             context = null!;
             return false;
@@ -67,7 +69,8 @@ public sealed class PrintPreviewPaginationContext
                 sheet,
                 printRangeOverride,
                 ignorePrintArea,
-                out var renderPlan))
+                out var renderPlan,
+                printRangesOverride))
         {
             context = null!;
             return false;

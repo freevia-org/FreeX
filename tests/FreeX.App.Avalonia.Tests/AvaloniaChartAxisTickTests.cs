@@ -72,7 +72,7 @@ public sealed class AvaloniaChartAxisTickTests
             Chart = chart,
             Categories = ["Jan", "Feb", "Mar"],
             Series = [new ChartSeriesData { SeriesIndex = 0, Values = [100, 200, 150] }],
-            PlotArea = new PlotRect(0, 0, 400, 300),
+            PlotArea = new PlotRect(0, 0, 400, 100),
             TextMeasurer = new FakeAxisTestMeasurer(),
         };
 
@@ -81,6 +81,39 @@ public sealed class AvaloniaChartAxisTickTests
         layout.CategoryAxis.Should().NotBeNull();
         layout.CategoryAxis!.LabelAngle.Should().Be(-45,
             "XAxisLabelAngle = -45 on a column chart must appear on the category (X) axis");
+    }
+
+    [Fact]
+    public void ChartLayout_DateCategoryAxis_UsesCalendarTicksInsteadOfOneTickPerSourceRow()
+    {
+        var start = new DateTime(2026, 1, 1);
+        var categories = Enumerable.Range(0, 30)
+            .Select(offset => start.AddDays(offset).ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture))
+            .ToArray();
+        var values = Enumerable.Range(1, categories.Length)
+            .Select(i => (double?)i)
+            .ToArray();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            ShowLegend = false,
+            XAxisIsDateAxis = true,
+        };
+
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = categories,
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = values }],
+            PlotArea = new PlotRect(0, 0, 400, 300),
+            TextMeasurer = new FakeAxisTestMeasurer(),
+        });
+
+        var ticks = layout.CategoryAxis!.Ticks;
+        ticks.Should().HaveCountLessThan(12,
+            "a date axis should place calendar ticks across the span rather than one tick per source row");
+        ticks.Count(tick => !string.IsNullOrWhiteSpace(tick.Label)).Should().BeInRange(3, 8,
+            "automatic calendar spacing should retain several readable date labels");
     }
 
     [Fact]
@@ -226,6 +259,142 @@ public sealed class AvaloniaChartAxisTickTests
 
         layout.ValueAxis!.MinorTicks.Should().NotBeNullOrEmpty(
             "minor tick marks are independent of minor gridline visibility");
+    }
+
+    [Fact]
+    public void ChartLayout_LogarithmicAxis_ProducesMinorTicksBetweenDecades()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            ShowLegend = false,
+            YAxisLogScale = true,
+            YAxisMinimum = 1,
+            YAxisMaximum = 100,
+            ShowYAxisMinorGridlines = true,
+        };
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1.0, 100.0] }],
+            PlotArea = new PlotRect(0, 0, 400, 100),
+            TextMeasurer = new FakeAxisTestMeasurer(),
+        });
+
+        layout.ValueAxis!.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 2) < 1e-9);
+        layout.ValueAxis.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 9) < 1e-9);
+        layout.ValueAxis.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 20) < 1e-9);
+        layout.ValueAxis.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 90) < 1e-9);
+    }
+
+    [Fact]
+    public void ChartLayout_DenseLogarithmicAxis_UsesUnselectedSubdivisionsAsMinorTicks()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            ShowLegend = false,
+            YAxisLogScale = true,
+            YAxisMinimum = 1,
+            YAxisMaximum = 100,
+            ShowYAxisMinorGridlines = true,
+        };
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1.0, 100.0] }],
+            PlotArea = new PlotRect(0, 0, 400, 300),
+            TextMeasurer = new FakeAxisTestMeasurer(),
+        });
+
+        layout.ValueAxis!.MinorTicks.Should().NotBeNullOrEmpty(
+            "OxyPlot retains logarithmic candidates not selected as major ticks in this density band");
+        layout.ValueAxis.Ticks.Should().Contain(tick => Math.Abs(tick.Value - 3) < 1e-9);
+        layout.ValueAxis.Ticks.Should().Contain(tick => Math.Abs(tick.Value - 30) < 1e-9);
+        layout.ValueAxis.MinorTicks.Should().NotContain(minor =>
+            layout.ValueAxis.Ticks.Any(major => Math.Abs(major.Value - minor.Value) < 1e-9),
+            "a logarithmic candidate cannot be both a major and minor tick");
+    }
+
+    [Fact]
+    public void ChartLayout_SparseLogarithmicAxis_SkipsDecadesBetweenMajorTicks()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            ShowLegend = false,
+            YAxisLogScale = true,
+            YAxisMinimum = 1,
+            YAxisMaximum = 100,
+            ShowYAxisMinorGridlines = true,
+        };
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1.0, 100.0] }],
+            PlotArea = new PlotRect(0, 0, 400, 50),
+            TextMeasurer = new FakeAxisTestMeasurer(),
+        });
+
+        layout.ValueAxis!.Ticks.Should().ContainSingle(tick => Math.Abs(tick.Value - 1) < 1e-9);
+        layout.ValueAxis.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 10) < 1e-9);
+        layout.ValueAxis.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 100) < 1e-9);
+    }
+
+    [Fact]
+    public void ChartLayout_VeryDenseLogarithmicAxis_FallsBackToLinearValueTicks()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            ShowLegend = false,
+            YAxisLogScale = true,
+            YAxisMinimum = 1,
+            YAxisMaximum = 100,
+            ShowYAxisMinorGridlines = true,
+        };
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1.0, 100.0] }],
+            PlotArea = new PlotRect(0, 0, 400, 2000),
+            TextMeasurer = new FakeAxisTestMeasurer(),
+        });
+
+        layout.ValueAxis!.Ticks.Should().Contain(tick => Math.Abs(tick.Value - 5) < 1e-9);
+        layout.ValueAxis.Ticks.Should().Contain(tick => Math.Abs(tick.Value - 15) < 1e-9);
+        layout.ValueAxis.Ticks.Should().NotContain(tick => Math.Abs(tick.Value - 3) < 1e-9,
+            "the dense fallback uses linear values instead of logarithmic mantissa candidates");
+        layout.ValueAxis.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 6) < 1e-9);
+    }
+
+    [Fact]
+    public void ChartLayout_LogarithmicAxis_SubdividesWideCandidateGapsAtHighMediumDensity()
+    {
+        var chart = new ChartModel
+        {
+            Type = ChartType.Line,
+            ShowLegend = false,
+            YAxisLogScale = true,
+            YAxisMinimum = 1,
+            YAxisMaximum = 100,
+            ShowYAxisMinorGridlines = true,
+        };
+        var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+        {
+            Chart = chart,
+            Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [1.0, 100.0] }],
+            PlotArea = new PlotRect(0, 0, 400, 1500),
+            TextMeasurer = new FakeAxisTestMeasurer(),
+        });
+
+        layout.ValueAxis!.MinorTicks.Should().Contain(tick => Math.Abs(tick.Value - 1.2) < 1e-9,
+            "OxyPlot subdivides wide linear-value gaps between logarithmic candidates at this density");
     }
 }
 

@@ -170,6 +170,39 @@ public sealed class ViewportGeometryPlannerTests
     }
 
     [Fact]
+    public void MergeFragments_SeparateScrolledBandsAndJoinHiddenMetrics()
+    {
+        var sheet = SheetId.New();
+        var merge = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 8, 8));
+        RowMetric[] rows = [new(1, 10, 0), new(2, 10, 10), new(5, 10, 20), new(7, 10, 30)];
+        ColMetric[] cols = [new(1, 40, 0), new(5, 40, 40)];
+        bool Anchor(int r, int c) => ViewportGeometryPlanner.IsVisibleMergeFragmentAnchor(
+            merge, r, c, rows, cols, row => row == 6, _ => false);
+
+        Anchor(0, 0).Should().BeTrue();
+        Anchor(0, 1).Should().BeTrue();
+        Anchor(1, 0).Should().BeFalse();
+        Anchor(2, 0).Should().BeTrue();
+        Anchor(2, 1).Should().BeTrue();
+        Anchor(3, 0).Should().BeFalse();
+    }
+
+    [Fact]
+    public void MergePlanning_SpansHiddenMetricsButStopsAtUnseenScrollableItems()
+    {
+        var sheet = SheetId.New();
+        var merge = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 5, 5));
+        RowMetric[] rows = [new(1, 10, 0), new(3, 20, 10), new(5, 30, 30)];
+        ColMetric[] columns = [new(1, 40, 0), new(3, 50, 40), new(5, 60, 90)];
+
+        var span = ViewportGeometryPlanner.CalculateVisibleMergeSpan(
+            merge, 0, 0, rows, columns, new ViewportGeometrySettings(0, 0),
+            row => row == 2, col => col is 2 or 4);
+
+        span.Should().Be(new ViewportMergeSpan(2, 3, 30, 150));
+    }
+
+    [Fact]
     public void SplitPaneLayouts_EmitCrossPaneMergeOncePerQuadrantAndStripSecondaryContent()
     {
         var sheet = SheetId.New();
@@ -386,7 +419,10 @@ public sealed class ViewportGeometryPlannerOwnershipTests
         avalonia.Should().NotContain("private static (int RowSpan, int ColSpan, double Height, double Width) ResolveVisibleMergeSpan(");
         avalonia.Should().NotContain("private static bool TryGetDisplayedColumnLeft(");
         avalonia.Should().NotContain("private static bool TryGetDisplayedRowTop(");
-        avaloniaSlicerTimeline.Should().Contain("ViewportGeometryPlanner.TryGetCellBounds(");
+        avaloniaSlicerTimeline.Should().Contain("TryResolveDrawingAnchorBounds(");
+        var avaloniaDrawingAnchors = Read(repoRoot, "src", "FreeX.App.Avalonia", "MainWindow.DrawingAnchorGeometry.cs");
+        avaloniaDrawingAnchors.Should().Contain("ViewportGeometryPlanner.ProjectRows(viewport)");
+        avaloniaDrawingAnchors.Should().Contain("ViewportGeometryPlanner.ProjectColumns(viewport)");
     }
 
     private static string Read(string root, params string[] parts) =>

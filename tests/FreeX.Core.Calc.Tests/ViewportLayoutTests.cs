@@ -801,6 +801,14 @@ public class ViewportLayoutTests
             Anchor = new CellAddress(sheet.Id, 1, 1),
             Name = "Decision",
             Kind = DrawingShapeKind.Ellipse,
+            ShapeTextDocument = new DrawingShapeTextDocument(
+            [
+                new DrawingShapeTextParagraph(
+                [
+                    new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Important",
+                        style: new DrawingShapeTextRunStyle(FontFamily: "Cambria", Bold: true))
+                ])
+            ]),
             FillColor = new CellColor(0x22, 0x66, 0xAA),
             OutlineColor = new CellColor(0x11, 0x22, 0x33)
         };
@@ -817,6 +825,13 @@ public class ViewportLayoutTests
             Anchor = new CellAddress(sheet.Id, 3, 1),
             Name = "Callout",
             Text = "Quarterly result",
+            TextFontFamily = "Cambria",
+            TextFontSizePoints = 18,
+            TextBold = true,
+            TextItalic = true,
+            TextColor = new CellColor(12, 34, 56),
+            TextHAlign = DrawingShapeTextHAlign.Right,
+            TextVAnchor = DrawingShapeTextVAnchor.Bottom,
             FillColor = new CellColor(0xFF, 0xFF, 0xCC),
             OutlineColor = new CellColor(0xAA, 0x88, 0x00)
         };
@@ -831,6 +846,8 @@ public class ViewportLayoutTests
 
         var shapeBounds = viewport.DrawingObjects.Single(bounds => bounds.Kind == SelectionPaneObjectKind.Shape);
         shapeBounds.ShapeKind.Should().Be(DrawingShapeKind.Ellipse);
+        shapeBounds.ShapeTextDocument.Should().BeSameAs(shape.ShapeTextDocument);
+        shapeBounds.ShapeText.Should().Be("Important");
         shapeBounds.FillColor.Should().Be(new CellColor(0x22, 0x66, 0xAA));
         shapeBounds.OutlineColor.Should().Be(new CellColor(0x11, 0x22, 0x33));
 
@@ -842,6 +859,8 @@ public class ViewportLayoutTests
 
         var textBounds = viewport.DrawingObjects.Single(bounds => bounds.Kind == SelectionPaneObjectKind.TextBox);
         textBounds.Text.Should().Be("Quarterly result");
+        textBounds.TextBoxStyle.Should().Be(new DrawingTextBoxStyle("Cambria", 18, true, true,
+            new CellColor(12, 34, 56), DrawingShapeTextHAlign.Right, DrawingShapeTextVAnchor.Bottom));
         textBounds.FillColor.Should().Be(new CellColor(0xFF, 0xFF, 0xCC));
         textBounds.OutlineColor.Should().Be(new CellColor(0xAA, 0x88, 0x00));
     }

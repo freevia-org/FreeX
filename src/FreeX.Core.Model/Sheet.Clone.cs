@@ -172,6 +172,7 @@ public sealed partial class Sheet
             copy.AllowEditRanges.Add(RemapRange(range, newId));
         foreach (var (range, password) in AllowEditRangePasswords)
             copy.AllowEditRangePasswords[RemapRange(range, newId)] = password;
+        copy.TextImportSources.AddRange(TextImportSources);
         foreach (var property in CustomProperties)
             copy.CustomProperties.Add(property);
 

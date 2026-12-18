@@ -48,7 +48,7 @@ public static class QuickAnalysisShellRequestPlanner
         if (!interpretation.IsEligible || interpretation.Description is not { } description)
             return QuickAnalysisShellRequestPlan.Empty(QuickAnalysisShellRequestStatus.UnsupportedSelection, range);
 
-        var displayModel = QuickAnalysisModelBuilder.Build(description).ToDisplayModel();
+        var displayModel = QuickAnalysisModelBuilder.BuildDisplayModel(description);
         if (displayModel.IsEmpty)
         {
             return new QuickAnalysisShellRequestPlan(

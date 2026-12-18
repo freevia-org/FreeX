@@ -64,6 +64,8 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
     /// <summary>The charts the last Apply embedded.</summary>
     public IReadOnlyList<ChartModel> AddedCharts => _addedCharts;
 
+    public bool CreatesCharts => _chartRequests.Count > 0;
+
     /// <summary>The sheet the output went to (the new sheet for New Worksheet Ply), once applied.</summary>
     public SheetId? OutputSheetId { get; private set; }
 
@@ -85,10 +87,14 @@ public sealed class AnalysisToolOutputCommand : IWorkbookCommand, IEstimatesMemo
             var target = ctx.Workbook.GetSheet(anchor.Sheet);
             if (target is null)
                 return CommandGuards.RejectTargetSheetNotFound();
-            if (CommandGuards.RejectIfProtected(target) is { } protectedOutcome)
-                return protectedOutcome;
             if (anchor.Row + (uint)_output.RowCount - 1 > CellAddress.MaxRow || anchor.Col + (uint)_output.ColumnCount - 1 > CellAddress.MaxCol)
                 return new CommandOutcome(false, "Output range extends beyond the worksheet.");
+            if (_chartRequests.Count > 0 &&
+                CommandGuards.RejectIfProtectedWithoutPermission(target, SheetProtectionPermission.EditObjects) is { } chartBlocked)
+                return chartBlocked;
+            if (target.IsProtected && RangeAt(target.Id, anchor.Row, anchor.Col).AllCells()
+                    .Any(address => !CommandGuards.CanEditCell(ctx.Workbook, target, address)))
+                return CommandGuards.RejectSheetProtected();
             sheet = target;
             top = anchor.Row;
             left = anchor.Col;

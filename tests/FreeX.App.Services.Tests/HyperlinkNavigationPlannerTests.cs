@@ -6,6 +6,33 @@ namespace FreeX.App.Services.Tests;
 public sealed class HyperlinkNavigationPlannerTests
 {
     [Theory]
+    [InlineData("Sheet2!A1", null, HyperlinkNavigationKind.WorksheetCell, "Sheet2!A1")]
+    [InlineData("#Sheet2!A1", "External", HyperlinkNavigationKind.WorksheetCell, "Sheet2!A1")]
+    [InlineData("https://example.org/", "External", HyperlinkNavigationKind.External, "https://example.org/")]
+    [InlineData("notes.xlsx", "External", HyperlinkNavigationKind.LocalFile, "notes.xlsx")]
+    public void DrawingObjectLinksUseWorkbookNavigationRules(string target, string? mode,
+        HyperlinkNavigationKind kind, string expectedTarget)
+    {
+        var workbookPath = Path.Combine(Path.GetTempPath(), "book.xlsx");
+        HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(new DrawingObjectHyperlink(target, mode), workbookPath, out var plan)
+            .Should().BeTrue();
+        plan!.Kind.Should().Be(kind);
+        plan.Target.Should().Be(expectedTarget);
+        if (kind == HyperlinkNavigationKind.LocalFile)
+            plan.LocalPath.Should().Be(Path.Combine(Path.GetDirectoryName(workbookPath)!, "notes.xlsx"));
+    }
+
+    [Fact]
+    public void DrawingObjectLinksRejectEmptyAndUnknownModesAndBlockUnsafeSchemes()
+    {
+        HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(new DrawingObjectHyperlink(" "), null, out _).Should().BeFalse();
+        HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(new DrawingObjectHyperlink("target", "Unknown"), null, out _).Should().BeFalse();
+        HyperlinkNavigationPlanner.TryCreateDrawingObjectPlan(new DrawingObjectHyperlink("javascript:alert(1)", "External"), null, out var plan)
+            .Should().BeTrue();
+        HyperlinkNavigationPlanner.IsAllowedScheme(plan!.Target).Should().BeFalse();
+    }
+
+    [Theory]
     [InlineData("http://example.test")]
     [InlineData("https://example.test")]
     [InlineData("mailto:user@example.test")]

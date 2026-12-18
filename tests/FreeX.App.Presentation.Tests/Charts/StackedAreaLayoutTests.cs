@@ -140,6 +140,87 @@ public sealed class StackedAreaLayoutTests
     }
 
     [Fact]
+    public void StackedArea_labels_follow_the_band_top_and_skip_blank_values()
+    {
+        var chart = Chart(ChartType.StackedArea, c => c.ShowDataLabels = true);
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
+            [Series(0, "Lower", 10, null, 20), Series(1, "Upper", 5, 7, 9)]));
+
+        layout.DataLabels.Should().HaveCount(5);
+        layout.DataLabels.Should().NotContain(label => label.SeriesIndex == 0 && label.PointIndex == 1);
+        var upper = layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0);
+        upper.Text.Should().Be("5");
+        upper.Anchor.Should().Be(layout.Series[1].Points[0].Position);
+    }
+
+    [Fact]
+    public void PercentStackedArea_labels_use_normalized_values_and_point_visibility()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c =>
+        {
+            c.ShowDataLabels = true;
+            c.ShowDataLabelValue = false;
+            c.ShowDataLabelPercentage = true;
+            c.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 1, IsDeleted: true));
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Lower", 10, 20), Series(1, "Upper", 30, 20)]));
+
+        layout.DataLabels.Should().HaveCount(3);
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0).Text.Should().Be("75%");
+        layout.DataLabels.Single(label => label.SeriesIndex == 0 && label.PointIndex == 1).Text.Should().Be("50%");
+    }
+
+    [Theory]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.PercentStackedBar)]
+    public void Percent_stacked_bar_and_column_labels_use_normalized_values(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.ShowDataLabels = true;
+            c.ShowDataLabelValue = false;
+            c.ShowDataLabelPercentage = true;
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Lower", 10, 20), Series(1, "Upper", 30, 20)]));
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0).Text.Should().Be("75%");
+        layout.DataLabels.Single(label => label.SeriesIndex == 0 && label.PointIndex == 1).Text.Should().Be("50%");
+    }
+
+    [Theory]
+    [InlineData(ChartType.PercentStackedArea)]
+    [InlineData(ChartType.PercentStackedColumn)]
+    [InlineData(ChartType.PercentStackedBar)]
+    public void Percent_stacked_labels_keep_value_and_percentage_independent(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.ShowDataLabels = true;
+            c.ShowDataLabelValue = true;
+            c.ShowDataLabelPercentage = true;
+            c.DataLabelSeparator = ChartDataLabelSeparator.Custom;
+            c.DataLabelSeparatorText = " | ";
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Lower", 10, 20), Series(1, "Upper", 30, 20)]));
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0).Text.Should().Be("30 | 75%");
+    }
+
+    [Fact]
+    public void Percent_stacked_area_honors_point_percentage_override()
+    {
+        var chart = Chart(ChartType.PercentStackedArea, c =>
+        {
+            c.ShowDataLabels = true;
+            c.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 0, ShowValue: false, ShowPercentage: true));
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Lower", 10, 20), Series(1, "Upper", 30, 20)]));
+        layout.DataLabels.Single(label => label.SeriesIndex == 1 && label.PointIndex == 0).Text.Should().Be("75%");
+    }
+
+    [Fact]
     public void Plain_area_leaves_BaselinePoints_empty_so_the_fill_drops_to_the_zero_line()
     {
         // Guards the consumer contract: only stacked area carries BaselinePoints. A plain area must

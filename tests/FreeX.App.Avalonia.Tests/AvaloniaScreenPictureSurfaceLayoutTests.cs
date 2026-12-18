@@ -9,6 +9,8 @@ using FluentAssertions;
 
 using FreeX.App.Services;
 using FreeX.Core.Model;
+using SkiaSharp;
+using global::Avalonia.Media;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -179,6 +181,174 @@ public sealed class AvaloniaScreenPictureSurfaceLayoutTests
             window.Session.Viewport.Should().BeSameAs(liveViewport);
             window.Session.GetEffectiveFrozenCols().Should().Be(1);
             AssertLiveGridHasNoCrossPaneOverflow(window);
+        });
+
+    [Fact]
+    public Task CaptureSurface_PreservesLiveActiveCellFocusTarget() =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            window.Session.SelectCell(new CellAddress(sheet.Id, 1, 1));
+            window.Session.UpdateViewportSize(881, 1440);
+            window.RebuildSheetGridForTest();
+            var activeBorder = window.ActiveCellBorderForTest;
+            activeBorder.Should().NotBeNull();
+            var plan = Plan(window, Range(sheet, 3, 3));
+            WithSurface(window, window.Session.BuildScreenPictureViewport(plan), plan, 1, _ => { });
+            window.ActiveCellBorderForTest.Should().BeSameAs(activeBorder,
+                "off-screen picture rendering must not replace the live keyboard focus target");
+        });
+
+    [Fact]
+    public Task CaptureSurface_PaintsMergedCellPerimeter() =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            var anchor = new CellAddress(sheet.Id, 1, 1);
+            var cell = FreeX.Core.Model.Cell.FromValue(new TextValue("Merged"));
+            var border = new CellBorder(BorderStyle.Thick, CellColor.Black);
+            cell.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle { BorderTop = border, BorderLeft = border });
+            sheet.SetCell(anchor, cell);
+            sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 2, 2)));
+            var range = Range(sheet, 3, 3);
+            var plan = Plan(window, range);
+            var viewport = window.Session.BuildScreenPictureViewport(plan);
+            WithSurface(window, viewport, plan, 1, surface =>
+            {
+                var perimeter = Layer(surface, "WorksheetMergedBorderPerimeter");
+                perimeter.Children.Should().NotBeEmpty("merged cell borders must appear in copied pictures");
+                perimeter.Bounds.Width.Should().BeApproximately(Cell(surface, "Cell_A1").Bounds.Width, 0.001);
+                perimeter.Bounds.Height.Should().BeApproximately(Cell(surface, "Cell_A1").Bounds.Height, 0.001);
+            });
+        });
+
+    [Fact]
+    public Task CaptureSurface_PreservesBordersOnHiddenMergeBoundaries() =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            var border = new CellBorder(BorderStyle.Thick, CellColor.Black);
+            void Style(uint row, uint col, CellStyle style)
+            {
+                var cell = FreeX.Core.Model.Cell.FromValue(new BlankValue());
+                cell.StyleId = window.Session.Workbook.RegisterStyle(style);
+                sheet.SetCell(new CellAddress(sheet.Id, row, col), cell);
+            }
+            Style(2, 1, new CellStyle { BorderBottom = border });
+            Style(1, 2, new CellStyle { BorderRight = border });
+            sheet.AddMergedRegion(new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2)));
+            sheet.HiddenRows.Add(2);
+            sheet.HiddenCols.Add(2);
+            var plan = Plan(window, Range(sheet, 3, 3));
+            WithSurface(window, window.Session.BuildScreenPictureViewport(plan), plan, 1, surface =>
+            {
+                Layer(surface, "WorksheetMergedBorderPerimeter").Children.Should().NotBeEmpty(
+                    "the hidden bottom and right boundaries still outline the visible merged cell");
+            });
+        });
+
+    [Fact]
+    public Task CaptureSurface_AnchorsBackgroundAtRangeAndLeavesBlankCellsTransparent() =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            using var image = new SKBitmap(16, 16);
+            image.Erase(SKColors.Red);
+            using var png = image.Encode(SKEncodedImageFormat.Png, 100);
+            sheet.BackgroundImage = new WorksheetBackgroundImage(png.ToArray(), "image/png");
+            sheet.RowHeights[2] = 23.5;
+            var filledAddress = new CellAddress(sheet.Id, 5, 4);
+            var filled = FreeX.Core.Model.Cell.FromValue(new TextValue("fill"));
+            filled.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle { FillColor = new CellColor(210, 30, 40) });
+            sheet.SetCell(filledAddress, filled);
+            var range = new GridRange(new CellAddress(sheet.Id, 5, 3), filledAddress);
+            var plan = Plan(window, range);
+            var viewport = window.Session.BuildScreenPictureViewport(plan);
+            WithSurface(window, viewport, plan, 1, surface =>
+            {
+                var brush = surface.Children.OfType<Border>().Where(b => !b.IsHitTestVisible)
+                    .Select(b => b.Background).OfType<ImageBrush>().Single();
+                var bitmap = (global::Avalonia.Media.Imaging.Bitmap)brush.Source!;
+                brush.DestinationRect.Rect.Y.Should().Be(-(83.5 % bitmap.PixelSize.Height));
+                Cell(surface, "Cell_C5").Background.Should().BeNull("blank cells expose the worksheet background");
+                Cell(surface, "Cell_D5").Background.Should().NotBeNull("authored fills cover the background");
+            });
+        });
+
+    [Fact]
+    public Task CaptureSurface_PaintsObjectsOverlappingFromOutsideSelection() =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            sheet.HiddenRows.Add(2);
+            sheet.HiddenCols.Add(2);
+            var shape = new DrawingShapeModel
+            {
+                Anchor = new CellAddress(sheet.Id, 1, 1),
+                Width = 150,
+                Height = 70,
+                AnchorOffsetX = 3,
+                AnchorOffsetY = 4
+            };
+            var outside = new DrawingShapeModel
+            {
+                Anchor = new CellAddress(sheet.Id, 1, 1),
+                Width = 10,
+                Height = 10
+            };
+            sheet.DrawingShapes.Add(shape);
+            sheet.DrawingShapes.Add(outside);
+            var range = new GridRange(new CellAddress(sheet.Id, 3, 3), new CellAddress(sheet.Id, 4, 4));
+            var plan = Plan(window, range);
+            var viewport = window.Session.BuildScreenPictureViewport(plan);
+            var bounds = viewport.DrawingObjects!.Should().ContainSingle().Subject;
+            bounds.Id.Should().Be(shape.Id);
+            bounds.Left.Should().BeApproximately(-61, 0.001);
+            bounds.Top.Should().BeApproximately(-16, 0.001);
+            WithSurface(window, viewport, plan, 1, surface =>
+            {
+                var overlay = Layer(surface, "ScreenPictureObjectOverlay");
+                overlay.Children.Should().ContainSingle(child =>
+                    AutomationProperties.GetAutomationId(child) == $"ScreenPictureDrawingObjectShape{shape.Id:N}");
+            });
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WorksheetDrawingLayers_ClipFrozenAndSplitBands(bool split) =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            var shape = new DrawingShapeModel
+            {
+                Anchor = new CellAddress(sheet.Id, 1, 1),
+                Width = 150,
+                Height = 80
+            };
+            sheet.DrawingShapes.Add(shape);
+            if (split)
+                window.Session.SetSplitPanes(2, 2).Success.Should().BeTrue();
+            else
+            {
+                window.Session.SelectCell(new CellAddress(sheet.Id, 2, 2));
+                window.Session.FreezePanesAtActiveCell().Success.Should().BeTrue();
+            }
+            window.Session.SetViewportOrigin(3, 3);
+            window.RebuildSheetGridForTest();
+
+            var field = typeof(MainWindow).GetField("_cellAffordanceOverlay", BindingFlags.Instance | BindingFlags.NonPublic);
+            var overlay = (Canvas)field!.GetValue(window)!;
+            var layers = overlay.Children.OfType<Canvas>().Where(layer => layer.Clip is not null).ToArray();
+            layers.Should().HaveCount(4);
+            layers.Should().OnlyContain(layer => layer.Children.Count > 0);
+
+            var placeholders = new Canvas { Width = 400, Height = 300 };
+            typeof(MainWindow).GetMethod("AddWorksheetObjectPlaceholders", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, [placeholders, window.Session.Viewport, false, 1d]);
+            var placeholderLayers = placeholders.Children.OfType<Canvas>().Where(layer => layer.Clip is not null).ToArray();
+            placeholderLayers.Should().HaveCount(4);
+            placeholderLayers.Should().OnlyContain(layer => layer.Children.Count > 0);
         });
 
     private static Sheet AddSheet(MainWindow window)

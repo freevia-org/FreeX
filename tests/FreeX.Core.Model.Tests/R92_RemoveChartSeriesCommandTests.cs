@@ -31,6 +31,24 @@ public sealed class R92_RemoveChartSeriesCommandTests
     }
 
     [Fact]
+    public void RemoveChartSeriesCommand_RemapsNameFormulasAndUndoRestoresThem()
+    {
+        var (_, sheet, ctx, chart) = CreateThreeSeriesChart();
+        var original = new List<ChartSeriesNameOverride>
+        {
+            new(0, "Sheet1!$B$1"), new(1, "Sheet1!$C$1"), new(2, "Sheet1!$D$1")
+        };
+        chart.SeriesNameOverrides = original;
+        var command = new RemoveChartSeriesCommand(sheet.Id, chart.Id, 1);
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        chart.SeriesNameOverrides.Should().Equal(new ChartSeriesNameOverride(0, "Sheet1!$B$1"), new ChartSeriesNameOverride(1, "Sheet1!$D$1"));
+
+        command.Revert(ctx);
+        chart.SeriesNameOverrides.Should().Equal(original);
+    }
+
+    [Fact]
     public void RemoveChartSeriesCommand_RemovesMiddleSeriesAndReindexesRemainingColumns()
     {
         var (_, sheet, ctx, chart) = CreateThreeSeriesChart();
@@ -129,29 +147,39 @@ public sealed class R92_RemoveChartSeriesCommandTests
     }
 
     [Fact]
-    public void RemoveChartSeriesCommand_RejectsSeriesInRows()
+    public void RemoveChartSeriesCommand_TransposedSeriesPreservesReferencesAndUndo()
     {
         var (_, sheet, ctx, chart) = CreateThreeSeriesChart();
         chart.SeriesInRows = true;
+        var originalRange = chart.DataRange;
+        var command = new RemoveChartSeriesCommand(sheet.Id, chart.Id, 0);
 
-        var outcome = new RemoveChartSeriesCommand(sheet.Id, chart.Id, 0).Apply(ctx);
-
-        outcome.Success.Should().BeFalse();
-        chart.SeriesColumnMappings.Should().BeEmpty();
+        command.Apply(ctx).Success.Should().BeTrue();
+        chart.EmbeddedSeriesData.Should().HaveCount(2);
+        chart.VerbatimSeriesFormulas.Should().HaveCount(2);
+        command.Revert(ctx);
+        chart.DataRange.Should().Be(originalRange);
+        chart.SeriesInRows.Should().BeTrue();
+        chart.EmbeddedSeriesData.Should().BeNull();
     }
 
     [Theory]
     [InlineData(ChartType.Scatter)]
     [InlineData(ChartType.Bubble)]
-    public void RemoveChartSeriesCommand_RejectsPairedColumnChartTypes(ChartType chartType)
+    public void RemoveChartSeriesCommand_IndependentXySeriesAndUndo(ChartType chartType)
     {
         var (_, sheet, ctx, chart) = CreateThreeSeriesChart();
         chart.Type = chartType;
-
-        var outcome = new RemoveChartSeriesCommand(sheet.Id, chart.Id, 0).Apply(ctx);
-
-        outcome.Success.Should().BeFalse();
-        chart.SeriesColumnMappings.Should().BeEmpty();
+        chart.DataRange = GridRange.Parse("A1:F4", sheet.Id);
+        var original = chart.DataRange;
+        var count = ChartTypeSupport.GetDataSeriesCount(chart);
+        var command = new RemoveChartSeriesCommand(sheet.Id, chart.Id, 0);
+        command.Apply(ctx).Success.Should().BeTrue();
+        chart.EmbeddedSeriesData.Should().HaveCount(count - 1);
+        chart.VerbatimSeriesFormulas.Should().HaveCount(count - 1);
+        command.Revert(ctx);
+        chart.DataRange.Should().Be(original);
+        chart.EmbeddedSeriesData.Should().BeNull();
     }
 
     [Fact]

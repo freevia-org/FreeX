@@ -53,6 +53,20 @@ public enum PivotShowValuesAsValidationError
 /// </summary>
 public static class PivotValueFieldPlanner
 {
+    /// <summary>Resolve the selected value field without confusing multiple summaries of the same source column.</summary>
+    public static int? ResolveSettingsFieldIndex(PivotTableModel pivot, PivotHeaderDropdownTargetModel target)
+    {
+        ArgumentNullException.ThrowIfNull(pivot);
+        ArgumentNullException.ThrowIfNull(target);
+
+        if (target.Area == PivotHeaderArea.Value && target.DataFieldIndex is { } index)
+            return index >= 0 && index < pivot.DataFields.Count &&
+                   pivot.DataFields[index].SourceFieldIndex == target.SourceFieldIndex ? index : null;
+
+        var byCaption = PivotUiPlanner.FindDataFieldIndex(pivot, target.FieldCaption);
+        return byCaption ?? (pivot.DataFields.Count == 1 ? 0 : null);
+    }
+
     public const int DefaultCustomNumberFormatId = 164;
 
     /// <summary>The "(Automatic)" sentinel label shown at the top of the base-field selector.</summary>

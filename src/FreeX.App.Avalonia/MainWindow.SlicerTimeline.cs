@@ -45,36 +45,38 @@ public sealed partial class MainWindow
 
         foreach (var slicer in nativeVisualFilters.Slicers)
         {
-            if (slicer.DrawingAnchor is not { } anchor ||
-                !TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
-            {
+            if (slicer.DrawingAnchor is not { } anchor)
                 continue;
-            }
 
             var availableItems = sourceSession.ReadSlicerSourceItems(slicer);
-            // Full multi-column item rendering (every available item, honoring columnCount + showCaption),
-            // matching the WPF/headless renderer — not the single-column four-tile preview.
-            var layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems, ToModelBounds(bounds, zoomFactor));
-            var visual = CreateSlicerVisual(slicer, layout, availableItems, bounds.Width, bounds.Height, zoomFactor);
-            Canvas.SetLeft(visual, bounds.Left);
-            Canvas.SetTop(visual, bounds.Top);
-            overlay.Children.Add(visual);
+            foreach (var (bounds, clip) in ResolveDrawingPaneBounds(_session.ActiveSheet, viewport, anchor,
+                         showHeadings, zoomFactor, wholeCells: false, minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, showFormulas: _session.IsShowingFormulas))
+            {
+                var layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems, ToModelBounds(bounds, zoomFactor));
+                var visual = CreateSlicerVisual(slicer, layout, availableItems, bounds.Width, bounds.Height, zoomFactor);
+                ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
+                Canvas.SetLeft(visual, bounds.Left);
+                Canvas.SetTop(visual, bounds.Top);
+                GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor).Children.Add(visual);
+            }
         }
 
         foreach (var timeline in nativeVisualFilters.Timelines)
         {
-            if (timeline.DrawingAnchor is not { } anchor ||
-                !TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
-            {
+            if (timeline.DrawingAnchor is not { } anchor)
                 continue;
-            }
 
             var granularity = sourceSession.ResolveTimelineGranularity(timeline);
-            var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity);
-            var visual = CreateTimelineVisual(timeline, layout, bounds.Width, bounds.Height, zoomFactor);
-            Canvas.SetLeft(visual, bounds.Left);
-            Canvas.SetTop(visual, bounds.Top);
-            overlay.Children.Add(visual);
+            foreach (var (bounds, clip) in ResolveDrawingPaneBounds(_session.ActiveSheet, viewport, anchor,
+                         showHeadings, zoomFactor, wholeCells: false, minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, showFormulas: _session.IsShowingFormulas))
+            {
+                var layout = TimelineLayoutBuilder.Build(timeline, ToModelBounds(bounds, zoomFactor), granularity);
+                var visual = CreateTimelineVisual(timeline, layout, bounds.Width, bounds.Height, zoomFactor);
+                ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
+                Canvas.SetLeft(visual, bounds.Left);
+                Canvas.SetTop(visual, bounds.Top);
+                GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor).Children.Add(visual);
+            }
         }
     }
 
@@ -420,56 +422,17 @@ public sealed partial class MainWindow
     }
 
     /// <summary>
-    /// Resolves a drawing anchor's From/To corners through the shared viewport planner. Anchor
-    /// indices are 0-based while worksheet metrics are 1-based; EMU offsets are applied to the
-    /// resolved cell edges. Returns false when either corner is outside the laid-out viewport.
+    /// Resolves a drawing anchor through the sheet and viewport, including anchors that have
+    /// scrolled outside the visible cells.
     /// </summary>
-    private static bool TryResolveAnchorBounds(
+    private bool TryResolveAnchorBounds(
         ViewportModel viewport,
         DrawingAnchorRange anchor,
         bool showHeadings,
         double zoomFactor,
         out (double Left, double Top, double Width, double Height) bounds)
-    {
-        bounds = default;
-        if (anchor.From.Column == uint.MaxValue || anchor.To.Column == uint.MaxValue ||
-            anchor.From.Row == uint.MaxValue || anchor.To.Row == uint.MaxValue)
-        {
-            return false;
-        }
-
-        var settings = CreateAvaloniaViewportGeometrySettings(viewport, showHeadings, zoomFactor);
-        if (!ViewportGeometryPlanner.TryGetCellBounds(
-                viewport.RowMetrics,
-                viewport.ColMetrics,
-                anchor.From.Row + 1,
-                anchor.From.Column + 1,
-                settings,
-                out var fromCell) ||
-            !ViewportGeometryPlanner.TryGetCellBounds(
-                viewport.RowMetrics,
-                viewport.ColMetrics,
-                anchor.To.Row + 1,
-                anchor.To.Column + 1,
-                settings,
-                out var toCell))
-        {
-            return false;
-        }
-
-        var left = fromCell.Left + (EmusToPixels(anchor.From.ColumnOffsetEmu) * zoomFactor);
-        var top = fromCell.Top + (EmusToPixels(anchor.From.RowOffsetEmu) * zoomFactor);
-        var right = toCell.Left + (EmusToPixels(anchor.To.ColumnOffsetEmu) * zoomFactor);
-        var bottom = toCell.Top + (EmusToPixels(anchor.To.RowOffsetEmu) * zoomFactor);
-
-        var width = Math.Max(80 * zoomFactor, right - left);
-        var height = Math.Max(44 * zoomFactor, bottom - top);
-        if (width <= 0 || height <= 0)
-            return false;
-
-        bounds = (left, top, width, height);
-        return true;
-    }
+        => TryResolveDrawingAnchorBounds(_session.ActiveSheet, viewport, anchor, showHeadings, zoomFactor,
+            wholeCells: false, minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, out bounds);
 
     private static LayoutRect ToModelBounds((double Left, double Top, double Width, double Height) bounds, double zoomFactor) =>
         new(0, 0, bounds.Width / zoomFactor, bounds.Height / zoomFactor);

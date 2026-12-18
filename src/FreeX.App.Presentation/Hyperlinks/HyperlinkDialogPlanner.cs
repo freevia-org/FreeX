@@ -58,7 +58,7 @@ public sealed record HyperlinkDialogPrefill(
         return new HyperlinkDialogPrefill(
             metadata.LinkType,
             target,
-            FormatDisplayText(sheet.GetCell(address)?.Value),
+            FormatDisplayText(sheet.GetValue(address)),
             metadata.ScreenTip,
             metadata.Bookmark);
     }

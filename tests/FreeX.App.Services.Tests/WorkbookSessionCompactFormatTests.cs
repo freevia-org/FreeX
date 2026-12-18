@@ -64,6 +64,41 @@ public sealed class WorkbookSessionCompactFormatTests
     }
 
     [Fact]
+    public void FormatCellsWrapAndOrientationFitContentAcrossGroupedSheets()
+    {
+        var workbook = CreateWorkbook();
+        var first = workbook.Sheets.Single();
+        var second = workbook.AddSheet("Second");
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.DefaultColumnWidth = 8.43;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue(new string('A', 48)));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("short"));
+            sheet.HiddenRows.Add(2);
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue(new string('B', 48)));
+        }
+        using var session = CreateSession(workbook);
+        session.SelectAllVisibleSheets();
+        var a = GridRange.Parse("A1:A2", first.Id);
+        var c = GridRange.Parse("C1:C1", first.Id);
+        session.SelectRanges(c, [a, c]);
+
+        session.ApplySelectedRangeCompactFormat(new StyleDiff(WrapText: true, TextRotation: 45), null)
+            .Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+        {
+            sheet.RowHeights[1].Should().BeGreaterThan(sheet.DefaultRowHeight);
+            sheet.IsRowEffectivelyHidden(2).Should().BeTrue();
+            workbook.GetStyle(sheet.GetCell(1, 1)!.StyleId).WrapText.Should().BeTrue();
+            workbook.GetStyle(sheet.GetCell(1, 3)!.StyleId).TextRotation.Should().Be(45);
+        }
+        session.SelectedRanges.Should().Equal(a, c);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+            sheet.RowHeights.Should().NotContainKey(1u);
+    }
+
+    [Fact]
     public void ApplySelectedRangeCompactFormat_PropagatesAcrossGroupedSheets()
     {
         var workbook = CreateWorkbook();

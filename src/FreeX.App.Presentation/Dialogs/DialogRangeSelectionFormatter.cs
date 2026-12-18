@@ -11,11 +11,16 @@ public readonly record struct DialogRangeSelectionFormatContext(
 
 public static class DialogRangeSelectionFormatter
 {
+    public static string FormatPrintAreas(IReadOnlyList<GridRange> ranges, bool useR1C1ReferenceStyle) =>
+        string.Join(",", ranges.Select(range => PageSetupRangeSelectionFormatter.Format(
+            PageSetupRangeSelectionTarget.PrintArea, range, useR1C1ReferenceStyle)));
+
     public static string Format(
         GridRange range,
         DialogRangeSelectionFormat format,
-        DialogRangeSelectionFormatContext context) =>
-        format switch
+        DialogRangeSelectionFormatContext context)
+    {
+        var reference = format switch
         {
             DialogRangeSelectionFormat.StartCell =>
                 SpreadsheetDisplayFormatter.FormatCellReference(
@@ -48,6 +53,17 @@ public static class DialogRangeSelectionFormatter
                 range.End,
                 useR1C1ReferenceStyle: false),
         };
+
+        // These editors accept worksheet references. Preserve the picked sheet when the
+        // dialog belongs to a different sheet, including names with apostrophes.
+        if (format is DialogRangeSelectionFormat.Range or DialogRangeSelectionFormat.AbsoluteRange or
+                DialogRangeSelectionFormat.StartCell &&
+            !string.IsNullOrWhiteSpace(context.SourceSheetName) &&
+            !string.Equals(context.SourceSheetName, context.ActiveSheetName, StringComparison.OrdinalIgnoreCase))
+            return $"{SheetNameFormatter.QuoteIfNeeded(context.SourceSheetName)}!{reference}";
+
+        return reference;
+    }
 
     /// <summary>
     /// A1-style absolute reference ($B$2:$C$3). R1C1 has no $ notation -- an R1C1 reference is already

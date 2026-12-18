@@ -99,7 +99,7 @@ public sealed partial class MainWindow : Window
 
     private void Session_WorkbookChanged(object? sender, EventArgs e)
     {
-        if (_clipboardMarqueeRanges is { Count: > 1 })
+        if (_clipboardMarqueeAreas.Count > 1)
             SetClipboardMarquee(null, isCut: false);
         WindowRegistry.NotifyWorkbookChanged(this);
     }
@@ -115,14 +115,17 @@ public sealed partial class MainWindow : Window
         // swap -- otherwise it silently reports zero matches forever against the new document's
         // (always-fresh) SheetIds. See CloseFindReplaceDialogIfOpen for the full rationale.
         CloseFindReplaceDialogIfOpen();
+        CloseErrorCheckingDialogs();
         CloseSessionChangesWindowIfOpen();
 
         _autosaveCoordinator?.NotifyAutosaveSaved();
         var previousSession = _session;
         previousSession.WorkbookChanged -= Session_WorkbookChanged;
         _drawingObjectClipboard.Clear();
+        _formulaTraceArrows.Clear();
         SetClipboardMarquee(null, isCut: false);
         _session = replacement;
+        _session.AllowEditRangePasswordResolver = ResolveAllowEditRangePassword;
         ConfigureSessionFormulaReferenceStyle();
         // Every session replacement (New, Open, recovery-snapshot load) starts a fresh document
         // identity -- any external-modification write-time snapshot captured for the PREVIOUS
@@ -256,6 +259,7 @@ public sealed partial class MainWindow : Window
 
     protected override void OnClosed(EventArgs e)
     {
+        StopClipboardMarqueeAnimation();
         _sheetGridHost.CloseAutomationViewport();
         // A closing window must drop out of the shared registry so it and its WorkbookSession
         // document graph are no longer retained.

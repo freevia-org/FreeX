@@ -146,12 +146,13 @@ public static class SparklinePlanner
         string locationText,
         SheetId sheetId,
         out GridRange dataRange,
-        out CellAddress location)
+        out CellAddress location,
+        Func<string, SheetId?>? resolveSheetId = null)
     {
         dataRange = default;
         location = default;
 
-        if (!TryParseDataRange(dataRangeText, sheetId, out dataRange))
+        if (!TryParseDataRange(dataRangeText, sheetId, out dataRange, resolveSheetId))
             return SparklineInputValidation.InvalidDataRange;
 
         return CellReferenceInputParser.TryParseCell((locationText ?? string.Empty).Trim(), sheetId, out location)
@@ -172,11 +173,12 @@ public static class SparklinePlanner
         string dataRangeText,
         string locationText,
         SheetId sheetId,
-        out IReadOnlyList<SparklineGroupMember> members)
+        out IReadOnlyList<SparklineGroupMember> members,
+        Func<string, SheetId?>? resolveSheetId = null)
     {
         members = [];
 
-        if (!TryParseDataRange(dataRangeText, sheetId, out var dataRange))
+        if (!TryParseDataRange(dataRangeText, sheetId, out var dataRange, resolveSheetId))
             return SparklineInputValidation.InvalidDataRange;
 
         var trimmedLocation = (locationText ?? string.Empty).Trim();
@@ -204,8 +206,8 @@ public static class SparklinePlanner
             for (uint i = 0; i < dataRows; i++)
             {
                 var rowRange = new GridRange(
-                    new CellAddress(sheetId, dataRange.Start.Row + i, dataRange.Start.Col),
-                    new CellAddress(sheetId, dataRange.Start.Row + i, dataRange.End.Col));
+                    new CellAddress(dataRange.Start.Sheet, dataRange.Start.Row + i, dataRange.Start.Col),
+                    new CellAddress(dataRange.Start.Sheet, dataRange.Start.Row + i, dataRange.End.Col));
                 var location = new CellAddress(sheetId, locationRange.Start.Row + i, locationRange.Start.Col);
                 group.Add(new SparklineGroupMember(rowRange, location));
             }
@@ -217,8 +219,8 @@ public static class SparklinePlanner
             for (uint i = 0; i < dataCols; i++)
             {
                 var colRange = new GridRange(
-                    new CellAddress(sheetId, dataRange.Start.Row, dataRange.Start.Col + i),
-                    new CellAddress(sheetId, dataRange.End.Row, dataRange.Start.Col + i));
+                    new CellAddress(dataRange.Start.Sheet, dataRange.Start.Row, dataRange.Start.Col + i),
+                    new CellAddress(dataRange.Start.Sheet, dataRange.End.Row, dataRange.Start.Col + i));
                 var location = new CellAddress(sheetId, locationRange.Start.Row, locationRange.Start.Col + i);
                 group.Add(new SparklineGroupMember(colRange, location));
             }
@@ -271,6 +273,59 @@ public static class SparklinePlanner
         return new CompositeWorkbookCommand("Insert Sparkline", commands);
     }
 
+    /// <summary>Finds the rectangular source and locations of a group when its members form a regular series.</summary>
+    public static bool TryGetGroupEditRanges(SparklineModel selected, IEnumerable<SparklineModel> sparklines,
+        out GridRange data, out GridRange locations)
+    {
+        data = default;
+        locations = default;
+        if (selected.GroupId == 0)
+            return false;
+        var group = sparklines.Where(item => item.GroupId == selected.GroupId).ToArray();
+        if (group.Length < 2 || group.Select(item => item.Location).Distinct().Count() != group.Length ||
+            group.Any(item => item.DataRange.Start.Sheet != selected.DataRange.Start.Sheet ||
+                item.Location.Sheet != selected.Location.Sheet))
+            return false;
+
+        data = new GridRange(
+            new CellAddress(selected.DataRange.Start.Sheet, group.Min(x => x.DataRange.Start.Row), group.Min(x => x.DataRange.Start.Col)),
+            new CellAddress(selected.DataRange.Start.Sheet, group.Max(x => x.DataRange.End.Row), group.Max(x => x.DataRange.End.Col)));
+        locations = new GridRange(
+            new CellAddress(selected.Location.Sheet, group.Min(x => x.Location.Row), group.Min(x => x.Location.Col)),
+            new CellAddress(selected.Location.Sheet, group.Max(x => x.Location.Row), group.Max(x => x.Location.Col)));
+        if (!SparklineRangeLimits.IsSupportedDataRange(data) ||
+            ValidateInsertGroup(data.ToString(), locations.ToString(), selected.Location.Sheet, out var planned) != SparklineInputValidation.Valid ||
+            planned.Count != group.Length)
+            return false;
+
+        var byLocation = group.ToDictionary(item => item.Location);
+        foreach (var member in planned)
+        {
+            var expected = new GridRange(member.DataRange.Start with { Sheet = data.Start.Sheet },
+                member.DataRange.End with { Sheet = data.Start.Sheet });
+            if (!byLocation.TryGetValue(member.Location, out var actual) || actual.DataRange != expected)
+                return false;
+        }
+        return true;
+    }
+
+    /// <summary>Maps a replacement group source onto the existing locations, preserving member identities.</summary>
+    public static bool TryPlanGroupSourceEdit(SparklineModel selected, IEnumerable<SparklineModel> sparklines,
+        GridRange newData, out IReadOnlyDictionary<Guid, GridRange> ranges)
+    {
+        ranges = new Dictionary<Guid, GridRange>();
+        var all = sparklines.ToArray();
+        if (!TryGetGroupEditRanges(selected, all, out _, out var locations) ||
+            ValidateInsertGroup(newData.ToString(), locations.ToString(), selected.Location.Sheet, out var planned) != SparklineInputValidation.Valid)
+            return false;
+        var group = all.Where(item => item.GroupId == selected.GroupId).ToDictionary(item => item.Location);
+        if (planned.Count != group.Count || planned.Any(item => !group.ContainsKey(item.Location)))
+            return false;
+        ranges = planned.ToDictionary(item => group[item.Location].Id, item => new GridRange(
+            item.DataRange.Start with { Sheet = newData.Start.Sheet }, item.DataRange.End with { Sheet = newData.Start.Sheet }));
+        return true;
+    }
+
     /// <summary>Parses a sparkline location, accepting a multi-cell range (for a sparkline group).</summary>
     private static bool TryParseLocationRange(string? input, SheetId sheetId, out GridRange range)
     {
@@ -296,13 +351,14 @@ public static class SparklinePlanner
         };
 
     /// <summary>Parses a sparkline data range, rejecting ranges over the supported cell cap.</summary>
-    public static bool TryParseDataRange(string? input, SheetId sheetId, out GridRange range)
+    public static bool TryParseDataRange(string? input, SheetId sheetId, out GridRange range,
+        Func<string, SheetId?>? resolveSheetId = null)
     {
         range = default;
         try
         {
-            var parsed = GridRange.Parse((input ?? string.Empty).Trim(), sheetId);
-            if (!SparklineRangeLimits.IsSupportedDataRange(parsed))
+            if (!WorkbookRangeTextCodec.TryParse(sheetId, input ?? string.Empty, resolveSheetId ?? (_ => null), out var parsed) ||
+                !SparklineRangeLimits.IsSupportedDataRange(parsed))
                 return false;
 
             range = parsed;

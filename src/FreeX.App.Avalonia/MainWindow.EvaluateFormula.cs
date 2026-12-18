@@ -113,8 +113,7 @@ public sealed partial class MainWindow
         };
         restartButton.Click += (_, _) =>
         {
-            while (evaluationSession.CanMovePrevious)
-                evaluationSession.MovePrevious();
+            evaluationSession.Restart();
             Refresh();
         };
         closeButton.Click += (_, _) => dialog.Close();

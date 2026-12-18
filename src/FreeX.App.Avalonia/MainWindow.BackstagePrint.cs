@@ -15,6 +15,7 @@ using FreeX.App.Services;
 using Free.Shared.Ribbon.Avalonia;
 using Free.Shared.Ribbon;
 using FreeX.App.Presentation.PageLayout;
+using FreeX.Core.Model;
 using AvaloniaHorizontalAlignment = Avalonia.Layout.HorizontalAlignment;
 using AvaloniaVerticalAlignment = Avalonia.Layout.VerticalAlignment;
 
@@ -164,6 +165,7 @@ public sealed partial class MainWindow
         BackstagePreviewSurface? surface = null;
         PrintPreviewTextMatch? lastMatch = null;
         var syncingScroll = false;
+        var syncingSelection = false;
         int? pendingPage = null;
 
         double EffectiveZoomPercent()
@@ -292,8 +294,32 @@ public sealed partial class MainWindow
         void UpdateCopyState() =>
             copyIcon.IsEnabled = surface?.Canvases.Any(canvas => canvas.HasSelection) == true;
 
+        void PreviewSelectionChanged(object? sender, EventArgs e)
+        {
+            if (syncingSelection || surface is null)
+                return;
+
+            syncingSelection = true;
+            try
+            {
+                foreach (var canvas in surface.Canvases)
+                    if (!ReferenceEquals(canvas, sender) && canvas.HasSelection)
+                        canvas.ClearSelection();
+            }
+            finally
+            {
+                syncingSelection = false;
+                UpdateCopyState();
+            }
+        }
+
         void Render()
         {
+            if (surface is not null)
+            {
+                foreach (var canvas in surface.Canvases)
+                    canvas.ReleaseOwnedResources();
+            }
             var hasPages = context.PageCount > 0;
             zoomInButton.IsEnabled = zoomOutButton.IsEnabled = actualSizeButton.IsEnabled =
                 pageWidthButton.IsEnabled = wholePageButton.IsEnabled = twoPagesButton.IsEnabled = hasPages;
@@ -305,9 +331,10 @@ public sealed partial class MainWindow
             if (hasPages)
             {
                 surface = BuildBackstagePreviewSurface(
-                    context, zoomMode, zoomPercent, new Size(pageHost.Bounds.Width, pageHost.Bounds.Height), pagesAcross);
+                    context, _session.Workbook, zoomMode, zoomPercent,
+                    new Size(pageHost.Bounds.Width, pageHost.Bounds.Height), pagesAcross);
                 foreach (var canvas in surface.Canvases)
-                    canvas.SelectionChanged += (_, _) => UpdateCopyState();
+                    canvas.SelectionChanged += PreviewSelectionChanged;
                 if (surface.Scroll is { } builtScroll)
                 {
                     builtScroll.ScrollChanged += (_, _) => OnScrollChanged();
@@ -391,7 +418,7 @@ public sealed partial class MainWindow
         };
         findPreviousButton.Click += (_, _) => FindText(backward: true);
         findNextButton.Click += (_, _) => FindText(backward: false);
-        copyIcon.Click += (_, _) =>
+        void CopyPreviewSelection()
         {
             var text = string.Join(
                 Environment.NewLine,
@@ -407,7 +434,8 @@ public sealed partial class MainWindow
                 else if (!write.IsSuccess)
                     throw new InvalidOperationException(write.ErrorMessage);
             });
-        };
+        }
+        copyIcon.Click += (_, _) => CopyPreviewSelection();
         printIcon.Click += (_, _) => RunGuarded(
             () => PrintWithPreviewSettingsAsync(currentSettings, canSpool, printerNames, defaultPrinterName));
 
@@ -533,8 +561,41 @@ public sealed partial class MainWindow
         workspace.Children.Add(leftColumn);
         workspace.Children.Add(rightColumn);
         AutomationProperties.SetAutomationId(workspace, "BackstagePrintWorkspace");
+        workspace.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (e.KeyModifiers is not (KeyModifiers.Control or KeyModifiers.Meta))
+                return;
+
+            if (e.Key == Key.F)
+            {
+                findBox.Focus();
+                findBox.SelectAll();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.C && e.Source is not TextBox &&
+                     !(e.Source is Visual source && source.FindAncestorOfType<TextBox>() is not null))
+            {
+                CopyPreviewSelection();
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
 
         Render();
+        var previewReleased = false;
+        workspace.DetachedFromVisualTree += (_, _) =>
+        {
+            if (surface is not null)
+                foreach (var canvas in surface.Canvases)
+                    canvas.ReleaseOwnedResources();
+            previewReleased = true;
+        };
+        workspace.AttachedToVisualTree += (_, _) =>
+        {
+            if (!previewReleased)
+                return;
+            previewReleased = false;
+            Render();
+        };
 
         // Fill the printer list without delaying the pane; lpstat can take a moment.
         if (_printService.IsSupported)
@@ -564,6 +625,14 @@ public sealed partial class MainWindow
         return workspace;
     }
 
+    private static bool IsBackstagePrintShortcut(KeyEventArgs e) =>
+        e.KeyModifiers is KeyModifiers.Control or KeyModifiers.Meta &&
+        e.Key is Key.C or Key.F &&
+        e.Source is Visual source &&
+        (AutomationProperties.GetAutomationId(source) == "BackstagePrintWorkspace" ||
+         source.GetVisualAncestors().OfType<StyledElement>()
+             .Any(parent => AutomationProperties.GetAutomationId(parent) == "BackstagePrintWorkspace"));
+
     // WPF's Backstage DocumentViewer calls FitToWidth after every refresh. The page painting has a fixed
     // paper size, so scale it to the viewport width (vertical scroll only) instead of clipping the right edge.
     private enum BackstagePreviewZoomMode
@@ -586,6 +655,7 @@ public sealed partial class MainWindow
 
     private static BackstagePreviewSurface BuildBackstagePreviewSurface(
         AvaloniaPrintPreviewPaginationContext context,
+        Workbook workbook,
         BackstagePreviewZoomMode mode,
         double percent,
         Size viewport,
@@ -598,7 +668,7 @@ public sealed partial class MainWindow
         StackPanel? row = null;
         for (var index = 0; index < context.PageCount; index++)
         {
-            var page = BuildPreviewPageView(context, index);
+            var page = BuildPreviewPageView(context, index, workbook);
             pages.Add(page);
             canvases.Add((page as Border)?.Child as PrintPreviewTextCanvas ?? new PrintPreviewTextCanvas());
             if (pagesAcross == 1)

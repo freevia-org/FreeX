@@ -116,6 +116,87 @@ public sealed class DrawingShapeTextDocument
     internal string? SourceXml { get; init; }
     internal Guid SourceOwnershipId { get; init; } = Guid.NewGuid();
 
+    /// <summary>Applies a plain-text edit while retaining formatting on unchanged text.</summary>
+    public DrawingShapeTextDocument WithPlainText(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        if (text == PlainText) return this;
+
+        var prefix = 0;
+        while (prefix < PlainText.Length && prefix < text.Length && PlainText[prefix] == text[prefix]) prefix++;
+        if (prefix > 0 && prefix < PlainText.Length && char.IsLowSurrogate(PlainText[prefix])) prefix--;
+        var suffix = 0;
+        while (suffix < PlainText.Length - prefix && suffix < text.Length - prefix &&
+               PlainText[^(suffix + 1)] == text[^(suffix + 1)]) suffix++;
+        if (suffix > 0 && suffix < PlainText.Length && char.IsLowSurrogate(PlainText[^(suffix + 1)])) suffix--;
+
+        var spans = new List<(int Start, int Length, DrawingShapeTextInline? Inline, DrawingShapeTextParagraph Paragraph, bool ParagraphBreak)>();
+        var offset = 0;
+        for (var index = 0; index < Paragraphs.Count; index++)
+        {
+            var paragraph = Paragraphs[index];
+            foreach (var inline in paragraph.Inlines)
+            {
+                var length = inline.Kind == DrawingShapeTextInlineKind.Break ? 1 : inline.Text.Length;
+                if (length > 0) spans.Add((offset, length, inline, paragraph, false));
+                offset += length;
+            }
+            if (index + 1 < Paragraphs.Count)
+            {
+                spans.Add((offset, 1, null, Paragraphs[index + 1], true));
+                offset++;
+            }
+        }
+
+        var result = new List<DrawingShapeTextParagraph>();
+        var template = Paragraphs.FirstOrDefault();
+        var nodes = new List<DrawingShapeTextInline>();
+        void FinishParagraph()
+        {
+            // Retain the source paragraph when all its original inlines survived unchanged.
+            // This also preserves DrawingML properties that the model does not interpret.
+            result.Add(template is not null && nodes.SequenceEqual(template.Inlines)
+                ? template
+                : new DrawingShapeTextParagraph(nodes, template?.Alignment, template?.DefaultRunStyle, template?.Level));
+            nodes = [];
+        }
+        void CopyRange(int start, int end)
+        {
+            foreach (var span in spans)
+            {
+                var from = Math.Max(start, span.Start);
+                var to = Math.Min(end, span.Start + span.Length);
+                if (from >= to) continue;
+                if (span.ParagraphBreak)
+                {
+                    FinishParagraph();
+                    template = span.Paragraph;
+                }
+                else if (span.Inline is { } inline)
+                {
+                    if (from == span.Start && to == span.Start + span.Length) nodes.Add(inline);
+                    else nodes.Add(new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run,
+                        inline.Text.Substring(from - span.Start, to - from), style: inline.Style));
+                }
+            }
+        }
+
+        CopyRange(0, prefix);
+        var inherited = spans.LastOrDefault(span => !span.ParagraphBreak && span.Start < prefix && span.Start + span.Length >= prefix).Inline?.Style
+            ?? spans.FirstOrDefault(span => !span.ParagraphBreak && span.Start >= prefix).Inline?.Style;
+        var inserted = text.Substring(prefix, text.Length - prefix - suffix).Split('\n');
+        for (var index = 0; index < inserted.Length; index++)
+        {
+            if (index > 0) FinishParagraph();
+            if (inserted[index].Length > 0)
+                nodes.Add(new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, inserted[index], style: inherited));
+        }
+        CopyRange(PlainText.Length - suffix, PlainText.Length);
+        FinishParagraph();
+        return new DrawingShapeTextDocument(result, DefaultParagraph, ListLevels);
+    }
+
     /// <summary>Rewrites hyperlinks without changing text, formatting, or retained source XML.</summary>
     public DrawingShapeTextDocument RewriteHyperlinks(Func<DrawingObjectHyperlink, DrawingObjectHyperlink> rewrite)
     {

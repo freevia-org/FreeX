@@ -160,7 +160,7 @@ public sealed class SetDataValidationCommand : IWorkbookCommand
             // silently reintroduce the very range(s) this loop just subtracted out.
             for (var r = remainder.Count - 1; r >= 0; r--)
             {
-                var replacement = existing.CloneWithNewIdentity(remainder[r]);
+                var replacement = DataValidationCopySupport.CloneRebasedValidation(existing, remainder[r], sheet.Name);
                 sheet.DataValidations.Insert(i, replacement);
                 (added ??= []).Add((i, replacement));
             }
@@ -241,7 +241,7 @@ public sealed class ClearDataValidationCommand : IWorkbookCommand
             var remainingRanges = DataValidationRangeOperations.Subtract(rule, _range);
             for (var r = remainingRanges.Count - 1; r >= 0; r--)
             {
-                var replacement = rule.CloneWithNewIdentity(remainingRanges[r]);
+                var replacement = DataValidationCopySupport.CloneRebasedValidation(rule, remainingRanges[r], sheet.Name);
                 sheet.DataValidations.Insert(i, replacement);
                 _added.Add((i, replacement));
             }

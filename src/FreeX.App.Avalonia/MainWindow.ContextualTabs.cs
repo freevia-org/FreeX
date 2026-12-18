@@ -53,10 +53,7 @@ public sealed partial class MainWindow
             // as the WPF InsertChartPickerBtn_Click handler does, instead of the ribbon host's direct
             // column-chart insert.
             ["Recommended Charts"] = () => RunGuarded(ShowInsertChartDialog),
-            // WPF's Combo Chart button is an immediate shared ComboToggle mutation. Keep the full
-            // per-series planner dialog available to parity capture, but route the ribbon command
-            // through the same quick-command path as WPF so existing combo charts can be toggled off
-            // even when the dialog support gate cannot reopen them.
+            // The ribbon toggle is immediate. The chart context menu opens the per-series dialog.
             ["Combo Chart"] = CycleChartCombo,
             // Combo Chart Series is the quick per-click per-series toggle, matching WPF.
             ["Combo Chart Series"] = CycleChartComboSeries,

@@ -88,7 +88,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        var sources = ReadTextToColumnsSources(sheet, range);
+        var sources = TextToColumnsApplyPlanner.ReadSourceTexts(sheet, range);
         if (sources.Count == 0)
         {
             ShowEditIssue(UiText.Format("TableLoc_TtcNoTextToSplit", FormatRangeReference(range)));
@@ -1183,31 +1183,10 @@ public sealed partial class MainWindow
         await dialog.ShowDialog(this);
     }
 
-    /// <summary>Reads the source column's cell texts (skipping trailing blanks) for the split.</summary>
-    private static IReadOnlyList<string> ReadTextToColumnsSources(Sheet sheet, GridRange range)
-    {
-        var col = range.Start.Col;
-        var texts = new List<string>();
-        for (var row = range.Start.Row; row <= range.End.Row; row++)
-            texts.Add(SpreadsheetDisplayFormatter.FormatScalarValue(sheet.GetValue(row, col)));
-
-        // Drop trailing empty rows so a single-cell selection that happens to span blanks does nothing.
-        while (texts.Count > 0 && string.IsNullOrEmpty(texts[^1]))
-            texts.RemoveAt(texts.Count - 1);
-
-        return texts;
-    }
-
     /// <summary>Uses the WPF grouped conversion and repeat factory, retaining the accepted source and options.</summary>
     private bool ApplyTextToColumnsEdits(GridRange range, TextToColumnsDialogResult options)
     {
-        var result = _session.ExecuteRepeatableCommandPreservingSelection(() =>
-            TextToColumnsCommandPlanner.CreateCommand(
-                _session.Workbook,
-                _session.GetCurrentGroupedEditSheetIds(),
-                _session.ActiveSheet.Id,
-                range,
-                options));
+        var result = _session.ExecuteTextToColumns(range, options);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("TableLoc_TtcFailed"));

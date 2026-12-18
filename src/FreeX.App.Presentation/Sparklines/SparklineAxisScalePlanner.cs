@@ -12,14 +12,14 @@ public readonly record struct SparklineAxisScale(
 /// </summary>
 public sealed class SparklineAxisScalePlan
 {
-    private readonly IReadOnlyDictionary<int, double> _groupMinimums;
-    private readonly IReadOnlyDictionary<int, double> _groupMaximums;
-    private readonly IReadOnlyDictionary<int, double> _groupMaximumAbsolutes;
+    private readonly IReadOnlyDictionary<(int Group, Guid Singleton), double> _groupMinimums;
+    private readonly IReadOnlyDictionary<(int Group, Guid Singleton), double> _groupMaximums;
+    private readonly IReadOnlyDictionary<(int Group, Guid Singleton), double> _groupMaximumAbsolutes;
 
     internal SparklineAxisScalePlan(
-        IReadOnlyDictionary<int, double> groupMinimums,
-        IReadOnlyDictionary<int, double> groupMaximums,
-        IReadOnlyDictionary<int, double> groupMaximumAbsolutes)
+        IReadOnlyDictionary<(int Group, Guid Singleton), double> groupMinimums,
+        IReadOnlyDictionary<(int Group, Guid Singleton), double> groupMaximums,
+        IReadOnlyDictionary<(int Group, Guid Singleton), double> groupMaximumAbsolutes)
     {
         _groupMinimums = groupMinimums;
         _groupMaximums = groupMaximums;
@@ -29,12 +29,13 @@ public sealed class SparklineAxisScalePlan
     public SparklineAxisScale Resolve(SparklineModel sparkline)
     {
         ArgumentNullException.ThrowIfNull(sparkline);
+        var key = GroupKey(sparkline);
 
         var minimum = sparkline.MinAxisType switch
         {
             SparklineAxisScaling.Custom => sparkline.ManualMin,
             SparklineAxisScaling.Group =>
-                _groupMinimums.TryGetValue(sparkline.GroupId, out var value) && value != double.MaxValue
+                _groupMinimums.TryGetValue(key, out var value) && value != double.MaxValue
                     ? value
                     : null,
             _ => null,
@@ -44,7 +45,7 @@ public sealed class SparklineAxisScalePlan
         {
             SparklineAxisScaling.Custom => sparkline.ManualMax,
             SparklineAxisScaling.Group =>
-                _groupMaximums.TryGetValue(sparkline.GroupId, out var value) && value != double.MinValue
+                _groupMaximums.TryGetValue(key, out var value) && value != double.MinValue
                     ? value
                     : null,
             _ => null,
@@ -65,7 +66,7 @@ public sealed class SparklineAxisScalePlan
         if (sparkline.MinAxisType == SparklineAxisScaling.Group ||
             sparkline.MaxAxisType == SparklineAxisScaling.Group)
         {
-            groupMaximumAbsolute = _groupMaximumAbsolutes.TryGetValue(sparkline.GroupId, out var value)
+            groupMaximumAbsolute = _groupMaximumAbsolutes.TryGetValue(key, out var value)
                 ? value
                 : null;
         }
@@ -76,6 +77,9 @@ public sealed class SparklineAxisScalePlan
 
         return new SparklineAxisScale(minimum, maximum, maximumAbsolute);
     }
+
+    internal static (int Group, Guid Singleton) GroupKey(SparklineModel item) =>
+        (item.GroupId, item.GroupId == 0 ? item.Id : Guid.Empty);
 }
 
 /// <summary>
@@ -90,9 +94,9 @@ public static class SparklineAxisScalePlanner
         ArgumentNullException.ThrowIfNull(sparklines);
         ArgumentNullException.ThrowIfNull(sparklineValues);
 
-        var groupMinimums = new Dictionary<int, double>();
-        var groupMaximums = new Dictionary<int, double>();
-        var groupMaximumAbsolutes = new Dictionary<int, double>();
+        var groupMinimums = new Dictionary<(int Group, Guid Singleton), double>();
+        var groupMaximums = new Dictionary<(int Group, Guid Singleton), double>();
+        var groupMaximumAbsolutes = new Dictionary<(int Group, Guid Singleton), double>();
 
         foreach (var sparkline in sparklines)
         {
@@ -104,11 +108,12 @@ public static class SparklineAxisScalePlanner
                 continue;
             }
 
-            if (!groupMinimums.ContainsKey(sparkline.GroupId))
+            var key = SparklineAxisScalePlan.GroupKey(sparkline);
+            if (!groupMinimums.ContainsKey(key))
             {
-                groupMinimums[sparkline.GroupId] = double.MaxValue;
-                groupMaximums[sparkline.GroupId] = double.MinValue;
-                groupMaximumAbsolutes[sparkline.GroupId] = 0;
+                groupMinimums[key] = double.MaxValue;
+                groupMaximums[key] = double.MinValue;
+                groupMaximumAbsolutes[key] = 0;
             }
 
             foreach (var value in values)
@@ -116,14 +121,14 @@ public static class SparklineAxisScalePlanner
                 if (!double.IsFinite(value))
                     continue;
 
-                if (value < groupMinimums[sparkline.GroupId])
-                    groupMinimums[sparkline.GroupId] = value;
-                if (value > groupMaximums[sparkline.GroupId])
-                    groupMaximums[sparkline.GroupId] = value;
+                if (value < groupMinimums[key])
+                    groupMinimums[key] = value;
+                if (value > groupMaximums[key])
+                    groupMaximums[key] = value;
 
                 var absolute = Math.Abs(value);
-                if (absolute > groupMaximumAbsolutes[sparkline.GroupId])
-                    groupMaximumAbsolutes[sparkline.GroupId] = absolute;
+                if (absolute > groupMaximumAbsolutes[key])
+                    groupMaximumAbsolutes[key] = absolute;
             }
         }
 

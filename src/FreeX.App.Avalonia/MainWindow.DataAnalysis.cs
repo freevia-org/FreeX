@@ -38,7 +38,7 @@ public sealed partial class MainWindow
         var workbook = WorkbookFactory.CreateFromAppOptions(
             _optionsRuntimeSession.LiveOptions,
             NewWorkbookNames.Next(),
-            Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve());
+            ResolveDefaultPaperSize());
         var session = DataAnalysisWorkbookBuilder.CreateSession(plan, _sessionFactory, workbook, viewportHeight, viewportWidth);
         if (session is null)
         {
@@ -245,13 +245,26 @@ public sealed partial class MainWindow
 
         var (ok, cancel) = CreateDataAnalysisButtons(Accept, dialog.Close);
         dialog.KeyDown += (_, e) => HandleDataAnalysisDialogKey(e, Accept, dialog.Close);
+        var screen = Screens?.ScreenFromWindow(this) ?? Screens?.Primary;
+        // Keep the action buttons visible on short displays, including when a tool has many options.
+        var maxFormHeight = screen is null
+            ? 640
+            : Math.Max(120, screen.WorkingArea.Height / Math.Max(screen.Scaling, 1) - 80);
+        var formScroll = new ScrollViewer
+        {
+            Content = form.Root,
+            MaxHeight = maxFormHeight,
+            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+        };
+        AutomationProperties.SetAutomationId(formScroll, "DataAnalysisFormScroll");
         dialog.Content = new DockPanel
         {
             Margin = new Thickness(12),
             Children =
             {
                 DockRight(new StackPanel { Spacing = 8, Margin = new Thickness(16, 0, 0, 0), Children = { ok, cancel } }),
-                form.Root,
+                formScroll,
             },
         };
         dialog.Opened += (_, _) => form.FocusFirst();

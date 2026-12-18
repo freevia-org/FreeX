@@ -39,7 +39,8 @@ internal sealed class AvaloniaPrintPreviewPaginationContext
         GridRange? printRangeOverride,
         out AvaloniaPrintPreviewPaginationContext context,
         string workbookDirectory = "",
-        bool ignorePrintArea = false)
+        bool ignorePrintArea = false,
+        IReadOnlyList<GridRange>? printRangesOverride = null)
     {
         if (!PrintPreviewPaginationContext.TryCreate(
                 workbook,
@@ -48,7 +49,8 @@ internal sealed class AvaloniaPrintPreviewPaginationContext
                 out var sheetContext,
                 workbookDirectory,
                 ignorePrintArea,
-                printRangeOverride))
+                printRangeOverride,
+                printRangesOverride))
         {
             context = null!;
             return false;

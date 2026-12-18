@@ -105,25 +105,24 @@ public static class PivotHeaderCommandPlanner
         PivotSortDirection direction)
     {
         PivotSortModel sort;
-        Func<PivotSortModel, bool> isSameField;
         if (target.Area == PivotHeaderArea.Value)
         {
             var dataFieldIndex = target.DataFieldIndex ?? FindDataFieldIndex(pivotTable, target.SourceFieldIndex);
             if (dataFieldIndex is null)
                 return PivotHeaderCommandPlan.NoOp;
 
-            sort = new PivotSortModel(PivotSortTarget.Value, direction, DataFieldIndex: dataFieldIndex.Value);
-            isSameField = existing =>
-                existing.Target == PivotSortTarget.Value && existing.DataFieldIndex == dataFieldIndex.Value;
+            var axisField = ResolveValueSortAxisField(pivotTable);
+            if (axisField is null)
+                return PivotHeaderCommandPlan.NoOp;
+            sort = new PivotSortModel(PivotSortTarget.Value, direction,
+                DataFieldIndex: dataFieldIndex.Value, FieldIndex: axisField.SourceFieldIndex);
         }
         else
         {
             sort = new PivotSortModel(PivotSortTarget.Label, direction, FieldIndex: target.SourceFieldIndex);
-            isSameField = existing =>
-                existing.Target == PivotSortTarget.Label && existing.FieldIndex == target.SourceFieldIndex;
         }
 
-        var sorts = pivotTable.Sorts.Where(existing => !isSameField(existing)).Append(sort).ToList();
+        var sorts = PivotSortPlanner.ReplaceFieldSort(pivotTable.Sorts, sort);
         return ViewCommand(sheetId, pivotTable, sorts: sorts);
     }
 
@@ -157,9 +156,10 @@ public static class PivotHeaderCommandPlanner
         var dataFieldIndex = target.Area == PivotHeaderArea.Value
             ? target.DataFieldIndex ?? FindDataFieldIndex(pivotTable, target.SourceFieldIndex)
             : null;
+        var valueSortAxisField = ResolveValueSortAxisField(pivotTable);
 
         var sorts = pivotTable.Sorts
-            .Where(sort => !SortMatchesTarget(sort, target, dataFieldIndex))
+            .Where(sort => !SortMatchesTarget(sort, target, dataFieldIndex, valueSortAxisField?.SourceFieldIndex))
             .ToList();
         if (sorts.Count == pivotTable.Sorts.Count)
             return PivotHeaderCommandPlan.NoOp;
@@ -170,9 +170,11 @@ public static class PivotHeaderCommandPlanner
     private static bool SortMatchesTarget(
         PivotSortModel sort,
         PivotHeaderDropdownTargetModel target,
-        int? dataFieldIndex) =>
+        int? dataFieldIndex,
+        int? valueSortAxisFieldIndex) =>
         target.Area == PivotHeaderArea.Value
-            ? sort.Target == PivotSortTarget.Value && dataFieldIndex is { } index && sort.DataFieldIndex == index
+            ? sort.Target == PivotSortTarget.Value && dataFieldIndex is { } index && sort.DataFieldIndex == index &&
+              sort.FieldIndex == valueSortAxisFieldIndex
             : sort.FieldIndex == target.SourceFieldIndex;
 
     // Clear both the label and value filters that belong to the field (the header badge counts either).
@@ -259,7 +261,10 @@ public static class PivotHeaderCommandPlanner
         return -1;
     }
 
-    private static int? FindDataFieldIndex(PivotTableModel pivotTable, int sourceFieldIndex)
+    internal static PivotFieldModel? ResolveValueSortAxisField(PivotTableModel pivotTable) =>
+        pivotTable.RowFields.FirstOrDefault() ?? pivotTable.ColumnFields.FirstOrDefault();
+
+    internal static int? FindDataFieldIndex(PivotTableModel pivotTable, int sourceFieldIndex)
     {
         for (var index = 0; index < pivotTable.DataFields.Count; index++)
         {

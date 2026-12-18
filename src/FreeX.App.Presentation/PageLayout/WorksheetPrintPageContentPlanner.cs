@@ -231,7 +231,9 @@ public static class WorksheetPrintPageContentPlanner
             materializedWidth,
             materializedHeight);
 
-        var headerFooter = ResolveHeaderFooterVariant(sheet, page.PageNumber);
+        // Workbook preview can override the sheet-local number with the displayed job number.
+        // Use the same variant as the portable text layout and PDF export for bands and pictures.
+        var headerFooter = ResolveHeaderFooterVariant(sheet, displayedPageNumber);
         var headerFooterFontScale = PageGeometryRules.ResolveHeaderFooterFontScale(
             sheet.HeaderFooterScaleWithDocument,
             scaleRatio);
@@ -294,7 +296,9 @@ public static class WorksheetPrintPageContentPlanner
                     page.Columns,
                     gridLeft,
                     gridTop,
-                    measurement);
+                    measurement)
+                    .Concat(PageOlePreviewLayoutPlanner.Build(sheet, page.Rows, page.Columns, gridLeft, gridTop,
+                        measurement, 1, page.RowPlan.BodyRows, page.ColumnPlan.BodyColumns)).ToArray();
         var textBoxes = profile.BakeScaleIntoGeometry
             ? layout.TextBoxes
             : PageTextBoxLayoutPlanner.Build(
@@ -304,7 +308,10 @@ public static class WorksheetPrintPageContentPlanner
                 page.Columns,
                 gridLeft,
                 gridTop,
-                measurement);
+                measurement,
+                sheet: sheet,
+                bodyRows: page.RowPlan.BodyRows,
+                bodyColumns: page.ColumnPlan.BodyColumns);
 
         return new WorksheetPrintPageContentPlan(
             profile,

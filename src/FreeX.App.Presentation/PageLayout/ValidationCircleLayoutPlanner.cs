@@ -11,10 +11,13 @@ public static class ValidationCircleLayoutPlanner
     public static readonly PresentationRgb StrokeColor = new(226, 28, 33);
     public const double StrokeThickness = 1.5;
 
-    public static LayoutRect CalculateEllipseBounds(LayoutRect cellBounds)
+    public static LayoutRect CalculateEllipseBounds(LayoutRect cellBounds, double scale = 1)
     {
-        var radiusX = Math.Max(2.0, cellBounds.Width * 0.38);
-        var radiusY = Math.Max(2.0, cellBounds.Height * 0.32);
+        if (!double.IsFinite(scale) || scale <= 0)
+            throw new ArgumentOutOfRangeException(nameof(scale));
+
+        var radiusX = Math.Max(2.0 * scale, cellBounds.Width * 0.38);
+        var radiusY = Math.Max(2.0 * scale, cellBounds.Height * 0.32);
         var centerX = cellBounds.Left + (cellBounds.Width / 2.0);
         var centerY = cellBounds.Top + (cellBounds.Height / 2.0);
         return new LayoutRect(

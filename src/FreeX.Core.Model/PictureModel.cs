@@ -6,6 +6,12 @@ public enum PictureKind
     Image
 }
 
+/// <summary>File content attached to a picture used as an object icon.</summary>
+public sealed record PictureEmbeddedFile(string FileName, byte[] Bytes)
+{
+    public const int MaxBytes = 32 * 1024 * 1024;
+}
+
 public sealed class PictureModel
 {
     public Guid Id { get; init; } = Guid.NewGuid();
@@ -30,6 +36,7 @@ public sealed class PictureModel
     public string? LinkedSourceSheetName { get; set; }
     public List<PictureCellSnapshot> Cells { get; } = [];
     public byte[]? ImageBytes { get; set; }
+    public PictureEmbeddedFile? EmbeddedFile { get; set; }
     public string? ContentType { get; set; }
     public string? Title { get; set; }
     public string? AltText { get; set; }
@@ -146,6 +153,11 @@ public sealed class PictureModel
     /// </summary>
     public string? LinkedImageTarget { get; set; }
 
+    /// <summary>Session-only preview of an explicitly refreshed external image.</summary>
+    public LinkedPicturePreview? LinkedPreview { get; set; }
+    public byte[]? DisplayImageBytes => LinkedPreview?.Bytes ?? ImageBytes;
+    public string? DisplayContentType => LinkedPreview?.ContentType ?? ContentType;
+
     /// <summary>
     /// The raw bytes of the vector <c>.svg</c> media part backing this picture, when it was inserted
     /// via Excel's Insert &gt; Icons/SVG -- Excel always keeps a PNG rasterization in
@@ -158,6 +170,8 @@ public sealed class PictureModel
     /// </summary>
     public byte[]? SvgImageBytes { get; set; }
 }
+
+public sealed record LinkedPicturePreview(byte[] Bytes, string ContentType);
 
 public sealed record PictureCellSnapshot(
     uint RowOffset,

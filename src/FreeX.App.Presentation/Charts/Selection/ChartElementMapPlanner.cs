@@ -129,9 +129,14 @@ public static class ChartElementMapPlanner
         {
             var fontSize = chart.ChartTitleFontSize > 0 ? chart.ChartTitleFontSize : DefaultChartTitleFontSize;
             var size = measurer.Measure(chart.Title, null, fontSize, true, false);
+            var naturalWidth = size.Width > 0 ? size.Width : width * 0.8;
             var naturalHeight = size.Height > 0 ? size.Height : fontSize + 4;
             var fitted = ChartTitleFit.ResolveFittingFontSize(
-                fontSize, naturalHeight, Math.Max(0, plot.Top - ChartTitleTopMargin));
+                fontSize,
+                naturalWidth,
+                Math.Max(0, width - (ChartTitleTopMargin * 2)),
+                naturalHeight,
+                Math.Max(0, plot.Top - ChartTitleTopMargin));
             if (fitted < fontSize)
                 size = measurer.Measure(chart.Title, null, fitted, true, false);
 
@@ -206,12 +211,24 @@ public static class ChartElementMapPlanner
         if (axis is null || string.IsNullOrWhiteSpace(axis.Title))
             return;
 
-        var fontSize = chart.AxisTitleFontSize > 0 ? chart.AxisTitleFontSize : DefaultAxisTitleFontSize;
+        var secondary = kind == ChartElementKind.SecondaryAxisTitle;
+        var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
+        var fontSize = ChartAxisTitleStyle.FontSize(chart, horizontal, secondary);
         var size = measurer.Measure(axis.Title, null, fontSize, true, false);
         var textW = size.Width > 0 ? size.Width : 60;
         var textH = size.Height > 0 ? size.Height : fontSize + 4;
-        var horizontal = axis.Side is AxisSide.Bottom or AxisSide.Top;
         var outer = frame?.PlotAndAxisBounds;
+        if (secondary && (chart.SecondaryAxisTitleLayout is not null ||
+                          ChartAxisTitleStyle.Rotation(chart, horizontal, true) is not null))
+        {
+            var rotation = ChartAxisTitleStyle.Rotation(chart, horizontal, true) ?? 90;
+            var bounds = ChartAxisTitleStyle.Place(axis.Side, plot, axis.LinePosition, textW, textH,
+                rotation, TickLength + 18, chart.SecondaryAxisTitleLayout, width, height);
+            var (rotatedWidth, rotatedHeight) = ChartAxisTitleStyle.RotatedSize(textW, textH, rotation);
+            regions.Add(Region(kind, new RectHitShape(new LayoutRect(bounds.Center.X - rotatedWidth / 2,
+                bounds.Center.Y - rotatedHeight / 2, rotatedWidth, rotatedHeight), TitlePadding)));
+            return;
+        }
 
         LayoutRect rect;
         if (horizontal)

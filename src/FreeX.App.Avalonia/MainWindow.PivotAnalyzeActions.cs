@@ -7,8 +7,8 @@ namespace FreeX.App.Avalonia;
 
 /// <summary>
 /// Real handlers for the lower-effort PivotTable Analyze contextual-tab commands that reuse existing Core
-/// commands without a new dialog: Field Settings (the value-field dialog targeting the active pivot's first
-/// value field), Show Details, Clear, Select (move the selection onto the pivot's target range), and the +/-
+/// commands without a new dialog: Field Settings, Show Details, Clear, Select
+/// (move the selection onto the pivot's target range), and the +/-
 /// Buttons display toggle. Each resolves the active pivot through
 /// <see cref="MainWindow.ResolveInsertControlPivot"/> (the same fallback the other Analyze handlers use) and
 /// reports an honest status when no pivot/value cell applies, mirroring the WPF host's
@@ -19,10 +19,8 @@ public sealed partial class MainWindow
     // ── Analyze ▸ Active Field ▸ Field Settings ──────────────────────────────────
 
     /// <summary>
-    /// Field Settings — opens the Value Field Settings dialog for the active pivot's first value (data) field.
-    /// The ribbon button has no per-field selection, so it targets the first value field (Excel falls back the
-    /// same way when the cursor is not on a specific field). Reuses the header-dropdown dialog verbatim by
-    /// synthesizing the corresponding <see cref="PivotHeaderDropdownTargetModel"/>.
+    /// Field Settings opens the selected value field in the field pane. A single value field
+    /// can be resolved without a pane selection.
     /// </summary>
     private void OpenActivePivotFieldSettings()
     {
@@ -36,9 +34,23 @@ public sealed partial class MainWindow
             return;
         }
 
+        var index = ReferenceEquals(_pivotPaneSelectedOwner, pivot) &&
+                    _pivotPaneSelectedField is { Bucket: PivotFieldBucket.Values, DataFieldIndex: { } selectedIndex } &&
+                    selectedIndex >= 0 && selectedIndex < pivot.DataFields.Count &&
+                    pivot.DataFields[selectedIndex].SourceFieldIndex == _pivotPaneSelectedField.SourceFieldIndex &&
+                    (string.IsNullOrWhiteSpace(pivot.DataFields[selectedIndex].Name) ||
+                     pivot.DataFields[selectedIndex].Name == _pivotPaneSelectedField.Caption)
+            ? selectedIndex
+            : pivot.DataFields.Count == 1 ? 0 : (int?)null;
+        if (index is null)
+        {
+            RefreshShell(UiText.Get("PivotLoc_SelectValueFieldForSettings"));
+            return;
+        }
+
         var headers = PivotApplication.ReadSourceHeaders(
             new PivotApplicationTarget(_session.ActiveSheet, pivot));
-        var field = pivot.DataFields[0];
+        var field = pivot.DataFields[index.Value];
         var caption = string.IsNullOrWhiteSpace(field.Name)
             ? PivotFieldListPaneBuilder.FieldCaption(headers, field.SourceFieldIndex)
             : field.Name;
@@ -49,7 +61,7 @@ public sealed partial class MainWindow
             field.SourceFieldIndex,
             PivotHeaderArea.Value,
             IsActive: false,
-            DataFieldIndex: 0);
+            DataFieldIndex: index);
 
         _ = TryOpenPivotFieldSettings(pivot, headers, target, PivotHeaderMenuAction.ValueFieldSettings);
     }
@@ -103,28 +115,30 @@ public sealed partial class MainWindow
     /// new detail worksheet before the ordinary inline-cell editor is opened. Returns false when the
     /// active selection is not a PivotTable cell so the caller can continue into inline editing.
     /// </summary>
-    private bool TryShowPivotTableDetailsFromDoubleClick(CellAddress? pointerAddress = null)
+    internal bool TryShowPivotTableDetailsFromDoubleClick(CellAddress? pointerAddress = null)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return false;
 
-        var plan = PivotApplication.PlanShowDetails(
-            _session.ActiveSheet.Id,
-            _session.SelectedRange);
-        if (!plan.CanApply)
+        if (pointerAddress is { } clicked && clicked.Sheet != _session.ActiveSheet.Id)
             return false;
 
-        var outcome = PivotApplication.Execute(plan);
-        if (!outcome.Success)
-        {
-            RefreshShell(outcome.Message?.Detail ?? UiText.Get("PivotLoc_UpdateFailed"));
+        var targetRange = pointerAddress is { } cell ? new GridRange(cell, cell) : _session.SelectedRange;
+        var plan = PivotApplication.PlanShowDetails(_session.ActiveSheet.Id, targetRange);
+        if (!plan.CanApply)
             return false;
-        }
 
         if (pointerAddress is { } address)
         {
             _pivotDetailsDoubleClickHandledAddress = address;
             _pivotDetailsDoubleClickHandledTimestamp = Stopwatch.GetTimestamp();
+        }
+
+        var outcome = PivotApplication.Execute(plan);
+        if (!outcome.Success)
+        {
+            ShowPivotApplicationIssue(outcome.Message);
+            return true;
         }
 
         ApplyPivotApplicationOutcome(outcome);

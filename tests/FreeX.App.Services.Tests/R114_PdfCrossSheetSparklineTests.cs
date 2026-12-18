@@ -19,6 +19,32 @@ namespace FreeX.App.Services.Tests;
 public sealed class R114_PdfCrossSheetSparklineTests
 {
     [Fact]
+    public void ColumnDateAxisSpacesPdfBarsFromAnotherSheet()
+    {
+        var workbook = new Workbook { Name = "Book1.xlsx" };
+        var host = workbook.AddSheet("Host");
+        var dates = workbook.AddSheet("Dates");
+        for (uint col = 1; col <= 3; col++)
+            host.SetCell(new CellAddress(host.Id, 1, col), new NumberValue(col));
+        double[] positions = [0, 1, 10];
+        for (uint col = 1; col <= 3; col++)
+            dates.SetCell(new CellAddress(dates.Id, 1, col), new NumberValue(positions[col - 1]));
+        host.Sparklines.Add(new SparklineModel
+        {
+            DataRange = GridRange.Parse("A1:C1", host.Id),
+            DateAxisRange = GridRange.Parse("A1:C1", dates.Id),
+            Location = CellAddress.Parse("A2", host.Id),
+            Kind = SparklineKind.Column,
+            SeriesColor = new CellColor(12, 34, 56)
+        });
+        var doc = BuildDocument(workbook, "A1:C2");
+        var bars = doc.Pages[0].Ops.OfType<PdfClipGroup>().SelectMany(group => group.Ops)
+            .OfType<PdfFillRect>().Where(bar => bar.Color == new PdfColor(12, 34, 56)).ToArray();
+        Assert.Equal(3, bars.Length);
+        Assert.Equal(9 * (bars[1].X - bars[0].X), bars[2].X - bars[1].X, 7);
+    }
+
+    [Fact]
     public void BuildWithPageSetup_CrossSheetLineSparkline_DrawsInkFromSourceSheetNotHostSheet()
     {
         var workbook = new Workbook { Name = "Book1.xlsx" };
@@ -48,7 +74,7 @@ public sealed class R114_PdfCrossSheetSparklineTests
 
         var doc = BuildDocument(workbook, "A1:C2");
 
-        doc.Pages[0].Ops.OfType<PdfLine>().Should().NotBeEmpty(
+        doc.Pages[0].Ops.OfType<PdfClipGroup>().SelectMany(group => group.Ops).OfType<PdfLine>().Should().NotBeEmpty(
             "the sparkline's data range lives on Sheet2, so its real numeric values -- not Sheet1's blank text cells at the same coordinates -- must be drawn in the exported PDF");
     }
 
@@ -75,7 +101,7 @@ public sealed class R114_PdfCrossSheetSparklineTests
 
         var doc = BuildDocument(workbook, "A1:C2");
 
-        doc.Pages[0].Ops.OfType<PdfLine>().Should().NotBeEmpty(
+        doc.Pages[0].Ops.OfType<PdfClipGroup>().SelectMany(group => group.Ops).OfType<PdfLine>().Should().NotBeEmpty(
             "an ordinary same-sheet sparkline must keep drawing its line ink after the cross-sheet fix");
     }
 

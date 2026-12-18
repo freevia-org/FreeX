@@ -45,11 +45,11 @@ public sealed class AddSparklineCommand : IWorkbookCommand
 
     public CommandOutcome Apply(ICommandContext ctx)
     {
-        if (_sparkline.DataRange.Start.Sheet != _sheetId ||
-            _sparkline.DataRange.End.Sheet != _sheetId ||
+        if (_sparkline.DataRange.Start.Sheet != _sparkline.DataRange.End.Sheet ||
+            ctx.Workbook.GetSheet(_sparkline.DataRange.Start.Sheet) is null ||
             _sparkline.Location.Sheet != _sheetId)
         {
-            return new CommandOutcome(false, "Sparkline data range and location must be on the target sheet.");
+            return new CommandOutcome(false, "The sparkline source sheet must exist and its location must be on the target sheet.");
         }
         if (!SparklineRangeLimits.IsSupportedDataRange(_sparkline.DataRange))
         {
@@ -76,6 +76,56 @@ public sealed class AddSparklineCommand : IWorkbookCommand
 
         ctx.GetSheet(_sheetId).Sparklines.Remove(_sparkline);
         _added = false;
+    }
+}
+
+/// <summary>Changes source ranges for one or more existing sparklines as a single undoable edit.</summary>
+public sealed class SetSparklineDataRangesCommand : IWorkbookCommand
+{
+    private readonly SheetId _sheetId;
+    private readonly IReadOnlyDictionary<Guid, GridRange> _ranges;
+    private Dictionary<Guid, GridRange>? _previous;
+
+    public string Label => "Edit Sparkline Data";
+
+    public SetSparklineDataRangesCommand(SheetId sheetId, IReadOnlyDictionary<Guid, GridRange> ranges)
+    {
+        _sheetId = sheetId;
+        _ranges = new Dictionary<Guid, GridRange>(ranges);
+    }
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        var sheet = ctx.GetSheet(_sheetId);
+        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.EditObjects) is { } protectedOutcome)
+            return protectedOutcome;
+        var changes = new List<(SparklineModel Sparkline, GridRange Range)>();
+        foreach (var (id, range) in _ranges)
+        {
+            var sparkline = sheet.Sparklines.FirstOrDefault(item => item.Id == id);
+            if (sparkline is null || range.Start.Sheet != range.End.Sheet ||
+                ctx.Workbook.GetSheet(range.Start.Sheet) is null || !SparklineRangeLimits.IsSupportedDataRange(range))
+                return new CommandOutcome(false, "The sparkline or its source range is invalid.");
+            if (sparkline.DataRange != range)
+                changes.Add((sparkline, range));
+        }
+        if (changes.Count == 0)
+            return new CommandOutcome(true, IsNoOp: true);
+
+        _previous = changes.ToDictionary(item => item.Sparkline.Id, item => item.Sparkline.DataRange);
+        foreach (var (sparkline, range) in changes)
+            sparkline.DataRange = range;
+        return new CommandOutcome(true, AffectedCells: changes.Select(item => item.Sparkline.Location).ToArray());
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (_previous is null)
+            return;
+        foreach (var sparkline in ctx.GetSheet(_sheetId).Sparklines)
+            if (_previous.TryGetValue(sparkline.Id, out var range))
+                sparkline.DataRange = range;
+        _previous = null;
     }
 }
 
@@ -119,6 +169,128 @@ public readonly record struct SparklineSettings(
         sparkline.ShowLastPoint = ShowLastPoint;
         sparkline.ShowNegativePoints = ShowNegativePoints;
         sparkline.SeriesColor = SeriesColor;
+    }
+}
+
+/// <summary>Rendering options shared by the members of a sparkline group.</summary>
+public readonly record struct SparklineDisplayOptions(bool ShowAxis, bool DisplayHidden, bool RightToLeft,
+    SparklineEmptyCellDisplay EmptyCells)
+{
+    public static SparklineDisplayOptions Capture(SparklineModel sparkline) =>
+        new(sparkline.ShowAxis, sparkline.DisplayHidden, sparkline.RightToLeft, sparkline.DisplayEmptyCellsAs);
+
+    public void ApplyTo(SparklineModel sparkline)
+    {
+        sparkline.ShowAxis = ShowAxis;
+        sparkline.DisplayHidden = DisplayHidden;
+        sparkline.RightToLeft = RightToLeft;
+        sparkline.DisplayEmptyCellsAs = EmptyCells;
+    }
+}
+
+public readonly record struct SparklineAxisOptions(SparklineAxisScaling MinimumType, double? Minimum,
+    SparklineAxisScaling MaximumType, double? Maximum, GridRange? DateRange)
+{
+    public static SparklineAxisOptions Capture(SparklineModel item) =>
+        new(item.MinAxisType, item.ManualMin, item.MaxAxisType, item.ManualMax, item.DateAxisRange);
+
+    public void ApplyTo(SparklineModel item)
+    {
+        item.MinAxisType = MinimumType;
+        item.ManualMin = Minimum;
+        item.MaxAxisType = MaximumType;
+        item.ManualMax = Maximum;
+        item.DateAxisRange = DateRange;
+    }
+
+    public bool HasValidBounds =>
+        Enum.IsDefined(MinimumType) && Enum.IsDefined(MaximumType) &&
+        (MinimumType != SparklineAxisScaling.Custom || Minimum is { } min && double.IsFinite(min)) &&
+        (MaximumType != SparklineAxisScaling.Custom || Maximum is { } max && double.IsFinite(max)) &&
+        (MinimumType != SparklineAxisScaling.Custom || MaximumType != SparklineAxisScaling.Custom || Minimum < Maximum);
+}
+
+/// <summary>Changes axis settings for the selected sparkline group with per-member undo.</summary>
+public sealed class SetSparklineAxisOptionsCommand(SheetId sheetId, Guid sparklineId, SparklineAxisOptions options)
+    : IWorkbookCommand
+{
+    private Dictionary<Guid, SparklineAxisOptions>? _previous;
+    public string Label => "Edit Sparkline Axis";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        if (!options.HasValidBounds)
+            return new CommandOutcome(false, "Sparkline axis bounds are invalid.");
+        var sheet = ctx.GetSheet(sheetId);
+        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.EditObjects) is { } protectedOutcome)
+            return protectedOutcome;
+        var selected = sheet.Sparklines.FirstOrDefault(item => item.Id == sparklineId);
+        if (selected is null)
+            return new CommandOutcome(false, "The sparkline to edit was not found.");
+        var group = sheet.Sparklines.Where(item => item.Id == sparklineId ||
+            selected.GroupId != 0 && item.GroupId == selected.GroupId).ToArray();
+        if (options.DateRange is { } dates &&
+            (dates.Start.Sheet != dates.End.Sheet || ctx.Workbook.GetSheet(dates.Start.Sheet) is null ||
+             !SparklineRangeLimits.IsSupportedDataRange(dates) ||
+             dates.Start.Row != dates.End.Row && dates.Start.Col != dates.End.Col ||
+             group.Any(item => item.DataRange.CellCount != dates.CellCount)))
+            return new CommandOutcome(false, "The date axis must be a single row or column matching each sparkline's data length.");
+        var changed = group.Where(item => SparklineAxisOptions.Capture(item) != options).ToArray();
+        if (changed.Length == 0)
+            return new CommandOutcome(true, IsNoOp: true);
+        _previous = changed.ToDictionary(item => item.Id, SparklineAxisOptions.Capture);
+        foreach (var item in changed)
+            options.ApplyTo(item);
+        return new CommandOutcome(true, AffectedCells: changed.Select(item => item.Location).ToArray());
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (_previous is null)
+            return;
+        foreach (var item in ctx.GetSheet(sheetId).Sparklines)
+            if (_previous.TryGetValue(item.Id, out var previous))
+                previous.ApplyTo(item);
+        _previous = null;
+    }
+}
+
+/// <summary>Updates rendering options for the selected sparkline and its group.</summary>
+public sealed class SetSparklineDisplayOptionsCommand(SheetId sheetId, Guid sparklineId, SparklineDisplayOptions options)
+    : IWorkbookCommand
+{
+    private Dictionary<Guid, SparklineDisplayOptions>? _previous;
+    public string Label => "Edit Sparkline Display";
+
+    public CommandOutcome Apply(ICommandContext ctx)
+    {
+        if (!Enum.IsDefined(options.EmptyCells))
+            return new CommandOutcome(false, "The empty cell display option is invalid.");
+        var sheet = ctx.GetSheet(sheetId);
+        if (CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.EditObjects) is { } protectedOutcome)
+            return protectedOutcome;
+        var selected = sheet.Sparklines.FirstOrDefault(item => item.Id == sparklineId);
+        if (selected is null)
+            return new CommandOutcome(false, "The sparkline to edit was not found.");
+        var changed = sheet.Sparklines.Where(item => (item.Id == sparklineId ||
+            (selected.GroupId != 0 && item.GroupId == selected.GroupId)) &&
+            SparklineDisplayOptions.Capture(item) != options).ToArray();
+        if (changed.Length == 0)
+            return new CommandOutcome(true, IsNoOp: true);
+        _previous = changed.ToDictionary(item => item.Id, SparklineDisplayOptions.Capture);
+        foreach (var item in changed)
+            options.ApplyTo(item);
+        return new CommandOutcome(true, AffectedCells: changed.Select(item => item.Location).ToArray());
+    }
+
+    public void Revert(ICommandContext ctx)
+    {
+        if (_previous is null)
+            return;
+        foreach (var item in ctx.GetSheet(sheetId).Sparklines)
+            if (_previous.TryGetValue(item.Id, out var previous))
+                previous.ApplyTo(item);
+        _previous = null;
     }
 }
 

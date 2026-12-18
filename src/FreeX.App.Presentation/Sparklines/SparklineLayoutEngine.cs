@@ -150,7 +150,9 @@ public static class SparklineLayoutEngine
         IReadOnlyList<double>? datePositions = null)
     {
         ArgumentNullException.ThrowIfNull(sparkline);
-        return CalculateLineLayout(values, rect, overrideMin, overrideMax, datePositions, sparkline.RightToLeft);
+        var consumer = new LineLayoutCollector(values.Count);
+        VisitLineLayout(sparkline, values, rect, ref consumer, overrideMin, overrideMax, datePositions);
+        return consumer.ToLayout();
     }
 
     /// <summary>
@@ -170,7 +172,8 @@ public static class SparklineLayoutEngine
         where TConsumer : struct, ISparklineLineLayoutConsumer
     {
         ArgumentNullException.ThrowIfNull(sparkline);
-        VisitLineLayout(values, rect, ref consumer, overrideMin, overrideMax, datePositions, sparkline.RightToLeft);
+        VisitLineLayout(values, rect, ref consumer, overrideMin, overrideMax, datePositions, sparkline.RightToLeft,
+            sparkline.DisplayEmptyCellsAs == SparklineEmptyCellDisplay.Span);
     }
 
     /// <summary>
@@ -232,7 +235,8 @@ public static class SparklineLayoutEngine
         double? overrideMin,
         double? overrideMax,
         IReadOnlyList<double>? datePositions,
-        bool rightToLeft)
+        bool rightToLeft,
+        bool connectGaps = false)
         where TConsumer : struct, ISparklineLineLayoutConsumer
     {
         if (values.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
@@ -330,7 +334,8 @@ public static class SparklineLayoutEngine
             var value = values[i];
             if (!double.IsFinite(value))
             {
-                previous = null;
+                if (!connectGaps)
+                    previous = null;
                 continue;
             }
 
@@ -419,10 +424,14 @@ public static class SparklineLayoutEngine
         SparklineModel sparkline,
         IReadOnlyList<double> values,
         LayoutRect rect,
-        double? overrideMaxAbs = null)
+        double? overrideMaxAbs = null,
+        IReadOnlyList<double>? datePositions = null)
     {
         ArgumentNullException.ThrowIfNull(sparkline);
-        return CalculateColumnLayout(values, rect, sparkline.Kind == SparklineKind.WinLoss, overrideMaxAbs, sparkline.RightToLeft);
+        var consumer = new ColumnLayoutCollector(values.Count);
+        VisitColumnLayout(values, rect, sparkline.Kind == SparklineKind.WinLoss, ref consumer,
+            overrideMaxAbs, sparkline.RightToLeft, datePositions);
+        return consumer.ToLayout();
     }
 
     /// <summary>
@@ -482,7 +491,8 @@ public static class SparklineLayoutEngine
         bool winLoss,
         ref TConsumer consumer,
         double? overrideMaxAbs,
-        bool rightToLeft)
+        bool rightToLeft,
+        IReadOnlyList<double>? datePositions = null)
         where TConsumer : struct, ISparklineColumnLayoutConsumer
     {
         if (values.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
@@ -548,6 +558,27 @@ public static class SparklineLayoutEngine
 
         var slot = rect.Width / values.Count;
         var barWidth = Math.Min(slot, Math.Max(1, slot * 0.65));
+        double dateMin = 0, dateStep = 0, dateSpan = 0;
+        if (datePositions is not null && datePositions.Count == values.Count &&
+            datePositions.All(double.IsFinite))
+        {
+            var ordered = datePositions.Distinct().Order().ToArray();
+            if (ordered.Length > 1)
+            {
+                dateMin = ordered[0];
+                dateStep = double.PositiveInfinity;
+                for (var i = 1; i < ordered.Length; i++)
+                    dateStep = Math.Min(dateStep, ordered[i] - ordered[i - 1]);
+                dateSpan = ordered[^1] - dateMin + dateStep;
+                if (!double.IsFinite(dateSpan) || dateStep <= 0)
+                    dateSpan = 0;
+            }
+        }
+        if (dateSpan > 0)
+        {
+            slot = rect.Width * dateStep / dateSpan;
+            barWidth = slot * 0.65;
+        }
 
         for (var i = 0; i < values.Count; i++)
         {
@@ -561,8 +592,19 @@ public static class SparklineLayoutEngine
                 ? rect.Height / 2
                 : Math.Abs(value) / maxAbs * maxBarHeight;
             height = Math.Min(maxBarHeight, Math.Max(1, height));
-            var slotIndex = rightToLeft ? values.Count - 1 - i : i;
-            var x = rect.Left + (slotIndex * slot) + ((slot - barWidth) / 2);
+            double x;
+            if (dateSpan > 0)
+            {
+                var center = (datePositions![i] - dateMin + dateStep / 2) / dateSpan;
+                if (rightToLeft)
+                    center = 1 - center;
+                x = rect.Left + rect.Width * center - barWidth / 2;
+            }
+            else
+            {
+                var slotIndex = rightToLeft ? values.Count - 1 - i : i;
+                x = rect.Left + (slotIndex * slot) + ((slot - barWidth) / 2);
+            }
             var y = value >= 0 ? axis - height : axis;
 
             consumer.AcceptBar(new LayoutRect(x, y, barWidth, height), value < 0);
@@ -613,10 +655,11 @@ public static class SparklineLayoutEngine
         IReadOnlyList<double> values,
         LayoutRect rect,
         double? overrideMin,
-        double? overrideMax)
+        double? overrideMax,
+        IReadOnlyList<double>? datePositions = null)
     {
         ArgumentNullException.ThrowIfNull(sparkline);
-        return GetLinePointsCore(values, rect, overrideMin, overrideMax, sparkline.RightToLeft);
+        return GetLinePointsCore(values, rect, overrideMin, overrideMax, sparkline.RightToLeft, datePositions);
     }
 
     private static IReadOnlyList<(int Index, LayoutPoint Point)> GetLinePointsCore(
@@ -624,7 +667,8 @@ public static class SparklineLayoutEngine
         LayoutRect rect,
         double? overrideMin,
         double? overrideMax,
-        bool rightToLeft)
+        bool rightToLeft,
+        IReadOnlyList<double>? datePositions = null)
     {
         if (values.Count == 0 || rect.Width <= 0 || rect.Height <= 0)
             return [];
@@ -644,6 +688,17 @@ public static class SparklineLayoutEngine
         if (firstIndex < 0)
             return [];
 
+        // VisitLineLayout treats a one-value series as a centered point (rather than placing it on
+        // the bottom axis). Keep marker geometry on that exact point so the line/single-point glyph
+        // and its high/low/first/last or all-point marker cannot appear in different cell corners.
+        if (values.Count == 1)
+        {
+            return
+            [
+                (0, new LayoutPoint(rect.Left + (rect.Width / 2), rect.Top + (rect.Height / 2)))
+            ];
+        }
+
         for (var i = firstIndex + 1; i < values.Count; i++)
         {
             if (!double.IsFinite(values[i])) continue;
@@ -654,14 +709,45 @@ public static class SparklineLayoutEngine
         if (overrideMin.HasValue && double.IsFinite(overrideMin.Value)) min = overrideMin.Value;
         if (overrideMax.HasValue && double.IsFinite(overrideMax.Value)) max = overrideMax.Value;
 
+        var useDatePositions = false;
+        var minPos = 0d;
+        var maxPos = 0d;
+        if (datePositions is not null && datePositions.Count == values.Count)
+        {
+            for (var i = 0; i < values.Count; i++)
+            {
+                if (!double.IsFinite(values[i])) continue;
+                var position = datePositions[i];
+                if (!double.IsFinite(position))
+                {
+                    useDatePositions = false;
+                    minPos = maxPos = 0;
+                    break;
+                }
+                if (!useDatePositions)
+                {
+                    minPos = maxPos = position;
+                    useDatePositions = true;
+                }
+                else
+                {
+                    minPos = Math.Min(minPos, position);
+                    maxPos = Math.Max(maxPos, position);
+                }
+            }
+            if (maxPos - minPos < Epsilon)
+                useDatePositions = false;
+        }
+
+        var posSpan = useDatePositions ? maxPos - minPos : 1;
         var span = Math.Abs(max - min) < Epsilon ? 1 : max - min;
         var result = new List<(int, LayoutPoint)>(values.Count);
         for (var i = 0; i < values.Count; i++)
         {
             if (!double.IsFinite(values[i])) continue;
-            var n = values.Count == 1 ? 0 : i;
-            var denom = values.Count == 1 ? 1 : values.Count - 1;
-            var xFraction = (double)n / denom;
+            var xFraction = useDatePositions
+                ? (datePositions![i] - minPos) / posSpan
+                : values.Count == 1 ? 0 : (double)i / (values.Count - 1);
             if (rightToLeft)
                 xFraction = 1 - xFraction;
             var pt = new LayoutPoint(

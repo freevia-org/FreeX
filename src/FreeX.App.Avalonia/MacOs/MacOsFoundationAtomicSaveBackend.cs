@@ -261,7 +261,7 @@ internal sealed partial class MacOsFoundationAtomicSaveBackend : IMacOsAtomicSav
     private static partial void Coordinate(nint receiver, nint selector, nint url, nuint options,
         out nint error, nint accessor);
     [LibraryImport(ObjectiveC, EntryPoint = "objc_msgSend")]
-    private static partial byte Replace(nint receiver, nint selector, nint original, nint replacement,
+    private static partial nint Replace(nint receiver, nint selector, nint original, nint replacement,
         nint backupName, nuint options, out nint resultingUrl, out nint error);
     [LibraryImport(ObjectiveC, EntryPoint = "objc_msgSend")]
     private static partial byte Move(nint receiver, nint selector, nint source, nint destination, out nint error);

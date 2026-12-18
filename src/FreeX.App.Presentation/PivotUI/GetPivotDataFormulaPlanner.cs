@@ -99,7 +99,7 @@ public static class GetPivotDataFormulaPlanner
         if (pivotTable.RowFields.Count == 0)
             return;
 
-        var firstLabel = PivotText(sheet.GetCell(selectedRow, pivotTable.TargetRange.Start.Col)?.Value);
+        var firstLabel = PivotText(sheet.GetValue(selectedRow, pivotTable.TargetRange.Start.Col));
         if (IsGrandTotal(firstLabel))
             return;
 
@@ -130,7 +130,7 @@ public static class GetPivotDataFormulaPlanner
     {
         for (var level = 0; level < pivotTable.ColumnFields.Count; level++)
         {
-            var item = PivotText(sheet.GetCell(pivotTable.TargetRange.Start.Row + (uint)level, selectedColumn)?.Value);
+            var item = PivotText(sheet.GetValue(pivotTable.TargetRange.Start.Row + (uint)level, selectedColumn));
             if (pivotTable.DataFields.Count > 1 && level == pivotTable.ColumnFields.Count - 1)
                 item = TrimDataFieldSuffix(item, dataFieldName);
 
@@ -176,7 +176,7 @@ public static class GetPivotDataFormulaPlanner
         var col = pivotTable.TargetRange.Start.Col + (uint)rowFieldIndex;
         for (var row = selectedRow; row >= firstDataRow; row--)
         {
-            var item = PivotText(sheet.GetCell(row, col)?.Value);
+            var item = PivotText(sheet.GetValue(row, col));
             if (!string.IsNullOrWhiteSpace(item))
                 return item;
             if (row == firstDataRow)
@@ -193,7 +193,7 @@ public static class GetPivotDataFormulaPlanner
         if (sourceSheet is not null)
         {
             for (var col = pivotTable.SourceRange.Start.Col; col <= pivotTable.SourceRange.End.Col; col++)
-                headers.Add(PivotText(sourceSheet.GetCell(pivotTable.SourceRange.Start.Row, col)?.Value));
+                headers.Add(PivotText(sourceSheet.GetValue(pivotTable.SourceRange.Start.Row, col)));
         }
 
         // Fall back to the pivot cache field names when the source range did not resolve

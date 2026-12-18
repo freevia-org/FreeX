@@ -11,6 +11,7 @@ using FluentAssertions;
 
 using FreeX.App.Services;
 using FreeX.Core.Model;
+using SkiaSharp;
 
 namespace FreeX.App.Avalonia.Tests;
 
@@ -40,8 +41,7 @@ public sealed class R60_AvaloniaWorksheetBackgroundBitmapDisposalTests
             sheet.BackgroundImage = new WorksheetBackgroundImage(MinimalPngBytes(), "image/png", "bg1.png");
 
             var firstGrid = FindInnerGrid(window.RebuildSheetGridForTest());
-            firstGrid.Background.Should().BeOfType<ImageBrush>();
-            var firstBrush = (ImageBrush)firstGrid.Background!;
+            var firstBrush = FindBackgroundBrush(firstGrid);
             var firstBitmap = (Bitmap)firstBrush.Source!;
 
             // Sanity: the first bitmap is alive and usable before the background picture changes.
@@ -55,8 +55,8 @@ public sealed class R60_AvaloniaWorksheetBackgroundBitmapDisposalTests
             sheet.BackgroundImage = new WorksheetBackgroundImage(MinimalPngBytes(), "image/png", "bg2.png");
 
             var secondGrid = FindInnerGrid(window.RebuildSheetGridForTest());
-            var secondBrush = (ImageBrush)secondGrid.Background!;
-            secondBrush.Should().NotBeSameAs(firstBrush, "a new background image must produce a new cached ImageBrush");
+            var secondBrush = FindBackgroundBrush(secondGrid);
+            secondBrush.Source.Should().NotBeSameAs(firstBitmap, "a new background image must replace the cached bitmap");
 
             // The old cached bitmap must have been disposed rather than silently dropped/leaked.
             Action accessDisposedBitmap = () => _ = firstBitmap.PixelSize;
@@ -87,13 +87,13 @@ public sealed class R60_AvaloniaWorksheetBackgroundBitmapDisposalTests
             sheet.BackgroundImage = background;
 
             var firstGrid = FindInnerGrid(window.RebuildSheetGridForTest());
-            var firstBrush = (ImageBrush)firstGrid.Background!;
+            var firstBrush = FindBackgroundBrush(firstGrid);
             var firstBitmap = (Bitmap)firstBrush.Source!;
 
             var secondGrid = FindInnerGrid(window.RebuildSheetGridForTest());
-            var secondBrush = (ImageBrush)secondGrid.Background!;
+            var secondBrush = FindBackgroundBrush(secondGrid);
 
-            secondBrush.Should().BeSameAs(firstBrush, "the unchanged background image must hit the cache and reuse the same brush");
+            secondBrush.Source.Should().BeSameAs(firstBitmap, "the unchanged background image must reuse the cached bitmap");
             Action accessStillCachedBitmap = () => _ = firstBitmap.PixelSize;
             accessStillCachedBitmap.Should().NotThrow("the still-current cached bitmap must remain usable");
 
@@ -102,6 +102,45 @@ public sealed class R60_AvaloniaWorksheetBackgroundBitmapDisposalTests
             window.Close();
         }, CancellationToken.None);
     }
+
+    [Fact]
+    public async Task BackgroundTilesStayAnchoredAcrossFrozenAndScrolledRows()
+    {
+        await Session.Dispatch(() =>
+        {
+            using var image = new SKBitmap(16, 16);
+            image.Erase(SKColors.Red);
+            using var encoded = image.Encode(SKEncodedImageFormat.Png, 100);
+            var window = new MainWindow([]);
+            var sheet = window.Session.Workbook.AddSheet("Background");
+            window.Session.SelectSheet(sheet.Id);
+            sheet.DefaultRowHeight = 20;
+            sheet.RowHeights[2] = 23;
+            sheet.FrozenRows = 1;
+            sheet.BackgroundImage = new WorksheetBackgroundImage(encoded.ToArray(), "image/png");
+            window.Session.SetViewportOrigin(5, 1);
+
+            var grid = FindInnerGrid(window.RebuildSheetGridForTest());
+            var brushes = grid.Children.OfType<Border>().Where(b => !b.IsHitTestVisible)
+                .Select(b => b.Background).OfType<ImageBrush>().ToArray();
+            brushes.Should().HaveCount(2);
+            brushes[0].DestinationRect.Rect.Y.Should().Be(0);
+            // The headless drawing backend can expose a 1x1 bitmap even for a larger PNG.
+            // Verify the live brush against its decoded size and the independently planned offset.
+            var sections = WorksheetBackgroundLayoutPlanner.Rows(sheet, window.Session.Viewport.RowMetrics);
+            sections[1].Offset.Should().Be(83);
+            var bitmap = (Bitmap)brushes[1].Source!;
+            brushes[1].DestinationRect.Rect.Y.Should().Be(-(sections[1].Offset % bitmap.PixelSize.Height));
+            brushes[1].Source.Should().BeSameAs(brushes[0].Source);
+
+            window.AllowCloseWithoutDirtyPromptForParityCapture();
+            window.Close();
+        }, CancellationToken.None);
+    }
+
+    private static ImageBrush FindBackgroundBrush(Grid grid) =>
+        grid.Children.OfType<Border>().Where(b => !b.IsHitTestVisible)
+            .Select(b => b.Background).OfType<ImageBrush>().First();
 
     private static byte[] MinimalPngBytes() =>
     [

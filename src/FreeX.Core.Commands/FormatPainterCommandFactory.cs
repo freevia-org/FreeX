@@ -144,9 +144,7 @@ public static class FormatPainterCommandFactory
     }
 
     private static StyleId GetSourceStyleId(Sheet sourceSheet, CellAddress sourceAddress) =>
-        sourceSheet.GetCell(sourceAddress)?.StyleId
-        ?? sourceSheet.GetStyleOnly(sourceAddress.Row, sourceAddress.Col)
-        ?? StyleId.Default;
+        sourceSheet.GetEffectiveStyleId(sourceAddress.Row, sourceAddress.Col);
 
     // Widens targetRange (keeping its own Start anchor) so its row/column counts are each a whole
     // multiple of mergeSpan's own row/column counts -- e.g. a 1x3 source merge painted onto a single

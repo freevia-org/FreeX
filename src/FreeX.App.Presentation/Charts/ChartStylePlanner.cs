@@ -88,6 +88,14 @@ public static class ChartStylePlanner
     public static ChartStyleGalleryOptionDescriptor GetStyleOption(int index) =>
         StyleOptions[Math.Clamp(index, 0, StyleOptions.Length - 1)];
 
+    public static WorkbookThemeColorReference GetSeriesPaletteReference(int index)
+    {
+        var position = Math.Max(0, index) % (AccentSlots.Length * AccentTintSchedule.Length);
+        return new WorkbookThemeColorReference(
+            AccentSlots[position % AccentSlots.Length],
+            AccentTintSchedule[position / AccentSlots.Length]);
+    }
+
     public static CellColor[] BuildExcelSeriesPalette(WorkbookTheme theme)
     {
         ArgumentNullException.ThrowIfNull(theme);
@@ -151,15 +159,40 @@ public static class ChartStylePlanner
         int pointIndex,
         WorkbookTheme theme)
     {
-        ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(theme);
+        return FindPointFillFormat(chart, seriesIndex, pointIndex)?.ResolveFillColor(theme);
+    }
+
+    public static CellColor? ResolveDataLabelLegendKeyColor(
+        ChartModel chart, int seriesIndex, int pointIndex, int plottedSeriesCount,
+        WorkbookTheme theme, IReadOnlyList<CellColor> palette)
+    {
+        if (ResolvePointFillColor(chart, seriesIndex, pointIndex, theme) is { } pointColor)
+            return pointColor;
+        var format = FindSeriesFormat(chart, seriesIndex);
+        if (format?.NoFill == true)
+            return null;
+        if (format?.ResolveFillColor(theme) is { } seriesColor)
+            return seriesColor;
+        if (chart.Type is ChartType.Pie or ChartType.ThreeDPie or ChartType.Doughnut or ChartType.PieOfPie or ChartType.BarOfPie)
+            return GetPaletteColor(palette, pointIndex);
+        return ResolveVaryColorsPointFill(chart, seriesIndex, pointIndex, plottedSeriesCount, theme, palette)
+            ?? ResolveSeriesPaint(chart, seriesIndex, theme, palette).FillColor;
+    }
+
+    public static ChartPointFillFormat? FindPointFillFormat(
+        ChartModel chart,
+        int seriesIndex,
+        int pointIndex)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
 
         var formats = chart.PointFillColors;
         for (var i = formats.Count - 1; i >= 0; i--)
         {
             var format = formats[i];
             if (format.SeriesIndex == seriesIndex && format.PointIndex == pointIndex)
-                return format.ResolveFillColor(theme);
+                return format;
         }
 
         return null;
@@ -195,6 +228,10 @@ public static class ChartStylePlanner
 
         return GetPaletteColor(palette, pointIndex);
     }
+
+    /// <summary>Marker outlines can be formatted independently of the series line.</summary>
+    public static CellColor? ResolveMarkerBorderColor(ChartSeriesFormat? format, WorkbookTheme theme) =>
+        format?.MarkerBorderThemeColor?.Resolve(theme) ?? format?.MarkerBorderColor;
 
     public static ChartSeriesPaint ResolveSeriesPaint(
         ChartModel chart,

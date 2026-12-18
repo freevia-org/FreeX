@@ -20,7 +20,8 @@ public sealed partial class FormulaEvaluator
 
     // Excel coerces text "TRUE"/"FALSE" (case-insensitive) to booleans in IF/IFS conditions.
     // Any other text returns null (caller maps to #VALUE!).
-    private static bool? TryCoerceCondition(ScalarValue cond) => cond switch
+    /// <summary>Coerces a scalar IF/IFS condition using the evaluator's Excel rules.</summary>
+    public static bool? TryCoerceCondition(ScalarValue cond) => cond switch
     {
         BoolValue b     => b.Value,
         NumberValue n   => n.Value != 0,
@@ -270,7 +271,8 @@ public sealed partial class FormulaEvaluator
         return BroadcastElementAt(range, row, col, targetRows, targetCols);
     }
 
-    private int? CoerceChooseIndex(ScalarValue value, int argumentCount)
+    /// <summary>Resolves a scalar CHOOSE index using the evaluator's coercion and bounds rules.</summary>
+    public static int? CoerceChooseIndex(ScalarValue value, int argumentCount)
     {
         if (value is ErrorValue) return null;
         var coerced = CoerceToNumber(value);

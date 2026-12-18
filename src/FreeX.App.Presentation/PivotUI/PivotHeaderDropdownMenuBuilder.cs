@@ -86,7 +86,12 @@ public static class PivotHeaderDropdownMenuBuilder
         PivotHeaderDropdownTargetModel target,
         List<PivotHeaderMenuItemModel> items)
     {
-        var sort = FindSort(pivotTable, target.SourceFieldIndex);
+        var sort = target.Area == PivotHeaderArea.Value
+            ? pivotTable.Sorts.LastOrDefault(candidate =>
+                candidate.Target == PivotSortTarget.Value &&
+                candidate.FieldIndex == PivotHeaderCommandPlanner.ResolveValueSortAxisField(pivotTable)?.SourceFieldIndex &&
+                candidate.DataFieldIndex == (target.DataFieldIndex ?? PivotHeaderCommandPlanner.FindDataFieldIndex(pivotTable, target.SourceFieldIndex)))
+            : FindSort(pivotTable, target.SourceFieldIndex);
         var ascending = sort is { Direction: PivotSortDirection.Ascending };
         var descending = sort is { Direction: PivotSortDirection.Descending };
 

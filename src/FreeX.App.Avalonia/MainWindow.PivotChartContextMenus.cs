@@ -49,7 +49,11 @@ public sealed partial class MainWindow
             ApplyPivotFieldDrop(
                 pivot,
                 headers,
-                new PivotFieldDropRequest(field.SourceFieldIndex, PivotFieldBucket.Available));
+                new PivotFieldDropRequest(
+                    field.SourceFieldIndex,
+                    PivotFieldBucket.Available,
+                    SourceBucket: field.Bucket,
+                    SourceItemIndex: field.DataFieldIndex ?? -1));
             return;
         }
 

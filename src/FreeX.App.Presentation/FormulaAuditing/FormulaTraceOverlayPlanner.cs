@@ -86,14 +86,11 @@ public readonly record struct FormulaTraceOverlayProfile(
     FormulaTraceOverlayStyle Style);
 
 /// <summary>
-/// The profiles intentionally preserve the established renderer appearances. Their differences are
-/// explicit shared policy rather than geometry and style constants hidden in native controls.
+/// The profiles share the trace-arrow appearance and navigation markers across renderers.
 /// </summary>
 public static class FormulaTraceOverlayProfiles
 {
     private static readonly FormulaTraceColor WpfBlue = new(0, 102, 204);
-    private static readonly FormulaTraceColor AvaloniaPrecedentGreen = new(0, 102, 51);
-    private static readonly FormulaTraceColor AvaloniaDependentBlue = new(0, 86, 179);
 
     public static FormulaTraceOverlayProfile Wpf { get; } = new(
         FormulaTraceMarkerMode.VisibleEndpoint,
@@ -111,21 +108,7 @@ public static class FormulaTraceOverlayProfiles
             CrossSheetRingRadius: 8,
             MarkerHitRadius: 8));
 
-    public static FormulaTraceOverlayProfile Avalonia { get; } = new(
-        FormulaTraceMarkerMode.None,
-        SuppressCoincidentVisibleArrows: true,
-        Style: new FormulaTraceOverlayStyle(
-            AvaloniaPrecedentGreen,
-            AvaloniaDependentBlue,
-            StrokeWidth: 1.5,
-            ArrowHeadLength: 10,
-            ArrowHeadHalfWidth: 5,
-            ArrowHeadMinimumLength: 0.001,
-            DrawArrowHeadAtMinimumLength: true,
-            SourceMarkerRadius: 3,
-            EndpointMarkerRadius: 0,
-            CrossSheetRingRadius: 0,
-            MarkerHitRadius: 0));
+    public static FormulaTraceOverlayProfile Avalonia { get; } = Wpf;
 }
 
 public readonly record struct FormulaTraceArrowLayout(

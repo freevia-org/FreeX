@@ -67,6 +67,23 @@ public sealed class CalculationWorkflowSessionTests
     }
 
     [Fact]
+    public void ChangeMode_AutomaticExceptTablesUsesThePreservingRecalculation()
+    {
+        var workbook = CreateWorkbook(WorkbookCalculationMode.Manual);
+        var operations = new List<string>();
+        var session = CreateSession(workbook, (command, _) =>
+        {
+            var result = command.Apply(new TestCommandContext(workbook));
+            return new CalculationCommandExecutionResult(result.Success, result.ErrorMessage);
+        }, operations);
+
+        var outcome = session.ChangeMode(WorkbookCalculationMode.AutomaticExceptDataTables);
+
+        outcome.RecalculationScope.Should().Be(CalculationRecalculationScope.FullWorkbookExceptDataTables);
+        operations.Should().Equal("except-tables");
+    }
+
+    [Fact]
     public void ChangeMode_FailureSkipsRecalculationAndReturnsRendererFeedback()
     {
         var workbook = CreateWorkbook(WorkbookCalculationMode.Manual);
@@ -139,6 +156,23 @@ public sealed class CalculationWorkflowSessionTests
         outcome.IsNoOp.Should().BeTrue();
         executionCount.Should().Be(0);
         recalculations.Should().BeEmpty();
+    }
+
+    [Fact]
+    public void ChangeIterativeCalculation_InAutomaticExceptTablesPreservesTables()
+    {
+        var workbook = CreateWorkbook(WorkbookCalculationMode.AutomaticExceptDataTables);
+        var operations = new List<string>();
+        var session = CreateSession(workbook, (command, _) =>
+        {
+            var result = command.Apply(new TestCommandContext(workbook));
+            return new CalculationCommandExecutionResult(result.Success, result.ErrorMessage);
+        }, operations);
+
+        var outcome = session.ChangeIterativeCalculation(true, 25, 0.05);
+
+        outcome.RecalculationScope.Should().Be(CalculationRecalculationScope.FullWorkbookExceptDataTables);
+        operations.Should().Equal("except-tables");
     }
 
     [Fact]
@@ -264,7 +298,8 @@ public sealed class CalculationWorkflowSessionTests
             new CalculationRecalculationOperations(
                 () => recalculations.Add("dirty"),
                 () => recalculations.Add("full"),
-                () => recalculations.Add("sheet")));
+                () => recalculations.Add("sheet"),
+                () => recalculations.Add("except-tables")));
 
     private sealed class TestCommandContext(Workbook workbook) : ICommandContext
     {

@@ -7,6 +7,31 @@ namespace FreeX.Core.Model.Tests;
 public sealed class GroupedApplyStyleCommandTests
 {
     [Fact]
+    public void UndoGroupedBlankFormatting_RestoresEachSheetsInheritedStyles()
+    {
+        var workbook = new Workbook("Book");
+        var first = workbook.AddSheet("First");
+        var second = workbook.AddSheet("Second");
+        var bold = workbook.RegisterStyle(new CellStyle { Bold = true });
+        var italic = workbook.RegisterStyle(new CellStyle { Italic = true });
+        first.RowStyles[2] = bold;
+        second.ColumnStyles[3] = bold;
+        var address = new CellAddress(first.Id, 2, 3);
+        var command = new GroupedApplyStyleCommand([first.Id, second.Id],
+            new GridRange(address, address), new StyleDiff(FillColor: new CellColor(255, 0, 0)));
+        var context = new TestCommandContext(workbook);
+
+        command.Apply(context).Success.Should().BeTrue();
+        command.Revert(context);
+        first.StyleOnlyCellCount.Should().Be(0);
+        second.StyleOnlyCellCount.Should().Be(0);
+        first.RowStyles[2] = italic;
+        second.ColumnStyles[3] = italic;
+        first.GetStyleOnly(2, 3).Should().Be(italic);
+        second.GetStyleOnly(2, 3).Should().Be(italic);
+    }
+
+    [Fact]
     public void Apply_AppliesStyleToSameRangeOnGroupedSheetsAndUndoRestores()
     {
         var wb = new Workbook("test");

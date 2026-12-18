@@ -1,0 +1,113 @@
+using System.Reflection;
+using System.Threading;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Media.Imaging;
+using Avalonia.VisualTree;
+using FreeX.Core.Model;
+using SkiaSharp;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection(AvaloniaHeadlessCollectionOrderer.ParityCaptureCollectionName)]
+public sealed class MergedBorderPerimeterPixelTests
+{
+    [Fact]
+    public Task WorksheetBuildAddsPerimeterForMergedCells() =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var anchor = new CellAddress(sheet.Id, 2, 2);
+                var other = new CellAddress(sheet.Id, 2, 3);
+                sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 3, 3)));
+                sheet.SetCell(anchor, new BlankValue());
+                sheet.SetCell(other, new BlankValue());
+                sheet.GetCell(anchor)!.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    BorderTop = new CellBorder(BorderStyle.Thick, new CellColor(220, 20, 20))
+                });
+                sheet.GetCell(other)!.StyleId = window.Session.Workbook.RegisterStyle(new CellStyle
+                {
+                    BorderTop = new CellBorder(BorderStyle.Thick, new CellColor(20, 40, 220))
+                });
+                window.Show();
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                window.Measure(new Size(1120, 720));
+                window.Arrange(new Rect(0, 0, 1120, 720));
+                window.UpdateLayout();
+                Assert.Contains(window.GetVisualDescendants().OfType<Canvas>(),
+                    canvas => canvas.Children.OfType<CellBorderPanel>().Count() == 2);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task DifferentTopEdgeStylesRemainOnTheirOwnSegments() =>
+        AvaloniaParityCaptureSession.Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                var workbook = window.Session.Workbook;
+                void SetTop(uint col, CellColor color)
+                {
+                    var address = new CellAddress(sheet.Id, 2, col);
+                    sheet.SetStyleOnly(address.Row, address.Col, workbook.RegisterStyle(new CellStyle
+                    {
+                        BorderTop = new CellBorder(BorderStyle.Thick, color)
+                    }));
+                }
+
+                SetTop(2, new CellColor(220, 20, 20));
+                var conditionalAddress = new CellAddress(sheet.Id, 2, 3);
+                sheet.SetCell(conditionalAddress, new NumberValue(5));
+                sheet.GetCell(conditionalAddress)!.StyleId = workbook.RegisterStyle(new CellStyle
+                {
+                    BorderTop = new CellBorder(BorderStyle.Thick, new CellColor(220, 20, 20))
+                });
+                sheet.ConditionalFormats.Add(new ConditionalFormat
+                {
+                    RuleType = CfRuleType.CellValue,
+                    Operator = CfOperator.GreaterThan,
+                    Value1 = "1",
+                    AppliesTo = new GridRange(conditionalAddress, conditionalAddress),
+                    FormatIfTrue = new CellStyle { BorderTop = new CellBorder(BorderStyle.Thick, new CellColor(20, 40, 220)) }
+                });
+                // Start a new grid render after changing the sheet, as the live view does.
+                typeof(MainWindow).GetMethod("BuildSheetGrid", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, null);
+                var method = typeof(MainWindow).GetMethod("CreateMergedBorderPerimeter",
+                    BindingFlags.Instance | BindingFlags.NonPublic)!;
+                var merge = new GridRange(new CellAddress(sheet.Id, 2, 2), new CellAddress(sheet.Id, 3, 3));
+                var canvas = (Canvas)method.Invoke(window, [merge,
+                    new RowMetric[] { new(2, 20, 0), new(3, 20, 20) },
+                    new ColMetric[] { new(2, 60, 0), new(3, 60, 60) }, 0, 0, 2, 2, 1.0])!;
+                canvas.Width = 120;
+                canvas.Height = 40;
+                canvas.Measure(new Size(120, 40));
+                canvas.Arrange(new Rect(0, 0, 120, 40));
+                using var target = new RenderTargetBitmap(new PixelSize(120, 40), new Vector(96, 96));
+                target.Render(canvas);
+                using var png = new MemoryStream();
+                target.Save(png);
+                using var bitmap = SKBitmap.Decode(png.ToArray());
+                Assert.NotNull(bitmap);
+                Assert.Contains(Enumerable.Range(0, 6), y => bitmap.GetPixel(30, y) == new SKColor(220, 20, 20));
+                Assert.Contains(Enumerable.Range(0, 6), y => bitmap.GetPixel(90, y) == new SKColor(20, 40, 220));
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+}

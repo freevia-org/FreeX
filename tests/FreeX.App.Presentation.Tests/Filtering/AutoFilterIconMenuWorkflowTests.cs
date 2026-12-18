@@ -130,6 +130,50 @@ public sealed class AutoFilterIconMenuWorkflowTests
         sheet.FilterHiddenRows.Should().BeEquivalentTo(expectedHiddenRows);
     }
 
+    [Fact]
+    public void SortByIcon_MovesMatchingRowsToTopWithoutFiltering()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        SetText(sheet, 1, "Score");
+        SetNumber(sheet, 2, 10);
+        SetNumber(sheet, 3, 50);
+        SetNumber(sheet, 4, 90);
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(Address(sheet, 2), Address(sheet, 4)),
+            Priority = 1,
+            RuleType = CfRuleType.IconSet,
+            IconSetStyle = "3TrafficLights1"
+        });
+        var range = Range(sheet, 4);
+        sheet.AutoFilter = new WorksheetAutoFilterModel(range.ToString(), null);
+        var session = new WorksheetFilterWorkflowSession();
+        var context = new TestCommandContext(workbook);
+        var result = AutoFilterDialogCriteriaPlanner.BuildSortByIconResult(new AutoFilterIconFilter("3TrafficLights1", 2));
+        var plan = session.PlanDialogResult(sheet, range, 0, result);
+        plan.Kind.Should().Be(WorksheetFilterMutationKind.SortByIcon);
+        plan.CreateCommand().Apply(context).Success.Should().BeTrue();
+        sheet.GetValue(Address(sheet, 1)).Should().Be(new TextValue("Score"));
+        sheet.GetValue(Address(sheet, 2)).Should().Be(new NumberValue(90));
+        sheet.FilterHiddenRows.Should().BeEmpty();
+        plan.CreateCommand().Apply(context).Success.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData("NoIcons", 0)]
+    [InlineData("", 0)]
+    [InlineData("3Arrows", -1)]
+    public void SortByIcon_RejectsInvalidTargets(string set, int id)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var plan = new WorksheetFilterWorkflowSession().PlanDialogResult(sheet, Range(sheet, 4), 0,
+            AutoFilterDialogCriteriaPlanner.BuildSortByIconResult(new AutoFilterIconFilter(set, id)));
+        plan.Success.Should().BeFalse();
+        plan.Error.Should().Be(WorksheetFilterMutationError.UnsupportedIcon);
+    }
+
     private static AutoFilterDropdownPlan Plan(Sheet sheet, uint lastRow) =>
         new(Range(sheet, lastRow), FilterColumnOffset: 0);
 

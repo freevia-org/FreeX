@@ -78,9 +78,7 @@ internal static class PasteCommandCellFactory
     }
 
     public static StyleId GetDestinationStyle(Sheet? targetSheet, CellAddress destinationAddress) =>
-        targetSheet?.GetCell(destinationAddress)?.StyleId
-        ?? targetSheet?.GetStyleOnly(destinationAddress.Row, destinationAddress.Col)
-        ?? StyleId.Default;
+        targetSheet?.GetEffectiveStyleId(destinationAddress.Row, destinationAddress.Col) ?? StyleId.Default;
 
     public static CellAddress Shift(CellAddress source, SheetId targetSheetId, int rowDelta, int colDelta)
     {

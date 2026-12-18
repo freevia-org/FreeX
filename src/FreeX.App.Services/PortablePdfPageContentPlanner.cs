@@ -50,6 +50,7 @@ public sealed record PortablePdfPageCell(
     // value formatted 0.00;[Red]-0.00 prints red the way Excel prints it.
     string? NumberFormatColorHex = null)
 {
+    public CellAddress? MergeContentAddress { get; init; }
     public bool IsTitle => IsTitleRow || IsTitleColumn;
     public bool IsBody => !IsTitle;
 }
@@ -166,25 +167,35 @@ public static class PortablePdfPageContentPlanner
         foreach (var column in columns)
             columnWidthChars.TryAdd(column.Column, EstimateCharacterWidth(GetColumnWidthPixels(sheet, column.Column)));
 
-        foreach (var row in rows)
+        for (var rowIndex = 0; rowIndex < rows.Count; rowIndex++)
         {
-            foreach (var column in columns)
+            var row = rows[rowIndex];
+            for (var columnIndex = 0; columnIndex < columns.Count; columnIndex++)
             {
+                var column = columns[columnIndex];
                 var address = new CellAddress(sheet.Id, row.Row, column.Column);
-                var cell = sheet.GetCell(address);
-                var styleId = cell?.StyleId ??
-                    sheet.GetStyleOnly(row.Row, column.Column) ??
-                    StyleId.Default;
+                var merge = sheet.MergedRegions.Count == 0 ? null : sheet.GetMergeRegion(address);
+                CellAddress? substitute = null;
+                if (merge is { } region &&
+                    (rowIndex == 0 || rows[rowIndex - 1].Row < region.Start.Row) &&
+                    (columnIndex == 0 || columns[columnIndex - 1].Column < region.Start.Col) &&
+                    region.Start != address)
+                    substitute = region.Start;
+                var contentAddress = substitute ?? address;
+                var cell = WorksheetPrintCellResolver.Resolve(sheet, contentAddress);
+                var styleId = sheet.GetEffectiveStyleId(contentAddress.Row, contentAddress.Col);
 
                 var cfResult = conditionalFormats.HasRules
-                    ? conditionalFormats.Evaluate(address, cell?.Value ?? BlankValue.Instance)
+                    ? conditionalFormats.Evaluate(contentAddress, cell?.Value ?? BlankValue.Instance)
                     : default;
 
                 var formatted = GetDisplayText(workbook, sheet, cell, styleId, columnWidthChars[column.Column], cfResult.Style?.NumberFormat);
                 cells.Add(new PortablePdfPageCell(
                     row.Row,
                     column.Column,
-                    formatted.Text,
+                    cfResult.DataBar is { ShowValue: false } || cfResult.IconSet is { ShowValue: false }
+                        ? ""
+                        : formatted.Text,
                     styleId,
                     row.Role == PortablePdfPageAxisRole.Title,
                     column.Role == PortablePdfPageAxisRole.Title,
@@ -193,7 +204,7 @@ public static class PortablePdfPageContentPlanner
                     cfResult.IconSet,
                     validationCircleCells.Contains(address),
                     cfResult.Style,
-                    formatted.ColorHex));
+                    formatted.ColorHex) { MergeContentAddress = substitute });
             }
         }
 

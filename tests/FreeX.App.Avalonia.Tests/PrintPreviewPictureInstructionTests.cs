@@ -1,0 +1,324 @@
+extern alias ProductionAvalonia;
+
+using System.Reflection;
+
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using Avalonia.VisualTree;
+
+using FreeX.App.Presentation.DrawingInteraction;
+using FreeX.App.Presentation.DrawingUI;
+using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.Shapes;
+using FreeX.App.Presentation.PageLayout;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Avalonia.Tests;
+
+public sealed class PrintPreviewPictureInstructionTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Fact]
+    public Task ChartPreviewClipsTheFullVisualToThePrintableBody()
+    {
+        var workbook = new Workbook("Chart clip");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, DataRange = GridRange.Parse("A1:B2", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, Width = 300, Height = 100
+        };
+        sheet.Charts.Add(chart);
+        var clip = new LayoutRect(20, 30, 150, 100);
+        var block = new PageChartBlock(chart.Id, new LayoutRect(-40, 30, 300, 100), null,
+            new(20, 30, 40), 1, []) { BodyClip = clip };
+        var instruction = new PrintPreviewPaintInstruction(PrintPreviewPaintKind.Chart, -40, 30, 300, 100,
+            null, null, 0, "", default, PageTextAlignment.Left) { ChartBlock = block };
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, new[] { instruction }, workbook]);
+            var layer = canvas.Children.OfType<Canvas>().Single();
+            layer.ClipToBounds.Should().BeTrue();
+            layer.Width.Should().Be(150);
+            Canvas.GetLeft(layer).Should().Be(20);
+            var visual = layer.Children.OfType<Viewbox>().Single();
+            Canvas.GetLeft(visual).Should().Be(-60);
+            visual.Width.Should().Be(300);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task ShapePreviewPreservesIndependentRunFormatting()
+    {
+        var workbook = new Workbook("Shape preview");
+        var document = new DrawingShapeTextDocument(
+        [
+            new DrawingShapeTextParagraph(
+            [
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ",
+                    style: new DrawingShapeTextRunStyle(FontFamily: "Cambria", FontSizePoints: 18, Bold: true)),
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic",
+                    style: new DrawingShapeTextRunStyle(Italic: true, Color: new CellColor(12, 34, 56)))
+            ], DrawingShapeTextHAlign.Right)
+        ]);
+        var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, ShapeTextDocument = document };
+        var bounds = new LayoutRect(20, 20, 160, 80);
+        var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
+            DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
+            document.PlainText, new PageTextFont("Segoe UI", 14, false, false, new PresentationRgb(0, 0, 0)),
+            DrawingShapeTextHAlign.Left, DrawingShapeTextVAnchor.Middle, true)
+        {
+            BodyClip = new LayoutRect(0, 0, 200, 120),
+            RichText = ShapeTextStyleResolver.Resolve(document, workbook.Theme),
+            DefaultTextFamily = workbook.Theme.MinorFontName,
+            BlackAndWhite = true
+        };
+        var layout = new PageContentLayout(1, new LayoutRect(0, 0, 200, 120), new LayoutRect(0, 0, 200, 120),
+            new LayoutRect(0, 0, 0, 0), Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [],
+            Charts: [], TextBoxes: [], HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: [])
+        { Shapes = [shape] };
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvasType = mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!;
+            var canvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+            var layer = canvas.Children.OfType<Canvas>().Single();
+            var frame = layer.Children.OfType<Border>().Single();
+            var panel = (StackPanel)frame.Child!;
+            var block = (TextBlock)panel.Children.Single();
+            block.TextAlignment.Should().Be(TextAlignment.Right);
+            var runs = block.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+            runs[0].FontSize.Should().Be(24);
+            runs[0].FontWeight.Should().Be(FontWeight.Bold);
+            runs[1].FontStyle.Should().Be(FontStyle.Italic);
+            ((ISolidColorBrush)runs[1].Foreground!).Color.Should().Be(Colors.Black);
+            ((ISolidColorBrush)block.Foreground!).Color.Should().Be(Colors.Black);
+            var scaledCanvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            var scaledLayout = layout with { Shapes = [shape with { RichText = null, TextScale = 0.5 }] };
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [scaledCanvas, PrintPreviewInstructionBuilder.Build(scaledLayout).Instructions, null]);
+            var scaledFrame = scaledCanvas.Children.OfType<Canvas>().Single().Children.OfType<Border>().Single();
+            scaledFrame.Padding.Should().Be(new global::Avalonia.Thickness(2));
+            var wordArtLayout = layout with
+            {
+                Shapes = [shape with
+                {
+                    RichText = null, BlackAndWhite = false,
+                    WordArt = new PageWordArtTextStyle(new CellColor(20, 40, 60), new CellColor(100, 120, 140),
+                        new CellColor(1, 2, 3), 1, false)
+                }]
+            };
+            var wordArtCanvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [wordArtCanvas, PrintPreviewInstructionBuilder.Build(wordArtLayout).Instructions, null]);
+            var wordArtFrame = wordArtCanvas.Children.OfType<Canvas>().Single().Children.OfType<Border>().Single();
+            wordArtFrame.Child!.GetType().Name.Should().Be("WordArtOutlineControl");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task FormattedTextBoxPreviewPreservesTransformAndAlignment()
+    {
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new LayoutRect(20, 20, 160, 80),
+            new LayoutRect(24, 24, 152, 72), "Formatted note", new(210, 220, 230), 242,
+            new(70, 80, 90), 1, new PageTextFont("Cambria", 18, true, true, new(12, 34, 56)))
+        {
+            RotationDegrees = 45, FlipHorizontal = true,
+            HorizontalAlignment = DrawingShapeTextHAlign.Right, VerticalAlignment = DrawingShapeTextVAnchor.Bottom
+        };
+        var layout = new PageContentLayout(1, new LayoutRect(0, 0, 200, 120), new LayoutRect(0, 0, 200, 120),
+            new LayoutRect(0, 0, 0, 0), Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [],
+            Charts: [], TextBoxes: [box], HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []);
+        return Session.Dispatch(() =>
+        {
+            var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions;
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvasType = mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!;
+            var canvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, instructions, null]);
+            var text = canvas.Children.OfType<SelectableTextBlock>().Single(t => t.Text == "Formatted note");
+            text.TextAlignment.Should().Be(TextAlignment.Right);
+            text.FontSize.Should().Be(18);
+            text.FontWeight.Should().Be(FontWeight.Bold);
+            var textTransform = (TransformGroup)text.RenderTransform!;
+            textTransform.Children.OfType<RotateTransform>().Single().Angle.Should().Be(45);
+            Canvas.GetTop(text).Should().BeGreaterThan(box.TextBounds.Top);
+            var frame = canvas.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+                .Single(r => r.Width == box.Bounds.Width && r.Height == box.Bounds.Height);
+            frame.RenderTransform.Should().BeOfType<TransformGroup>();
+            ((ISolidColorBrush)frame.Fill!).Color.A.Should().Be(242);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task TextBoxPreviewClipsFrameAndTextToPrintableBody()
+    {
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new LayoutRect(-20, 20, 160, 80),
+            new LayoutRect(-16, 24, 152, 72), "Across pages", new(210, 220, 230), 242,
+            new(70, 80, 90), 1, new PageTextFont("Cambria", 18, false, false, new(12, 34, 56)))
+        { BodyClip = new LayoutRect(20, 20, 100, 80), RotationDegrees = 15, FlipHorizontal = true };
+        var layout = new PageContentLayout(1, new LayoutRect(0, 0, 200, 120), new LayoutRect(0, 0, 200, 120),
+            new LayoutRect(0, 0, 0, 0), Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [],
+            Charts: [], TextBoxes: [box], HeaderRuns: [], FooterRuns: [], Pictures: [], Comments: []);
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+            var layers = canvas.Children.OfType<Canvas>().ToArray();
+            layers.Length.Should().Be(2);
+            layers.Should().OnlyContain(layer => layer.ClipToBounds && layer.Width == 100);
+            layers[0].Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>().Single().Width.Should().Be(160);
+            layers[1].Children.OfType<SelectableTextBlock>().Single().Text.Should().Be("Across pages");
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task WorksheetPicturesBecomeCroppedImageVisuals()
+    {
+        var bytes = new byte[] { 1, 2, 3, 4 };
+        var crop = new PictureCropRatios(0.1, 0.2, 0.3, 0.1);
+        var picture = new PagePictureBlock(
+            Guid.NewGuid(),
+            new LayoutRect(80, 90, 160, 100),
+            crop,
+            bytes,
+            "image/png");
+        var layout = new PageContentLayout(
+            1,
+            new LayoutRect(0, 0, 816, 1056),
+            new LayoutRect(48, 48, 720, 960),
+            new LayoutRect(48, 48, 0, 0),
+            Cells: [],
+            GridLines: [],
+            ColumnHeadings: [],
+            RowHeadings: [],
+            Charts: [],
+            TextBoxes: [],
+            HeaderRuns: [],
+            FooterRuns: [],
+            Pictures: [picture],
+            Comments: []);
+
+        return Session.Dispatch(() =>
+        {
+            var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions;
+            var imageInstruction = instructions.Should()
+                .ContainSingle(item => item.Kind == PrintPreviewPaintKind.Image)
+                .Subject;
+            imageInstruction.ImageBytes.Should().BeSameAs(bytes);
+            imageInstruction.ImageContentType.Should().Be("image/png");
+            imageInstruction.ImageCrop.Should().Be(crop);
+            imageInstruction.Left.Should().Be(80);
+            imageInstruction.Top.Should().Be(90);
+            imageInstruction.Width.Should().Be(160);
+            imageInstruction.Height.Should().Be(100);
+
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvasType = mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas");
+            canvasType.Should().NotBeNull();
+            var canvas = (Canvas)Activator.CreateInstance(canvasType!)!;
+            var renderInstructions = mainWindowType.GetMethod(
+                "RenderPreviewInstructions",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            renderInstructions.Should().NotBeNull();
+            renderInstructions!.Invoke(null, [canvas, instructions, null]);
+
+            var clippedImage = canvas.Children.OfType<Canvas>().Should().ContainSingle().Subject;
+            clippedImage.Width.Should().Be(160);
+            clippedImage.Height.Should().Be(100);
+            Canvas.GetLeft(clippedImage).Should().Be(80);
+            Canvas.GetTop(clippedImage).Should().Be(90);
+
+            var image = clippedImage.Children.OfType<Image>().Should().ContainSingle().Subject;
+            image.Width.Should().BeApproximately(160 / (1 - crop.Left - crop.Right), 0.001);
+            image.Height.Should().BeApproximately(100 / (1 - crop.Top - crop.Bottom), 0.001);
+            Canvas.GetLeft(image).Should().BeApproximately(-image.Width * crop.Left, 0.001);
+            Canvas.GetTop(image).Should().BeApproximately(-image.Height * crop.Top, 0.001);
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public Task CellRangeSnapshotBecomesASeparateGridVisual()
+    {
+        var grid = new DrawingPictureGrid(2, 2,
+        [
+            new PictureCellSnapshot(0, 0, "red", new CellStyle { FillColor = new CellColor(230, 30, 30) }),
+            new PictureCellSnapshot(0, 1, "green", new CellStyle { FillColor = new CellColor(30, 190, 60) }),
+        ]);
+        var picture = new PagePictureBlock(
+            Guid.NewGuid(),
+            new LayoutRect(20, 20, 160, 80),
+            default,
+            [],
+            string.Empty)
+        {
+            CellRangeSnapshot = grid,
+            IsRightToLeft = true,
+        };
+        var layout = new PageContentLayout(
+            1,
+            new LayoutRect(0, 0, 200, 120),
+            new LayoutRect(0, 0, 200, 120),
+            new LayoutRect(0, 0, 0, 0),
+            Cells: [],
+            GridLines: [],
+            ColumnHeadings: [],
+            RowHeadings: [],
+            Charts: [],
+            TextBoxes: [],
+            HeaderRuns: [],
+            FooterRuns: [],
+            Pictures: [picture],
+            Comments: []);
+
+        return Session.Dispatch(() =>
+        {
+            var instructions = PrintPreviewInstructionBuilder.Build(layout).Instructions;
+            var instruction = instructions.Should()
+                .ContainSingle(item => item.Kind == PrintPreviewPaintKind.CellRangeSnapshot)
+                .Subject;
+            instruction.CellRangeSnapshot.Should().BeSameAs(grid);
+            instruction.CellRangeSnapshotIsRightToLeft.Should().BeTrue();
+            instruction.Left.Should().Be(20);
+            instruction.Top.Should().Be(20);
+
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvasType = mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas");
+            canvasType.Should().NotBeNull();
+            var canvas = (Canvas)Activator.CreateInstance(canvasType!)!;
+            var renderInstructions = mainWindowType.GetMethod(
+                "RenderPreviewInstructions",
+                BindingFlags.NonPublic | BindingFlags.Static);
+            renderInstructions.Should().NotBeNull();
+            renderInstructions!.Invoke(null, [canvas, instructions, null]);
+
+            canvas.Children.OfType<Border>().Should().ContainSingle(border => border.Width == 160 && border.Height == 80);
+            canvas.GetVisualDescendants().OfType<TextBlock>()
+                .Should().Contain(text => text.Text == "red" && text.FlowDirection == FlowDirection.RightToLeft,
+                    "the print preview should retain the sheet's RTL reading direction for copied cell text");
+            return true;
+        }, CancellationToken.None);
+    }
+}

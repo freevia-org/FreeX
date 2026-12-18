@@ -1,4 +1,5 @@
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
 using Avalonia.Automation;
 using Avalonia.Interactivity;
 using Avalonia.Threading;
@@ -670,24 +671,24 @@ public sealed partial class MainWindow
         Action dispatch)
     {
         var preexisting = OwnedWindows.ToHashSet();
-        var preexistingQuickAnalysisFlyout = _quickAnalysisFlyout;
+        var preexistingQuickAnalysisPopup = _quickAnalysisPopup;
         var statusBefore = _statusText.Text;
         var canUndoBefore = _session.CanUndo;
         dispatch();
 
-        if (OpensQuickAnalysisFlyout(row))
+        if (OpensQuickAnalysisPopup(row))
         {
-            var flyout = await WaitForQuickAnalysisFlyoutAsync(preexistingQuickAnalysisFlyout);
-            if (flyout is null)
-                return Failed(row, "The production route was expected to open the Quick Analysis flyout, but no flyout opened.");
+            var popup = await WaitForQuickAnalysisPopupAsync(preexistingQuickAnalysisPopup);
+            if (popup is null)
+                return Failed(row, "The production route was expected to open the Quick Analysis popup, but no popup opened.");
 
-            flyout.Hide();
+            popup.IsOpen = false;
             await Task.Delay(25);
             return Passed(
                 row,
-                "production-flyout-opened-dismissed",
+                "production-popup-opened-dismissed",
                 row.ProductionRoute,
-                "The Quick Analysis flyout opened for the supported multi-cell selection and was dismissed without applying an action.");
+                "The Quick Analysis popup opened for the supported multi-cell selection and was dismissed without applying an action.");
         }
 
         if (OpensContextInlineEditor(row))
@@ -775,17 +776,17 @@ public sealed partial class MainWindow
         return OwnedWindows.FirstOrDefault(window => !preexisting.Contains(window));
     }
 
-    private async Task<Flyout?> WaitForQuickAnalysisFlyoutAsync(Flyout? preexisting)
+    private async Task<Popup?> WaitForQuickAnalysisPopupAsync(Popup? preexisting)
     {
         var deadline = DateTimeOffset.UtcNow.AddSeconds(1);
         while (DateTimeOffset.UtcNow < deadline)
         {
-            if (_quickAnalysisFlyout is { IsOpen: true } flyout && !ReferenceEquals(flyout, preexisting))
-                return flyout;
+            if (_quickAnalysisPopup is { IsOpen: true } popup && !ReferenceEquals(popup, preexisting))
+                return popup;
             await Task.Delay(25);
         }
 
-        return _quickAnalysisFlyout is { IsOpen: true } candidate && !ReferenceEquals(candidate, preexisting)
+        return _quickAnalysisPopup is { IsOpen: true } candidate && !ReferenceEquals(candidate, preexisting)
             ? candidate
             : null;
     }
@@ -845,7 +846,7 @@ public sealed partial class MainWindow
         row.VariantId.Contains(".picture", StringComparison.Ordinal) &&
         row.ActionKey == nameof(WorksheetContextMenuAction.CropPicture);
 
-    private static bool OpensQuickAnalysisFlyout(ContextMenuValidationDescriptor row) =>
+    private static bool OpensQuickAnalysisPopup(ContextMenuValidationDescriptor row) =>
         row.FamilyId == WorksheetContextFamily &&
         row.ActionKey == nameof(WorksheetContextMenuAction.QuickAnalysis);
 

@@ -1,8 +1,11 @@
 using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
 using FreeX.App.Presentation.FormulaAuditing;
+using FreeX.App.Presentation.Rendering;
+using FreeX.App.Services;
 using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -18,30 +21,22 @@ public sealed partial class MainWindow
     // Persisting across recalcs is intentionally out of scope for v1.
     private readonly List<FormulaTraceArrow> _formulaTraceArrows = new();
 
-    private void TraceFormulaPrecedents()
+    private void TraceFormulaPrecedents() => TraceFormulaPrecedentsForCell(_session.SelectedRange.Start);
+
+    private void TraceFormulaPrecedentsForCell(CellAddress activeCell)
     {
         var workbook = _session.Workbook;
-        var activeCell = _session.SelectedRange.Start;
-
-        var added = FormulaTraceArrowPlanner.GetNextPrecedentTraceArrows(
-            workbook,
-            activeCell,
-            _formulaTraceArrows);
+        var added = FormulaTraceArrowPlanner.GetNextPrecedentTraceArrows(workbook, activeCell, _formulaTraceArrows);
 
         if (added.Count == 0)
         {
-            // GetDirectPrecedents can only report cells FreeX can point a CellAddress at, so an
-            // empty list does NOT mean the formula has no precedents -- it may have one this
-            // service cannot represent (a reference into another workbook). Check that case before
-            // falling back to the generic "nothing to trace" message, which would otherwise be
-            // false (R142-core-commands-formula-auditing-trace-precedents-external-workbook-misreport).
             var address = FormulaAuditFormatter.FormatAddress(workbook, activeCell);
             var message = FormulaAuditingService.GetDirectPrecedents(workbook, activeCell).Count > 0
                 ? $"{address} has no more precedent cells to trace."
                 : FormulaAuditingService.HasExternalPrecedentReference(workbook, activeCell)
                     ? $"{address} references another workbook. FreeX cannot trace precedents outside this workbook."
                     : $"{address} has no direct precedents.";
-            ShowFormulaTraceInfo(message, UiText.Get("MainWindow_Content_TracePrecedents"));
+            ShowFormulaTraceInfo(message, "Trace Precedents");
             return;
         }
 
@@ -55,19 +50,14 @@ public sealed partial class MainWindow
     {
         var workbook = _session.Workbook;
         var activeCell = _session.SelectedRange.Start;
-
-        var added = FormulaTraceArrowPlanner.GetNextDependentTraceArrows(
-            workbook,
-            activeCell,
-            _formulaTraceArrows);
+        var added = FormulaTraceArrowPlanner.GetNextDependentTraceArrows(workbook, activeCell, _formulaTraceArrows);
 
         if (added.Count == 0)
         {
             var address = FormulaAuditFormatter.FormatAddress(workbook, activeCell);
-            var message = FormulaAuditingService.GetDirectDependents(workbook, activeCell).Count == 0
+            ShowFormulaTraceInfo(FormulaAuditingService.GetDirectDependents(workbook, activeCell).Count == 0
                 ? $"{address} has no direct dependents."
-                : $"{address} has no more dependent cells to trace.";
-            ShowFormulaTraceInfo(message, UiText.Get("MainWindow_Content_TraceDependents"));
+                : $"{address} has no more dependent cells to trace.", "Trace Dependents");
             return;
         }
 
@@ -88,6 +78,13 @@ public sealed partial class MainWindow
 
         _formulaTraceArrows.Clear();
         RefreshShell(UiText.Get("TableLoc_RemovedAllTraceArrows"));
+    }
+
+    private void InvalidateFormulaTracesAfterEdit(WorkbookCellEditResult result)
+    {
+        if (result.Success && !result.IsNoOp &&
+            (result.InvalidatesFormulaTraceArrows || result.ClipboardCutMoveCompleted))
+            ClearFormulaTraceArrowsAfterStructuralEdit();
     }
 
     private void ShowFormulaTraceInfo(string message, string title)
@@ -122,14 +119,9 @@ public sealed partial class MainWindow
         var showHeadings = _session.IsShowingHeadings;
         var zoomFactor = GetActiveZoomFactor();
         var activeSheetId = _session.ActiveSheet.Id;
-        var projection = FormulaTraceViewportProjection.FromSequentialVisibleMetrics(
-            showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
-            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
-            zoomFactor,
-            MinimumDisplayedColumnWidth,
-            MinimumDisplayedRowHeight);
+        var projection = CreateFormulaTraceProjection(viewport, showHeadings, zoomFactor);
         var layouts = FormulaTraceOverlayPlanner.CalculateLayouts(
-            viewport,
+            ProjectFormulaTraceViewport(viewport),
             _formulaTraceArrows,
             activeSheetId,
             projection,
@@ -147,6 +139,46 @@ public sealed partial class MainWindow
         Canvas.SetLeft(arrowVisual, 0);
         Canvas.SetTop(arrowVisual, 0);
         overlay.Children.Add(arrowVisual);
+    }
+
+    // The worksheet grid includes pinned split panes ahead of the scrollable metrics.
+    // Trace markers and their hit tests must use the same visible coordinates.
+    internal static ViewportModel ProjectFormulaTraceViewport(ViewportModel viewport) =>
+        viewport.SplitPanes is null ? viewport : viewport with
+        {
+            RowMetrics = ViewportGeometryPlanner.ProjectRows(viewport),
+            ColMetrics = ViewportGeometryPlanner.ProjectColumns(viewport)
+        };
+
+    private static FormulaTraceViewportProjection CreateFormulaTraceProjection(
+        ViewportModel viewport, bool showHeadings, double zoomFactor) =>
+        FormulaTraceViewportProjection.FromSequentialVisibleMetrics(
+            showHeadings ? GetRowHeaderWidth(viewport, zoomFactor) : 0,
+            showHeadings ? GetColumnHeaderHeight(viewport, zoomFactor) : 0,
+            zoomFactor, MinimumDisplayedColumnWidth, MinimumDisplayedRowHeight);
+
+    private bool TryNavigateFormulaTraceMarker(PointerPressedEventArgs args)
+    {
+        if (_formulaTraceArrows.Count == 0 || _session.FormulaEditAddress is not null ||
+            _inlineCellEditor is not null)
+            return false;
+
+        var viewport = _session.Viewport;
+        var projection = CreateFormulaTraceProjection(viewport, _session.IsShowingHeadings, GetActiveZoomFactor());
+        var point = args.GetPosition(_sheetGridHost);
+        var target = FormulaTraceOverlayPlanner.HitTestMarker(
+            ProjectFormulaTraceViewport(viewport), _formulaTraceArrows, _session.ActiveSheet.Id, projection,
+            FormulaTraceOverlayProfiles.Avalonia, new(point.X, point.Y));
+        if (target is not { } address)
+            return false;
+
+        var result = _session.GoToCell(address);
+        if (!result.Success)
+            return false;
+
+        RefreshShell(UiText.Get("MainLoc_Ready"));
+        _sheetGridHost.Focus();
+        return true;
     }
 
     private sealed class FormulaTraceArrowControl : Control
@@ -171,10 +203,18 @@ public sealed partial class MainWindow
                 var start = ToAvaloniaPoint(layout.Start);
                 var end = ToAvaloniaPoint(layout.End);
 
+                if (layout.Kind != FormulaTraceArrowLayoutKind.VisibleArrow)
+                {
+                    context.DrawEllipse(brush, null, start, Style.EndpointMarkerRadius, Style.EndpointMarkerRadius);
+                    if (layout.Kind == FormulaTraceArrowLayoutKind.CrossSheetMarker)
+                        context.DrawEllipse(null, pen, start, Style.CrossSheetRingRadius, Style.CrossSheetRingRadius);
+                    continue;
+                }
+
                 context.DrawLine(pen, start, end);
 
-                // Filled dot at the source (Excel renders a bullet at the precedent/source end).
-                context.DrawEllipse(brush, null, start, Style.SourceMarkerRadius, Style.SourceMarkerRadius);
+                if (Style.SourceMarkerRadius > 0)
+                    context.DrawEllipse(brush, null, start, Style.SourceMarkerRadius, Style.SourceMarkerRadius);
 
                 // Filled triangular arrowhead pointing at the target cell.
                 DrawArrowHead(context, brush, layout.Start, layout.End);

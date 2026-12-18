@@ -214,6 +214,7 @@ public static class InteractiveValidationInventory
 
         RangeTarget("range.sparklines.data-range", "Sparklines", "SparklineDialogPlanner", "Data range", "Selects the worksheet values rendered by the sparklines."),
         RangeTarget("range.sparklines.location-range", "Sparklines", "SparklineDialogPlanner", "Location range", "Selects the cells that will contain the sparklines.", ["Location"]),
+        RangeTarget("range.sparklines.date-axis", "Sparklines", "SparklineDialogPlanner", "Date axis", "Selects the dates used for the sparkline horizontal axis.", ["Date range"]),
 
         RangeTarget("range.page-setup.print-area", "Page Setup", "PageSetupDialogModel", "Print area", "Selects the worksheet range included in printed output."),
         RangeTarget("range.page-setup.rows-to-repeat", "Page Setup", "PageSetupDialogModel", "Rows to repeat at top", "Selects the full rows repeated at the top of each printed page.", ["Print titles rows"]),

@@ -130,21 +130,36 @@ public sealed partial class MainWindow
     /// the shared builder and the session's <see cref="FreeX.App.Services.WorkbookSession.SelectionStats"/>
     /// (the same stats path the WPF host consumes — no re-implementation of the stats math).
     /// </summary>
-    private StatusBarViewModel BuildStatusBarViewModel(string readyText) =>
-        FreeXStatusBarRendererPlanner.BuildModel(
+    private string? _displayedValidationStatus;
+
+    private string NormalizeWorksheetStatus(string status)
+    {
+        if (_displayedValidationStatus is not null &&
+            string.Equals(status, _displayedValidationStatus, StringComparison.Ordinal))
+            status = "Ready";
+
+        return FreeXStatusBarRendererPlanner.NormalizeReadyText(
+            status, StatusBarTextProvider, CalculationModeIsManual,
+            _session.Workbook.HasPendingManualRecalculation);
+    }
+
+    private StatusBarViewModel BuildStatusBarViewModel(string readyText)
+    {
+        var normalized = NormalizeWorksheetStatus(readyText);
+        var normalReady = StatusBarTextProvider.GetReadyText(
+            CalculationModeIsManual, _session.Workbook.HasPendingManualRecalculation);
+        if (string.Equals(normalized, normalReady, StringComparison.Ordinal))
+            normalized = StatusBarReadyTextPlanner.BuildReadyText(
+                _session.ActiveSheet, _session.SelectedRange.Start, normalized);
+
+        return FreeXStatusBarRendererPlanner.BuildModel(
             _session.SelectionStats,
             StatusBarZoomSliderPlanner.ClampZoomPercent(_session.ZoomPercent),
-            // R128-status-bar-calculate-indicator: CalculationModeIsManual (MainWindow.Calculation.cs)
-            // + Workbook.HasPendingManualRecalculation drive Excel's "Calculate" cell-mode indicator in
-            // place of "Ready" -- see NormalizeReadyText's calc-mode overload.
-            FreeXStatusBarRendererPlanner.NormalizeReadyText(
-                readyText,
-                StatusBarTextProvider,
-                CalculationModeIsManual,
-                _session.Workbook.HasPendingManualRecalculation),
+            normalized,
             _session.ViewMode,
             StatusBarTextProvider,
             isSingleCellSelection: _session.SelectedRange.CellCount == 1 && _session.SelectedRanges.Count <= 1);
+    }
 
     /// <summary>
     /// Renders the six selection-statistic fields and ready text
@@ -160,9 +175,21 @@ public sealed partial class MainWindow
         // (filtered by the customize toggles); zoom comes from the model; CellMode/Zoom toggles gate the
         // status / zoom controls — mirroring the WPF host's per-option StatusBarShow* gating.
         var rendererPlan = FreeXStatusBarRendererPlanner.BuildRendererPlan(model, _statusBarOptionVisibility);
-        _statusText.Text = rendererPlan.ReadyText;
+        // Selection statistics suppress the normal cell-mode prompt. Keep operation feedback
+        // visible alongside those statistics, including when a populated cell is selected.
+        var normalReadyText = StatusBarTextProvider.GetReadyText(
+            CalculationModeIsManual, _session.Workbook.HasPendingManualRecalculation);
+        var normalizedStatus = NormalizeWorksheetStatus(status);
+        var showTransientStatus = !string.IsNullOrWhiteSpace(status) &&
+            !string.Equals(normalizedStatus, normalReadyText, StringComparison.Ordinal) &&
+            !model.IsReadyVisible;
+        _displayedValidationStatus = model.IsReadyVisible &&
+            string.Equals(normalizedStatus, normalReadyText, StringComparison.Ordinal) &&
+            !string.Equals(model.ReadyText, normalReadyText, StringComparison.Ordinal)
+                ? model.ReadyText : null;
+        _statusText.Text = showTransientStatus ? normalizedStatus : rendererPlan.ReadyText;
         _statusText.Foreground = StatusBarForeground;
-        _statusText.IsVisible = rendererPlan.ReadyTextVisible;
+        _statusText.IsVisible = showTransientStatus || rendererPlan.ReadyTextVisible;
 
         ApplySelectionStatisticReadouts(rendererPlan);
 

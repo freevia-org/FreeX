@@ -320,7 +320,7 @@ public static partial class PivotTableRefreshService
         var headers = new List<string>();
         for (var col = range.Start.Col; col <= range.End.Col; col++)
         {
-            var value = sheet.GetCell(range.Start.Row, col)?.Value;
+            var value = sheet.GetValue(range.Start.Row, col);
             headers.Add(value is TextValue text && !string.IsNullOrWhiteSpace(text.Value)
                 ? text.Value
                 : $"Field{headers.Count + 1}");
@@ -337,7 +337,7 @@ public static partial class PivotTableRefreshService
             for (var index = 0; index < fieldCount; index++)
             {
                 var col = range.Start.Col + (uint)index;
-                values[index] = sheet.GetCell(row, col)?.Value ?? BlankValue.Instance;
+                values[index] = sheet.GetValue(row, col);
             }
 
             yield return values;

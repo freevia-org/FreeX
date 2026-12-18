@@ -51,7 +51,7 @@ public static class PivotSourceContext
         for (var col = pivotTable.SourceRange.Start.Col; col <= pivotTable.SourceRange.End.Col; col++)
         {
             var caption = SpreadsheetDisplayFormatter
-                .FormatCellValue(sourceSheet.GetCell(pivotTable.SourceRange.Start.Row, col)?.Value)
+                .FormatCellValue(sourceSheet.GetValue(pivotTable.SourceRange.Start.Row, col))
                 .Trim();
             headers.Add(string.IsNullOrWhiteSpace(caption) ? $"Column {headers.Count + 1}" : caption);
         }

@@ -57,6 +57,62 @@ public sealed class AvaloniaPageLayoutRulerTests
     }
 
     [Fact]
+    public async Task PartiallyVisiblePage_StillShowsMarginGuides()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateWindow();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetPrintAreas([new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 100, 15))]);
+                Invoke(window, "SetPageLayoutView");
+                window.UpdateLayout();
+                Find<Canvas>(window, "PageLayoutMarginRuler").Should().NotBeNull();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task MultiplePrintedPages_HaveSeparateMarginGuides()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = CreateWindow();
+            try
+            {
+                window.Session.ActiveSheet.RowPageBreaks.Add(8);
+                Invoke(window, "SetPageLayoutView");
+                window.UpdateLayout();
+
+                var first = Find<Canvas>(window, "PageLayoutMarginRuler");
+                var second = Find<Canvas>(window, "PageLayoutMarginRuler-2");
+                first.Should().NotBeNull();
+                second.Should().NotBeNull();
+                var firstTop = first!.Children.OfType<Rectangle>().Single(
+                    c => AutomationProperties.GetAutomationId(c) == "PageLayoutMarginTop").GetValue(Canvas.TopProperty);
+                var secondTop = second!.Children.OfType<Rectangle>().Single(
+                    c => AutomationProperties.GetAutomationId(c) == "PageLayoutMarginTop-2").GetValue(Canvas.TopProperty);
+                secondTop.Should().BeGreaterThan(firstTop);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task DraggingTheLeftMarginHandle_PreviewsThenCommitsAnUndoableMarginEdit()
     {
         await Session.Dispatch(async () =>

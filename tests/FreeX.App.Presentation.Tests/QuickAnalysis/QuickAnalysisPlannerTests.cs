@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.Core.Model;
 
@@ -213,10 +214,8 @@ public sealed class QuickAnalysisPlannerTests
         dataBars.AutomationId.Should().Be("QuickAnalysis_format.databars");
         dataBars.HoverPreview.PreviewVisual.Kind.Should().Be(QuickAnalysisPreviewVisualKind.DataBars);
         dataBars.PreviewIcon.Glyph.Should().Be(QuickAnalysisPreviewIconGlyph.HorizontalBars);
-        dataBars.Action.Kind.Should().Be(QuickAnalysisShellActionKind.OpenConditionalFormatDialog);
-        dataBars.Action.ConditionalFormatDialog.Should().NotBeNull();
-        dataBars.Action.ConditionalFormatDialog!.Title.Should().Be("Data Bar");
-        dataBars.Action.ConditionalFormatDialog.Seed.RuleType.Should().Be(CfRuleType.DataBar);
+        dataBars.Action.Kind.Should().Be(QuickAnalysisShellActionKind.ApplyConditionalFormat);
+        dataBars.Action.ConditionalFormatPreset.Should().Be(ConditionalFormatPreset.DataBar);
         dataBars.HoverPreview.Range.Should().Be(selection);
         dataBars.HoverPreview.StatusText.Should().Be(dataBars.ToolTip);
 

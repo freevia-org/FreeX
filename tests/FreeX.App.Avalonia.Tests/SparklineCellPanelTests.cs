@@ -498,6 +498,62 @@ public sealed class SparklinePanelRenderTests
         }, CancellationToken.None);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SparklineCellPanel_DateAxisSpacesMarkersByElapsedTime(bool rightToLeft)
+    {
+        await Session.Dispatch(() =>
+        {
+            var sparkline = new SparklineModel
+            {
+                Kind = SparklineKind.Line,
+                ShowMarkers = true,
+                RightToLeft = rightToLeft,
+            };
+            var panel = new SparklineCellPanel([2, 4, 6, 8], sparkline,
+                dateAxisPositions: [45000, 45001, 45002, 45100]);
+            panel.Measure(new Size(100, 24));
+            panel.Arrange(new Rect(0, 0, 100, 24));
+            var markers = panel.Children.OfType<Ellipse>().Select(marker => marker.Margin.Left + 2).ToArray();
+            markers.Should().HaveCount(4);
+            var span = Math.Abs(markers[3] - markers[0]);
+            span.Should().BeGreaterThan(50);
+            (Math.Abs(markers[1] - markers[0]) / span).Should().BeApproximately(0.01, 0.001);
+            (Math.Abs(markers[2] - markers[0]) / span).Should().BeApproximately(0.02, 0.001);
+            (markers[3] < markers[0]).Should().Be(rightToLeft);
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task SparklineCellPanel_SinglePointDrawsConfiguredMarker(bool withGaps)
+    {
+        await Session.Dispatch(() =>
+        {
+            var markerColor = new CellColor(210, 20, 50);
+            var sparkline = new SparklineModel
+            {
+                Kind = SparklineKind.Line,
+                ShowHighPoint = true,
+                HighPointColor = markerColor,
+            };
+            double[] values = withGaps ? [double.NaN, 5, double.NaN] : [5];
+            var panel = new SparklineCellPanel(values, sparkline);
+            panel.Measure(new Size(80, 24));
+            panel.Arrange(new Rect(0, 0, 80, 24));
+
+            var markers = panel.Children.OfType<Ellipse>().ToArray();
+            markers.Should().HaveCount(2, "the configured marker is painted over the single-point line glyph");
+            var marker = markers.Single(ellipse => ellipse.Width == 4);
+            ((ISolidColorBrush)marker.Fill!).Color.Should().Be(Color.FromRgb(210, 20, 50));
+            var glyph = markers.Single(ellipse => ellipse.Width == 3);
+            (marker.Margin.Left + 2).Should().BeApproximately(glyph.Margin.Left + 1.5, 0.01);
+            (marker.Margin.Top + 2).Should().BeApproximately(glyph.Margin.Top + 1.5, 0.01);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task SparklineCellPanel_ShowHighPoint_AddsOneEllipseMarker()
     {

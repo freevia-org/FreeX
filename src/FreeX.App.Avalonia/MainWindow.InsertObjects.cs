@@ -17,6 +17,7 @@ using FreeX.App.Presentation.QuickAnalysis;
 using FreeX.App.Presentation.TableUI;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
+using PictureEmbeddedFile = FreeX.Core.Model.PictureEmbeddedFile;
 using CellAddress = FreeX.Core.Model.CellAddress;
 using Sheet = FreeX.Core.Model.Sheet;
 using SheetId = FreeX.Core.Model.SheetId;
@@ -329,7 +330,7 @@ public sealed partial class MainWindow
     }
 
     /// <summary>Inserts a supported legacy Form Control at the active cell through the shared undoable command path.</summary>
-    private void InsertFormControlAtActiveCell(FreeX.Core.Model.FormControlKind kind)
+    internal void InsertFormControlAtActiveCell(FreeX.Core.Model.FormControlKind kind)
     {
         // r607: the shell stays interactive during an open or a save, and the save
         // hands the LIVE workbook to the adapter on a background thread -- so a mutation
@@ -341,8 +342,13 @@ public sealed partial class MainWindow
         if (!TryCommitPendingFormulaEdit())
             return;
 
-        var anchor = _session.ActiveCell;
-        var command = new AddFormControlCommand(_session.ActiveSheet.Id, anchor, kind);
+        var anchor = _session.SelectedRange.Start;
+        var commands = _session.GetCurrentGroupedEditSheetIds()
+            .Select(sheetId => new AddFormControlCommand(sheetId, new CellAddress(sheetId, anchor.Row, anchor.Col), kind))
+            .ToArray();
+        IWorkbookCommand command = commands.Length == 1
+            ? commands[0]
+            : new CompositeWorkbookCommand("Insert " + FormControlDisplayName(kind), commands);
         var result = _session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -572,7 +578,15 @@ public sealed partial class MainWindow
     private static readonly FilePickerFileType AnyFileType =
         AvaloniaFilePickerTypeAdapter.CreateFileType("All Files", ["*.*"]);
 
-    // Insert a file as an embedded worksheet package.
+    /// <summary>
+    /// Insert ▸ Object (create from file) — honest scope. The FreeX Core model has no editable embedded-OLE
+    /// part (OLE XML is only preserved on XLSX round-trip, never authored from the UI), so true OLE embedding
+    /// is NOT implemented. The realistic subset, decided by the portable <see cref="InsertObjectPlanner"/>:
+    /// an image file is embedded as a real picture; any other file is placed as an icon/label placeholder
+    /// picture carrying the file name (and, when "link" is chosen, the source path). The placeholder uses the
+    /// existing <see cref="FreeX.Core.Commands.InsertPictureCommand"/> rendering path, so it is selectable and
+    /// movable like other drawing objects. This method is only Avalonia chrome + platform glue.
+    /// </summary>
     private async Task ShowInsertObjectDialogAsync()
     {
         if (!CanPickInsertObjectFile())
@@ -585,6 +599,9 @@ public sealed partial class MainWindow
             return;
 
         using var ownerLifetime = new InsertObjectPickerLifetime(this);
+
+        var linkCheck = new CheckBox { Content = UiText.Get("WfInsertObject_LinkLabel") };
+        AutomationProperties.SetAutomationId(linkCheck, "WfInsertObjectLinkCheck");
 
         var pathBlock = new TextBlock
         {
@@ -620,6 +637,7 @@ public sealed partial class MainWindow
         layout.Children.Add(new TextBlock { Text = UiText.Get("WfInsertObject_Heading"), FontWeight = FontWeight.SemiBold });
         layout.Children.Add(browse);
         layout.Children.Add(pathBlock);
+        layout.Children.Add(linkCheck);
         layout.Children.Add(new TextBlock
         {
             Text = UiText.Get("WfInsertObject_EmbeddedNote"),
@@ -693,7 +711,7 @@ public sealed partial class MainWindow
             browse.IsEnabled = false;
             insert.IsEnabled = false;
             insertion = TryInsertObjectAsync(
-                chosen, () => dialog.IsVisible, ownerLifetime, insertionCancellation.Token);
+                chosen, linkCheck.IsChecked == true, () => dialog.IsVisible, ownerLifetime, insertionCancellation.Token);
             try
             {
                 if (await insertion)
@@ -740,8 +758,12 @@ public sealed partial class MainWindow
         }
     }
 
+    /// <summary>
+    /// Validates the chosen file through the portable planner and inserts it: an image is embedded as a real
+    /// picture; anything else becomes a generated icon/label placeholder picture. Returns true on success.
+    /// </summary>
     private async Task<bool> TryInsertObjectAsync(
-        InsertObjectPickedFile file, Func<bool> canApply,
+        InsertObjectPickedFile file, bool linkToFile, Func<bool> canApply,
         InsertObjectPickerLifetime ownerLifetime, CancellationToken cancellationToken)
     {
         if (_isOpening || _isSaving)
@@ -751,20 +773,110 @@ public sealed partial class MainWindow
         var target = new PicturePickerTarget(
             session, session.ActiveSheet, session.ActiveCell,
             session.GetCurrentGroupedEditSheetIds().ToArray(), ownerLifetime);
-        var read = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync, cancellationToken);
-        if (!canApply() || !IsPicturePickerTargetCurrent(target) || read.Outcome == FileByteReadOutcome.Canceled)
-            return false;
-        if (!read.IsReadable)
+        if (linkToFile && string.IsNullOrWhiteSpace(file.LocalPath))
         {
-            ShowEditIssue(UiText.Format("WfInsertObject_ErrorRead", read.FailureMessage));
+            ShowEditIssue(UiText.Get("WfInsertObject_ErrorGeneric"));
             return false;
         }
 
-        var commands = target.SheetIds.OrderBy(id => id == target.Address.Sheet ? 0 : 1)
-            .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
-                session.Workbook.GetSheet(id)!, new CellAddress(id, target.Address.Row, target.Address.Col),
-                file.Name, file.LocalPath ?? file.Name, read.Bytes)).ToArray();
-        IWorkbookCommand command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
+        var path = file.LocalPath ?? file.Name;
+        if (!InsertObjectPlanner.TryPlan(path, fileExists: true, linkToFile, out var plan, out var error))
+        {
+            ShowEditIssue(error switch
+            {
+                InsertObjectValidationError.MissingFilePath => UiText.Get("WfInsertObject_ErrorMissingFile"),
+                InsertObjectValidationError.FileNotFound => UiText.Get("WfInsertObject_ErrorFileNotFound"),
+                _ => UiText.Get("WfInsertObject_ErrorGeneric"),
+            });
+            return false;
+        }
+
+        byte[] imageBytes;
+        string contentType;
+        PictureInsertionSize? size;
+        PictureEmbeddedFile? embeddedFile = null;
+
+        if (linkToFile && plan.Rendering == InsertObjectRendering.EmbedImageAsPicture && plan.ImageContentType is not null)
+        {
+            var readResult = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync, cancellationToken);
+            if (readResult.Outcome == FileByteReadOutcome.Canceled)
+                return false;
+            if (readResult.Outcome == FileByteReadOutcome.Failed)
+            {
+                ShowEditIssue(UiText.Format("WfInsertObject_ErrorRead", readResult.FailureMessage));
+                return false;
+            }
+
+            if (readResult.Outcome == FileByteReadOutcome.Empty)
+            {
+                ShowEditIssue(UiText.Get("WfInsertObject_ErrorEmptyFile"));
+                return false;
+            }
+
+            imageBytes = readResult.Bytes;
+            contentType = plan.ImageContentType;
+            size = DecodePictureSize(imageBytes);
+        }
+        else
+        {
+            if (!linkToFile)
+            {
+                try
+                {
+                    await using var stream = await file.OpenReadAsync();
+                    using var buffer = new MemoryStream();
+                    var chunk = new byte[81920];
+                    int count;
+                    while ((count = await stream.ReadAsync(chunk, cancellationToken)) > 0)
+                    {
+                        if (buffer.Length + count > PictureEmbeddedFile.MaxBytes)
+                        {
+                            ShowEditIssue(UiText.Get("WfInsertObject_EmbeddedTooLarge"));
+                            return false;
+                        }
+                        buffer.Write(chunk, 0, count);
+                    }
+                    embeddedFile = new PictureEmbeddedFile(plan.DisplayName, buffer.ToArray());
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    return false;
+                }
+                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+                {
+                    ShowEditIssue(UiText.Format("WfInsertObject_ErrorRead", ex.Message));
+                    return false;
+                }
+            }
+
+            imageBytes = RenderObjectIconPlaceholder(plan.DisplayName, plan.LinkToFile);
+            contentType = "image/png";
+            size = new PictureInsertionSize(ObjectIconWidth, ObjectIconHeight);
+        }
+
+        if (!canApply() || !IsPicturePickerTargetCurrent(target))
+            return false;
+
+        var anchor = target.Address;
+        var altText = plan.LinkToFile && plan.LinkPath is not null
+            ? UiText.Format("WfInsertObject_AltLinked", plan.LinkPath)
+            : UiText.Format("WfInsertObject_AltEmbedded", plan.DisplayName);
+        IWorkbookCommand command;
+        if (embeddedFile is not null)
+        {
+            var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
+                .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
+                    session.Workbook.GetSheet(id)!, new CellAddress(id, anchor.Row, anchor.Col),
+                    embeddedFile.FileName, path, embeddedFile.Bytes)).ToArray();
+            command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
+        }
+        else
+        {
+            command = PictureInsertionPlacementPlanner.CreateInsertObjectPictureCommand(
+                anchor, target.SheetIds, imageBytes, contentType, size, plan.DisplayName, altText,
+                plan.LinkToFile ? plan.LinkPath : null,
+                linkImage: plan.LinkToFile && plan.Rendering == InsertObjectRendering.EmbedImageAsPicture);
+        }
         var result = session.ExecuteReviewCommand(command);
         if (!result.Success)
         {
@@ -773,45 +885,71 @@ public sealed partial class MainWindow
         }
 
         ClearSelectedDrawingObject();
-        RefreshShell(UiText.Format("WfInsertObject_EmbeddedObjectStatus", file.Name));
+        RefreshShell(embeddedFile is not null
+            ? UiText.Format("WfInsertObject_EmbeddedStatus", plan.DisplayName)
+            : plan.Rendering == InsertObjectRendering.EmbedImageAsPicture
+                ? UiText.Format("WfInsertObject_StatusEmbedded", plan.DisplayName)
+                : UiText.Format("WfInsertObject_StatusPlaceholder", plan.DisplayName));
         return true;
+    }
+
+    private const double ObjectIconWidth = 160d;
+    private const double ObjectIconHeight = 120d;
+
+    /// <summary>
+    /// Renders a small document-icon-with-label PNG used as the placeholder for a non-image object. Drawn
+    /// with Avalonia so the placeholder is real picture content the existing drawing overlay paints.
+    /// </summary>
+    private static byte[] RenderObjectIconPlaceholder(string label, bool linked)
+    {
+        const int pixelWidth = (int)ObjectIconWidth;
+        const int pixelHeight = (int)ObjectIconHeight;
+        var pixelSize = new PixelSize(pixelWidth, pixelHeight);
+        using var target = new RenderTargetBitmap(pixelSize, new Vector(96, 96));
+        using (var ctx = target.CreateDrawingContext())
+        {
+            ctx.FillRectangle(Brushes.White, new Rect(0, 0, pixelWidth, pixelHeight));
+            ctx.DrawRectangle(null, new Pen(Brushes.Gray, 1), new Rect(0.5, 0.5, pixelWidth - 1, pixelHeight - 1));
+
+            // A simple "page with folded corner" glyph.
+            var pageFill = new SolidColorBrush(Color.FromRgb(0xE8, 0xEF, 0xF7));
+            var pageStroke = new Pen(new SolidColorBrush(Color.FromRgb(0x5B, 0x7A, 0xA6)), 1.5);
+            var page = new Rect(pixelWidth / 2.0 - 22, 14, 44, 56);
+            ctx.FillRectangle(pageFill, page);
+            ctx.DrawRectangle(null, pageStroke, page);
+            var foldStart = new Point(page.Right - 12, page.Top);
+            var fold = new PathGeometry();
+            using (var gctx = fold.Open())
+            {
+                gctx.BeginFigure(foldStart, isFilled: true);
+                gctx.LineTo(new Point(page.Right, page.Top + 12));
+                gctx.LineTo(new Point(page.Right - 12, page.Top + 12));
+                gctx.EndFigure(true);
+            }
+            ctx.DrawGeometry(new SolidColorBrush(Color.FromRgb(0xC6, 0xD6, 0xEA)), pageStroke, fold);
+
+            var caption = linked ? UiText.Format("WfInsertObject_IconLinkedCaption", label) : label;
+            var formatted = new FormattedText(
+                caption,
+                System.Globalization.CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight,
+                Typeface.Default,
+                11,
+                Brushes.Black)
+            {
+                TextAlignment = TextAlignment.Center,
+                MaxTextWidth = pixelWidth - 8,
+            };
+            ctx.DrawText(formatted, new Point(4, 78));
+        }
+
+        using var output = new MemoryStream();
+        target.Save(output);
+        return output.ToArray();
     }
 }
 
 public sealed partial class MainWindow
 {
-    private async Task InsertEmbeddedObjectAsync()
-    {
-        if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit() || !CanPickInsertObjectFile())
-            return;
-        using var lifetime = new InsertObjectPickerLifetime(this);
-        var anchor = _session.SelectedRange.Start;
-        var target = new PicturePickerTarget(_session, _session.ActiveSheet, anchor,
-            _session.GetCurrentGroupedEditSheetIds().ToArray(), lifetime);
-        using var file = await PickInsertObjectFileAsync(
-            AvaloniaFilePickerOpenRequest.FromFileTypes(UiText.Get("WfInsertObject_Title"), [AnyFileType]));
-        if (file is null || !IsPicturePickerTargetCurrent(target))
-            return;
-        var read = await FileByteReadWorkflow.ReadStreamAsync(file.OpenReadAsync, lifetime.Token);
-        if (!IsPicturePickerTargetCurrent(target) || read.Outcome == FileByteReadOutcome.Canceled)
-            return;
-        if (!read.IsReadable)
-        {
-            ShowEditIssue(UiText.Format("WfInsertObject_ErrorRead", read.FailureMessage));
-            return;
-        }
-        var commands = target.SheetIds.OrderBy(id => id == anchor.Sheet ? 0 : 1)
-            .Select(id => (IWorkbookCommand)EmbeddedObjectInsertion.Create(
-                target.Session.Workbook.GetSheet(id)!, new CellAddress(id, anchor.Row, anchor.Col),
-                file.Name, file.LocalPath ?? file.Name, read.Bytes)).ToArray();
-        IWorkbookCommand command = commands.Length == 1 ? commands[0] : new CompositeWorkbookCommand("Insert Object", commands);
-        var result = target.Session.ExecuteReviewCommand(command);
-        if (!result.Success)
-        {
-            ShowEditIssue(result.ErrorMessage ?? UiText.Get("WfInsertObject_ErrorGeneric"));
-            return;
-        }
-        ClearSelectedDrawingObject();
-        RefreshShell(UiText.Get("WfInsertObject_Title"));
-    }
+    private Task InsertEmbeddedObjectAsync() => ShowInsertObjectDialogAsync();
 }

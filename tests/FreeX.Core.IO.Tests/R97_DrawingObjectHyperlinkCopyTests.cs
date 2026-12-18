@@ -114,6 +114,108 @@ public sealed class R97_DrawingObjectHyperlinkCopyTests
 
     // ── Sibling object type: PICTURE. ──
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PictureEmbeddedFile_SurvivesNativeRoundTrip(bool empty)
+    {
+        var workbook = new Workbook("Embedded object");
+        var sheet = workbook.AddSheet("Sheet1");
+        var bytes = empty ? Array.Empty<byte>() : new byte[] { 0, 1, 2, 255 };
+        sheet.Pictures.Add(new PictureModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1), Kind = PictureKind.Image,
+            ImageBytes = [1, 2, 3], ContentType = "image/png",
+            EmbeddedFile = new PictureEmbeddedFile("report.pdf", bytes)
+        });
+        var adapter = new NativeJsonAdapter();
+        using var stream = new MemoryStream();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var file = adapter.Load(stream).GetSheetAt(0).Pictures.Single().EmbeddedFile;
+        file.Should().NotBeNull();
+        file!.FileName.Should().Be("report.pdf");
+        file.Bytes.Should().Equal(bytes);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PictureEmbeddedFile_SurvivesXlsxRoundTripAndDuplicate(bool empty)
+    {
+        var adapter = new XlsxFileAdapter();
+        var workbook = new Workbook("Embedded object");
+        var sheet = workbook.AddSheet("Sheet1");
+        var bytes = empty ? Array.Empty<byte>() : new byte[] { 0, 1, 2, 255 };
+        sheet.Pictures.Add(new PictureModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            Kind = PictureKind.Image,
+            ImageBytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII="),
+            ContentType = "image/png", Name = "Report", Width = 100, Height = 50,
+            IsDecorative = true, EmbeddedFile = new PictureEmbeddedFile("report.pdf", bytes)
+        });
+        using var package = new MemoryStream();
+        adapter.Save(workbook, package);
+        package.Position = 0;
+        using (var zip = new System.IO.Compression.ZipArchive(package, System.IO.Compression.ZipArchiveMode.Read, leaveOpen: true))
+        {
+            var drawingXml = string.Join("\n", zip.Entries.Where(e => e.FullName.StartsWith("xl/drawings/") && e.FullName.EndsWith(".xml"))
+                .Select(e => { using var reader = new StreamReader(e.Open()); return reader.ReadToEnd(); }));
+            drawingXml.Should().Contain("urn:freex:picture:embedded-file:v1");
+            zip.Entries.Should().Contain(e => e.FullName.EndsWith(".freexbin"));
+            var drawingEntry = zip.Entries.Single(e => e.FullName.StartsWith("xl/drawings/") && e.FullName.EndsWith(".xml"));
+            using var drawingStream = drawingEntry.Open();
+            var drawing = System.Xml.Linq.XDocument.Load(drawingStream);
+            var relEntry = zip.GetEntry(XlsxPackagePath.GetRelationshipPartPath(drawingEntry.FullName))!;
+            using var relStream = relEntry.Open();
+            var rels = System.Xml.Linq.XDocument.Load(relStream);
+            var targets = rels.Root!.Elements().ToDictionary(e => (string)e.Attribute("Id")!, e => (string)e.Attribute("Target")!);
+            var pic = drawing.Descendants(System.Xml.Linq.XName.Get("pic", "http://schemas.openxmlformats.org/drawingml/2006/spreadsheetDrawing")).Single();
+            XlsxPictureEmbeddedFile.Read(zip, drawingEntry.FullName, pic, targets).Should().NotBeNull();
+        }
+        package.Position = 0;
+        var loaded = adapter.Load(package);
+        var picture = loaded.GetSheetAt(0).Pictures.Should().ContainSingle().Subject;
+        picture.EmbeddedFile.Should().NotBeNull();
+        picture.EmbeddedFile!.FileName.Should().Be("report.pdf");
+        picture.EmbeddedFile.Bytes.Should().Equal(bytes);
+        picture.IsDecorative.Should().BeTrue();
+        new DuplicateSheetCommand(loaded.GetSheetAt(0).Id).Apply(new TestCommandContext(loaded)).Success.Should().BeTrue();
+        using var saved = new MemoryStream();
+        adapter.Save(loaded, saved);
+        saved.Position = 0;
+        var reopened = adapter.Load(saved);
+        reopened.Sheets.Should().HaveCount(2);
+        foreach (var copy in reopened.Sheets)
+            copy.Pictures.Single().EmbeddedFile!.Bytes.Should().Equal(bytes);
+    }
+
+    [Fact]
+    public void NewlyAuthoredPicture_ExternalFileLinkSurvivesXlsxRoundTrip()
+    {
+        var adapter = new XlsxFileAdapter();
+        var workbook = new Workbook("Linked object");
+        var sheet = workbook.AddSheet("Sheet1");
+        var target = Path.Combine(Path.GetTempPath(), "report.pdf");
+        sheet.Pictures.Add(new PictureModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            Kind = PictureKind.Image,
+            ImageBytes = Convert.FromBase64String("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aWQAAAAASUVORK5CYII="),
+            ContentType = "image/png",
+            Name = "Linked report",
+            Width = 100,
+            Height = 50,
+            Hyperlink = new DrawingObjectHyperlink(target, "External")
+        });
+        using var package = new MemoryStream();
+        adapter.Save(workbook, package);
+        package.Position = 0;
+        var picture = adapter.Load(package).GetSheetAt(0).Pictures.Should().ContainSingle().Subject;
+        picture.Hyperlink.Should().Be(new DrawingObjectHyperlink(target, "External"));
+    }
+
     [Fact]
     public void DuplicateSheet_Picture_CopyKeepsHyperlink()
     {

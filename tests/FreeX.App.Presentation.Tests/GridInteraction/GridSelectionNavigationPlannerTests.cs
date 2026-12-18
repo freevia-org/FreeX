@@ -7,6 +7,68 @@ namespace FreeX.App.Presentation.Tests.GridInteraction;
 public sealed class GridSelectionNavigationPlannerTests
 {
     [Fact]
+    public void ProtectedCycle_SkipsLockedCellsAndWrapsAcrossAreas()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Protected");
+        var first = Range(sheet, 1, 1, 1, 3);
+        var second = Range(sheet, 3, 1, 3, 2);
+        var a1 = first.Start;
+        var c1 = first.End;
+        var a3 = second.Start;
+        var unlocked = workbook.RegisterStyle(new CellStyle { Locked = false });
+        foreach (var address in new[] { a1, c1, a3 })
+            sheet.SetStyleOnly(address.Row, address.Col, unlocked);
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        GridRange[] areas = [first, second];
+
+        CellAddress? Next(CellAddress current, bool forward) =>
+            GridSelectionNavigationPlanner.PlanSelectableCycle(workbook, sheet, first, areas,
+                current, GridSelectionCycleKey.Tab, forward)?.Target;
+
+        Next(a1, true).Should().Be(c1);
+        Next(c1, true).Should().Be(a3);
+        Next(a3, true).Should().Be(a1);
+        Next(a1, false).Should().Be(a3);
+        Next(a3, false).Should().Be(c1);
+    }
+
+    [Fact]
+    public void ProtectedCycle_WholeColumnFindsSparseUnlockedCells()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Protected");
+        var range = Range(sheet, 1, 1, CellAddress.MaxRow, 1);
+        var first = new CellAddress(sheet.Id, 1, 1);
+        var last = new CellAddress(sheet.Id, CellAddress.MaxRow, 1);
+        var unlocked = workbook.RegisterStyle(new CellStyle { Locked = false });
+        sheet.SetStyleOnly(first.Row, first.Col, unlocked);
+        sheet.SetStyleOnly(last.Row, last.Col, unlocked);
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        GridSelectionNavigationPlanner.PlanSelectableCycle(workbook, sheet, range, null, first,
+            GridSelectionCycleKey.Enter, true)!.Value.Target.Should().Be(last);
+    }
+
+    [Fact]
+    public void ProtectedCycle_CompressedStyleRunsRespectTraversalOrder()
+    {
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Protected");
+        var unlocked = workbook.RegisterStyle(new CellStyle { Locked = false });
+        sheet.SetStyleOnlyRuns([new StyleOnlyRun(2, 2, 1000, unlocked), new StyleOnlyRun(3, 5, 5, unlocked)]);
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        var range = Range(sheet, 1, 1, 4, 1000);
+        var current = new CellAddress(sheet.Id, 2, 5);
+        GridSelectionNavigationPlanner.PlanSelectableCycle(workbook, sheet, range, null, current,
+            GridSelectionCycleKey.Enter, true)!.Value.Target.Should().Be(new CellAddress(sheet.Id, 3, 5));
+        GridSelectionNavigationPlanner.PlanSelectableCycle(workbook, sheet, range, null, current,
+            GridSelectionCycleKey.Enter, false)!.Value.Target.Should().Be(new CellAddress(sheet.Id, 2, 4));
+    }
+
+    [Fact]
     public void PlanCycle_TabAndEnter_AdvanceInTheirNativeTraversalOrder()
     {
         var sheet = CreateSheet();

@@ -13,7 +13,9 @@ public readonly record struct CfDataBarRenderInstruction(
     bool IsNegative = false,
     double AxisFraction = 0d,
     PresentationRgb? AxisColor = null,
-    PresentationRgb? BorderColor = null)
+    PresentationRgb? BorderColor = null,
+    bool IsRightToLeft = false,
+    bool ShowValue = true)
 {
     public double FractionWidth => EndFraction - StartFraction;
 }
@@ -55,7 +57,9 @@ public static class ConditionalFormatCellRenderPlanner
             bar.IsNegative,
             bar.AxisFraction,
             bar.AxisColor is { } axisColor ? PresentationRgb.FromRgbColor(axisColor) : null,
-            bar.BorderColor is { } borderColor ? PresentationRgb.FromRgbColor(borderColor) : null);
+            bar.BorderColor is { } borderColor ? PresentationRgb.FromRgbColor(borderColor) : null,
+            bar.IsRightToLeft,
+            bar.ShowValue);
     }
 
     public static CfDataBarRenderInstruction? PlanDataBar(
@@ -79,7 +83,12 @@ public static class ConditionalFormatCellRenderPlanner
             new RgbColor(resolved.FillColor.R, resolved.FillColor.G, resolved.FillColor.B),
             resolved.Gradient,
             resolved.Border,
-            resolved.ShowValue));
+            resolved.ShowValue,
+            resolved.IsNegative,
+            resolved.AxisFraction,
+            AxisColor: resolved.AxisColor is { } axis ? new RgbColor(axis.R, axis.G, axis.B) : null,
+            BorderColor: resolved.BorderColor is { } border ? new RgbColor(border.R, border.G, border.B) : null,
+            IsRightToLeft: resolved.IsRightToLeft));
     }
 
     public static CfIconRenderInstruction? PlanIcon(ConditionalFormatIcon? icon)

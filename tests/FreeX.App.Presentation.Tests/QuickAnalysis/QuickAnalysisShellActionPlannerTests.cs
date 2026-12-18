@@ -21,6 +21,21 @@ public sealed class QuickAnalysisShellActionPlannerTests
             new QuickAnalysisConditionalFormatDialogSeed(CfRuleType.CellValue, CfOperator.LessThan));
     }
 
+    [Theory]
+    [InlineData("format.databars", ConditionalFormatPreset.DataBar)]
+    [InlineData("format.colorscale", ConditionalFormatPreset.ColorScale)]
+    [InlineData("format.iconset", ConditionalFormatPreset.IconSet)]
+    public void Plan_DialogBackedQuickAnalysisPreset_AppliesImmediately(
+        string itemId,
+        ConditionalFormatPreset expectedPreset)
+    {
+        var action = Plan(itemId, QuickAnalysisShellCapabilities.DialogBacked);
+
+        action.Kind.Should().Be(QuickAnalysisShellActionKind.ApplyConditionalFormat);
+        action.ConditionalFormatPreset.Should().Be(expectedPreset);
+        action.ConditionalFormatDialog.Should().BeNull();
+    }
+
     [Fact]
     public void Plan_AvaloniaConditionalFormat_AppliesPresetIntent()
     {

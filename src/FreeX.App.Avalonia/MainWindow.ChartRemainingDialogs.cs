@@ -11,6 +11,9 @@ using Avalonia.Media;
 
 using Free.Shared.Shell.Avalonia;
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts;
+using FreeX.App.Services;
+using FreeX.Core.Calc;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
 
@@ -48,17 +51,28 @@ public sealed partial class MainWindow
         }
 
         var current = ChartComboPlanner.Read(chart);
-        var result = await ShowChartComboDialogAsync(current);
+        var readCell = ViewportService.CreateChartDataCellReader(_session.Workbook, chart);
+        ChartLayoutRequestBuilder.ChartCellValueAccessor accessor =
+            (uint row, uint col, out ScalarValue? raw, out double value, out string display) =>
+            {
+                (raw, display) = readCell(row, col);
+                value = raw is NumberValue number ? number.Value : 0;
+                return raw is not BlankValue;
+            };
+        var names = ChartLayoutRequestBuilder.TryResolveData(chart, accessor)?.Series
+            .ToDictionary(series => series.SeriesIndex, series => series.Name) ?? new Dictionary<int, string?>();
+        var overrides = ChartSeriesNameResolver.Create(_session.Workbook, chart);
+        var result = await ShowChartComboDialogAsync(current, index => overrides?.Invoke(index) ?? names.GetValueOrDefault(index));
         if (result is not { } edited)
             return;
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartComboPlanner.Plan(edited));
     }
 
-    private async Task<ChartComboInput?> ShowChartComboDialogAsync(ChartComboInput current)
+    private async Task<ChartComboInput?> ShowChartComboDialogAsync(ChartComboInput current, Func<int, string?> resolveName)
     {
         // One row per series: a label, a "Plot as line" checkbox and a "Secondary axis" checkbox. Series 0
         // is the base plot type (Excel anchors it) so its checkboxes are disabled.
@@ -94,20 +108,28 @@ public sealed partial class MainWindow
             AutomationProperties.SetAutomationId(secondaryCheck, $"ChartComboSecondaryCheck{series.SeriesIndex}");
             secondaryChecks.Add(secondaryCheck);
 
+            var name = resolveName(series.SeriesIndex);
+            var label = string.IsNullOrWhiteSpace(name)
+                ? string.Format(CultureInfo.CurrentCulture, UiText.Get("ChartCombo_SeriesRow"), series.SeriesIndex + 1)
+                : name;
+            var seriesLabel = new TextBlock
+            {
+                Text = label,
+                Width = 150,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+                FontSize = 12,
+                FontFamily = FormulaBarFontFamily,
+                VerticalAlignment = AvaloniaVerticalAlignment.Center,
+            };
+            ToolTip.SetTip(seriesLabel, label);
+
             rows.Children.Add(new StackPanel
             {
                 Orientation = Orientation.Horizontal,
                 Spacing = 12,
                 Children =
                 {
-                    new TextBlock
-                    {
-                        Text = string.Format(CultureInfo.CurrentCulture, UiText.Get("ChartCombo_SeriesRow"), series.SeriesIndex + 1),
-                        Width = 90,
-                        FontSize = 12,
-                        FontFamily = FormulaBarFontFamily,
-                        VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                    },
+                    seriesLabel,
                     lineCheck,
                     secondaryCheck,
                 },
@@ -115,6 +137,14 @@ public sealed partial class MainWindow
         }
 
         var dialog = NewChartDialog(UiText.Get("ChartCombo_Title"), "ChartComboDialog");
+        var seriesList = new ScrollViewer
+        {
+            Content = rows,
+            MaxHeight = 360,
+            VerticalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Auto,
+            HorizontalScrollBarVisibility = global::Avalonia.Controls.Primitives.ScrollBarVisibility.Disabled,
+        };
+        AutomationProperties.SetAutomationId(seriesList, "ChartComboSeriesList");
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartCombo");
         okButton.Click += (_, _) =>
@@ -141,7 +171,7 @@ public sealed partial class MainWindow
             Children =
             {
                 new TextBlock { Text = UiText.Get("ChartCombo_Instruction"), FontSize = 12, FontFamily = FormulaBarFontFamily },
-                rows,
+                seriesList,
                 buttonRow,
             },
         };
@@ -164,7 +194,7 @@ public sealed partial class MainWindow
         if (result is not { } edited)
             return;
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         var movePlan = ChartCommandWorkflowPlanner.PlanMoveCommand(
@@ -294,7 +324,7 @@ public sealed partial class MainWindow
             return;
         }
 
-        if (!TryGetSelectedChart(command, out chart))
+        if (!IsCurrentChartTarget(chart))
             return;
 
         ApplyChartLayout(command, chart, ChartAreaFormatPlanner.Plan(edited));

@@ -15,7 +15,7 @@ public sealed class PasteFormatsCommand : IWorkbookCommand, IEstimatesMemory
 
     private readonly SheetId _sheetId;
     private readonly IReadOnlyList<(CellAddress Address, StyleId StyleId)> _formats;
-    private List<(CellAddress Address, Cell? OldCell, StyleId? OldStyleOnly)>? _snapshot;
+    private List<(CellAddress Address, StyleId? OldCellStyle, StyleOnlyCellState StyleState)>? _snapshot;
 
     public string Label => _formats.Count == 1 ? "Paste Format" : $"Paste {_formats.Count} Formats";
 
@@ -39,9 +39,6 @@ public sealed class PasteFormatsCommand : IWorkbookCommand, IEstimatesMemory
 
         foreach (var (addr, styleId) in _formats)
         {
-            var oldCell = sheet.GetCell(addr)?.Clone();
-            _snapshot.Add((addr, oldCell, sheet.GetStyleOnly(addr.Row, addr.Col)));
-
             // A destination cell that is a non-anchor (hidden/covered) member of an existing
             // merged region must keep its own pre-merge style hidden, matching the guard
             // PasteCellsCommand/PasteSpecialCellsCommand already apply: only the merge's
@@ -51,9 +48,15 @@ public sealed class PasteFormatsCommand : IWorkbookCommand, IEstimatesMemory
             if (mergeRegion is { } region && !region.Start.Equals(addr))
                 continue;
 
-            var newCell = oldCell?.Clone() ?? Cell.FromValue(BlankValue.Instance);
-            newCell.StyleId = styleId;
-            sheet.SetCell(addr, newCell);
+            var cell = sheet.GetCell(addr);
+            _snapshot.Add((addr, cell?.StyleId, sheet.CaptureStyleOnlyState(addr.Row, addr.Col)));
+            if (cell is not null)
+                cell.StyleId = styleId;
+            else
+            {
+                sheet.SetStyleOnly(addr.Row, addr.Col, styleId);
+                sheet.ClearStyleOnlySource(addr.Row, addr.Col);
+            }
             affected.Add(addr);
         }
 
@@ -73,25 +76,13 @@ public sealed class PasteFormatsCommand : IWorkbookCommand, IEstimatesMemory
             return;
 
         var sheet = ctx.GetSheet(_sheetId);
-        foreach (var (addr, oldCell, oldStyleOnly) in _snapshot)
+        for (var index = _snapshot.Count - 1; index >= 0; index--)
         {
-            if (oldCell is null)
-            {
-                sheet.ClearCell(addr);
-                RestoreStyleOnly(sheet, addr, oldStyleOnly);
-            }
+            var (addr, oldCellStyle, styleState) = _snapshot[index];
+            if (oldCellStyle is { } style && sheet.GetCell(addr) is { } cell)
+                cell.StyleId = style;
             else
-            {
-                sheet.SetCell(addr, oldCell.Clone());
-            }
+                sheet.RestoreStyleOnlyState(addr.Row, addr.Col, styleState);
         }
-    }
-
-    private static void RestoreStyleOnly(Sheet sheet, CellAddress address, StyleId? styleId)
-    {
-        if (styleId.HasValue)
-            sheet.SetStyleOnly(address.Row, address.Col, styleId.Value);
-        else
-            sheet.ClearStyleOnly(address.Row, address.Col);
     }
 }

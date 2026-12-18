@@ -89,6 +89,16 @@ public sealed class PageLayoutCommandSession
             sheetId => PageLayoutRibbonCommandPlanner.BuildSetPrintAreaCommand(sheetId, range),
             PageLayoutStatusPlanner.PrintAreaSet);
 
+    public PageLayoutCommandExecutionPlan PlanSetPrintAreas(IReadOnlyList<GridRange> ranges)
+    {
+        ArgumentNullException.ThrowIfNull(ranges);
+        var snapshot = ranges.ToArray();
+        return PlanForTargets(
+            PageLayoutRibbonActionPlanner.PrintAreaCommandLabel,
+            sheetId => PageSetupCommandFactory.BuildPrintAreasCommand(sheetId, snapshot),
+            PageLayoutStatusPlanner.PrintAreaSet);
+    }
+
     public PageLayoutCommandExecutionPlan PlanClearPrintArea() =>
         PlanForTargets(
             PageLayoutRibbonActionPlanner.PrintAreaCommandLabel,

@@ -228,6 +228,42 @@ public sealed class WordArtRoundTripTests
 
     // ── XLSX adapter round-trip ────────────────────────────────────────────
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void WordArtWarpGuidesSurviveSaveAndReload(bool native)
+    {
+        var workbook = CreateWordArtWorkbook(true, "textInflate", new CellColor(255, 0, 0),
+            null, null, 0);
+        var shape = workbook.GetSheetAt(0).DrawingShapes.Should().ContainSingle().Subject;
+        shape.WarpAdjustValues = [new DrawingShapeAdjustValue("adj", "val 10000")];
+        using var stream = new MemoryStream();
+        if (native)
+        {
+            var adapter = new NativeJsonAdapter();
+            adapter.Save(workbook, stream);
+            stream.Position = 0;
+            adapter.Load(stream).GetSheetAt(0).DrawingShapes.Single().WarpAdjustValues.Should()
+                .Equal(shape.WarpAdjustValues!);
+        }
+        else
+        {
+            var adapter = new XlsxFileAdapter();
+            adapter.Save(workbook, stream);
+            stream.Position = 0;
+            using (var archive = new ZipArchive(stream, ZipArchiveMode.Read, leaveOpen: true))
+            {
+                var guide = LoadDrawingXml(archive).Descendants(DrawingNs + "prstTxWarp")
+                    .Single().Element(DrawingNs + "avLst")!.Element(DrawingNs + "gd")!;
+                guide.Attribute("name")!.Value.Should().Be("adj");
+                guide.Attribute("fmla")!.Value.Should().Be("val 10000");
+            }
+            stream.Position = 0;
+            adapter.Load(stream).GetSheetAt(0).DrawingShapes.Single().WarpAdjustValues.Should()
+                .Equal(shape.WarpAdjustValues!);
+        }
+    }
+
     [Fact]
     public void XlsxAdapter_RoundTrips_WordArt_TextOutline_WarpPreset()
     {

@@ -64,6 +64,28 @@ public sealed class R104_ChartSeriesNameOverridesSourceChangeClearTests
     }
 
     [Fact]
+    public void ChangeChartSourceCommand_ClearsAndRestoresCachedStockSource()
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var context = new TestCommandContext(workbook);
+        var original = GridRange.Parse("A1:F4", sheet.Id);
+        new AddChartCommand(sheet.Id, original, ChartType.Stock, "Stock").Apply(context);
+        var chart = sheet.Charts[0];
+        var cache = new List<ChartEmbeddedSeriesData> { new(0, "Peak", ["D1"], [15]) };
+        chart.EmbeddedSeriesData = cache;
+        chart.StockVolumeSeriesXml = "<ser />";
+
+        var command = new ChangeChartSourceCommand(sheet.Id, chart.Id, GridRange.Parse("A1:G5", sheet.Id));
+        command.Apply(context).Success.Should().BeTrue();
+        chart.EmbeddedSeriesData.Should().BeNull();
+        chart.StockVolumeSeriesXml.Should().BeNull();
+        command.Revert(context);
+        chart.EmbeddedSeriesData.Should().BeSameAs(cache);
+        chart.StockVolumeSeriesXml.Should().Be("<ser />");
+    }
+
+    [Fact]
     public void ChangeChartSourceCommand_NoRangeOrOrientationChange_LeavesSeriesNameOverridesIntact()
     {
         // No-regression sibling: when Apply is a no-op re-save of the SAME range/orientation (the

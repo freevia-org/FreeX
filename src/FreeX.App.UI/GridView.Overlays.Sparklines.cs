@@ -153,7 +153,8 @@ public partial class GridView
         Dictionary<CellColor, SolidColorBrush>? brushCache)
     {
         var consumer = new LineSparklineDrawingConsumer(dc, linePen);
-        SparklineLayoutPlanner.VisitLineLayout(values, rect, ref consumer, overrideMin, overrideMax, sparkline.RightToLeft);
+        SparklineLayoutPlanner.VisitLineLayout(values, rect, ref consumer, overrideMin, overrideMax, sparkline.RightToLeft,
+            sparkline.DisplayEmptyCellsAs == SparklineEmptyCellDisplay.Span);
 
         // Draw markers (line sparklines only).
         if (sparkline.ShowMarkers    || sparkline.ShowHighPoint   || sparkline.ShowLowPoint  ||

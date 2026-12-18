@@ -15,8 +15,11 @@ internal static class NativeJsonVisualDtoMapper
         IsLinkedToSourceRange = picture.IsLinkedToSourceRange,
         LinkedSourceRange = picture.LinkedSourceRange?.ToString(),
         LinkedSourceSheetName = picture.LinkedSourceSheetName,
+        LinkedImageTarget = picture.LinkedImageTarget,
         ImageBase64 = picture.ImageBytes is { Length: > 0 } bytes ? Convert.ToBase64String(bytes) : null,
         ContentType = picture.ContentType,
+        EmbeddedFileName = picture.EmbeddedFile?.FileName,
+        EmbeddedFileBase64 = picture.EmbeddedFile is { } file ? Convert.ToBase64String(file.Bytes) : null,
         Width = PositiveFiniteOrDefault(picture.Width, 240),
         Height = PositiveFiniteOrDefault(picture.Height, 140),
         LockAspectRatio = picture.LockAspectRatio,
@@ -81,8 +84,11 @@ internal static class NativeJsonVisualDtoMapper
                 IsLinkedToSourceRange = pictureDto.IsLinkedToSourceRange,
                 LinkedSourceRange = pictureDto.LinkedSourceRange is null ? null : GridRange.Parse(pictureDto.LinkedSourceRange, sheetId),
                 LinkedSourceSheetName = pictureDto.LinkedSourceSheetName,
+                LinkedImageTarget = pictureDto.LinkedImageTarget,
                 ImageBytes = string.IsNullOrEmpty(pictureDto.ImageBase64) ? null : Convert.FromBase64String(pictureDto.ImageBase64),
                 ContentType = pictureDto.ContentType,
+                EmbeddedFile = !string.IsNullOrEmpty(pictureDto.EmbeddedFileName) && pictureDto.EmbeddedFileBase64 is not null
+                    ? new PictureEmbeddedFile(pictureDto.EmbeddedFileName, Convert.FromBase64String(pictureDto.EmbeddedFileBase64)) : null,
                 Width = PositiveFiniteOrDefault(pictureDto.Width, 240),
                 Height = PositiveFiniteOrDefault(pictureDto.Height, 140),
                 LockAspectRatio = pictureDto.LockAspectRatio,
@@ -287,6 +293,7 @@ internal static class NativeJsonVisualDtoMapper
         IsWordArt = shape.IsWordArt,
         ShapeTextHasNoFill = shape.ShapeTextHasNoFill,
         WarpPreset = shape.WarpPreset,
+        WarpAdjustValues = shape.WarpAdjustValues,
         ShapeTextGradientEndColor = shape.ShapeTextGradientEndColor is { } gradEnd ? FormatColor(gradEnd) : null,
         ShapeTextGradientEndThemeColor = FromThemeColorReference(shape.ShapeTextGradientEndThemeColor),
         ShapeTextGradientAngle = shape.ShapeTextGradientAngle,
@@ -372,6 +379,7 @@ internal static class NativeJsonVisualDtoMapper
                 IsWordArt = shapeDto.IsWordArt,
                 ShapeTextHasNoFill = shapeDto.ShapeTextHasNoFill,
                 WarpPreset = shapeDto.WarpPreset,
+                WarpAdjustValues = shapeDto.WarpAdjustValues,
                 ShapeTextGradientEndColor = shapeDto.ShapeTextGradientEndColor is { } gradEnd ? ParseColor(gradEnd) : null,
                 ShapeTextGradientEndThemeColor = ToThemeColorReference(shapeDto.ShapeTextGradientEndThemeColor),
                 ShapeTextGradientAngle = shapeDto.ShapeTextGradientAngle,
@@ -444,7 +452,10 @@ internal class PictureDto
     public bool IsLinkedToSourceRange { get; set; }
     public string? LinkedSourceRange { get; set; }
     public string? LinkedSourceSheetName { get; set; }
+    public string? LinkedImageTarget { get; set; }
     public string? ImageBase64 { get; set; }
+    public string? EmbeddedFileName { get; set; }
+    public string? EmbeddedFileBase64 { get; set; }
     public string? ContentType { get; set; }
     public double Width { get; set; } = 240;
     public double Height { get; set; } = 140;
@@ -584,6 +595,7 @@ internal class DrawingShapeDto
     public bool IsWordArt { get; set; }
     public bool ShapeTextHasNoFill { get; set; }
     public string? WarpPreset { get; set; }
+    public IReadOnlyList<DrawingShapeAdjustValue>? WarpAdjustValues { get; set; }
     public string? ShapeTextGradientEndColor { get; set; }
     public ThemeColorReferenceDto? ShapeTextGradientEndThemeColor { get; set; }
     public long ShapeTextGradientAngle { get; set; } = 5400000;

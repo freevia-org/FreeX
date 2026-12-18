@@ -59,7 +59,10 @@ public sealed partial class ViewportService : IViewportService
         var effectiveFrozenRows = request.FrozenRowsOverride ?? sheet.FrozenRows;
         var effectiveFrozenCols = request.FrozenColsOverride ?? sheet.FrozenCols;
         var rowMetrics = BuildFrozenAwareRowMetrics(sheet, request.TopRow, request.AvailableHeight, effectiveFrozenRows);
-        var colMetrics = BuildFrozenAwareColMetrics(sheet, request.LeftCol, request.AvailableWidth, effectiveFrozenCols);
+        var columnScale = (request.ShowFormulasOverride ?? sheet.ShowFormulas) ? 2d : 1d;
+        var colMetrics = ScaleColumnMetrics(
+            BuildFrozenAwareColMetrics(sheet, request.LeftCol, request.AvailableWidth / columnScale, effectiveFrozenCols),
+            columnScale);
         var hasAnyCellComments = HasAnyCellComments(sheet);
         // R136-io-worksheet-props-col-row-default-style: a sheet can have NO legacy per-cell
         // style-only entries at all (HasStyleOnlyCells false) yet still need GetStyleOnly consulted
@@ -145,7 +148,7 @@ public sealed partial class ViewportService : IViewportService
                         sheetId,
                         rowMetric.Row,
                         colMetric.Col,
-                        EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, rowMetric.Row, colMetric.Col, colMetric.Width)),
+                        EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, rowMetric.Row, colMetric.Col, colMetric.Width, request.ShowFormulasOverride)),
                         request.IncludeFormulas,
                         request.ShowFormulasOverride,
                         cfContext,
@@ -172,7 +175,7 @@ public sealed partial class ViewportService : IViewportService
             ? BuildRowMetrics(sheet, 1, splitRow - 1, request.AvailableHeight)
             : [];
         var splitLeftColumns = effectiveSplitCol is { } splitColumn
-            ? BuildColMetrics(sheet, 1, splitColumn - 1, request.AvailableWidth)
+            ? ScaleColumnMetrics(BuildColMetrics(sheet, 1, splitColumn - 1, request.AvailableWidth / columnScale), columnScale)
             : [];
         // Excel's split model gives the bottom row-band (bottom-left + bottom-right) and the right
         // column-band (top-right + bottom-right) exactly ONE shared scrollbar each -- the same
@@ -182,7 +185,7 @@ public sealed partial class ViewportService : IViewportService
         // -- the previous SplitPaneOffsets.TopRightLeftCol/BottomLeftTopRow override let these two
         // panes desync permanently from the main pane, with no way to ever resync them).
         var topRightColumns = effectiveSplitCol.HasValue
-            ? BuildColMetrics(sheet, request.LeftCol, CellAddress.MaxCol, request.AvailableWidth)
+            ? ScaleColumnMetrics(BuildColMetrics(sheet, request.LeftCol, CellAddress.MaxCol, request.AvailableWidth / columnScale), columnScale)
             : colMetrics;
         var bottomLeftRows = effectiveSplitRow.HasValue
             ? BuildRowMetrics(sheet, request.TopRow, CellAddress.MaxRow, request.AvailableHeight)
@@ -203,7 +206,9 @@ public sealed partial class ViewportService : IViewportService
             : [];
 
         var drawingObjects = request.IncludeObjects && request.IncludeDrawingObjectBounds
-            ? BuildDrawingObjectBounds(sheet, workbook.Theme, rowMetrics, colMetrics)
+            ? BuildDrawingObjectBounds(sheet, workbook.Theme, rowMetrics, colMetrics,
+                request.IncludeIntersectingDrawingObjects, request.ShowFormulasOverride ?? sheet.ShowFormulas,
+                effectiveFrozenRows, effectiveFrozenCols, splitPanes)
             : [];
         // r199: this view's own Ctrl+8 state when the caller supplies one, else the shared field.
         var showOutlineSymbols = request.ShowOutlineSymbolsOverride ?? sheet.ShowOutlineSymbols;
@@ -236,10 +241,10 @@ public sealed partial class ViewportService : IViewportService
     /// formula-display setting, number format, conditional formatting, zero-display preference and
     /// other viewport display rules instead of rebuilding a partial DisplayCell in the host.
     /// </summary>
-    public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address)
+    public DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address, bool? showFormulasOverride = null)
     {
         var sheet = workbook.GetSheet(address.Sheet);
-        if (sheet is null || sheet.GetCell(address) is null)
+        if (sheet is null || (sheet.GetCell(address) is null && sheet.GetValue(address) is BlankValue))
             return null;
 
         var cfContext = BuildConditionalFormatContext(sheet, workbook);
@@ -257,7 +262,8 @@ public sealed partial class ViewportService : IViewportService
                 address.Sheet,
                 address.Row,
                 address.Col,
-                GetColumnWidthPixels(sheet, address.Col)));
+                GetColumnWidthPixels(sheet, address.Col) * ((showFormulasOverride ?? sheet.ShowFormulas) ? 2 : 1),
+                showFormulasOverride));
 
         AddDisplayCell(
             cells,
@@ -270,7 +276,7 @@ public sealed partial class ViewportService : IViewportService
             address.Col,
             targetWidthCharacters,
             includeFormulas: true,
-            showFormulasOverride: null,
+            showFormulasOverride: showFormulasOverride,
             cfContext,
             hasAnyCellComments,
             hasAnyStyleOnlyCells,
@@ -541,7 +547,7 @@ public sealed partial class ViewportService : IViewportService
         {
             if (!IsWithinVisibleColumnRange(colMetrics, col) ||
                 !IsWithinVisibleRowRange(rowMetrics, row) ||
-                !TryGetVisibleColumnTargetWidth(sheet, sheetId, row, colMetrics, col, out var targetWidthCharacters))
+                !TryGetVisibleColumnTargetWidth(sheet, sheetId, row, colMetrics, col, showFormulasOverride, out var targetWidthCharacters))
             {
                 continue;
             }
@@ -579,6 +585,27 @@ public sealed partial class ViewportService : IViewportService
                 hasConditionalDataBars,
                 hasAnyCellComments,
                 ref styleCache);
+        }
+
+        // Spill members live in a separate overlay and do not appear in the occupied-cell map.
+        // The sparse viewport path must project them as well as the dense path does.
+        if (sheet.HasSpillValues)
+        {
+            HashSet<(uint Row, uint Col)>? seen = null;
+            foreach (var address in sheet.EnumerateSpillTargetCells())
+            {
+                if (sheet.GetCell(address) is not null ||
+                    !IsVisibleMetricRow(rowMetrics, address.Row) ||
+                    sheet.IsRowEffectivelyHidden(address.Row) || sheet.IsColEffectivelyHidden(address.Col) ||
+                    !TryGetVisibleColumnTargetWidth(sheet, sheetId, address.Row, colMetrics, address.Col,
+                        showFormulasOverride, out var targetWidthCharacters))
+                    continue;
+
+                AddDisplayCell(cells, ref seen, false, workbook, sheet, sheetId,
+                    address.Row, address.Col, targetWidthCharacters, includeFormulas, showFormulasOverride,
+                    cfContext, hasAnyCellComments, false, hasConditionalStyles, hasConditionalIcons,
+                    hasConditionalDataBars, ref styleCache);
+            }
         }
     }
 
@@ -620,6 +647,7 @@ public sealed partial class ViewportService : IViewportService
         uint row,
         IReadOnlyList<ColMetric> colMetrics,
         uint col,
+        bool? showFormulasOverride,
         out int targetWidthCharacters)
     {
         targetWidthCharacters = 0;
@@ -634,7 +662,7 @@ public sealed partial class ViewportService : IViewportService
             var metric = colMetrics[mid];
             if (metric.Col == col)
             {
-                targetWidthCharacters = EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row, col, metric.Width));
+                targetWidthCharacters = EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row, col, metric.Width, showFormulasOverride));
                 return true;
             }
 
@@ -655,7 +683,7 @@ public sealed partial class ViewportService : IViewportService
     /// displayed value (see Sheet.Merges.cs), so non-anchor cells and unmerged cells keep using
     /// the single column's own width unchanged.
     /// </summary>
-    private static double GetMergeAwareTargetWidthPixels(Sheet sheet, SheetId sheetId, uint row, uint col, double anchorColumnWidthPixels)
+    private static double GetMergeAwareTargetWidthPixels(Sheet sheet, SheetId sheetId, uint row, uint col, double anchorColumnWidthPixels, bool? showFormulasOverride)
     {
         if (sheet.GetMergeRegion(new CellAddress(sheetId, row, col)) is not { } merge ||
             merge.Start.Row != row || merge.Start.Col != col ||
@@ -666,7 +694,7 @@ public sealed partial class ViewportService : IViewportService
 
         double total = 0;
         for (var c = merge.Start.Col; c <= merge.End.Col; c++)
-            total += GetColumnWidthPixels(sheet, c);
+            total += GetColumnWidthPixels(sheet, c) * ((showFormulasOverride ?? sheet.ShowFormulas) ? 2 : 1);
         return total;
     }
 
@@ -688,7 +716,8 @@ public sealed partial class ViewportService : IViewportService
         bool hasAnyCellComments,
         ref ViewportStyleCache styleCache)
     {
-        var style = styleCache.Get(workbook, cell.StyleId);
+        var styleId = sheet.GetEffectiveStyleId(row, col);
+        var style = styleCache.Get(workbook, styleId);
         ConditionalFormatIcon? cfIcon = null;
         ConditionalFormatDataBar? cfDataBar = null;
         var hasComment = false;
@@ -701,7 +730,7 @@ public sealed partial class ViewportService : IViewportService
                 cell.Value,
                 workbook,
                 cfContext,
-                cell.StyleId == StyleId.Default,
+                styleId == StyleId.Default,
                 hasConditionalStyles,
                 hasConditionalIcons,
                 hasConditionalDataBars,
@@ -728,7 +757,7 @@ public sealed partial class ViewportService : IViewportService
             cell.Value,
             displayText,
             includeFormulas ? cell.FormulaText : null,
-            cell.StyleId,
+            styleId,
             null,
             style,
             cfIcon,
@@ -853,12 +882,9 @@ public sealed partial class ViewportService : IViewportService
     private static CellStyle? GetRawCellStyleForBorderMigration(
         Workbook workbook, Sheet sheet, uint row, uint col, ref ViewportStyleCache styleCache)
     {
-        var cell = sheet.GetCell(row, col);
-        if (cell is not null)
-            return styleCache.Get(workbook, cell.StyleId);
-
-        var styleOnlyId = sheet.GetStyleOnly(row, col);
-        return styleOnlyId.HasValue ? styleCache.Get(workbook, styleOnlyId.Value) : null;
+        var styleId = sheet.GetEffectiveStyleId(row, col);
+        return styleId != StyleId.Default || sheet.GetCell(row, col) is not null || sheet.GetStyleOnly(row, col).HasValue
+            ? styleCache.Get(workbook, styleId) : null;
     }
 
     private struct ViewportStyleCache
@@ -949,13 +975,14 @@ public sealed partial class ViewportService : IViewportService
     /// </summary>
     public static Func<uint, uint, (ScalarValue Value, string DisplayText)> CreateChartDataCellReader(
         Workbook workbook,
-        ChartModel chart)
+        ChartModel chart,
+        bool includeHiddenCells = false)
     {
         ArgumentNullException.ThrowIfNull(workbook);
         ArgumentNullException.ThrowIfNull(chart);
 
         var sourceSheet = workbook.GetSheet(chart.DataRange.Start.Sheet);
-        var showHiddenData = chart.ShowDataInHiddenRowsAndColumns;
+        var showHiddenData = includeHiddenCells || chart.ShowDataInHiddenRowsAndColumns;
         var styleCache = new ViewportStyleCache();
         return (row, col) =>
         {
@@ -992,7 +1019,7 @@ public sealed partial class ViewportService : IViewportService
         Cell cell,
         ref ViewportStyleCache styleCache)
     {
-        var style = styleCache.Get(workbook, cell.StyleId);
+        var style = styleCache.Get(workbook, sourceSheet.GetEffectiveStyleId(row, col));
         var columnWidth = sourceSheet.ColumnWidths.GetValueOrDefault(col, sourceSheet.DefaultColumnWidth);
         return GetDisplayText(workbook, sourceSheet, cell, row, col, ref style,
             EstimateCharacterWidth(ColumnWidthToPixels(columnWidth)));
@@ -1060,8 +1087,18 @@ public sealed partial class ViewportService : IViewportService
                     var cell = sourceSheet.GetCell(row, col);
                     if (cell is null)
                     {
-                        chartCells.Add(new ChartDataCell(sourceSheet.Id, row, col, "", BlankValue.Instance));
-                        continue;
+                        var value = sourceSheet.GetValue(row, col);
+                        if (value is BlankValue)
+                        {
+                            chartCells.Add(new ChartDataCell(sourceSheet.Id, row, col, "", value));
+                            continue;
+                        }
+
+                        cell = new Cell
+                        {
+                            Value = value,
+                            StyleId = sourceSheet.GetStyleOnly(row, col) ?? StyleId.Default
+                        };
                     }
 
                     chartCells.Add(new ChartDataCell(
@@ -1116,15 +1153,15 @@ public sealed partial class ViewportService : IViewportService
         foreach (var row in topRows)
         {
             foreach (var column in leftColumns)
-                AddDisplayCell(cells, ref seen, dedupeCells, workbook, sheet, sheetId, row.Row, column.Col, EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row.Row, column.Col, column.Width)), includeFormulas, showFormulasOverride, cfContext, hasAnyCellComments, hasAnyStyleOnlyCells, hasConditionalStyles, hasConditionalIcons, hasConditionalDataBars, ref styleCache);
+                AddDisplayCell(cells, ref seen, dedupeCells, workbook, sheet, sheetId, row.Row, column.Col, EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row.Row, column.Col, column.Width, showFormulasOverride)), includeFormulas, showFormulasOverride, cfContext, hasAnyCellComments, hasAnyStyleOnlyCells, hasConditionalStyles, hasConditionalIcons, hasConditionalDataBars, ref styleCache);
             foreach (var column in topRightColumns)
-                AddDisplayCell(cells, ref seen, dedupeCells, workbook, sheet, sheetId, row.Row, column.Col, EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row.Row, column.Col, column.Width)), includeFormulas, showFormulasOverride, cfContext, hasAnyCellComments, hasAnyStyleOnlyCells, hasConditionalStyles, hasConditionalIcons, hasConditionalDataBars, ref styleCache);
+                AddDisplayCell(cells, ref seen, dedupeCells, workbook, sheet, sheetId, row.Row, column.Col, EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row.Row, column.Col, column.Width, showFormulasOverride)), includeFormulas, showFormulasOverride, cfContext, hasAnyCellComments, hasAnyStyleOnlyCells, hasConditionalStyles, hasConditionalIcons, hasConditionalDataBars, ref styleCache);
         }
 
         foreach (var row in bottomLeftRows)
         {
             foreach (var column in leftColumns)
-                AddDisplayCell(cells, ref seen, dedupeCells, workbook, sheet, sheetId, row.Row, column.Col, EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row.Row, column.Col, column.Width)), includeFormulas, showFormulasOverride, cfContext, hasAnyCellComments, hasAnyStyleOnlyCells, hasConditionalStyles, hasConditionalIcons, hasConditionalDataBars, ref styleCache);
+                AddDisplayCell(cells, ref seen, dedupeCells, workbook, sheet, sheetId, row.Row, column.Col, EstimateCharacterWidth(GetMergeAwareTargetWidthPixels(sheet, sheetId, row.Row, column.Col, column.Width, showFormulasOverride)), includeFormulas, showFormulasOverride, cfContext, hasAnyCellComments, hasAnyStyleOnlyCells, hasConditionalStyles, hasConditionalIcons, hasConditionalDataBars, ref styleCache);
         }
 
         return cells;
@@ -1192,6 +1229,17 @@ public sealed partial class ViewportService : IViewportService
         }
 
         var cell = sheet.GetCell(row, col);
+        if (cell is null && sheet.HasSpillValues && sheet.GetValue(row, col) is { } spillValue && spillValue is not BlankValue)
+        {
+            // Dynamic-array members have values in the spill overlay and no stored Cell.
+            // Project a temporary cell so formatting and conditional visuals use the same path
+            // as ordinary cells without materializing the spill in the worksheet model.
+            cell = new Cell
+            {
+                Value = spillValue,
+                StyleId = sheet.GetStyleOnly(row, col) ?? StyleId.Default
+            };
+        }
         if (cell is null)
         {
             if (!hasAnyStyleOnlyCells && !hasAnyCellComments && !hasConditionalStyles)
@@ -1580,7 +1628,7 @@ public sealed partial class ViewportService : IViewportService
     {
         var showFormulas = showFormulasOverride ?? sheet.ShowFormulas;
         if (showFormulas && cell.FormulaText is not null &&
-            !(sheet.IsProtected && IsEffectivelyHidden(workbook, sheet, cell, row, col)))
+            !(sheet.IsProtected && IsEffectivelyHidden(workbook, sheet, row, col)))
         {
             return "=" + cell.FormulaText;
         }
@@ -1659,11 +1707,9 @@ public sealed partial class ViewportService : IViewportService
     /// returns whether Format Cells &gt; Protection &gt; Hidden is set. Used to keep Show Formulas
     /// from disclosing formulas of Hidden cells while the sheet is protected (Excel parity).
     /// </summary>
-    private static bool IsEffectivelyHidden(Workbook workbook, Sheet sheet, Cell cell, uint row, uint col)
+    private static bool IsEffectivelyHidden(Workbook workbook, Sheet sheet, uint row, uint col)
     {
-        var styleId = cell.StyleId != StyleId.Default
-            ? cell.StyleId
-            : sheet.GetStyleOnly(row, col) ?? StyleId.Default;
+        var styleId = sheet.GetEffectiveStyleId(row, col);
         return workbook.GetStyle(styleId).Hidden;
     }
 

@@ -19,6 +19,7 @@ public sealed class WorkbookSessionFlashFillTests
         var result = session.FlashFillSelectedRange();
 
         result.Success.Should().BeTrue();
+        result.IsNoOp.Should().BeFalse();
         result.ErrorMessage.Should().BeNull();
         result.AffectedCells.Should().Equal(Address(sheet, 2, 2), Address(sheet, 3, 2));
         sheet.GetValue(2, 2).Should().Be(new TextValue("Jane"));
@@ -42,6 +43,7 @@ public sealed class WorkbookSessionFlashFillTests
         var result = session.FlashFillSelectedRange();
 
         result.Success.Should().BeTrue();
+        result.IsNoOp.Should().BeFalse();
         result.ErrorMessage.Should().BeNull();
         result.AffectedCells.Should().Equal(Address(sheet, 2, 2), Address(sheet, 3, 2));
         sheet.GetValue(2, 2).Should().Be(new TextValue("Jane"));
@@ -66,6 +68,7 @@ public sealed class WorkbookSessionFlashFillTests
         var result = session.FlashFillSelectedRange();
 
         result.Success.Should().BeTrue();
+        result.IsNoOp.Should().BeFalse();
         result.ErrorMessage.Should().BeNull();
         result.AffectedCells.Should().Equal(Address(sheet, 2, 2), Address(sheet, 3, 2));
         sheet.GetValue(2, 2).Should().Be(new TextValue("Jane"));
@@ -91,6 +94,7 @@ public sealed class WorkbookSessionFlashFillTests
         var result = session.FlashFillSelectedRange();
 
         result.Success.Should().BeTrue();
+        result.IsNoOp.Should().BeTrue();
         result.ErrorMessage.Should().BeNull();
         result.AffectedCells.Should().BeEmpty();
         sheet.GetValue(2, 2).Should().Be(new TextValue("Jane"));
@@ -116,6 +120,7 @@ public sealed class WorkbookSessionFlashFillTests
         var result = session.FlashFillSelectedRange();
 
         result.Success.Should().BeFalse();
+        result.Failure.Should().BeEquivalentTo(new WorkbookCellEditFailure(WorkbookCellEditFailureKind.FlashFillNoExamples));
         result.ErrorMessage.Should().Contain("No examples found");
         result.ErrorMessage.Should().NotContain("adjacent");
         result.AffectedCells.Should().BeEmpty();

@@ -73,7 +73,11 @@ public sealed class FreeXCleanupMED9Tests
     [Fact]
     public void YAxisDisplayUnit_Millions_DividesTickLabels()
     {
-        var chart = Chart(ChartType.Column, c => c.YAxisDisplayUnit = ChartAxisDisplayUnit.Millions);
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.YAxisDisplayUnit = ChartAxisDisplayUnit.Millions;
+            c.ShowYAxisDisplayUnitLabel = true;
+        });
         var request = Request(chart, ["A", "B"], [Series(0, "S1", 3_000_000, 6_000_000)]);
 
         var layout = ChartLayoutEngine.Layout(request);
@@ -91,6 +95,68 @@ public sealed class FreeXCleanupMED9Tests
 
         // The axis title gains Excel's display-units suffix so the scale is still communicated.
         valueAxis.Title.Should().Contain("Millions");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void YAxisDisplayUnit_CaptionFollowsVisibilityWithoutChangingScale(bool showCaption)
+    {
+        var chart = Chart(ChartType.Column, c =>
+        {
+            c.YAxisTitle = "Revenue";
+            c.YAxisDisplayUnit = ChartAxisDisplayUnit.Millions;
+            c.ShowYAxisDisplayUnitLabel = showCaption;
+        });
+        var request = Request(chart, ["A", "B"], [Series(0, "S1", 3_000_000, 6_000_000)]);
+
+        var axis = ChartLayoutEngine.Layout(request).ValueAxis!;
+
+        axis.Title.Should().Be(showCaption ? "Revenue (Millions)" : "Revenue");
+        axis.Ticks.Should().NotBeEmpty();
+        axis.Ticks.Should().OnlyContain(tick => !tick.Label.Contains("000000"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SecondaryDisplayUnit_CaptionUsesItsOwnVisibility(bool showCaption)
+    {
+        var chart = Chart(ChartType.Line, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+            c.SecondaryAxisTitle = "Margin";
+            c.SecondaryAxisDisplayUnit = ChartAxisDisplayUnit.Thousands;
+            c.ShowSecondaryAxisDisplayUnitLabel = showCaption;
+            c.ShowYAxisDisplayUnitLabel = !showCaption;
+        });
+        var request = Request(chart, ["A", "B"], [Series(0, "Primary", 1, 2), Series(1, "Secondary", 3000, 6000)]);
+
+        var axis = ChartLayoutEngine.Layout(request).SecondaryValueAxis!;
+
+        axis.Title.Should().Be(showCaption ? "Margin (Thousands)" : "Margin");
+        axis.Ticks.Should().OnlyContain(tick => !tick.Label.Contains("000"));
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void BarValueAxisDisplayUnit_CaptionUsesHorizontalVisibility(bool showCaption)
+    {
+        var chart = Chart(ChartType.Bar, c =>
+        {
+            c.XAxisTitle = "Revenue";
+            c.XAxisDisplayUnit = ChartAxisDisplayUnit.Millions;
+            c.ShowXAxisDisplayUnitLabel = showCaption;
+            c.ShowYAxisDisplayUnitLabel = !showCaption;
+        });
+        var request = Request(chart, ["A", "B"], [Series(0, "S1", 3_000_000, 6_000_000)]);
+
+        var axis = ChartLayoutEngine.Layout(request).ValueAxis!;
+
+        axis.Title.Should().Be(showCaption ? "Revenue (Millions)" : "Revenue");
+        axis.Ticks.Should().OnlyContain(tick => !tick.Label.Contains("000000"));
     }
 
     [Fact]

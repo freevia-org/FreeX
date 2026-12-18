@@ -58,6 +58,7 @@ public sealed partial class MainWindow
     // The rendered field rows and the row the move buttons act on.
     private readonly List<(Border Row, PivotFieldListItemModel Field)> _pivotPaneFieldRows = [];
     private PivotFieldListItemModel? _pivotPaneSelectedField;
+    private PivotTableModel? _pivotPaneSelectedOwner;
 
     private Control BuildPivotFieldPaneChrome()
     {
@@ -92,6 +93,7 @@ public sealed partial class MainWindow
                 _pivotPaneSignature = null;
                 _pivotPaneSearchText = string.Empty;
                 _pivotPaneSelectedField = null;
+                _pivotPaneSelectedOwner = null;
                 _pivotPaneFieldRows.Clear();
             }
 
@@ -100,6 +102,11 @@ public sealed partial class MainWindow
         }
 
         var headers = PivotSourceContext.ReadHeaders(_session.Workbook, pivot);
+        if (!ReferenceEquals(_pivotPaneSelectedOwner, pivot))
+        {
+            _pivotPaneSelectedField = null;
+            _pivotPaneSelectedOwner = null;
+        }
         var signature = BuildPivotPaneSignature(pivot);
         if (_pivotFieldPaneHost.IsVisible && signature == _pivotPaneSignature)
             return;
@@ -159,7 +166,7 @@ public sealed partial class MainWindow
         static string Axis(IEnumerable<PivotFieldModel> fields) =>
             string.Join(",", fields.Select(field => field.SourceFieldIndex));
 
-        var data = string.Join(",", pivot.DataFields.Select(field => $"{field.SourceFieldIndex}:{field.SummaryFunction}"));
+        var data = string.Join(",", pivot.DataFields.Select(field => $"{field.SourceFieldIndex}:{field.SummaryFunction}:{field.Name}"));
         var sorts = string.Join(",", pivot.Sorts.Select(sort => $"{sort.Target}:{sort.FieldIndex}:{sort.DataFieldIndex}:{sort.Direction}"));
         return string.Join(
             "|",
@@ -229,8 +236,17 @@ public sealed partial class MainWindow
             if (string.Equals(searchText, _pivotPaneSearchText, StringComparison.Ordinal))
                 return;
 
+            var hadFocus = searchBox.IsFocused;
+            var selectionStart = searchBox.SelectionStart;
+            var selectionEnd = searchBox.SelectionEnd;
             _pivotPaneSearchText = searchText;
             _pivotFieldPaneHost.Child = BuildPivotFieldPaneBody(pivot, headers);
+            if (hadFocus && _pivotFieldPaneSearchBox is { } replacement)
+            {
+                replacement.Focus();
+                replacement.SelectionStart = Math.Clamp(selectionStart, 0, searchText.Length);
+                replacement.SelectionEnd = Math.Clamp(selectionEnd, 0, searchText.Length);
+            }
         };
         AddGridChild(layout, searchBox, 2, 0);
 
@@ -506,7 +522,36 @@ public sealed partial class MainWindow
         };
         _pivotPaneFieldRows.Add((chip, field));
 
-        chip.PointerPressed += (_, _) => SelectPivotPaneField(field);
+        chip.GotFocus += (_, _) => SelectPivotPaneField(pivot, field);
+        chip.KeyDown += (_, e) =>
+        {
+            if (e.Handled || e.KeyModifiers != KeyModifiers.None)
+                return;
+
+            if (e.Key is Key.Up or Key.Down or Key.Home or Key.End)
+            {
+                var rows = _pivotPaneFieldRows.Where(item => item.Field.Bucket == field.Bucket).ToList();
+                var index = rows.FindIndex(item => ReferenceEquals(item.Row, chip));
+                if (index < 0)
+                    return;
+
+                var next = e.Key switch
+                {
+                    Key.Up => Math.Max(0, index - 1),
+                    Key.Down => Math.Min(rows.Count - 1, index + 1),
+                    Key.Home => 0,
+                    _ => rows.Count - 1,
+                };
+                rows[next].Row.Focus();
+                e.Handled = true;
+            }
+            else if (e.Key == Key.Space && isChecked is { } placed && ReferenceEquals(e.Source, chip))
+            {
+                TogglePivotAvailableField(pivot, headers, field, !placed);
+                e.Handled = true;
+            }
+        };
+        chip.PointerPressed += (_, _) => SelectPivotPaneField(pivot, field);
         chip.PointerPressed += (_, e) => BeginPivotFieldDrag(field, e);
         chip.PointerMoved += PivotFieldDrag_PointerMoved;
         chip.PointerReleased += (_, e) => CompletePivotFieldDrag(pivot, headers, e);
@@ -528,8 +573,9 @@ public sealed partial class MainWindow
     }
 
     // The selected row is the target of the move buttons, as the selected ListBox item is in WPF.
-    private void SelectPivotPaneField(PivotFieldListItemModel field)
+    private void SelectPivotPaneField(PivotTableModel pivot, PivotFieldListItemModel field)
     {
+        _pivotPaneSelectedOwner = pivot;
         _pivotPaneSelectedField = field;
         foreach (var (row, item) in _pivotPaneFieldRows)
             row.Background = item == field ? PivotFieldSelectedBackground : Brushes.Transparent;

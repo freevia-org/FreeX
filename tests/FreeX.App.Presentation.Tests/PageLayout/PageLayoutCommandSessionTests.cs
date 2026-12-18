@@ -51,6 +51,23 @@ public sealed class PageLayoutCommandSessionTests
     }
 
     [Fact]
+    public void PlanSetPrintAreas_RemapsEveryAreaForGroupedSheetsAndSnapshotsSelection()
+    {
+        var workbook = new Workbook("Book");
+        var source = workbook.AddSheet("Source");
+        var first = workbook.AddSheet("First");
+        var second = workbook.AddSheet("Second");
+        var areas = new List<GridRange> { Range(source.Id, 2, 3, 8, 6), Range(source.Id, 12, 2, 15, 4) };
+        var plan = new PageLayoutCommandSession([first.Id, second.Id]).PlanSetPrintAreas(areas);
+        areas.Clear();
+
+        plan.Command.Apply(new TestCommandContext(workbook)).Success.Should().BeTrue();
+        foreach (var sheet in new[] { first, second })
+            sheet.PrintAreas.Should().Equal(Range(sheet.Id, 2, 3, 8, 6), Range(sheet.Id, 12, 2, 15, 4));
+        plan.Status.Should().Be(PageLayoutStatusPlanner.PrintAreaSet);
+    }
+
+    [Fact]
     public void PlanPageBreakAction_PreservesPlannerStatusAndBatchesBreakSets()
     {
         var workbook = new Workbook("Book");

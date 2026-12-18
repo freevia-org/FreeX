@@ -170,11 +170,99 @@ public static partial class XlsxChartPartReader
         ChartModel chart)
     {
         var seriesList = allSeries as IReadOnlyList<XElement> ?? allSeries.ToList();
+        if (chart.Type is ChartType.Scatter or ChartType.Bubble && seriesList.Count > 0)
+        {
+            // Independent X/Y/size ranges cannot be reconstructed from their bounding rectangle.
+            // Keep ordinary contiguous sources live and retain every formula for other layouts.
+            var rows = chart.SeriesInRows;
+            var range = chart.DataRange;
+            var firstStrip = rows ? range.Start.Row : range.Start.Col;
+            var firstPoint = (rows ? range.Start.Col : range.Start.Row) + (chart.FirstRowIsHeader ? 1u : 0u);
+            var lastPoint = rows ? range.End.Col : range.End.Row;
+            var stride = chart.Type == ChartType.Bubble ? 2u : 1u;
+            bool Matches(XElement series, string container, uint strip)
+            {
+                var formula = XlsxChartSeriesRangeReader.ReadFirstFormula(series, container);
+                if (formula is null || !XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var actual))
+                    return false;
+                var start = rows ? new CellAddress(sheetId, strip, firstPoint) : new CellAddress(sheetId, firstPoint, strip);
+                var end = rows ? new CellAddress(sheetId, strip, lastPoint) : new CellAddress(sheetId, lastPoint, strip);
+                return actual.Start == start && actual.End == end;
+            }
+            var independent = chart.EmbeddedSeriesData is { Count: > 0 } ||
+                seriesList.Select((series, index) => (series, index)).Any(item =>
+                    !Matches(item.series, "xVal", firstStrip) ||
+                    !Matches(item.series, "yVal", firstStrip + 1 + (uint)item.index * stride) ||
+                    (stride == 2 && !Matches(item.series, "bubbleSize", firstStrip + 2 + (uint)item.index * stride)));
+            if (independent)
+            {
+                chart.EmbeddedSeriesData = XlsxChartSeriesRangeReader.ReadSeriesCache(seriesList, xy: true, bubble: stride == 2);
+                UseSnapshotForMixedSheetChart(chart, seriesList, sheetId, sheetNameResolver);
+                return;
+            }
+        }
+
         if (chart.EmbeddedSeriesData is { Count: > 0 }
             && XlsxChartSeriesRangeReader.MixesSheets(seriesList, sheetId, sheetNameResolver))
         {
             UseSnapshotForMixedSheetChart(chart, seriesList, sheetId, sheetNameResolver);
             return;
+        }
+
+        if (chart.Type is not (ChartType.Stock or ChartType.Scatter or ChartType.Bubble))
+        {
+            var horizontalValues = seriesList.Select(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val"))
+                .Where(formula => formula is not null)
+                .Select(formula => XlsxChartSeriesRangeReader.TryParseFormulaRange(formula!, sheetId, sheetNameResolver, out var range)
+                    ? (GridRange?)range : null)
+                .Where(range => range.HasValue).Select(range => range!.Value).ToArray();
+            var hasHorizontalValues = horizontalValues.Any(range => range.Start.Row == range.End.Row && range.Start.Col != range.End.Col);
+            var firstDataColumn = chart.DataRange.Start.Col + (chart.FirstRowIsHeader ? 1u : 0u);
+            var firstDataRow = chart.DataRange.Start.Row + (chart.FirstColIsCategories ? 1u : 0u);
+            var rowIndependent = chart.SeriesInRows && horizontalValues.Select((range, position) => (range, position)).Any(item =>
+                item.range.Start.Sheet != sheetId || item.range.Start.Row != firstDataRow + (uint)item.position ||
+                item.range.Start.Col != firstDataColumn || item.range.End.Col != chart.DataRange.End.Col);
+            var rowCategoriesIndependent = chart.SeriesInRows && chart.FirstColIsCategories && seriesList.Any(series =>
+                XlsxChartSeriesRangeReader.ReadFirstFormula(series, "cat") is { } formula &&
+                XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range) &&
+                (range.Start.Sheet != sheetId || range.Start.Row != chart.DataRange.Start.Row ||
+                 range.End.Row != range.Start.Row || range.Start.Col != firstDataColumn || range.End.Col != chart.DataRange.End.Col));
+            if (rowIndependent || rowCategoriesIndependent || (!chart.SeriesInRows && hasHorizontalValues))
+            {
+                var inRows = chart.SeriesInRows;
+                chart.EmbeddedSeriesData = XlsxChartSeriesRangeReader.ReadSeriesCache(seriesList);
+                UseSnapshotForMixedSheetChart(chart, seriesList, sheetId, sheetNameResolver);
+                chart.SeriesInRows = inRows;
+                return;
+            }
+        }
+
+        // A single rectangular source cannot represent series with different point extents.
+        // Preserve the original formulas for every series so the category range stays aligned.
+        if (!chart.SeriesInRows && chart.Type is not (ChartType.Stock or ChartType.Scatter or ChartType.Bubble))
+        {
+            var firstDataRow = chart.DataRange.Start.Row + (chart.FirstRowIsHeader ? 1u : 0u);
+            var independent = seriesList.Any(series => XlsxChartSeriesRangeReader.ReadFirstFormula(series, "val") is { } formula &&
+                XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range) &&
+                (range.Start.Sheet != sheetId || range.Start.Row != firstDataRow || range.End.Row != chart.DataRange.End.Row ||
+                 range.Start.Col != range.End.Col)) ||
+                chart.FirstColIsCategories && seriesList.Any(series =>
+                    XlsxChartSeriesRangeReader.ReadFirstFormula(series, "cat") is { } formula &&
+                    XlsxChartSeriesRangeReader.TryParseFormulaRange(formula, sheetId, sheetNameResolver, out var range) &&
+                    (range.Start.Sheet != sheetId || range.Start.Col != chart.DataRange.Start.Col ||
+                     range.Start.Row != firstDataRow || range.End.Row != chart.DataRange.End.Row || range.Start.Col != range.End.Col));
+            if (independent)
+            {
+                var firstColumn = chart.DataRange.Start.Col + (chart.FirstColIsCategories ? 1u : 0u);
+                if (chart.SeriesColumnMappings.Any(mapping => mapping.ValueColumn < firstColumn || mapping.ValueColumn > chart.DataRange.End.Col))
+                {
+                    chart.EmbeddedSeriesData = XlsxChartSeriesRangeReader.ReadSeriesCache(seriesList);
+                    UseSnapshotForMixedSheetChart(chart, seriesList, sheetId, sheetNameResolver);
+                }
+                else
+                    chart.VerbatimSeriesFormulas = XlsxChartSeriesRangeReader.CollectAllSeriesFormulas(seriesList, sheetId, sheetNameResolver);
+                return;
+            }
         }
 
         var verbatim = XlsxChartSeriesRangeReader.TryCollectVerbatimFormulas(seriesList, sheetId, sheetNameResolver);

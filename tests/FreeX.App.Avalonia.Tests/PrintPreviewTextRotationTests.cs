@@ -1,0 +1,89 @@
+extern alias ProductionAvalonia;
+
+using System.Reflection;
+using Avalonia;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using Avalonia.Media;
+using FreeX.App.Presentation.ConditionalFormatting;
+using FreeX.App.Presentation.PageLayout;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection("AvaloniaHeadless")]
+public sealed class PrintPreviewTextRotationTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task ShapePreview_PreservesUnderline(bool underline) => Session.Dispatch(() =>
+    {
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        var shape = new DrawingShapeModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            ShapeText = "Printed label",
+            ShapeTextUnderline = underline
+        };
+        var block = PageShapeLayoutPlanner.Build([shape], sheet, workbook.Theme, [1], [1], 0, 0,
+            new PrintGridMeasurement(0, 0, 100, 50)).Single();
+        Assert.Equal(underline, block.TextUnderline);
+        block = block with { TextFont = block.TextFont with { FontFamily = "Courier New" } };
+        var instruction = new PrintPreviewPaintInstruction { ShapeBlock = block, ShapeClip = block.BodyClip };
+        var canvas = new Canvas();
+        var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        main.GetMethod("AddPreviewShape", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, [canvas, instruction]);
+        var layer = Assert.Single(canvas.Children.OfType<Canvas>());
+        var frame = Assert.Single(layer.Children.OfType<Border>());
+        var text = Assert.IsType<TextBlock>(frame.Child);
+        Assert.Equal(underline, text.TextDecorations?.Any(d => d.Location == TextDecorationLocation.Underline) == true);
+        var family = (string)main.GetMethod("ResolvePreviewFontFamily", BindingFlags.NonPublic | BindingFlags.Static)!
+            .Invoke(null, ["Courier New", false, false])!;
+        Assert.Equal(new FontFamily(family), text.FontFamily);
+    }, CancellationToken.None);
+
+    [Fact]
+    public Task RotatedTextIsClippedAndHitTestedInItsOwnCoordinates() => Session.Dispatch(() =>
+    {
+        var main = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+        var canvasType = main.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!;
+        var canvas = (Canvas)Activator.CreateInstance(canvasType)!;
+        canvas.Width = 300;
+        canvas.Height = 300;
+        var font = new PageTextFont("Arial", 16, false, false, new PresentationRgb(0, 0, 0));
+        var instruction = PrintPreviewPaintInstruction.TextRun(new LayoutPoint(100, 100), 100,
+            "Rotated", font, PageTextAlignment.Left) with
+        {
+            Baseline = 115,
+            RotationDegrees = -45,
+            Clip = new LayoutRect(70, 70, 150, 150)
+        };
+        var render = main.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!;
+        render.Invoke(null, [canvas, new[] { instruction }, null]);
+        var window = new Window { Width = 300, Height = 300, Content = canvas };
+        window.Show();
+        window.Measure(new Size(300, 300));
+        window.Arrange(new Rect(0, 0, 300, 300));
+        try
+        {
+            var host = Assert.Single(canvas.Children.OfType<Canvas>());
+            Assert.NotNull(host.Clip);
+            var text = Assert.Single(host.Children.OfType<SelectableTextBlock>());
+            Assert.IsType<RotateTransform>(text.RenderTransform);
+            var point = text.TranslatePoint(new Point(2, 2), canvas);
+            Assert.NotNull(point);
+            var hit = canvasType.GetMethod("HitText", BindingFlags.NonPublic | BindingFlags.Instance)!;
+            Assert.NotNull(hit.Invoke(canvas, [point.Value, true]));
+        }
+        finally
+        {
+            window.Close();
+        }
+    }, CancellationToken.None);
+}

@@ -342,10 +342,7 @@ public static class CommandGuards
                 return true;
         }
 
-        var current = sheet.GetCell(address);
-        var styleId = current?.StyleId
-            ?? sheet.GetStyleOnly(address.Row, address.Col)
-            ?? StyleId.Default;
+        var styleId = sheet.GetEffectiveStyleId(address.Row, address.Col);
         var style = workbook.GetStyle(styleId);
         return !style.Locked;
     }
@@ -364,10 +361,7 @@ public static class CommandGuards
         if (!sheet.IsProtected)
             return true;
 
-        var current = sheet.GetCell(address);
-        var styleId = current?.StyleId
-            ?? sheet.GetStyleOnly(address.Row, address.Col)
-            ?? StyleId.Default;
+        var styleId = sheet.GetEffectiveStyleId(address.Row, address.Col);
         var style = workbook.GetStyle(styleId);
 
         return style.Locked

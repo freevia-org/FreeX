@@ -24,8 +24,13 @@ public sealed class XlsxChartXmlWriterSeriesDataPointTests
     private static readonly XNamespace ChartNs = "http://schemas.openxmlformats.org/drawingml/2006/chart";
     private static readonly XNamespace DrawingNs = "http://schemas.openxmlformats.org/drawingml/2006/main";
 
-    [Fact]
-    public void BarChart_PerPointFillColor_SurvivesSaveAndReload()
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Line)]
+    [InlineData(ChartType.ThreeDLine)]
+    [InlineData(ChartType.Radar)]
+    [InlineData(ChartType.Area)]
+    public void Chart_PerPointFillColor_SurvivesSaveAndReload(ChartType type)
     {
         var workbook = new Workbook("BarPointFillsWriteBack");
         var sheet = workbook.AddSheet("Data");
@@ -39,7 +44,7 @@ public sealed class XlsxChartXmlWriterSeriesDataPointTests
 
         sheet.Charts.Add(new ChartModel
         {
-            Type = ChartType.Column,
+            Type = type,
             DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 2)),
             FirstRowIsHeader = true,
             FirstColIsCategories = true,
@@ -61,6 +66,41 @@ public sealed class XlsxChartXmlWriterSeriesDataPointTests
         var reloaded = new XlsxFileAdapter().Load(stream).GetSheetAt(0).Charts.Should().ContainSingle().Subject;
         reloaded.PointFillColors.Should().ContainSingle(p => p.SeriesIndex == 0 && p.PointIndex == 2)
             .Which.FillColor.Should().Be(new CellColor(0xFF, 0x00, 0x00));
+    }
+
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void PointFillOpacity_SurvivesXlsxAndNativeRoundTrips(ChartType type)
+    {
+        var workbook = new Workbook("Point opacity");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Category"));
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Value"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = type,
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 2)),
+            FirstRowIsHeader = true,
+            FirstColIsCategories = true,
+            PointFillColors = [new ChartPointFillFormat(0, 0, new CellColor(200, 30, 40), FillAlpha: 0.4)],
+        });
+
+        var xlsx = SaveToBytes(workbook);
+        var alpha = LoadChartXml(xlsx).Descendants(ChartNs + "dPt")
+            .Descendants(DrawingNs + "alpha").Should().ContainSingle().Subject;
+        alpha.Attribute("val")!.Value.Should().Be("40000");
+        using var xlsxStream = new MemoryStream(xlsx, writable: false);
+        var reloaded = new XlsxFileAdapter().Load(xlsxStream);
+        reloaded.GetSheetAt(0).Charts.Single().PointFillColors.Single().FillAlpha.Should().Be(0.4);
+
+        using var nativeStream = new MemoryStream();
+        new NativeJsonAdapter().Save(reloaded, nativeStream);
+        nativeStream.Position = 0;
+        new NativeJsonAdapter().Load(nativeStream).GetSheetAt(0).Charts.Single()
+            .PointFillColors.Single().FillAlpha.Should().Be(0.4);
     }
 
     [Fact]

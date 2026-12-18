@@ -30,7 +30,7 @@ public sealed partial class MainWindow
         FormControlInteractionService.SyncControlsFromLinkedCells(sheet, _session.Workbook);
         FormControlListResolver.PopulateSelectedText(sheet, _session.Workbook);
 
-        var showHeadings = sheet.ShowHeadings;
+        var showHeadings = _session.IsShowingHeadings;
         var zoomFactor = GetActiveZoomFactor();
 
         foreach (var control in sheet.FormControls)
@@ -39,18 +39,35 @@ public sealed partial class MainWindow
                 continue;
             if (!FormControlRenderPlanner.TryCreateAnchorRange(control, out var anchor) || anchor is null)
                 continue;
-            if (!TryResolveAnchorBounds(viewport, anchor, showHeadings, zoomFactor, out var bounds))
-                continue;
 
-            var visual = new FormControlVisual(control, zoomFactor, OnFormControlClicked)
+            foreach (var (bounds, clip) in ResolveDrawingPaneBounds(sheet, viewport, anchor, showHeadings,
+                         zoomFactor, wholeCells: control.AnchorOffsets is null, minimumWidth: 1, minimumHeight: 1, showFormulas: _session.IsShowingFormulas))
             {
-                Width = Math.Max(1, bounds.Width),
-                Height = Math.Max(1, bounds.Height),
-            };
-            Canvas.SetLeft(visual, bounds.Left);
-            Canvas.SetTop(visual, bounds.Top);
-            overlay.Children.Add(visual);
+                var visual = new FormControlVisual(control, zoomFactor, OnFormControlClicked)
+                {
+                    Width = Math.Max(1, bounds.Width),
+                    Height = Math.Max(1, bounds.Height),
+                };
+                ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
+                Canvas.SetLeft(visual, bounds.Left);
+                Canvas.SetTop(visual, bounds.Top);
+                GetDrawingPaneLayer(overlay, viewport, clip, showHeadings, zoomFactor).Children.Add(visual);
+            }
         }
+    }
+
+    internal static bool TryResolveFormControlBounds(
+        Sheet sheet,
+        ViewportModel viewport,
+        FormControlModel control,
+        bool showHeadings,
+        double zoomFactor,
+        out (double Left, double Top, double Width, double Height) bounds)
+    {
+        bounds = default;
+        return FormControlRenderPlanner.TryCreateAnchorRange(control, out var anchor) && anchor is not null &&
+            TryResolveDrawingAnchorBounds(sheet, viewport, anchor, showHeadings, zoomFactor,
+                wholeCells: control.AnchorOffsets is null, minimumWidth: 1, minimumHeight: 1, out bounds);
     }
 
     /// <summary>

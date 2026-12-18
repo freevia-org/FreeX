@@ -7,6 +7,25 @@ namespace FreeX.Core.Model.Tests;
 public sealed class StyleOnlyUndoCommandTests
 {
     [Fact]
+    public void EditUndo_RestoresInheritedStyleWithoutCreatingCellOverride()
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var address = new CellAddress(sheet.Id, 2, 3);
+        var bold = workbook.RegisterStyle(new CellStyle { Bold = true });
+        var italic = workbook.RegisterStyle(new CellStyle { Italic = true });
+        sheet.RowStyles[2] = bold;
+        var context = new TestCommandContext(workbook);
+        var command = EditCellsCommand.ForValue(sheet.Id, address, new TextValue("typed"));
+        command.Apply(context).Success.Should().BeTrue();
+        command.Revert(context);
+        sheet.StyleOnlyCellCount.Should().Be(0);
+        sheet.GetStyleOnly(2, 3).Should().Be(bold);
+        sheet.RowStyles[2] = italic;
+        sheet.GetStyleOnly(2, 3).Should().Be(italic);
+    }
+
+    [Fact]
     public void EditCellsCommand_UndoRestoresStyleOnlyFormattingOnEmptyCell()
     {
         var wb = new Workbook("test");
@@ -64,8 +83,8 @@ public sealed class StyleOnlyUndoCommandTests
         var command = new PasteFormatsCommand(sheet.Id, [(address, newStyle)]);
 
         command.Apply(ctx).Success.Should().BeTrue();
-        sheet.GetCell(address)!.StyleId.Should().Be(newStyle);
-        sheet.GetStyleOnly(address.Row, address.Col).Should().BeNull();
+        sheet.GetCell(address).Should().BeNull();
+        sheet.GetStyleOnly(address.Row, address.Col).Should().Be(newStyle);
 
         command.Revert(ctx);
 

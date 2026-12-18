@@ -91,7 +91,7 @@ public sealed class QuickAnalysisSourceGuardTests
         avaloniaSource.Should().Contain("ShowEditIssue(exception.Message)");
         hostSource.Should().Contain("ShowCfDialog(dialogPlan.Title)");
         avaloniaSource.Should().Contain("dialogPlan.Title");
-        avaloniaSource.Should().Contain("CreateQuickAnalysisItemButton(flyout, item)");
+        avaloniaSource.Should().Contain("CreateQuickAnalysisItemButton(popup, item)");
         avaloniaSource.Should().Contain("ApplyQuickAnalysisItemAsync(item)");
         avaloniaSource.Replace("\r\n", "\n", StringComparison.Ordinal).Should().Contain(
             "var built = await ShowConditionalFormatRuleDialogAsync(dialogPlan.Title);");

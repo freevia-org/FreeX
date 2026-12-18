@@ -194,6 +194,52 @@ public sealed class MacOsParityDataHomeInsertFormulaDialogFeatureTests
     }
 
     [Fact]
+    public async Task SortOrientationChange_ResetsUnavailableKeyToDisplayedChoice()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var sheet = window.Session.ActiveSheet;
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 2));
+                var method = typeof(MainWindow).GetMethod("ShowSortInputDialogAsync",
+                    System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic,
+                    binder: null, types: [typeof(GridRange)], modifiers: null)!;
+                var task = (Task)method.Invoke(window, [range])!;
+                await DrainInputAsync();
+                var sort = window.OwnedWindows.OfType<Window>().Single();
+                async Task ChooseOrientation(bool leftToRight)
+                {
+                    Find<Button>(sort, "SortOptionsButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await DrainInputAsync();
+                    var options = window.OwnedWindows.OfType<Window>().Single(w => w != sort);
+                    Find<RadioButton>(options, leftToRight ? "SortOptionsLeftToRightRadio" : "SortOptionsTopToBottomRadio")
+                        .IsChecked = true;
+                    Find<Button>(options, "SortOptionsOkButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    await DrainInputAsync();
+                }
+
+                await ChooseOrientation(true);
+                Find<ComboBox>(sort, "SortLevel1ColumnBox").SelectedIndex = 4;
+                await ChooseOrientation(false);
+                Find<ComboBox>(sort, "SortLevel1ColumnBox").SelectedIndex.Should().Be(0);
+                Find<Button>(sort, "SortOkButton").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                await CompleteAsync(task);
+                var result = task.GetType().GetProperty("Result")!.GetValue(task)!;
+                var levels = (IReadOnlyList<SortDialogLevel>)result.GetType().GetProperty("Levels")!.GetValue(result)!;
+                levels.Single().ColumnOffset.Should().Be(0);
+            }
+            finally
+            {
+                CloseAll(window);
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SortOptions_FirstKeySortOrder_IsEditableAndRoundTripsATypedCustomList()
     {
         SortDialogOptions? result = null;

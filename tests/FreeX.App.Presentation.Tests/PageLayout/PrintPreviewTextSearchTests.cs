@@ -7,6 +7,30 @@ namespace FreeX.App.Presentation.Tests.PageLayout;
 public sealed class PrintPreviewTextSearchTests
 {
     [Fact]
+    public void Find_OnlyMatchesSourceTextRepresentedByRunsOnTheCurrentPage()
+    {
+        const string source = "hidden alpha beta omitted gamma tail";
+        var firstPage = new PrintPreviewPagePainting(1, default,
+        [
+            Text("alpha") with { TextSource = new(0, source, 7) },
+            Text("beta") with { TextSource = new(0, source, 13) },
+        ]);
+        var secondPage = new PrintPreviewPagePainting(2, default,
+        [
+            Text("gamma") with { TextSource = new(0, source, 26) },
+        ]);
+        PrintPreviewPagePainting Build(int page) => page == 0 ? firstPage : secondPage;
+
+        PrintPreviewTextSearch.Find(2, 0, Build, "hidden", null, false).Should().BeNull();
+        PrintPreviewTextSearch.Find(2, 0, Build, "omitted", null, false).Should().BeNull();
+        PrintPreviewTextSearch.Find(2, 0, Build, "beta omitted gamma", null, false).Should().BeNull();
+        PrintPreviewTextSearch.Find(2, 0, Build, "gamma", null, false)
+            .Should().Be(new PrintPreviewTextMatch(1, 0, 0, 5));
+        PrintPreviewTextSearch.Find(2, 0, Build, "alpha beta", null, false)
+            .Should().Be(new PrintPreviewTextMatch(0, 0, 0, 10) { EndInstructionIndex = 1, EndOffset = 4 });
+    }
+
+    [Fact]
     public void Find_MatchesOriginalUtf16SpanAndIgnoresOtherPaintKinds()
     {
         var painting = new PrintPreviewPagePainting(1, default,
@@ -194,6 +218,29 @@ public sealed class PrintPreviewTextSearchTests
             .Should().Be(first);
         PrintPreviewTextSearch.Find(1, 0, _ => painting, "cat", null, backward: false)
             .Should().Be(new PrintPreviewTextMatch(0, 0, 3, 3), "without the option a hit inside a word counts");
+    }
+
+    [Fact]
+    public void Find_RichTextSpansShareSearchAndCursorAcrossFormattingAndWrappedSpaces()
+    {
+        const string text = "Café au lait café";
+        var painting = new PrintPreviewPagePainting(1, default,
+        [
+            Text("Café") with { TextSource = new(0, text, 0) },
+            Text("") with { Kind = PrintPreviewPaintKind.Line },
+            Text(" au") with { TextSource = new(0, text, 4) },
+            Text("lait café") with { TextSource = new(0, text, 8) },
+            Text("other") with { TextSource = new(4, "other", 0) }
+        ]);
+        var first = PrintPreviewTextSearch.Find(1, 0, _ => painting, "cafe au lait", null, false);
+        first.Should().Be(new PrintPreviewTextMatch(0, 0, 0, 12) { EndInstructionIndex = 3, EndOffset = 4 });
+        PrintPreviewTextSearch.Find(1, 0, _ => painting, "cafe au lait", first, false).Should().Be(first);
+        var cafe = PrintPreviewTextSearch.Find(1, 0, _ => painting, "cafe", null, false);
+        PrintPreviewTextSearch.Find(1, 0, _ => painting, "cafe", cafe, false)
+            .Should().Be(new PrintPreviewTextMatch(0, 3, 5, 4));
+        PrintPreviewTextSearch.Find(1, 0, _ => painting, "cafe", cafe, true)
+            .Should().Be(new PrintPreviewTextMatch(0, 3, 5, 4));
+        PrintPreviewTextSearch.Find(1, 0, _ => painting, "caféother", null, false).Should().BeNull();
     }
 
     private static PrintPreviewPagePainting Page(int number, params string[] runs) =>

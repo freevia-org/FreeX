@@ -1,4 +1,8 @@
+using Avalonia;
 using Avalonia.Controls;
+using Avalonia.Input;
+using Avalonia.Interactivity;
+using Avalonia.Threading;
 using Avalonia.VisualTree;
 
 using FreeX.App.Presentation.Shell;
@@ -7,6 +11,50 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private TextBox? _nativeEditMenuObservedEditor;
+
+    private void ScheduleNativeEditMenuRefresh() =>
+        Dispatcher.UIThread.Post(() =>
+        {
+            // Restore the workbook command state first, then apply any text-editor override.
+            // Focus changes don't necessarily redraw the worksheet shell, so without this step
+            // native menu items can retain the prior editor's enabled state.
+            ApplyNativeMenuAvailability(!_isOpening && !_isSaving);
+            RefreshNativeTextEditMenuAvailability();
+        }, DispatcherPriority.Input);
+
+    private void ObserveNativeEditMenuEditor(TextBox? editor)
+    {
+        if (ReferenceEquals(editor, _nativeEditMenuObservedEditor))
+            return;
+
+        if (_nativeEditMenuObservedEditor is { } previous)
+            previous.PropertyChanged -= NativeEditMenuEditor_PropertyChanged;
+
+        _nativeEditMenuObservedEditor = editor;
+        if (editor is not null)
+            editor.PropertyChanged += NativeEditMenuEditor_PropertyChanged;
+    }
+
+    private void NativeEditMenuEditor_PropertyChanged(object? sender, AvaloniaPropertyChangedEventArgs args)
+    {
+        if (args.Property != TextBox.SelectionStartProperty &&
+            args.Property != TextBox.SelectionEndProperty &&
+            args.Property != TextBox.TextProperty &&
+            args.Property != TextBox.IsReadOnlyProperty &&
+            args.Property != TextBox.CanCopyProperty &&
+            args.Property != TextBox.CanCutProperty &&
+            args.Property != TextBox.CanPasteProperty &&
+            args.Property != TextBox.CanUndoProperty &&
+            args.Property != TextBox.CanRedoProperty &&
+            args.Property != InputElement.IsEnabledProperty)
+        {
+            return;
+        }
+
+        RefreshNativeTextEditMenuAvailability();
+    }
+
     // Native menu accelerators are dispatched independently of TextBox's routed key handling.
     // Resolve the editor before entering any workbook command: committing a formula edit just to
     // copy its selected text would change both the workbook and the clipboard unexpectedly.
@@ -81,7 +129,9 @@ public sealed partial class MainWindow
 
     internal void RefreshNativeTextEditMenuAvailability()
     {
-        if (GetNativeTextEditMenuTarget() is not { } editor)
+        var editor = GetNativeTextEditMenuTarget();
+        ObserveNativeEditMenuEditor(editor);
+        if (editor is null)
         {
             if (IsNativeEditMenuFocusedInOwnedDialog())
             {

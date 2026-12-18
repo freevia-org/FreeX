@@ -38,13 +38,10 @@ public readonly record struct ConditionalFormatCellPlan(
 /// </summary>
 public sealed class ConditionalFormatRenderEvaluator
 {
-    private const long DenseScanLimit = 10_000;
-
     private readonly Sheet _sheet;
     private readonly Workbook _workbook;
     private readonly IReadOnlyList<ConditionalFormat> _rulesByPriority;
-    private readonly Dictionary<ConditionalFormat, ConditionalFormatStatistics> _statisticsCache =
-        new(ReferenceEqualityComparer.Instance);
+    private readonly bool _hasDataBars;
 
     // Backs Formula/Top10/Duplicate/Unique/text/date/blank/error rule evaluation: these delegate to
     // ViewportConditionalFormatEvaluator.MatchesRuleCondition (the same condition logic the screen
@@ -61,6 +58,7 @@ public sealed class ConditionalFormatRenderEvaluator
         _sheet = sheet;
         _workbook = workbook;
         _rulesByPriority = OrderRulesByPriority(sheet.ConditionalFormats);
+        _hasDataBars = _rulesByPriority.Any(rule => rule.RuleType == CfRuleType.DataBar);
         _cfContext = ViewportConditionalFormatEvaluator.BuildContext(sheet, workbook);
     }
 
@@ -76,8 +74,10 @@ public sealed class ConditionalFormatRenderEvaluator
         ArgumentNullException.ThrowIfNull(value);
 
         ConditionalFormatStylePlan? style = null;
-        DataBarLayout? dataBar = null;
-        IconSetResult? iconSet = null;
+        var dataBar = _hasDataBars ? ToDataBarLayout(ViewportConditionalFormatEvaluator.EvaluateDataBar(
+            _sheet, address, value, _workbook, _cfContext, ViewportService.MatchesFormula)) : null;
+        var iconSet = _cfContext.IconRulesByPriority.Count > 0 ? ToIconSetResult(ViewportService.EvaluateConditionalIcon(
+            _sheet, address, value, _workbook, _cfContext)) : null;
 
         // Bold/Italic/Underline use "first (highest-priority) rule that explicitly decided this
         // attribute wins" -- the same tri-state semantics ViewportConditionalFormatEvaluator.
@@ -96,21 +96,23 @@ public sealed class ConditionalFormatRenderEvaluator
             if (!rule.Contains(address))
                 continue;
 
-            var conditionMet = EvaluateRule(
-                rule, address, value, out var ruleStyle, out var ruleDataBar, out var ruleIconSet,
-                out var ruleDecidedBold, out var ruleDecidedItalic, out var ruleDecidedUnderline);
+            var conditionMet = ViewportConditionalFormatEvaluator.MatchesRuleCondition(
+                rule, _sheet, address, value, _workbook, _cfContext, ViewportService.MatchesFormula,
+                out var colorScaleStyle);
+            if (!conditionMet)
+                continue;
 
-            if (ruleStyle is { } matchedStyle)
-                style = style is { } accumulated ? StackStyle(accumulated, matchedStyle) : matchedStyle;
-            decidedBold ??= ruleDecidedBold;
-            decidedItalic ??= ruleDecidedItalic;
-            decidedUnderline ??= ruleDecidedUnderline;
-            if (dataBar is null && ruleDataBar is { } matchedDataBar)
-                dataBar = matchedDataBar;
-            if (iconSet is null && ruleIconSet is { } matchedIconSet)
-                iconSet = matchedIconSet;
+            var matchedStyle = rule.RuleType == CfRuleType.ColorScale ? colorScaleStyle : rule.FormatIfTrue;
+            if (matchedStyle is not null)
+            {
+                var plan = ExtractStyle(matchedStyle, out var ruleBold, out var ruleItalic, out var ruleUnderline);
+                style = style is { } accumulated ? StackStyle(accumulated, plan) : plan;
+                decidedBold ??= ruleBold;
+                decidedItalic ??= ruleItalic;
+                decidedUnderline ??= ruleUnderline;
+            }
 
-            if (conditionMet && rule.StopIfTrue)
+            if (rule.StopIfTrue)
                 break;
         }
 
@@ -132,167 +134,16 @@ public sealed class ConditionalFormatRenderEvaluator
         return new ConditionalFormatCellPlan(style, dataBar, iconSet);
     }
 
-    private bool EvaluateRule(
-        ConditionalFormat rule,
-        CellAddress address,
-        ScalarValue value,
-        out ConditionalFormatStylePlan? style,
-        out DataBarLayout? dataBar,
-        out IconSetResult? iconSet,
-        out bool? decidedBold,
-        out bool? decidedItalic,
-        out bool? decidedUnderline)
-    {
-        style = null;
-        dataBar = null;
-        iconSet = null;
-        decidedBold = null;
-        decidedItalic = null;
-        decidedUnderline = null;
+    private static DataBarLayout? ToDataBarLayout(ConditionalFormatDataBar? bar) =>
+        bar is { } b ? new DataBarLayout(
+            b.StartFraction, b.EndFraction, b.AxisFraction, b.IsNegative,
+            PresentationRgb.FromRgbColor(b.FillColor), b.Gradient, b.Border, b.ShowValue,
+            b.AxisColor is { } axis ? PresentationRgb.FromRgbColor(axis) : null,
+            b.BorderColor is { } border ? PresentationRgb.FromRgbColor(border) : null,
+            b.IsRightToLeft) : null;
 
-        switch (rule.RuleType)
-        {
-            case CfRuleType.ColorScale:
-            {
-                if (!TryGetNumeric(value, out var numeric))
-                    return false;
-
-                var scale = ConditionalFormatEvaluator.EvaluateColorScale(rule, numeric, GetStatistics(rule));
-                if (scale is null)
-                    return false;
-
-                style = new ConditionalFormatStylePlan(
-                    scale.Value.Fill.ToCellColor(),
-                    null,
-                    false,
-                    false,
-                    false,
-                    null,
-                    default,
-                    default,
-                    default,
-                    default);
-                return true;
-            }
-            case CfRuleType.CellValue:
-            {
-                if (!TryGetNumeric(value, out var numeric) ||
-                    !ConditionalFormatEvaluator.MatchesCellValueNumeric(rule, numeric))
-                {
-                    return false;
-                }
-
-                if (rule.FormatIfTrue is { } formatIfTrue)
-                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline);
-                return true;
-            }
-            case CfRuleType.AboveAverage:
-            {
-                if (!TryGetNumeric(value, out var numeric) ||
-                    !ConditionalFormatEvaluator.MatchesAboveBelowAverage(rule, numeric, GetStatistics(rule)))
-                {
-                    return false;
-                }
-
-                if (rule.FormatIfTrue is { } formatIfTrue)
-                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline);
-                return true;
-            }
-            case CfRuleType.DataBar:
-            {
-                if (!TryGetNumeric(value, out var numeric))
-                    return false;
-
-                // A finite numeric value matches even when invalid thresholds produce no bar. This
-                // matters for StopIfTrue and mirrors the interactive evaluator.
-                dataBar = ConditionalFormatEvaluator.EvaluateDataBar(rule, numeric, GetStatistics(rule));
-                return true;
-            }
-            case CfRuleType.IconSet:
-            {
-                if (!TryGetNumeric(value, out var numeric))
-                    return false;
-
-                iconSet = ConditionalFormatEvaluator.EvaluateIconSet(rule, numeric, GetStatistics(rule));
-                return true;
-            }
-            // Formula, Top10, Duplicate/Unique Values, the four text rules, DateOccurring, and
-            // Blanks/Errors/NoBlanks/NoErrors are all style-only (never icon set or data bar) rule
-            // types. Rather than re-implementing their condition logic a second time here (which
-            // previously fell into the `default: return false` branch below and silently dropped
-            // these rule types from print/PDF), delegate the match to the same
-            // ViewportConditionalFormatEvaluator.MatchesRuleCondition the screen renderer uses --
-            // including its Formula-rule matcher (ViewportService.MatchesFormula) -- so print/PDF
-            // and the on-screen grid can never drift apart on what these rules match.
-            case CfRuleType.Formula:
-            case CfRuleType.Top10:
-            case CfRuleType.DuplicateValues:
-            case CfRuleType.UniqueValues:
-            case CfRuleType.ContainsText:
-            case CfRuleType.NotContainsText:
-            case CfRuleType.BeginsWith:
-            case CfRuleType.EndsWith:
-            case CfRuleType.DateOccurring:
-            case CfRuleType.Blanks:
-            case CfRuleType.NoBlanks:
-            case CfRuleType.Errors:
-            case CfRuleType.NoErrors:
-            {
-                var matched = ViewportConditionalFormatEvaluator.MatchesRuleCondition(
-                    rule, _sheet, address, value, _workbook, _cfContext, ViewportService.MatchesFormula, out _);
-                if (!matched)
-                    return false;
-
-                if (rule.FormatIfTrue is { } formatIfTrue)
-                    style = ExtractStyle(formatIfTrue, out decidedBold, out decidedItalic, out decidedUnderline);
-                return true;
-            }
-            default:
-                return false;
-        }
-    }
-
-    private ConditionalFormatStatistics GetStatistics(ConditionalFormat rule)
-    {
-        if (_statisticsCache.TryGetValue(rule, out var cached))
-            return cached;
-
-        var statistics = ConditionalFormatStatistics.FromValues(EnumerateNumericValues(rule));
-        _statisticsCache[rule] = statistics;
-        return statistics;
-    }
-
-    private IEnumerable<double> EnumerateNumericValues(ConditionalFormat rule)
-    {
-        var ranges = rule.AllRanges.ToList();
-        var seen = ranges.Count > 1 ? new HashSet<CellAddress>() : null;
-
-        foreach (var range in ranges)
-        {
-            if (range.CellCount <= DenseScanLimit)
-            {
-                foreach (var address in range.AllCells())
-                {
-                    if (seen is not null && !seen.Add(address))
-                        continue;
-                    if (TryGetNumeric(_sheet.GetValue(address), out var numeric))
-                        yield return numeric;
-                }
-
-                continue;
-            }
-
-            foreach (var (address, cell) in _sheet.EnumerateCells())
-            {
-                if (!range.Contains(address))
-                    continue;
-                if (seen is not null && !seen.Add(address))
-                    continue;
-                if (TryGetNumeric(cell.Value, out var numeric))
-                    yield return numeric;
-            }
-        }
-    }
+    private static IconSetResult? ToIconSetResult(ConditionalFormatIcon? icon) =>
+        icon is { } i ? new IconSetResult(i.Style, i.IconIndex, i.IconCount, i.ShowValue) : null;
 
     private static IReadOnlyList<ConditionalFormat> OrderRulesByPriority(IReadOnlyList<ConditionalFormat> rules)
     {
@@ -315,7 +166,7 @@ public sealed class ConditionalFormatRenderEvaluator
         return ordered;
     }
 
-    private static ConditionalFormatStylePlan ExtractStyle(
+    private ConditionalFormatStylePlan ExtractStyle(
         CellStyle style,
         out bool? decidedBold,
         out bool? decidedItalic,
@@ -332,7 +183,9 @@ public sealed class ConditionalFormatRenderEvaluator
 
         return new(
             style.FillColor,
-            style.FontColor != CellColor.Black ? style.FontColor : null,
+            style.DxfFontColor ?? (style.FontThemeColor is not null || style.FontColor != CellColor.Black
+                ? style.ResolveFontColor(_workbook.Theme)
+                : null),
             decidedBold ?? false,
             decidedItalic ?? false,
             decidedUnderline ?? false,
@@ -379,19 +232,4 @@ public sealed class ConditionalFormatRenderEvaluator
             accumulated.BorderBottom.Style != BorderStyle.None ? accumulated.BorderBottom : next.BorderBottom,
             accumulated.BorderLeft.Style != BorderStyle.None ? accumulated.BorderLeft : next.BorderLeft);
 
-    private static bool TryGetNumeric(ScalarValue value, out double result)
-    {
-        switch (value)
-        {
-            case NumberValue number:
-                result = number.Value;
-                return double.IsFinite(result);
-            case DateTimeValue date:
-                result = date.Value;
-                return double.IsFinite(result);
-            default:
-                result = 0;
-                return false;
-        }
-    }
 }

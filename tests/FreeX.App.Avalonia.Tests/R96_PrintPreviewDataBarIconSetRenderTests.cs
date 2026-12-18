@@ -38,6 +38,44 @@ public sealed class R96_PrintPreviewDataBarIconSetRenderTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task BuildPreviewPageView_FormulaThresholdsHideValues(bool icons)
+    {
+        await Session.Dispatch(() =>
+        {
+            var (workbook, sheet) = CreateWorkbook();
+            var target = new CellAddress(sheet.Id, 1, 1);
+            sheet.SetCell(target, new NumberValue(50));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new NumberValue(20));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(100));
+            sheet.PrintArea = GridRange.Parse("A1:B2", sheet.Id);
+            var rule = new ConditionalFormat
+            {
+                AppliesTo = new GridRange(target, target),
+                RuleType = icons ? CfRuleType.IconSet : CfRuleType.DataBar,
+                IconSetStyle = "3Arrows", IconSetShowValue = false, DataBarShowValue = false,
+                DataBarMinThresholdType = CfThresholdType.Formula, DataBarMinThresholdValue = "$B$1",
+                DataBarMaxThresholdType = CfThresholdType.Formula, DataBarMaxThresholdValue = "$B$2"
+            };
+            rule.IconSetThresholds.AddRange([
+                new CfThresholdModel(CfThresholdType.Formula, "$B$1"),
+                new CfThresholdModel(CfThresholdType.Formula, "$B$2")
+            ]);
+            sheet.ConditionalFormats.Add(rule);
+
+            var canvas = BuildPreviewCanvas(workbook, sheet);
+            canvas.Children.OfType<TextBlock>().Select(text => text.Text).Should().NotContain("50");
+            canvas.Children.OfType<TextBlock>().Select(text => text.Text).Should().Contain("20");
+            if (icons)
+                canvas.Children.OfType<AvaloniaPolygonShape>().Should().NotBeEmpty();
+            else
+                canvas.Children.OfType<AvaloniaRectangleShape>()
+                    .Where(rect => rect.Fill != null && !IsWhiteFill(rect)).Should().NotBeEmpty();
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task BuildPreviewPageView_DataBarRule_PaintsBarRectanglesAtZeroMidAndFullFraction()
     {
@@ -76,6 +114,47 @@ public sealed class R96_PrintPreviewDataBarIconSetRenderTests
             var widths = barRects.Select(r => r.Width).OrderBy(w => w).ToList();
             widths[0].Should().BeGreaterThan(0, "the 50% bar must have positive width");
             widths[1].Should().BeGreaterThan(widths[0], "the 100% bar must be wider than the 50% bar");
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task BuildPreviewPageView_DataBarGradientFollowsGrowthDirection(bool rtl, bool negative)
+    {
+        await Session.Dispatch(() =>
+        {
+            var (workbook, sheet) = CreateWorkbook();
+            var first = new CellAddress(sheet.Id, 1, 1);
+            var last = new CellAddress(sheet.Id, 2, 1);
+            sheet.SetCell(first, new NumberValue(negative ? -100 : 0));
+            sheet.SetCell(last, new NumberValue(100));
+            sheet.ConditionalFormats.Add(new ConditionalFormat
+            {
+                RuleType = CfRuleType.DataBar,
+                AppliesTo = new GridRange(first, last),
+                DataBarGradient = true,
+                DataBarDirection = rtl ? "rightToLeft" : "leftToRight",
+                DataBarMinThresholdType = CfThresholdType.AutoMin,
+                DataBarMaxThresholdType = CfThresholdType.AutoMax,
+            });
+            sheet.PrintArea = new GridRange(first, last);
+            var gradients = BuildPreviewCanvas(workbook, sheet).Children.OfType<AvaloniaRectangleShape>()
+                .Select(r => r.Fill).OfType<LinearGradientBrush>().ToList();
+            gradients.Should().HaveCount(negative ? 2 : 1);
+            if (negative)
+            {
+                // Both bars grow away from the zero axis in opposite directions.
+                gradients.Select(g => g.GradientStops[0].Color.A).Should().Equal(
+                    rtl ? new byte[] { 90, 255 } : new byte[] { 255, 90 });
+            }
+            else
+            {
+                gradients[0].GradientStops[0].Color.A.Should().Be(rtl ? (byte)255 : (byte)90);
+                gradients[0].GradientStops[1].Color.A.Should().Be(rtl ? (byte)90 : (byte)255);
+            }
         }, CancellationToken.None);
     }
 
@@ -130,6 +209,66 @@ public sealed class R96_PrintPreviewDataBarIconSetRenderTests
             // shapes existed anywhere on the print-preview canvas regardless of the IconSet rule.
             var glyphs = canvas.Children.OfType<AvaloniaEllipseShape>().Where(e => e.Fill is not null).ToList();
             glyphs.Should().HaveCount(3, "each of the three rows resolves its own traffic-light bucket");
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuildPreviewPageView_RightToLeftSheet_MirrorsIconGutter()
+    {
+        await Session.Dispatch(() =>
+        {
+            var (workbook, sheet) = CreateWorkbook();
+            var first = new CellAddress(sheet.Id, 1, 1);
+            var last = new CellAddress(sheet.Id, 3, 1);
+            sheet.SetCell(first, new NumberValue(0));
+            sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new NumberValue(50));
+            sheet.SetCell(last, new NumberValue(100));
+            sheet.ConditionalFormats.Add(new ConditionalFormat
+            {
+                RuleType = CfRuleType.IconSet,
+                AppliesTo = new GridRange(first, last),
+                IconSetStyle = "3TrafficLights1",
+            });
+            sheet.PrintArea = new GridRange(first, last);
+
+            var ltr = BuildPreviewCanvas(workbook, sheet).Children.OfType<AvaloniaEllipseShape>()
+                .Where(e => e.Fill is not null).Select(Canvas.GetLeft).ToArray();
+            sheet.IsRightToLeft = true;
+            var rtl = BuildPreviewCanvas(workbook, sheet).Children.OfType<AvaloniaEllipseShape>()
+                .Where(e => e.Fill is not null).Select(Canvas.GetLeft).ToArray();
+            ltr.Should().HaveCount(3);
+            rtl.Should().HaveCount(3);
+            for (var i = 0; i < ltr.Length; i++)
+                rtl[i].Should().BeGreaterThan(ltr[i]);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task BuildPreviewPageView_QuarterAndStarStyles_PreserveFillFractions()
+    {
+        await Session.Dispatch(() =>
+        {
+            foreach (var style in new[] { "5Quarters", "5Stars" })
+            {
+                var (workbook, sheet) = CreateWorkbook();
+                var first = new CellAddress(sheet.Id, 1, 1);
+                var last = new CellAddress(sheet.Id, 5, 1);
+                for (uint row = 1; row <= 5; row++)
+                    sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue((row - 1) * 25));
+                sheet.ConditionalFormats.Add(new ConditionalFormat
+                {
+                    RuleType = CfRuleType.IconSet,
+                    AppliesTo = new GridRange(first, last),
+                    IconSetStyle = style,
+                });
+                sheet.PrintArea = new GridRange(first, last);
+
+                var canvas = BuildPreviewCanvas(workbook, sheet);
+                var fills = canvas.Children.OfType<AvaloniaPolygonShape>().Where(p => p.Fill is not null).ToList();
+                fills.Should().HaveCount(style == "5Quarters" ? 3 : 4);
+                if (style == "5Stars")
+                    canvas.Children.OfType<AvaloniaPolygonShape>().Count(p => p.Fill is null).Should().Be(5);
+            }
         }, CancellationToken.None);
     }
 

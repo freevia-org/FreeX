@@ -2,8 +2,48 @@ namespace FreeX.Core.Model;
 
 public readonly record struct StyleOnlyRun(uint Row, uint StartCol, uint EndCol, StyleId StyleId);
 
+/// <summary>Cell-level style storage, excluding inherited row and column styles.</summary>
+public readonly record struct StyleOnlyCellState(StyleId? Overlay, bool RunTombstoned, StyleOnlySource? Source);
+
 public sealed partial class Sheet
 {
+    /// <summary>Resolves the cell style, including inherited row and column defaults.</summary>
+    public StyleId GetEffectiveStyleId(uint row, uint col)
+    {
+        var cellStyle = GetCell(row, col)?.StyleId ?? StyleId.Default;
+        return cellStyle != StyleId.Default ? cellStyle : GetStyleOnly(row, col) ?? StyleId.Default;
+    }
+
+    public StyleOnlyCellState CaptureStyleOnlyState(uint row, uint col)
+    {
+        var key = (row, col);
+        return new StyleOnlyCellState(
+            _styleOnly.TryGetValue(key, out var style) ? style : null,
+            _styleOnlyRunTombstones?.Contains(key) == true,
+            GetStyleOnlySource(row, col));
+    }
+
+    public void RestoreStyleOnlyState(uint row, uint col, StyleOnlyCellState state)
+    {
+        InvalidateStyleOnlyUsedRange();
+        var key = (row, col);
+        var runBacked = TryGetStyleOnlyRun(row, col).HasValue;
+        if (_styleOnly.Remove(key) && !runBacked)
+            _styleOnlyOverlayNewCellCount--;
+        if (state.Overlay is { } style)
+        {
+            _styleOnly[key] = style;
+            if (!runBacked)
+                _styleOnlyOverlayNewCellCount++;
+        }
+        _styleOnlyRunTombstones?.Remove(key);
+        if (state.RunTombstoned)
+            (_styleOnlyRunTombstones ??= []).Add(key);
+        ClearStyleOnlySource(row, col);
+        if (state.Source is { } source)
+            SetStyleOnlySource(row, col, source);
+    }
+
     /// <summary>Whether any empty cells carry style-only overrides.</summary>
     public bool HasStyleOnlyCells => StyleOnlyCellCount != 0;
 

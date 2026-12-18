@@ -123,6 +123,19 @@ public sealed class R175_PageContentRenderModelBuilderThemeBorderColorTests
         block.Borders.Top.Color.Should().Be(expected);
     }
 
+    [Fact]
+    public void Build_PopulatedCellUsesInheritedBorder()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        var border = new CellBorder(BorderStyle.Thick, new CellColor(12, 34, 56));
+        sheet.RowStyles[1] = workbook.RegisterStyle(new CellStyle { BorderTop = border });
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Total"));
+
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Row == 1 && c.Column == 1);
+        block.Borders.Top.Style.Should().Be(BorderStyle.Thick);
+        block.Borders.Top.Color.Should().Be(PresentationRgb.FromCellColor(border.Color));
+    }
+
     private static PageContentLayout? BuildFirstPage(Workbook workbook, Sheet sheet) =>
         PageContentRenderModelBuilder.Build(workbook, sheet, Paginate(sheet), 0, Measurer, new DateTime(2026, 1, 1));
 

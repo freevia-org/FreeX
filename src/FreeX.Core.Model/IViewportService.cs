@@ -15,7 +15,7 @@ public interface IViewportService
     /// Resolves one occupied cell using the same display projection as <see cref="GetViewport"/>.
     /// Hosts use this for off-viewport merged anchors that still contribute visible merge content.
     /// </summary>
-    DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address);
+    DisplayCell? ResolveDisplayCell(Workbook workbook, CellAddress address, bool? showFormulasOverride = null);
 
     /// <summary>
     /// Computes the last visible row and row outline groups for the given request without

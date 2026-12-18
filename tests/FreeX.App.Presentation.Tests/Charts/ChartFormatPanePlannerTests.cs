@@ -126,13 +126,15 @@ public sealed class ChartFormatPanePlannerTests
 
         pane.Rows.Select(r => r.Id).Should().Equal(
             ChartFormatPanePlanner.RowSeriesFillColor,
+            ChartFormatPanePlanner.RowSeriesFillTransparency,
             ChartFormatPanePlanner.RowSeriesLineColor,
+            ChartFormatPanePlanner.RowSeriesLineTransparency,
             ChartFormatPanePlanner.RowSeriesLineWidth,
             ChartFormatPanePlanner.RowSeriesDashStyle,
             ChartFormatPanePlanner.RowShowTrendline,
             ChartFormatPanePlanner.RowShowErrorBars);
         pane.Rows[0].Value.Should().Be("#123456");
-        pane.Rows[2].Value.Should().Be("2");
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowSeriesLineWidth).Value.Should().Be("2");
         pane.MoreOptionsTarget.Should().Be(ChartElementFormatTarget.DataSeries);
     }
 
@@ -164,6 +166,38 @@ public sealed class ChartFormatPanePlannerTests
         dash!.SeriesFormats!.Single(f => f.SeriesIndex == 1).DashStyle.Should().Be(ChartLineDashStyle.Dot);
         ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesFillColor, "not a color").Should().BeNull();
         ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesLineWidth, "-4").Should().BeNull();
+    }
+
+    [Fact]
+    public void Series_transparency_edits_are_independent_and_preserve_other_formats()
+    {
+        var chart = Column();
+        chart.SeriesFormats =
+        [
+            new ChartSeriesFormat(0, FillAlpha: 0.6),
+            new ChartSeriesFormat(1, FillColor: new CellColor(12, 34, 56), FillAlpha: 0.4, StrokeAlpha: 0.75)
+        ];
+        var element = ChartElementRef.ForSeries(1);
+        var pane = ChartFormatPanePlanner.Build(chart, element);
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowSeriesFillTransparency).Value.Should().Be("60");
+        pane.Rows.Single(row => row.Id == ChartFormatPanePlanner.RowSeriesLineTransparency).Value.Should().Be("25");
+
+        var formats = ChartFormatPanePlanner.Plan(chart, element,
+            ChartFormatPanePlanner.RowSeriesFillTransparency, "15")!.SeriesFormats!;
+        formats.Single(item => item.SeriesIndex == 0).FillAlpha.Should().Be(0.6);
+        var edited = formats.Single(item => item.SeriesIndex == 1);
+        edited.FillAlpha.Should().BeApproximately(0.85, 0.00001);
+        edited.StrokeAlpha.Should().Be(0.75);
+        edited.FillColor.Should().Be(new CellColor(12, 34, 56));
+
+        formats = ChartFormatPanePlanner.Plan(chart, element,
+            ChartFormatPanePlanner.RowSeriesLineTransparency, "100")!.SeriesFormats!;
+        formats.Single(item => item.SeriesIndex == 1).StrokeAlpha.Should().Be(0);
+        formats = ChartFormatPanePlanner.Plan(chart, element,
+            ChartFormatPanePlanner.RowSeriesLineTransparency, "")!.SeriesFormats!;
+        formats.Single(item => item.SeriesIndex == 1).StrokeAlpha.Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesFillTransparency, "101").Should().BeNull();
+        ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowSeriesFillTransparency, "-1").Should().BeNull();
     }
 
     [Fact]

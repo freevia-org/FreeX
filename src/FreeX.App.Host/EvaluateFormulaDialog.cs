@@ -70,8 +70,7 @@ public sealed class EvaluateFormulaDialog : Window
         var restart = new Button { Content = UiText.Get("EvaluateFormula_RestartButton"), Width = EvaluateFormulaDialogPlanner.RestartButtonWidth, Height = EvaluateFormulaDialogPlanner.ButtonHeight, Margin = new Thickness(EvaluateFormulaDialogPlanner.ActionSpacing, 0, 0, 0) };
         restart.Click += (_, _) =>
         {
-            while (_session.CanMovePrevious)
-                _session.MovePrevious();
+            _session.Restart();
             Refresh();
         };
         buttons.Children.Add(restart);

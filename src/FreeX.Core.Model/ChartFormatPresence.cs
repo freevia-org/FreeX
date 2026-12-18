@@ -15,7 +15,12 @@ public static class ChartFormatPresence
         || format.MarkerBorderColor is not null
         || format.MarkerBorderThemeColor is not null
         || format.MarkerBorderThickness is not null
-        || format.InvertIfNegative is not null;
+        || format.InvertIfNegative is not null
+        || format.FillAlpha is not null
+        || format.StrokeAlpha is not null
+        || format.RawFillXml is not null
+        || format.NoFill
+        || format.NoLine;
 
     public static bool HasPointDataLabelFormatting(
         ChartPointDataLabelFormat format,

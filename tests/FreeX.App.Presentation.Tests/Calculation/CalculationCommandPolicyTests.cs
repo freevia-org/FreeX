@@ -90,7 +90,9 @@ public sealed class CalculationCommandPolicyTests
             requestedMode);
 
         plan.Command.Should().BeOfType<SetCalculationModeCommand>();
-        plan.RecalculationScope.Should().Be(CalculationRecalculationScope.FullWorkbook);
+        plan.RecalculationScope.Should().Be(requestedMode == WorkbookCalculationMode.Automatic
+            ? CalculationRecalculationScope.FullWorkbook
+            : CalculationRecalculationScope.FullWorkbookExceptDataTables);
         plan.RefreshPolicy.Should().Be(
             CalculationStateRefreshPolicy.CommandSurface |
             CalculationStateRefreshPolicy.FormulaResults);

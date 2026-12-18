@@ -179,6 +179,30 @@ public partial class ConditionalFormatTests
     }
 
     [Fact]
+    public void DataBar_NegativeAxis_UsesPositiveColorsWhenRequested()
+    {
+        var (wb, sheet) = MakeWorkbook();
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), Cell.FromValue(new NumberValue(-10)));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 1), Cell.FromValue(new NumberValue(10)));
+        sheet.ConditionalFormats.Add(new ConditionalFormat
+        {
+            AppliesTo = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 1)),
+            Priority = 1,
+            RuleType = CfRuleType.DataBar,
+            DataBarColor = new RgbColor(20, 90, 180),
+            DataBarNegativeFillColor = new RgbColor(200, 0, 0),
+            DataBarNegativeFillSameAsPositive = true,
+            DataBarBorder = true,
+            DataBarBorderColor = new RgbColor(30, 40, 50),
+            DataBarNegativeBorderColor = new RgbColor(200, 0, 0),
+            DataBarNegativeBorderSameAsPositive = true,
+        });
+        var bar = GetCell(GetViewport(wb, sheet), 1, 1).ConditionalDataBar!.Value;
+        bar.FillColor.Should().Be(new RgbColor(20, 90, 180));
+        bar.BorderColor.Should().Be(new RgbColor(30, 40, 50));
+    }
+
+    [Fact]
     public void DataBar_NegativeAxis_AxisColorCarriedToDto()
     {
         var (wb, sheet) = MakeWorkbook();

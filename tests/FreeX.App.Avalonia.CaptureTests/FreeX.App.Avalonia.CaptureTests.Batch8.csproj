@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="CaptureTests.Shared.props" />
+  <PropertyGroup>
+    <AssemblyName>FreeX.App.Avalonia.CaptureTests.Batch8</AssemblyName>
+    <DefineConstants>$(DefineConstants);AVALONIA_CAPTURE_PER_TEST</DefineConstants>
+    <VSTestTestCaseFilter>FullyQualifiedName~PrintPreviewPicturePixelTests|FullyQualifiedName~FormulaTraceMarkerPixelTests|FullyQualifiedName~WorksheetBackgroundPixelTests|FullyQualifiedName~CaptureGridRange_WritesPngAndJsonLog_ForNewWorkbook|FullyQualifiedName~ConditionalIconCellPixelTests|FullyQualifiedName~ConditionalDataBarCellPixelTests</VSTestTestCaseFilter>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="Batch6HeadlessTestApp.cs" />
+    <Compile Include="ConditionalFormattingCellPixelTests.cs" />
+    <Compile Include="PrintPreviewPicturePixelTests.cs" />
+    <Compile Include="FormulaTraceMarkerPixelTests.cs" />
+    <Compile Include="WorksheetBackgroundPixelTests.cs" />
+    <ProjectReference Include="../../shared/Free.Shared.Pdf.Skia/Free.Shared.Pdf.Skia.csproj" />
+    <PackageReference Include="Avalonia.Skia" />
+  </ItemGroup>
+</Project>

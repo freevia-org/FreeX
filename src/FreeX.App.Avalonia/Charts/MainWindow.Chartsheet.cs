@@ -73,7 +73,7 @@ public sealed partial class MainWindow
         if (!ChartLayoutEngine.IsSupported(chart.Type))
             return null;
 
-        var readCell = ViewportService.CreateChartDataCellReader(_session.Workbook, chart);
+        var readCell = ViewportService.CreateChartDataCellReader(_session.Workbook, chart, includeHiddenCells: true);
         bool ReadCell(uint row, uint col, out ScalarValue? rawValue, out double value, out string text)
         {
             (rawValue, text) = readCell(row, col);
@@ -84,14 +84,17 @@ public sealed partial class MainWindow
         height = Math.Max(1, height);
         var inset = Math.Min(28, Math.Min(width, height) / 4);
         var plotArea = new PlotRect(inset, inset, Math.Max(1, width - (2 * inset)), Math.Max(1, height - (2 * inset)));
-        var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, ReadCell, ChartTextMeasurer);
+        var request = ChartLayoutRequestBuilder.TryBuild(chart, plotArea, ReadCell, ChartTextMeasurer,
+            _session.Workbook.GetSheet(chart.DataRange.Start.Sheet),
+            FreeX.App.Services.ChartSeriesNameResolver.Create(_session.Workbook, chart), FreeX.App.Services.ChartSeriesValueResolver.Create(_session.Workbook, chart));
         if (request is null)
             return null;
 
+        request = FreeX.App.Services.ChartErrorBarRangeResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
+        request = FreeX.App.Services.ChartRangeDataLabelResolver.Apply(_session.Workbook, request, _session.ActiveSheet.Id);
         try
         {
-            var layout = ChartLayoutEngine.Layout(request.WithChartSize(width, height));
-            var visual = new AvaloniaChartRenderer(chart, _session.Workbook.Theme).Render(layout, width, height);
+            var visual = AvaloniaChartVisualFactory.Render(chart, request, _session.Workbook.Theme, width, height).Canvas;
             var container = new AvaloniaGrid
             {
                 Width = width,

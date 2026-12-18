@@ -194,6 +194,7 @@ public sealed class R127_PrintDraftQualitySuppressesPdfExportTests
         sheet.Charts.Add(new ChartModel
         {
             Type = ChartType.Column,
+            ShowLegend = false,
             DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2)),
             FirstRowIsHeader = true,
             FirstColIsCategories = false,

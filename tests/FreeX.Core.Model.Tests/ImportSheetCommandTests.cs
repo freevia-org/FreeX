@@ -7,6 +7,41 @@ namespace FreeX.Core.Model.Tests;
 public sealed class ImportSheetCommandTests
 {
     [Fact]
+    public void ImportSheetCommand_RefreshClearsBlankFieldsInsideExtentAndUndoRestoresThem()
+    {
+        var workbook = new Workbook("target");
+        var sheet = workbook.AddSheet("Target");
+        var anchor = new CellAddress(sheet.Id, 4, 3);
+        sheet.SetCell(anchor, new NumberValue(1));
+        sheet.SetCell(new CellAddress(sheet.Id, 4, 4), new TextValue("old"));
+        var style = workbook.RegisterStyle(new CellStyle { Italic = true });
+        sheet.GetCell(4, 4)!.StyleId = style;
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 3), new NumberValue(3));
+        sheet.SetCell(new CellAddress(sheet.Id, 5, 4), new NumberValue(4));
+        sheet.SetCell(new CellAddress(sheet.Id, 6, 4), new TextValue("outside"));
+
+        var source = new Workbook("source").AddSheet("Imported");
+        source.SetCell(new CellAddress(source.Id, 1, 1), new NumberValue(10));
+        source.SetCell(new CellAddress(source.Id, 2, 1), new NumberValue(30));
+        source.SetCell(new CellAddress(source.Id, 2, 2), new NumberValue(40));
+        var ctx = new TestCommandContext(workbook);
+        var command = new ImportSheetCommand(sheet.Id, anchor, source, (2u, 2u));
+
+        command.Apply(ctx).Success.Should().BeTrue();
+        sheet.GetValue(4, 3).Should().Be(new NumberValue(10));
+        sheet.GetCell(4, 4).Should().BeNull();
+        sheet.GetStyleOnly(4, 4).Should().Be(style);
+        sheet.GetValue(5, 4).Should().Be(new NumberValue(40));
+        sheet.GetValue(6, 4).Should().Be(new TextValue("outside"));
+
+        command.Revert(ctx);
+        sheet.GetValue(4, 3).Should().Be(new NumberValue(1));
+        sheet.GetValue(4, 4).Should().Be(new TextValue("old"));
+        sheet.GetCell(4, 4)!.StyleId.Should().Be(style);
+        sheet.GetValue(5, 4).Should().Be(new NumberValue(4));
+    }
+
+    [Fact]
     public void ImportSheetCommand_CopiesUsedCellsToDestinationAndUndoRestores()
     {
         var targetWorkbook = new Workbook("target");

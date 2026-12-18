@@ -17,13 +17,15 @@ public sealed record WorkbookCellEditResult(
     bool ClipboardCutMoveCompleted = false)
 {
     public IReadOnlyList<SheetId>? RestoredCustomViewSheetIds { get; init; }
+    public bool InvalidatesFormulaTraceArrows { get; init; }
 }
 
 public enum WorkbookCellEditFailureKind
 {
     InvalidEntrySyntax,
     DataValidationBlocked,
-    DataValidationDeclined
+    DataValidationDeclined,
+    FlashFillNoExamples
 }
 
 /// <summary>

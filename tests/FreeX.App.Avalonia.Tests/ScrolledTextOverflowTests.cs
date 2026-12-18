@@ -1,0 +1,138 @@
+using Avalonia.Automation;
+using Avalonia.Controls;
+using Avalonia.Headless;
+using FluentAssertions;
+using FreeX.Core.Model;
+
+namespace FreeX.App.Avalonia.Tests;
+
+[Collection("AvaloniaHeadless")]
+public sealed class ScrolledTextOverflowTests
+{
+    private static readonly HeadlessUnitTestSession Session =
+        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task LeftScrolledTextStopsAtAnOccupiedInterveningCell(bool blocked)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("ScrolledOverflow");
+                const string text = "Long text extending across several empty worksheet columns after scrolling";
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue(text));
+                if (blocked)
+                    sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Block"));
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 260);
+                window.Session.SetViewportOrigin(1, 3);
+
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Contains(text).Should().Be(!blocked);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task RightAlignedTextCanEnterFromBeyondTheRightEdge()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("RightOverflow");
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 260);
+                var last = window.Session.Viewport.ColMetrics[^1].Col;
+                var address = new CellAddress(sheet.Id, 1, last + 1);
+                const string text = "Right aligned text extending into the visible worksheet columns";
+                sheet.SetCell(address, new TextValue(text));
+                sheet.GetCell(address)!.StyleId = window.Session.Workbook.RegisterStyle(
+                    new CellStyle { HorizontalAlignment = HorizontalAlignment.Right });
+                window.Session.SetViewportOrigin(1, 2);
+                window.Session.SetViewportOrigin(1, 1);
+
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().Contain(text);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Theory]
+    [InlineData(1u, false)]
+    [InlineData(2u, true)]
+    public async Task ScrolledTextCannotCrossFrozenDivider(uint sourceColumn, bool expected)
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("FrozenOverflow");
+                sheet.FrozenCols = 1;
+                const string text = "Long text extending across the scrolling worksheet columns";
+                sheet.SetCell(new CellAddress(sheet.Id, 1, sourceColumn), new TextValue(text));
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 400);
+                window.Session.SetViewportOrigin(1, 4);
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Contains(text).Should().Be(expected);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task HiddenColumnsDoNotBlockOverflowAndEditsInvalidateTheIndex()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("HiddenOverflow");
+                const string text = "Long text extending across the visible worksheet columns";
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue(text));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Hidden blocker"));
+                sheet.HiddenCols.Add(2);
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.UpdateViewportSize(120, 260);
+                window.Session.SetViewportOrigin(1, 3);
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().Contain(text);
+
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 3), new TextValue("Visible blocker"));
+                window.Session.SetViewportOrigin(1, 4);
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().NotContain(text);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
+    private static IEnumerable<string?> OverflowTexts(Grid grid) => grid.Children.OfType<Grid>()
+        .SelectMany(OverflowTexts)
+        .Concat(grid.Children.OfType<Canvas>()
+        .Where(canvas => AutomationProperties.GetAutomationId(canvas) == "WorksheetCellTextOverflowOverlay")
+        .SelectMany(canvas => canvas.Children.OfType<Canvas>())
+        .SelectMany(canvas => canvas.Children.OfType<TextBlock>())
+        .Select(text => text.Text));
+}

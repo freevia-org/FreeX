@@ -171,6 +171,32 @@ internal static class XlsxChartAxisReader
             return;
 
         chart.SecondaryAxisTitle = ReadAxisTitle(axisElement);
+        chart.SecondaryAxisTitleLayout = XlsxChartMetadataReader.ReadManualLayout(AxisTitleLayout(axisElement));
+        var title = AxisTitle(axisElement);
+        var titleProperties = FirstRunProperties(title);
+        if (int.TryParse(titleProperties?.Attribute("sz")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var titleSize))
+            chart.SecondaryAxisTitleFontSize = Math.Clamp(titleSize / 100.0, 6, 72);
+        var titleFill = titleProperties?.Element(DrawingNs + "solidFill");
+        if (titleFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(titleFill, DrawingNs, out var titleTheme))
+            chart.SecondaryAxisTitleTextThemeColor = titleTheme;
+        else if (titleFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(titleFill, DrawingNs, out var titleColor))
+            chart.SecondaryAxisTitleTextColor = titleColor;
+        if (int.TryParse(title?.Element(ChartNs + "tx")?.Element(ChartNs + "rich")?
+                .Element(DrawingNs + "bodyPr")?.Attribute("rot")?.Value,
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out var titleRotation))
+            chart.SecondaryAxisTitleRotation = titleRotation;
+        if (title is not null && HasRichAxisTitleFormatting(title))
+            chart.SecondaryAxisTitleVerbatimXml = title.ToString(SaveOptions.DisableFormatting);
+
+        var labelProperties = axisElement.Element(ChartNs + "txPr");
+        var labelRun = FirstTextRunProperties(labelProperties);
+        chart.SecondaryAxisLabelTextColor = TryReadTextColor(labelRun);
+        chart.SecondaryAxisLabelTextThemeColor = TryReadTextThemeColor(labelRun);
+        if (int.TryParse(labelRun?.Attribute("sz")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var labelSize))
+            chart.SecondaryAxisLabelFontSize = Math.Clamp(labelSize / 100.0, 6, 72);
+        if (int.TryParse(labelProperties?.Element(DrawingNs + "bodyPr")?.Attribute("rot")?.Value,
+                NumberStyles.Integer, CultureInfo.InvariantCulture, out var labelRotation) && Math.Abs((long)labelRotation) <= 5400000)
+            chart.SecondaryAxisLabelAngle = labelRotation / 60000.0;
         var scaling = axisElement.Element(ChartNs + "scaling");
         chart.SecondaryAxisMinimum = ReadDouble(scaling?.Element(ChartNs + "min")?.Attribute("val")?.Value);
         chart.SecondaryAxisMaximum = ReadDouble(scaling?.Element(ChartNs + "max")?.Attribute("val")?.Value);
@@ -641,7 +667,7 @@ internal static class XlsxChartAxisReader
         }
         chart.XAxisLabelSkip = Math.Max(0, ReadInt(axisElement.Element(ChartNs + "tickLblSkip")?.Attribute("val")?.Value) ?? 0);
         chart.XAxisTickMarkSkip = Math.Max(0, ReadInt(axisElement.Element(ChartNs + "tickMarkSkip")?.Attribute("val")?.Value) ?? 0);
-        chart.XAxisLabelOffset = Math.Max(0, ReadInt(axisElement.Element(ChartNs + "lblOffset")?.Attribute("val")?.Value) ?? 0);
+        chart.XAxisLabelOffset = Math.Clamp(ReadInt(axisElement.Element(ChartNs + "lblOffset")?.Attribute("val")?.Value) ?? 100, 0, 1000);
         chart.XAxisNoMultiLevelLabels = ReadBool(axisElement.Element(ChartNs + "noMultiLvlLbl")?.Attribute("val")?.Value);
         chart.XAxisLabelAlignment = FromXlsxAxisLabelAlignment(axisElement.Element(ChartNs + "lblAlgn")?.Attribute("val")?.Value);
 

@@ -28,6 +28,8 @@ public sealed partial class MainWindow
     private Guid _elementDragChartId;
     private Point _elementDragWindowStart;
     private LayoutPoint _elementDragPress;
+    private double _elementDragScale;
+    private IPointer? _elementDragPointer;
     private AvaloniaRectangle? _elementDragGhost;
     private bool _elementDragHandlersWired;
 
@@ -40,7 +42,8 @@ public sealed partial class MainWindow
         ChartElementRef element,
         LayoutPoint local,
         PointerPressedEventArgs args,
-        ChartResizeHandle handle)
+        ChartResizeHandle handle,
+        double scale)
     {
         var session = ChartElementDragPlanner.Begin(chart, map, element, local, handle);
         if (session is null)
@@ -51,12 +54,15 @@ public sealed partial class MainWindow
             AddHandler(PointerMovedEvent, OnElementDragPointerMoved, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(PointerReleasedEvent, OnElementDragPointerReleased, RoutingStrategies.Tunnel | RoutingStrategies.Bubble, handledEventsToo: true);
             AddHandler(KeyDownEvent, OnElementDragKeyDown, RoutingStrategies.Tunnel, handledEventsToo: true);
+            PointerCaptureLost += OnElementDragCaptureLost;
             _elementDragHandlersWired = true;
         }
 
         _elementDrag = session;
         _elementDragChartId = chart.Id;
         _elementDragPress = local;
+        _elementDragScale = scale;
+        _elementDragPointer = args.Pointer;
         _elementDragWindowStart = args.GetPosition(this);
         _elementDragGhost = null;
         args.Pointer.Capture(this);
@@ -70,8 +76,8 @@ public sealed partial class MainWindow
 
         var p = e.GetPosition(this);
         var bounds = session.Update(new LayoutPoint(
-            _elementDragPress.X + (p.X - _elementDragWindowStart.X),
-            _elementDragPress.Y + (p.Y - _elementDragWindowStart.Y)));
+            _elementDragPress.X + (p.X - _elementDragWindowStart.X) / _elementDragScale,
+            _elementDragPress.Y + (p.Y - _elementDragWindowStart.Y) / _elementDragScale));
         if (!session.HasMoved || _chartElementHighlightLayer is null)
             return;
 
@@ -100,7 +106,7 @@ public sealed partial class MainWindow
             return;
 
         var chartId = _elementDragChartId;
-        ClearElementDrag(e.Pointer);
+        ClearElementDrag();
         if (session.Complete() is not { } options ||
             _session.ActiveSheet.Charts.FirstOrDefault(c => c.Id == chartId) is not { } chart)
         {
@@ -118,17 +124,26 @@ public sealed partial class MainWindow
         if (e.Key != Key.Escape || _elementDrag is null)
             return;
 
-        ClearElementDrag(null);
-        if (_elementDragGhost?.Parent is AvaloniaCanvas layer)
-            layer.Children.Remove(_elementDragGhost);
-        _elementDragGhost = null;
+        ClearElementDrag();
         e.Handled = true;
     }
 
-    private void ClearElementDrag(IPointer? pointer)
+    private void OnElementDragCaptureLost(object? sender, PointerCaptureLostEventArgs e)
     {
+        if (_elementDragPointer == e.Pointer)
+            ClearElementDrag(releasePointer: false);
+    }
+
+    private void ClearElementDrag(bool releasePointer = true)
+    {
+        var pointer = _elementDragPointer;
         _elementDrag = null;
         _elementDragChartId = Guid.Empty;
-        pointer?.Capture(null);
+        _elementDragPointer = null;
+        if (_elementDragGhost?.Parent is AvaloniaCanvas layer)
+            layer.Children.Remove(_elementDragGhost);
+        _elementDragGhost = null;
+        if (releasePointer)
+            pointer?.Capture(null);
     }
 }

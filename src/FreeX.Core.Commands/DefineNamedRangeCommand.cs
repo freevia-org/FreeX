@@ -599,7 +599,7 @@ public sealed class CreateNamedRangesFromSelectionCommand : IWorkbookCommand
         out string name)
     {
         name = "";
-        var label = GetLabelText(sheet.GetCell(row, col)?.Value);
+        var label = GetLabelText(sheet.GetValue(row, col));
         if (string.IsNullOrWhiteSpace(label))
             return false;
 

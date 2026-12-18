@@ -9,6 +9,28 @@ namespace FreeX.Core.IO.Tests;
 public sealed partial class NativeJsonSchemaTests
 {
     [Fact]
+    public void StockNameReferencesSurviveNativeRoundTrip()
+    {
+        var workbook = new Workbook("Stock names");
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Stock,
+            DataRange = GridRange.Parse("A1:E4", sheet.Id),
+            StockSubtype = StockChartSubtype.VolumeHighLowClose,
+            StockPriceSeriesIndexes = [4, 8, 12],
+            StockVolumeNameFormula = "Sheet1!$G$1"
+        });
+        using var stream = new MemoryStream();
+        var adapter = new NativeJsonAdapter();
+        adapter.Save(workbook, stream);
+        stream.Position = 0;
+        var chart = adapter.Load(stream).GetSheetAt(0).Charts.Single();
+        chart.StockPriceSeriesIndexes.Should().Equal(4, 8, 12);
+        chart.StockVolumeNameFormula.Should().Be("Sheet1!$G$1");
+    }
+
+    [Fact]
     public void Save_TreatsNullNativeJsonChartListsAsEmpty()
     {
         var workbook = new Workbook("NullChartLists");

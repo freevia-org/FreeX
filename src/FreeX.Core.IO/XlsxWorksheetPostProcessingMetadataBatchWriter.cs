@@ -15,6 +15,7 @@ internal static class XlsxWorksheetPostProcessingMetadataBatchWriter
         sheet.SingleXmlCells is not null;
 
     private static bool HasReplayWorksheetElementMetadata(Sheet sheet) =>
+        sheet.TextImportSources.Count > 0 ||
         sheet.SmartTags is not null ||
         sheet.SortState is not null ||
         sheet.AdditionalViews is not null ||
@@ -69,6 +70,7 @@ internal static class XlsxWorksheetPostProcessingMetadataBatchWriter
 
     private static void SaveWorksheetElementMetadata(XlsxWorksheetXmlEditSession session, Workbook workbook)
     {
+        XlsxWorksheetTextImportMapper.Save(session, workbook);
         XlsxWorksheetSmartTagMapper.Save(session, workbook);
 
         // R170-freex-autofilter-sort-F2: allocate any missing colour-sort dxfs before writing

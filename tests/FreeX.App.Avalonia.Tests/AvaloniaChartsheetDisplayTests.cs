@@ -138,6 +138,62 @@ public sealed class AvaloniaChartsheetDisplayTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task ChartsheetDataTable_RendersSourceHeadersAndValues()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                window.Show();
+                var source = window.Session.ActiveSheet;
+                source.SetCell(new CellAddress(source.Id, 1, 1), new TextValue("Quarter"));
+                source.SetCell(new CellAddress(source.Id, 1, 2), new TextValue("Sales"));
+                source.SetCell(new CellAddress(source.Id, 2, 1), new TextValue("Q1"));
+                source.SetCell(new CellAddress(source.Id, 2, 2), new NumberValue(10));
+                source.SetCell(new CellAddress(source.Id, 3, 1), new TextValue("Q2"));
+                source.SetCell(new CellAddress(source.Id, 3, 2), new NumberValue(20));
+                source.SetCell(new CellAddress(source.Id, 4, 1), new TextValue("Q3"));
+                source.SetCell(new CellAddress(source.Id, 4, 2), new NumberValue(30));
+                var chart = new ChartModel
+                {
+                    Type = ChartType.Column,
+                    DataRange = new GridRange(
+                        new CellAddress(source.Id, 1, 1),
+                        new CellAddress(source.Id, 4, 2)),
+                    ShowLegend = false,
+                    DataTable = new ChartDataTableModel { ShowLegendKeys = true },
+                };
+                source.Charts.Add(chart);
+
+                window.Session.ExecuteReviewCommand(
+                    new MoveChartToNewSheetCommand(source.Id, chart.Id, "Sales Table Chart")).Success.Should().BeTrue();
+                var chartsheet = window.Session.Workbook.Sheets.Single(sheet => sheet.Name == "Sales Table Chart");
+                window.Session.SelectSheet(chartsheet.Id);
+                Invoke(window, "RefreshShell", "test");
+
+                var host = FindChartsheetHost(window);
+                host.Should().NotBeNull();
+                var labels = ChartLabels(host!).ToArray();
+                labels.Should().Contain("Sales");
+                labels.Should().NotContain("* Sales");
+                host!.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+                    .Should().Contain(rect => rect.Width == 8 && rect.Height == 8 && rect.Fill != null,
+                        "the series name should have a colored legend key");
+                labels.Should().Contain("Q1");
+                labels.Should().Contain("10");
+                labels.Should().Contain("Q3");
+                labels.Should().Contain("30");
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

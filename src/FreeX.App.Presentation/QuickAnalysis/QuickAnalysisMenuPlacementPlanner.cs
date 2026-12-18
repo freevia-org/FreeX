@@ -12,8 +12,12 @@ public static class QuickAnalysisMenuPlacementPlanner
         GridRange selection,
         ViewportModel viewport,
         double rowHeaderWidth,
-        double columnHeaderHeight)
+        double columnHeaderHeight,
+        double zoomFactor = 1)
     {
+        if (!double.IsFinite(zoomFactor) || zoomFactor <= 0)
+            zoomFactor = 1;
+
         var row = FindLastVisibleRowInSelection(viewport.RowMetrics, selection.Start.Row, selection.End.Row);
         var column = FindLastVisibleColumnInSelection(viewport.ColMetrics, selection.Start.Col, selection.End.Col);
 
@@ -24,8 +28,8 @@ public static class QuickAnalysisMenuPlacementPlanner
             return new QuickAnalysisMenuAnchor(rowHeaderWidth + MenuOffset, columnHeaderHeight + MenuOffset);
 
         return new QuickAnalysisMenuAnchor(
-            rowHeaderWidth + column.LeftOffset + column.Width + MenuOffset,
-            columnHeaderHeight + row.TopOffset + row.Height + MenuOffset);
+            rowHeaderWidth + (column.LeftOffset + column.Width) * zoomFactor + MenuOffset,
+            columnHeaderHeight + (row.TopOffset + row.Height) * zoomFactor + MenuOffset);
     }
 
     private static RowMetric? FindLastVisibleRowInSelection(IReadOnlyList<RowMetric> metrics, uint startRow, uint endRow)

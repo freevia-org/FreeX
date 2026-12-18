@@ -58,7 +58,8 @@ public sealed record AutoFilterDialogResult(
     // that color) -- this SORTS the column, moving rows matching this color to the top, mirroring
     // Excel's "Sort by Color" swatch picker sitting alongside Filter by Color.
     AutoFilterColorFilter? SortByColorFilter = null,
-    AutoFilterIconFilter? IconFilter = null);
+    AutoFilterIconFilter? IconFilter = null,
+    AutoFilterIconFilter? SortByIconFilter = null);
 
 public sealed record AutoFilterColorFilter(AutoFilterColorFilterKind Kind, CellColor? Color);
 

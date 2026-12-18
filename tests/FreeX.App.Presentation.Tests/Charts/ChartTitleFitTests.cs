@@ -59,4 +59,30 @@ public sealed class ChartTitleFitTests
 
         fontSize.Should().Be(16);
     }
+
+    [Fact]
+    public void Long_title_is_shrunk_to_fit_the_available_width()
+    {
+        var fontSize = ChartTitleFit.ResolveFittingFontSize(
+            naturalFontSize: 24,
+            naturalWidth: 360,
+            availableWidth: 120,
+            naturalHeight: 30,
+            availableHeight: 40);
+
+        fontSize.Should().BeApproximately(8, 1e-9);
+    }
+
+    [Fact]
+    public void Most_restrictive_dimension_controls_the_fitted_font_size()
+    {
+        var fontSize = ChartTitleFit.ResolveFittingFontSize(
+            naturalFontSize: 24,
+            naturalWidth: 240,
+            availableWidth: 180,
+            naturalHeight: 40,
+            availableHeight: 20);
+
+        fontSize.Should().BeApproximately(12, 1e-9);
+    }
 }

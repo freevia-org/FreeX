@@ -69,6 +69,33 @@ public sealed class ChartElementMap
     /// <summary>Regions in hit-test priority order (first match wins; the chart area is always last).</summary>
     public IReadOnlyList<ChartElementRegion> Regions { get; }
 
+    /// <summary>Translate layout positions back to worksheet source point indexes for editing.</summary>
+    public ChartElementMap WithSourcePointIndexes(IReadOnlyList<int>? indexes, bool pointLegend)
+    {
+        if (indexes is null)
+            return this;
+
+        int SourceIndex(int index) => index >= 0 && index < indexes.Count ? indexes[index] : index;
+        ChartElementRef Translate(ChartElementRef element) => element.Kind switch
+        {
+            ChartElementKind.DataPoint => element with { PointIndex = SourceIndex(element.PointIndex) },
+            ChartElementKind.LegendEntry when pointLegend => element with { SeriesIndex = SourceIndex(element.SeriesIndex) },
+            _ => element,
+        };
+        ChartElementRegion TranslateRegion(ChartElementRegion region) => region with { Element = Translate(region.Element) };
+
+        return new ChartElementMap(Width, Height, Regions.Select(TranslateRegion).ToArray())
+        {
+            NestedRegions = NestedRegions.Select(TranslateRegion).ToArray(),
+            SeriesNames = SeriesNames,
+            LegendEntryLabels = pointLegend
+                ? LegendEntryLabels.ToDictionary(pair => SourceIndex(pair.Key), pair => pair.Value)
+                : LegendEntryLabels,
+            SurfaceBandLabels = SurfaceBandLabels,
+            DataLabelBoxes = DataLabelBoxes.Select(box => box with { PointIndex = SourceIndex(box.PointIndex) }).ToArray(),
+        };
+    }
+
     /// <summary>The topmost element under <paramref name="point"/>, or null when the point is outside the chart.</summary>
     public ChartElementRef? HitTest(LayoutPoint point)
     {

@@ -313,7 +313,7 @@ public static class SkiaXpsWriter
                     WarnOnce("Text with characters unsupported in XPS markup remains in the page artwork.");
                 }
 
-                x += font.MeasureText(run);
+                x += font.MeasureText(run) * (float)text.HorizontalScale;
                 index = end;
             }
 
