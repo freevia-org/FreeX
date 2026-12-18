@@ -603,7 +603,7 @@ internal static class XlsxSourceDrawingGeometryRewriter
     /// cloned from (or trimmed down from) the last existing paragraph so formatting still carries
     /// over onto newly-added lines. Returns true when the XML was modified.
     /// </summary>
-    private static bool RewriteTextBodyPlainText(XElement txBody, string newText, XNamespace drawingNs)
+    internal static bool RewriteTextBodyPlainText(XElement txBody, string newText, XNamespace drawingNs)
     {
         var paragraphs = txBody.Elements(drawingNs + "p").ToList();
         var changed = false;

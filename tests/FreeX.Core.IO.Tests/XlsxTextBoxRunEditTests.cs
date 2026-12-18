@@ -194,6 +194,71 @@ public sealed class XlsxTextBoxRunEditTests
             using var relStream = result.GetEntry("xl/drawings/_rels/drawing1.xml.rels")!.Open();
             XDocument.Load(relStream).Descendants(packageRel + "Relationship").Single(r => (string?)r.Attribute("Id") == id)
                 .Attribute("Target")!.Value.Should().Be("https://example.com/text");
+
+            // Both duplicate-sheet and range paste create new drawing parts. Their
+            // run hyperlinks must bind in those parts rather than reuse source IDs.
+            new DuplicateSheetCommand(linkedSheet.Id).Apply(linkedContext).Success.Should().BeTrue();
+            new PasteTextBoxesCommand(linkedSheet.Id, new GridRange(linkedBox.Anchor, linkedBox.Anchor),
+                new CellAddress(linkedSheet.Id, 20, 20), [linkedBox], transpose: false)
+                .Apply(linkedContext).Success.Should().BeTrue();
+            using var clonedOutput = new MemoryStream();
+            adapter.Save(linked, clonedOutput);
+            clonedOutput.Position = 0;
+            using var clonedZip = new ZipArchive(clonedOutput, ZipArchiveMode.Read);
+            var boxes = 0;
+            foreach (var drawingPart in clonedZip.Entries.Where(e => e.FullName.StartsWith("xl/drawings/drawing", StringComparison.Ordinal) && e.FullName.EndsWith(".xml", StringComparison.Ordinal)))
+            {
+                using var partStream = drawingPart.Open();
+                var part = XDocument.Load(partStream);
+                var bodies = part.Descendants(SpreadsheetDrawing + "txBody").ToArray();
+                if (bodies.Length == 0) continue;
+                var relPath = "xl/drawings/_rels/" + drawingPart.Name + ".rels";
+                using var partRelsStream = clonedZip.GetEntry(relPath)!.Open();
+                var partRels = XDocument.Load(partRelsStream).Descendants(packageRel + "Relationship").ToDictionary(r => (string)r.Attribute("Id")!);
+                foreach (var body in bodies)
+                {
+                    boxes++;
+                    body.Descendants(Drawing + "srgbClr").Single().Attribute("val")!.Value.Should().Be("FF0000");
+                    body.Descendants(Drawing + "rPr").First().Attribute("b")!.Value.Should().Be("1");
+                    var linkId = (string)body.Descendants(Drawing + "hlinkClick").Single().Attribute(rel + "id")!;
+                    partRels[linkId].Attribute("Target")!.Value.Should().Be("https://example.com/text");
+                }
+            }
+            boxes.Should().Be(3);
+
+            using var internalSource = new MemoryStream();
+            internalSource.Write(linkedSource.ToArray());
+            internalSource.Position = 0;
+            using (var zip = new ZipArchive(internalSource, ZipArchiveMode.Update, leaveOpen: true))
+            {
+                var entry = zip.GetEntry("xl/drawings/_rels/drawing1.xml.rels")!;
+                XDocument rels;
+                using (var stream = entry.Open()) rels = XDocument.Load(stream);
+                var link = rels.Descendants(packageRel + "Relationship").Single();
+                link.SetAttributeValue("Target", "Sheet1!A1");
+                link.SetAttributeValue("TargetMode", null);
+                entry.Delete();
+                using var streamOut = zip.CreateEntry("xl/drawings/_rels/drawing1.xml.rels").Open();
+                rels.Save(streamOut);
+            }
+            internalSource.Position = 0;
+            var internalBook = adapter.Load(internalSource);
+            var originalSheet = internalBook.Sheets.Single();
+            new DuplicateSheetCommand(originalSheet.Id).Apply(new CommandContext(internalBook)).Success.Should().BeTrue();
+            using var internalOutput = new MemoryStream();
+            adapter.Save(internalBook, internalOutput);
+            internalOutput.Position = 0;
+            using var internalZip = new ZipArchive(internalOutput, ZipArchiveMode.Read);
+            var targets = new List<string>();
+            foreach (var entry in internalZip.Entries.Where(e => e.FullName.StartsWith("xl/drawings/_rels/drawing", StringComparison.Ordinal) && e.FullName.EndsWith(".rels", StringComparison.Ordinal)))
+            {
+                using var stream = entry.Open();
+                targets.AddRange(XDocument.Load(stream).Descendants(packageRel + "Relationship")
+                    .Where(r => (string?)r.Attribute("Type") == rel.NamespaceName + "/hyperlink")
+                    .Select(r => (string)r.Attribute("Target")!));
+            }
+            targets.Should().Contain("Sheet1!A1");
+            targets.Should().Contain("'Sheet1 (2)'!A1");
         }
 
         XElement ReadBody(Workbook model)
