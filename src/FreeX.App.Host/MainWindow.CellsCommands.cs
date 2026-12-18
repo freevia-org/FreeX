@@ -424,7 +424,14 @@ public partial class MainWindow
     internal void InsertRowBtn_Click(object sender, RoutedEventArgs e)
     {
         if (SheetGrid.SelectedRange is not { } range) return;
-        InsertRows(range.Start.Row);
+        if (SheetGrid.SelectedRanges is { Count: > 1 })
+        {
+            InsertRows(range.Start.Row);
+            return;
+        }
+
+        if (TryExecuteWorksheetStructure(_session.InsertSelectedRows, out var result))
+            CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
     }
 
     private void DeleteRowBtn_Click(object sender, RoutedEventArgs e) => DeleteSelectedRows();
@@ -432,7 +439,14 @@ public partial class MainWindow
     private void InsertColBtn_Click(object sender, RoutedEventArgs e)
     {
         if (SheetGrid.SelectedRange is not { } range) return;
-        InsertColumns(range.Start.Col);
+        if (SheetGrid.SelectedRanges is { Count: > 1 })
+        {
+            InsertColumns(range.Start.Col);
+            return;
+        }
+
+        if (TryExecuteWorksheetStructure(_session.InsertSelectedColumns, out var result))
+            CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
     }
 
     private void DeleteColBtn_Click(object sender, RoutedEventArgs e) => DeleteSelectedColumns();

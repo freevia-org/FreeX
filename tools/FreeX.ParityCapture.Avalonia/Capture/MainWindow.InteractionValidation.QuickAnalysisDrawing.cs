@@ -76,6 +76,7 @@ public sealed partial class MainWindow
                 var operation = QuickAnalysisHostOperationPlanner.Plan(item);
                 var expectedEdits = QuickAnalysisHostOperationPlanner.TryBuildTotalFormulaEdits(
                     operation,
+                    sheet,
                     range,
                     out var plannedEdits)
                     ? plannedEdits
