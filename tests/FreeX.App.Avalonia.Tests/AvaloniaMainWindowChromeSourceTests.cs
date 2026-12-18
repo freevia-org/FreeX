@@ -216,7 +216,8 @@ public sealed class AvaloniaMainWindowChromeSourceTests
             "Editing",
             "ChartCommandWorkflowPlanner.cs"));
 
-        chartTabsSource.Should().Contain("ChartQuickFormatCycler.NextDataLabelPosition(");
+        var contextualTabsSource = File.ReadAllText(RepoFile("src", "FreeX.App.Avalonia", "MainWindow.ContextualTabs.cs"));
+        contextualTabsSource.Should().Contain("[\"Data Label Position\"] = () => RunGuarded(ShowChartDataLabelsDialog)");
         chartTabsSource.Should().Contain("ChartAxisWorkflowCommandCatalog.Gridlines(useXAxis: true)");
         chartTabsSource.Should().Contain("ChartAxisPlanner.PlanQuickCommand(chart, command.UseXAxis, quickCommand)");
         chartTabsSource.Should().Contain("ChartQuickFormatCycler.DefaultSeriesColor");
