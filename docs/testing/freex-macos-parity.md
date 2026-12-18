@@ -599,3 +599,5 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 - 2026-12-19: Cross-sheet Cut with Paste Special Values, Formulas, and Formulas and Number Formats now follows move reference updates and retains destination formatting. Focused session checks cover undo and redo. No WPF tests ran.
 
 - 2026-12-19: Cut with Values and Number Formats, Values and Source Formatting, and All Except Borders now updates dependent references and preserves the requested formatting across sheets. Session checks cover undo and redo. No WPF tests ran.
+
+- 2026-12-19: Cut with All Using Source Theme and All Merging Conditional Formats now moves references and rules across sheets, preserving destination rules for the merge option. Focused session checks cover same-sheet and cross-sheet moves and undo. No WPF tests ran.
