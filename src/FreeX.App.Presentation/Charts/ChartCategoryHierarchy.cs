@@ -20,7 +20,8 @@ internal static class ChartCategoryHierarchy
     {
         if (string.IsNullOrWhiteSpace(rawXml) || rawXml.Length > 4_000_000)
             return null;
-        using var reader = XmlReader.Create(new StringReader(rawXml), SecureXmlReaderSettings.Create(4_000_000));
+        using var reader = XmlReader.Create(new StringReader(rawXml),
+            SecureXmlReaderSettings.Create(maxCharactersInDocument: 4_000_000));
         return XElement.Load(reader);
     }
 
