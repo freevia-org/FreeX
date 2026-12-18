@@ -55,6 +55,30 @@ public sealed class ShippingChartDialogBehaviorTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
     [Theory]
+    [InlineData(ChartElementKind.Series)]
+    [InlineData(ChartElementKind.DataPoint)]
+    public Task SecondaryAxisQuickCommand_TogglesSelectedSeriesOnly(ChartElementKind kind) => Run(async f =>
+    {
+        f.Chart.ShowSecondaryAxis = true;
+        f.Chart.SecondaryAxisSeriesIndexes = [2];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, new ChartElementRef(kind, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var invoke = type.GetMethod("CycleChartSecondaryAxisSeries", BindingFlags.Instance | BindingFlags.NonPublic)!;
+        invoke.Invoke(f.Window, null);
+        f.Chart.SecondaryAxisSeriesIndexes.Should().Equal(1, 2);
+        invoke.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 2, chart =>
+        {
+            chart.ShowSecondaryAxis.Should().BeTrue();
+            chart.SecondaryAxisSeriesIndexes.Should().Equal(2);
+        });
+    }, ChartType.Line);
+
+    [Theory]
     [InlineData("CycleChartSeriesWidth", ChartElementKind.Series)]
     [InlineData("CycleChartSeriesDash", ChartElementKind.DataPoint)]
     [InlineData("CycleChartMarkerSize", ChartElementKind.Series)]

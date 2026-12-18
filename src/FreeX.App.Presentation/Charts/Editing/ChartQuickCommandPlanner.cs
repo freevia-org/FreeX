@@ -265,6 +265,27 @@ public static class ChartQuickCommandPlanner
             PointDataLabelFormats: formats);
     }
 
+    /// <summary>Toggles the selected series while retaining other secondary-axis assignments.</summary>
+    public static ChartLayoutOptions PlanSecondaryAxisForSeries(ChartModel chart, int seriesIndex)
+    {
+        ArgumentNullException.ThrowIfNull(chart);
+        if (!CanApply(chart, ChartQuickCommand.SecondaryAxisSeries))
+            throw new InvalidOperationException("The chart does not support a secondary axis.");
+        if (!IsSeriesIndexInRange(chart, seriesIndex))
+            throw new ArgumentOutOfRangeException(nameof(seriesIndex));
+
+        var indexes = chart.SecondaryAxisSeriesIndexes
+            .Where(index => IsSeriesIndexInRange(chart, index)).ToHashSet();
+        if (!chart.ShowSecondaryAxis)
+            indexes.Clear();
+        if (!indexes.Remove(seriesIndex))
+            indexes.Add(seriesIndex);
+
+        return new ChartLayoutOptions(
+            ShowSecondaryAxis: indexes.Count > 0,
+            SecondaryAxisSeriesIndexes: indexes.Order().ToArray());
+    }
+
     private static ChartLayoutOptions PlanSecondaryAxisSeries(ChartModel chart)
     {
         var next = ChartOptionCycler.GetNextSecondaryAxisSeries(chart, ChartOptionCycler.GetSeriesCount(chart));

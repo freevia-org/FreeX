@@ -129,6 +129,17 @@ public sealed partial class MainWindow
             var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
                 ? _selectedDrawingObjectId
                 : null;
+            if (command.Command == ChartQuickCommand.SecondaryAxisSeries &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } selectedChart &&
+                GetSelectedChartElement(selectedChart) is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint } selected &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(selectedChart, selected.SeriesIndex))
+            {
+                return ChartCommandWorkflowPlanner.PlanLayoutCommand(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst,
+                    chart => ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, selected.SeriesIndex),
+                    chart => ChartQuickCommandPlanner.CanApply(chart, command.Command));
+            }
             var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
                 _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                 ChartWorkflowTargetPolicy.SelectedOrFirst, command);
