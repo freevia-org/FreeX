@@ -471,6 +471,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private readonly HashSet<ComboBox> _renderedNumberFormatCombos = [];
     private int _numberFormatKeyboardIndex = -1;
+    // The ribbon combo can close its own popup while the box keeps focus, so track Excel's
+    // keyboard list state here instead of reading IsDropDownOpen.
+    private bool _numberFormatKeyboardListOpen;
 
     private bool _numberFormatWindowKeyHandlerAttached;
 
@@ -495,6 +498,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
     private void BeginNumberFormatKeyboardSelection(ComboBox combo)
     {
         _numberFormatKeyboardIndex = -1;
+        _numberFormatKeyboardListOpen = false;
         combo.IsDropDownOpen = false;
         if (combo.Template?.FindName("PART_EditableTextBox", combo) is TextBox editor)
         {
@@ -513,8 +517,9 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
         var count = HomeNumberFormatDropdownPlanner.Options.Count;
         switch (e.Key)
         {
-            case Key.Down when !combo.IsDropDownOpen:
+            case Key.Down when !_numberFormatKeyboardListOpen:
                 _numberFormatKeyboardIndex = -1;
+                _numberFormatKeyboardListOpen = true;
                 combo.IsDropDownOpen = true;
                 e.Handled = true;
                 break;
@@ -523,14 +528,15 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
                 HighlightNumberFormatOption(combo);
                 e.Handled = true;
                 break;
-            case Key.Up when combo.IsDropDownOpen:
+            case Key.Up when _numberFormatKeyboardListOpen:
                 _numberFormatKeyboardIndex = Math.Max(_numberFormatKeyboardIndex - 1, 0);
                 HighlightNumberFormatOption(combo);
                 e.Handled = true;
                 break;
             case Key.Enter:
             {
-                var index = combo.IsDropDownOpen ? _numberFormatKeyboardIndex : -1;
+                var index = _numberFormatKeyboardListOpen ? _numberFormatKeyboardIndex : -1;
+                _numberFormatKeyboardListOpen = false;
                 combo.IsDropDownOpen = false;
                 _numberFormatKeyboardIndex = -1;
                 e.Handled = true;
@@ -540,6 +546,7 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
                 break;
             }
             case Key.Escape:
+                _numberFormatKeyboardListOpen = false;
                 combo.IsDropDownOpen = false;
                 _numberFormatKeyboardIndex = -1;
                 e.Handled = true;
@@ -1167,26 +1174,39 @@ private MergeCellContentChoice ShowMergeCellsContentWarningDialog(MergeCellConte
 
     private void CfDataBarMenuItem_Click(object sender, RoutedEventArgs e)  => ShowCfDialog("Data Bar");
     private void CfColorScaleMenuItem_Click(object sender, RoutedEventArgs e) => ShowCfDialog("Color Scale");
+    // Declarative gallery items carry their id (for example "Data Bar GradientBlue") as the
+    // ribbon command name and their visible label as Tag; the id is what names the preset.
+    private static string? GalleryMenuId(object sender) =>
+        sender is MenuItem item
+            ? RibbonMetadata.GetCommandName(item) ?? item.Tag as string
+            : null;
+
+    private static string? GalleryPresetStyle(object sender, Func<string, string?> styleForMenuId)
+    {
+        if (sender is not MenuItem item)
+            return null;
+        var commandName = RibbonMetadata.GetCommandName(item);
+        var tag = item.Tag as string;
+        return (commandName is null ? null : styleForMenuId(commandName))
+            ?? (tag is null ? null : styleForMenuId(tag) ?? tag);
+    }
+
     private void CfDataBarPresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string style })
-            return;
-
-        ApplyDataBarPreset(ConditionalFormatPresetGalleryPlanner.DataBarStyleForMenuId(style) ?? style);
+        if (GalleryPresetStyle(sender, ConditionalFormatPresetGalleryPlanner.DataBarStyleForMenuId) is { } style)
+            ApplyDataBarPreset(style);
     }
 
     private void CfColorScalePresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string style })
-            return;
-
-        ApplyColorScalePreset(ConditionalFormatPresetGalleryPlanner.ColorScaleStyleForMenuId(style) ?? style);
+        if (GalleryPresetStyle(sender, ConditionalFormatPresetGalleryPlanner.ColorScaleStyleForMenuId) is { } style)
+            ApplyColorScalePreset(style);
     }
 
     private void CfIconSetMenuItem_Click(object sender, RoutedEventArgs e)  => ShowCfDialog("Icon Set");
     private void CfIconSetPresetMenuItem_Click(object sender, RoutedEventArgs e)
     {
-        if (sender is not MenuItem { Tag: string style })
+        if (GalleryMenuId(sender) is not { } style)
             return;
 
         style = ConditionalFormatPresetFactory.IconSetStyleForMenuId(style) ?? style;
