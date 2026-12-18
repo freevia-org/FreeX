@@ -109,7 +109,7 @@ public sealed class R84_NativeJsonChartLegendBoldSecondaryAxisUnitSeriesOrderMar
         sheet.Charts.Add(new ChartModel
         {
             Type = ChartType.Line,
-            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 2, 3)),
+            DataRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 3)),
             Title = "Revenue"
         });
 

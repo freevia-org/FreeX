@@ -19,13 +19,13 @@ public sealed class WorkbookStartupSmokeServiceTests
         result.Message.Should().Contain("macOS Preview Workbook");
         result.Message.Should().Contain("Port Plan");
         result.Message.Should().Contain("drawing_object_previews=3");
-        result.Message.Should().Contain("drawing_object_viewport_objects=4");
-        result.Message.Should().Contain("drawing_object_render_plans=4");
+        result.Message.Should().Contain("drawing_object_viewport_objects=5");
+        result.Message.Should().Contain("drawing_object_render_plans=5");
         result.Message.Should().Contain("cropped_image_render_plans=1");
         result.Message.Should().Contain("cell_range_snapshot_render_plans=1");
         result.Message.Should().Contain("roundtrip_drawing_object_previews=3");
-        result.Message.Should().Contain("roundtrip_drawing_object_viewport_objects=4");
-        result.Message.Should().Contain("roundtrip_drawing_object_render_plans=4");
+        result.Message.Should().Contain("roundtrip_drawing_object_viewport_objects=5");
+        result.Message.Should().Contain("roundtrip_drawing_object_render_plans=5");
         result.Message.Should().Contain("roundtrip_cropped_image_render_plans=1");
         result.Message.Should().Contain("roundtrip_cell_range_snapshot_render_plans=1");
         result.Message.Should().Contain("applying compact Format Cells style to B2");
@@ -74,7 +74,8 @@ public sealed class WorkbookStartupSmokeServiceTests
 
         var session = new WorkbookSessionFactory().Create(source, 240, 320, includeObjects: true);
 
-        session.Viewport.DrawingObjects.Select(drawingObject => drawingObject.DisplayName)
+        // A drawing crossing the frozen-column boundary has one clipped projection per pane.
+        session.Viewport.DrawingObjects.Select(drawingObject => drawingObject.DisplayName).Distinct()
             .Should().Equal(
                 PortPreviewWorkbookFactory.PreviewShapeName,
                 PortPreviewWorkbookFactory.PreviewTextBoxName,

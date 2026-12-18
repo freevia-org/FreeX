@@ -639,7 +639,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("IActivatableLifetime");
         script.Should().Contain("OpenActivatedFilesAsync");
         script.Should().Contain("using FreeX.Core.Calc;");
-        script.Should().Contain("var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, rowHeight, mergeRegion)");
+        script.Should().Contain("var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, cellHeight, mergeRegion,");
         script.Should().Contain("AddGridChild(grid, cellControl, rowIndex + headerOffset, colIndex + headerOffset)");
         script.Should().Contain("CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation)");
         script.Should().Contain("CellTextOrientationLayoutPlanner.CalculateLayout(");
@@ -765,8 +765,8 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("SheetTabFocusPlanner.AdjacentTab(_session.SheetTabs, sheetId, direction, static tab => tab.Id)");
         script.Should().Contain("SheetTabFocusPlanner.EdgeTab(_session.SheetTabs, first, static tab => tab.Id)");
         script.Should().Contain("_session.ShouldPreferExternalClipboardImage(text)");
-        script.Should().Contain("private async Task<bool> TryPasteClipboardImageAsync()");
-        script.Should().Contain("await _platformClipboard.ReadImageAsync()");
+        script.Should().Contain("private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)");
+        script.Should().Contain("await (replacement?.Clipboard ?? _platformClipboard).ReadImageAsync()");
         script.Should().Contain("image.PngBytes");
         script.Should().Contain("_session.PasteClipboardImageAtActiveCell(pngBytes, pixelWidth, pixelHeight)");
         script.Should().Contain("internal async Task<bool> TryPasteExternalClipboardImageAsync()");
@@ -789,9 +789,9 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("native_paste_special_linked_picture_menu_item=true");
             script.Should().Contain("AddStyledCellBorderOverlay(content, style, borderNeighbors, zoomFactor, theme);");
         script.Should().Contain("DrawingObjectRenderPlanner.Plan(viewport)");
-        script.Should().Contain("CreateSelectableDrawingObjectVisual(renderPlan, width, height)");
+        script.Should().Contain("CreateSelectableDrawingObjectVisual(displayedPlan, width, height, zoomFactor)");
         script.Should().Contain("UiText.Get(selected ? `\"Automation_Selected`\" : `\"Automation_NotSelected`\"));");
-        script.Should().Contain("CreateDrawingObjectVisual(renderPlan, width, height, _session.Workbook.Theme, _session.ActiveSheet.IsRightToLeft)");
+        script.Should().Contain("CreateDrawingObjectVisual(renderPlan, width, height, _session.Workbook.Theme, _session.ActiveSheet.IsRightToLeft, zoomFactor)");
         script.Should().Contain("CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft)");
         script.Should().Contain("CreateDrawingImageSourceRect(crop)");
         script.Should().Contain("TryCreateDrawingBitmap(imageBytes, out var bitmap)");
@@ -877,7 +877,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("public bool CanFillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)");
         script.Should().Contain("new FillCellsCommand(sheetId, sheetRange, direction)");
-        script.Should().Contain("CreateBorderPresetCommand(range, preset)");
+        script.Should().Contain("CreateBorderPresetCommand(area, preset, borderStyle, borderColor)");
         script.Should().Contain("CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)");
         script.Should().Contain("CellBorderPresetPlanner.RequiresPerCellPlanning(preset)");
         script.Should().Contain("BorderShortcutService.HasBorderChanges(diff)");
@@ -972,7 +972,7 @@ public sealed class MacOsAppReadinessPreflightTests
     }
 
     [Theory]
-    [InlineData("CreateNewWorkbookAsync", "WindowsDefaultPaperSizeResolver.Resolve()")]
+    [InlineData("CreateNewWorkbookAsync", "ResolveDefaultPaperSize()")]
     [InlineData("CreateNewWorkbookAsync", "if (!WindowRegistry.HasOtherWindowForDocument(this) &&")]
     [InlineData("CloseWorkbookAsync", "Close();")]
     public void MacOsAppReadinessPreflight_FailsWhenDocumentLifecycleConsumerIsDisconnected(
@@ -2576,7 +2576,8 @@ public sealed class MacOsAppReadinessPreflightTests
                     _session.PasteCommentsFromClipboardAtActiveCell(text)
                     private async Task PasteDataValidationFromClipboardAsync(string label)
                     _session.PasteDataValidationFromClipboardAtActiveCell(text)
-                    private async Task PasteLinkFromClipboardAsync(string label)
+                    private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
+                    private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
                     _session.PasteLinkFromClipboardAtActiveCell(text)
                     HasNativePasteSpecialCommentsMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Comments and Notes")
                     HasNativePasteSpecialValidationMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Validation")
@@ -2600,14 +2601,14 @@ public sealed class MacOsAppReadinessPreflightTests
                     CreateNativePastePictureMenuItem("Linked Picture", linkedPicture: true);
                     _session.PasteClipboardTextAtActiveCell(text, preserveText: true);
                     _session.ShouldPreferExternalClipboardImage(text);
-                    private async Task<bool> TryPasteClipboardImageAsync()
-                    await _platformClipboard.ReadImageAsync()
+                    private async Task<bool> TryPasteClipboardImageAsync(PasteReplacementContext? replacement = null)
+                    await (replacement?.Clipboard ?? _platformClipboard).ReadImageAsync()
                     read.Value is not { PngBytes.Length: > 0 } image
                     var pngBytes = image.PngBytes;
                     _session.PasteClipboardImageAtActiveCell(pngBytes, pixelWidth, pixelHeight);
                     internal async Task<bool> TryPasteExternalClipboardImageAsync()
                     return await TryPasteClipboardImageAsync();
-                    private async Task PastePictureFromClipboardAsync(string label, bool linkedPicture)
+                    private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)
                     _session.PastePictureFromClipboardAtActiveCell(text, linkedPicture);
                     HasNativePasteSpecialTextMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Text");
                     HasNativePasteSpecialUnicodeTextMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Unicode Text");
@@ -2615,7 +2616,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     HasNativePasteSpecialLinkedPictureMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Linked Picture");
                     CellColorPalettePlanner.BuildDefaultSwatches(_session.Workbook.Theme);
                     DrawingObjectRenderPlanner.Plan(viewport);
-                    CreateSelectableDrawingObjectVisual(renderPlan, width, height);
+                    CreateSelectableDrawingObjectVisual(displayedPlan, width, height, zoomFactor);
                     AutomationProperties.SetAutomationId(container, $"DrawingObject{drawingObject.Kind}{drawingObject.Id:N}");
                     AutomationProperties.SetHelpText(container, UiText.Get("DrawingObject_PreviewHelpText"));
                     AutomationProperties.SetItemStatus(
@@ -2625,7 +2626,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     if (args.Key is Key.Enter or Key.Space) { }
                     CreateDrawingObjectSelectionAdorner();
                     ClearSelectedDrawingObject();
-                    CreateDrawingObjectVisual(renderPlan, width, height, _session.Workbook.Theme, _session.ActiveSheet.IsRightToLeft);
+                    CreateDrawingObjectVisual(renderPlan, width, height, _session.Workbook.Theme, _session.ActiveSheet.IsRightToLeft, zoomFactor);
                     CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft);
                     CreateDrawingImageSourceRect(crop);
                     TryCreateDrawingBitmap(imageBytes, out var bitmap);
@@ -3019,7 +3020,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     WorkbookFactory.CreateFromAppOptions(
                         _optionsRuntimeSession.LiveOptions,
                         NewWorkbookNames.Next(),
-                        WindowsDefaultPaperSizeResolver.Resolve());
+                        ResolveDefaultPaperSize());
                     if (!WindowRegistry.HasOtherWindowForDocument(this) &&
                     ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
                     RefreshViewportSizeForZoom();
@@ -3182,7 +3183,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     CalculateDisplayedGridHeight(viewport, showHeadings, zoomFactor);
                     fontSize * zoomFactor;
                     displayHeight / zoomFactor;
-                    var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, rowHeight, mergeRegion);
+                    var cellControl = CreateCell(cell, row, col, zoomFactor, colWidth, cellHeight, mergeRegion,;
                     AddGridChild(grid, cellControl, rowIndex + headerOffset, colIndex + headerOffset);
                     CellTextOrientationLayoutPlanner.HasTextOrientation(textRotation);
                     CreateOrientedCellContent();
@@ -3457,6 +3458,10 @@ public sealed class MacOsAppReadinessPreflightTests
                 private async Task OpenRecentWorkbookAsync(string path, WorkbookFileAccessIdentity? fileAccessIdentity = null) => await Task.CompletedTask;
                 private void RecordStartupRecentWorkbook(StartupWorkbookLoadResult source) { }
                 private void RecordRecentWorkbook(string path, WorkbookFileAccessIdentity? fileAccessIdentity = null) { }
+                private static Free.Shared.PageSetup.SharedPaperSize? ResolveDefaultPaperSize() =>
+                    OperatingSystem.IsWindows()
+                        ? Free.Shared.AppServices.Windows.WindowsDefaultPaperSizeResolver.Resolve()
+                        : null;
                 private static readonly NewWorkbookNameSequence NewWorkbookNames = new();
                 private async Task CreateNewWorkbookAsync()
                 {
@@ -3468,7 +3473,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     var workbook = WorkbookFactory.CreateFromAppOptions(
                         _optionsRuntimeSession.LiveOptions,
                         NewWorkbookNames.Next(),
-                        WindowsDefaultPaperSizeResolver.Resolve());
+                        ResolveDefaultPaperSize());
                     var source = new StartupWorkbookLoadResult(
                         workbook, workbook.Name, "Created new workbook.", IsFallback: false);
                     ReplaceSession(_sessionFactory.Create(source, viewportHeight, viewportWidth, includeObjects: true));
@@ -4462,9 +4467,9 @@ public sealed class MacOsAppReadinessPreflightTests
                 new ClearCommentsCommand(sheetId, sheetRange)
                 new ClearHyperlinksCommand(sheetId, sheetRange)
                 public WorkbookCellEditResult InsertAutoSumFormula(string functionName)
-                AutoSumFormulaPlanner.TryCreatePlan(ActiveSheet, functionName, SelectedRange, out var plan)
-                CreateEditCellsCommand([(plan.Target, autoSumCell)])
-                ApplySuccessfulEditResult(result, plan.Target);
+                AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans)
+                CreateEditCellsCommand(edits)
+                ApplySuccessfulEditResult(result, plans[0].Target);
                 public bool CanFillSelectedRange(FillCellsDirection direction)
                 public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)
                 new FillCellsCommand(sheetId, sheetRange, direction)
@@ -4477,14 +4482,16 @@ public sealed class MacOsAppReadinessPreflightTests
                 new SubtotalCommand(
                 new RemoveSubtotalRowsCommand(sheetId, sheetRange)
                 WorksheetCommandPresentationCatalog.DescribeFill(direction).CommandTitle
-                public bool CanSortSelectedRange => SelectedRange.RowCount > 1;
+                GetCurrentSelectedRanges().Count <= 1 &&
+                QuickSortRangePlanner.ResolveCandidateRange(ActiveSheet, SelectedRange, ActiveCell).RowCount > 1
                 public WorkbookCellEditResult SortSelectedRange(bool ascending)
                 QuickSortRangePlanner.Create(ActiveSheet, range, ActiveCell)
                 sortPlan.Range
                 sortPlan.SortByColOffset
                 "Select at least two rows to sort."
                 public WorkbookCellEditResult SetSelectedRangeBorderPreset(CellBorderPreset preset)
-                CreateBorderPresetCommand(range, preset)
+                CreateBorderPresetCommand(area, preset, borderStyle, borderColor)
+                CreateBorderPresetCommand(area, preset)
                 CellBorderPresetPlanner.Plan(preset, range, range.Start, borderStyle, borderColor)
                 CellBorderPresetPlanner.RequiresPerCellPlanning(preset)
                 BorderShortcutService.HasBorderChanges(diff)
@@ -4579,9 +4586,9 @@ public sealed class MacOsAppReadinessPreflightTests
                 new GridRange(match.Address, match.Address)
                 public WorkbookNavigationResult GoToReference(string reference)
                 public WorkbookGoToSpecialResult GoToSpecial(GoToSpecialKind kind, GoToSpecialOptions? options = null)
-                var searchRange = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.Precedents or GoToSpecialKind.Dependents
+                IReadOnlyList<GridRange> searchAreas = kind is GoToSpecialKind.CurrentRegion or GoToSpecialKind.CurrentArray or GoToSpecialKind.LastCell
                 ResolveGoToSpecialSearchRange()
-                GoToSpecialService.Find(Workbook, ActiveSheet, searchRange, kind, ActiveCell, options)
+                GoToSpecialService.Find(Workbook, ActiveSheet, range, kind, ActiveCell, options)
                 SelectionRangeService.CompressAddresses(matches)
                 SelectRanges(selectedRange, ranges);
                 WorkbookReferenceNavigator.TryParseReferenceRange(
