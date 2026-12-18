@@ -112,6 +112,27 @@ public sealed class ComboAndTrendlineLayoutTests
     }
 
     [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Bar)]
+    public void Clustered_series_keep_distinct_slots_with_a_secondary_axis(ChartType type)
+    {
+        var chart = Chart(type, c =>
+        {
+            c.ShowSecondaryAxis = true;
+            c.SecondaryAxisSeriesIndexes = [1];
+        });
+        var layout = ChartLayoutEngine.Layout(Request(chart, ["A", "B"],
+            [Series(0, "Primary", 10, 20), Series(1, "Secondary", 1, 2)],
+            new PlotRect(0, 0, 300, 200)));
+        var primary = layout.Series[0].Bars[0].Rect;
+        var secondary = layout.Series[1].Bars[0].Rect;
+        var distance = type == ChartType.Bar
+            ? Math.Abs(primary.Center.Y - secondary.Center.Y)
+            : Math.Abs(primary.Center.X - secondary.Center.X);
+        distance.Should().BeGreaterThan(0);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public void Bar_secondary_series_uses_a_horizontal_value_scale(bool reverse)

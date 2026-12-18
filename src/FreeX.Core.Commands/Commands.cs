@@ -22,6 +22,7 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
     private readonly SheetId _sheetId;
     private readonly IReadOnlyList<(CellAddress Address, Cell NewCell)> _edits;
+    private readonly bool _applyStructuredTableEffects;
     private readonly IReadOnlyList<CellAddress> _directlyEditedCells;
     private IReadOnlyList<CellAddress> _affectedCells;
     private List<CellEditCompanionSnapshot>? _snapshot;
@@ -58,10 +59,12 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
 
     public IReadOnlyList<CellAddress> AffectedCells => _affectedCells;
 
-    public EditCellsCommand(SheetId sheetId, IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+    public EditCellsCommand(SheetId sheetId, IReadOnlyList<(CellAddress Address, Cell NewCell)> edits,
+        bool applyStructuredTableEffects = true)
     {
         _sheetId = sheetId;
         _edits = edits;
+        _applyStructuredTableEffects = applyStructuredTableEffects;
         var affectedCells = new CellAddress[edits.Count];
         for (var i = 0; i < edits.Count; i++)
             affectedCells[i] = edits[i].Address;
@@ -169,7 +172,8 @@ public sealed class EditCellsCommand : IWorkbookCommand, IAffectedCellsCommand, 
         }
 
         var extraAffectedCells = new List<CellAddress>(_headerRename.Affected);
-        extraAffectedCells.AddRange(StructuredTableEditEffects.Apply(ctx, _edits, _appliedTableEffects));
+        if (_applyStructuredTableEffects)
+            extraAffectedCells.AddRange(StructuredTableEditEffects.Apply(ctx, _edits, _appliedTableEffects));
         // R115-data-table-master-formula-refresh: a Data Table's body is a one-time text-baked
         // substitution of its master formula, so re-derive it here whenever this edit lands on that
         // master/header formula cell -- see DataTableAutoRefreshEffects for the full rationale.

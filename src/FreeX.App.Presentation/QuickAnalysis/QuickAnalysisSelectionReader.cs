@@ -11,6 +11,14 @@ namespace FreeX.App.Presentation.QuickAnalysis;
 /// </summary>
 public static class QuickAnalysisSelectionReader
 {
+    /// <summary>Resolves the selected data rows, excluding structured table headers and totals.</summary>
+    public static bool TryGetDataRange(QuickAnalysisSelectionDescription description, out GridRange range)
+    {
+        var resolved = ResolveDataRange(description.Range, description.HasHeaderRow, description.StructuredTableContext);
+        range = resolved.GetValueOrDefault();
+        return resolved.HasValue;
+    }
+
     /// <summary>
     /// Describes <paramref name="range"/> on <paramref name="sheet"/> for Quick Analysis: the data kind of
     /// each column (left to right) and whether the first row looks like a header. Reading uses

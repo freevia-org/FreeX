@@ -8,6 +8,40 @@ namespace FreeX.App.Presentation.Tests.QuickAnalysis;
 
 public sealed class QuickAnalysisHostOperationPlannerTests
 {
+    [Theory]
+    [InlineData(1, 5, 3)]
+    [InlineData(3, 5, 2)]
+    [InlineData(1, 1, 0)]
+    [InlineData(5, 5, 0)]
+    public void TryBuildSparklineCommands_UsesOnlySelectedTableDataRows(uint firstRow, uint lastRow, int expectedCount)
+    {
+        var workbook = new Workbook("Book");
+        var sheet = workbook.AddSheet("Sheet1");
+        var tableRange = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 5, 2));
+        sheet.StructuredTables.Add(new StructuredTableModel
+        {
+            Id = 1, Name = "Sales", DisplayName = "Sales", Range = tableRange,
+            HeaderRowCount = 1, TotalsRowShown = true, TotalsRowCount = 1
+        });
+        for (uint row = 2; row <= 5; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row * 2));
+        }
+        var selection = new GridRange(new CellAddress(sheet.Id, firstRow, 1), new CellAddress(sheet.Id, lastRow, 2));
+        var operation = Plan("sparkline.line", QuickAnalysisShellCapabilities.DialogBacked);
+
+        var planned = QuickAnalysisHostOperationPlanner.TryBuildSparklineCommands(operation, sheet, selection, out var commands);
+
+        planned.Should().Be(expectedCount > 0);
+        commands.Should().HaveCount(expectedCount);
+        var context = new TestCommandContext(workbook);
+        foreach (var command in commands)
+            command.Apply(context).Success.Should().BeTrue();
+        sheet.Sparklines.Should().HaveCount(expectedCount);
+        sheet.Sparklines.Should().OnlyContain(s => s.Location.Row >= 2 && s.Location.Row <= 4 && s.Location.Col == 3);
+    }
+
     private sealed class TestCommandContext(Workbook workbook) : ICommandContext
     {
         public Workbook Workbook { get; } = workbook;
