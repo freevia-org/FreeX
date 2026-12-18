@@ -3169,10 +3169,10 @@ public sealed partial class WorkbookSession : IDisposable
         var style = Workbook.GetStyle(cell.StyleId);
 
         if (IsShowingFormulas && cell.FormulaText is not null)
-            return new AutoFitCellText("=" + cell.FormulaText, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
+            return new AutoFitCellText("=" + cell.FormulaText, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize, FontName: style.ResolveEffectiveFontName(Workbook.Theme));
 
         var text = FreeX.Core.Formula.NumberFormatter.Format(cell.Value, style.NumberFormat);
-        return new AutoFitCellText(text, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize);
+        return new AutoFitCellText(text, style.WrapText, TextRotation: style.TextRotation, FontSize: style.FontSize, FontName: style.ResolveEffectiveFontName(Workbook.Theme));
     }
 
     public WorkbookCellEditResult GroupSelectedOutline() =>

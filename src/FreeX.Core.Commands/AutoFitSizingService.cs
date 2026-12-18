@@ -13,7 +13,7 @@ namespace FreeX.Core.Commands;
 /// or stacked text, and scales each cell's own line height by its FontSize so a single large-font
 /// cell (e.g. a heading) grows the row even when unwrapped and unrotated, matching Excel.
 /// </summary>
-public readonly record struct AutoFitCellText(string Text, bool WrapText = false, double ColumnWidth = 0, int TextRotation = 0, double FontSize = 0);
+public readonly record struct AutoFitCellText(string Text, bool WrapText = false, double ColumnWidth = 0, int TextRotation = 0, double FontSize = 0, string? FontName = null);
 
 public static class AutoFitSizingService
 {
@@ -161,7 +161,8 @@ public static class AutoFitSizingService
     public static double EstimateRowHeight(IEnumerable<AutoFitCellText> displayTexts, double defaultHeight)
     {
         var defaultLineHeight = Math.Max(defaultHeight, MinimumRowHeight);
-        var estimate = defaultHeight;
+        var estimate = 0.0;
+        var hasCells = false;
 
         foreach (var cellText in displayTexts)
         {
@@ -176,14 +177,17 @@ public static class AutoFitSizingService
             // contribution's line height instead of always using the row's default -- otherwise a
             // large-font, unwrapped/unrotated cell (heightUnits == 1) would never grow the row past
             // defaultHeight, clipping the glyph.
-            var lineHeight = cellText.FontSize > 0
-                ? cellText.FontSize * LineHeightPixelsPerFontPoint
-                : defaultLineHeight;
-
-            estimate = Math.Max(estimate, heightUnits * lineHeight);
+            hasCells = true;
+            var measured = ExcelAutoFitLineMetrics.TryGetHeight(
+                cellText.FontName, cellText.FontSize, cellText.TextRotation == 0 ? heightUnits : 1, out var measuredHeight);
+            var lineHeight = cellText.FontSize > 0 ? cellText.FontSize * LineHeightPixelsPerFontPoint : defaultLineHeight;
+            var height = measured
+                ? (cellText.TextRotation == 0 ? measuredHeight : heightUnits * measuredHeight)
+                : heightUnits * lineHeight;
+            estimate = Math.Max(estimate, measured ? height : Math.Max(defaultHeight, height));
         }
 
-        return Math.Clamp(estimate, MinimumRowHeight, MaximumRowHeight);
+        return Math.Clamp(hasCells ? estimate : defaultHeight, MinimumRowHeight, MaximumRowHeight);
     }
 
     /// <summary>Back-compat overload for callers without wrap/column-width information (no wrapping applied).</summary>
