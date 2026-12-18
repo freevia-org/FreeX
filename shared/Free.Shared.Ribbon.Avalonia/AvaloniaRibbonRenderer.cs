@@ -2567,6 +2567,27 @@ public static partial class AvaloniaRibbonRenderer
             executionState.IsSynchronizing = false;
         }
 
+        if (combo.PresentationKind == RibbonComboBoxPresentationKind.Gallery && combo.Choices.Count > 0)
+        {
+            ConfigureGalleryKeyboardNavigation(box, executionState, index =>
+            {
+                var value = combo.Choices[index].Value;
+                executionState.IsSynchronizing = true;
+                try
+                {
+                    box.SelectedIndex = index;
+                }
+                finally
+                {
+                    executionState.IsSynchronizing = false;
+                }
+
+                ExecuteWithValue(combo.CommandId, registry, value, afterExecute);
+                executionState.HasPendingSelectionCommit = true;
+                executionState.PendingSelectionValue = value;
+            });
+        }
+
         // A user pick executes the control's command, passing the chosen value so the host applies it
         // (e.g. font size). The initial programmatic SelectedIndex is suppressed by a ready flag.
         var ready = false;
@@ -2614,7 +2635,10 @@ public static partial class AvaloniaRibbonRenderer
         };
         box.LostFocus += (_, _) =>
         {
-            if (!ready || executionState.IsSynchronizing)
+            // Opening a gallery can move focus into its popup. Selection and Enter
+            // already commit gallery values, so focus transitions must not apply them.
+            if (!ready || executionState.IsSynchronizing ||
+                combo.PresentationKind == RibbonComboBoxPresentationKind.Gallery)
                 return;
 
             var value = ResolveComboValue(box);
@@ -2634,6 +2658,75 @@ public static partial class AvaloniaRibbonRenderer
 
         ApplyEnablement(box, combo, registry, palette);
         return box;
+    }
+
+    // Keep keyboard highlighting separate from the selected value. A format is applied only
+    // when the user confirms the highlighted row, or selects a row with the pointer.
+    private static void ConfigureGalleryKeyboardNavigation(
+        ComboBox box, ComboExecutionState executionState, Action<int> commit)
+    {
+        var index = -1;
+        Control? highlighted = null;
+
+        void ClearHighlight()
+        {
+            if (highlighted is not null)
+                highlighted.Classes.Remove("gallery-keyboard-highlight");
+            highlighted = null;
+        }
+
+        void Highlight(int next)
+        {
+            ClearHighlight();
+            index = next;
+            box.ScrollIntoView(index);
+            void UpdateHighlight()
+            {
+                if (!box.IsDropDownOpen || index != next)
+                    return;
+                highlighted = box.ContainerFromIndex(next);
+                highlighted?.Classes.Add("gallery-keyboard-highlight");
+            }
+            UpdateHighlight();
+            Dispatcher.UIThread.Post(UpdateHighlight, DispatcherPriority.Background);
+        }
+
+        box.Styles.Add(new Style(selector => selector.OfType<ComboBoxItem>().Class("gallery-keyboard-highlight"))
+        {
+            Setters = { new Setter(TemplatedControl.BackgroundProperty, new SolidColorBrush(Color.FromRgb(218, 232, 247))) },
+        });
+        box.DropDownClosed += (_, _) =>
+        {
+            ClearHighlight();
+            index = -1;
+        };
+        box.AddHandler(InputElement.KeyDownEvent, (_, e) =>
+        {
+            if (executionState.IsSynchronizing || e.KeyModifiers != KeyModifiers.None)
+                return;
+
+            if (e.Key == Key.Down && !box.IsDropDownOpen)
+            {
+                box.IsDropDownOpen = true;
+                e.Handled = true;
+            }
+            else if (box.IsDropDownOpen && e.Key is Key.Down or Key.Up)
+            {
+                if (box.Items.Count > 0)
+                    Highlight(e.Key == Key.Down
+                        ? Math.Min(index + 1, box.Items.Count - 1)
+                        : Math.Max(index - 1, 0));
+                e.Handled = true;
+            }
+            else if (box.IsDropDownOpen && e.Key is Key.Enter or Key.Escape)
+            {
+                var selected = index;
+                box.IsDropDownOpen = false;
+                if (e.Key == Key.Enter && selected >= 0)
+                    commit(selected);
+                e.Handled = true;
+            }
+        }, RoutingStrategies.Tunnel);
     }
 
     /// <summary>

@@ -196,8 +196,10 @@ public sealed class AvaloniaChartExcelLeftoverTests
 
             var title = canvas.Children.OfType<TextBlock>().Single(t => t.Text == "Revenue ($)");
             title.Measure(global::Avalonia.Size.Infinity);
-            // Rotated -90 degrees about its top-left corner the title occupies [left, left + height] horizontally.
-            Canvas.GetLeft(title).Should().BeGreaterThanOrEqualTo(0, "the left axis title must not be clipped by the chart edge");
+            // The title rotates -90 degrees about its centre, so its visible left edge sits half the
+            // width-minus-height difference inside its layout rectangle.
+            var visibleLeft = Canvas.GetLeft(title) + (title.DesiredSize.Width - title.DesiredSize.Height) / 2;
+            visibleLeft.Should().BeGreaterThanOrEqualTo(0, "the left axis title must not be clipped by the chart edge");
         }, CancellationToken.None);
     }
 }
