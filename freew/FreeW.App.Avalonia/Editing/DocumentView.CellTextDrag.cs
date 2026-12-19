@@ -92,7 +92,9 @@ public sealed partial class DocumentView
             PlaceCaretInCell(drag.Press.TableBlock, drag.Press.Row, drag.Press.Col, drag.Press.ParaIdx, drag.Press.Offset);
             return;
         }
-        if (IsEditingLocked || TrackChangesEnabled || _bus.IsUndoGroupOpen || drag.Cell.NestedTables.Count > 0)
+        // Tracked moves can remove previously inserted text and change destination offsets.
+        // Copies need no source deletion and use the normal tracked rich-paste path.
+        if (IsEditingLocked || (TrackChangesEnabled && !copy) || _bus.IsUndoGroupOpen || drag.Cell.NestedTables.Count > 0)
             return;
 
         var start = CompareCellEndpoints(drag.Anchor, drag.Caret) < 0 ? drag.Anchor : drag.Caret;
