@@ -4471,7 +4471,8 @@ public sealed class MacOsAppReadinessPreflightTests
                 public WorkbookCellEditResult InsertAutoSumFormula(string functionName)
                 AutoSumFormulaPlanner.TryCreatePlans(ActiveSheet, functionName, SelectedRange, out var plans)
                 CreateEditCellsCommand(edits)
-                ApplySuccessfulEditResult(result, plans[0].Target);
+                ExecuteRepeatableEditCommand(Workbook, () =>
+                ApplySuccessfulEditResult(result, firstTarget);
                 public bool CanFillSelectedRange(FillCellsDirection direction)
                 public WorkbookCellEditResult FillSelectedRange(FillCellsDirection direction)
                 new FillCellsCommand(sheetId, sheetRange, direction)
