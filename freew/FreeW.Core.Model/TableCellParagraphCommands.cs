@@ -11,6 +11,11 @@ public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAd
     public int ResultOffset { get; private set; }
     public string Label => "Paste into table cell";
 
+    /// <summary>Only a paste of paragraphs/tables into a cell that still resolves changes the document.</summary>
+    public bool HasEffect(IDocumentCommandContext context) =>
+        blocks.Count > 0 && blocks.All(b => b is Paragraph or Table)
+        && RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out _, out _);
+
     public void Apply(IDocumentCommandContext context)
     {
         if (blocks.Count == 0 || blocks.Any(b => b is not Paragraph and not Table)
@@ -118,6 +123,10 @@ public sealed class ClearTableCellContentsCommand(int blockIndex, TableParagraph
     private Table[]? _tables;
     private int[]? _offsets;
     public string Label => "Clear table cell";
+
+    /// <summary>Nothing changes when the addressed cell no longer resolves.</summary>
+    public bool HasEffect(IDocumentCommandContext context) =>
+        RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out _, out _);
 
     public void Apply(IDocumentCommandContext context)
     {
