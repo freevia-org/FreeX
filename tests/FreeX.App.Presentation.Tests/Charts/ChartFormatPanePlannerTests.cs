@@ -1,4 +1,6 @@
 using FluentAssertions;
+using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -7,6 +9,50 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartFormatPanePlannerTests
 {
+    [Fact]
+    public void Series_label_dialog_preserves_other_formats_and_hidden_points()
+    {
+        var chart = Column();
+        chart.ShowDataLabels = true;
+        chart.SeriesDataLabelFormats.Add(new ChartSeriesDataLabelFormat(0, FontSize: 14));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, IsDeleted: true));
+        var input = ChartSeriesDataLabelsPlanner.Read(chart, 1) with { ShowCategoryName = true, FontSize = 18 };
+        var options = ChartSeriesDataLabelsPlanner.Plan(chart, 1, input);
+        options.ShowDataLabelCategoryName.Should().BeNull();
+        options.SeriesDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true && format.FontSize == 18);
+        options.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.FontSize == 14);
+        options.PointDataLabelFormats.Should().BeNull("unchanged visibility preserves individual point overrides");
+    }
+
+    [Fact]
+    public void Series_label_options_and_delete_preserve_other_series()
+    {
+        var chart = Column();
+        chart.ShowDataLabels = true;
+        chart.SeriesDataLabelFormats.Add(new ChartSeriesDataLabelFormat(0, FontSize: 15));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 2, IsDeleted: false));
+        var element = ChartElementRef.ForDataLabels(1);
+        var options = ChartFormatPanePlanner.Plan(chart, element, ChartFormatPanePlanner.RowShowCategory, "true")!;
+        options.ShowDataLabelCategoryName.Should().BeNull();
+        options.SeriesDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.ShowCategoryName == true);
+        options.SeriesDataLabelFormats.Should().ContainSingle(format => format.SeriesIndex == 0 && format.FontSize == 15);
+
+        var delete = ChartElementCommandPlanner.PlanDelete(chart, element);
+        delete.Options!.ShowDataLabels.Should().BeNull();
+        delete.Options.SeriesDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.IsDeleted == true);
+        delete.Options.PointDataLabelFormats!.Should().ContainSingle(format => format.SeriesIndex == 1 && format.PointIndex == 2 && format.IsDeleted == true);
+        chart.SeriesDataLabelFormats = delete.Options.SeriesDataLabelFormats.ToList();
+        chart.PointDataLabelFormats = delete.Options.PointDataLabelFormats.ToList();
+        ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 2).Should().BeFalse();
+        ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 0, 0).Should().BeTrue();
+        ChartElementCommandPlanner.PlanDelete(chart, element).Action.Should().Be(ChartElementDeleteAction.None);
+        var show = ChartFormatPanePlanner.SetSeriesDataLabelVisibility(chart, 1, true);
+        chart.SeriesDataLabelFormats = show.SeriesDataLabelFormats!.ToList();
+        chart.PointDataLabelFormats = show.PointDataLabelFormats!.ToList();
+        chart.ShowDataLabels = false;
+        ChartDataLabelTextPlanner.ShouldRenderLabel(chart, 1, 0).Should().BeTrue();
+    }
+
     [Fact]
     public void Point_label_options_inherit_and_edit_only_the_selected_point()
     {
