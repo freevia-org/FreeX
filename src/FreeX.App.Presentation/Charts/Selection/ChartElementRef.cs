@@ -50,6 +50,9 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
 
     public static ChartElementRef ForDataLabels(int seriesIndex) => new(ChartElementKind.DataLabels, seriesIndex);
 
+    public static ChartElementRef ForDataLabel(int seriesIndex, int pointIndex) =>
+        new(ChartElementKind.DataLabels, seriesIndex) { PointIndex = pointIndex };
+
     public static ChartElementRef ForTrendline(int seriesIndex) => new(ChartElementKind.Trendline, seriesIndex);
 
     public static ChartElementRef ForErrorBars(int seriesIndex) => new(ChartElementKind.ErrorBars, seriesIndex);

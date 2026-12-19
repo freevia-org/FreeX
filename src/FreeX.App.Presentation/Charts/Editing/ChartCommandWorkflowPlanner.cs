@@ -188,6 +188,15 @@ public static class ChartCommandWorkflowPlanner
             chart => ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex));
     }
 
+    public static ChartLayoutCommandPlan PlanDataLabelForPoint(
+        SheetId sheetId, Sheet? sheet, Guid? selectedChartId, ChartWorkflowTargetPolicy targetPolicy,
+        ChartQuickCommand command, int seriesIndex, int pointIndex, WorkbookTheme theme) =>
+        PlanLayoutCommand(sheetId, sheet, selectedChartId, targetPolicy,
+            chart => ChartQuickCommandPlanner.PlanDataLabelForPoint(chart, command, seriesIndex, pointIndex, theme),
+            chart => ChartQuickCommandPlanner.IsSeriesDataLabelCommand(command) &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, seriesIndex) &&
+                pointIndex >= 0 && pointIndex < ChartTypeSupport.GetDataPointCount(chart));
+
     public static ChartLayoutCommandPlan PlanDataLabelsForSeries(
         SheetId sheetId, Sheet? sheet, Guid? selectedChartId, ChartWorkflowTargetPolicy targetPolicy,
         ChartQuickCommand command, int seriesIndex, WorkbookTheme theme) =>

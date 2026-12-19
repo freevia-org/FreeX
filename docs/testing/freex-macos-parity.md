@@ -660,3 +660,5 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 - 2026-12-19: Worksheet form controls accept keyboard activation and arrow steps for checkboxes, option buttons, spinners, scrollbars and lists. Dropdowns open from the keyboard, and focus survives worksheet refresh after a control edit. Focused Avalonia checks passed 33/33. Native VoiceOver and keyboard interaction remain open. No WPF tests ran.
 
 - 2026-12-19: Avalonia chart data-label quick formatting targets the selected series for fill, text color, border and font size. Other series and point overrides are retained. Focused planner checks passed 190/190 and shipping Avalonia checks 5/5, including history and XLSX reopen. Native comparison remains open. No WPF tests ran.
+
+- 2026-12-19: Avalonia chart data labels can be selected individually with the pointer or keyboard, formatted, moved and deleted independently. Focused presentation checks passed 81/81 and shipping Avalonia checks 8/8, including history and XLSX reopen. Native comparison remains open. No WPF tests ran.
