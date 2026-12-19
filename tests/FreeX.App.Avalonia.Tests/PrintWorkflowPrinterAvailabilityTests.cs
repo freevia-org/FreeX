@@ -152,6 +152,8 @@ public sealed class PrintWorkflowPrinterAvailabilityTests
                 var collated = Find<CheckBox>(dialog, "PrintPreviewToolbarCollated");
                 var railCollation = Find<ComboBox>(dialog, "PrintPreviewSettingsCollation");
 
+                // Choose a physical printer explicitly, since preview initially preserves PDF intent.
+                toolbarPrinter.SelectedItem = QueueName;
                 railPrinter.SelectedItem = SecondQueueName;
                 toolbarPrinter.SelectedItem.Should().Be(SecondQueueName);
                 railCollation.SelectedIndex = 1;
