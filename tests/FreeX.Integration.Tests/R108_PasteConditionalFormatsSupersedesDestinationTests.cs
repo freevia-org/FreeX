@@ -191,18 +191,16 @@ public sealed class R108_PasteConditionalFormatsSupersedesDestinationTests
         var outcome = command.Apply(ctx);
         outcome.Success.Should().BeTrue(outcome.ErrorMessage);
 
-        // sourceRule (untouched, still at A1) + shrunk existingRule + newly pasted rule = 3.
-        sheet.ConditionalFormats.Should().HaveCount(3);
-
-        // The CF rule is pasted once, anchored at the destination's start (matching the already-
-        // established tiled CF-carry behavior), so the footprint the clear step must consider is
-        // just C1:C1 -- the existing C1:E1 rule shrinks to D1:E1 (C1 excised), not deleted.
+        // The CF rule is carried to every tile (C1:C3), so the existing C1:E1 rule loses only its
+        // overlap with the paste footprint: it shrinks to D1:E1 (C1 excised), not deleted.
         var shrunkExisting = sheet.ConditionalFormats.Should().ContainSingle(r => r.Id == existingRule.Id).Subject;
         shrunkExisting.AppliesTo.Should().Be(new GridRange(new CellAddress(sheet.Id, 1, 4), new CellAddress(sheet.Id, 1, 5)));
+        sheet.ConditionalFormats.Should().ContainSingle(r => r.Id == sourceRule.Id && r.AppliesTo == sourceRange);
 
-        var pasted = sheet.ConditionalFormats.Should()
-            .ContainSingle(r => r.Id != existingRule.Id && r.Id != sourceRule.Id).Subject;
-        pasted.AppliesTo.Should().Be(new GridRange(destinationStart, destinationStart));
+        var pasted = sheet.ConditionalFormats.Where(r => r.Id != existingRule.Id && r.Id != sourceRule.Id).ToList();
+        pasted.Should().OnlyContain(r => r.Value1 == "10" && r.AllRanges.All(destinationRange.Contains));
+        foreach (var address in destinationRange.AllCells())
+            pasted.Should().Contain(r => r.Contains(address));
     }
 
     /// <summary>
