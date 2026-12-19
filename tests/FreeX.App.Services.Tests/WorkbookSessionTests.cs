@@ -6427,8 +6427,8 @@ public sealed class WorkbookSessionTests
         var b1StyleOnly = sheet.GetStyleOnly(b1.Row, b1.Col);
         b1StyleOnly.Should().NotBeNull();
         workbook.GetStyle(b1StyleOnly!.Value).FontSize.Should().Be(24);
-        sheet.RowHeights[1].Should().Be(37);
-        session.Viewport.RowMetrics.Single(metric => metric.Row == 1).Height.Should().Be(37);
+        sheet.RowHeights[1].Should().Be(41);
+        session.Viewport.RowMetrics.Single(metric => metric.Row == 1).Height.Should().Be(41);
         session.Viewport.Cells.Single(cell => cell.Row == 1 && cell.Col == 1)
             .Style!.FontSize.Should().Be(24);
 

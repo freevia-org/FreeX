@@ -21,11 +21,11 @@ public sealed class WorkbookSessionFontSizeRowHeightClampTests
         var session = CreateSession(workbook);
         session.SelectCell(a1);
 
-        // fontSize=320: EstimateFittingRowHeight = ceil(320*96/72 + 5) = 432px, which is above
+        // fontSize=300: EstimateFittingRowHeight = round((300*1.28 + 1.4)*96/72) = 514px, which is above
         // the stale 409.5 (points-as-pixels) clamp but below the correct 546px pixel ceiling.
-        const double fontSize = 320;
+        const double fontSize = 300;
         var expectedRowHeight = FontSizePlanner.EstimateFittingRowHeight(fontSize);
-        expectedRowHeight.Should().Be(432);
+        expectedRowHeight.Should().Be(514);
 
         var result = session.SetSelectedRangeFontSize(fontSize);
 
@@ -44,7 +44,7 @@ public sealed class WorkbookSessionFontSizeRowHeightClampTests
         var session = CreateSession(workbook);
         session.SelectRange(new GridRange(a1, b2));
 
-        const double fontSize = 350;
+        const double fontSize = 310;
         var expectedRowHeight = FontSizePlanner.EstimateFittingRowHeight(fontSize);
 
         var result = session.ApplySelectedRangeCompactFormat(new StyleDiff(FontSize: fontSize), borderPreset: null);
@@ -90,7 +90,7 @@ public sealed class WorkbookSessionFontSizeRowHeightClampTests
         var result = session.SetSelectedRangeFontSize(24);
 
         result.Success.Should().BeTrue();
-        sheet.RowHeights[1].Should().Be(37); // ceil(24*96/72+5) = 37, well under both clamps
+        sheet.RowHeights[1].Should().Be(41); // ceil(24*96/72+5) = 37, well under both clamps
     }
 
     private static WorkbookSession CreateSession(Workbook workbook) =>

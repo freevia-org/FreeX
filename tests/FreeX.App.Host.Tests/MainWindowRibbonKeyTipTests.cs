@@ -209,6 +209,8 @@ public sealed partial class MainWindowRibbonKeyTipTests
         public bool FormulaBarIsVisible =>
             (_window.FindName("FormulaBarBorder") as FrameworkElement)?.Visibility == Visibility.Visible;
 
+        public Workbook Workbook => _workbook;
+
         public WorksheetViewMode ActiveSheetViewMode => _workbook.Sheets[0].ViewMode;
 
         public bool ActiveSheetHasAutoFilter => _workbook.Sheets[0].AutoFilter is not null;

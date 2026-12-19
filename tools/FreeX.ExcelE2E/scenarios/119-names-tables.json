@@ -1,0 +1,7 @@
+[
+ {"name":"name-box-define-name","area":"Grid/Names","seed":{"Sheet1":{"A1":"4","A2":"6"}},"steps":[{"select":"A1:A2"},{"keys":"^{F3}"},{"wait":900,"shot":"dialog"},{"keys":"{ESC}"},{"wait":300},{"select":"C1"},{"type":"=SUM(A1:A2)"},{"keys":"{ENTER}"}]},
+ {"name":"table-total-row-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT T"},{"wait":600},{"select":"H1"}]},
+ {"name":"table-convert-to-range-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT G"},{"wait":900},{"keys":"{ENTER}"},{"wait":600},{"select":"H1"}]},
+ {"name":"table-banded-rows-off-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT R"},{"wait":600},{"select":"H1"}]},
+ {"name":"table-calculated-column","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"E1"},{"type":"Double"},{"keys":"{ENTER}"},{"type":"=[@Qty]*2"},{"keys":"{ENTER}"},{"wait":500},{"select":"H1"}]}
+]

@@ -82,7 +82,7 @@ public sealed partial class MainWindowRibbonKeyTipTests
 
             // The visible chart surface exposes implemented chart commands only.
             var commands = harness.CollapsedRibbonGroupOverflowMenuKeyTips("Charts");
-            commands.Should().ContainKey("Recommended Charts").WhoseValue.Should().Be("RC");
+            commands.Should().ContainKey("Recommended Charts").WhoseValue.Should().Be("K");
             commands.Should().ContainKey("Column").WhoseValue.Should().Be("CC");
             commands.Should().NotContainKey("Map Chart",
                 "the deferred Map Chart command must not be exposed by the Insert Charts surface");

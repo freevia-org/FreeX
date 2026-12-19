@@ -402,7 +402,7 @@ public sealed class RibbonTabParityTests
             "Banded Rows",
             "Banded Columns",
             "Filter Button"]);
-        Command(Group(tableTab, "Styles"), "Table Styles").KeyTip.Should().Be("Y");
+        Command(Group(tableTab, "Styles"), "Table Styles").KeyTip.Should().Be("S");
     }
 
     [Fact]

@@ -311,6 +311,15 @@ public partial class MainWindow
             return false;
         }
 
+        // Alt+J held down starts a two-letter contextual tab key tip (JT, JC, JA ...), as in
+        // Excel: stay in key tip mode and wait for the second letter instead of dropping the J.
+        if (HasVisibleTopLevelKeyTipLongerPrefix(step.Input))
+        {
+            _returnGridFocusAfterKeyTipUntil = 0;
+            PrepareRibbonKeyTipScope(RibbonKeyTipScope.TopLevel);
+            return true;
+        }
+
         if (TryHandleTopLevelRibbonKeyTip(step.Input))
         {
             EnterRibbonKeyTipMode(RibbonKeyTipScope.Commands);
