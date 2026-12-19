@@ -1450,10 +1450,13 @@ internal static class PptxChartWriter
                             && !isScatterLike
                             && chart.Series.Any(s => s.OnSecondaryAxis);
 
-        var primarySeries = hasSecondary
+        bool ownedGroups = chart.AdditionalPlotGroups.Count > 0;
+        var primarySeries = ownedGroups
+            ? chart.Series.Where(s => s.PlotGroupIndex == 0).ToList()
+            : hasSecondary
             ? chart.Series.Where(s => !s.OnSecondaryAxis).ToList()
             : chart.Series.ToList();
-        var secondarySeries = hasSecondary
+        var secondarySeries = hasSecondary && !ownedGroups
             ? chart.Series.Where(s => s.OnSecondaryAxis).ToList()
             : new List<ChartSeries>();
 
@@ -1461,10 +1464,10 @@ internal static class PptxChartWriter
         int serOffset = 0;
         List<XElement> primarySeriesEls;
         if (isScatterLike)
-            primarySeriesEls = primarySeries.Select((s, i) => BuildScatterSeriesEl(chart, s, serOffset + i)).ToList();
+            primarySeriesEls = primarySeries.Select((s, i) => BuildScatterSeriesEl(chart, s, ownedGroups ? chart.Series.IndexOf(s) : serOffset + i)).ToList();
         else
             primarySeriesEls = primarySeries
-                .Select((s, i) => BuildSeriesEl(chart, s, serOffset + i, SeriesSchemaFor(chart.ChartType))).ToList();
+                .Select((s, i) => BuildSeriesEl(chart, s, ownedGroups ? chart.Series.IndexOf(s) : serOffset + i, SeriesSchemaFor(chart.ChartType))).ToList();
         serOffset += primarySeries.Count;
 
         // The secondary plot group is always a c:lineChart (below), so its series are
@@ -1488,7 +1491,7 @@ internal static class PptxChartWriter
         // CA1: secondary plot group — always a lineChart referencing the secondary axis pair.
         // PowerPoint requires every valAx to be referenced by at least one plot group.
         XElement? secondaryChartTypeEl = null;
-        if (hasSecondary)
+        if (hasSecondary && !ownedGroups)
         {
             secondaryChartTypeEl = new XElement(C + "lineChart",
                 new XElement(C + "grouping",   new XAttribute("val", "standard")),
@@ -1496,6 +1499,40 @@ internal static class PptxChartWriter
                 secondarySeriesEls,
                 new XElement(C + "axId", new XAttribute("val", SecondaryCatAxId)),
                 new XElement(C + "axId", new XAttribute("val", SecondaryValAxId)));
+        }
+
+        var additionalGroups = new List<XElement>();
+        if (ownedGroups)
+        {
+            for (int groupIndex = 0; groupIndex < chart.AdditionalPlotGroups.Count; groupIndex++)
+            {
+                var group = chart.AdditionalPlotGroups[groupIndex];
+                var members = chart.Series.Where(s => s.PlotGroupIndex == groupIndex + 1).ToList();
+                bool secondary = hasSecondary && members.Any(s => s.OnSecondaryAxis);
+                var groupChart = new ChartShape
+                {
+                    ChartType = group.ChartType,
+                    VaryColors = chart.VaryColors,
+                    ScatterStyle = chart.ScatterStyle,
+                    BubbleScalePercent = chart.BubbleScalePercent,
+                    BubbleSizeRepresents = chart.BubbleSizeRepresents,
+                    ShowNegativeBubbles = chart.ShowNegativeBubbles,
+                    BarGapWidthPercent = chart.BarGapWidthPercent,
+                    BarOverlapPercent = chart.BarOverlapPercent
+                };
+                bool scatterLike = group.ChartType is ChartType.Scatter or ChartType.Bubble;
+                var elements = members.Select(s => scatterLike
+                    ? BuildScatterSeriesEl(chart, s, chart.Series.IndexOf(s), group.ChartType)
+                    : BuildSeriesEl(chart, s, chart.Series.IndexOf(s), SeriesSchemaFor(group.ChartType))).ToList();
+                var groupElement = BuildChartTypeEl(groupChart, elements, scatterLike,
+                    secondary ? SecondaryCatAxId : PrimaryCatAxId,
+                    secondary ? SecondaryValAxId : PrimaryValAxId);
+                if (groupElement is null)
+                    continue;
+                if (BuildDataLabelsEl(group.DataLabels, group.ChartType, group.PointDataLabels) is { } labels)
+                    AddDataLabelsInSchemaOrder(groupElement, labels);
+                additionalGroups.Add(groupElement);
+            }
         }
 
         // ── Primary axis elements ─────────────────────────────────────────────
@@ -1539,6 +1576,7 @@ internal static class PptxChartWriter
             BuildManualLayoutEl(chart.PlotAreaManualLayout),
             primaryChartTypeEl,
             secondaryChartTypeEl,
+            additionalGroups,
             xValAxEl,
             catAxEl,
             valAxEl,
@@ -2329,9 +2367,9 @@ internal static class PptxChartWriter
 
     // ── Scatter/bubble series element (uses xVal/yVal/bubbleSize instead of cat/val) ────
 
-    private static XElement BuildScatterSeriesEl(ChartShape chart, ChartSeries series, int index)
+    private static XElement BuildScatterSeriesEl(ChartShape chart, ChartSeries series, int index, ChartType? chartType = null)
     {
-        var schema = SeriesSchemaFor(chart.ChartType);
+        var schema = SeriesSchemaFor(chartType ?? chart.ChartType);
         var el = new XElement(C + "ser",
             new XElement(C + "idx",   new XAttribute("val", index)),
             new XElement(C + "order", new XAttribute("val", index)));
@@ -2376,7 +2414,9 @@ internal static class PptxChartWriter
         AddPointStyleElements(el, series);
 
         // Per-series data labels
-        var serDlblsEl2 = BuildDataLabelsEl(series.DataLabels, chart.ChartType, PointDataLabels(series));
+        var serDlblsEl2 = BuildDataLabelsEl(series.DataLabels, chartType ?? series.OverrideChartType ?? chart.ChartType, PointDataLabels(series));
+        if (serDlblsEl2 is null && series.HasExplicitDataLabels)
+            serDlblsEl2 = new XElement(C + "dLbls");
         if (serDlblsEl2 is not null) el.Add(serDlblsEl2);
 
         var trendline = BuildTrendlineEl(series.Trendline);
@@ -2469,7 +2509,9 @@ internal static class PptxChartWriter
             AddPointStyleElements(el, series);
 
             // Per-series data labels
-            var serDlblsEl = BuildDataLabelsEl(series.DataLabels, chart.ChartType, PointDataLabels(series));
+            var serDlblsEl = BuildDataLabelsEl(series.DataLabels, series.OverrideChartType ?? chart.ChartType, PointDataLabels(series));
+            if (serDlblsEl is null && series.HasExplicitDataLabels)
+                serDlblsEl = new XElement(C + "dLbls");
             if (serDlblsEl is not null) el.Add(serDlblsEl);
         }
 

@@ -10,10 +10,15 @@ public sealed class ChartRenderCommandPlannerTests
     {
         var chart = new ChartShape { ChartType = ChartType.Bubble, DataLabels = new ChartDataLabels { ShowValue = true } };
         var series = new ChartSeries();
-        series.XValues.AddRange([1, 2]);
-        series.Values.AddRange([3, 4]);
-        series.BubbleSizes.AddRange([5, 6]);
+        series.XValues.Add(1);
+        series.Values.Add(3);
+        series.BubbleSizes.Add(5);
         chart.Series.Add(series);
+        var second = new ChartSeries();
+        second.XValues.AddRange([null, 2]);
+        second.Values.AddRange([null, 4]);
+        second.BubbleSizes.AddRange([null, 6]);
+        chart.Series.Add(second);
         chart.PointDataLabels[0] = new ChartDataLabels
         {
             ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
@@ -39,6 +44,72 @@ public sealed class ChartRenderCommandPlannerTests
             texts.Should().HaveCount(2);
             texts.Select(text => text.Bounds.X).Should().Equal(280, 120);
         }
+    }
+
+    [Fact]
+    public void BubbleLabels_UseRadiusForAutomaticAndFactorPositions()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Bubble, DataLabels = new ChartDataLabels { ShowValue = true } };
+        var series = new ChartSeries();
+        series.XValues.AddRange([1, 2]);
+        series.Values.AddRange([3, 4]);
+        series.BubbleSizes.AddRange([1, 100]);
+        chart.Series.Add(series);
+        var bounds = new ChartPlanRect(0, 0, 400, 300);
+        var automatic = ChartRenderPlanner.BuildScenePlan(chart, bounds).Bubble!.Value;
+        var bubble = automatic.Bubbles[1];
+        var label = automatic.DataLabels[1];
+        label.Bounds.Bottom.Should().BeApproximately(bubble.Center.Y - bubble.Radius - 3, 0.0001);
+        series.PointStyles[1] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels { ManualLayout = new ChartManualLayout { Y = 0.1 } }
+        };
+        var positioned = ChartRenderPlanner.BuildScenePlan(chart, bounds).Bubble!.Value.DataLabels[1];
+        positioned.Bounds.Y.Should().BeApproximately(label.Bounds.Y + 30, 0.0001);
+    }
+
+    [Fact]
+    public void SeriesLabelCollection_DoesNotInheritGroupPointOverrides()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        var series = new ChartSeries { DataLabels = new ChartDataLabels { ShowValue = true } };
+        series.Values.AddRange([10, 20]);
+        chart.Categories.AddRange(["A", "B"]);
+        chart.Series.Add(series);
+        chart.PointDataLabels[1] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.8 }
+        };
+        var plot = new ChartPlanRect(0, 0, 200, 100);
+        var withGroup = ChartRenderPlanner.BuildDataLabelPlans(chart, plot);
+        chart.PointDataLabels.Clear();
+        withGroup.Should().Equal(ChartRenderPlanner.BuildDataLabelPlans(chart, plot));
+    }
+
+    [Fact]
+    public void ComboLabels_ResolveOnlyTheirOwnPlotGroup()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Categories.AddRange(["A", "B"]);
+        var columns = new ChartSeries();
+        columns.Values.AddRange([10, 20]);
+        var line = new ChartSeries { PlotGroupIndex = 1, OverrideChartType = ChartType.Line };
+        line.Values.AddRange([15, 25]);
+        chart.Series.Add(columns);
+        chart.Series.Add(line);
+        chart.PointDataLabels[0] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
+        };
+        var group = new ChartPlotGroup { ChartType = ChartType.Line, DataLabels = new ChartDataLabels { ShowValue = true } };
+        group.PointDataLabels[0] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.7 }
+        };
+        chart.AdditionalPlotGroups.Add(group);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, new ChartPlanRect(0, 0, 200, 100));
+        labels.Single(p => p.SeriesIndex == 0 && p.CategoryIndex == 0).Bounds.X.Should().Be(20);
+        labels.Single(p => p.SeriesIndex == 1 && p.CategoryIndex == 0).Bounds.X.Should().Be(140);
     }
 
     [Fact]

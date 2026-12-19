@@ -496,6 +496,12 @@ public sealed class ChartSeriesFormulaReferences
 /// <summary>A single data series within a <see cref="ChartShape"/>.</summary>
 public sealed class ChartSeries
 {
+    /// <summary>Index into the chart's plot groups; zero denotes the primary group.</summary>
+    public int PlotGroupIndex { get; set; }
+
+    /// <summary>Tracks a series-level c:dLbls even when it has only point overrides.</summary>
+    public bool HasExplicitDataLabels { get; set; }
+
     /// <summary>Series name (from c:tx cache).</summary>
     public string Name { get; set; } = string.Empty;
 
@@ -977,6 +983,9 @@ public sealed class ChartShape
     /// <summary>Point overrides belonging to the plot group's c:dLbls.</summary>
     public Dictionary<int, ChartDataLabels> PointDataLabels { get; } = new();
 
+    /// <summary>Additional plot groups in source order. The primary group uses the chart's label properties.</summary>
+    public List<ChartPlotGroup> AdditionalPlotGroups { get; } = new();
+
     /// <summary>Optional data table rendered below supported cartesian charts.</summary>
     public ChartDataTableSettings? DataTable { get; set; }
 
@@ -1052,4 +1061,11 @@ public sealed class ChartShape
     /// </summary>
     [JsonIgnore]
     public string? PreservedChartSpaceExtensionsXml { get; set; }
+}
+
+public sealed class ChartPlotGroup
+{
+    public ChartType ChartType { get; set; }
+    public ChartDataLabels? DataLabels { get; set; }
+    public Dictionary<int, ChartDataLabels> PointDataLabels { get; } = new();
 }

@@ -815,17 +815,39 @@ internal static class PptxChartReader
                         ? ChartType.Surface3D
                         : ChartType.Surface;
                 }
+                else if (el.Name.LocalName is "scatterChart" or "bubbleChart")
+                {
+                    overrideType = el.Name.LocalName == "scatterChart" ? ChartType.Scatter : ChartType.Bubble;
+                }
                 else
                 {
                     overrideType = null;
                 }
-                // Stamp the override on series that were just added by this secondary group.
+                var groupLabels = el.Element(C + "dLbls");
+                var group = new ChartPlotGroup
+                {
+                    ChartType = overrideType ?? shape.ChartType,
+                    DataLabels = ReadDataLabels(groupLabels, scheme)
+                };
+                foreach (var (index, labels) in ReadPointLabelOverrides(groupLabels, scheme))
+                    group.PointDataLabels[index] = labels;
+                int groupIndex = shape.AdditionalPlotGroups.Count + 1;
+                shape.AdditionalPlotGroups.Add(group);
+
+                // Stamp both type and group ownership on the newly read series.
                 if (overrideType.HasValue)
                 {
                     foreach (var kvp in idxMap)
                         if (!keysBefore.Contains(kvp.Key))
+                        {
                             kvp.Value.OverrideChartType = overrideType;
+                            kvp.Value.PlotGroupIndex = groupIndex;
+                        }
                 }
+                else
+                    foreach (var kvp in idxMap)
+                        if (!keysBefore.Contains(kvp.Key))
+                            kvp.Value.PlotGroupIndex = groupIndex;
             }
         }
 
@@ -1142,6 +1164,7 @@ internal static class PptxChartReader
 
             // Per-series data labels override
             var dataLabelsEl = serEl.Element(C + "dLbls");
+            series.HasExplicitDataLabels = dataLabelsEl is not null;
             series.DataLabels = ReadDataLabels(dataLabelsEl, scheme);
             ReadPointDataLabels(dataLabelsEl, scheme, series);
 
@@ -1197,6 +1220,7 @@ internal static class PptxChartReader
 
             // Per-series data labels override
             var dataLabelsEl = serEl.Element(C + "dLbls");
+            series.HasExplicitDataLabels = dataLabelsEl is not null;
             series.DataLabels = ReadDataLabels(dataLabelsEl, scheme);
             ReadPointDataLabels(dataLabelsEl, scheme, series);
 
@@ -1350,6 +1374,7 @@ internal static class PptxChartReader
 
             // Per-series data labels override
             var dataLabelsEl = serEl.Element(C + "dLbls");
+            series.HasExplicitDataLabels = dataLabelsEl is not null;
             series.DataLabels = ReadDataLabels(dataLabelsEl, scheme);
             ReadPointDataLabels(dataLabelsEl, scheme, series);
 

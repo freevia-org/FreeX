@@ -316,6 +316,17 @@ public static class SlideCloner
 
         foreach (var (index, labels) in src.PointDataLabels)
             copy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+        foreach (var group in src.AdditionalPlotGroups)
+        {
+            var groupCopy = new ChartPlotGroup
+            {
+                ChartType = group.ChartType,
+                DataLabels = CloneChartDataLabels(group.DataLabels)
+            };
+            foreach (var (index, labels) in group.PointDataLabels)
+                groupCopy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+            copy.AdditionalPlotGroups.Add(groupCopy);
+        }
 
         foreach (var c in src.Categories)
             copy.Categories.Add(c);
@@ -324,6 +335,8 @@ public static class SlideCloner
         {
             var sc = new ChartSeries
             {
+                PlotGroupIndex = s.PlotGroupIndex,
+                HasExplicitDataLabels = s.HasExplicitDataLabels,
                 Name              = s.Name,
                 ChartExLayoutId  = s.ChartExLayoutId,
                 FillColor         = s.FillColor,

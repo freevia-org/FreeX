@@ -7620,6 +7620,7 @@ public static partial class ChartRenderPlanner
             var stroke = new ChartStrokePlan(color, Alpha: 255, Thickness: BubbleStrokeThickness);
             int pointCount = Math.Max(series.XValues.Count, series.Values.Count);
             var points = new ChartPlanPoint?[pointCount];
+            var radii = new double[pointCount];
             for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
             {
                 double xValue = ResolveBubbleXValue(series, pointIndex);
@@ -7645,6 +7646,7 @@ public static partial class ChartRenderPlanner
                     MapCartesianValueToY(
                         yValue.Value, yMin, yRange, plot, chart.ValueAxis.ReverseOrder));
                 points[pointIndex] = center;
+                radii[pointIndex] = radius;
                 bubbles.Add(new ChartBubblePrimitive(
                     seriesIndex,
                     pointIndex,
@@ -7653,7 +7655,7 @@ public static partial class ChartRenderPlanner
                     ResolvePointFill(series, seriesIndex, pointIndex, seriesColors, BubbleFillAlpha, fillPlans, ShouldVaryPointColors(chart)),
                     stroke));
             }
-            dataLabels.AddRange(BuildScatterDataLabelPlans(chart, seriesIndex, points, seriesColors, fillPlans));
+            dataLabels.AddRange(BuildScatterDataLabelPlans(chart, seriesIndex, points, seriesColors, fillPlans, radii));
         }
 
         var (gridLines, xLabels, yLabels) = BuildScatterAxisPrimitives(
@@ -8715,15 +8717,29 @@ public static partial class ChartRenderPlanner
     public static ChartDataLabels? ResolveEffectiveLabels(ChartShape chart, int seriesIndex)
     {
         var series = seriesIndex < chart.Series.Count ? chart.Series[seriesIndex] : null;
-        var labels = series?.DataLabels ??
-            (series?.OverrideChartType.HasValue == true ? null : chart.DataLabels);
+        var labels = series?.DataLabels ?? (series is null ? null : ResolveGroupLabels(chart, series));
         return labels is not null && labels.HasAny ? labels : null;
     }
+
+    private static ChartPlotGroup? AdditionalGroup(ChartShape chart, ChartSeries series) =>
+        series.PlotGroupIndex > 0 && series.PlotGroupIndex <= chart.AdditionalPlotGroups.Count
+            ? chart.AdditionalPlotGroups[series.PlotGroupIndex - 1]
+            : null;
+
+    private static ChartDataLabels? ResolveGroupLabels(ChartShape chart, ChartSeries series) =>
+        AdditionalGroup(chart, series) is { } group ? group.DataLabels :
+        series.OverrideChartType.HasValue && series.PlotGroupIndex == 0 ? null : chart.DataLabels;
+
+    private static bool HasSeriesLabelCollection(ChartSeries series) =>
+        series.HasExplicitDataLabels || series.DataLabels is not null ||
+        series.PointStyles.Values.Any(style => style.DataLabels is not null);
 
     private static ChartDataLabels? ResolveAuthoredPointLabel(ChartShape chart, ChartSeries series, int index) =>
         series.PointStyles.TryGetValue(index, out var style) && style.DataLabels is { } labels
             ? labels
-            : chart.PointDataLabels.GetValueOrDefault(index);
+            : HasSeriesLabelCollection(series) ? null
+            : AdditionalGroup(chart, series) is { } group ? group.PointDataLabels.GetValueOrDefault(index)
+            : series.OverrideChartType.HasValue ? null : chart.PointDataLabels.GetValueOrDefault(index);
 
     private static ChartDataLabels? ResolvePointLabel(ChartShape chart, ChartSeries series, int index, ChartDataLabels? defaults)
     {
@@ -8741,8 +8757,10 @@ public static partial class ChartRenderPlanner
         if (defaults is { Delete: not true })
             return defaults;
         return seriesIndex >= 0 && seriesIndex < chart.Series.Count &&
-            (chart.PointDataLabels.Values.Any(HasVisibleDataLabels) ||
-             chart.Series[seriesIndex].PointStyles.Values.Any(style => HasVisibleDataLabels(style.DataLabels)))
+            (chart.Series[seriesIndex].PointStyles.Values.Any(style => HasVisibleDataLabels(style.DataLabels)) ||
+             (!HasSeriesLabelCollection(chart.Series[seriesIndex]) &&
+              (AdditionalGroup(chart, chart.Series[seriesIndex])?.PointDataLabels.Values ??
+               chart.PointDataLabels.Values).Any(HasVisibleDataLabels)))
             ? new ChartDataLabels()
             : null;
     }
@@ -9846,7 +9864,8 @@ public static partial class ChartRenderPlanner
         int seriesIndex,
         IReadOnlyList<ChartPlanPoint?> points,
         IReadOnlyList<SrgbColor>? seriesColors,
-        ChartFillPlanSet? fillPlans)
+        ChartFillPlanSet? fillPlans,
+        IReadOnlyList<double>? radii = null)
     {
         var defaults = ResolveLabelDefaults(chart, seriesIndex);
         if (defaults is null || seriesIndex < 0 || seriesIndex >= chart.Series.Count)
@@ -9882,7 +9901,8 @@ public static partial class ChartRenderPlanner
                 seriesIndex,
                 pointIndex,
                 text,
-                PlanScatterDataLabelBounds(point.Value, labels.Position ?? DataLabelPosition.Above),
+                PlanScatterDataLabelBounds(point.Value, labels.Position ?? DataLabelPosition.Above,
+                    radii is not null && pointIndex < radii.Count ? radii[pointIndex] : 0),
                 IsBold: false,
                 FontSize: ResolveTextFontSize(chart, 6.5),
                 Alignment: ChartPlanTextAlignment.Center)
@@ -9902,9 +9922,10 @@ public static partial class ChartRenderPlanner
 
     private static ChartPlanRect PlanScatterDataLabelBounds(
         ChartPlanPoint point,
-        DataLabelPosition position)
+        DataLabelPosition position,
+        double radius = 0)
     {
-        const double gap = 3.0;
+        double gap = 3.0 + radius;
         double centeredX = point.X - ScatterDataLabelWidth / 2;
         double centeredY = point.Y - ScatterDataLabelHeight / 2;
 
