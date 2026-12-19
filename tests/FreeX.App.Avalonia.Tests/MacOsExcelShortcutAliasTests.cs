@@ -20,6 +20,7 @@ public sealed class MacOsExcelShortcutAliasTests
     [InlineData(Key.J, KeyModifiers.Meta | KeyModifiers.Shift, Key.Left, KeyModifiers.Alt | KeyModifiers.Shift)]
     [InlineData(Key.U, KeyModifiers.Control, Key.F2, KeyModifiers.None)]
     [InlineData(Key.F3, KeyModifiers.Meta | KeyModifiers.Shift, Key.F3, KeyModifiers.Control | KeyModifiers.Shift)]
+    [InlineData(Key.F2, KeyModifiers.Meta | KeyModifiers.Shift, Key.F2, KeyModifiers.Control | KeyModifiers.Shift)]
     public void MacChords_MapToSharedWindowsChordsOnlyOnMac(
         Key key,
         KeyModifiers modifiers,
@@ -32,6 +33,29 @@ public sealed class MacOsExcelShortcutAliasTests
         mappedModifiers.Should().Be(expectedModifiers);
 
         MainWindow.TryMapMacExcelShortcutAlias(false, key, modifiers, out _, out _).Should().BeFalse();
+    }
+
+    [Theory]
+    [InlineData(Key.E, KeyModifiers.Meta, "AlignCenter")]
+    [InlineData(Key.L, KeyModifiers.Meta, "AlignLeft")]
+    [InlineData(Key.R, KeyModifiers.Meta | KeyModifiers.Shift, "Sort")]
+    public void MacWorksheetCommands_ResolveBeforeWindowsShortcuts(Key key, KeyModifiers modifiers, string command)
+    {
+        MainWindow.GetMacWorksheetCommand(true, key, modifiers).ToString().Should().Be(command);
+        MainWindow.GetMacWorksheetCommand(false, key, modifiers).Should().BeNull();
+        MainWindow.GetMacWorksheetCommand(true, key, KeyModifiers.Control).Should().BeNull();
+    }
+
+    [Fact]
+    public void CmdShiftF2_ResolvesToThreadedComment()
+    {
+        MainWindow.TryMapMacExcelShortcutAlias(true, Key.F2, KeyModifiers.Meta | KeyModifiers.Shift, out var key, out var modifiers)
+            .Should().BeTrue();
+        key.Should().Be(Key.F2);
+        modifiers.Should().Be(KeyModifiers.Control | KeyModifiers.Shift);
+        WorkbookKeyboardShortcutCatalog.TryGetApplicationCommand(WorkbookShortcutKey.F2,
+            FreeKeyModifiers.Control | FreeKeyModifiers.Shift, out var command).Should().BeTrue();
+        command.Should().Be(KeyboardCommandShortcut.NewThreadedComment);
     }
 
     [Theory]
