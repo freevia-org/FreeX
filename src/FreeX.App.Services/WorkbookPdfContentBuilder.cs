@@ -1381,6 +1381,12 @@ public static partial class WorkbookPdfContentBuilder
         if (string.IsNullOrEmpty(box.Text))
             return;
 
+        if (box.RichText is { } rich)
+        {
+            AddTextBoxRichTextOps(output, box, rich, pageHeight, scaleX, scaleY, textMeasurer);
+            return;
+        }
+
         var font = box.Font;
         var lineHeight = textMeasurer.Measure("Ag", font.FontFamily, font.FontSize, font.Bold, font.Italic).Height;
         if (!double.IsFinite(lineHeight) || lineHeight <= 0)
@@ -1417,6 +1423,59 @@ public static partial class WorkbookPdfContentBuilder
         }
         else
             output.AddRange(textOps);
+    }
+
+    private static void AddTextBoxRichTextOps(List<PdfDrawOp> output, PageTextBoxBlock box,
+        IReadOnlyList<ResolvedShapeTextParagraph> paragraphs, double pageHeight, double scaleX, double scaleY,
+        ITextMeasurer measurer)
+    {
+        var bounds = box.TextBounds;
+        var defaultFont = new PageTextFont(box.DefaultTextFamily ?? box.Font.FontFamily,
+            12 * box.TextScale, false, false, new PresentationRgb(0, 0, 0));
+        var lines = ShapeRichTextLayout.Layout(paragraphs, defaultFont, box.TextScale, bounds.Width, true, measurer);
+        var height = lines.Sum(line => line.Height);
+        var y = bounds.Top + (box.VerticalAlignment switch
+        {
+            DrawingShapeTextVAnchor.Middle => Math.Max(0, (bounds.Height - height) / 2),
+            DrawingShapeTextVAnchor.Bottom => Math.Max(0, bounds.Height - height),
+            _ => 0
+        });
+        var textOps = new List<PdfDrawOp>();
+        foreach (var line in lines)
+        {
+            if (y >= bounds.Bottom) break;
+            var x = bounds.Left + (line.Alignment switch
+            {
+                DrawingShapeTextHAlign.Center => Math.Max(0, (bounds.Width - line.Width) / 2),
+                DrawingShapeTextHAlign.Right => Math.Max(0, bounds.Width - line.Width),
+                _ => 0
+            });
+            foreach (var run in line.Runs)
+            {
+                var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
+                var color = ToPdfColor(run.Font.Color);
+                if (run.Visible)
+                {
+                    textOps.Add(new PdfText(x * scaleX, baseline, Math.Max(1, run.Font.FontSize * scaleY),
+                        ToPdfFontFace(run.Font.Bold, run.Font.Italic), color, run.Text, run.Font.FontFamily));
+                    if (run.Underline && run.Width > 0)
+                    {
+                        var underlineY = baseline - run.Font.FontSize * scaleY * 0.1;
+                        textOps.Add(new PdfLine(x * scaleX, underlineY, (x + run.Width) * scaleX, underlineY,
+                            color, Math.Max(0.25, run.Font.FontSize * scaleY / 16)));
+                    }
+                }
+                x += run.Width;
+            }
+            y += line.Height;
+        }
+        var clip = new PdfClipGroup(bounds.Left * scaleX, pageHeight - bounds.Bottom * scaleY,
+            bounds.Width * scaleX, bounds.Height * scaleY, textOps);
+        if (Math.Abs(box.RotationDegrees) > 0.0001 || box.FlipHorizontal || box.FlipVertical)
+            output.Add(new PdfRotationGroup((box.Bounds.Left + box.Bounds.Width / 2) * scaleX,
+                pageHeight - (box.Bounds.Top + box.Bounds.Height / 2) * scaleY, box.RotationDegrees,
+                [clip], box.FlipHorizontal, box.FlipVertical));
+        else output.Add(clip);
     }
 
     private static void AddShapeOps(List<PdfDrawOp> output, PageShapeBlock shape, double pageHeight, double scaleX, double scaleY, ITextMeasurer textMeasurer)

@@ -338,6 +338,28 @@ public sealed class PortablePdfVectorDrawingTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_TextBoxPreservesIndependentRichRuns()
+    {
+        var workbook = new Workbook { Name = "RichTextBox.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("A1"));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var document = new DrawingShapeTextDocument([new DrawingShapeTextParagraph([
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Bold ", style: new(Bold: true)),
+            new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "italic", style: new(Italic: true, Color: new(12, 34, 56)))
+        ])]);
+        var box = new TextBoxModel { Anchor = new(sheet.Id, 3, 2), Width = 180, Height = 80, Text = document.PlainText, RotationDegrees = 45 };
+        typeof(TextBoxModel).GetProperty("SourceTextDocument", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic)!
+            .SetValue(box, document);
+        sheet.TextBoxes.Add(box);
+        var ops = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook)).Pages.Single().Ops;
+        var texts = ops.OfType<PdfClipGroup>().SelectMany(c => c.Ops.OfType<PdfRotationGroup>())
+            .SelectMany(g => g.Ops.OfType<PdfClipGroup>()).SelectMany(c => c.Ops.OfType<PdfText>()).ToArray();
+        texts.Should().Contain(t => t.Text.Trim() == "Bold" && t.Face == PdfFontFace.Bold);
+        texts.Should().Contain(t => t.Text == "italic" && t.Face == PdfFontFace.Italic && t.Color == new PdfColor(12, 34, 56));
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TextBoxPreservesFormattingAndRotation()
     {
         var workbook = new Workbook { Name = "TextBoxFormatting.xlsx" };

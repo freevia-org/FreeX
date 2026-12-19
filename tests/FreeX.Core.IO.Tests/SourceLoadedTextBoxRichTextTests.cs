@@ -33,6 +33,9 @@ public sealed class SourceLoadedTextBoxRichTextTests
         var sheet = workbook.Sheets.Single();
         var box = sheet.TextBoxes.Single();
         box.Text.Should().Be("Bold italic\n42\nSecond");
+        var displayDocument = box.GetTextDocument()!;
+        displayDocument.Paragraphs[0].Inlines[0].Style!.Bold.Should().BeTrue();
+        displayDocument.Paragraphs[0].Inlines[1].Style!.Italic.Should().BeTrue();
         box.Width += 12;
         box.AltText = "Changed alt text";
         sheet.DrawingShapes.Add(new DrawingShapeModel { Name = "Force full save", Anchor = new CellAddress(sheet.Id, 5, 1) });
