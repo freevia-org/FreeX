@@ -176,6 +176,9 @@ public static class ChartFormatPanePlanner
             case ChartElementKind.DataLabels:
                 AddDataLabelRows(rows, chart);
                 break;
+            case ChartElementKind.DataPoint when IsValidDataPoint(chart, element):
+                AddPointDataLabelRows(rows, chart, element);
+                break;
             case ChartElementKind.Series:
                 AddSeriesRows(rows, chart, element);
                 break;
@@ -222,6 +225,9 @@ public static class ChartFormatPanePlanner
         value ??= string.Empty;
         var on = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
         var horizontal = ChartElementCommandPlanner.IsHorizontalAxis(chart, element.Kind);
+
+        if (element.Kind == ChartElementKind.DataPoint)
+            return IsValidDataPoint(chart, element) ? PlanPointDataLabel(chart, element, rowId, value) : null;
 
         switch (rowId)
         {
@@ -853,6 +859,57 @@ public static class ChartFormatPanePlanner
         .. Enum.GetValues<ChartAxisDisplayUnit>().Select(unit =>
             new ChartFormatPaneChoice(unit.ToString(), "ChartFormatPane_DisplayUnit" + unit)),
     ];
+
+    private static bool IsValidDataPoint(ChartModel chart, ChartElementRef element) =>
+        element.SeriesIndex >= 0 && element.SeriesIndex < ChartTypeSupport.GetDataSeriesCount(chart) &&
+        element.PointIndex >= 0 && element.PointIndex < ChartTypeSupport.GetDataPointCount(chart);
+
+    private static void AddPointDataLabelRows(List<ChartFormatPaneRow> rows, ChartModel chart, ChartElementRef element)
+    {
+        var series = chart.SeriesDataLabelFormats.LastOrDefault(format => format.SeriesIndex == element.SeriesIndex);
+        var point = chart.PointDataLabelFormats.LastOrDefault(format =>
+            format.SeriesIndex == element.SeriesIndex && format.PointIndex == element.PointIndex);
+        rows.Add(Toggle(RowShowDataLabels, "ChartFormatPane_ShowDataLabels",
+            ChartDataLabelTextPlanner.ShouldRenderLabel(chart, element.SeriesIndex, element.PointIndex)));
+        rows.Add(Toggle(RowShowValue, "ChartFormatPane_LabelValue", point?.ShowValue ?? series?.ShowValue ?? chart.ShowDataLabelValue));
+        rows.Add(Toggle(RowShowCategory, "ChartFormatPane_LabelCategory", point?.ShowCategoryName ?? series?.ShowCategoryName ?? chart.ShowDataLabelCategoryName));
+        rows.Add(Toggle(RowShowSeries, "ChartFormatPane_LabelSeries", point?.ShowSeriesName ?? series?.ShowSeriesName ?? chart.ShowDataLabelSeriesName));
+        if (ChartTypeSupport.SupportsPercentageDataLabels(chart.Type))
+            rows.Add(Toggle(RowShowPercentage, "ChartFormatPane_LabelPercentage", point?.ShowPercentage ?? series?.ShowPercentage ?? chart.ShowDataLabelPercentage));
+        rows.Add(new ChartFormatPaneRow(RowLabelPosition, "ChartFormatPane_LabelPosition", ChartFormatRowKind.Choice,
+            ChartDataLabelTextPlanner.ResolvePosition(chart, element.SeriesIndex, element.PointIndex).ToString(), LabelPositionChoices));
+        rows.Add(Number(RowLabelFontSize, "ChartFormatPane_LabelFontSize",
+            ChartDataLabelTextPlanner.ResolveFontSize(chart, element.SeriesIndex, element.PointIndex)));
+    }
+
+    private static ChartLayoutOptions? PlanPointDataLabel(ChartModel chart, ChartElementRef element, string rowId, string value)
+    {
+        var formats = chart.PointDataLabelFormats.ToList();
+        var index = formats.FindIndex(format => format.SeriesIndex == element.SeriesIndex && format.PointIndex == element.PointIndex);
+        var current = index < 0 ? new ChartPointDataLabelFormat(element.SeriesIndex, element.PointIndex) : formats[index];
+        var isBoolean = bool.TryParse(value, out var on);
+        ChartPointDataLabelFormat? updated = rowId switch
+        {
+            RowShowDataLabels when isBoolean => current with { IsDeleted = !on },
+            RowShowValue when isBoolean => current with { IsDeleted = false, ShowValue = on },
+            RowShowCategory when isBoolean => current with { IsDeleted = false, ShowCategoryName = on },
+            RowShowSeries when isBoolean => current with { IsDeleted = false, ShowSeriesName = on },
+            RowShowPercentage when isBoolean && ChartTypeSupport.SupportsPercentageDataLabels(chart.Type) =>
+                current with { IsDeleted = false, ShowPercentage = on },
+            RowLabelPosition when Enum.TryParse<ChartDataLabelPosition>(value, out var position) &&
+                LabelPositionChoices.Any(choice => choice.Id == position.ToString()) =>
+                current with { IsDeleted = false, Position = position },
+            RowLabelFontSize when TryNumber(value, 6, 72, out var size) => current with { IsDeleted = false, FontSize = size },
+            _ => null
+        };
+        if (updated is null)
+            return null;
+        if (index < 0)
+            formats.Add(updated);
+        else
+            formats[index] = updated;
+        return new ChartLayoutOptions(PointDataLabelFormats: formats);
+    }
 
     private static void AddDataLabelRows(List<ChartFormatPaneRow> rows, ChartModel chart)
     {

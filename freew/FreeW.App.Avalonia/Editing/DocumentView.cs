@@ -768,6 +768,7 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(FirstEditableBlock(), 0);
         _selectionAnchor = null;
         _cellCaret = null; // AV-TBL: clear cell state on document load
+        _nestedCaret = null;
         _cellAnchor = null;
         ClearCellBlockSelection();
         _outlineCollapse.Clear();
@@ -831,6 +832,7 @@ public sealed partial class DocumentView : Control
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             ClampCaret();
+            ClampNestedCaret();
         }
     }
 
@@ -846,6 +848,7 @@ public sealed partial class DocumentView : Control
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             ClampCaret();
+            ClampNestedCaret();
         }
     }
 
@@ -1990,6 +1993,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void PlaceCaretInCell(int tableBlockIndex, int row, int col, int paraIdx, int offset)
     {
+        _nestedCaret = null;
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         var para = GetCellParagraph(tableBlockIndex, row, col, paraIdx);
@@ -6729,6 +6733,7 @@ public sealed partial class DocumentView : Control
         _pageFlowProjected = false;
         _placed.Clear();
         _markers.Clear();
+        _nestedCaretStops.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -7165,6 +7170,7 @@ public sealed partial class DocumentView : Control
             var point = Move(item.X, item.Y);
             _markers[i] = (point.X, point.Y, item.Text, item.Fmt);
         }
+        MoveNestedCaretStops(Move);
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
         {
@@ -7368,6 +7374,7 @@ public sealed partial class DocumentView : Control
             var marker = _markers[i];
             _markers[i] = (marker.X, marker.Y + offsetFor(marker.X, marker.Y), marker.Text, marker.Fmt);
         }
+        MoveNestedCaretStops((x, y) => new Point(x, y + offsetFor(x, y)));
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
         {
@@ -7779,6 +7786,7 @@ public sealed partial class DocumentView : Control
     {
         _placed.Clear();
         _markers.Clear();
+        _nestedCaretStops.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -10888,8 +10896,9 @@ public sealed partial class DocumentView : Control
                 {
                     while (nestedIndex < nestedTables.Count && nestedTables[nestedIndex].Offset <= pIdx)
                     {
-                        ty += LayoutNestedTable(nestedTables[nestedIndex++].Table, blockIndex,
-                            rect.Left + leftPad, ty, nestedWidth, paint: true, depth: 0);
+                        var nested = nestedTables[nestedIndex++];
+                        ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
+                            paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
                     }
                     var paraLines = cellParas[pIdx];
                     var paraCharOffset = 0;
@@ -10982,8 +10991,9 @@ public sealed partial class DocumentView : Control
                 }
                 while (nestedIndex < nestedTables.Count)
                 {
-                    ty += LayoutNestedTable(nestedTables[nestedIndex++].Table, blockIndex,
-                        rect.Left + leftPad, ty, nestedWidth, paint: true, depth: 0);
+                    var nested = nestedTables[nestedIndex++];
+                    ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
+                        paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
                 }
             }
 
@@ -11800,7 +11810,8 @@ public sealed partial class DocumentView : Control
         int blockIndex,
         Paragraph paragraph,
         RunFormatting fmt,
-        double maxInner)
+        double maxInner,
+        bool useRunFormatting = false)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
@@ -11809,6 +11820,8 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
+            var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
+            var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.EmbeddedObject is { } embeddedObject)
             {
                 var plan = EmbeddedObjectVisualPlanner.Build(embeddedObject);
@@ -11847,12 +11860,12 @@ public sealed partial class DocumentView : Control
 
                 var isHardBreak = ch is '\r' or '\n';
                 // AV-CCEDIT: a check box owns its glyph here too — see DisplayGlyph.
-                var glyph = DisplayGlyph(new Cell(ch, fmt, Control: run.Control));
-                var width = hidden || isHardBreak ? 0 : Build(glyph.ToString(), fmt).WidthIncludingTrailingWhitespace;
+                var glyph = DisplayGlyph(new Cell(ch, runFmt, Control: run.Control));
+                var width = hidden || isHardBreak ? 0 : Build(glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
                 items.Add(new CellWrappedItem(
                     glyph,
                     width,
-                    lineHeight,
+                    runHeight,
                     hidden,
                     null,
                     runIndex,
@@ -11915,7 +11928,7 @@ public sealed partial class DocumentView : Control
         void AddLine(int from, int to, double automaticHyphenWidth = 0)
         {
             result.Add(new CellWrappedLine(
-                lineHeight,
+                useRunFormatting ? items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max() : lineHeight,
                 items.Skip(from).Take(to - from).ToList(),
                 automaticHyphenWidth));
         }
@@ -12771,6 +12784,7 @@ public sealed partial class DocumentView : Control
         }
 
         var selection = NormalizedSelection();
+        DrawNestedSelection(context);
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
@@ -17548,6 +17562,11 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (_nestedCaret is not null)
+        {
+            rect = NestedCaretRect() ?? default;
+            return rect.Height > 0;
+        }
         // AV-TBL: when the caret is inside a cell, search by cell address + para-offset instead of
         // block+glyph-offset. This is robust after model edits (which invalidate glyph offsets).
         if (_cellCaret is { } cc)
@@ -18600,6 +18619,12 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && TryPlaceNestedCaret(point, shift))
+        {
+            e.Handled = true;
+            return;
+        }
+        _nestedCaret = null;
         if (TryHitTest(point, out var pos))
         {
             // AV-HFEDIT: clicking back into the body exits any active header/footer caret.
@@ -18907,6 +18932,7 @@ public sealed partial class DocumentView : Control
     private bool TryAutoCorrect(char justTyped)
     {
         if (!AutoCorrectEnabled
+            || _nestedCaret is not null
             || _shapeCaret is not null
             || _hfCaret is not null
             || _cellCaret is not null
@@ -19045,6 +19071,8 @@ public sealed partial class DocumentView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (HandleNestedKey(e))
+            return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var input = DocumentEditorInteractionSession.PlanBodyKey(
@@ -19365,6 +19393,8 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
+        if (EditNestedText(text))
+            return;
         // AV-CCEDIT: typing inside a content control is a form-field edit — it runs before the body
         // lock guard (that is what "Filling in Forms" protection allows) and before the body paths,
         // which reject any paragraph holding a control run outright.
@@ -20644,6 +20674,8 @@ public sealed partial class DocumentView : Control
 
     internal void Backspace()
     {
+        if (EditNestedText(string.Empty, backward: true, delete: true))
+            return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
         if (TryBackspaceContentControlText())
             return;
@@ -20793,6 +20825,8 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForward()
     {
+        if (EditNestedText(string.Empty, delete: true))
+            return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
         if (TryDeleteForwardContentControlText())
             return;
@@ -20955,6 +20989,8 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreak()
     {
+        if (_nestedCaret is not null)
+            return;
         if (IsEditingLocked)
             return;
 
@@ -25883,6 +25919,8 @@ public sealed partial class DocumentView : Control
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
     {
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
+            return (nestedParagraph, nested.Offset);
         if (_shapeCaret is { } shapeCaret
             && TryGetShapeTextTarget(
                 shapeCaret.BlockIndex,
@@ -25984,6 +26022,14 @@ public sealed partial class DocumentView : Control
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
         var ranges = new List<DocumentFormattingTextRange>();
+
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph
+            && _nestedAnchor != nested.Offset)
+        {
+            ranges.Add(new DocumentFormattingTextRange(nestedParagraph,
+                Math.Min(_nestedAnchor, nested.Offset), Math.Max(_nestedAnchor, nested.Offset), false));
+            return ranges;
+        }
 
         if (CurrentShapeTextSelection is { } shapeSelection
             && _shapeCaret is { } shapeCaret
@@ -26141,6 +26187,8 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (_nestedCaret is not null)
+                return NestedSelectedText();
             if (_hfCaret is not null)
                 return HeaderFooterSelectedText();
             if (HasCellTextSelection())
@@ -26199,6 +26247,14 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return false;
 
+        if (_nestedCaret is { } nested)
+        {
+            if (_nestedAnchor == nested.Offset)
+                return false;
+            EditNestedText(string.Empty, delete: true);
+            return true;
+        }
+
         if (_hfCaret is not null)
             return TryDeleteHfSelection();
 
@@ -26210,6 +26266,13 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } paragraph)
+        {
+            _nestedAnchor = 0;
+            _nestedCaret = nested with { Offset = paragraph.PlainText.Length };
+            InvalidateVisual();
+            return;
+        }
         if (_hfCaret is not null)
         {
             SelectAllHeaderFooterText();
@@ -26242,6 +26305,7 @@ public sealed partial class DocumentView : Control
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked
+            || _nestedCaret is not null
             || _hfCaret is not null
             || _cellCaret is not null
             || CurrentParagraph() is not { } paragraph
@@ -26315,7 +26379,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         var plan = _editingSession.Interaction.PlanPasteText(clipboardText, kind);
-        if (!plan.HasText)
+        if (!plan.HasText || _nestedCaret is not null && plan.Lines.Count > 1)
             return false;
 
         _bus.BeginUndoGroup();
@@ -26522,6 +26586,8 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if (ApplyNestedFormatting(transform))
+            return;
         if (CurrentShapeTextSelection is not null)
         {
             ApplyShapeTextFormatting(transform);
@@ -26546,6 +26612,8 @@ public sealed partial class DocumentView : Control
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
+        if (ToggleNestedFormatting(get, set))
+            return;
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
             if (_shapeCaret is not { } shapeCaret
