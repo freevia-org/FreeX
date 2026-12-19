@@ -468,4 +468,23 @@ public sealed class TimelineLayoutBuilderTests
         layout.CaptionRect.Top.Should().Be(layout.HeaderRect.Top);
         layout.CaptionRect.Bottom.Should().Be(layout.HeaderRect.Bottom);
     }
+    [Theory]
+    [InlineData(TimelineGranularity.Year)]
+    [InlineData(TimelineGranularity.Quarter)]
+    [InlineData(TimelineGranularity.Month)]
+    [InlineData(TimelineGranularity.Day)]
+    public void Labels_AtMaximumDate_DoNotOverflow(TimelineGranularity granularity)
+    {
+        var timeline = new TimelineModel
+        {
+            Name = "End",
+            StartDate = "9999-10-01",
+            EndDate = "9999-12-31"
+        };
+        var layout = TimelineLayoutBuilder.Build(timeline, new LayoutRect(0, 0, 500, 110), granularity);
+
+        TimelineLayoutBuilder.GetYearBannerSpans(layout).Should().NotBeEmpty();
+        TimelineLayoutBuilder.GetTickLabels(layout).Should().NotBeEmpty();
+    }
+
 }
