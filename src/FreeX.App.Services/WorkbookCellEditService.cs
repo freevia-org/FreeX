@@ -421,6 +421,9 @@ public sealed class WorkbookCellEditService
         return ExecuteEditCommand(workbook, edit);
     }
 
+    // NumberFormatter adds its General digit bonus (3) to this, giving Excel's 11 characters.
+    private const int GeneralEntryCharacters = 8;
+
     /// <summary>
     /// Excel widens a default-width column when a typed number picks up a number format
     /// ("$1,234.50", a date, a time) that would not fit, instead of showing "####".
@@ -454,6 +457,20 @@ public sealed class WorkbookCellEditService
 
         if (value is not (NumberValue or DateTimeValue))
             return null;
+
+        // A number typed into a General cell shows up to 11 characters (1.23457E+11, 0.000012345),
+        // and Excel widens a default-width column to fit them rather than rounding harder.
+        if (isGeneral && !newCell.HasFormula && value is NumberValue)
+        {
+            var generalText = NumberFormatter.Format(value, "General", GeneralEntryCharacters);
+            // Excel sizes the column in digit widths, one 7px digit per character plus a pixel:
+            // 11 characters make it 11.14 wide.
+            var generalWidth = Math.Round(generalText.Length + 1.0 / 7.0, 2);
+            return generalWidth > sheet.DefaultColumnWidth &&
+                AutoFitSizingService.EstimateEntryColumnWidth(generalText, "General", style.FontSize, sheet.DefaultColumnWidth) is not null
+                ? new SetColumnWidthCommand(sheet.Id, address.Col, address.Col, generalWidth)
+                : null;
+        }
 
         // A typed date shows as the short date even in a General cell.
         var isTypedDate = isGeneral && value is DateTimeValue { Value: >= 1 };

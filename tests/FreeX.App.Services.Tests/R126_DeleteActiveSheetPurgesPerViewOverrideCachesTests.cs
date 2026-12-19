@@ -164,8 +164,9 @@ public sealed class R126_DeleteActiveSheetPurgesPerViewOverrideCachesTests
 
         // Summary is already the active sheet at session creation -- seed its zoom/view-mode
         // directly, no SelectSheet round-trip needed.
-        session.SetZoomPercent(175).Success.Should().BeTrue();
+        // View first: entering Page Break Preview restores that view's own zoom.
         session.SetWorksheetViewMode(WorksheetViewMode.PageBreakPreview).Success.Should().BeTrue();
+        session.SetZoomPercent(175).Success.Should().BeTrue();
 
         session.SelectSheet(details.Id).Should().BeTrue();
         session.SetZoomPercent(80).Success.Should().BeTrue();

@@ -338,6 +338,14 @@ public partial class MainWindow
         var result = ReviewSessionController.DeleteThreadedComment();
         if (!result.Success)
         {
+            // Like Excel, Delete falls back to the active cell's note when it has no threaded comment.
+            var noteResult = ReviewSessionController.DeleteNote();
+            if (noteResult.Success)
+            {
+                ApplyReviewRefreshPlan(noteResult.RefreshPlan);
+                return;
+            }
+
             // R127-review-delete-enablement-1: see ReviewDeleteCommentBtn_Click above.
             _messageService.ShowInfo(
                 UiText.Get("MainWindowMessage_NoCommentsOnSheet"),
@@ -524,7 +532,8 @@ public partial class MainWindow
         // Enablement flows through the neutral RibbonStateStore to the rendered ribbon buttons
         // (keyed by CommandName), so no hidden backplane control is needed.
         _ribbonState.SetEnabled("New Comment", hasSelection);
-        _ribbonState.SetEnabled("Delete Comment", selectedHasThreadedComment);
+        // Excel's Review > Delete also removes a note in the active cell.
+        _ribbonState.SetEnabled("Delete Comment", selectedHasThreadedComment || selectedHasNote);
         _ribbonState.SetEnabled("Previous Comment", hasAnyThreadedComments);
         _ribbonState.SetEnabled("Next Comment", hasAnyThreadedComments);
 

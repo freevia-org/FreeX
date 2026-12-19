@@ -8,6 +8,11 @@ public sealed class SetWorksheetViewModeCommand : IWorkbookCommand
     private readonly SheetId _sheetId;
     private readonly WorksheetViewMode _viewMode;
     private WorksheetViewMode? _previousViewMode;
+    private int _previousZoomPercent;
+    private Dictionary<WorksheetViewMode, int>? _previousZoomMemory;
+
+    /// <summary>Excel opens Page Break Preview at 60% until the user picks another zoom there.</summary>
+    public const int DefaultPageBreakPreviewZoomPercent = 60;
 
     public string Label => _viewMode switch
     {
@@ -30,6 +35,19 @@ public sealed class SetWorksheetViewModeCommand : IWorkbookCommand
 
         var sheet = ctx.GetSheet(_sheetId);
         _previousViewMode = sheet.ViewMode;
+        _previousZoomPercent = sheet.ZoomPercent;
+        _previousZoomMemory = new Dictionary<WorksheetViewMode, int>(sheet.ViewModeZoomMemory);
+        if (sheet.ViewMode != _viewMode)
+        {
+            // Each view keeps its own zoom, as in Excel: leaving a view remembers its zoom and
+            // entering one restores the zoom it had (Page Break Preview starts at 60%).
+            sheet.ViewModeZoomMemory[sheet.ViewMode] = sheet.ZoomPercent;
+            if (sheet.ViewModeZoomMemory.TryGetValue(_viewMode, out var remembered))
+                sheet.ZoomPercent = remembered;
+            else if (_viewMode == WorksheetViewMode.PageBreakPreview)
+                sheet.ZoomPercent = DefaultPageBreakPreviewZoomPercent;
+        }
+
         sheet.ViewMode = _viewMode;
         return new CommandOutcome(true);
     }
@@ -37,7 +55,11 @@ public sealed class SetWorksheetViewModeCommand : IWorkbookCommand
     public void Revert(ICommandContext ctx)
     {
         if (_previousViewMode is null) return;
-        ctx.GetSheet(_sheetId).ViewMode = _previousViewMode.Value;
+        var sheet = ctx.GetSheet(_sheetId);
+        sheet.ViewMode = _previousViewMode.Value;
+        sheet.ZoomPercent = _previousZoomPercent;
+        if (_previousZoomMemory is not null)
+            sheet.ViewModeZoomMemory = new Dictionary<WorksheetViewMode, int>(_previousZoomMemory);
     }
 }
 
