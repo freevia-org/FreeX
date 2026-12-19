@@ -201,8 +201,8 @@ public sealed partial class MainWindow
                     Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
                     IsChecked = state.MultiSelect
                 };
-                AutomationProperties.SetName(button, "Slicer multi-select");
-                ToolTip.SetTip(button, "Multi-select");
+                AutomationProperties.SetName(button, UiText.Get("Slicer_MultiSelect"));
+                ToolTip.SetTip(button, UiText.Get("Slicer_MultiSelect"));
                 button.Click += (_, _) =>
                 {
                     state.MultiSelect = button.IsChecked == true;
