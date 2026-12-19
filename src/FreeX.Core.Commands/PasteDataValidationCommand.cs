@@ -11,6 +11,7 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     private readonly GridRange? _destinationRange;
     private readonly bool _transpose;
     private readonly IReadOnlyList<GridRange>? _sourceAreas;
+    private IReadOnlyList<GridRange>? _destinationRanges;
     private List<DataValidation>? _previous;
 
     public string Label => "Paste Data Validation";
@@ -36,10 +37,11 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
     // PasteCommandFactory.CreateInternalPasteCommand tiles Values/Formulas/Formats/All onto a
     // destination selection that is a whole multiple of the copied range, instead of only ever
     // filling the selection's first (top-left) cell.
-    public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null)
+    public PasteDataValidationCommand(SheetId sheetId, GridRange sourceRange, GridRange destinationRange, bool transpose, IReadOnlyList<GridRange>? sourceAreas = null, IReadOnlyList<GridRange>? destinationRanges = null)
         : this(sheetId, sourceRange, destinationRange.Start, transpose, sourceAreas)
     {
         _destinationRange = destinationRange;
+        _destinationRanges = destinationRanges;
     }
 
     public CommandOutcome Apply(ICommandContext ctx)
@@ -58,19 +60,21 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         // When a full destination selection was supplied, clear overlapping rules across the
         // whole selection (matching the tiled-paste footprint below); otherwise fall back to the
         // single-anchor footprint sized to the copied source range, as before.
-        var clearFootprint = _destinationRange ?? PastePlacementPolicy.GetDestinationRange(_sourceRange, _destination, _transpose);
+        var footprints = _destinationRanges is { Count: > 0 } ranges
+            ? ranges
+            : new[] { _destinationRange ?? PastePlacementPolicy.GetDestinationRange(_sourceRange, _destination, _transpose) };
         // R52-commands-data-validation-apply-3-1/-3-2: a real Excel paste only supersedes
         // validation on the destination cells themselves -- a pre-existing rule whose AppliesTo
         // (or AdditionalRanges, per -3-2) merely overlaps the paste footprint must be shrunk to
         // its surviving (non-overlapping) portion(s), not deleted wholesale, or cells outside the
         // paste destination silently lose validation they were never part of pasting over.
-        ClearOverlappingValidationRanges(targetSheet, clearFootprint);
+        foreach (var footprint in footprints)
+            ClearOverlappingValidationRanges(targetSheet, footprint);
 
-        foreach (var tileAnchor in PastePlacementPolicy.EnumerateTileAnchors(
-                     _sourceRange,
-                     _destination,
-                     _destinationRange,
-                     _transpose))
+        var anchors = _destinationRanges is { Count: > 0 }
+            ? footprints.SelectMany(range => PastePlacementPolicy.EnumerateTileAnchors(_sourceRange, range.Start, range, _transpose))
+            : PastePlacementPolicy.EnumerateTileAnchors(_sourceRange, _destination, _destinationRange, _transpose);
+        foreach (var tileAnchor in anchors)
         {
             foreach (var rule in sourceRules)
             {
