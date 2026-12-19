@@ -121,6 +121,8 @@ public sealed record ChartErrorBarRanges(
 public sealed record ChartSeriesErrorBars
 {
     public int SeriesIndex { get; init; }
+    /// <summary>Original imported XML, retained when editing modeled error-bar fields.</summary>
+    public string? PreservedXml { get; init; }
     public ChartErrorBarKind Kind { get; init; } = ChartErrorBarKind.StandardError;
     public ChartErrorBarAxisDirection AxisDirection { get; init; } = ChartErrorBarAxisDirection.Y;
     public ChartErrorBarDirection Direction { get; init; } = ChartErrorBarDirection.Both;

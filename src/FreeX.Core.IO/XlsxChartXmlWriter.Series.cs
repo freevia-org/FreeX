@@ -62,6 +62,11 @@ internal static partial class XlsxChartXmlWriter
     {
         foreach (var entry in chart.SeriesErrorBars.Where(entry => entry.SeriesIndex == seriesIndex).Skip(1))
         {
+            if (entry.PreservedXml is { } xml)
+            {
+                yield return XElement.Parse(ChartErrorBarXmlEditor.Update(xml, entry));
+                continue;
+            }
             var projection = chart.ShallowClone();
             entry.ApplyTo(projection);
             yield return ToErrorBarsElement(projection, chartNs, drawingNs);

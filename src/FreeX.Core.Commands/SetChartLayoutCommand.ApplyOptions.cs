@@ -721,7 +721,7 @@ public sealed partial class SetChartLayoutCommand
                 var scratch = chart.ShallowClone();
                 entry.ApplyTo(scratch);
                 ApplyErrorBarFields(scratch, options);
-                return ChartSeriesErrorBars.FromChart(scratch, entry.SeriesIndex);
+                return ChartSeriesErrorBars.FromChart(scratch, entry.SeriesIndex) with { PreservedXml = entry.PreservedXml };
             })
             .ToList();
     }
@@ -743,7 +743,10 @@ public sealed partial class SetChartLayoutCommand
             if (existing >= 0)
                 entries[existing].ApplyTo(scratch);
             ApplyErrorBarFields(scratch, options);
-            var updated = ChartSeriesErrorBars.FromChart(scratch, target);
+            var updated = ChartSeriesErrorBars.FromChart(scratch, target) with
+            {
+                PreservedXml = existing >= 0 ? entries[existing].PreservedXml : null
+            };
             if (existing >= 0)
                 entries[existing] = updated;
             else

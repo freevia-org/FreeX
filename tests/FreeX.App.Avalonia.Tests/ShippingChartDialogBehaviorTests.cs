@@ -645,6 +645,36 @@ public sealed class ShippingChartDialogBehaviorTests
     });
 
     [Fact]
+    public Task ErrorBars_EditingImportedAxesPreservesUnmodeledXml() => Run(async f =>
+    {
+        const string yXml = """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="y"/><errBarType val="both"/><errValType val="fixedVal"/><val val="3"/><extLst><ext uri="y-extension"/></extLst></errBars>""";
+        const string xXml = """<errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart"><errDir val="x"/><errBarType val="both"/><errValType val="fixedVal"/><val val="6"/><extLst><ext uri="x-extension"/></extLst></errBars>""";
+        f.Chart.Type = ChartType.Scatter;
+        f.Chart.ShowErrorBars = true;
+        f.Chart.SeriesErrorBars = [ChartErrorBarXmlReader.Read(yXml, 1)!];
+        f.Chart.AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(1, xXml)];
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error", perSeries: true);
+        Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text = "4";
+        Find<ComboBox>(dialog, "ChartErrorBarsAxisCombo").SelectedItem = ChartErrorBarAxisDirection.X;
+        Find<TextBox>(dialog, "ChartErrorBarsValueBox").Text = "8";
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            var bars = chart.SeriesErrorBars.Concat(chart.AdditionalSeriesErrorBarsXml
+                .Select(entry => ChartErrorBarXmlReader.Read(entry.RawXml, entry.SeriesIndex))
+                .OfType<ChartSeriesErrorBars>()).Where(entry => entry.SeriesIndex == 1).ToArray();
+            var y = bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.Y);
+            var x = bars.Single(entry => entry.AxisDirection == ChartErrorBarAxisDirection.X);
+            y.Value.Should().Be(4);
+            x.Value.Should().Be(8);
+            y.PreservedXml.Should().Contain("y-extension");
+            x.PreservedXml.Should().Contain("x-extension");
+        });
+    });
+
+    [Fact]
     public Task ErrorBars_StandardDeviationMultiplierSurvivesHistoryAndXlsx() => Run(async f =>
     {
         var before = f.Capture();
