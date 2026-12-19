@@ -1,0 +1,10 @@
+[
+ {"name":"table-first-column-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT C"},{"wait":700},{"select":"H1"}]},
+ {"name":"table-last-column-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT N"},{"wait":700},{"select":"H1"}]},
+ {"name":"table-banded-columns-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT U"},{"wait":700},{"select":"H1"}]},
+ {"name":"table-filter-button-off-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT B"},{"wait":700},{"select":"H1"}]},
+ {"name":"table-header-row-off-keytip","area":"Table Design","seedPreset":"table","steps":[{"select":"A1"},{"keys":"^t"},{"wait":900},{"keys":"{ENTER}"},{"wait":700},{"select":"B2"},{"keyTips":"JT O"},{"wait":700},{"select":"H1"}],"knownGaps":["FreeX has no Header Row option on Table Design yet (Excel: Alt, J, T, O removes the header row and moves the table down a row)."]},
+ {"name":"data-sort-a-to-z-keytip","area":"Data/Sort & Filter","seedPreset":"table","steps":[{"select":"A2"},{"keyTips":"A SA"},{"wait":700},{"select":"H1"}]},
+ {"name":"data-sort-z-to-a-number-keytip","area":"Data/Sort & Filter","seedPreset":"table","steps":[{"select":"B2"},{"keyTips":"A SD"},{"wait":700},{"select":"H1"}]},
+ {"name":"data-filter-toggle-keytip","area":"Data/Sort & Filter","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"A T"},{"wait":700},{"select":"H1"}]}
+]
