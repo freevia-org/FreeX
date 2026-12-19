@@ -1,6 +1,8 @@
 using Avalonia;
 using Avalonia.Automation;
 using Avalonia.Controls;
+using Avalonia.Controls.Primitives;
+using System.Runtime.CompilerServices;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
@@ -17,6 +19,14 @@ namespace FreeX.App.Avalonia;
 
 public sealed partial class MainWindow
 {
+    private sealed class SlicerViewState
+    {
+        public int FirstRow { get; set; }
+        public bool MultiSelect { get; set; }
+    }
+
+    private readonly ConditionalWeakTable<SlicerModel, SlicerViewState> _slicerViewStates = new();
+
     private const double EmusPerPixel = 9525.0;
 
     private static readonly IBrush SlicerBodyBrush = new ImmutableSolidColorBrush(Color.FromRgb(0xF5, 0xF5, 0xF5));
@@ -52,7 +62,10 @@ public sealed partial class MainWindow
             foreach (var (bounds, clip) in ResolveDrawingPaneBounds(_session.ActiveSheet, viewport, anchor,
                          showHeadings, zoomFactor, wholeCells: false, minimumWidth: 80 * zoomFactor, minimumHeight: 44 * zoomFactor, showFormulas: _session.IsShowingFormulas))
             {
-                var layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems, ToModelBounds(bounds, zoomFactor));
+                var state = _slicerViewStates.GetValue(slicer, static _ => new SlicerViewState());
+                var layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems, ToModelBounds(bounds, zoomFactor),
+                    state.MultiSelect, state.FirstRow, showScrollBar: true);
+                state.FirstRow = layout.FirstVisibleRow;
                 var visual = CreateSlicerVisual(slicer, layout, availableItems, bounds.Width, bounds.Height, zoomFactor);
                 ClipDrawingToWorksheet(visual, viewport, showHeadings, zoomFactor, bounds);
                 Canvas.SetLeft(visual, bounds.Left);
@@ -113,29 +126,106 @@ public sealed partial class MainWindow
         if (slicer.ShowCaption)
             AddHeaderCaption(canvas, layout.Caption, width, headerHeight, headerTextBrush);
 
-        foreach (var tile in layout.Tiles)
+        var tileLayer = new Canvas { Width = width, Height = height, IsHitTestVisible = false };
+        canvas.Children.Add(tileLayer);
+
+        void RenderTiles()
         {
-            var tileControl = CreateTileControl(tile, zoomFactor, tileBrush, selectedTileBrush, itemTextBrush);
-            canvas.Children.Add(tileControl);
+            tileLayer.Children.Clear();
+            foreach (var tile in layout.Tiles)
+                tileLayer.Children.Add(CreateTileControl(tile, zoomFactor, tileBrush, selectedTileBrush, itemTextBrush));
+        }
+
+        RenderTiles();
+        var state = _slicerViewStates.GetValue(slicer, static _ => new SlicerViewState());
+        if (interactive && layout.MaximumFirstVisibleRow > 0 && layout.ScrollBarRect.Width > 0)
+        {
+            var rect = layout.ScrollBarRect;
+            var scroll = new ScrollBar
+            {
+                Orientation = global::Avalonia.Layout.Orientation.Vertical,
+                Width = rect.Width * zoomFactor,
+                Height = rect.Height * zoomFactor,
+                Minimum = 0,
+                Maximum = layout.MaximumFirstVisibleRow,
+                ViewportSize = layout.VisibleRowCount,
+                SmallChange = 1,
+                LargeChange = Math.Max(1, layout.VisibleRowCount),
+                Value = layout.FirstVisibleRow,
+                Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0)
+            };
+            AutomationProperties.SetName(scroll, $"{layout.Caption} items");
+            scroll.ValueChanged += (_, args) =>
+            {
+                var row = Math.Clamp((int)Math.Round(args.NewValue), 0, layout.MaximumFirstVisibleRow);
+                if (row == layout.FirstVisibleRow)
+                    return;
+
+                state.FirstRow = row;
+                layout = SlicerLayoutBuilder.BuildFull(slicer, availableItems,
+                    new LayoutRect(0, 0, width / zoomFactor, height / zoomFactor),
+                    state.MultiSelect, row, showScrollBar: true);
+                RenderTiles();
+            };
+            canvas.PointerWheelChanged += (_, args) =>
+            {
+                if (args.Delta.Y == 0)
+                    return;
+                scroll.Value = Math.Clamp(scroll.Value - Math.Sign(args.Delta.Y) * Math.Max(1, Math.Abs(args.Delta.Y) * 3),
+                    scroll.Minimum, scroll.Maximum);
+                args.Handled = true;
+            };
+            canvas.Children.Add(scroll);
         }
 
         // Header chrome: multi-select (☰) and clear-filter (×) icons in the top-right of the header.
         // Rects come from the shared layout builder so WPF and Avalonia use identical geometry.
         if (slicer.ShowCaption && layout.MultiSelectIconRect.Width > 0)
         {
-            var multiSelectIcon = new TextBlock
+            var rect = layout.MultiSelectIconRect;
+            if (interactive)
             {
-                Text = "☰",
-                FontSize = Math.Max(1, 8 * zoomFactor),
-                Foreground = headerTextBrush,
-                Width = Math.Max(1, layout.MultiSelectIconRect.Width * zoomFactor),
-                Height = Math.Max(1, layout.MultiSelectIconRect.Height * zoomFactor),
-                Margin = new Thickness(layout.MultiSelectIconRect.Left * zoomFactor, layout.MultiSelectIconRect.Top * zoomFactor, 0, 0),
-                VerticalAlignment = AvaloniaVerticalAlignment.Center,
-                TextAlignment = TextAlignment.Center,
-                IsHitTestVisible = false,
-            };
-            canvas.Children.Add(multiSelectIcon);
+                var button = new ToggleButton
+                {
+                    Content = "☰",
+                    FontSize = Math.Max(1, 8 * zoomFactor),
+                    Foreground = state.MultiSelect ? itemTextBrush : headerTextBrush,
+                    Background = state.MultiSelect ? selectedTileBrush : Brushes.Transparent,
+                    BorderThickness = new Thickness(0),
+                    Padding = new Thickness(0),
+                    MinWidth = 0,
+                    MinHeight = 0,
+                    Width = Math.Max(1, rect.Width * zoomFactor),
+                    Height = Math.Max(1, rect.Height * zoomFactor),
+                    Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
+                    IsChecked = state.MultiSelect
+                };
+                AutomationProperties.SetName(button, "Slicer multi-select");
+                ToolTip.SetTip(button, "Multi-select");
+                button.Click += (_, _) =>
+                {
+                    state.MultiSelect = button.IsChecked == true;
+                    button.Background = state.MultiSelect ? selectedTileBrush : Brushes.Transparent;
+                    button.Foreground = state.MultiSelect ? itemTextBrush : headerTextBrush;
+                    layout = layout with { MultiSelectModeActive = state.MultiSelect };
+                };
+                canvas.Children.Add(button);
+            }
+            else
+            {
+                canvas.Children.Add(new TextBlock
+                {
+                    Text = "☰",
+                    FontSize = Math.Max(1, 8 * zoomFactor),
+                    Foreground = headerTextBrush,
+                    Width = Math.Max(1, rect.Width * zoomFactor),
+                    Height = Math.Max(1, rect.Height * zoomFactor),
+                    Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
+                    VerticalAlignment = AvaloniaVerticalAlignment.Center,
+                    TextAlignment = TextAlignment.Center,
+                    IsHitTestVisible = false,
+                });
+            }
         }
 
         if (slicer.ShowCaption && layout.ClearFilterIconRect.Width > 0)
@@ -166,7 +256,15 @@ public sealed partial class MainWindow
             canvas.PointerPressed += (_, args) =>
             {
                 var point = args.GetCurrentPoint(canvas).Position;
-                HandleSlicerPointer(slicer, availableItems, layout, new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor));
+                var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
+                if (SlicerLayoutBuilder.HitTestMultiSelectIcon(layout, layoutPoint) ||
+                    layout.ScrollBarRect.Width > 0 && layoutPoint.X >= layout.ScrollBarRect.Left &&
+                    layoutPoint.Y >= layout.ScrollBarRect.Top && layoutPoint.Y <= layout.ScrollBarRect.Bottom)
+                    return;
+
+                var additive = state.MultiSelect || args.KeyModifiers.HasFlag(KeyModifiers.Control) ||
+                    OperatingSystem.IsMacOS() && args.KeyModifiers.HasFlag(KeyModifiers.Meta);
+                HandleSlicerPointer(slicer, availableItems, layout, layoutPoint, additive);
                 args.Handled = true;
             };
         }
@@ -366,9 +464,10 @@ public sealed partial class MainWindow
         SlicerModel slicer,
         IReadOnlyList<string> availableItems,
         SlicerLayoutModel layout,
-        LayoutPoint point)
+        LayoutPoint point,
+        bool additive = false)
     {
-        var plan = PivotApplication.PlanSlicerPointer(slicer, availableItems, layout, point);
+        var plan = PivotApplication.PlanSlicerPointer(slicer, availableItems, layout, point, additive);
         if (plan is null)
             return;
 
