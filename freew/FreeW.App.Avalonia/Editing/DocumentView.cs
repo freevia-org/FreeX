@@ -18572,6 +18572,14 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        // Content-control hit testing also places the caret, so arm a selected-text drag first.
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
+            && TryArmCellTextDrag(point, e.Pointer))
+        {
+            e.Handled = true;
+            return;
+        }
+
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryActivateContentControl(point))
         {
             e.Handled = true;
@@ -18867,6 +18875,13 @@ public sealed partial class DocumentView : Control
         // still just a click-in-progress (no model change, no live selection change — the original
         // selection stays exactly as it was); past it, show the move/copy cursor and defer the actual
         // text move to OnPointerReleased once the drop point is known.
+        if (_cellTextDrag is not null)
+        {
+            UpdateCellTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
+            e.Handled = true;
+            return;
+        }
+
         if (_bodyDragPending || _bodyDragActive)
         {
             UpdateBodyTextDrag(point, (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
@@ -18953,6 +18968,7 @@ public sealed partial class DocumentView : Control
         _nestedDragPointer = null;
         if (_rulerDrag is not null)
             CancelRulerInteraction();
+        CancelCellTextDrag();
         if (_bodyDragPending || _bodyDragActive)
         {
             // AV-DRAGMOVE: a platform/window teardown can revoke capture without a matching
@@ -19005,6 +19021,12 @@ public sealed partial class DocumentView : Control
             _hfSelectionDragActive = false;
             _hfSelectionDragPointer?.Capture(null);
             _hfSelectionDragPointer = null;
+            e.Handled = true;
+            return;
+        }
+        if (_cellTextDrag is not null)
+        {
+            CommitCellTextDrag(e.GetPosition(this), (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0);
             e.Handled = true;
             return;
         }
@@ -27331,13 +27353,8 @@ public sealed partial class DocumentView : Control
     /// moves the text, and Ctrl held at release copies it instead.
     /// </summary>
     /// <remarks>
-    /// Only a same-paragraph, untracked, unlocked source selection dropped elsewhere in the SAME
-    /// paragraph is actually repositioned — that is the one case a simple offset shift proves
-    /// correct (mirrors the same-block splice <see cref="DeleteSelection"/> itself performs). A
-    /// cross-paragraph source, a locked/tracked selection, or a drop outside plain body text falls
-    /// back to restoring the pre-drag selection unchanged: still a fix for the reported defect (the
-    /// selection is no longer destroyed by the press-drag), just not a reposition this method can
-    /// prove safe.
+    /// Unlocked body paragraphs move with their native run formatting. Unsupported targets
+    /// restore the original selection without mutating the document.
     /// </remarks>
     private void CommitBodyTextDrag(Point releasePoint, bool ctrlHeld)
     {
@@ -27408,17 +27425,10 @@ public sealed partial class DocumentView : Control
 
         _selectionAnchor = source.Start;
         _caret = source.End;
-        var text = SelectedText;
-        if (string.IsNullOrEmpty(text))
+        var (document, ranges) = GetSelectionRichSnapshot();
+        var payload = FreeWClipboardApplicationWorkflow.BuildSelectionNativeDocument(document, ranges);
+        if (payload is null || _bus.IsUndoGroupOpen)
             return false;
-
-        if (ctrlHeld)
-        {
-            _selectionAnchor = drop;
-            _caret = drop;
-            InsertBodyTextAcrossParagraphs(text);
-            return true;
-        }
 
         // Move: delete the source range first, then translate the drop point across the deletion.
         // Within one paragraph that is just the removed-length shift this always did; a drop past a
@@ -27435,35 +27445,25 @@ public sealed partial class DocumentView : Control
                 : drop.Block > source.End.Block
                     ? new DocPosition(drop.Block - (source.End.Block - source.Start.Block), drop.Offset)
                     : drop; // drop.Block < source.Start.Block, or == source.Start.Block before the range.
-        var ownsUndoGroup = !_bus.IsUndoGroupOpen;
-        if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
-        DeleteSelection();
-        _selectionAnchor = adjustedDrop;
-        _caret = adjustedDrop;
-        InsertBodyTextAcrossParagraphs(text);
-        if (ownsUndoGroup)
-            _bus.CommitUndoGroup("Move Text");
-        return true;
-    }
-
-    /// <summary>
-    /// AV-DRAGMOVE-MULTIPARA (r160, shared-drag-drop-content F1): re-inserts dragged text at the caret,
-    /// splitting on the '\n' <see cref="SelectedText"/> (via ProjectSelectionText) uses to join a
-    /// multi-paragraph selection's lines, and re-creating a paragraph break between each — the same
-    /// line-by-line loop <see cref="PasteNormalizedText"/> already uses for a multi-line clipboard paste.
-    /// A single-paragraph drag's text never contains '\n', so this is exactly one <see cref="InsertText"/>
-    /// call for that case — unchanged from before this fix.
-    /// </summary>
-    private void InsertBodyTextAcrossParagraphs(string text)
-    {
-        var lines = text.Split('\n');
-        InsertText(lines[0]);
-        for (var i = 1; i < lines.Length; i++)
+        _bus.BeginUndoGroup();
+        var completed = false;
+        try
         {
-            InsertParagraphBreak();
-            if (lines[i].Length > 0)
-                InsertText(lines[i]);
+            if (!ctrlHeld)
+            {
+                DeleteSelection();
+                if (NormalizedSelection() is not null) return false;
+            }
+            var insertion = ctrlHeld ? drop : adjustedDrop;
+            _selectionAnchor = insertion;
+            _caret = insertion;
+            completed = PasteKeepSourceFormatting(payload);
+            return completed;
+        }
+        finally
+        {
+            if (completed) _bus.CommitUndoGroup(ctrlHeld ? "Copy Text" : "Move Text");
+            else _bus.RollbackUndoGroup();
         }
     }
 

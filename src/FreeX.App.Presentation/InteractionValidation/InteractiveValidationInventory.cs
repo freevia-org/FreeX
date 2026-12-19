@@ -235,6 +235,8 @@ public static class InteractiveValidationInventory
 
         RangeTarget("range.allow-edit-range.range", "Allow Edit Range", "AllowEditRangeDialogPlanner", "Range", "Selects the cells covered by the editable protected-sheet range.", ["Refers to cells"]),
         RangeTarget("range.create-table.range", "Create Table", "CreateTableDialogPlanner", "Where is the data for your table?", "Selects the worksheet range converted into a structured table.", ["Table range"]),
+        RangeTarget("range.chart-error-bars.plus", "Chart Error Bars", "ChartErrorBarsPlanner", "Positive error values", "Selects the worksheet range for custom positive error values.", ["Plus range"]),
+        RangeTarget("range.chart-error-bars.minus", "Chart Error Bars", "ChartErrorBarsPlanner", "Negative error values", "Selects the worksheet range for custom negative error values.", ["Minus range"]),
         RangeTarget("range.chart-data-source.range", "Chart Data Source", "SelectDataSourcePlanner", "Chart data range", "Selects the worksheet data used to populate the chart.", ["Data source"]),
         RangeTarget("range.function-argument.reference", "Function Argument", "FunctionArgumentsPlanner", "Function argument", "Inserts the selected worksheet reference into the active function argument.", ["Argument reference"]),
         RangeTarget("range.conditional-format.applies-to", "Conditional Format", "ManageConditionalFormatsPlanner", "Applies to", "Replaces the selected conditional-format rule's application range.", ["Applies To"]),
