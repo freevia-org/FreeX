@@ -451,6 +451,9 @@ internal sealed class MailMergeEngine
         return launch.Execution.Plan;
     }
 
+    public MailMergeEmlExportRequest PrepareEmailDraftExport(MailMergeEmailDeliveryIntent intent, string directory) =>
+        _workflow.PrepareEmailDraftExport(_editor.Document, intent, directory);
+
     // ── Helpers ─────────────────────────────────────────────────────────────────────
 
     /// <summary>Mailings &gt; Envelopes. Apply the default envelope geometry through the undoable page setup path.</summary>
