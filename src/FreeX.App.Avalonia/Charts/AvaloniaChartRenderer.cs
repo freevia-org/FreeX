@@ -960,8 +960,10 @@ public sealed class AvaloniaChartRenderer
                     ? SolidBrush(color) : AxisLabelBrush,
             };
             text.Measure(Size.Infinity);
+            var rotation = RadarLabelPlacement.Rotation(_chart.XAxisLabelAngle);
+            ApplyRadarLabelRotation(text, rotation);
             var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees,
-                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height));
+                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
             Canvas.SetLeft(text, origin.X);
             Canvas.SetTop(text, origin.Y);
             canvas.Children.Add(text);
@@ -991,11 +993,21 @@ public sealed class AvaloniaChartRenderer
                 ? SolidBrush(color) : AxisLabelBrush,
         };
         text.Measure(Size.Infinity);
+        var rotation = RadarLabelPlacement.Rotation(_chart.YAxisLabelAngle);
+        ApplyRadarLabelRotation(text, rotation);
         var origin = RadarLabelPlacement.ValueOrigin(radar, radius,
-            new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height));
+            new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height), rotation);
         Canvas.SetLeft(text, origin.X);
         Canvas.SetTop(text, origin.Y);
         canvas.Children.Add(text);
+    }
+
+    private static void ApplyRadarLabelRotation(TextBlock label, double angle)
+    {
+        if (Math.Abs(angle) < 0.5)
+            return;
+        label.RenderTransformOrigin = RelativePoint.Center;
+        label.RenderTransform = new RotateTransform(angle);
     }
 
     private void RenderRadar(Canvas canvas, SeriesLayout series)

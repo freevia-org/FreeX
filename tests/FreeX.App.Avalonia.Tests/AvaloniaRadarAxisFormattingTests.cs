@@ -48,6 +48,34 @@ public sealed class AvaloniaRadarAxisFormattingTests
         }, CancellationToken.None);
     }
     [Fact]
+    public async Task RadarLabelsRespectAxisRotation()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Radar, ShowLegend = false,
+                XAxisLabelAngle = 45, YAxisLabelAngle = -30, YAxisNumberFormatCode = "0.00"
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["North", "East", "South"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20, 15] }],
+                PlotArea = new PlotRect(28, 28, 344, 244), TextMeasurer = new AvaloniaTextMeasurer(),
+                ChartWidth = 400, ChartHeight = 300
+            });
+            var labels = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(layout, 400, 300).Children.OfType<TextBlock>().ToArray();
+            var north = labels.Single(t => t.Text == "North");
+            north.RenderTransform.Should().BeOfType<RotateTransform>().Which.Angle.Should().Be(45);
+            north.RenderTransformOrigin.Should().Be(global::Avalonia.RelativePoint.Center);
+            var zero = labels.Single(t => t.Text == "0.00");
+            zero.RenderTransform.Should().BeOfType<RotateTransform>().Which.Angle.Should().Be(-30);
+            zero.RenderTransformOrigin.Should().Be(global::Avalonia.RelativePoint.Center);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task LongRadarCategoryLabelsStayInsidePlot()
     {
         await Session.Dispatch(() =>
