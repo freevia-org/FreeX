@@ -1,5 +1,6 @@
 using FreeX.App.Presentation.Charts;
 using FreeX.Core.Commands;
+using FreeX.Core.IO;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.Charts.Editing;
@@ -183,6 +184,82 @@ public static class ChartErrorBarsPlanner
         return chart.ResolveErrorBars(seriesIndex.Value) is { } projection
             ? Read(projection)
             : Read(chart) with { ShowErrorBars = false };
+    }
+
+    /// <summary>Reads one axis without replacing the other error bars on the same series.</summary>
+    public static ChartErrorBarsInput ReadAxis(ChartModel chart, int? seriesIndex, ChartErrorBarAxisDirection axis)
+    {
+        var index = seriesIndex is >= 0 ? seriesIndex.Value : chart.EnumerateSeriesIndexes().FirstOrDefault();
+        var entry = chart.MaterializeErrorBars().FirstOrDefault(item => item.SeriesIndex == index && item.AxisDirection == axis)
+            ?? chart.AdditionalSeriesErrorBarsXml.Where(item => item.SeriesIndex == index)
+                .Select(item => ChartErrorBarXmlReader.Read(item.RawXml, index))
+                .FirstOrDefault(item => item?.AxisDirection == axis);
+        if (entry is null)
+            return Read(chart) with { ShowErrorBars = false, Ranges = null };
+
+        var projection = chart.ShallowClone();
+        entry.ApplyTo(projection);
+        projection.ShowErrorBars = true;
+        return Read(projection);
+    }
+
+    /// <summary>Replaces one axis per target series while retaining the other axis and unrelated XML.</summary>
+    public static ChartLayoutOptions PlanAxis(
+        ChartModel chart, ChartErrorBarsInput input, int? seriesIndex, ChartErrorBarAxisDirection axis)
+    {
+        var entries = chart.MaterializeErrorBars();
+        var raw = chart.AdditionalSeriesErrorBarsXml.ToList();
+        var targets = seriesIndex is >= 0 ? new[] { seriesIndex.Value } : chart.EnumerateSeriesIndexes().ToArray();
+        foreach (var target in targets)
+        {
+            var previous = entries.FirstOrDefault(item => item.SeriesIndex == target && item.AxisDirection == axis);
+            var rawMatches = raw.Where(item => item.SeriesIndex == target &&
+                ChartErrorBarXmlReader.Read(item.RawXml, target)?.AxisDirection == axis).ToArray();
+            previous ??= rawMatches.Select(item => ChartErrorBarXmlReader.Read(item.RawXml, target)).FirstOrDefault();
+            entries.RemoveAll(item => item.SeriesIndex == target && item.AxisDirection == axis);
+            foreach (var item in rawMatches)
+                raw.Remove(item);
+            if (input.ShowErrorBars)
+            {
+                var projection = chart.ShallowClone();
+                if (previous is not null)
+                    previous.ApplyTo(projection);
+                var options = Plan(input);
+                projection.ErrorBarKind = options.ErrorBarKind!.Value;
+                projection.ErrorBarDirection = options.ErrorBarDirection!.Value;
+                projection.ErrorBarValue = options.ErrorBarValue!.Value;
+                projection.ErrorBarEndCaps = options.ErrorBarEndCaps!.Value;
+                if (input.Ranges is { } ranges)
+                {
+                    projection.ErrorBarPlusRangeFormula = ranges.PlusFormula;
+                    projection.ErrorBarMinusRangeFormula = ranges.MinusFormula;
+                    projection.ErrorBarPlusRangeCacheXml = ranges.PlusCacheXml;
+                    projection.ErrorBarMinusRangeCacheXml = ranges.MinusCacheXml;
+                }
+                projection.ErrorBarAxisDirection = axis;
+                entries.Add(ChartSeriesErrorBars.FromChart(projection, target));
+            }
+
+            // The first modeled entry is needed to render and write a series. Promote a
+            // preserved counterpart if the original primary entry was removed.
+            if (!entries.Any(item => item.SeriesIndex == target))
+            {
+                var counterpart = raw.Where(item => item.SeriesIndex == target)
+                    .Select(item => (Raw: item, Entry: ChartErrorBarXmlReader.Read(item.RawXml, target)))
+                    .FirstOrDefault(item => item.Entry is not null);
+                if (counterpart.Entry is { } promoted)
+                {
+                    entries.Add(promoted);
+                    raw.Remove(counterpart.Raw);
+                }
+            }
+        }
+
+        return new ChartLayoutOptions(ShowErrorBars: entries.Count > 0)
+        {
+            SeriesErrorBars = entries.OrderBy(item => item.SeriesIndex).ToArray(),
+            AdditionalSeriesErrorBarsXml = raw,
+        };
     }
 
     /// <summary>

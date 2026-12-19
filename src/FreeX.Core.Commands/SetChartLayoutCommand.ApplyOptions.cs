@@ -674,11 +674,14 @@ public sealed partial class SetChartLayoutCommand
 
     private static void ApplyErrorBarOptions(ChartModel chart, ChartLayoutOptions options)
     {
+        if (options.AdditionalSeriesErrorBarsXml is not null)
+            chart.AdditionalSeriesErrorBarsXml = options.AdditionalSeriesErrorBarsXml.ToList();
+
         if (options.SeriesErrorBars is not null)
         {
             chart.SeriesErrorBars = options.SeriesErrorBars
                 .Where(t => t.SeriesIndex >= 0)
-                .GroupBy(t => t.SeriesIndex)
+                .GroupBy(t => (t.SeriesIndex, t.AxisDirection))
                 .Select(g => g.Last())
                 .OrderBy(t => t.SeriesIndex)
                 .ToList();
@@ -701,6 +704,7 @@ public sealed partial class SetChartLayoutCommand
         if (options.ShowErrorBars == false)
         {
             chart.SeriesErrorBars = [];
+            chart.AdditionalSeriesErrorBarsXml = [];
             return;
         }
 
@@ -722,8 +726,9 @@ public sealed partial class SetChartLayoutCommand
 
         if (options.ShowErrorBars == false)
         {
-            if (existing >= 0)
-                entries.RemoveAt(existing);
+            entries.RemoveAll(entry => entry.SeriesIndex == target);
+            chart.AdditionalSeriesErrorBarsXml = chart.AdditionalSeriesErrorBarsXml
+                .Where(entry => entry.SeriesIndex != target).ToList();
         }
         else if (existing >= 0 || options.ShowErrorBars == true)
         {
