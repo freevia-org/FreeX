@@ -42,6 +42,14 @@ public sealed record PdfLinearGradient(
     double EndY,
     IReadOnlyList<PdfGradientStop> Stops);
 
+/// <summary>An elliptical radial gradient in PDF coordinates.</summary>
+public sealed record PdfRadialGradient(double CenterX, double CenterY, double RadiusX, double RadiusY,
+    IReadOnlyList<PdfGradientStop> Stops);
+
+/// <summary>Fills an axis-aligned rectangle with an elliptical radial gradient.</summary>
+public sealed record PdfFillRectRadialGradient(double X, double Y, double Width, double Height,
+    PdfRadialGradient Gradient, PdfColor FallbackColor) : PdfDrawOp;
+
 /// <summary>Host-neutral visual families used by DrawingML preset pattern fills.</summary>
 public enum PdfPatternKind
 {
