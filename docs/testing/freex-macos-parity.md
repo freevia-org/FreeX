@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Major-axis ticks share the bounded interval enumeration used for minor ticks. Extremely small intervals retain visible ticks, and non-finite log bases fall back to base 10. Focused chart-axis and scale checks passed 32/32 on macOS. No WPF tests ran.
+
 - 2026-12-19: Chart minor-tick generation remains bounded for very small authored intervals and skips non-finite indices. Normal intervals retain their original positions. Focused chart-axis and scale checks passed 28/28 on macOS. No WPF tests ran.
 
 - 2026-12-19: Print preview applies text-box flips to rich-text runs and underlines around the box center, including when rotated. Focused shared checks passed 22/22 and Avalonia preview checks passed 6/6 on macOS. Native Windows comparison remains open. No WPF tests ran.

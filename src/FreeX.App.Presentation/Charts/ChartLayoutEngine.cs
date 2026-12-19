@@ -2359,20 +2359,12 @@ public static class ChartLayoutEngine
 
         var firstIndex = Math.Ceiling(scale.Minimum / step - 1e-9);
         var lastIndex = Math.Floor(scale.Maximum / step + 1e-9);
-        var indexSpan = lastIndex - firstIndex;
-        if (!double.IsFinite(firstIndex) || !double.IsFinite(lastIndex) || !double.IsFinite(indexSpan) || indexSpan < 0)
-            return ticks;
-
         // Imported or manually entered intervals can be much smaller than the visible range.
-        // Thin the grid in whole interval steps and use a bounded integer loop. Incrementing a
-        // large double index by one can otherwise stop advancing entirely above 2^53.
-        const int maximumTicks = 2000;
-        var stride = Math.Max(1, Math.Ceiling((indexSpan + 1) / maximumTicks));
-        var count = (int)Math.Min(maximumTicks, Math.Floor(indexSpan / stride) + 1);
+        // Share the bounded, whole-interval grid used for major ticks.
         double? previous = null;
-        for (var i = 0; i < count; i++)
+        foreach (var index in AxisScale.EnumerateTickIndexes(firstIndex, lastIndex))
         {
-            var value = (firstIndex + i * stride) * step;
+            var value = index * step;
             if (!double.IsFinite(value) || previous == value)
                 continue;
             ticks.Add(new AxisTick(value, scale.Transform(value), ""));
