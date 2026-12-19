@@ -23241,16 +23241,37 @@ public sealed partial class DocumentView : Control
     /// <summary>True when the current editable caret is inside a table that can be converted to text.</summary>
     public bool CanConvertTableToText =>
         !IsEditingLocked
-        && _cellCaret is { } cellCaret
+        && (_nestedCaret is { } nested ? ResolveNestedTable(nested) is { Rows.Count: > 0 } :
+        _cellCaret is { } cellCaret
         && cellCaret.TableBlock >= 0
         && cellCaret.TableBlock < _doc.Blocks.Count
-        && _doc.Blocks[cellCaret.TableBlock] is Table;
+        && _doc.Blocks[cellCaret.TableBlock] is Table);
 
     /// <summary>
     /// Replace the caret's table with delimiter-joined paragraphs through one undoable block command.
     /// </summary>
     public void ConvertTableToText(char delimiter)
     {
+        if (CanConvertTableToText && _nestedCaret is { } nested)
+        {
+            if (TableEdits.ConvertNestedToText(nested.Block, nested.Address, delimiter) is not { } address)
+                return;
+            if (address.NestedParagraph is null && _doc.Blocks[nested.Block] is Table root)
+            {
+                var column = TableGridProjection.StartColumn(root.Rows[address.RowIndex], address.CellIndex);
+                PlaceCaretInCell(nested.Block, address.RowIndex, column, address.ParagraphIndex, 0);
+            }
+            else if (RecursiveTableCellAddress.TryGetCell(_doc, nested.Block, address, out _, out var cell, out var index))
+            {
+                _nestedCaret = nested with { Address = address, Paragraph = cell.Paragraphs[index], Offset = 0 };
+                _nestedAnchor = 0;
+                _nestedAnchorParagraph = null;
+                _nestedPendingFormat = null;
+            }
+            InvalidateLayoutAndVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
         if (!CanConvertTableToText || _cellCaret is not { } cellCaret)
             return;
 

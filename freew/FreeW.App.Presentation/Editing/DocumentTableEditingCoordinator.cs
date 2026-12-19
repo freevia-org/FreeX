@@ -96,6 +96,13 @@ public sealed class DocumentTableEditingCoordinator
         return table.Rows.IndexOf(row);
     }
 
+    public TableParagraphAddress? ConvertNestedToText(int block, TableParagraphAddress address, char delimiter)
+    {
+        var command = new ConvertNestedTableToTextCommand(block, address, delimiter);
+        _session.Commands.Execute(command);
+        return command.ResultAddress;
+    }
+
     public void SplitNestedCell(int block, TableParagraphAddress address, int rows, int columns)
     {
         if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))
