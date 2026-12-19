@@ -4160,8 +4160,12 @@ public static partial class WorkbookPdfContentBuilder
                         chart.YAxisNumberFormat == ChartDataLabelNumberFormat.General
                 ? value.ToString("0.##", CultureInfo.CurrentCulture)
                 : ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, value, chart.YAxisNumberFormatCode);
+            var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: false);
+            label = RadarLabelPlacement.Fit(label, RadarLabelPlacement.ValueLabelWidth(radar), measurer,
+                fontSize, PrintChartTextOverlayPlanner.FontFamily);
             var size = Measure(label, horizontal: false);
-            AddLabel(label, radar.Center.X - size.Width - 3, radar.Center.Y - radius - size.Height / 2, size, horizontal: false);
+            var origin = RadarLabelPlacement.ValueOrigin(radar, radius, size);
+            AddLabel(label, origin.X, origin.Y, size, horizontal: false);
         }
 
         TextSize Measure(string label, bool horizontal) => measurer.Measure(label, PrintChartTextOverlayPlanner.FontFamily,

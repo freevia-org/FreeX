@@ -73,4 +73,35 @@ public sealed class AvaloniaRadarAxisFormattingTests
         }, CancellationToken.None);
     }
 
+    [Fact]
+    public async Task LongRadarValueLabelsStayInsidePlot()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Radar, ShowLegend = false, ShowXAxisLabels = false,
+                YAxisNumberFormatCode = "\"Revenue in United States dollars per reporting period \"0"
+            };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["North", "East", "South"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20, 15] }],
+                PlotArea = new PlotRect(28, 28, 344, 244), TextMeasurer = new AvaloniaTextMeasurer(),
+                ChartWidth = 400, ChartHeight = 300
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 300);
+            var labels = canvas.Children.OfType<TextBlock>().ToArray();
+            labels.Should().Contain(label => label.Text != null && label.Text.Contains("Revenue"));
+            foreach (var label in labels)
+            {
+                label.Measure(global::Avalonia.Size.Infinity);
+                Canvas.GetLeft(label).Should().BeGreaterThanOrEqualTo(layout.Radar!.PlotBounds.Left);
+                (Canvas.GetLeft(label) + label.DesiredSize.Width).Should().BeLessThanOrEqualTo(layout.Radar.Center.X);
+                Canvas.GetTop(label).Should().BeGreaterThanOrEqualTo(layout.Radar.PlotBounds.Top);
+                (Canvas.GetTop(label) + label.DesiredSize.Height).Should().BeLessThanOrEqualTo(layout.Radar.PlotBounds.Bottom);
+            }
+        }, CancellationToken.None);
+    }
+
 }
