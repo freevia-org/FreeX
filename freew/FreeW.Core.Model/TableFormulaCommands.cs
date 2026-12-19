@@ -10,8 +10,13 @@ public sealed class InsertTableCellFormulaCommand(
     int cellIndex,
     int paragraphIndex,
     int textOffset,
-    TableFormulaField formula) : IDocumentCommand
+    TableFormulaField formula,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public InsertTableCellFormulaCommand(int tableBlockIndex, int rowIndex, int cellIndex,
+        int paragraphIndex, int textOffset, TableFormulaField formula)
+        : this(tableBlockIndex, rowIndex, cellIndex, paragraphIndex, textOffset, formula, null) { }
+
     private Run[]? _previousRuns;
     private Run? _formulaRun;
     private bool _applied;
@@ -47,10 +52,19 @@ public sealed class InsertTableCellFormulaCommand(
     {
         table = null!;
         paragraph = null!;
-        if (tableBlockIndex < 0
-            || tableBlockIndex >= document.Blocks.Count
-            || document.Blocks[tableBlockIndex] is not Table candidate
-            || rowIndex < 0
+        Table candidate;
+        if (nestedAddress is not null)
+        {
+            if (!RecursiveTableCellAddress.TryGetTable(document, tableBlockIndex, nestedAddress, out candidate))
+                return false;
+        }
+        else if (tableBlockIndex < 0 || tableBlockIndex >= document.Blocks.Count
+            || document.Blocks[tableBlockIndex] is not Table resolved)
+            return false;
+        else
+            candidate = resolved;
+
+        if (rowIndex < 0
             || rowIndex >= candidate.Rows.Count
             || cellIndex < 0
             || cellIndex >= candidate.Rows[rowIndex].Cells.Count)

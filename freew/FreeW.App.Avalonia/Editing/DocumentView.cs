@@ -3005,6 +3005,13 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_nestedCaret is { } nested)
+        {
+            TableEdits.SplitNestedCell(nested.Block, nested.Address, rows, cols);
+            InvalidateLayoutAndVisual();
+            return;
+        }
+
         if (_cellCaret is not { } cc)
             return;
         var blockIdx = cc.TableBlock;
@@ -3032,6 +3039,8 @@ public sealed partial class DocumentView : Control
     public void SetCellShading(string? hexColor)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellShading(block, address, hexColor)))
             return;
 
         if (SelectedCellRange is { } sel)
@@ -3086,6 +3095,11 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        var nestedEdges = edges & CellBorderEdges.All;
+        if ((edges & CellBorderEdges.Outside) != 0) nestedEdges |= CellBorderEdges.All;
+        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellBorders(block, address,
+                nestedEdges, style, colorHex, widthPt, clearEdges)))
+            return;
 
         DocumentTableCellAddress anchor;
         DocumentTableCellAddress active;
@@ -3130,6 +3144,9 @@ public sealed partial class DocumentView : Control
     public void SetCaretCellAlignment(TableCellVerticalAlignment verticalAlignment, TextAlignment horizontalAlignment)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellAlignment(block, address,
+                verticalAlignment, horizontalAlignment)))
             return;
 
         if (SelectedCellRange is { } sel)
@@ -3210,6 +3227,13 @@ public sealed partial class DocumentView : Control
 
     private void UpdateCaretTableFormatting(Func<TableFormatting, TableFormatting> update)
     {
+        if (IsEditingLocked) return;
+        if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
+        {
+            TableEdits.SetNestedTableFormatting(nested.Block, nested.Address, update(nestedTable.Formatting));
+            InvalidateLayoutAndVisual();
+            return;
+        }
         if (IsEditingLocked || _cellCaret is not { } cc)
             return;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
@@ -3244,6 +3268,8 @@ public sealed partial class DocumentView : Control
 
     public void DistributeTableRows()
     {
+        if (IsEditingLocked) return;
+        if (EditNestedTableTarget((block, address) => TableEdits.DistributeNestedTableRows(block, address))) return;
         if (IsEditingLocked || _cellCaret is not { } caret || CaretTable() is null)
             return;
         TableEdits.DistributeRows(
@@ -3253,6 +3279,8 @@ public sealed partial class DocumentView : Control
 
     public void DistributeTableColumns()
     {
+        if (IsEditingLocked) return;
+        if (EditNestedTableTarget((block, address) => TableEdits.DistributeNestedTableColumns(block, address))) return;
         if (IsEditingLocked || _cellCaret is not { } caret || CaretTable() is null)
             return;
         TableEdits.DistributeColumns(
@@ -3262,6 +3290,8 @@ public sealed partial class DocumentView : Control
 
     public void SetTableAutoFit(AutoFitMode mode)
     {
+        if (IsEditingLocked) return;
+        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedTableAutoFit(block, address, mode))) return;
         if (IsEditingLocked || _cellCaret is not { } caret || CaretTable() is null)
             return;
         TableEdits.SetAutoFit(
@@ -3273,6 +3303,8 @@ public sealed partial class DocumentView : Control
     public void SetCaretCellTextDirection(CellTextDirection direction)
     {
         if (IsEditingLocked)
+            return;
+        if (EditNestedTableTarget((block, address) => TableEdits.SetNestedCellTextDirection(block, address, direction)))
             return;
 
         DocumentTableCellAddress anchor;
@@ -3308,6 +3340,11 @@ public sealed partial class DocumentView : Control
 
     public (Table Table, int RowIndex, int ColumnIndex)? CaretTableCell()
     {
+        if (_nestedCaret is { } nested && ResolveNestedTable(nested) is { } nestedTable)
+        {
+            var leaf = NestedLeaf(nested.Address);
+            return (nestedTable, leaf.RowIndex, leaf.CellIndex);
+        }
         if (_cellCaret is not { } cc)
             return null;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
@@ -3360,6 +3397,9 @@ public sealed partial class DocumentView : Control
     public void CommitTableStylePreview(DocumentTableStyle style)
     {
         ArgumentNullException.ThrowIfNull(style);
+        if (IsEditingLocked) return;
+        if (EditNestedTableTarget((block, address) => TableEdits.ApplyNestedTableStyle(block, address, style)))
+            return;
         var target = TableStylePreviews.ActiveTarget ?? CurrentTableStyleTarget();
         if (target is not { } address)
             return;
@@ -3375,6 +3415,9 @@ public sealed partial class DocumentView : Control
     public void ApplyTableProperties(TablePropertiesValues values)
     {
         ArgumentNullException.ThrowIfNull(values);
+        if (IsEditingLocked) return;
+        if (EditNestedTableTarget((block, address) => TableEdits.ApplyNestedTableProperties(block, address, values)))
+            return;
         if (IsEditingLocked || _cellCaret is not { } caret)
             return;
         if (caret.TableBlock < 0
@@ -3400,7 +3443,21 @@ public sealed partial class DocumentView : Control
 
     public void InsertTableFormula(TableFormulaField formula)
     {
-        if (IsEditingLocked || _cellCaret is not { } cc)
+        if (IsEditingLocked)
+            return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.InsertNestedFormula(nested.Block, nested.Address, nested.Offset, formula) is { } offset)
+            {
+                _nestedCaret = nested with { Offset = offset };
+                _nestedAnchor = offset;
+                _nestedAnchorParagraph = null;
+                _nestedPendingFormat = null;
+                InvalidateLayoutAndVisual();
+            }
+            return;
+        }
+        if (_cellCaret is not { } cc)
             return;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
             || _doc.Blocks[cc.TableBlock] is not Table table)

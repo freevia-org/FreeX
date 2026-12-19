@@ -57,7 +57,8 @@ internal sealed class FileCommands
         Func<RecentFilesStore>? loadRecentFilesStore = null,
         IUserMessageService? messageService = null,
         Func<DocumentSaveCompatibilityPlan, bool>? confirmSaveCompatibility = null,
-        Func<string?>? promptPdfImportPath = null)
+        Func<string?>? promptPdfImportPath = null,
+        Action? commitPendingPanes = null)
     {
         _window = window;
         _editor = editor;
@@ -98,7 +99,11 @@ internal sealed class FileCommands
                 // GetDocument port (FreeWDocumentFileWorkflow.SaveTargetAsync). Fall back to the session's
                 // still-live Template whenever a preview is active, exactly as FreeWRibbonCommands'
                 // CurrentMailMergeDocument already does for every other mail-merge operation.
-                GetDocument: () => _editor.MailMergeSession?.Template ?? _editor.Model,
+                GetDocument: () =>
+                {
+                    commitPendingPanes?.Invoke();
+                    return _editor.MailMergeSession?.Template ?? _editor.Model;
+                },
                 LoadDocumentAsync: (document, _) =>
                 {
                     AbandonStaleMailMergePreview();
@@ -215,6 +220,9 @@ internal sealed class FileCommands
     {
         _workflow.MarkDirty();
     }
+
+    // Unlike MarkDirty, this advances the autosave generation on every edit.
+    public void MarkEdited() => _workflow.MarkDirtyWithPath(_workflow.CurrentPath);
 
     /// <summary>See <see cref="Free.Shared.AppServices.FileCommandWorkflow.MarkSavedAtUndoDepth"/>.</summary>
     public void MarkSavedAtUndoDepth(int undoDepthAtSave, long undoStackVersionAtSave) =>

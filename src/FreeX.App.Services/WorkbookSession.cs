@@ -4837,16 +4837,19 @@ public sealed partial class WorkbookSession : IDisposable
         // cell (R36-commands-paste-special-4-2).
         var destinationRange = GetSinglePasteDestinationRange(destination);
         var pasteSize = GetPasteDimensions(internalClipboard.SourceRange, transpose);
-        if (AuthorizePaste([destinationRange], pasteSize.RowCount, pasteSize.ColCount) is { } protectionFailure)
-            return protectionFailure;
-
+        var protectedTargets = new List<CellAddress>();
         var command = CreatePasteLinkCommand(
             internalClipboard,
             sourceSheet.Name,
             destination,
             destinationRange,
             transpose,
-            keepSourceColumnWidths);
+            keepSourceColumnWidths,
+            protectedTargets);
+        // Link gaps are left untouched, so only request passwords for cells receiving formulas.
+        if (AuthorizeProtectedEdit(protectedTargets.Select(address => new GridRange(address, address)), grouped: false)
+            is { } protectionFailure)
+            return protectionFailure;
 
         var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
@@ -7352,7 +7355,8 @@ public sealed partial class WorkbookSession : IDisposable
         CellAddress destination,
         GridRange destinationRange,
         bool transpose,
-        bool keepSourceColumnWidths)
+        bool keepSourceColumnWidths,
+        List<CellAddress> protectedTargets)
     {
         var targetSheetIds = CurrentGroupedEditSheetIds();
         var commands = new List<IWorkbookCommand>(targetSheetIds.Count);
@@ -7367,6 +7371,8 @@ public sealed partial class WorkbookSession : IDisposable
                 sourceSheetName,
                 transpose,
                 clipboard.SourceAreas);
+            if (AllowEditRangePasswordResolver is not null && Workbook.GetSheet(sheetId) is { IsProtected: true })
+                protectedTargets.AddRange(linkedCells.Select(edit => edit.Address));
             IWorkbookCommand command = new EditCellsCommand(sheetId, linkedCells);
             if (keepSourceColumnWidths)
             {

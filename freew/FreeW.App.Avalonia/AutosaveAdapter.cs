@@ -40,7 +40,8 @@ internal sealed partial class AutosaveAdapter : IDisposable
         // the same `workflow`/`editor` -- still a genuine guarded OpenSnapshotAsync, just not the
         // window's shared instance, which is irrelevant for tests that never assert cross-object guard
         // state.
-        FreeWDocumentFileWorkflow? documentFileWorkflow = null)
+        FreeWDocumentFileWorkflow? documentFileWorkflow = null,
+        Action? commitPendingPanes = null)
     {
         ArgumentNullException.ThrowIfNull(editor);
         ArgumentNullException.ThrowIfNull(workflow);
@@ -68,8 +69,12 @@ internal sealed partial class AutosaveAdapter : IDisposable
             // the still-live template, or an untimely tick/crash leaves the recovered document with every
             // merge field baked away into one recipient's literal values. When no preview is active the
             // accessor returns null and the live editor document is snapshotted exactly as before.
+            // The shared autosave host runs the entire snapshot transaction on the UI dispatcher.
             ExecuteWithDocument: writeDocument =>
-                writeDocument(getMailMergeTemplate?.Invoke() ?? editor.Document));
+            {
+                commitPendingPanes?.Invoke();
+                writeDocument(getMailMergeTemplate?.Invoke() ?? editor.Document);
+            });
 
         // Round-172 finding shared-autosave-recovery/F3: recovery is a form of OPENING a document, so
         // the accepted snapshot is restored through FreeWDocumentFileWorkflow.OpenSnapshotAsync -- the

@@ -503,7 +503,8 @@ public sealed partial class MainWindow : Window
                 ResolveFieldEditor: ResolveFieldCommandEditor));
         if (commands.TryGet("freew.read-aloud", out var readAloudCommand))
             _readAloudCommandLifetime = readAloudCommand as IDisposable;
-        _file = new FileCommands(this, editor, UpdateTitle, _options, messageService: _messageService);
+        _file = new FileCommands(this, editor, UpdateTitle, _options, messageService: _messageService,
+            commitPendingPanes: CommitPendingPaneEdits);
         _applicationCommands = new FreeWApplicationCommandRouter(new FreeWApplicationCommandActions(
             NewDocument: () => _file.New(),
             OpenDocument: () => _file.Open(),
@@ -560,7 +561,8 @@ public sealed partial class MainWindow : Window
         editor.SelectionChanged += (_, _) => OnDocumentEditorSelectionChanged(editor);
         // The Equation tab also stays up while the equation editor is open.
         editor.EquationEditor.StateChanged += (_, _) => RefreshContextualTabs();
-        _autosave = new AutosaveCoordinator(editor, _file, recoverInNewWindow: OpenNewWindowWithRecoveredSnapshot);
+        _autosave = new AutosaveCoordinator(editor, _file, recoverInNewWindow: OpenNewWindowWithRecoveredSnapshot,
+            commitPendingPanes: CommitPendingPaneEdits);
         Loaded += (_, _) =>
         {
             // R133-remediation: OfferRecovery now enumerates and offers EVERY pending snapshot, not
@@ -577,6 +579,7 @@ public sealed partial class MainWindow : Window
             // Save-before-close gate (shared FileLifecyclePlanner). Cancel the close if the user
             // backs out; only stop autosave (which deletes the recovery snapshot) once we commit to
             // closing. Previously FreeW closed without prompting and silently lost unsaved work.
+            CommitPendingPaneEdits();
             if (!_file.ConfirmCloseAllowed())
             {
                 e.Cancel = true;
@@ -2234,9 +2237,10 @@ public sealed partial class MainWindow : Window
     // No-op when the pane is hidden. Tries to preserve the selected position.
     private void RefreshNotesPane()
     {
-        if (_notesList is null || !_notesPaneVisible)
+        if (_notesList is null || !_notesPaneVisible || _notesPending.IsCommitting)
             return;
 
+        ApplyPendingNoteEdit();
         RenderNotesOutcome(_documentNotesPaneSession.Refresh());
     }
 
@@ -2272,24 +2276,21 @@ public sealed partial class MainWindow : Window
         if (state.EditorDocument is { } editorDocument)
             LoadNoteIntoSubEditor(editorDocument);
         else
-            _notesEditPending = false;
+            _notesPending.Loaded(_documentNotesPaneSession.CurrentDocument, null);
     }
 
     // Apply edits from the sub-editor back to the selected note's Content, then re-render the main editor
     // so marker tooltips (which show the note's plain text) refresh.
     private void ApplySelectedNote()
     {
-        _notesEditPending = false;
-        _notesSubEditor.CommitToModel();
-        var outcome = _documentNotesPaneSession.Apply(_notesSubEditor.Model.Blocks);
-        if (outcome.MutationApplied)
-            MarkDirtyOutsideBodyUndo();
-        RenderNotesOutcome(outcome);
+        ApplyPendingNoteEdit();
+        RenderNotesOutcome(_documentNotesPaneSession.Refresh());
     }
 
     // Delete the selected note from the model and strip its marker run from the body, then refresh.
     private void DeleteSelectedNote()
     {
+        ApplyPendingNoteEdit();
         var outcome = _documentNotesPaneSession.DeleteSelected();
         if (outcome.MutationApplied)
             MarkDirtyOutsideBodyUndo();
