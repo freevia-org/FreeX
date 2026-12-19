@@ -245,6 +245,37 @@ public sealed class TrendlineCalculatorTests
             .Should().BeEmpty();
     }
 
+    [Theory]
+    [InlineData(ChartTrendlineType.Polynomial)]
+    [InlineData(ChartTrendlineType.Exponential)]
+    [InlineData(ChartTrendlineType.Logarithmic)]
+    [InlineData(ChartTrendlineType.Power)]
+    public void Fitted_r_squared_evaluates_the_curve_at_source_coordinates(ChartTrendlineType type)
+    {
+        var source = new[] { 1.0, 1.2, 2.7, 4.1, 7.3, 10.0 }.Select(x => new TrendPoint(x, type switch
+        {
+            ChartTrendlineType.Polynomial => 3 + 2 * x + x * x,
+            ChartTrendlineType.Exponential => 2 * Math.Exp(0.3 * x),
+            ChartTrendlineType.Logarithmic => 3 + 2 * Math.Log(x),
+            _ => 2 * Math.Pow(x, 1.7)
+        })).ToArray();
+        var trend = TrendlineCalculator.Calculate(type, source, 2, 2);
+        TrendlineCalculator.TryCalculateFittedRSquared(type, 2, source, trend, out var rSquared).Should().BeTrue();
+        rSquared.Should().BeApproximately(1, 1e-12);
+    }
+
+    [Fact]
+    public void Fitted_r_squared_handles_large_offsets_and_constant_values()
+    {
+        var source = Points((1, 1e12 + 1), (2, 1e12 + 2), (3, 1e12 + 3));
+        var trend = TrendlineCalculator.Calculate(ChartTrendlineType.Linear, source, 2, 2);
+        TrendlineCalculator.TryCalculateFittedRSquared(ChartTrendlineType.Linear, 2, source, trend, out var rSquared).Should().BeTrue();
+        rSquared.Should().BeApproximately(1, 1e-12);
+        var constant = Points((1, 5), (2, 5), (3, 5));
+        TrendlineCalculator.TryCalculateFittedRSquared(ChartTrendlineType.Linear, 2, constant,
+            TrendlineCalculator.Calculate(ChartTrendlineType.Linear, constant, 2, 2), out _).Should().BeFalse();
+    }
+
     [Fact]
     public void TryCalculateRSquared_aggregates_matches_without_intermediate_list_or_linq_passes()
     {

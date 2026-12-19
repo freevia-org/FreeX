@@ -32,9 +32,9 @@ public static class TrendlineAnnotationFormatter
         if (chart.ShowTrendlineEquation)
             lines.Add(GetEquationText(chart, sourcePoints, trendPoints));
 
-        var logTransformY = chart.TrendlineType is ChartTrendlineType.Exponential or ChartTrendlineType.Power;
         if (chart.ShowTrendlineRSquared
-            && TrendlineCalculator.TryCalculateRSquared(sourcePoints, trendPoints, out var rSquared, logTransformY))
+            && TrendlineCalculator.TryCalculateFittedRSquared(chart.TrendlineType, chart.TrendlineOrder,
+                sourcePoints, trendPoints, out var rSquared))
             lines.Add($"R² = {rSquared:0.0000}");
 
         return lines;
