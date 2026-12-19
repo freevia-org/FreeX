@@ -29,6 +29,59 @@ namespace FreeX.App.Services.Tests;
 /// </summary>
 public sealed class R128_PdfChartPlotAllKindsTests
 {
+    [Theory]
+    [InlineData(ChartType.Column)]
+    [InlineData(ChartType.Pie)]
+    public void BuildWithPageSetup_UsesIndividualPointOutline(ChartType type)
+    {
+        var workbook = new Workbook { Name = "PointOutline.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = type, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true,
+            Left = 24, Top = 24, Width = 360, Height = 240, ShowLegend = false,
+            PointFillColors = [
+                new ChartPointFillFormat(0, 0, StrokeColor: new CellColor(210, 30, 40), StrokeThickness: 2),
+                new ChartPointFillFormat(0, 1, NoLine: true)]
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var ops = Flatten(document.Pages.Should().ContainSingle().Subject.Ops);
+        var color = new PdfColor(210, 30, 40);
+        if (type == ChartType.Column)
+            ops.OfType<PdfStrokeRect>().Should().ContainSingle(op => op.Color == color);
+        else
+            ops.OfType<PdfPath>().Should().ContainSingle(op => op.StrokeColor == color);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_TitleOverlayRetainsPlotHeight()
+    {
+        var workbook = new Workbook { Name = "TitleOverlay.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var chart = new ChartModel
+        {
+            Type = ChartType.Column, Title = "Revenue", ChartTitleFontSize = 36,
+            DataRange = GridRange.Parse("A1:B4", sheet.Id), FirstRowIsHeader = true,
+            FirstColIsCategories = true, Left = 24, Top = 24, Width = 360, Height = 240,
+            ShowLegend = false, PlotAreaFillColor = new CellColor(210, 30, 40)
+        };
+        sheet.Charts.Add(chart);
+        double PlotHeight()
+        {
+            var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+            return Flatten(document.Pages.Single().Ops).OfType<PdfFillRect>()
+                .Single(op => op.Color == new PdfColor(210, 30, 40)).Height;
+        }
+        var outside = PlotHeight();
+        chart.TitleOverlay = true;
+        PlotHeight().Should().BeGreaterThan(outside);
+    }
+
     [Fact]
     public void BuildWithPageSetup_LineDataTableKeyUsesMarkerAndStroke()
     {

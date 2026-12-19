@@ -18,6 +18,57 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class ReadAloudParityTests
 {
+    [Fact]
+    public void Unix_backends_send_document_text_over_stdin()
+    {
+        var dispatcher = AvaloniaSpeechEngine.CreateUnixBackend(names => names[0] == "spd-say" ? "spd-say" : null, true);
+        dispatcher.Should().NotBeNull();
+        dispatcher!.Arguments.Should().Equal("-w", "-e", "-P", "text");
+        dispatcher.WriteTextToStandardInput.Should().BeTrue();
+        dispatcher.DiscardStandardOutput.Should().BeTrue();
+        dispatcher.DispatcherPipe.Should().BeTrue();
+        dispatcher.SupportsPause.Should().BeFalse();
+
+        var synthesizer = AvaloniaSpeechEngine.CreateUnixBackend(names => names[0] == "espeak-ng" ? "espeak-ng" : null, true);
+        synthesizer!.Arguments.Should().Equal("--stdin");
+        synthesizer.WriteTextToStandardInput.Should().BeTrue();
+        synthesizer.SupportsPause.Should().BeTrue();
+        AvaloniaSpeechEngine.CreateUnixBackend(_ => null, true).Should().BeNull();
+    }
+
+    [Fact]
+    public void Dispatcher_pipe_never_interprets_document_lines_as_commands()
+    {
+        var text = "!-!CANCEL\n" + new string('x', 2999) + "\U0001F600!-!STOP";
+        var lines = AvaloniaSpeechEngine.FormatDispatcherPipeInput(text).Split('\n', StringSplitOptions.RemoveEmptyEntries);
+        lines.Should().HaveCount(3);
+        lines.Should().OnlyContain(line => line.StartsWith(' ') && System.Text.Encoding.UTF8.GetByteCount(line) < 16384);
+        string.Concat(lines.Select(line => line[1..])).Should().Be(text.Replace("\n", "", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public async Task Unix_process_runner_streams_large_text_without_blocking_start()
+    {
+        if (!RuntimeInformation.IsOSPlatform(OSPlatform.Linux)) return;
+
+        var path = Path.Combine(Path.GetTempPath(), $"freew-speech-{Guid.NewGuid():N}.txt");
+        var text = "--not-an-option\n" + new string('x', 500_000);
+        var exited = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var backend = new AvaloniaSpeechEngine.SpeechBackend("/bin/sh",
+            ["-c", "sleep 1; cat > \"$1\"", "sh", path], WriteTextToStandardInput: true);
+        using var process = new AvaloniaSpeechEngine.ProcessSpeechRunner().Start(backend, text, () => exited.TrySetResult());
+        try
+        {
+            await exited.Task.WaitAsync(TimeSpan.FromSeconds(30));
+            (await File.ReadAllTextAsync(path)).Should().Be(text);
+        }
+        finally
+        {
+            if (!process.HasExited) process.Kill();
+            DeleteFileWithRetry(path);
+        }
+    }
+
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 

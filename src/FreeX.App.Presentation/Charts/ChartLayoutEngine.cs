@@ -128,6 +128,7 @@ public static class ChartLayoutEngine
     {
         ArgumentNullException.ThrowIfNull(request);
         request = ApplySeriesDisplayOrder(request);
+        request = ChartTitleLayout.ReserveAutomaticSpace(request);
         var layout = LayoutCore(request);
         if (ResolveAxisTitleGutters(request, layout) is { } gutters)
             layout = LayoutCore(request.WithAxisTitleGutters(gutters.Left, gutters.Right, gutters.Bottom, gutters.Top));

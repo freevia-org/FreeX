@@ -15,6 +15,102 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewRichPasteTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Matching_merged_rectangles_paste_into_logical_cells(bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            static TableCell Merge(Table table, int row, int column, string text, VerticalMergeState state)
+            {
+                var cell = new TableCell(text) { GridSpan = 2, VerticalMerge = state };
+                table.Rows[row].Cells[column] = cell;
+                table.Rows[row].Cells.RemoveAt(column + 1);
+                return cell;
+            }
+
+            var destination = Table.Create(3, 4);
+            var merged = Merge(destination, 1, 1, "old merged", VerticalMergeState.Restart);
+            var continuation = Merge(destination, 2, 1, "", VerticalMergeState.Continue);
+            var right = destination.Rows[2].Cells[2];
+            right.Paragraphs.Clear();
+            right.Paragraphs.Add(new Paragraph("old right"));
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            view.SetCellBlockSelection(0, 1, 1, 2, 3);
+
+            var incoming = Table.Create(2, 3);
+            Merge(incoming, 0, 0, "new merged", VerticalMergeState.Restart);
+            Merge(incoming, 1, 0, "", VerticalMergeState.Continue);
+            incoming.Rows[1].Cells[1] = new TableCell("new right");
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            merged.Paragraphs.SelectMany(p => p.Runs).Should().Contain(r => r.Text == "new merged");
+            right.Paragraphs.SelectMany(p => p.Runs).Should().Contain(r => r.Text == "new right");
+            continuation.VerticalMerge.Should().Be(VerticalMergeState.Continue);
+            continuation.PlainText.Should().BeEmpty();
+            view.Undo();
+            merged.PlainText.Should().Be("old merged");
+            right.PlainText.Should().Be("old right");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Tracked_table_rectangle_paste_records_each_cell_and_undoes_together()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var destination = Table.Create(2, 2);
+            destination.Rows[0].Cells[0] = new TableCell("old A");
+            destination.Rows[1].Cells[1] = new TableCell("old D");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.SetCellBlockSelection(0, 0, 0, 1, 1);
+            var incoming = Table.Create(2, 2);
+            incoming.Rows[0].Cells[0] = new TableCell("new A");
+            incoming.Rows[1].Cells[1] = new TableCell("new D");
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            foreach (var (cell, oldText, newText) in new[]
+            {
+                (destination.Rows[0].Cells[0], "old A", "new A"),
+                (destination.Rows[1].Cells[1], "old D", "new D")
+            })
+            {
+                var runs = cell.Paragraphs.SelectMany(p => p.Runs).ToArray();
+                runs.Should().Contain(r => r.Text == oldText && r.Revision == RevisionKind.Deleted);
+                runs.Should().Contain(r => r.Text == newText && r.Revision == RevisionKind.Inserted
+                    && r.RevisionAuthor == view.RevisionAuthor);
+            }
+            view.Undo();
+            destination.Rows[0].Cells[0].PlainText.Should().Be("old A");
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old D");
+            view.Redo();
+            destination.Rows[1].Cells[1].Paragraphs.SelectMany(p => p.Runs)
+                .Should().Contain(r => r.Text == "new D" && r.Revision == RevisionKind.Inserted);
+            view.RejectAllRevisions();
+            destination.Rows[0].Cells[0].PlainText.Should().Be("old A");
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old D");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Pasting_a_matching_table_rectangle_replaces_each_cell_and_undoes_together()
     {
