@@ -360,7 +360,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.DataLabelSeparator is not null)
             chart.DataLabelSeparator = ValidEnumOrDefault(options.DataLabelSeparator.Value, ChartDataLabelSeparator.Comma);
         if (options.DataLabelNumberFormat is not null)
-            chart.DataLabelNumberFormat = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.DataLabelNumberFormat != format)
+            {
+                chart.DataLabelNumberFormatCode = null;
+                chart.DataLabelNumberFormatSourceLinked = false;
+            }
+            chart.DataLabelNumberFormat = format;
+        }
         if (options.ShowDataLabelCallouts is not null)
             chart.ShowDataLabelCallouts = options.ShowDataLabelCallouts.Value;
         if (options.DataLabelFillColor is not null)
