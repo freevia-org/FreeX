@@ -782,6 +782,39 @@ public sealed class ProtectedRangeEditTests
         second.GetCell(secondTarget.Start).Should().BeNull();
     }
 
+    [Fact]
+    public void PasteLink_DisjointSourceDoesNotRequestPasswordForUntouchedGap()
+    {
+        var (session, sheet, _) = CreateProtectedSession();
+        var a1 = GridRange.Parse("A1:A1", sheet.Id);
+        var c1 = GridRange.Parse("C1:C1", sheet.Id);
+        var d1 = GridRange.Parse("D1:D1", sheet.Id);
+        var e1 = GridRange.Parse("E1:E1", sheet.Id);
+        var f1 = GridRange.Parse("F1:F1", sheet.Id);
+        foreach (var range in new[] { d1, e1, f1 })
+        {
+            sheet.AllowEditRanges.Add(range);
+            sheet.AllowEditRangePasswords[range] = ProtectionPasswordHelper.ToVerifiedLegacyPasswordHash("target");
+        }
+        sheet.SetCell(a1.Start, new NumberValue(1));
+        sheet.SetCell(c1.Start, new NumberValue(3));
+        sheet.SetCell(e1.Start, new TextValue("keep"));
+        session.SelectRanges(a1, [a1, c1]);
+        var clipboard = session.CopySelectedRangeText();
+        session.SelectCell(d1.Start);
+        var prompts = new List<GridRange>();
+        session.AllowEditRangePasswordResolver = (_, range) => { prompts.Add(range); return range == e1 ? null : "target"; };
+
+        var result = session.PasteLinkFromClipboardAtActiveCell(clipboard);
+        result.Success.Should().BeTrue(result.ErrorMessage);
+        prompts.Should().Equal(d1, f1);
+        sheet.GetCell(d1.Start)!.FormulaText.Should().Be("Sheet1!A1");
+        sheet.GetValue(e1.Start).Should().Be(new TextValue("keep"));
+        sheet.GetCell(f1.Start)!.FormulaText.Should().Be("Sheet1!C1");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.GetValue(e1.Start).Should().Be(new TextValue("keep"));
+    }
+
     private static (WorkbookSession Session, Sheet Sheet, GridRange Range) CreateProtectedSession()
     {
         var workbook = new Workbook("Book");

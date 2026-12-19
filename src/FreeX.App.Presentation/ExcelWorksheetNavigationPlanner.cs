@@ -100,6 +100,9 @@ public static class ExcelWorksheetNavigationPlanner
             : key;
         var shiftHeld = (modifiers & FreeKeyModifiers.Shift) != 0;
         var ctrlHeld = (modifiers & FreeKeyModifiers.Control) != 0;
+        // Arrow keys follow the displayed direction on a right-to-left worksheet.
+        // Tab continues in worksheet column order.
+        effectiveKey = ResolveSheetDirectionKey(sheet, effectiveKey);
         var useDataBoundary = ShouldUseDataBoundary(effectiveKey, modifiers, request.EndMode);
         var pageRows = Math.Max(1, request.PageRows);
 
@@ -429,7 +432,7 @@ public static class ExcelWorksheetNavigationPlanner
         ArgumentNullException.ThrowIfNull(sheet);
 
         if (!sheet.IsProtected ||
-            GetProtectedNavigationStep(key, shiftHeld) is not { } step ||
+            GetProtectedNavigationStep(ResolveSheetDirectionKey(sheet, key), shiftHeld) is not { } step ||
             CommandGuards.CanSelectCell(workbook, sheet, target))
         {
             return target;
@@ -457,6 +460,17 @@ public static class ExcelWorksheetNavigationPlanner
         var value = sheet.GetValue(new CellAddress(sheet.Id, row, col));
         return value is not null and not BlankValue;
     }
+
+    private static ExcelWorksheetNavigationKey ResolveSheetDirectionKey(
+        Sheet? sheet, ExcelWorksheetNavigationKey key) =>
+        sheet?.IsRightToLeft == true
+            ? key switch
+            {
+                ExcelWorksheetNavigationKey.Left => ExcelWorksheetNavigationKey.Right,
+                ExcelWorksheetNavigationKey.Right => ExcelWorksheetNavigationKey.Left,
+                _ => key
+            }
+            : key;
 
     private static (int RowStep, int ColStep)? GetProtectedNavigationStep(
         ExcelWorksheetNavigationKey key,

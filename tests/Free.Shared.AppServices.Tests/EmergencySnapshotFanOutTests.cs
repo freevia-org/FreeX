@@ -52,20 +52,30 @@ public sealed class EmergencySnapshotFanOutTests
         });
         var registration = fanOut.Register(new object());
 
-        var fanOutTask = Task.Run(fanOut.TrySnapshotAll);
-        entered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
-        var disposeTask = Task.Run(() =>
+        // Blocking callbacks need dedicated threads so this test does not depend on pool growth.
+        var fanOutTask = Task.Factory.StartNew(fanOut.TrySnapshotAll, CancellationToken.None,
+            TaskCreationOptions.LongRunning, TaskScheduler.Default);
+        Task? disposeTask = null;
+        try
         {
-            disposeStarted.Set();
+            entered.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
+            disposeTask = Task.Factory.StartNew(() =>
+            {
+                disposeStarted.Set();
+                registration.Dispose();
+            }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+            disposeStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
+            await Task.Delay(25);
+            disposeTask.IsCompleted.Should().BeFalse();
+        }
+        finally
+        {
+            release.Set();
+            await Task.WhenAll(fanOutTask, disposeTask ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(10));
             registration.Dispose();
-        });
+        }
 
-        disposeStarted.Wait(TimeSpan.FromSeconds(5)).Should().BeTrue();
-        await Task.Delay(25);
-        disposeTask.IsCompleted.Should().BeFalse();
-
-        release.Set();
-        await Task.WhenAll(fanOutTask, disposeTask);
         fanOut.ActiveCount.Should().Be(0);
     }
 }
