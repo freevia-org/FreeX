@@ -85,20 +85,21 @@ public sealed partial class MainWindow
             : anchor.Y;
         popup.PlacementRect = new Rect(popupLeft, popupTop, 1, 1);
 
+        var previewInteraction = new QuickAnalysisPreviewInteraction(ShowQuickAnalysisPreview, ClearQuickAnalysisPreview);
         var tabs = new TabControl
         {
             MinHeight = Math.Min(230, tabsMaxHeight),
             MaxHeight = tabsMaxHeight,
         };
         AutomationProperties.SetAutomationId(tabs, "QuickAnalysisTabs");
-        tabs.SelectionChanged += (_, _) => ClearQuickAnalysisPreview(resetStatus: false);
+        tabs.SelectionChanged += (_, _) => previewInteraction.Reset();
         Button? firstEnabledOption = null;
         foreach (var group in shellPlan.Groups)
         {
             var buttonRow = new WrapPanel { Orientation = Orientation.Horizontal };
             foreach (var item in group.Items)
             {
-                var button = CreateQuickAnalysisItemButton(popup, item);
+                var button = CreateQuickAnalysisItemButton(popup, item, previewInteraction);
                 if (item.IsEnabled && firstEnabledOption is null)
                     firstEnabledOption = button;
                 buttonRow.Children.Add(button);
@@ -183,7 +184,7 @@ public sealed partial class MainWindow
         };
         popup.Closed += (_, _) =>
         {
-            ClearQuickAnalysisPreview();
+            previewInteraction.Reset(true);
             ((ISetLogicalParent)popup).SetParent(null);
             if (ReferenceEquals(_quickAnalysisPopup, popup))
                 _quickAnalysisPopup = null;
@@ -193,7 +194,8 @@ public sealed partial class MainWindow
         return Task.CompletedTask;
     }
 
-    private Button CreateQuickAnalysisItemButton(Popup popup, QuickAnalysisShellItemPlan item)
+    private Button CreateQuickAnalysisItemButton(
+        Popup popup, QuickAnalysisShellItemPlan item, QuickAnalysisPreviewInteraction previewInteraction)
     {
         var button = new Button
         {
@@ -207,19 +209,11 @@ public sealed partial class MainWindow
         AutomationProperties.SetName(button, item.Label);
         AutomationProperties.SetAutomationId(button, item.AutomationId);
         ToolTip.SetTip(button, item.ToolTip);
-        button.PointerEntered += (_, _) => ShowQuickAnalysisPreview(item);
-        button.PointerExited += (_, _) =>
-        {
-            if (!button.IsFocused)
-                ClearQuickAnalysisPreview();
-        };
+        button.PointerEntered += (_, _) => previewInteraction.PointerEntered(button, item);
+        button.PointerExited += (_, _) => previewInteraction.PointerExited(button);
         button.KeyDown += (_, args) => MoveQuickAnalysisFocusWithArrow(button, args);
-        button.GotFocus += (_, _) => ShowQuickAnalysisPreview(item);
-        button.LostFocus += (_, _) =>
-        {
-            if (!button.IsPointerOver)
-                ClearQuickAnalysisPreview();
-        };
+        button.GotFocus += (_, _) => previewInteraction.FocusGained(button, item);
+        button.LostFocus += (_, _) => previewInteraction.FocusLost(button);
         button.Click += (_, _) => RunGuarded(async () =>
         {
             popup.IsOpen = false;
@@ -233,6 +227,58 @@ public sealed partial class MainWindow
             }
         });
         return button;
+    }
+
+    // Pointer hover temporarily takes precedence. When it ends, the keyboard-focused
+    // action remains the preview target until focus moves or the popup closes.
+    private sealed class QuickAnalysisPreviewInteraction(
+        Action<QuickAnalysisShellItemPlan> show, Action<bool> clear)
+    {
+        private (Button Button, QuickAnalysisShellItemPlan Item)? _hovered;
+        private (Button Button, QuickAnalysisShellItemPlan Item)? _focused;
+
+        public void PointerEntered(Button button, QuickAnalysisShellItemPlan item)
+        {
+            _hovered = (button, item);
+            Update();
+        }
+
+        public void PointerExited(Button button)
+        {
+            if (_hovered?.Button != button)
+                return;
+            _hovered = null;
+            Update();
+        }
+
+        public void FocusGained(Button button, QuickAnalysisShellItemPlan item)
+        {
+            _focused = (button, item);
+            Update();
+        }
+
+        public void FocusLost(Button button)
+        {
+            if (_focused?.Button != button)
+                return;
+            _focused = null;
+            Update();
+        }
+
+        public void Reset(bool resetStatus = false)
+        {
+            _hovered = null;
+            _focused = null;
+            clear(resetStatus);
+        }
+
+        private void Update()
+        {
+            if ((_hovered ?? _focused) is { } active)
+                show(active.Item);
+            else
+                clear(true);
+        }
     }
 
     private static void MoveQuickAnalysisFocusWithArrow(Button button, KeyEventArgs args)
