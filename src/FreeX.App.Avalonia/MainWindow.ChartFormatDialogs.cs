@@ -1186,18 +1186,36 @@ public sealed partial class MainWindow
             return;
         }
 
-        var current = ChartErrorBarsPlanner.Read(chart, seriesIndex);
-        var result = await ShowChartErrorBarsDialogAsync(current);
-        if (result is not { } edited)
+        var hasAxisChoice = chart.Type is ChartType.Scatter or ChartType.Bubble;
+        var current = hasAxisChoice
+            ? ChartErrorBarsPlanner.ReadAxis(chart, seriesIndex, ChartErrorBarAxisDirection.Y)
+            : ChartErrorBarsPlanner.Read(chart, seriesIndex);
+        var result = await ShowChartErrorBarsDialogAsync(current, hasAxisChoice
+            ? axis => ChartErrorBarsPlanner.ReadAxis(chart, seriesIndex, axis) : null);
+        if (result is not { } edited || !IsCurrentChartTarget(chart))
             return;
 
-        if (!IsCurrentChartTarget(chart))
+        if (!hasAxisChoice)
+        {
+            ApplyChartLayout(command, chart, ChartErrorBarsPlanner.Plan(edited[ChartErrorBarAxisDirection.Y], seriesIndex));
             return;
+        }
 
-        ApplyChartLayout(command, chart, ChartErrorBarsPlanner.Plan(edited, seriesIndex));
+        var projection = chart.ShallowClone();
+        ChartLayoutOptions? options = null;
+        foreach (var (axis, input) in edited)
+        {
+            options = ChartErrorBarsPlanner.PlanAxis(projection, input, seriesIndex, axis);
+            projection.SeriesErrorBars = options.SeriesErrorBars!.ToList();
+            projection.AdditionalSeriesErrorBarsXml = options.AdditionalSeriesErrorBarsXml!.ToList();
+            projection.ShowErrorBars = options.ShowErrorBars == true;
+        }
+        if (options is not null)
+            ApplyChartLayout(command, chart, options);
     }
 
-    private async Task<ChartErrorBarsInput?> ShowChartErrorBarsDialogAsync(ChartErrorBarsInput current)
+    private async Task<Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>?> ShowChartErrorBarsDialogAsync(
+        ChartErrorBarsInput current, Func<ChartErrorBarAxisDirection, ChartErrorBarsInput>? readAxis)
     {
         var showCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.ShowErrorBars, current.ShowErrorBars);
 
@@ -1251,79 +1269,131 @@ public sealed partial class MainWindow
             plusLabel.IsVisible = plusRow.IsVisible = minusLabel.IsVisible = minusRow.IsVisible = custom;
             valueLabel.IsVisible = valueBox.IsVisible = kind is not (ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError);
         }
-        kindCombo.SelectionChanged += (_, _) => UpdateRangeVisibility();
+        var changingAxis = false;
+        kindCombo.SelectionChanged += (_, _) => { if (!changingAxis) UpdateRangeVisibility(); };
         UpdateRangeVisibility();
 
         var endCapsCheck = MakeErrorBarsDescriptorCheck(ChartErrorBarsDialogFieldId.EndCaps, current.EndCaps);
+        var axis = ChartErrorBarAxisDirection.Y;
+        var axisLabel = new TextBlock { Text = UiText.Get("ChartErrorBars_AxisLabel"), IsVisible = readAxis is not null };
+        var axisCombo = CreateChartComboBox(260, new[] { ChartErrorBarAxisDirection.Y, ChartErrorBarAxisDirection.X });
+        axisCombo.SelectedItem = axis;
+        axisCombo.IsVisible = readAxis is not null;
+        AutomationProperties.SetAutomationId(axisCombo, "ChartErrorBarsAxisCombo");
+        AutomationProperties.SetName(axisCombo, axisLabel.Text ?? "");
+        var drafts = new Dictionary<ChartErrorBarAxisDirection,
+            (ChartErrorBarsInput Original, bool? Show, object? Kind, object? Direction, string? Value, string? Plus, string? Minus, bool? Caps)>();
+        axisCombo.SelectionChanged += (_, _) =>
+        {
+            if (readAxis is null || axisCombo.SelectedItem is not ChartErrorBarAxisDirection next || next == axis)
+                return;
+            drafts[axis] = (current, showCheck.IsChecked, kindCombo.SelectedItem, directionCombo.SelectedItem,
+                valueBox.Text, plusRange.Text, minusRange.Text, endCapsCheck.IsChecked);
+            var draft = drafts.TryGetValue(next, out var saved) ? saved : default;
+            current = drafts.ContainsKey(next) ? draft.Original : readAxis(next);
+            axis = next;
+            changingAxis = true;
+            amounts.Clear();
+            valueBox.Text = drafts.ContainsKey(next) ? draft.Value : current.Value.ToString(CultureInfo.InvariantCulture);
+            kindCombo.SelectedItem = drafts.ContainsKey(next) ? draft.Kind : kindChoices.First(c => c.Kind == current.Kind);
+            directionCombo.SelectedItem = drafts.ContainsKey(next) ? draft.Direction : directionChoices.First(c => c.Direction == current.Direction);
+            showCheck.IsChecked = drafts.ContainsKey(next) ? draft.Show : current.ShowErrorBars;
+            endCapsCheck.IsChecked = drafts.ContainsKey(next) ? draft.Caps : current.EndCaps;
+            plusRange.Text = drafts.ContainsKey(next) ? draft.Plus : current.Ranges?.PlusFormula ?? "";
+            minusRange.Text = drafts.ContainsKey(next) ? draft.Minus : current.Ranges?.MinusFormula ?? "";
+            selectedKind = (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind ?? current.Kind;
+            amounts[selectedKind] = valueBox.Text ?? "";
+            changingAxis = false;
+            UpdateRangeVisibility();
+        };
 
         var dialog = NewChartDialog(UiText.Get("ChartErrorBars_Title"), "ChartErrorBarsDialog", showCheck);
         AttachDialogRangePicker(dialog, plusPicker, plusRange, "range.chart-error-bars.plus");
         AttachDialogRangePicker(dialog, minusPicker, minusRange, "range.chart-error-bars.minus");
 
+        static string? Formula(string? text)
+        {
+            var value = text?.Trim().TrimStart('=');
+            return string.IsNullOrWhiteSpace(value) ? null : value;
+        }
+        bool ValidRange(string? formula) => formula is not null && !formula.Contains(',') &&
+            FreeX.App.Services.WorkbookReferenceNavigator.TryParseReferenceRange(formula, _session.ActiveSheet.Id,
+                name => _session.Workbook.GetSheet(name)?.Id, _session.Workbook.NamedRanges,
+                (name, sheet) => _session.Workbook.TryGetNamedRange(name, sheet, out var range) ? range : null,
+                out var reference) &&
+            (reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col);
+
+        bool TryReadDraft(bool? show, object? kindItem, object? directionItem, string? value, string? plusText,
+            string? minusText, bool? caps, ChartErrorBarsInput original, out ChartErrorBarsInput input)
+        {
+            var kind = (kindItem as ChartErrorBarKindChoice)?.Kind ?? ChartErrorBarKind.StandardError;
+            var direction = (directionItem as ChartErrorBarDirectionChoice)?.Direction ?? ChartErrorBarDirection.Both;
+            if (!ChartErrorBarsPlanner.TryParseDialogInput(show == true, kind, direction,
+                kind is ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError
+                    ? original.Value.ToString(CultureInfo.InvariantCulture) : value,
+                caps == true, out input, out _))
+                return false;
+            if (kind != ChartErrorBarKind.Custom)
+            {
+                input = input with { Ranges = original.Ranges };
+                return true;
+            }
+            var plus = Formula(plusText);
+            var minus = Formula(minusText);
+            if ((direction != ChartErrorBarDirection.Minus && !ValidRange(plus)) ||
+                (direction == ChartErrorBarDirection.Minus && !ValidRange(minus)) ||
+                (plus is not null && !ValidRange(plus)) || (minus is not null && !ValidRange(minus)))
+                return false;
+            var old = original.Ranges;
+            input = input with { Ranges = new ChartErrorBarRanges(plus, minus,
+                plus == old?.PlusFormula ? old?.PlusCacheXml : null,
+                minus == old?.MinusFormula ? old?.MinusCacheXml : null) };
+            return true;
+        }
+
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartErrorBars");
         okButton.Click += (_, _) => RunGuarded(async () =>
         {
-            var kind = kindCombo.SelectedItem is ChartErrorBarKindChoice pickedKind ? pickedKind.Kind : ChartErrorBarKind.StandardError;
-            var direction = directionCombo.SelectedItem is ChartErrorBarDirectionChoice pickedDir ? pickedDir.Direction : ChartErrorBarDirection.Both;
-            if (!ChartErrorBarsPlanner.TryParseDialogInput(
-                    showCheck.IsChecked == true,
-                    kind,
-                    direction,
-                    kind is ChartErrorBarKind.Custom or ChartErrorBarKind.StandardError
-                        ? current.Value.ToString(CultureInfo.InvariantCulture) : valueBox.Text,
-                    endCapsCheck.IsChecked == true,
-                    out var input,
-                    out var issue))
+            if (!TryReadDraft(showCheck.IsChecked, kindCombo.SelectedItem, directionCombo.SelectedItem,
+                    valueBox.Text, plusRange.Text, minusRange.Text, endCapsCheck.IsChecked, current, out var input))
             {
-                var message = ChartValidationPresentationPlanner.Describe(issue).Message.Resolve(UiText.Get, UiText.Format);
+                var message = (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind == ChartErrorBarKind.Custom
+                    ? UiText.Get("ChartErrorBars_InvalidRangeMessage")
+                    : ChartValidationPresentationPlanner.Describe(ChartErrorBarsParseIssue.Value).Message.Resolve(UiText.Get, UiText.Format);
                 RefreshShell(message);
-                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? string.Empty);
-                AvaloniaCompactDialogChrome.FocusAndSelect(valueBox);
+                await AvaloniaUserMessageDialog.ShowWarningAsync(dialog, message, dialog.Title ?? "");
+                AvaloniaCompactDialogChrome.FocusAndSelect(
+                    (kindCombo.SelectedItem as ChartErrorBarKindChoice)?.Kind == ChartErrorBarKind.Custom ? plusRange : valueBox);
                 return;
             }
 
-            if (kind == ChartErrorBarKind.Custom)
+            var edits = new Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>();
+            foreach (var (draftAxis, draft) in drafts)
             {
-                static string? Formula(string? text)
+                if (draftAxis == axis)
+                    continue;
+                if (!TryReadDraft(draft.Show, draft.Kind, draft.Direction, draft.Value, draft.Plus, draft.Minus,
+                        draft.Caps, draft.Original, out var draftInput))
                 {
-                    var value = text?.Trim().TrimStart('=');
-                    return string.IsNullOrWhiteSpace(value) ? null : value;
-                }
-                var plus = Formula(plusRange.Text);
-                var minus = Formula(minusRange.Text);
-                bool ValidRange(string? formula) => formula is not null && !formula.Contains(',') &&
-                    FreeX.App.Services.WorkbookReferenceNavigator.TryParseReferenceRange(formula, _session.ActiveSheet.Id,
-                        name => _session.Workbook.GetSheet(name)?.Id, _session.Workbook.NamedRanges,
-                        (name, sheet) => _session.Workbook.TryGetNamedRange(name, sheet, out var range) ? range : null,
-                        out var reference) &&
-                    (reference.Start.Row == reference.End.Row || reference.Start.Col == reference.End.Col);
-                var plusRequired = direction != ChartErrorBarDirection.Minus;
-                var minusRequired = direction == ChartErrorBarDirection.Minus;
-                if ((plusRequired && !ValidRange(plus)) || (minusRequired && !ValidRange(minus)) ||
-                    (plus is not null && !ValidRange(plus)) || (minus is not null && !ValidRange(minus)))
-                {
+                    axisCombo.SelectedItem = draftAxis;
                     await AvaloniaUserMessageDialog.ShowWarningAsync(dialog,
                         UiText.Get("ChartErrorBars_InvalidRangeMessage"), dialog.Title ?? "");
-                    AvaloniaCompactDialogChrome.FocusAndSelect(plusRequired && !ValidRange(plus) ? plusRange : minusRange);
                     return;
                 }
-                var old = current.Ranges;
-                input = input with { Ranges = new ChartErrorBarRanges(plus, minus,
-                    plus == old?.PlusFormula ? old?.PlusCacheXml : null,
-                    minus == old?.MinusFormula ? old?.MinusCacheXml : null) };
+                if (draftInput != draft.Original)
+                    edits[draftAxis] = draftInput;
             }
-            else
-                input = input with { Ranges = current.Ranges };
-
-            dialog.Close((ChartErrorBarsInput?)input);
+            edits[axis] = input;
+            dialog.Close(edits);
         });
-        cancelButton.Click += (_, _) => dialog.Close((ChartErrorBarsInput?)null);
+        cancelButton.Click += (_, _) => dialog.Close((Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>?)null);
 
         var amountPanel = ApplyWpfChartFieldMetrics(new StackPanel
         {
             Children =
             {
                 showCheck,
+                axisLabel, axisCombo,
                 MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Kind),
                 kindCombo,
                 MakeErrorBarsDescriptorLabel(ChartErrorBarsDialogFieldId.Direction),
@@ -1344,7 +1414,7 @@ public sealed partial class MainWindow
             MakeErrorBarsDescriptorGroup(ChartErrorBarsPlanner.GetErrorAmountSection(), amountPanel),
             buttonRow);
 
-        return await dialog.ShowDialog<ChartErrorBarsInput?>(this);
+        return await dialog.ShowDialog<Dictionary<ChartErrorBarAxisDirection, ChartErrorBarsInput>?>(this);
 
         static ChartErrorBarsDialogFieldDescriptor ErrorBarsField(ChartErrorBarsDialogFieldId fieldId) =>
             ChartErrorBarsPlanner.GetDialogField(fieldId);
