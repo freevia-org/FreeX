@@ -10613,22 +10613,22 @@ public static partial class DocxWriter
                 f.SuppressAutoHyphens ? null : new XAttribute(W + "val", "0")));
 
         // w:spacing carries before/after and line spacing — CT_PPrBase order: after bidi, before ind.
-        // before/after emitted only when non-zero; line spacing only when it differs from the model
-        // default (a multiple of 1.15), mirroring the per-paragraph writer.
-        var hasLineSpacing = f.LineRule != LineSpacingRule.Multiple
+        // Styles can override their base style with explicit zero or default spacing too.
+        var hasLineSpacing = f.LineSpacingIsSet || f.LineRule != LineSpacingRule.Multiple
             || System.Math.Abs(f.LineSpacing - ParagraphFormatting.Default.LineSpacing) > 0.0001;
-        if (f.SpaceBeforePt > 0 || f.SpaceAfterPt > 0 || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
+        var ownsSpacing = f.SpaceBeforeIsSet || f.SpaceAfterIsSet || f.LineSpacingIsSet;
+        var hasBefore = f.SpaceBeforeIsSet || (!ownsSpacing && f.SpaceBeforePt > 0);
+        var hasAfter = f.SpaceAfterIsSet || (!ownsSpacing && f.SpaceAfterPt > 0);
+        if (hasBefore || hasAfter || f.BeforeAutoSpacing || f.AfterAutoSpacing || hasLineSpacing)
         {
             var spacing = new XElement(W + "spacing");
-            var hasNumericSpacing = !f.BeforeAutoSpacing && f.SpaceBeforePt > 0
-                || !f.AfterAutoSpacing && f.SpaceAfterPt > 0;
             if (f.BeforeAutoSpacing)
                 spacing.Add(new XAttribute(W + "beforeAutospacing", "1"));
-            else if (hasNumericSpacing)
+            else if (hasBefore)
                 spacing.Add(new XAttribute(W + "before", PointsToDxa(f.SpaceBeforePt)));
             if (f.AfterAutoSpacing)
                 spacing.Add(new XAttribute(W + "afterAutospacing", "1"));
-            else if (hasNumericSpacing)
+            else if (hasAfter)
                 spacing.Add(new XAttribute(W + "after", PointsToDxa(f.SpaceAfterPt)));
             if (hasLineSpacing)
             {

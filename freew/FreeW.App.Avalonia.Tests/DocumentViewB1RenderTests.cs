@@ -373,6 +373,32 @@ public sealed class DocumentViewB1RenderTests
     // ── Paragraph spacing ────────────────────────────────────────────────────────
 
     [Fact]
+    public async Task NumericSpacingEdits_ReplaceAutomaticSpacingAndMarkBothAxesExplicit()
+    {
+        ParagraphFormatting? formatting = null;
+        var ran = await OnUiThread(() =>
+        {
+            var view = new DocumentView();
+            view.LoadDocument(DocWithParagraphFmt("Text", ParagraphFormatting.Default with
+            {
+                BeforeAutoSpacing = true, AfterAutoSpacing = true,
+                SpaceBeforeIsSet = true, SpaceAfterIsSet = true
+            }));
+            view.Measure(new Size(800, 2000));
+            view.SetSpaceBefore(0);
+            view.SetSpaceAfter(0);
+            formatting = ((Paragraph)view.Document.Blocks[0]).Formatting;
+        });
+        if (!ran) return;
+        formatting!.SpaceBeforeIsSet.Should().BeTrue();
+        formatting.SpaceAfterIsSet.Should().BeTrue();
+        formatting.BeforeAutoSpacing.Should().BeFalse();
+        formatting.AfterAutoSpacing.Should().BeFalse();
+        formatting.SpaceBeforePt.Should().Be(0);
+        formatting.SpaceAfterPt.Should().Be(0);
+    }
+
+    [Fact]
     public async Task SetSpaceBefore_persists_in_model()
     {
         double? before = null;

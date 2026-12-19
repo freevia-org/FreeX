@@ -22719,6 +22719,7 @@ public sealed partial class DocumentView : Control
             {
                 SpaceBeforePt = Math.Max(0, pt),
                 SpaceBeforeIsSet = true,
+                BeforeAutoSpacing = false,
             });
     }
 
@@ -22735,6 +22736,7 @@ public sealed partial class DocumentView : Control
             {
                 SpaceAfterPt = Math.Max(0, pt),
                 SpaceAfterIsSet = true,
+                AfterAutoSpacing = false,
             });
     }
 

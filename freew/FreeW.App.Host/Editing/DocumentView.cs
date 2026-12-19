@@ -4242,7 +4242,10 @@ public sealed partial class DocumentView : RichTextBox
     public void ToggleSpaceBefore(double spacePt = 12)
     {
         var enable = SelectedModelParagraphs().Any(p => p.Formatting.SpaceBeforePt <= 0);
-        FormatSelectedModelParagraphs(f => f with { SpaceBeforePt = enable ? spacePt : 0 });
+        FormatSelectedModelParagraphs(f => f with
+        {
+            SpaceBeforePt = enable ? spacePt : 0, SpaceBeforeIsSet = true, BeforeAutoSpacing = false
+        });
     }
 
     /// <summary>
@@ -4253,7 +4256,10 @@ public sealed partial class DocumentView : RichTextBox
     public void ToggleSpaceAfter(double spacePt = 12)
     {
         var enable = SelectedModelParagraphs().Any(p => p.Formatting.SpaceAfterPt <= 0);
-        FormatSelectedModelParagraphs(f => f with { SpaceAfterPt = enable ? spacePt : 0 });
+        FormatSelectedModelParagraphs(f => f with
+        {
+            SpaceAfterPt = enable ? spacePt : 0, SpaceAfterIsSet = true, AfterAutoSpacing = false
+        });
     }
 
     /// <summary>
@@ -4262,7 +4268,10 @@ public sealed partial class DocumentView : RichTextBox
     /// making it suitable for the numeric combo box in Layout &gt; Paragraph. Reversible via the bus.
     /// </summary>
     public void FormatSelectedParagraphSpaceBefore(double spacePt) =>
-        FormatSelectedModelParagraphs(f => f with { SpaceBeforePt = Math.Max(0, spacePt) });
+        FormatSelectedModelParagraphs(f => f with
+        {
+            SpaceBeforePt = Math.Max(0, spacePt), SpaceBeforeIsSet = true, BeforeAutoSpacing = false
+        });
 
     /// <summary>
     /// Set an exact space-after value (points) on every paragraph spanned by the selection.
@@ -4270,7 +4279,10 @@ public sealed partial class DocumentView : RichTextBox
     /// making it suitable for the numeric combo box in Layout &gt; Paragraph. Reversible via the bus.
     /// </summary>
     public void FormatSelectedParagraphSpaceAfter(double spacePt) =>
-        FormatSelectedModelParagraphs(f => f with { SpaceAfterPt = Math.Max(0, spacePt) });
+        FormatSelectedModelParagraphs(f => f with
+        {
+            SpaceAfterPt = Math.Max(0, spacePt), SpaceAfterIsSet = true, AfterAutoSpacing = false
+        });
 
     /// <summary>
     /// Increase the left indent of every paragraph spanned by the selection by one step
@@ -9935,6 +9947,9 @@ public sealed partial class DocumentView : RichTextBox
         /// <summary>The paragraph authored an explicit start alignment (w:jc="left").</summary>
         public bool AlignmentIsSet { get; init; }
 
+        // FlowDocument margins cannot distinguish inherited spacing from an explicit zero.
+        public ParagraphFormatting? AuthoredSpacing { get; init; }
+
         /// <summary>The paragraph's text-frame properties (w:framePr), carried so they survive an edit/commit cycle.</summary>
         public ParagraphFrame? Frame { get; init; }
 
@@ -12977,6 +12992,7 @@ public sealed partial class DocumentView : RichTextBox
             paragraph.PreservedNumbering)
         {
             AlignmentIsSet = paraFmt.AlignmentIsSet,
+            AuthoredSpacing = paragraph.Formatting,
             Frame = paragraph.Frame,
             MultipleLineBasisPx = multipleLineBasisPx
         };
@@ -20788,6 +20804,7 @@ public sealed partial class DocumentView : RichTextBox
         var marginBottom = collapsed?.MarginBottom ?? paragraph.Margin.Bottom;
         var lineHeight = collapsed?.LineHeight ?? paragraph.LineHeight;
         var lineStacking = collapsed?.LineStackingStrategy ?? paragraph.LineStackingStrategy;
+        var authoredSpacing = tag?.AuthoredSpacing;
         return ParagraphFormatting.Default with
         {
             SuppressAutoHyphens = suppressAutoHyphens,
@@ -20805,18 +20822,23 @@ public sealed partial class DocumentView : RichTextBox
             KeepLinesTogether = keepLinesTogether,
             WidowControl = widowControl,
             WidowControlIsSet = widowControlIsSet,
-            SpaceBeforePt = marginTop / PxPerPoint,
-            SpaceAfterPt = marginBottom / PxPerPoint,
+            SpaceBeforePt = authoredSpacing is { SpaceBeforeIsSet: true } ? authoredSpacing.SpaceBeforePt : marginTop / PxPerPoint,
+            SpaceAfterPt = authoredSpacing is { SpaceAfterIsSet: true } ? authoredSpacing.SpaceAfterPt : marginBottom / PxPerPoint,
+            SpaceBeforeIsSet = authoredSpacing?.SpaceBeforeIsSet ?? false,
+            SpaceAfterIsSet = authoredSpacing?.SpaceAfterIsSet ?? false,
+            BeforeAutoSpacing = authoredSpacing?.BeforeAutoSpacing ?? false,
+            AfterAutoSpacing = authoredSpacing?.AfterAutoSpacing ?? false,
+            LineSpacingIsSet = authoredSpacing?.LineSpacingIsSet ?? false,
             // An exact line height (BlockLineHeight, set for the Exact rule) reads back as an absolute
             // height in points; otherwise the LineHeight is a multiple of the font size.
-            LineRule = lineStacking == LineStackingStrategy.BlockLineHeight
+            LineRule = authoredSpacing is { LineSpacingIsSet: true } ? authoredSpacing.LineRule : lineStacking == LineStackingStrategy.BlockLineHeight
                 ? LineSpacingRule.Exact
                 : LineSpacingRule.Multiple,
-            LineHeightPt = lineStacking == LineStackingStrategy.BlockLineHeight
+            LineHeightPt = authoredSpacing is { LineSpacingIsSet: true } ? authoredSpacing.LineHeightPt : lineStacking == LineStackingStrategy.BlockLineHeight
                 && !double.IsNaN(lineHeight)
                 ? lineHeight / PxPerPoint
                 : 0,
-            LineSpacing = lineStacking == LineStackingStrategy.BlockLineHeight
+            LineSpacing = authoredSpacing is { LineSpacingIsSet: true } ? authoredSpacing.LineSpacing : lineStacking == LineStackingStrategy.BlockLineHeight
                 ? ParagraphFormatting.Default.LineSpacing
                 : ReadLineSpacing(
                     lineHeight,
