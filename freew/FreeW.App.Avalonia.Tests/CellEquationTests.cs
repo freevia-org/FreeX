@@ -7,6 +7,52 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class CellEquationTests
 {
     [Fact]
+    public async Task Nested_equation_is_selectable_replaceable_and_editable_at_boundaries()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var equation = EquationLinearFormat.Parse("x^2");
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("ab"));
+            paragraph.Runs.Add(Run.FromEquation(equation));
+            paragraph.Runs.Add(new Run("cd"));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            var doc = TextDocument.CreateEmpty();
+            doc.Blocks.Clear();
+            doc.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(doc);
+            view.Measure(new Size(800, 2000));
+            var bounds = view.EquationBoundsForTest(equation)!.Value;
+            view.TrySelectEquation(bounds.Center, edit: false).Should().BeTrue();
+            view.SelectedEquation().Should().BeSameAs(equation);
+            var replacement = EquationLinearFormat.Parse("y^3");
+            view.ReplaceEquation(equation, replacement);
+            view.SelectedEquation().Should().BeSameAs(replacement);
+            view.MoveCaret(1, false);
+            view.InsertText("Z");
+            var edited = inner.Rows[0].Cells[0].Paragraphs[0];
+            edited.PlainText.Should().EndWith("Zcd");
+            edited.Runs.Count(run => run.Equation is not null).Should().Be(1);
+            view.Undo();
+            view.Undo();
+            EquationLocator.Find(doc, equation).Should().NotBeNull();
+            view.Measure(new Size(800, 2000));
+            bounds = view.EquationBoundsForTest(equation)!.Value;
+            view.TrySelectEquation(bounds.Center, edit: false).Should().BeTrue();
+            view.MoveCaret(1, false);
+            view.Backspace();
+            EquationLocator.Find(doc, equation).Should().BeNull();
+            view.Undo();
+            EquationLocator.Find(doc, equation).Should().NotBeNull();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Display_equation_inserts_at_cell_caret_in_merged_grid_and_undoes_once()
     {
         var ran = await HeadlessUiThread.Run(() =>
