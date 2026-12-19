@@ -1787,14 +1787,14 @@ public sealed class ChartEditingPlannerTests
     // ---- ChartErrorBarsPlanner -----------------------------------------------------------------------
 
     [Fact]
-    public void ErrorBars_KindChoices_CoverAllFourKinds()
+    public void ErrorBars_KindChoices_CoverAllKinds()
     {
         var kinds = ChartErrorBarsPlanner.GetKindChoices().Select(c => c.Kind).ToList();
 
         kinds.Should().BeEquivalentTo(new[]
         {
             ChartErrorBarKind.StandardError, ChartErrorBarKind.Percentage,
-            ChartErrorBarKind.FixedValue, ChartErrorBarKind.Custom
+            ChartErrorBarKind.FixedValue, ChartErrorBarKind.Custom, ChartErrorBarKind.StdDev
         });
     }
 

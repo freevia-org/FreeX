@@ -489,6 +489,31 @@ public sealed class ShippingChartDialogBehaviorTests
     }, type);
 
     [Fact]
+    public Task ErrorBars_StandardDeviationMultiplierSurvivesHistoryAndXlsx() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error");
+        var kind = Find<ComboBox>(dialog, "ChartErrorBarsKindCombo");
+        var amount = Find<TextBox>(dialog, "ChartErrorBarsValueBox");
+        kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == ChartErrorBarKind.StdDev);
+        amount.IsVisible.Should().BeTrue();
+        amount.Text.Should().Be("1");
+        amount.Text = "2.5";
+        kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == ChartErrorBarKind.StandardError);
+        amount.IsVisible.Should().BeFalse();
+        kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == ChartErrorBarKind.StdDev);
+        amount.Text.Should().Be("2.5");
+        Find<CheckBox>(dialog, "ChartErrorBarsShowCheck").IsChecked = true;
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ErrorBarKind.Should().Be(ChartErrorBarKind.StdDev);
+            chart.ErrorBarValue.Should().Be(2.5);
+        });
+    });
+
+    [Fact]
     public Task ErrorBars_CustomRangesCanBePickedAcrossSheets() => Run(async f =>
     {
         var before = f.Capture();
