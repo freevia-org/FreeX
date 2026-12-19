@@ -482,6 +482,48 @@ public sealed class PrintPreviewInstructionBuilderTests
             new((text?.Length ?? 0) * fontSize / 2, fontSize * 1.2);
     }
 
+    [Theory]
+    [InlineData(true, false, 0)]
+    [InlineData(false, true, 0)]
+    [InlineData(true, true, 90)]
+    public void Build_FlipsRichTextAndUnderlinesAroundBoxCenter(bool horizontal, bool vertical, double rotation)
+    {
+        var document = new DrawingShapeTextDocument([
+            new DrawingShapeTextParagraph([
+                new DrawingShapeTextInline(DrawingShapeTextInlineKind.Run, "Underlined", style: new(Underline: "sng"))
+            ])
+        ]);
+        var box = new PageTextBoxBlock(Guid.NewGuid(), new(10, 10, 200, 100), new(14, 14, 192, 92),
+            document.PlainText, null, 0, null, 0, SampleFont)
+        {
+            RichText = FreeX.App.Presentation.DrawingUI.ShapeTextStyleResolver.Resolve(document, WorkbookTheme.Office)
+        };
+        PrintPreviewPaintInstruction[] Build(PageTextBoxBlock b) => PrintPreviewInstructionBuilder
+            .Build(EmptyLayout() with { TextBoxes = [b] }, new FixedMeasurer()).Instructions.ToArray();
+        var original = Build(box).Single(i => i.Kind == PrintPreviewPaintKind.Line);
+        var transformed = Build(box with { FlipHorizontal = horizontal, FlipVertical = vertical, RotationDegrees = rotation });
+        var text = transformed.Single(i => i.Kind == PrintPreviewPaintKind.Text);
+        text.TextBoxFlipHorizontal.Should().Be(horizontal);
+        text.TextBoxFlipVertical.Should().Be(vertical);
+        text.RotationDegrees.Should().Be(rotation);
+        text.TextBoxRotationCenter.Should().Be(new LayoutPoint(110, 60));
+        var line = transformed.Single(i => i.Kind == PrintPreviewPaintKind.Line);
+        (double x, double y) Transform(double x, double y)
+        {
+            var dx = (x - 110) * (horizontal ? -1 : 1);
+            var dy = (y - 60) * (vertical ? -1 : 1);
+            var radians = rotation * Math.PI / 180;
+            return (110 + dx * Math.Cos(radians) - dy * Math.Sin(radians),
+                60 + dx * Math.Sin(radians) + dy * Math.Cos(radians));
+        }
+        var start = Transform(original.X1, original.Y1);
+        var end = Transform(original.X2, original.Y2);
+        line.X1.Should().BeApproximately(start.x, 0.00001);
+        line.Y1.Should().BeApproximately(start.y, 0.00001);
+        line.X2.Should().BeApproximately(end.x, 0.00001);
+        line.Y2.Should().BeApproximately(end.y, 0.00001);
+    }
+
     [Fact]
     public void Build_RichTextBoxPositionsRunsAndPreservesSourceOffsets()
     {
