@@ -118,25 +118,40 @@ if (-not $SkipBuild) {
 }
 
 if (-not $SkipAffectedTests) {
+    $gateManifest = Get-Content (Join-Path $repoRoot 'eng/test-gates.json') -Raw | ConvertFrom-Json
     foreach ($gateId in @($selection.gateIds)) {
         # Each gate waits for a machine-wide test slot (tools/ThrottleSupport.ps1); the wait happens
         # before the gate's own hang timeout starts.
         $testSlot = Enter-FreeXThrottle -Kind Test -Description "Invoke-TestGate $gateId"
         try {
-            & (Join-Path $PSScriptRoot 'Invoke-TestGate.ps1') `
-                -Gate commit `
-                -Platform windows `
-                -GateId ([string]$gateId) `
-                -Configuration Release `
-                -HangTimeout 15m `
-                -ResultsDirectory 'artifacts/pre-merge-test-gates'
-            $gateExitCode = $LASTEXITCODE
+            $gateDefinition = @($gateManifest.gates | Where-Object id -EQ $gateId)
+            if ($gateDefinition.Count -ne 1) {
+                throw "Expected one manifest definition for gate '$gateId'."
+            }
+            $partitionCount = if ($gateDefinition[0].PSObject.Properties.Name -contains 'partitions') {
+                [int]$gateDefinition[0].partitions
+            } else { 1 }
+            if ($gateDefinition[0].PSObject.Properties.Name -contains 'platformPartitions' -and
+                $gateDefinition[0].platformPartitions.PSObject.Properties.Name -contains 'windows') {
+                $partitionCount = [int]$gateDefinition[0].platformPartitions.windows
+            }
+            for ($partitionIndex = 0; $partitionIndex -lt $partitionCount; $partitionIndex++) {
+                & (Join-Path $PSScriptRoot 'Invoke-TestGate.ps1') `
+                    -Gate commit `
+                    -Platform windows `
+                    -GateId ([string]$gateId) `
+                    -PartitionIndex $partitionIndex `
+                    -PartitionCount $partitionCount `
+                    -Configuration Release `
+                    -HangTimeout 15m `
+                    -ResultsDirectory 'artifacts/pre-merge-test-gates'
+                if ($LASTEXITCODE -ne 0) {
+                    throw "Affected commit gate '$gateId' partition $($partitionIndex + 1)/$partitionCount failed with exit code $LASTEXITCODE."
+                }
+            }
         }
         finally {
             Exit-FreeXThrottle -Slot $testSlot
-        }
-        if ($gateExitCode -ne 0) {
-            throw "Affected commit gate '$gateId' failed with exit code $gateExitCode."
         }
     }
 }
