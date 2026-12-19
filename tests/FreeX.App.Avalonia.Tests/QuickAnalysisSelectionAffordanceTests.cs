@@ -178,6 +178,23 @@ public sealed class QuickAnalysisSelectionAffordanceTests
                     "the first enabled Quick Analysis action should receive keyboard focus when the popup opens");
                 GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer").Should().NotBeNull(
                     "initial keyboard focus should display the focused action's preview without requiring pointer movement");
+                var previewBeforeHover = GetPrivateField<TextBlock>(window, "_statusText")!.Text;
+                var colorScaleCenter = colorScale.TranslatePoint(
+                    new Point(colorScale.Bounds.Width / 2, colorScale.Bounds.Height / 2), window);
+                colorScaleCenter.Should().NotBeNull();
+                window.MouseMove(colorScaleCenter!.Value, RawInputModifiers.None);
+                await DrainAsync();
+                colorScale.IsPointerOver.Should().BeTrue();
+                dataBars.IsFocused.Should().BeTrue();
+                GetPrivateField<TextBlock>(window, "_statusText")!.Text.Should().NotBe(previewBeforeHover);
+
+                window.MouseMove(new Point(1, 1), RawInputModifiers.None);
+                await DrainAsync();
+                colorScale.IsPointerOver.Should().BeFalse();
+                GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer").Should().NotBeNull();
+                GetPrivateField<TextBlock>(window, "_statusText")!.Text.Should().Be(previewBeforeHover,
+                    "leaving a hovered action should restore the keyboard-focused preview");
+
                 var moveRight = new KeyEventArgs
                 {
                     RoutedEvent = InputElement.KeyDownEvent,
