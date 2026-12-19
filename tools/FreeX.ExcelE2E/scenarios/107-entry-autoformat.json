@@ -1,0 +1,7 @@
+[
+ {"name":"entry-currency-autoformat","area":"Grid/Entry","seedPreset":"table","steps":[{"select":"F2"},{"type":"$5"},{"keys":"{ENTER}"},{"type":"$1,234.5"},{"keys":"{ENTER}"},{"wait":400},{"select":"H1"}]},
+ {"name":"entry-leading-apostrophe-text","area":"Grid/Entry","seedPreset":"table","steps":[{"select":"F2"},{"type":"'0123"},{"keys":"{ENTER}"},{"wait":400},{"select":"H1"}]},
+ {"name":"entry-long-number-general","area":"Grid/Entry","seedPreset":"table","steps":[{"select":"F2"},{"type":"123456789012"},{"keys":"{ENTER}"},{"type":"0.000012345"},{"keys":"{ENTER}"},{"type":"1234567.891"},{"keys":"{ENTER}"},{"wait":400},{"select":"H1"}]},
+ {"name":"entry-percent-decimal","area":"Grid/Entry","seedPreset":"table","steps":[{"select":"F2"},{"type":"12.5%"},{"keys":"{ENTER}"},{"type":"-3%"},{"keys":"{ENTER}"},{"wait":400},{"select":"H1"}]},
+ {"name":"sheet-insert-shift-f11-type","area":"Sheets","seedPreset":"table","steps":[{"select":"A1"},{"keys":"+{F11}"},{"wait":800},{"type":"new"},{"keys":"{ENTER}"},{"wait":400}]}
+]
