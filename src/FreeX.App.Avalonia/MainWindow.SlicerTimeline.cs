@@ -428,9 +428,12 @@ public sealed partial class MainWindow
         }
 
         canvas.Children.Add(CreateTrackRect(layout.TrackRect, SlicerTrackBrush, zoomFactor));
-        canvas.Children.Add(CreateTrackRect(layout.SelectionRect, SlicerSelectionBrush, zoomFactor));
-        canvas.Children.Add(CreateTimelineHandle(layout.StartHandle, zoomFactor));
-        canvas.Children.Add(CreateTimelineHandle(layout.EndHandle, zoomFactor));
+        var selection = CreateTrackRect(layout.SelectionRect, SlicerSelectionBrush, zoomFactor);
+        var startHandle = CreateTimelineHandle(layout.StartHandle, zoomFactor);
+        var endHandle = CreateTimelineHandle(layout.EndHandle, zoomFactor);
+        canvas.Children.Add(selection);
+        canvas.Children.Add(startHandle);
+        canvas.Children.Add(endHandle);
 
         if (layout.ScrollbarRect.Height > 0)
         {
@@ -458,15 +461,107 @@ public sealed partial class MainWindow
 
         if (interactive)
         {
+            IPointer? dragPointer = null;
+            var dragKind = TimelineHitKind.None;
+            var dragStartX = 0d;
+
+            void SetPreview(LayoutRect band)
+            {
+                PositionTimelineRect(selection, band, zoomFactor);
+                PositionTimelineRect(startHandle,
+                    new LayoutRect(band.Left - layout.StartHandle.Rect.Width / 2, band.Top,
+                        layout.StartHandle.Rect.Width, band.Height), zoomFactor);
+                PositionTimelineRect(endHandle,
+                    new LayoutRect(band.Right - layout.EndHandle.Rect.Width / 2, band.Top,
+                        layout.EndHandle.Rect.Width, band.Height), zoomFactor);
+            }
+
+            void ResetPreview()
+            {
+                PositionTimelineRect(selection, layout.SelectionRect, zoomFactor);
+                PositionTimelineRect(startHandle, layout.StartHandle.Rect, zoomFactor);
+                PositionTimelineRect(endHandle, layout.EndHandle.Rect, zoomFactor);
+            }
+
+            (DateOnly? Start, DateOnly? End) RangeAt(double x) =>
+                TimelineLayoutBuilder.DateAt(layout, x) is { } date
+                    ? SlicerTimelineHitDateResolver.ResolveRange(layout, dragKind, date)
+                    : (null, null);
+
+            void Preview(double x)
+            {
+                var (start, end) = RangeAt(x);
+                var windowStart = layout.WindowStart ?? layout.RangeStart;
+                var windowEnd = layout.WindowEnd ?? layout.RangeEnd;
+                if (start is not { } first || end is not { } last ||
+                    windowStart is not { } from || windowEnd is not { } to || to <= from)
+                    return;
+
+                var days = to.DayNumber - from.DayNumber;
+                var left = Math.Clamp((first.DayNumber - from.DayNumber) / (double)days, 0, 1);
+                var right = Math.Clamp((last.DayNumber - from.DayNumber) / (double)days, left, 1);
+                SetPreview(new LayoutRect(layout.TrackRect.Left + left * layout.TrackRect.Width,
+                    layout.TrackRect.Top, Math.Max(layout.StartHandle.Rect.Width, (right - left) * layout.TrackRect.Width),
+                    layout.TrackRect.Height));
+            }
+
             canvas.PointerPressed += (_, args) =>
             {
-                var point = args.GetCurrentPoint(canvas).Position;
+                var current = args.GetCurrentPoint(canvas);
+                if (!current.Properties.IsLeftButtonPressed)
+                    return;
+                var point = current.Position;
                 var layoutPoint = new LayoutPoint(point.X / zoomFactor, point.Y / zoomFactor);
                 if (SlicerTimelineInteractionPlanner.IsTimelineGranularityDropdownHit(layout, layoutPoint))
                     return;
 
-                HandleTimelinePointer(timeline, layout, layoutPoint);
+                var hit = TimelineLayoutBuilder.HitTest(layout, layoutPoint);
+                if (hit.Kind is TimelineHitKind.StartHandle or TimelineHitKind.EndHandle && hit.Date is not null)
+                {
+                    dragPointer = args.Pointer;
+                    dragKind = hit.Kind;
+                    dragStartX = point.X;
+                    args.Pointer.Capture(canvas);
+                }
+                else
+                {
+                    HandleTimelinePointer(timeline, layout, layoutPoint);
+                }
                 args.Handled = true;
+            };
+            canvas.PointerMoved += (_, args) =>
+            {
+                if (args.Pointer != dragPointer)
+                    return;
+                Preview(args.GetPosition(canvas).X / zoomFactor);
+                args.Handled = true;
+            };
+            canvas.PointerReleased += (_, args) =>
+            {
+                if (args.Pointer != dragPointer)
+                    return;
+                var x = args.GetPosition(canvas).X;
+                var range = RangeAt(x / zoomFactor);
+                dragPointer = null;
+                dragKind = TimelineHitKind.None;
+                args.Pointer.Capture(null);
+                ResetPreview();
+                if (Math.Abs(x - dragStartX) >= 2 && range.Start is { } start && range.End is { } end)
+                {
+                    var plan = PivotApplication.PlanTimelineRange(timeline,
+                        start.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                        end.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture));
+                    CommitFilterPlan(plan, $"Timeline: {layout.Caption}");
+                }
+                args.Handled = true;
+            };
+            canvas.PointerCaptureLost += (_, _) =>
+            {
+                if (dragPointer is null)
+                    return;
+                dragPointer = null;
+                dragKind = TimelineHitKind.None;
+                ResetPreview();
             };
         }
 
@@ -490,6 +585,13 @@ public sealed partial class MainWindow
             TextTrimming = TextTrimming.CharacterEllipsis,
             IsHitTestVisible = false
         });
+    }
+
+    private static void PositionTimelineRect(Border border, LayoutRect rect, double zoomFactor)
+    {
+        border.Width = Math.Max(1, rect.Width * zoomFactor);
+        border.Height = Math.Max(1, rect.Height * zoomFactor);
+        border.Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0);
     }
 
     private static Border CreateTimelineHandle(TimelineHandleLayout handle, double zoomFactor)
