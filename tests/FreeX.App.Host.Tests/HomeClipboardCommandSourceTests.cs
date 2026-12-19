@@ -7,6 +7,21 @@ public sealed class HomeClipboardCommandSourceTests
 {
 
     [Fact]
+    public void CellPaste_RecordsTheCompletedSelection_AndOptionsUndoPreservesTheCopy()
+    {
+        var clipboard = DialogSourceTestSupport.ReadHostSources("MainWindow.ClipboardCommands.cs").ReplaceLineEndings("\n");
+        var options = DialogSourceTestSupport.ReadHostSources("MainWindow.PasteOptions.cs");
+        var execution = DialogSourceTestSupport.ReadHostSources("MainWindow.CommandExecution.cs");
+
+        clipboard.Should().Contain("if (!pasteOutcome.IsNoOp)\n                    RecordCompletedCellPaste(clip.IsCut);");
+        clipboard.Should().Contain("if (!externalPasteOutcome.IsNoOp)\n            RecordCompletedCellPaste(clipboardCutMoveCompleted: false);");
+        clipboard.Should().Contain("SynchronizeWorkbookSessionSelection();\n        _session.RecordCompletedPaste(clipboardCutMoveCompleted);");
+        options.Should().Contain("_session.LastPasteRange != pastedRange");
+        options.Should().Contain("ApplyWorkbookSessionHistoryResult(_session.UndoLastPasteForOptions(), preservePasteCopy: true)");
+        execution.Should().Contain("if (!result.IsNoOp && !preservePasteCopy)");
+    }
+
+    [Fact]
     public void ClipboardCommandHandlers_RouteThroughCopyPasteModesAndPasteSpecialPlanner()
     {
         var source = DialogSourceTestSupport.ReadHostSources("MainWindow.ClipboardCommands.cs");

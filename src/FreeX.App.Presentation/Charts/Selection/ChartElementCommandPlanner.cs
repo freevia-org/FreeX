@@ -154,6 +154,19 @@ public static class ChartElementCommandPlanner
                     ? Layout(new ChartLayoutOptions(ShowXAxisMajorGridlines: false))
                     : Layout(new ChartLayoutOptions(ShowYAxisMajorGridlines: false));
             case ChartElementKind.DataLabels:
+                if (element.PointIndex >= 0 && element.SeriesIndex >= 0 &&
+                    element.SeriesIndex < ChartTypeSupport.GetDataSeriesCount(chart) &&
+                    element.PointIndex < ChartTypeSupport.GetDataPointCount(chart))
+                {
+                    if (!ChartDataLabelTextPlanner.ShouldRenderLabel(chart, element.SeriesIndex, element.PointIndex))
+                        return ChartElementDeletePlan.None;
+                    var formats = chart.PointDataLabelFormats.ToList();
+                    var index = formats.FindIndex(f => f.SeriesIndex == element.SeriesIndex && f.PointIndex == element.PointIndex);
+                    var current = index < 0 ? new ChartPointDataLabelFormat(element.SeriesIndex, element.PointIndex) : formats[index];
+                    if (index < 0) formats.Add(current with { IsDeleted = true });
+                    else formats[index] = current with { IsDeleted = true };
+                    return Layout(new ChartLayoutOptions(PointDataLabelFormats: formats));
+                }
                 if (element.SeriesIndex >= 0 && element.SeriesIndex < ChartTypeSupport.GetDataSeriesCount(chart))
                     return ChartFormatPanePlanner.IsSeriesDataLabelVisible(chart, element.SeriesIndex)
                         ? Layout(ChartFormatPanePlanner.SetSeriesDataLabelVisibility(chart, element.SeriesIndex, false))

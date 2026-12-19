@@ -1,0 +1,7 @@
+[
+ {"name":"sheet-rename-keytip","area":"Home/Cells","steps":[{"keyTips":"H O R"},{"wait":500},{"type":"Budget"},{"keys":"{ENTER}"},{"wait":400},{"select":"A1"}]},
+ {"name":"sheet-insert-keytip","area":"Home/Cells","steps":[{"keyTips":"H I S"},{"wait":600},{"select":"B2"},{"type":"x"},{"keys":"{ENTER}"}]},
+ {"name":"sheet-move-next-ctrl-pgdn","area":"Grid/Sheets","steps":[{"keys":"+{F11}"},{"wait":500},{"keys":"^{PGDN}"},{"wait":300},{"select":"C3"},{"type":"here"},{"keys":"{ENTER}"}]},
+ {"name":"sheet-hide-keytip","area":"Home/Cells","steps":[{"keys":"+{F11}"},{"wait":500},{"keyTips":"H O U S"},{"wait":500},{"select":"A1"}]},
+ {"name":"sheet-delete-keytip","area":"Home/Cells","steps":[{"keys":"+{F11}"},{"wait":500},{"keyTips":"H D S"},{"wait":800},{"select":"A1"}]}
+]

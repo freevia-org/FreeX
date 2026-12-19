@@ -7,7 +7,11 @@ public static class FontSizePlanner
     private const double MinimumFittingRowHeight = 18.0;
     private const double PointsPerInch = 72.0;
     private const double DeviceIndependentPixelsPerInch = 96.0;
-    private const double RowHeightPadding = 5.0;
+    private const double LargeFontThreshold = 24.0;
+    private const double RowPointsPerFontPoint = 1.25;
+    private const double RowPaddingPoints = 1.0;
+    private const double LargeRowPointsPerFontPoint = 1.28;
+    private const double LargeRowPaddingPoints = 1.4;
 
     // Excel's Increase/Decrease Font Size walk the Home > Font Size list; below the list they
     // step by 1 and above it by 10, clamped to 1..409 (checked against desktop Excel).
@@ -48,8 +52,19 @@ public static class FontSizePlanner
         return MinimumFontSize;
     }
 
-    public static double EstimateFittingRowHeight(double fontSize) =>
-        Math.Max(
+    /// <summary>
+    /// The row height, in device-independent pixels, that Excel grows a row to for a Calibri font
+    /// of <paramref name="fontSize"/> points: about 1.25 points per font point plus one, and a
+    /// little more above 24 points, rounded to a whole pixel. Measured with Excel AutoFit:
+    /// 16 pt gives 21 pt (28 px), 24 pt gives 31 pt, 48 pt gives 62.5 pt.
+    /// </summary>
+    public static double EstimateFittingRowHeight(double fontSize)
+    {
+        var points = fontSize <= LargeFontThreshold
+            ? fontSize * RowPointsPerFontPoint + RowPaddingPoints
+            : fontSize * LargeRowPointsPerFontPoint + LargeRowPaddingPoints;
+        return Math.Max(
             MinimumFittingRowHeight,
-            Math.Ceiling(fontSize * DeviceIndependentPixelsPerInch / PointsPerInch + RowHeightPadding));
+            Math.Round(points * DeviceIndependentPixelsPerInch / PointsPerInch, MidpointRounding.AwayFromZero));
+    }
 }

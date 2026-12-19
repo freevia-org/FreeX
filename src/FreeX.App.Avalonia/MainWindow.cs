@@ -4559,10 +4559,15 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         // rebuild would always see "nothing focused" and this would never re-focus the new cell.
         var gridHadFocus = IsGridFocused();
         var textBoxEditorHadFocus = _textBoxInlineEditor?.IsFocused == true;
+        var focusedFormControl = (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as FormControlVisual)?.Model;
 
         _sheetGridHost.Content = BuildSheetGrid();
         if (textBoxEditorHadFocus && IsTextBoxInlineEditorActive)
             FocusTextBoxInlineEditor();
+        else if (focusedFormControl is not null &&
+                 _sheetGridHost.GetVisualDescendants().OfType<FormControlVisual>()
+                     .FirstOrDefault(control => ReferenceEquals(control.Model, focusedFormControl)) is { } replacement)
+            replacement.Focus();
         else if (gridHadFocus)
             MoveFocusToActiveCellBorder();
         _sheetTabsHost.Content = BuildSheetTabs();
@@ -6732,9 +6737,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         else
         {
             // Default: white on dark fill, black on light fill.
-            var fc = d.FillColor ?? new CellColor(0x5B, 0x9B, 0xD5);
-            var luminance = 0.299 * fc.R + 0.587 * fc.G + 0.114 * fc.B;
-            textBrush = luminance < 128 ? Brushes.White : Brushes.Black;
+            textBrush = Brush(ShapeTextStyleResolver.DefaultTextColor(d.FillColor));
         }
 
         // WordArt gradient text fill: override Foreground with a vertical LinearGradientBrush.
@@ -6772,8 +6775,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (!d.IsWordArt && d.ShapeTextDocument is { } document && document.PlainText == d.ShapeText)
         {
-            var fill = d.FillColor ?? new CellColor(0x5B, 0x9B, 0xD5);
-            var defaultBrush = 0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B < 128 ? Brushes.White : Brushes.Black;
+            var defaultBrush = Brush(ShapeTextStyleResolver.DefaultTextColor(d.FillColor));
             return CreateShapeRichTextOverlay(document, d, theme, DefaultFontSizePt * PtToDip * zoomFactor, defaultBrush, zoomFactor,
                 new Thickness(leftInset, topInset, rightInset, bottomInset), vAlign);
         }
@@ -29738,6 +29740,14 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
     private async Task MainWindow_KeyDownAsync(KeyEventArgs e)
     {
+        // Unhandled navigation keys on a form control belong to focus traversal or the control.
+        // Keep them away from the worksheet's cell-navigation and selection shortcuts.
+        if (e.Source is FormControlVisual &&
+            (e.KeyModifiers == KeyModifiers.None &&
+             e.Key is Key.Tab or Key.Space or Key.Enter or Key.Up or Key.Down or Key.Left or Key.Right ||
+             e.KeyModifiers == KeyModifiers.Shift && e.Key == Key.Tab))
+            return;
+
         // Shortcuts such as Option+Arrow can return before the ribbon dispatcher runs.
         CancelStandaloneAltCandidateForKey(e.Key);
 

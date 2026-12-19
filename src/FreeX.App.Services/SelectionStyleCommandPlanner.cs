@@ -1,4 +1,5 @@
 using FreeX.Core.Commands;
+using FreeX.Core.Formula;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Services;
@@ -36,6 +37,61 @@ public static class SelectionStyleCommandPlanner
         }
 
         return ToCommand(title, commands);
+    }
+
+    /// <summary>
+    /// Excel widens a column it has never been told the width of when a new number format makes
+    /// a number in it too wide to show (Ctrl+Shift+# on 45000 shows 15-Mar-23, not "####").
+    /// Returns the width changes to run after the style change, or none.
+    /// </summary>
+    public static IReadOnlyList<IWorkbookCommand> CreateNumberFormatColumnWidenCommands(
+        Workbook workbook,
+        IReadOnlyList<SheetId> targetSheetIds,
+        IReadOnlyList<GridRange> ranges,
+        StyleDiff diff)
+    {
+        if (diff.NumberFormat is not { Length: > 0 } format ||
+            string.Equals(format, "General", StringComparison.OrdinalIgnoreCase))
+        {
+            return [];
+        }
+
+        var commands = new List<IWorkbookCommand>();
+        foreach (var sheetId in targetSheetIds)
+        {
+            if (workbook.GetSheet(sheetId) is not { } sheet)
+                continue;
+
+            var widths = new Dictionary<uint, double>();
+            foreach (var range in ranges)
+            {
+                var r = StyleSelectionRangePlanner.RemapRangeToSheet(range, sheetId);
+                foreach (var (address, cell) in sheet.EnumerateCells())
+                {
+                    if (address.Row < r.Start.Row || address.Row > r.End.Row ||
+                        address.Col < r.Start.Col || address.Col > r.End.Col ||
+                        sheet.ColumnWidths.ContainsKey(address.Col) ||
+                        cell.Value is not (NumberValue or DateTimeValue))
+                    {
+                        continue;
+                    }
+
+                    var text = NumberFormatter.Format(cell.Value, format);
+                    var current = widths.TryGetValue(address.Col, out var w) ? w : sheet.DefaultColumnWidth;
+                    var fontSize = workbook.GetStyle(cell.StyleId).FontSize;
+                    if (text is not null &&
+                        AutoFitSizingService.EstimateEntryColumnWidth(text, format, fontSize, current) is { } wider)
+                    {
+                        widths[address.Col] = wider;
+                    }
+                }
+            }
+
+            foreach (var (col, width) in widths)
+                commands.Add(new SetColumnWidthCommand(sheetId, col, col, width));
+        }
+
+        return commands;
     }
 
     public static IWorkbookCommand CreatePerCellStyleCommand(

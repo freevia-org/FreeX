@@ -2156,6 +2156,8 @@ public partial class MainWindow
         ApplyWorkbookSessionSelectionToRenderer();
         UpdateViewport();
         RefreshSheetTabs();
+        // Like Excel, the next visible sheet takes the keyboard: the hidden sheet's tab had it.
+        FocusSheetGridIfNeeded();
     }
 
     private void UnhideSheet()

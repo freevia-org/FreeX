@@ -3248,7 +3248,21 @@ public sealed partial class DocumentView : Control
 
     public void SplitTable()
     {
-        if (IsEditingLocked || _cellCaret is not { } cc)
+        if (IsEditingLocked)
+            return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.SplitNestedTable(nested.Block, nested.Address) is { } address)
+            {
+                _nestedCaret = nested with { Address = address };
+                _nestedAnchor = nested.Offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+            }
+            return;
+        }
+        if (_cellCaret is not { } cc)
             return;
         if (cc.TableBlock < 0 || cc.TableBlock >= _doc.Blocks.Count
             || _doc.Blocks[cc.TableBlock] is not Table table)
@@ -9977,6 +9991,17 @@ public sealed partial class DocumentView : Control
                 : plan.EffectiveTextWidthDip;
         }
 
+        double MeasureAlignedTabAdvance(int index, double pen, double lineEnd)
+        {
+            var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                index + 1, cells.Count, k => cells[k].Ch, k => measured[k],
+                k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
+            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                pen, following.WidthDip, pf.TabStops, defaultTabStopPt, PxPerPoint,
+                following.DecimalOffsetDip);
+            return ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, pen, following.WidthDip, lineEnd).AdvanceDip;
+        }
+
         while (i < cells.Count)
         {
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
@@ -10051,7 +10076,8 @@ public sealed partial class DocumentView : Control
             // BP1 fix: pass pen position from the MARGIN (lineWidth + full indent) so tab stops
             // compare against OOXML positions (margin-relative), not the indented text origin.
             if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
-                measured[i] = ComputeTabMeasuredWidth(lineWidth + paraLeftInset + lineExtraInset, pf, defaultTabStopPt);
+                measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + lineExtraInset,
+                    availableWidth + paraLeftInset);
 
             if (cells[i].Ch == ' ')
                 lastBreak = i;
@@ -10111,7 +10137,8 @@ public sealed partial class DocumentView : Control
                 for (var k = lineStart; k < i; k++)
                 {
                     if (cells[k].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[k].Revision))
-                        measured[k] = ComputeTabMeasuredWidth(lineWidth + paraLeftInset + newLineExtraInset, pf, defaultTabStopPt);
+                        measured[k] = MeasureAlignedTabAdvance(k, lineWidth + paraLeftInset + newLineExtraInset,
+                            availableWidth + paraLeftInset);
                     if (cells[k].Ch == ' ')
                         lastBreak = k;
                     lineWidth += measured[k];
@@ -10381,25 +10408,21 @@ public sealed partial class DocumentView : Control
 
                 // Compute the advance: for left tabs this is straightforward. For center/right tabs the
                 // shared planner needs the following segment's measured width.
-                var segmentWidth = 0.0;
-                double? decimalAlignmentOffset = null;
-                for (var k = c + 1; k < to; k++)
-                {
-                    if (cells[k].Ch == '\t') break;
-                    if (decimalAlignmentOffset is null && IsDecimalTabSeparator(cells[k].Ch))
-                        decimalAlignmentOffset = segmentWidth;
-                    segmentWidth += measured[k];
-                }
+                var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                    c + 1, cells.Count, k => cells[k].Ch, k => measured[k],
+                    k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
 
                 // Target X in page space where the segment should land.
                 // BP1 fix: use tabOriginX (margin-relative) not contentOriginX (indent-relative).
                 var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
                     penPosInLine,
-                    segmentWidth,
+                    following.WidthDip,
                     pf.TabStops,
                     lineDefaultTabStopPt,
                     PxPerPoint,
-                    decimalAlignmentOffset);
+                    following.DecimalOffsetDip);
+                plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
+                    plan, penPosInLine, following.WidthDip, leftInset + effectiveWidth);
                 var segmentStartX = tabOriginX + plan.SegmentStartDip;
 
                 // Tab glyph occupies the gap from current x to the segment start.

@@ -109,7 +109,7 @@ public static class ChartElementDragPlanner
         {
             foreach (var box in map.DataLabelBoxes)
             {
-                if (box.SeriesIndex == element.SeriesIndex &&
+                if (box.SeriesIndex == element.SeriesIndex && (element.PointIndex < 0 || box.PointIndex == element.PointIndex) &&
                     press.X >= box.Bounds.Left && press.X <= box.Bounds.Right &&
                     press.Y >= box.Bounds.Top && press.Y <= box.Bounds.Bottom)
                 {

@@ -129,6 +129,20 @@ public sealed partial class MainWindow
             var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
                 ? _selectedDrawingObjectId
                 : null;
+            if (ChartQuickCommandPlanner.IsSeriesDataLabelCommand(command.Command) &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } labelChart &&
+                GetSelectedChartElement(labelChart) is { Kind: ChartElementKind.DataLabels, SeriesIndex: >= 0 } labels &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(labelChart, labels.SeriesIndex))
+            {
+                if (labels.PointIndex >= 0)
+                    return ChartCommandWorkflowPlanner.PlanDataLabelForPoint(
+                        _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                        ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, labels.SeriesIndex,
+                        labels.PointIndex, _session.Workbook.Theme);
+                return ChartCommandWorkflowPlanner.PlanDataLabelsForSeries(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, command.Command, labels.SeriesIndex, _session.Workbook.Theme);
+            }
             if (command.Command == ChartQuickCommand.PointDataLabel &&
                 _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } pointChart &&
                 GetSelectedChartElement(pointChart) is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } point &&
