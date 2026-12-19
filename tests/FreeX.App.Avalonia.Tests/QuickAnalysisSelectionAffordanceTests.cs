@@ -171,6 +171,50 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Fact]
+    public async Task QuickAnalysisTablePreviewShowsHeaderAndBandsWithoutCreatingATable()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Product"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("A"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 2), new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("B"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "table.table");
+                item.Should().NotBeNull();
+                typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, [item]);
+                var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                var labels = layer.Children.OfType<TextBlock>().ToArray();
+                labels.Select(t => t.Text).Should().Contain(["Product", "Sales", "A", "B"]);
+                labels.Single(t => t.Text == "Product").FontWeight.Should().Be(global::Avalonia.Media.FontWeight.Bold);
+                layer.Children.OfType<global::Avalonia.Controls.Shapes.Line>().Should().HaveCount(4);
+                sheet.StructuredTables.Should().BeEmpty();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SelectionEdgeQuickAnalysisButton_OpensMenuForSelectedData()
     {
         await Session.Dispatch(async () =>
