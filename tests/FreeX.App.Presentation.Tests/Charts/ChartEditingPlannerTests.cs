@@ -1864,6 +1864,22 @@ public sealed class ChartEditingPlannerTests
     }
 
     [Fact]
+    public void ErrorBars_ReadAndPlan_PreserveOnlyPresentCustomRangeData()
+    {
+        var chart = new ChartModel { Type = ChartType.Column, ShowErrorBars = true };
+        ChartErrorBarsPlanner.Read(chart).Ranges.Should().BeNull();
+        ChartErrorBarsPlanner.Plan(ChartErrorBarsPlanner.Read(chart)).ErrorBarRanges.Should().BeNull();
+
+        chart.ErrorBarKind = ChartErrorBarKind.Custom;
+        chart.ErrorBarPlusRangeFormula = "Sheet1!$B$2:$B$4";
+        chart.ErrorBarMinusRangeCacheXml = "<cache />";
+        var input = ChartErrorBarsPlanner.Read(chart);
+        var ranges = new ChartErrorBarRanges("Sheet1!$B$2:$B$4", null, null, "<cache />");
+        input.Ranges.Should().Be(ranges);
+        ChartErrorBarsPlanner.Plan(input with { Value = 5000 }).ErrorBarRanges.Should().Be(ranges);
+    }
+
+    [Fact]
     public void ErrorBars_Plan_RoundTripsThroughSetChartLayoutCommand()
     {
         var chart = new ChartModel { Type = ChartType.Column };

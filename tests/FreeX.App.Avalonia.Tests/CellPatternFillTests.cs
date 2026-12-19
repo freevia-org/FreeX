@@ -161,6 +161,22 @@ public sealed class CellPatternFillTests
     // ── Build: hatch patterns → DrawingBrush ─────────────────────────────────────────────────────
 
     [Theory]
+    [InlineData(0.5)]
+    [InlineData(2.0)]
+    public void Build_HatchPattern_ScalesTileForPrintPreview(double scale)
+    {
+        var style = new CellStyle { FillPatternStyle = CellFillPatternStyle.LightTrellis };
+        var plan = FreeX.App.Presentation.Rendering.CellFillMaterializationPlanner.Plan(
+            style, DefaultTheme,
+            FreeX.App.Presentation.Rendering.CellFillMaterializationProfile.Avalonia,
+            FreeX.App.Presentation.Rendering.CellFillFallbackKind.Transparent);
+        var brush = (DrawingBrush)CellPatternFill.Build(plan, scale)!;
+        brush.DestinationRect.Rect.Width.Should().Be(plan.Pattern.TileSize * scale);
+        brush.DestinationRect.Rect.Height.Should().Be(plan.Pattern.TileSize * scale);
+        brush.TileMode.Should().Be(TileMode.Tile);
+    }
+
+    [Theory]
     [InlineData(CellFillPatternStyle.LightHorizontal)]
     [InlineData(CellFillPatternStyle.DarkHorizontal)]
     [InlineData(CellFillPatternStyle.LightVertical)]

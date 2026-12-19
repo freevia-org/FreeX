@@ -116,6 +116,84 @@ internal static class RecursiveTableCellAddress
     }
 }
 
+/// <summary>Deletes the paragraph mark between adjacent paragraphs in a nested cell.</summary>
+public sealed class MergeTableCellParagraphsCommand(
+    int blockIndex, TableParagraphAddress address, string? revisionAuthor = null, string? revisionDateXml = null)
+    : IDocumentCommand
+{
+    private Paragraph? _first;
+    private Paragraph? _second;
+    private int[]? _offsets;
+    private bool _merged;
+    public Paragraph? ResultParagraph { get; private set; }
+    public string Label => "Delete table cell paragraph mark";
+
+    public bool HasEffect(IDocumentCommandContext context)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out var index)
+            || index + 1 >= cell.Paragraphs.Count || cell.NestedTableParagraphOffsets.Contains(index + 1))
+            return false;
+        var mark = cell.Paragraphs[index];
+        return revisionAuthor is null || mark.MarkRevision == RevisionKind.None
+            || (mark.MarkRevision == RevisionKind.Inserted && mark.MarkRevisionAuthor == revisionAuthor);
+    }
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!HasEffect(context)
+            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out var index))
+            return;
+        _first = cell.Paragraphs[index];
+        _second = cell.Paragraphs[index + 1];
+        _offsets = [.. cell.NestedTableParagraphOffsets];
+        var first = DocumentModelCloner.CloneParagraph(_first, RevisionClonePolicy.Preserve);
+        _merged = revisionAuthor is null || first.MarkRevision == RevisionKind.Inserted;
+        if (_merged)
+        {
+            var second = DocumentModelCloner.CloneParagraph(_second, RevisionClonePolicy.Preserve);
+            var length = first.PlainText.Length;
+            var boundaries = BookmarkBoundaryMapper.Capture(first)
+                .Concat(BookmarkBoundaryMapper.Capture(second).Select(p => p with { TextOffset = p.TextOffset + length }))
+                .ToArray();
+            first.Runs.AddRange(second.Runs);
+            first.BookmarkBoundaries.Clear();
+            BookmarkBoundaryMapper.Restore(first, boundaries);
+            first.BookmarkNames.AddRange(second.BookmarkNames.Where(name => !first.BookmarkNames.Contains(name)).ToArray());
+            first.MarkRevision = second.MarkRevision;
+            first.MarkRevisionAuthor = second.MarkRevisionAuthor;
+            first.MarkRevisionDateXml = second.MarkRevisionDateXml;
+            first.SectionBreak = second.SectionBreak;
+            cell.Paragraphs.RemoveAt(index + 1);
+            for (var i = 0; i < cell.NestedTableParagraphOffsets.Count; i++)
+                if (cell.NestedTableParagraphOffsets[i] > index + 1)
+                    cell.NestedTableParagraphOffsets[i]--;
+        }
+        else
+        {
+            first.MarkRevision = RevisionKind.Deleted;
+            first.MarkRevisionAuthor = revisionAuthor;
+            first.MarkRevisionDateXml = revisionDateXml;
+        }
+        cell.Paragraphs[index] = first;
+        ResultParagraph = first;
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_first is null || _second is null || _offsets is null
+            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out var index))
+            return;
+        cell.Paragraphs[index] = _first;
+        if (_merged)
+            cell.Paragraphs.Insert(index + 1, _second);
+        cell.NestedTableParagraphOffsets.Clear();
+        cell.NestedTableParagraphOffsets.AddRange(_offsets);
+        _first = null;
+        _second = null;
+        ResultParagraph = null;
+    }
+}
+
 /// <summary>Appends a row to the table containing a recursively addressed cell.</summary>
 public sealed class AppendNestedTableRowCommand(int blockIndex, TableParagraphAddress address) : IDocumentCommand
 {
