@@ -800,6 +800,8 @@ internal static class PptxChartReader
                     {
                         ("col", "stacked")        => ChartType.ColumnStacked,
                         ("col", "percentStacked") => ChartType.ColumnStacked100,
+                        ("bar", "stacked")        => ChartType.BarStacked,
+                        ("bar", "percentStacked") => ChartType.BarStacked100,
                         ("bar", _)                => ChartType.BarClustered,
                         _                         => ChartType.ColumnClustered
                     };
@@ -2037,14 +2039,10 @@ internal static class PptxChartReader
             ? ParseBoolAttr(deleteEl)
             : null;
 
-        // If nothing is shown this is a no-op element — return null to keep model clean.
-        if (!allowEmpty && !deleted.HasValue && !showVal && !showPct && !showCat && !showSer && !showLegend && !showBubble && !showLeader.HasValue)
-            return null;
-
         var posStr = dLblsEl.Element(C + "dLblPos")?.Attribute("val")?.Value;
         var numFmt = dLblsEl.Element(C + "numFmt")?.Attribute("formatCode")?.Value;
 
-        return new ChartDataLabels
+        var labels = new ChartDataLabels
         {
             Delete            = deleted,
             ManualLayout      = allowEmpty ? ReadManualLayout(dLblsEl.Element(C + "layout")) : null,
@@ -2072,6 +2070,7 @@ internal static class PptxChartReader
                 _          => (DataLabelPosition?)null
             }
         };
+        return allowEmpty || labels.HasAny ? labels : null;
     }
 
     private static void ApplyPowerPointPercentStackedDataLabelDefaults(

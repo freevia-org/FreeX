@@ -2097,17 +2097,18 @@ internal static class PptxChartWriter
 
     private static void AddDataLabelsInSchemaOrder(XElement chartTypeEl, XElement dataLabelsEl)
     {
-        var boundary = chartTypeEl.Elements()
-            .FirstOrDefault(element =>
-                element.Name == C + "firstSliceAng" ||
-                element.Name == C + "holeSize" ||
-                element.Name == C + "axId" ||
-                element.Name == C + "extLst");
-
-        if (boundary is not null)
-            boundary.AddBeforeSelf(dataLabelsEl);
+        // All supported plot groups place dLbls after ser and before their
+        // chart-specific options (gapWidth, bubbleScale, dropLines, etc.).
+        var preceding = chartTypeEl.Elements(C + "ser").LastOrDefault() ??
+            chartTypeEl.Elements().LastOrDefault(element =>
+                element.Name == C + "barDir" || element.Name == C + "grouping" ||
+                element.Name == C + "varyColors" || element.Name == C + "scatterStyle" ||
+                element.Name == C + "radarStyle" || element.Name == C + "ofPieType" ||
+                element.Name == C + "wireframe");
+        if (preceding is not null)
+            preceding.AddAfterSelf(dataLabelsEl);
         else
-            chartTypeEl.Add(dataLabelsEl);
+            chartTypeEl.AddFirst(dataLabelsEl);
     }
 
     private static XElement? BuildDataTableEl(ChartDataTableSettings? dataTable)

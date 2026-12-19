@@ -1982,6 +1982,117 @@ public sealed class PptxPackageRetentionTests
     }
 
     [Fact]
+    public void PlotGroupLabels_PrecedeChartSpecificOptions()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.DataLabels = new ChartDataLabels { ShowValue = true };
+        chart.BarGapWidthPercent = 120;
+        chart.BarOverlapPercent = 50;
+        chart.ShowDropLines = true;
+        chart.FirstSliceAngleDegrees = 30;
+        foreach (var (type, groupName, option) in new[]
+        {
+            (ChartType.ColumnClustered, "barChart", "gapWidth"),
+            (ChartType.BarStacked, "barChart", "overlap"),
+            (ChartType.Line, "lineChart", "dropLines"),
+            (ChartType.Area, "areaChart", "axId"),
+            (ChartType.Scatter, "scatterChart", "axId"),
+            (ChartType.Bubble, "bubbleChart", "bubbleScale"),
+            (ChartType.Radar, "radarChart", "axId"),
+            (ChartType.Pie, "pieChart", "firstSliceAng"),
+            (ChartType.Doughnut, "doughnutChart", "holeSize"),
+            (ChartType.OfPie, "ofPieChart", "gapWidth")
+        })
+        {
+            chart.ChartType = type;
+            using var saved = new MemoryStream();
+            PptxPackageWriter.Write(loaded, saved);
+            saved.Position = 0;
+            using var archive = new ZipArchive(saved, ZipArchiveMode.Read);
+            var group = LoadXml(archive, "ppt/charts/chart1.xml").Descendants(ChartNs + groupName).Single();
+            var children = group.Elements().Select(e => e.Name.LocalName).ToList();
+            children.IndexOf("dLbls").Should().BeGreaterThan(children.LastIndexOf("ser"));
+            children.IndexOf("dLbls").Should().BeLessThan(children.IndexOf(option));
+        }
+    }
+
+    [Theory]
+    [InlineData("stacked", ChartType.BarStacked)]
+    [InlineData("percentStacked", ChartType.BarStacked100)]
+    public void ComboHorizontalBars_PreserveGrouping(string grouping, ChartType expected)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var primary = xml.Descendants(ChartNs + "barChart").First();
+            var secondary = new XElement(primary);
+            secondary.Element(ChartNs + "barDir")!.SetAttributeValue("val", "bar");
+            secondary.Element(ChartNs + "grouping")!.SetAttributeValue("val", grouping);
+            secondary.Element(ChartNs + "ser")!.Element(ChartNs + "idx")!.SetAttributeValue("val", 1);
+            secondary.Element(ChartNs + "ser")!.Element(ChartNs + "order")!.SetAttributeValue("val", 1);
+            primary.AddAfterSelf(secondary);
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.AdditionalPlotGroups[0].ChartType.Should().Be(expected);
+        chart.Series[1].OverrideChartType.Should().Be(expected);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        using var result = new ZipArchive(saved, ZipArchiveMode.Read);
+        var group = LoadXml(result, "ppt/charts/chart1.xml").Descendants(ChartNs + "barChart").Last();
+        group.Element(ChartNs + "barDir")!.Attribute("val")!.Value.Should().Be("bar");
+        group.Element(ChartNs + "grouping")!.Attribute("val")!.Value.Should().Be(grouping);
+    }
+
+    [Theory]
+    [InlineData("numFmt")]
+    [InlineData("dLblPos")]
+    [InlineData("txPr")]
+    public void FormattingOnlySeriesLabels_SurviveRoundTrip(string kind)
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var series = xml.Descendants(ChartNs + "ser").First();
+            series.Element(ChartNs + "dLbls")?.Remove();
+            XNamespace drawing = "http://schemas.openxmlformats.org/drawingml/2006/main";
+            var property = kind switch
+            {
+                "numFmt" => new XElement(ChartNs + kind, new XAttribute("formatCode", "0.00")),
+                "dLblPos" => new XElement(ChartNs + kind, new XAttribute("val", "ctr")),
+                _ => new XElement(ChartNs + "txPr",
+                    new XElement(drawing + "bodyPr"), new XElement(drawing + "lstStyle"),
+                    new XElement(drawing + "p", new XElement(drawing + "pPr",
+                        new XElement(drawing + "defRPr", new XAttribute("sz", 1200)))))
+            };
+            series.Element(ChartNs + "cat")!.AddBeforeSelf(new XElement(ChartNs + "dLbls", property));
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var labels = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!.Series[0].DataLabels!;
+        void Check(ChartDataLabels actual)
+        {
+            if (kind == "numFmt") actual.NumberFormat.Should().Be("0.00");
+            else if (kind == "dLblPos") actual.Position.Should().Be(DataLabelPosition.Center);
+            else actual.TextStyle!.FontSizePt.Should().Be(12);
+        }
+        Check(labels);
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        Check(reloaded.Series[0].DataLabels!);
+    }
+
+    [Fact]
     public void ReadWriteRead_ComboLabels_RemainWithTheirPlotGroups()
     {
         using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();

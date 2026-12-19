@@ -87,6 +87,43 @@ public sealed class ChartRenderCommandPlannerTests
     }
 
     [Fact]
+    public void ExplicitPointOnlySeriesLabels_DoNotInheritGroupDefaults()
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Categories.AddRange(["A", "B"]);
+        var series = new ChartSeries { HasExplicitDataLabels = true };
+        series.Values.AddRange([10, 20]);
+        series.PointStyles[1] = new ChartPointStyle { DataLabels = new ChartDataLabels { ShowValue = true } };
+        chart.Series.Add(series);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, new ChartPlanRect(0, 0, 200, 100));
+        labels.Select(label => label.CategoryIndex).Should().Equal(1);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Scatter)]
+    [InlineData(ChartType.Bubble)]
+    public void SecondaryXyLabels_UseXCoordinatesAndBubbleExtents(ChartType type)
+    {
+        var chart = new ChartShape { ChartType = ChartType.ColumnClustered };
+        chart.Categories.AddRange(["A", "B"]);
+        var columns = new ChartSeries();
+        columns.Values.AddRange([2, 4]);
+        chart.Series.Add(columns);
+        var xy = new ChartSeries { OverrideChartType = type, PlotGroupIndex = 1 };
+        xy.XValues.AddRange([1, 8]);
+        xy.Values.AddRange([3, 5]);
+        xy.BubbleSizes.AddRange([1, 100]);
+        chart.Series.Add(xy);
+        chart.AdditionalPlotGroups.Add(new ChartPlotGroup { ChartType = type, DataLabels = new ChartDataLabels { ShowValue = true } });
+        var plot = new ChartPlanRect(0, 0, 400, 300);
+        var labels = ChartRenderPlanner.BuildDataLabelPlans(chart, plot).Where(p => p.SeriesIndex == 1).ToArray();
+        labels.Should().HaveCount(2);
+        labels[1].Bounds.X.Should().BeGreaterThan(labels[0].Bounds.X);
+        if (type == ChartType.Bubble)
+            (labels[0].Bounds.Y - labels[1].Bounds.Y).Should().NotBe(0);
+    }
+
+    [Fact]
     public void ComboLabels_ResolveOnlyTheirOwnPlotGroup()
     {
         var chart = new ChartShape { ChartType = ChartType.ColumnClustered, DataLabels = new ChartDataLabels { ShowValue = true } };

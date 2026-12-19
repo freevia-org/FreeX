@@ -7548,12 +7548,9 @@ public static partial class ChartRenderPlanner
                 previousPoint = point.Value;
             }
 
-            dataLabels.AddRange(BuildScatterDataLabelPlans(
-                chart,
-                seriesIndex,
-                points,
-                seriesColors,
-                fillPlans));
+            if (series.PlotGroupIndex == 0 && series.OverrideChartType is null)
+                dataLabels.AddRange(BuildScatterDataLabelPlans(
+                    chart, seriesIndex, points, seriesColors, fillPlans));
             bool isSmoothed = drawLines &&
                 (series.SmoothLine ?? (chart.ScatterStyle is ScatterStyle.Smooth or ScatterStyle.SmoothMarker));
 
@@ -7655,7 +7652,8 @@ public static partial class ChartRenderPlanner
                     ResolvePointFill(series, seriesIndex, pointIndex, seriesColors, BubbleFillAlpha, fillPlans, ShouldVaryPointColors(chart)),
                     stroke));
             }
-            dataLabels.AddRange(BuildScatterDataLabelPlans(chart, seriesIndex, points, seriesColors, fillPlans, radii));
+            if (series.PlotGroupIndex == 0 && series.OverrideChartType is null)
+                dataLabels.AddRange(BuildScatterDataLabelPlans(chart, seriesIndex, points, seriesColors, fillPlans, radii));
         }
 
         var (gridLines, xLabels, yLabels) = BuildScatterAxisPrimitives(
@@ -8070,7 +8068,7 @@ public static partial class ChartRenderPlanner
         ChartPlanRect? chartBounds = null)
     {
         var family = GetRenderFamily(chart.ChartType);
-        if (family is ChartRenderFamily.Funnel or ChartRenderFamily.Waterfall or ChartRenderFamily.Radar or ChartRenderFamily.ScatterLike || !plot.HasPositiveArea)
+        if (family is ChartRenderFamily.Funnel or ChartRenderFamily.Waterfall or ChartRenderFamily.Radar || !plot.HasPositiveArea)
             return Array.Empty<ChartDataLabelPlan>();
 
         if (family == ChartRenderFamily.Pie)
@@ -8082,6 +8080,8 @@ public static partial class ChartRenderPlanner
         for (int seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
         {
             var overrideType = chart.Series[seriesIndex].OverrideChartType;
+            if (family == ChartRenderFamily.ScatterLike && overrideType is null)
+                continue; // Primary XY labels are produced with the scatter/bubble primitives.
             bool seriesIsLineOrArea = overrideType.HasValue
                 ? IsLineOrArea(overrideType.Value)
                 : isLineOrArea;
@@ -8091,7 +8091,9 @@ public static partial class ChartRenderPlanner
                     or ChartType.BarStacked100
                 : isBar;
 
-            IReadOnlyList<ChartDataLabelPlan> seriesPlans = seriesIsLineOrArea
+            IReadOnlyList<ChartDataLabelPlan> seriesPlans = overrideType is ChartType.Scatter or ChartType.Bubble
+                ? BuildComboXyDataLabelPlans(chart, seriesIndex, plot, overrideType.Value, seriesColors, fillPlans)
+                : seriesIsLineOrArea
                 ? BuildLineDataLabelPlans(chart, seriesIndex, plot, seriesColors, fillPlans)
                 : seriesIsBar
                     ? BuildBarDataLabelPlans(chart, seriesIndex, plot, seriesColors, fillPlans)
@@ -8103,7 +8105,7 @@ public static partial class ChartRenderPlanner
         IReadOnlyList<ChartDataLabelPlan> visible = chart.ShowDataLabelsOverMaximum == false
             ? plans.Where(plan => !plan.IsOverMaximum).ToArray()
             : plans;
-        return family is ChartRenderFamily.Cartesian or ChartRenderFamily.HorizontalBar
+        return family is ChartRenderFamily.Cartesian or ChartRenderFamily.HorizontalBar or ChartRenderFamily.ScatterLike
             ? ApplyPointLabelLayouts(chart, visible, chartBounds ?? plot)
             : visible;
     }
@@ -8717,7 +8719,8 @@ public static partial class ChartRenderPlanner
     public static ChartDataLabels? ResolveEffectiveLabels(ChartShape chart, int seriesIndex)
     {
         var series = seriesIndex < chart.Series.Count ? chart.Series[seriesIndex] : null;
-        var labels = series?.DataLabels ?? (series is null ? null : ResolveGroupLabels(chart, series));
+        var labels = series?.DataLabels ?? (series is null || series.HasExplicitDataLabels
+            ? null : ResolveGroupLabels(chart, series));
         return labels is not null && labels.HasAny ? labels : null;
     }
 
@@ -9858,6 +9861,73 @@ public static partial class ChartRenderPlanner
 
     private static ChartStrokePlan DefaultRadarSpokeStroke() =>
         new(new SrgbColor(0xC0, 0xC0, 0xC0), Alpha: 255, Thickness: 0.5);
+
+    private static IReadOnlyList<ChartDataLabelPlan> BuildComboXyDataLabelPlans(
+        ChartShape chart, int seriesIndex, ChartPlanRect plot, ChartType type,
+        IReadOnlyList<SrgbColor>? seriesColors, ChartFillPlanSet? fillPlans)
+    {
+        var series = chart.Series[seriesIndex];
+        var members = chart.Series.Where(s => series.PlotGroupIndex > 0
+            ? s.PlotGroupIndex == series.PlotGroupIndex
+            : s.OverrideChartType == type).ToList();
+        double xMin = 0, xMax = 0;
+        foreach (var member in members)
+        {
+            if (type == ChartType.Scatter)
+                AccumulateValues(member.XValues, ref xMin, ref xMax);
+            else
+                for (int i = 0; i < member.Values.Count; i++)
+                {
+                    if (!member.Values[i].HasValue)
+                        continue;
+                    double x = ResolveBubbleXValue(member, i);
+                    xMin = Math.Min(xMin, x);
+                    xMax = Math.Max(xMax, x);
+                }
+        }
+        var range = type == ChartType.Scatter && UsesImportedTextMetrics(chart)
+            ? ComputeNiceRange(xMin, xMax, targetIntervals: 6)
+            : ComputeNiceRange(xMin, xMax);
+        xMin = range.min;
+        xMax = range.max;
+        var (yMin, yMax, _) = series.OnSecondaryAxis
+            ? ComputeSecondaryValueAxisRange(chart)
+            : ComputePrimaryValueAxisRange(chart);
+        if (xMax <= xMin || yMax <= yMin)
+            return Array.Empty<ChartDataLabelPlan>();
+
+        int count = Math.Max(series.XValues.Count, series.Values.Count);
+        var points = new ChartPlanPoint?[count];
+        var radii = type == ChartType.Bubble ? new double[count] : null;
+        double maxBubble = type == ChartType.Bubble
+            ? members.SelectMany(s => s.BubbleSizes)
+                .Where(v => v.HasValue && (v.Value >= 0 || chart.ShowNegativeBubbles))
+                .Select(v => Math.Abs(v!.Value)).DefaultIfEmpty(1).Max()
+            : 1;
+        if (maxBubble <= 0)
+            maxBubble = 1;
+        double maxRadius = Math.Min(plot.Width, plot.Height) / 8.0 * Math.Clamp(chart.BubbleScalePercent, 0, 300) / 100.0;
+        for (int i = 0; i < count; i++)
+        {
+            double? y = i < series.Values.Count ? series.Values[i] : null;
+            double? x = type == ChartType.Bubble
+                ? ResolveBubbleXValue(series, i)
+                : i < series.XValues.Count ? series.XValues[i] : null;
+            if (!x.HasValue || !y.HasValue)
+                continue;
+            if (radii is not null)
+            {
+                double? size = i < series.BubbleSizes.Count ? series.BubbleSizes[i] : null;
+                if (!size.HasValue || (size < 0 && !chart.ShowNegativeBubbles))
+                    continue;
+                radii[i] = Math.Max(2, ComputeBubbleRadius(Math.Abs(size.Value), maxBubble, maxRadius, chart.BubbleSizeRepresents));
+            }
+            points[i] = new ChartPlanPoint(
+                plot.X + (x.Value - xMin) / (xMax - xMin) * plot.Width,
+                MapCartesianValueToY(y.Value, yMin, yMax - yMin, plot, IsValueAxisReversed(chart, series.OnSecondaryAxis)));
+        }
+        return BuildScatterDataLabelPlans(chart, seriesIndex, points, seriesColors, fillPlans, radii);
+    }
 
     private static IReadOnlyList<ChartDataLabelPlan> BuildScatterDataLabelPlans(
         ChartShape chart,
