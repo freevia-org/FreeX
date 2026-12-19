@@ -28080,8 +28080,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             return;
         var destination = _session.ActiveCell;
         var result = keepSourceColumnWidths
-            ? _session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html)
-            : _session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html);
+            ? _session.PasteSpecialClipboardAtActiveCell(text, mode, options, keepSourceColumnWidths: true, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)
+            : _session.PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker);
         if (!result.Success)
         {
             ShowEditIssue(result.ErrorMessage ?? UiText.Get("MainLoc_PasteSpecialFailed"));
