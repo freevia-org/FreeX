@@ -17091,7 +17091,7 @@ public sealed partial class DocumentView : Control
             }
 
             drawY += baselineOffsetDip;
-            if (pc.IsLegacyFormField && LegacyFormFieldShadingVisible)
+            if (ShouldDrawLegacyFormFieldShading(pc.IsLegacyFormField))
                 context.FillRectangle(LegacyFormFieldShadeBrush, new Rect(pc.X, pc.Y, Math.Max(1, pc.W), pc.LineHeight));
             if (!pc.IsBidiGlyph)
             {

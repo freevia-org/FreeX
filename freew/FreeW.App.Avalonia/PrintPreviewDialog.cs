@@ -20,7 +20,7 @@ namespace FreeW.App.Avalonia;
 /// </summary>
 internal sealed class PrintPreviewDialog : Window
 {
-    private readonly DocumentView _preview = new();
+    private readonly DocumentView _preview = new() { SuppressLegacyFormFieldShading = true };
     private readonly TextBlock _pageCount = new();
     private readonly ScrollViewer _scroll = new()
     {
