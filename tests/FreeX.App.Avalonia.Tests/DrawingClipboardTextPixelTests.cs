@@ -107,6 +107,34 @@ public sealed class DrawingClipboardTextPixelTests
         bitmap.Pixels.Should().Contain(pixel => pixel.Alpha > 0);
     });
 
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 90)]
+    public Task CopyCellRangePicture_PreservesCellFillsAndRotation(bool rightToLeft, int rotation) =>
+        ChartClipboardPixelTests.Run(async (window, clipboard) =>
+        {
+            var sheet = window.Session.ActiveSheet;
+            sheet.IsRightToLeft = rightToLeft;
+            var anchor = new CellAddress(sheet.Id, 2, 2);
+            var picture = new PictureModel
+            {
+                Kind = PictureKind.CellRangeSnapshot, Anchor = anchor,
+                Width = 100, Height = 40, RotationDegrees = rotation,
+                SourceRowCount = 1, SourceColumnCount = 2
+            };
+            picture.Cells.Add(new PictureCellSnapshot(0, 0, "", new CellStyle { FillColor = new CellColor(230, 30, 30) }));
+            picture.Cells.Add(new PictureCellSnapshot(0, 1, "", new CellStyle { FillColor = new CellColor(30, 190, 60) }));
+            sheet.Pictures.Add(picture);
+            window.SelectDrawingObjectForTest(SelectionPaneObjectKind.Picture, picture.Id, anchor);
+            await ChartClipboardPixelTests.ShortcutAsync(window, Key.C);
+            clipboard.Current!.Image.Should().NotBeNull();
+            using var bitmap = SKBitmap.Decode(clipboard.Current.Image!.PngBytes);
+            bitmap.Width.Should().Be(rotation == 90 ? 40 : 100);
+            bitmap.Height.Should().Be(rotation == 90 ? 100 : 40);
+            bitmap.GetPixel(rotation == 90 ? 20 : 25, rotation == 90 ? 25 : 20).Should().Be(new SKColor(230, 30, 30));
+            bitmap.GetPixel(rotation == 90 ? 20 : 75, rotation == 90 ? 75 : 20).Should().Be(new SKColor(30, 190, 60));
+        });
+
     private static void SelectDrawing(MainWindow window, SelectionPaneObjectKind kind, string text, bool transparent = true)
     {
         var sheet = window.Session.ActiveSheet;

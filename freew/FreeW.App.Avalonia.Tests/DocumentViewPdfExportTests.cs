@@ -24,6 +24,41 @@ public sealed class DocumentViewPdfExportTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task BuildPdfContent_ExportsEquationsInContinuedNotes() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var body = new Paragraph();
+            body.Runs.Add(Run.FootnoteReference(1));
+            body.Runs.Add(Run.EndnoteReference(2));
+            document.Blocks.Add(body);
+
+            var footnote = new Footnote(1);
+            var paragraph = new Paragraph();
+            paragraph.Runs.Add(new Run(string.Join(" ", Enumerable.Range(1, 700).Select(i => $"word{i}")) + " "));
+            paragraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("a", "b")])));
+            footnote.Content.Add(paragraph);
+            document.Footnotes[1] = footnote;
+            var endnote = new Endnote(2);
+            var endParagraph = new Paragraph();
+            endParagraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("c", "d")])));
+            endnote.Content.Add(endParagraph);
+            document.Endnotes[2] = endnote;
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            pdf.Pages.Count.Should().BeGreaterThan(1);
+            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
+            foreach (var part in new[] { "a", "b", "c", "d" })
+                text.Should().Contain(part);
+            text.Should().NotContain(part => part.Contains('\uFFFC'));
+            ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(2);
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_PreservesFormattingAcrossNoteContinuation() =>
         Session.Dispatch(() =>
         {
