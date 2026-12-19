@@ -255,7 +255,6 @@ public sealed class PdfContentPagePlacementTests
             nameof(PdfFillRectPattern),
             nameof(PdfFillRectRadialGradient),
             nameof(PdfFillRectLinearGradient),
-            nameof(PdfFillRectRadialGradient),
             nameof(PdfStrokeRect),
             nameof(PdfStrokeRectLinearGradient),
             nameof(PdfFillEllipse),
