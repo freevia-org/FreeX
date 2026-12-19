@@ -222,6 +222,10 @@ public sealed class DocumentEditorInteractionSessionTests
             .TableCaret.Should().Be(new DocumentTableCaretPosition(1, 0, 0, 0, 1));
         session.Interaction.NavigateTableHorizontal(new DocumentTableCaretPosition(1, 0, 0, 0, 6), 1)
             .TableCaret.Should().Be(new DocumentTableCaretPosition(1, 0, 0, 0, 8));
+        session.Interaction.NavigateBodyHorizontal(new DocumentTextPosition(0, 1), 2)
+            .BodyCaret.Should().Be(new DocumentTextPosition(0, 8));
+        session.Interaction.NavigateTableHorizontal(new DocumentTableCaretPosition(1, 0, 0, 0, 8), -2)
+            .TableCaret.Should().Be(new DocumentTableCaretPosition(1, 0, 0, 0, 1));
     }
 
     [Theory]

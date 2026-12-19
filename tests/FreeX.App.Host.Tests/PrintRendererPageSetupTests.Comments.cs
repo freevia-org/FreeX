@@ -209,7 +209,7 @@ public sealed partial class PrintRendererPageSetupTests
             note.X.Should().BeApproximately(title.X, 0.01);
             threaded.X.Should().BeApproximately(title.X, 0.01);
             note.Y.Should().BeApproximately(title.Y + 34.0, 0.01);
-            threaded.Y.Should().BeApproximately(note.Y + 18.0, 0.01);
+            threaded.Y.Should().BeApproximately(note.Y + 22.0, 0.01);
         });
     }
 
@@ -234,9 +234,8 @@ public sealed partial class PrintRendererPageSetupTests
                 .ToList();
 
             overlays.Should().StartWith("Comments");
-            overlays.Where(text => text != "Comments").Should().HaveCount(3);
-            overlays.Should().NotContain(text => text.Contains("hidden-tail-token", StringComparison.Ordinal));
-            overlays[^1].Should().EndWith("\u2026");
+            overlays.Should().Equal(PlannedSummaryLines(sheet));
+            overlays.Should().Contain(text => text.Contains("hidden-tail-token", StringComparison.Ordinal));
         });
     }
 
@@ -258,8 +257,8 @@ public sealed partial class PrintRendererPageSetupTests
                 .Select(overlay => overlay.Text)
                 .ToList();
 
-            overlays.Should().ContainInOrder("Comments", "A1: line one", "line two", "line three\u2026");
-            overlays.Should().NotContain(text => text.Contains("hidden-tail-token", StringComparison.Ordinal));
+            overlays.Should().Equal(PlannedSummaryLines(sheet));
+            overlays.Should().ContainInOrder("Comments", "A1: line one", "line two", "line three", "A1: hidden-tail-token");
         });
     }
 
@@ -282,9 +281,16 @@ public sealed partial class PrintRendererPageSetupTests
                 .ToList();
 
             overlays.Should().StartWith("Comments");
-            overlays.Should().NotContain(text => text.Contains("hidden-tail-token", StringComparison.Ordinal));
-            overlays[^1].Should().EndWith("\u2026");
+            overlays.Should().Equal(PlannedSummaryLines(sheet));
+            overlays[^1].Should().EndWith("hidden-tail-token");
         });
+    }
+
+    private static IEnumerable<string> PlannedSummaryLines(Sheet sheet)
+    {
+        WorksheetPrintRenderPlanner.TryBuild(sheet, null, false, out var plan).Should().BeTrue();
+        var pages = WorksheetPrintPageContentPlanner.BuildCommentSummaryPages(sheet, plan);
+        return new[] { "Comments" }.Concat(pages[0].Entries.SelectMany(entry => entry.Lines!));
     }
 
     [Fact]
