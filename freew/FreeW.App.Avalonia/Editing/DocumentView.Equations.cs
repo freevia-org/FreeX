@@ -20,11 +20,34 @@ public sealed partial class DocumentView
     public bool SelectEquation(Equation equation)
     {
         var location = EquationLocator.Find(_doc, equation);
-        if (location is null || location.ParagraphIndex >= _doc.Blocks.Count
-            || !ReferenceEquals(_doc.Blocks[location.ParagraphIndex], location.Paragraph)) return false;
+        if (location is null) return false;
         var offset = location.Paragraph.Runs.Take(location.RunIndex).Sum(run => run.Text.Length);
-        _cellCaret = null;
-        _caret = _equationSelectionCaret = new DocPosition(location.ParagraphIndex, offset);
+        if (location.ParagraphIndex < _doc.Blocks.Count
+            && ReferenceEquals(_doc.Blocks[location.ParagraphIndex], location.Paragraph))
+        {
+            _cellCaret = null;
+            _caret = new DocPosition(location.ParagraphIndex, offset);
+        }
+        else
+        {
+            var found = false;
+            for (var block = 0; block < _doc.Blocks.Count && !found; block++)
+            {
+                if (_doc.Blocks[block] is not Table table) continue;
+                for (var row = 0; row < table.Rows.Count && !found; row++)
+                foreach (var projected in TableGridProjection.ProjectRow(table.Rows[row]))
+                {
+                    if (!projected.Cell.Paragraphs.Contains(location.Paragraph)) continue;
+                    PrepareCellCaretPlacement();
+                    StoreCellCaret((block, row, projected.StartColumn, location.ParagraphIndex, offset));
+                    _caret = new DocPosition(block, FindCellGlyphOffset(block, row, projected.StartColumn, location.ParagraphIndex, offset));
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return false;
+        }
+        _equationSelectionCaret = _caret;
         _selectionAnchor = _caret;
         _selectedEquation = equation;
         InvalidateVisual();
@@ -76,6 +99,28 @@ public sealed partial class DocumentView
     private void InsertEquationAtCaret(Equation equation)
     {
         if (IsEditingLocked) return;
+        if (_cellCaret is { } cell && cell.TableBlock >= 0 && cell.TableBlock < _doc.Blocks.Count
+            && _doc.Blocks[cell.TableBlock] is Table table && cell.Row >= 0 && cell.Row < table.Rows.Count)
+        {
+            var projected = TableGridProjection.ProjectRow(table.Rows[cell.Row])
+                .Where(item => item.StartColumn == cell.Col).ToArray();
+            if (projected.Length != 1 || cell.ParaIdx < 0 || cell.ParaIdx >= projected[0].Cell.Paragraphs.Count) return;
+            var cellParagraph = projected[0].Cell.Paragraphs[cell.ParaIdx];
+            if (ContentControlInteractionPlanner.IsBlockContentControlLocked(cellParagraph.BlockContentControl)
+                || HasLockedContentControl(cellParagraph)) return;
+            var cellOffset = SnapEquationInsertionOffset(cellParagraph, cell.Offset);
+            _bus.BeginUndoGroup();
+            try
+            {
+                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(cell.TableBlock,
+                    new TableParagraphAddress(cell.Row, projected[0].CellIndex, cell.ParaIdx), target =>
+                    RevisionEditPlanner.InsertRunAtOffset(target, cellOffset, Run.FromEquation(equation))));
+                if (equation.IsDisplayMath) _bus.Execute(new ReplaceEquationCommand(equation, equation));
+            }
+            finally { _bus.CommitUndoGroup("Insert Equation"); }
+            SelectEquation(equation);
+            return;
+        }
         var index = _caret.Block;
         if (index < 0 || index >= _doc.Blocks.Count || _doc.Blocks[index] is not Paragraph paragraph
             || ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
@@ -85,15 +130,7 @@ public sealed partial class DocumentView
             return;
         }
 
-        var offset = Math.Clamp(_caret.Offset, 0, paragraph.PlainText.Length);
-        var consumed = 0;
-        foreach (var run in paragraph.Runs)
-        {
-            var end = consumed + run.Text.Length;
-            if (offset > consumed && offset < end && RevisionEditPlanner.RunCarriesNonTextContent(run))
-            { offset = end; break; }
-            consumed = end;
-        }
+        var offset = SnapEquationInsertionOffset(paragraph, _caret.Offset);
 
         _bus.BeginUndoGroup();
         try
@@ -104,6 +141,23 @@ public sealed partial class DocumentView
         }
         finally { _bus.CommitUndoGroup("Insert Equation"); }
         SelectEquation(equation);
+    }
+
+    private static int SnapEquationInsertionOffset(Paragraph paragraph, int offset)
+        => SnapEquationCaretOffset(paragraph, offset, backward: false);
+
+    private static int SnapEquationCaretOffset(Paragraph paragraph, int offset, bool backward)
+    {
+        offset = Math.Clamp(offset, 0, paragraph.PlainText.Length);
+        var consumed = 0;
+        foreach (var run in paragraph.Runs)
+        {
+            var end = consumed + run.Text.Length;
+            if (offset > consumed && offset < end && run.Equation is not null) return backward ? consumed : end;
+            if (offset > consumed && offset < end && RevisionEditPlanner.RunCarriesNonTextContent(run)) return end;
+            consumed = end;
+        }
+        return offset;
     }
 
     private void OpenEquationEditor(EquationEditorSession session)
@@ -134,6 +188,17 @@ public sealed partial class DocumentView
 
     private Control CreateEquationPreview(Equation equation) => new EquationPreview(this, equation);
 
+    private void DrawEquationPlan(DrawingContext context, EquationVisualPlan plan, Point origin, RunFormatting format)
+    {
+        var x = origin.X;
+        foreach (var element in plan.Elements)
+        {
+            var size = MeasureEquationVisualElement(element, format);
+            DrawEquationVisualElement(context, element, new Rect(x, origin.Y, size.Width, size.Height), format);
+            x += size.Width;
+        }
+    }
+
     private sealed class EquationPreview : Control
     {
         private readonly DocumentView _view;
@@ -151,13 +216,7 @@ public sealed partial class DocumentView
         public override void Render(DrawingContext context)
         {
             base.Render(context);
-            var x = 0d;
-            foreach (var element in _plan.Elements)
-            {
-                var size = _view.MeasureEquationVisualElement(element, Format);
-                _view.DrawEquationVisualElement(context, element, new Rect(x, 0, size.Width, size.Height), Format);
-                x += size.Width;
-            }
+            _view.DrawEquationPlan(context, _plan, new Point(), Format);
         }
     }
 }
