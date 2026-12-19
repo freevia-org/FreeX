@@ -2950,6 +2950,28 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
+        if (_nestedBlockAnchor is { } nestedAnchor && _nestedCaret is { } nestedActive
+            && SameNestedTable(nestedAnchor, nestedActive) && ResolveNestedTable(nestedAnchor) is { } nestedTable)
+        {
+            var a = NestedLeaf(nestedAnchor.Address);
+            var b = NestedLeaf(nestedActive.Address);
+            var row = Math.Min(a.RowIndex, b.RowIndex);
+            var column = Math.Min(TableGridProjection.StartColumn(nestedTable.Rows[a.RowIndex], a.CellIndex),
+                TableGridProjection.StartColumn(nestedTable.Rows[b.RowIndex], b.CellIndex));
+            var cell = TableGridProjection.At(nestedTable.Rows[row], column);
+            if (cell is { } projected && TableEdits.MergeNestedCells(nestedAnchor.Block, nestedAnchor.Address, nestedActive.Address))
+            {
+                var address = WithNestedCell(nestedAnchor.Address, row, projected.CellIndex);
+                _nestedCaret = nestedAnchor with { Address = address, Paragraph = projected.Cell.Paragraphs[0], Offset = 0 };
+                _nestedBlockAnchor = null;
+                _nestedAnchor = 0;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+            }
+            return;
+        }
+
         if (SelectedCellRange is not { } sel)
             return;
         var result = TableEdits.MergeCells(
@@ -2978,6 +3000,11 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        if (_nestedBlockAnchor is not null)
+        {
+            MergeSelectedCells();
+            return;
+        }
         if (_nestedCaret is { } nested)
         {
             if (TableEdits.EraseNestedBorder(nested.Block, nested.Address))
@@ -18718,9 +18745,12 @@ public sealed partial class DocumentView : Control
 
         if (updateKind == PointerUpdateKind.LeftButtonPressed && TryPlaceNestedCaret(point, shift))
         {
+            _nestedDragPointer = e.Pointer;
+            e.Pointer.Capture(this);
             e.Handled = true;
             return;
         }
+        _nestedBlockAnchor = null;
         _nestedCaret = null;
         if (TryHitTest(point, out var pos))
         {
@@ -18816,6 +18846,13 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (_nestedDragPointer == e.Pointer)
+        {
+            TryPlaceNestedCaret(point, extend: true);
+            e.Handled = true;
+            return;
+        }
+
         // AV-DRAGMOVE: a body-text drag was armed on press. Below the platform drag threshold it is
         // still just a click-in-progress (no model change, no live selection change — the original
         // selection stays exactly as it was); past it, show the move/copy cursor and defer the actual
@@ -18903,6 +18940,7 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerCaptureLost(PointerCaptureLostEventArgs e)
     {
         base.OnPointerCaptureLost(e);
+        _nestedDragPointer = null;
         if (_rulerDrag is not null)
             CancelRulerInteraction();
         if (_bodyDragPending || _bodyDragActive)
@@ -18936,6 +18974,14 @@ public sealed partial class DocumentView : Control
     protected override void OnPointerReleased(PointerReleasedEventArgs e)
     {
         base.OnPointerReleased(e);
+        if (_nestedDragPointer == e.Pointer)
+        {
+            TryPlaceNestedCaret(e.GetPosition(this), extend: true);
+            _nestedDragPointer = null;
+            e.Pointer.Capture(null);
+            e.Handled = true;
+            return;
+        }
         if (_rulerDrag is not null)
         {
             CommitRulerInteraction(e.GetPosition(this));

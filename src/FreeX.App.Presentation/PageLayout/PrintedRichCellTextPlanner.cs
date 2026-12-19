@@ -36,6 +36,8 @@ public static class PrintedRichCellTextPlanner
         if (runs.Count == 0 || string.Concat(runs.Select(r => r.Text)) != displayText)
             return null;
 
+        runs = CellRichRunLayoutPlanner.ApplyCellScript(runs, style);
+
         if (CellTextOrientationLayoutPlanner.IsStackedTextRotation(style.TextRotation))
         {
             runs = CellRichRunLayoutPlanner.StackText(runs);
@@ -281,8 +283,8 @@ public static class PrintedRichCellTextPlanner
             {
                 var shift = piece.Run.VertAlign switch
                 {
-                    CellTextRunVertAlign.Superscript => -style.FontSize * scale * 0.33,
-                    CellTextRunVertAlign.Subscript => style.FontSize * scale * 0.14,
+                    CellTextRunVertAlign.Superscript => -piece.Run.BaseFontSize * scale * 0.33,
+                    CellTextRunVertAlign.Subscript => piece.Run.BaseFontSize * scale * 0.14,
                     _ => 0
                 };
                 spans.Add(new(piece.Text, x, line.Baseline + shift, piece.Width, piece.Font,

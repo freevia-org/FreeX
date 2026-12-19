@@ -305,7 +305,7 @@ public static class TrendlineCalculator
         if (points.Count <= degree)
             return [];
 
-        var coefficients = SolvePolynomialLeastSquares(points, degree);
+        var coefficients = GetPolynomialCoefficients(points, degree);
         if (coefficients is null)
             return [];
 
@@ -329,6 +329,18 @@ public static class TrendlineCalculator
         }
 
         return trendPoints;
+    }
+
+    /// <summary>Returns the polynomial coefficients in ascending power order for the same fit used to draw the curve.</summary>
+    public static double[]? GetPolynomialCoefficients(IReadOnlyList<TrendPoint> points, int order)
+    {
+        ArgumentNullException.ThrowIfNull(points);
+        var degree = Math.Clamp(order, 2, 6);
+        if (points.Count <= degree || points.Any(p => !double.IsFinite(p.X) || !double.IsFinite(p.Y)))
+            return null;
+
+        var coefficients = SolvePolynomialLeastSquares(points, degree);
+        return coefficients is not null && coefficients.All(double.IsFinite) ? coefficients : null;
     }
 
     private static double[]? SolvePolynomialLeastSquares(IReadOnlyList<TrendPoint> points, int degree)

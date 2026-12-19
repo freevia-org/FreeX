@@ -288,6 +288,9 @@ public sealed record ChartLayoutOptions(
     /// <summary>Replaces the per-series trendline entries wholesale (also the undo snapshot); null leaves them unchanged.</summary>
     public IReadOnlyList<ChartSeriesTrendline>? SeriesTrendlines { get; init; }
 
+    /// <summary>Replaces preserved additional trendlines, including in undo snapshots.</summary>
+    public IReadOnlyList<ChartSeriesRawXmlEntry>? AdditionalSeriesTrendlinesXml { get; init; }
+
     /// <summary>Replaces the per-series error-bar entries wholesale (also the undo snapshot); null leaves them unchanged.</summary>
     public IReadOnlyList<ChartSeriesErrorBars>? SeriesErrorBars { get; init; }
 
@@ -564,6 +567,7 @@ public sealed partial class SetChartLayoutCommand : IWorkbookCommand
             XAxisTitleLayout = chart.XAxisTitleLayout,
             YAxisTitleLayout = chart.YAxisTitleLayout,
             SeriesTrendlines = chart.SeriesTrendlines.ToArray(),
+            AdditionalSeriesTrendlinesXml = chart.AdditionalSeriesTrendlinesXml.ToArray(),
             SeriesErrorBars = chart.SeriesErrorBars.ToArray(),
             ErrorBarRanges = new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,
                 chart.ErrorBarPlusRangeCacheXml, chart.ErrorBarMinusRangeCacheXml),

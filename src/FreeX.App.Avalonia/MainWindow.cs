@@ -7937,7 +7937,8 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         IReadOnlyList<CellTextRun> runs, CellStyle style, Workbook workbook, double zoomFactor)
     {
         // The portable planner uses workbook points. Avalonia text sizes are DIPs.
-        return CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true)
+        var resolved = CellRichRunLayoutPlanner.Resolve(runs, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
+        return CellRichRunLayoutPlanner.ApplyCellScript(resolved, style)
             .Select(run => run with
             {
                 RenderedFontSize = ToWorksheetDisplayFontSize(run.RenderedFontSize) * zoomFactor,

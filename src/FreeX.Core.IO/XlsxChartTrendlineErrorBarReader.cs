@@ -52,7 +52,7 @@ internal static class XlsxChartTrendlineErrorBarReader
         }
     }
 
-    private static void ReadTrendlineInto(XElement trendline, ChartModel chart)
+    internal static void ReadTrendlineInto(XElement trendline, ChartModel chart)
     {
         chart.TrendlineName = trendline.Element(ChartNs + "name")?.Value;
         chart.TrendlineType = FromXlsxTrendlineType(trendline.Element(ChartNs + "trendlineType")?.Attribute("val")?.Value);
@@ -111,7 +111,7 @@ internal static class XlsxChartTrendlineErrorBarReader
         }
     }
 
-    private static void ReadErrorBarsInto(XElement errorBars, ChartModel chart)
+    internal static void ReadErrorBarsInto(XElement errorBars, ChartModel chart)
     {
         chart.ErrorBarKind = FromXlsxErrorBarKind(errorBars.Element(ChartNs + "errValType")?.Attribute("val")?.Value);
         chart.ErrorBarAxisDirection = FromXlsxErrorBarAxisDirection(errorBars.Element(ChartNs + "errDir")?.Attribute("val")?.Value);

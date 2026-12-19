@@ -174,8 +174,12 @@ public sealed class AvaloniaChartRenderer
 
         // Whiskers overlay all series, including later stacked or overlapping bars.
         foreach (var series in layout.Series)
+        {
             if (series.ErrorBars is { Whiskers.Count: > 0 } errorBars)
                 RenderErrorBars(canvas, errorBars);
+            foreach (var additional in series.AdditionalErrorBars)
+                RenderErrorBars(canvas, additional);
+        }
 
         RenderLegend(canvas, layout.Legend, layout.Series);
         RenderFreeLabels(canvas, layout.FreeLabels);
@@ -451,6 +455,8 @@ public sealed class AvaloniaChartRenderer
         // Fix 4: Trendlines — draw trendline overlay after the series geometry.
         if (series.Trendline is { Points.Count: >= 2 } tl)
             RenderTrendline(canvas, tl, series.SeriesIndex);
+        foreach (var additional in series.AdditionalTrendlines)
+            RenderTrendline(canvas, additional, series.SeriesIndex);
 
     }
 

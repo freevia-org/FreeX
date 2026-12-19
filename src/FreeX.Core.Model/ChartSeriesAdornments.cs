@@ -15,6 +15,8 @@ namespace FreeX.Core.Model;
 public sealed record ChartSeriesTrendline
 {
     public int SeriesIndex { get; init; }
+    /// <summary>Original XML retained when an imported additional trendline becomes primary.</summary>
+    public string? PreservedXml { get; init; }
     public string? Name { get; init; }
     public ChartTrendlineType Type { get; init; } = ChartTrendlineType.Linear;
     public int Period { get; init; } = 2;

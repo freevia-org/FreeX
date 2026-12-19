@@ -120,7 +120,7 @@ public sealed class TrendlineAnnotationFormatterTests
     }
 
     [Fact]
-    public void Polynomial_equation_reports_the_order()
+    public void Polynomial_equation_uses_fitted_coefficients()
     {
         var chart = new ChartModel
         {
@@ -134,6 +134,20 @@ public sealed class TrendlineAnnotationFormatterTests
         var lines = TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend);
 
         lines.Should().ContainSingle();
-        lines[0].Should().Be("Polynomial (order 3)");
+        lines[0].Should().Be("y = x + 1");
     }
+    [Fact]
+    public void Polynomial_equation_uses_all_terms_and_handles_singular_data()
+    {
+        var chart = new ChartModel { ShowTrendlineEquation = true, TrendlineType = ChartTrendlineType.Polynomial, TrendlineOrder = 2 };
+        var source = Points((-2, 9), (-1, 4), (0, 1), (1, 0), (2, 1));
+        var trend = TrendlineCalculator.Calculate(ChartTrendlineType.Polynomial, source, 2, 2);
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, source, trend)
+            .Should().ContainSingle().Which.Should().Be("y = x² - 2x + 1");
+
+        var singular = Points((1, 2), (1, 3), (1, 4));
+        TrendlineAnnotationFormatter.BuildAnnotationLines(chart, singular, [])
+            .Should().ContainSingle().Which.Should().Be("Polynomial Trendline");
+    }
+
 }
