@@ -11,6 +11,9 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Analysis Format as Table previews the insertion range, theme-specific header and row bands, and filter indicators without creating a table. Focused shared checks passed 11/11 and Avalonia selection checks passed 31/31. Native Windows comparison remains open. No WPF tests ran.
+
+
 - 2026-12-19: Quick Analysis totals preview calculated destination values without editing the workbook. Aggregate, percentage and running-total previews share formula construction with insertion. Focused planner checks passed 12/12 and Avalonia selection checks passed 30/30. Native Windows comparison remains open. No WPF tests ran.
 
 
