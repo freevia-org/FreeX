@@ -59,9 +59,10 @@ public sealed class CellFillAlignmentRenderingTests
             var panel = ((Grid)border.Child!).Children.OfType<StackPanel>().Single();
             var lines = panel.Children.OfType<StackPanel>().ToArray();
             Assert.Equal(2, lines.Length);
-            Assert.All(lines, line => Assert.True(line.Spacing > 0));
+            Assert.All(lines, line => Assert.True(line.Children.OfType<TextBlock>()
+                .Sum(word => word.Width - word.TextLayout.WidthIncludingTrailingWhitespace) > 0));
             var words = lines.SelectMany(line => line.Children.OfType<TextBlock>()).ToArray();
-            Assert.Equal(new[] { "First", "line", "Second", "line" },
+            Assert.Equal(new[] { "First ", "line", "Second ", "line" },
                 words.Select(w => string.Concat(w.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Select(r => r.Text))));
             Assert.All(words.Take(2), w => Assert.Equal(FontWeight.Bold, w.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontWeight));
             Assert.All(words.Skip(2), w => Assert.Equal(FontStyle.Italic, w.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontStyle));
@@ -78,9 +79,37 @@ public sealed class CellFillAlignmentRenderingTests
                 FontWeight.Normal, FontStyle.Normal, 14, null, false, cellWidth: 90,
                 horizontalAlignment: FreeX.Core.Model.HorizontalAlignment.Distributed);
             var panel = ((Grid)border.Child!).Children.OfType<StackPanel>().Single();
-            var words = panel.Children.SelectMany(line => line is StackPanel row
-                ? row.Children.OfType<TextBlock>() : new[] { (TextBlock)line });
-            Assert.Equal("one two three four five six seven eight", string.Join(" ", words.Select(w => w.Text)));
+            var lines = panel.Children.Select(line => line is StackPanel row
+                ? string.Concat(row.Children.OfType<TextBlock>().Select(word => word.Text)) : ((TextBlock)line).Text);
+            Assert.Equal("one two three four five six seven eight", string.Join(" ", lines));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task DistributedTextPreservesConsecutiveSpacesAndTheirFormatting()
+    {
+        await Session.Dispatch(() =>
+        {
+            var runs = new[]
+            {
+                new ResolvedCellTextRun("A ", true, false, false, false, "Arial", 14, 14,
+                    new CellColor(255, 0, 0), CellTextRunVertAlign.None),
+                new ResolvedCellTextRun(" B C", false, true, false, false, "Arial", 14, 14,
+                    new CellColor(0, 0, 255), CellTextRunVertAlign.None)
+            };
+            var border = MainWindow.CreateCellBorder("A  B C", null, Brushes.Black,
+                TextAlignment.Center, global::Avalonia.Layout.VerticalAlignment.Center, TextWrapping.Wrap,
+                FontWeight.Normal, FontStyle.Normal, 14, null, false, cellWidth: 300,
+                horizontalAlignment: FreeX.Core.Model.HorizontalAlignment.Distributed, richRuns: runs);
+            var panel = ((Grid)border.Child!).Children.OfType<StackPanel>().Single();
+            var row = Assert.IsType<StackPanel>(panel.Children.Single());
+            var fragments = row.Children.OfType<TextBlock>().ToArray();
+            var text = fragments.Select(block => string.Concat(block.Inlines!
+                .OfType<global::Avalonia.Controls.Documents.Run>().Select(run => run.Text))).ToArray();
+            Assert.Equal(new[] { "A ", " ", "B ", "C" }, text);
+            Assert.Equal(FontWeight.Bold, fragments[0].Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontWeight);
+            Assert.Equal(FontStyle.Italic, fragments[1].Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().Single().FontStyle);
+            Assert.True(fragments[0].Width > fragments[3].Width);
         }, CancellationToken.None);
     }
 
