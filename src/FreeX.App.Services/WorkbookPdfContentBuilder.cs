@@ -295,8 +295,8 @@ public static partial class WorkbookPdfContentBuilder
             var merge = pageGrid.GetMerge(cell.Row, cell.Column);
             if (merge is { } mergeArea)
             {
-                DrawCellBorders(mergedBorderOps, PdfPageCellGrid.OuterEdgesOnly(style, mergeArea, cell.Row, cell.Column),
-                    cell.ConditionalStyle, x, y, w, h, sheet.PrintBlackAndWhite, workbook.Theme, includeDiagonals: false);
+                DrawMergedCellBorders(mergedBorderOps, style, cell.ConditionalStyle, mergeArea, cell.Row,
+                    cell.Column, sheet.IsRightToLeft, x, y, w, h, sheet.PrintBlackAndWhite, workbook.Theme);
                 if (cell.MergeContentAddress is null &&
                     (mergeArea.Start.Row != cell.Row || mergeArea.Start.Col != cell.Column))
                     continue;
@@ -5644,6 +5644,21 @@ public static partial class WorkbookPdfContentBuilder
     /// intentionally out of scope here too). <paramref name="x"/>/<paramref name="y"/> is the cell's
     /// bottom-left corner in PDF y-up space, matching every other per-cell draw call in this loop.
     /// </summary>
+    private static void DrawMergedCellBorders(List<PdfDrawOp> ops, CellStyle style,
+        ConditionalFormatStylePlan? cfStyle, GridRange merge, uint row, uint column, bool rightToLeft,
+        double x, double y, double w, double h, bool blackAndWhite, WorkbookTheme theme)
+    {
+        var top = y + h;
+        if (row == merge.Start.Row)
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderTop, cfStyle?.BorderTop), x, top, x + w, top, blackAndWhite, theme);
+        if (row == merge.End.Row)
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderBottom, cfStyle?.BorderBottom), x, y, x + w, y, blackAndWhite, theme);
+        if (column == (rightToLeft ? merge.End.Col : merge.Start.Col))
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderLeft, cfStyle?.BorderLeft), x, y, x, top, blackAndWhite, theme);
+        if (column == (rightToLeft ? merge.Start.Col : merge.End.Col))
+            DrawBorderEdge(ops, ResolveConditionalBorder(style.BorderRight, cfStyle?.BorderRight), x + w, y, x + w, top, blackAndWhite, theme);
+    }
+
     private static void DrawCellBorders(
         List<PdfDrawOp> ops,
         CellStyle style,

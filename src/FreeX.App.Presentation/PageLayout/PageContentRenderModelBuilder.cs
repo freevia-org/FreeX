@@ -566,7 +566,7 @@ public static class PageContentRenderModelBuilder
                 var borders = ApplyConditionalBorderDelta(ResolveBorders(style, theme), cfResult.Style, theme);
                 var borderSegments = merge is { } outline
                     ? BuildMergedBorderSegments(workbook, sheet, outline, conditionalFormats, measurement,
-                        pageRows, pageColumns, rowIndex, colIndex, gridLeft, gridTop)
+                        pageRows, pageColumns, rowIndex, colIndex, gridLeft, gridTop, sheet.IsRightToLeft)
                     : null;
                 if (sheet.IsRightToLeft && borderSegments is not null)
                 {
@@ -707,7 +707,7 @@ public static class PageContentRenderModelBuilder
     private static IReadOnlyList<PageCellBorderSegment> BuildMergedBorderSegments(
         Workbook workbook, Sheet sheet, GridRange merge, ConditionalFormatRenderEvaluator conditionalFormats,
         PrintGridMeasurement measurement, IReadOnlyList<uint> rows, IReadOnlyList<uint> columns,
-        int rowIndex, int colIndex, double gridLeft, double gridTop)
+        int rowIndex, int colIndex, double gridLeft, double gridTop, bool rightToLeft)
     {
         var segments = new List<PageCellBorderSegment>();
         var theme = workbook.Theme;
@@ -764,12 +764,16 @@ public static class PageContentRenderModelBuilder
             if (columns[colIndex] == merge.Start.Col)
             {
                 var x = gridLeft + measurement.ColumnOffset(colIndex);
-                Add(new(x, y), new(x, bottom), Edge(rows[r], columns[colIndex], s => s.BorderLeft, s => s.BorderLeft));
+                Add(new(x, y), new(x, bottom), rightToLeft
+                    ? Edge(rows[r], columns[colIndex], s => s.BorderRight, s => s.BorderRight)
+                    : Edge(rows[r], columns[colIndex], s => s.BorderLeft, s => s.BorderLeft));
             }
             if (columns[lastCol] == merge.End.Col)
             {
                 var right = gridLeft + measurement.ColumnOffset(lastCol) + measurement.ColumnWidthAt(lastCol);
-                Add(new(right, y), new(right, bottom), Edge(rows[r], columns[lastCol], s => s.BorderRight, s => s.BorderRight));
+                Add(new(right, y), new(right, bottom), rightToLeft
+                    ? Edge(rows[r], columns[lastCol], s => s.BorderLeft, s => s.BorderLeft)
+                    : Edge(rows[r], columns[lastCol], s => s.BorderRight, s => s.BorderRight));
             }
         }
 

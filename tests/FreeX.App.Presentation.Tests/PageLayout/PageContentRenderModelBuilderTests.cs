@@ -372,6 +372,31 @@ public sealed class PageContentRenderModelBuilderTests
     }
 
     [Fact]
+    public void Build_RtlMergedBordersUsePhysicalCellEdges()
+    {
+        var (workbook, sheet) = CreateWorkbook();
+        sheet.IsRightToLeft = true;
+        var anchor = new CellAddress(sheet.Id, 1, 1);
+        sheet.SetCell(anchor, new TextValue("Merged"));
+        sheet.AddMergedRegion(new GridRange(anchor, new CellAddress(sheet.Id, 1, 2)));
+        sheet.SetStyleOnly(1, 1, workbook.RegisterStyle(new CellStyle
+        {
+            BorderLeft = new CellBorder(BorderStyle.Thin, new CellColor(220, 0, 0)),
+            BorderRight = new CellBorder(BorderStyle.Thin, new CellColor(0, 0, 220))
+        }));
+        sheet.SetStyleOnly(1, 2, workbook.RegisterStyle(new CellStyle
+        {
+            BorderLeft = new CellBorder(BorderStyle.Thin, new CellColor(0, 220, 0)),
+            BorderRight = new CellBorder(BorderStyle.Thin, new CellColor(220, 220, 0))
+        }));
+        var block = BuildFirstPage(workbook, sheet)!.Cells.Single(c => c.Text == "Merged");
+        var edges = block.BorderSegments!;
+        edges.Should().HaveCount(2);
+        edges.Should().Contain(e => e.Start.X == block.Bounds.Right && e.Edge.Color == new PresentationRgb(0, 0, 220));
+        edges.Should().Contain(e => e.Start.X == block.Bounds.Left && e.Edge.Color == new PresentationRgb(0, 220, 0));
+    }
+
+    [Fact]
     public void Build_MergedBordersPreserveEachStyledPerimeterMember()
     {
         var (workbook, sheet) = CreateWorkbook();

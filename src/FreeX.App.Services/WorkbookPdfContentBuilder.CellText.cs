@@ -329,24 +329,5 @@ public static partial class WorkbookPdfContentBuilder
             return raw?.FormulaText is not null || _sheet.GetValue(row, column) is not BlankValue;
         }
 
-        /// <summary>
-        /// A copy of a merged cell's style that keeps only the border edges lying on the merged
-        /// area's outline -- Excel never prints borders inside a merged area.
-        /// </summary>
-        public static CellStyle OuterEdgesOnly(CellStyle style, GridRange merge, uint row, uint column)
-        {
-            var keepTop = row == merge.Start.Row;
-            var keepBottom = row == merge.End.Row;
-            var keepLeft = column == merge.Start.Col;
-            var keepRight = column == merge.End.Col;
-            if (keepTop && keepBottom && keepLeft && keepRight)
-                return style;
-            var copy = style.Clone();
-            if (!keepTop) copy.BorderTop = default;
-            if (!keepBottom) copy.BorderBottom = default;
-            if (!keepLeft) copy.BorderLeft = default;
-            if (!keepRight) copy.BorderRight = default;
-            return copy;
-        }
     }
 }
