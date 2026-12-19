@@ -1179,7 +1179,7 @@ public partial class MainWindow
                     ? "Paste"
                     : "Paste Special";
 
-                if (!TryExecuteRepeatableCommand(CreatePasteCommand, title, out _))
+                if (!TryExecuteRepeatableCommand(CreatePasteCommand, title, out var pasteOutcome))
                     return;
 
                 var preserveClipboardVisual = ClipboardPastePlanner.ShouldPreserveClipboardVisualAfterPaste(clip.IsCut);
@@ -1205,9 +1205,11 @@ public partial class MainWindow
                         expandToSelectedRange: expandPasteToSelectedRange);
                 }
 
-                _repeatPostAction = _ =>
+                _repeatPostAction = outcome =>
                 {
                     CompletePasteSelectionPreservingMultiArea();
+                    if (!outcome.IsNoOp)
+                        RecordCompletedCellPaste(clip.IsCut);
                     if (clip.IsCut)
                     {
                         _workbookClipboardSession.CompletePaste(clip);
@@ -1215,6 +1217,8 @@ public partial class MainWindow
                     }
                 };
                 CompletePasteSelectionPreservingMultiArea();
+                if (!pasteOutcome.IsNoOp)
+                    RecordCompletedCellPaste(clip.IsCut);
                 if (clip.IsCut)
                 {
                     _workbookClipboardSession.CompletePaste(clip);
@@ -1265,14 +1269,27 @@ public partial class MainWindow
                 options);
         }
 
-        if (!TryExecuteRepeatableCommand(CreateExternalPasteCommand, "Paste", out _))
+        if (!TryExecuteRepeatableCommand(CreateExternalPasteCommand, "Paste", out var externalPasteOutcome))
             return;
 
-        _repeatPostAction = _ => CompleteExternalPasteSelection(capturedRows, expandToSelectedRange: true);
+        _repeatPostAction = outcome =>
+        {
+            CompleteExternalPasteSelection(capturedRows, expandToSelectedRange: true);
+            if (!outcome.IsNoOp)
+                RecordCompletedCellPaste(clipboardCutMoveCompleted: false);
+        };
 
         CompleteExternalPasteSelection(capturedRows, expandToSelectedRange: true);
+        if (!externalPasteOutcome.IsNoOp)
+            RecordCompletedCellPaste(clipboardCutMoveCompleted: false);
         UpdateViewport();
         RefreshToolbar();
+    }
+
+    private void RecordCompletedCellPaste(bool clipboardCutMoveCompleted)
+    {
+        SynchronizeWorkbookSessionSelection();
+        _session.RecordCompletedPaste(clipboardCutMoveCompleted);
     }
 
     private string? TryGetClipboardText() => TryGetClipboardText(out _);
