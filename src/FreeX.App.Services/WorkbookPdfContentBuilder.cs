@@ -1695,8 +1695,10 @@ public static partial class WorkbookPdfContentBuilder
         var bottom = shape.EffectiveTextInsets.Bottom;
         var width = Math.Max(0, shape.Bounds.Width - left - right);
         var height = Math.Max(0, shape.Bounds.Height - top - bottom);
+        var defaultColor = FreeX.App.Presentation.DrawingUI.ShapeTextStyleResolver.DefaultTextColor(
+            shape.Appearance.Paint.HasFill ? shape.Appearance.Paint.Fill : null);
         var defaultFont = new PageTextFont(shape.DefaultTextFamily ?? shape.TextFont.FontFamily,
-            11 * (96d / 72) * shape.TextScale, false, false, new PresentationRgb(0, 0, 0));
+            11 * (96d / 72) * shape.TextScale, false, false, PresentationRgb.FromCellColor(defaultColor));
         var lines = ShapeRichTextLayout.Layout(paragraphs, defaultFont, shape.TextScale, width, shape.TextWrap, measurer);
         var totalHeight = lines.Sum(line => line.Height);
         var y = shape.Bounds.Top + top + (shape.TextVerticalAlignment switch

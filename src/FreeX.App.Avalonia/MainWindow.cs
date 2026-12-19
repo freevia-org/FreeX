@@ -6737,9 +6737,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         else
         {
             // Default: white on dark fill, black on light fill.
-            var fc = d.FillColor ?? new CellColor(0x5B, 0x9B, 0xD5);
-            var luminance = 0.299 * fc.R + 0.587 * fc.G + 0.114 * fc.B;
-            textBrush = luminance < 128 ? Brushes.White : Brushes.Black;
+            textBrush = Brush(ShapeTextStyleResolver.DefaultTextColor(d.FillColor));
         }
 
         // WordArt gradient text fill: override Foreground with a vertical LinearGradientBrush.
@@ -6777,8 +6775,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
 
         if (!d.IsWordArt && d.ShapeTextDocument is { } document && document.PlainText == d.ShapeText)
         {
-            var fill = d.FillColor ?? new CellColor(0x5B, 0x9B, 0xD5);
-            var defaultBrush = 0.299 * fill.R + 0.587 * fill.G + 0.114 * fill.B < 128 ? Brushes.White : Brushes.Black;
+            var defaultBrush = Brush(ShapeTextStyleResolver.DefaultTextColor(d.FillColor));
             return CreateShapeRichTextOverlay(document, d, theme, DefaultFontSizePt * PtToDip * zoomFactor, defaultBrush, zoomFactor,
                 new Thickness(leftInset, topInset, rightInset, bottomInset), vAlign);
         }

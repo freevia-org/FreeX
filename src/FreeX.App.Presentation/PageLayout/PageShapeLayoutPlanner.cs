@@ -137,7 +137,8 @@ public static class PageShapeLayoutPlanner
             var thickness = appearance.Outline.ThicknessDip * scaleRatio;
             if (!double.IsFinite(thickness)) continue;
             appearance = appearance with { Outline = appearance.Outline with { ThicknessDip = thickness } };
-            var textColor = shape.ResolveShapeTextColor(theme) ?? new CellColor(0, 0, 0);
+            var textColor = shape.ResolveShapeTextColor(theme) ?? ShapeTextStyleResolver.DefaultTextColor(
+                shape.ResolveFillColor(theme, DrawingShapeModel.ResolveDefaultFillColor(theme)));
             var fontSize = double.IsFinite(shape.ShapeTextFontSizePoints) && shape.ShapeTextFontSizePoints > 0
                 ? shape.ShapeTextFontSizePoints * (96.0 / 72.0) : PageContentRenderModelBuilder.PrintFontSize;
             if (!double.IsFinite(fontSize * scaleRatio)) continue;
