@@ -1,0 +1,8 @@
+[
+ {"name":"cf-duplicate-values-keytip","area":"Home/Styles","seed":{"Sheet1":{"A1":"Pear","A2":"Apple","A3":"Pear","A4":"Fig","A5":"Fig"}},"steps":[{"select":"A1:A5"},{"keyTips":"H L H D"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":700},{"select":"C1"}]},
+ {"name":"cf-above-average-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H L T A"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]},
+ {"name":"cf-bottom-10-percent-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"D2:D4"},{"keyTips":"H L T O"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]},
+ {"name":"cf-greater-than-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H L H G"},{"wait":1200,"shot":"dialog"},{"keys":"^a"},{"type":"5"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]},
+ {"name":"cf-clear-selected-cells-rules","area":"Home/Styles","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H L T T"},{"wait":1200},{"keys":"{ENTER}"},{"wait":700},{"select":"B2:B4"},{"keyTips":"H L C S"},{"wait":700},{"select":"F1"}]},
+ {"name":"cf-below-average-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"C2:C4"},{"keyTips":"H L T V"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]}
+]
