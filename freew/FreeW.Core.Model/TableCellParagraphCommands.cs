@@ -80,11 +80,20 @@ public sealed class SplitTableCellParagraphCommand(
     }
 
     private bool TryGetCell(TextDocument document, out TableCell cell, out int index)
+        => RecursiveTableCellAddress.TryGetCell(document, blockIndex, address, out _, out cell, out index);
+}
+
+internal static class RecursiveTableCellAddress
+{
+    public static bool TryGetCell(TextDocument document, int blockIndex, TableParagraphAddress address,
+        out Table table, out TableCell cell, out int index)
     {
+        table = null!;
         cell = null!;
         index = 0;
-        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table table)
+        if (blockIndex < 0 || blockIndex >= document.Blocks.Count || document.Blocks[blockIndex] is not Table root)
             return false;
+        table = root;
         var current = address;
         while (true)
         {
@@ -104,6 +113,34 @@ public sealed class SplitTableCellParagraphCommand(
             return current.NestedTableIndex is null && current.NestedParagraph is null
                 && index >= 0 && index < cell.Paragraphs.Count;
         }
+    }
+}
+
+/// <summary>Appends a row to the table containing a recursively addressed cell.</summary>
+public sealed class AppendNestedTableRowCommand(int blockIndex, TableParagraphAddress address) : IDocumentCommand
+{
+    private Table? _table;
+    private TableRow? _row;
+    public string Label => "Insert Row";
+
+    public bool HasEffect(IDocumentCommandContext context) =>
+        RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out _, out _);
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out var table, out _, out _))
+            return;
+        _table = table;
+        _row = InsertTableRowCommand.CreateRow(table, table.Rows.Count, context);
+        table.Rows.Add(_row);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_table is not null && _row is not null)
+            _table.Rows.Remove(_row);
+        _table = null;
+        _row = null;
     }
 }
 

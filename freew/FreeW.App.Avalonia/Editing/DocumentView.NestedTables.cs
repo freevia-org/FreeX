@@ -229,6 +229,58 @@ public sealed partial class DocumentView
             ? right.NestedParagraph is { } other && SameNestedCell(child, other)
             : right.NestedParagraph is null);
 
+    private static TableParagraphAddress WithNestedCell(TableParagraphAddress address, int row, int cell) =>
+        address.NestedParagraph is { } child
+            ? address with { NestedParagraph = WithNestedCell(child, row, cell) }
+            : new TableParagraphAddress(row, cell, 0);
+
+    private Table? ResolveNestedTable(NestedCaretStop caret)
+    {
+        if (ResolveNestedParagraph(caret) is null || _doc.Blocks[caret.Block] is not Table table)
+            return null;
+        var address = caret.Address;
+        while (address.NestedParagraph is { } child && address.NestedTableIndex is { } nested)
+        {
+            table = table.Rows[address.RowIndex].Cells[address.CellIndex].NestedTables[nested];
+            address = child;
+        }
+        return table;
+    }
+
+    private void NavigateNestedTab(NestedCaretStop caret, Paragraph paragraph, bool forward)
+    {
+        if (ResolveNestedTable(caret) is not { } table)
+            return;
+        var leaf = caret.Address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        var cells = table.Rows.SelectMany((row, rowIndex) => TableGridProjection.ProjectRow(row)
+            .Where(item => item.Cell.VerticalMerge != VerticalMergeState.Continue && item.Cell.Paragraphs.Count > 0)
+            .Select(item => (Row: rowIndex, Cell: item.CellIndex))).ToList();
+        var current = cells.IndexOf((leaf.RowIndex, leaf.CellIndex));
+        if (current < 0)
+            return;
+        var next = current + (forward ? 1 : -1);
+        if (next == cells.Count && forward && IsEditable(paragraph))
+        {
+            _bus.Execute(new AppendNestedTableRowCommand(caret.Block, caret.Address));
+            cells = table.Rows.SelectMany((row, rowIndex) => TableGridProjection.ProjectRow(row)
+                .Where(item => item.Cell.VerticalMerge != VerticalMergeState.Continue && item.Cell.Paragraphs.Count > 0)
+                .Select(item => (Row: rowIndex, Cell: item.CellIndex))).ToList();
+        }
+        if (next < 0 || next >= cells.Count)
+            return;
+        var target = cells[next];
+        var targetParagraph = table.Rows[target.Row].Cells[target.Cell].Paragraphs[0];
+        var address = WithNestedCell(caret.Address, target.Row, target.Cell);
+        _nestedCaret = _nestedCaretStops.FirstOrDefault(stop => stop.Block == caret.Block
+            && stop.Address == address && stop.Offset == 0 && ReferenceEquals(stop.Paragraph, targetParagraph))
+            ?? caret with { Address = address, Paragraph = targetParagraph, Offset = 0 };
+        _nestedAnchor = 0;
+        _nestedPendingFormat = null;
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+    }
+
     private void MoveNestedVertically(NestedCaretStop caret, int direction, bool extend)
     {
         if (FindNestedCaretStop(caret) is not { } current)
@@ -428,6 +480,13 @@ public sealed partial class DocumentView
         }
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
+        if (e.Key == Key.Tab && !ctrl)
+        {
+            _nestedPreferredX = null;
+            NavigateNestedTab(caret, paragraph, !shift);
+            e.Handled = true;
+            return true;
+        }
         if (e.Key is Key.Up or Key.Down && !ctrl)
         {
             MoveNestedVertically(caret, e.Key == Key.Up ? -1 : 1, shift);
