@@ -97,6 +97,9 @@ public readonly record struct PrintPreviewPaintInstruction(
     public bool CellRangeSnapshotIsRightToLeft { get; init; }
     /// <summary>Dash lengths relative to the stroke thickness.</summary>
     public IReadOnlyList<double>? StrokeDash { get; init; }
+    public CellGradientMaterializationPlan? CellFillGradient { get; init; }
+    public CellFillMaterializationPlan? CellFillPattern { get; init; }
+    public double CellFillPatternScale { get; init; }
     public bool DataBarGradient { get; init; }
     public bool DataBarIsNegative { get; init; }
     public bool DataBarIsRightToLeft { get; init; }
@@ -353,8 +356,12 @@ public static class PrintPreviewInstructionBuilder
         // 3. Cell fills.
         foreach (var cell in layout.Cells)
         {
-            if (cell.Fill is { } fill)
+            if (cell.FillGradient is { } gradient)
+                instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, null) with { CellFillGradient = gradient });
+            else if (cell.Fill is { } fill)
                 instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, fill));
+            if (cell.FillPattern is { Pattern.Kind: not CellFillPatternPlanKind.None } pattern)
+                AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale);
         }
 
         // 3b. Data-bar / icon-set conditional-format overlays, painted over the cell fill and under
@@ -742,6 +749,26 @@ public static class PrintPreviewInstructionBuilder
                 instructions[i] = item with { X1 = a.X, Y1 = a.Y, X2 = b.X, Y2 = b.Y };
             }
         }
+    }
+
+    private static void AddCellFillPattern(List<PrintPreviewPaintInstruction> instructions, LayoutRect bounds,
+        PresentationRgb? background, CellFillMaterializationPlan fill, double scale)
+    {
+        if (fill.PatternColor is not { } foreground || bounds.Width <= 0 || bounds.Height <= 0 || scale <= 0)
+            return;
+        if (fill.Pattern.Kind == CellFillPatternPlanKind.Opacity)
+        {
+            var back = background is { } color ? new CellColor(color.R, color.G, color.B) : CellColor.White;
+            instructions.Add(PrintPreviewPaintInstruction.Rectangle(bounds,
+                PresentationRgb.FromCellColor(CellFillPatternPlanner.Blend(back, foreground, fill.Pattern.Opacity))));
+            return;
+        }
+
+        instructions.Add(PrintPreviewPaintInstruction.Rectangle(bounds, null) with
+        {
+            CellFillPattern = fill,
+            CellFillPatternScale = scale
+        });
     }
 
     private static void AddDataBar(List<PrintPreviewPaintInstruction> instructions, DataBarLayout dataBar, LayoutRect bounds)

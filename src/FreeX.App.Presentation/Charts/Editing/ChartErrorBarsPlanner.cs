@@ -162,8 +162,11 @@ public static class ChartErrorBarsPlanner
             chart.ErrorBarValue,
             chart.ErrorBarEndCaps) with
         {
-            Ranges = new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,
-                chart.ErrorBarPlusRangeCacheXml, chart.ErrorBarMinusRangeCacheXml)
+            Ranges = chart.ErrorBarPlusRangeFormula is null && chart.ErrorBarMinusRangeFormula is null &&
+                chart.ErrorBarPlusRangeCacheXml is null && chart.ErrorBarMinusRangeCacheXml is null
+                ? null
+                : new(chart.ErrorBarPlusRangeFormula, chart.ErrorBarMinusRangeFormula,
+                    chart.ErrorBarPlusRangeCacheXml, chart.ErrorBarMinusRangeCacheXml)
         });
 
     /// <summary>

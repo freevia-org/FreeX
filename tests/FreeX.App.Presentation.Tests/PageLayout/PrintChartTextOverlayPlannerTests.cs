@@ -182,6 +182,40 @@ public sealed class PrintChartTextOverlayPlannerTests
 
     [Theory]
     [InlineData(ChartType.Pie)]
+    [InlineData(ChartType.ThreeDPie)]
+    [InlineData(ChartType.Doughnut)]
+    public void Build_PieLabelsUseAvailableChartSpaceAndCenterTheCompleteText(ChartType chartType)
+    {
+        var chart = new ChartModel
+        {
+            Type = chartType,
+            DataRange = Range(30, 30, 33, 31),
+            ShowLegend = true,
+            LegendPosition = ChartLegendPosition.Right,
+            ShowDataLabels = true,
+            ShowDataLabelCategoryName = true,
+            ShowDataLabelValue = true,
+            ShowDataLabelPercentage = true
+        };
+
+        IReadOnlyList<PrintChartTextOverlayPlan> Plan(double characterWidth) =>
+            PrintChartTextOverlayPlanner.Build(
+                chart, WorkbookTheme.Office, new LayoutRect(24, 24, 800, 480),
+                ChartDataCellsFor(chartType), new Dictionary<(uint Row, uint Col), DisplayCell>(),
+                (text, _) => new(text.Length * characterWidth, text.Length * characterWidth), dataSheet: null);
+
+        const string label = "PDF pie Jan, 8, 24%";
+        var narrow = Plan(1).Single(overlay => overlay.Text == label);
+        var wide = Plan(12).Single(overlay => overlay.Text == label);
+        wide.Role.Should().Be(PrintChartTextOverlayRole.DataLabel);
+        (wide.X + label.Length * 12 / 2.0).Should().BeApproximately(narrow.X + label.Length / 2.0, 0.001);
+
+        chart.ShowDataLabelValue = false;
+        Plan(12).Should().Contain(overlay => overlay.Text == "PDF pie Jan, 24%" && overlay.Role == PrintChartTextOverlayRole.DataLabel);
+    }
+
+    [Theory]
+    [InlineData(ChartType.Pie)]
     [InlineData(ChartType.Column)]
     public void Build_DataLabelsRespectSeriesAndPointOverrides(ChartType type)
     {

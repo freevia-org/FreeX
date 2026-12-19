@@ -190,6 +190,7 @@ public partial class ColorPickerDialog : Window
         AutomationProperties.SetHelpText(button, UiText.Get("ColorPicker_SwatchHelpText"));
         AutomationProperties.SetItemStatus(button, NotSelectedItemStatus);
         button.Click += SwatchButton_Click;
+        button.PreviewKeyDown += SwatchButton_PreviewKeyDown;
         _initialFocusButton ??= button;
         // A color can appear in more than one palette (for example standard red also appears in
         // the custom spectrum). Keep the first visible match selected during construction instead
@@ -204,8 +205,18 @@ public partial class ColorPickerDialog : Window
             ? UiText.Format("ColorPicker_ColorSwatchAutomationName", swatch.Hex)
             : UiText.Format("ColorPicker_GroupSwatchAutomationName", groupName, swatch.Hex);
 
+    /// <summary>Starts keyboard focus on the No Color button (Font Color's Automatic), as Excel does.</summary>
+    public bool FocusNoColorButtonFirst { get; init; }
+
     private void FocusInitialKeyboardTarget()
     {
+        if (FocusNoColorButtonFirst && AllowNoColor)
+        {
+            NoColorButton.Focus();
+            Keyboard.Focus(NoColorButton);
+            return;
+        }
+
         _initialFocusButton?.Focus();
         if (_initialFocusButton is not null)
             Keyboard.Focus(_initialFocusButton);
@@ -222,6 +233,18 @@ public partial class ColorPickerDialog : Window
                 updateSwatchSelection: false,
                 themeColor: swatch.ThemeColor);
         }
+    }
+
+    // Excel's color galleries apply the focused swatch on Enter and close, so Alt H H, Enter fills
+    // with the first swatch. Space still only selects it, leaving OK to confirm.
+    private void SwatchButton_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if (e.Key != Key.Enter || Keyboard.Modifiers != ModifierKeys.None)
+            return;
+
+        e.Handled = true;
+        SwatchButton_Click(sender, e);
+        OkButton_Click(sender, e);
     }
 
     private const string SelectedItemStatus = "Selected";

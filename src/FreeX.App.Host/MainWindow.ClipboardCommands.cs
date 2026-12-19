@@ -1485,6 +1485,8 @@ public partial class MainWindow
             choice = KeyboardInsertDeleteDialogChoice.EntireRow;
         else if (SelectionRangeService.IsWholeColumnSelection(clip.SourceRange))
             choice = KeyboardInsertDeleteDialogChoice.EntireColumn;
+        else if (clip.IsCut && KeyboardInsertDeletePlanner.PlanInsertCutCells(clip.SourceRange, ExpandToClipboardShape(range, clip.SourceRange)) is { } cutChoice)
+            choice = cutChoice;
         else if (!TryShowCellShiftDialog(CellShiftDialogMode.Insert, out choice))
             return;
 
@@ -1527,6 +1529,13 @@ public partial class MainWindow
         UpdateViewport();
         RefreshToolbar();
     }
+
+    /// <summary>The area a paste of <paramref name="source"/> fills when anchored at <paramref name="destination"/>'s first cell.</summary>
+    private static GridRange ExpandToClipboardShape(GridRange destination, GridRange source) =>
+        new(destination.Start, new CellAddress(
+            destination.Start.Sheet,
+            Math.Min(CellAddress.MaxRow, destination.Start.Row + source.RowCount - 1),
+            Math.Min(CellAddress.MaxCol, destination.Start.Col + source.ColCount - 1)));
 
     private void CompletePasteSelection(
         GridRange sourceRange,

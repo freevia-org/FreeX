@@ -95,7 +95,11 @@ public sealed partial class AdvancedFilterDialog : Window
             Foreground = SystemColors.GrayTextBrush,
             Margin = new Thickness(0, 10, 0, 0)
         });
-        content.Children.Add(DialogButtonRowFactory.Create(Accept, buttonWidth: 76, rowMargin: new Thickness(0, 14, 0, 0)));
+        // Excel's Advanced Filter OK and Cancel have no access keys: Alt+O is "Copy to another location".
+        var okButton = new Button { Content = ShellStrings.Current.CreateAutomationName(ShellStrings.Current.Ok), MinWidth = 76 };
+        okButton.Click += (_, _) => Accept();
+        var cancelButton = new Button { Content = ShellStrings.Current.CreateAutomationName(ShellStrings.Current.Cancel), MinWidth = 76 };
+        content.Children.Add(DialogButtonRowFactory.Create(okButton, cancelButton, new Thickness(0, 14, 0, 0)));
         Content = root;
         UpdateCopyToState();
         Loaded += (_, _) => FocusInitialKeyboardTarget();

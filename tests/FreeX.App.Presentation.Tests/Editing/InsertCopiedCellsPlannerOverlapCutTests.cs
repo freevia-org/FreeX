@@ -103,7 +103,7 @@ public sealed class InsertCopiedCellsPlannerOverlapCutTests
 
         var command = InsertCopiedCellsPlanner.CreateCommand(
             workbook, sheet.Id, source, cells, destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight, isCut: true);
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
 

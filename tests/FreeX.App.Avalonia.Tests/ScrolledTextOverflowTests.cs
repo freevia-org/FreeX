@@ -12,6 +12,41 @@ public sealed class ScrolledTextOverflowTests
     private static readonly HeadlessUnitTestSession Session =
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
 
+    [Fact]
+    public async Task TextOverflowCannotCrossVerticalSplitInEitherDirection()
+    {
+        await Session.Dispatch(() =>
+        {
+            var window = new MainWindow([]);
+            try
+            {
+                var sheet = window.Session.Workbook.AddSheet("SplitOverflow");
+                const string left = "Left pane text extending across the divider";
+                const string right = "Right aligned text extending across the divider";
+                var rightAddress = new CellAddress(sheet.Id, 2, 3);
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue(left));
+                sheet.SetCell(rightAddress, new TextValue(right));
+                sheet.GetCell(rightAddress)!.StyleId = window.Session.Workbook.RegisterStyle(
+                    new CellStyle { HorizontalAlignment = HorizontalAlignment.Right });
+                window.Session.SelectSheet(sheet.Id);
+                window.Session.SelectCell(new CellAddress(sheet.Id, 1, 3));
+                window.Session.UpdateViewportSize(120, 500);
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().Contain(left).And.Contain(right);
+
+                sheet.SplitColumn = 3;
+                sheet.ViewLeftCol = 3;
+                window.Session.UpdateViewportSize(121, 500);
+                window.Session.Viewport.SplitPanes.Should().NotBeNull();
+                OverflowTexts((Grid)window.RebuildSheetGridForTest()).Should().NotContain(left).And.NotContain(right);
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+        }, CancellationToken.None);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -1,0 +1,10 @@
+[
+ {"name":"repeat-f4-insert-row","area":"Grid/Repeat","seedPreset":"table","steps":[{"select":"A3"},{"keyTips":"H I R"},{"wait":600},{"select":"A6"},{"keys":"{F4}"},{"wait":600},{"select":"F1"}]},
+ {"name":"repeat-f4-delete-row","area":"Grid/Repeat","seedPreset":"table","steps":[{"select":"A2"},{"keyTips":"H D R"},{"wait":600},{"keys":"{F4}"},{"wait":600},{"select":"F1"}]},
+ {"name":"repeat-f4-bold","area":"Grid/Repeat","seedPreset":"table","steps":[{"select":"A2"},{"keys":"^b"},{"select":"A3"},{"keys":"{F4}"},{"wait":400},{"select":"F1"}]},
+ {"name":"repeat-f4-merge-center","area":"Grid/Repeat","seedPreset":"table","steps":[{"select":"F2:G2"},{"keyTips":"H M C"},{"wait":500},{"select":"F4:G4"},{"keys":"{F4}"},{"wait":500},{"select":"F1"}]},
+ {"name":"row-insert-shift-space-ctrl-plus","area":"Grid/Shortcuts","seedPreset":"table","steps":[{"select":"A3"},{"keys":"+ "},{"keys":"^+="},{"wait":600},{"select":"F1"}]},
+ {"name":"column-delete-ctrl-space-ctrl-minus","area":"Grid/Shortcuts","seedPreset":"table","steps":[{"select":"C2"},{"keys":"^ "},{"keys":"^-"},{"wait":600},{"select":"F1"}]},
+ {"name":"row-unhide-shortcut","area":"Grid/Shortcuts","seedPreset":"table","steps":[{"select":"A3"},{"keys":"^9"},{"select":"A2:A4"},{"keys":"^+9"},{"wait":500},{"select":"F1"}]},
+ {"name":"entry-alt-enter-wraps","area":"Grid/Entry","seedPreset":"table","steps":[{"select":"F2"},{"type":"first"},{"keys":"%{ENTER}"},{"type":"second"},{"keys":"{ENTER}"},{"wait":500},{"select":"A1"}]}
+]

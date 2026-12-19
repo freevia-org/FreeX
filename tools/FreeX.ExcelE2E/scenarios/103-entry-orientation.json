@@ -1,0 +1,6 @@
+[
+ {"name":"grid-alt-down-pick-list","area":"Grid/Entry","seed":{"Sheet1":{"A1":"Item","A2":"Pear","A3":"Apple"}},"steps":[{"select":"A4"},{"keys":"%{DOWN}"},{"wait":700,"shot":"list"},{"keys":"{DOWN}"},{"keys":"{ENTER}"},{"wait":500},{"select":"C1"}]},
+ {"name":"grid-edit-ctrl-delete-to-end","area":"Grid/Entry","seed":{"Sheet1":{"A1":"Pineapple"}},"steps":[{"select":"A1"},{"keys":"{F2}{HOME}{RIGHT}{RIGHT}{RIGHT}{RIGHT}"},{"keys":"^{DELETE}"},{"keys":"{ENTER}"},{"wait":400},{"select":"C1"}]},
+ {"name":"home-orientation-vertical-text","area":"Home/Alignment","seedPreset":"table","steps":[{"select":"A1:D1"},{"keyTips":"H F Q V"},{"wait":600},{"select":"F1"}]},
+ {"name":"home-orientation-rotate-up","area":"Home/Alignment","knownGaps":["Rotated-text row AutoFit uses Calibri advance widths, not GDI glyph measurement, so it can be up to 1 pt off Excel."],"seedPreset":"table","steps":[{"select":"A1:D1"},{"keyTips":"H F Q U"},{"wait":600},{"select":"F1"}]}
+]

@@ -1,0 +1,6 @@
+[
+ {"name":"cf-top-10-items-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H L T T"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]},
+ {"name":"cf-text-contains-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"A2:A4"},{"keyTips":"H L H T"},{"wait":1200,"shot":"dialog"},{"keys":"^a"},{"type":"Pear"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]},
+ {"name":"cf-between-keytip","area":"Home/Styles","seedPreset":"table","steps":[{"select":"B2:B4"},{"keyTips":"H L H B"},{"wait":1200,"shot":"dialog"},{"keys":"^a"},{"type":"4"},{"keys":"{TAB}^a"},{"type":"10"},{"keys":"{ENTER}"},{"wait":700},{"select":"F1"}]},
+ {"name":"review-new-threaded-comment","area":"Review/Comments","knownGaps":["Excel's threaded comment card does not take synthetic keyboard input, so Excel posts no comment in this run."],"seedPreset":"table","steps":[{"select":"B3"},{"keyTips":"R C"},{"wait":1500,"shot":"dialog"},{"type":"check qty"},{"keys":"^{ENTER}"},{"wait":1200},{"keys":"{ESC}"},{"wait":400},{"select":"F1"}]}
+]

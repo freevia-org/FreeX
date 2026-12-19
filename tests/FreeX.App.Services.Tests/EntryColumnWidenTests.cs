@@ -30,6 +30,30 @@ public sealed class EntryColumnWidenTests
             sheet.ColumnWidths.Should().NotContainKey(1u);
     }
 
+    [Theory]
+    [InlineData("123456789012", "1.23457E+11")]
+    [InlineData("0.000012345", "0.000012345")]
+    [InlineData("1234567.891", "1234567.891")]
+    [InlineData("12345678", null)]
+    public void TypedGeneralNumber_WidensADefaultColumnToItsElevenCharacterForm(string typed, string? shown)
+    {
+        // Excel shows up to 11 characters of a General number and widens a default-width column
+        // for them (the E2E run: 123456789012 shows as 1.23457E+11 in a column Excel widened).
+        var (session, sheet) = CreateSession();
+        using var culture = TestCultureScope.CurrentCulture("en-US");
+
+        session.CommitCellText(typed).Success.Should().BeTrue();
+
+        if (shown is null)
+        {
+            sheet.ColumnWidths.Should().NotContainKey(1u);
+            return;
+        }
+
+        sheet.ColumnWidths[1].Should().BeApproximately(11.14, 0.005);
+        FreeX.Core.Formula.NumberFormatter.Format(sheet.GetValue(1, 1), "General", 8).Should().Be(shown);
+    }
+
     [Fact]
     public void TypedFormattedNumber_LeavesAUserSizedColumnAlone_AndUndoRemovesTheWidening()
     {

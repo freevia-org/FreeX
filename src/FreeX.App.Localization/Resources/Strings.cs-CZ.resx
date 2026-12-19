@@ -7356,7 +7356,7 @@
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Nastavení</value>
+    <value>Nastavení</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7564,11 +7564,11 @@
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Vymazat</value>
+    <value>Vymazat</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Vyberte z buňky...</value>
+    <value>Vyberte z buňky...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

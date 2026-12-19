@@ -60,6 +60,15 @@ public sealed class AddSheetCommand : IWorkbookCommand, IWholeWorkbookRecalcComm
         }
         sheet.ResetViewStateToA1();
 
+        // Excel gives a new sheet the default printer's paper, which is what the workbook's
+        // other sheets normally carry. Sheet's own A4 default made Insert Sheet write A4 into
+        // a Letter workbook.
+        if (ctx.Workbook.Sheets.FirstOrDefault(other => !ReferenceEquals(other, sheet)) is { } template)
+        {
+            sheet.PaperSize = template.PaperSize;
+            sheet.PaperSizeCode = template.PaperSizeCode;
+        }
+
         // R83-io-vba-macro-5-1: Workbook.AddSheet/InsertSheet never assign a CodeName (it
         // defaults to null), so a sheet added to a macro-enabled workbook would otherwise be the
         // only worksheet with no sheetPr/@codeName at all -- an inconsistency real Excel's own

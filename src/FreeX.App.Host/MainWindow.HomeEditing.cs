@@ -301,11 +301,14 @@ public partial class MainWindow
             RefreshDvInputMessage();
             if (!_currentSheetId.Equals(previousSheetId))
                 RefreshSheetTabs();
+            // Excel pastes a waiting Format Painter onto the range Go To selects.
+            TryApplyFormatPainter(selectedRange);
             return;
         }
 
         SetActiveCell(dialog.SelectedAddress);
         EnsureCellVisible(dialog.SelectedAddress);
+        TryApplyFormatPainter(new GridRange(dialog.SelectedAddress, dialog.SelectedAddress));
     }
     private void FindGoToSpecialMenuItem_Click(object sender, RoutedEventArgs e)
     {

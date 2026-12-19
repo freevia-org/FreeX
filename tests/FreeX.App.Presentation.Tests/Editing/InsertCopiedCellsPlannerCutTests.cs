@@ -50,18 +50,20 @@ public sealed class InsertCopiedCellsPlannerCutTests
             source,
             cells,
             destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight,
+            KeyboardInsertDeleteDialogChoice.ShiftDown,
             isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
 
-        // Destination correctly received the cut values, and the bumped-out old C cells moved right.
+        // Destination correctly received the cut values, and the bumped-out old C cells moved down.
+        // (Cut cells inserted in other columns leave their old place blank; within the same
+        // columns or rows Excel closes the gap instead, see InsertCutCellsReorderExcelTests.)
         sheet.GetValue(c1).Should().Be(new NumberValue(10));
         sheet.GetValue(c2).Should().Be(new NumberValue(20));
         sheet.GetValue(c3).Should().Be(new NumberValue(30));
-        sheet.GetValue(new CellAddress(sheet.Id, 1, 4)).Should().Be(new TextValue("oldC1"));
-        sheet.GetValue(new CellAddress(sheet.Id, 2, 4)).Should().Be(new TextValue("oldC2"));
-        sheet.GetValue(new CellAddress(sheet.Id, 3, 4)).Should().Be(new TextValue("oldC3"));
+        sheet.GetValue(new CellAddress(sheet.Id, 4, 3)).Should().Be(new TextValue("oldC1"));
+        sheet.GetValue(new CellAddress(sheet.Id, 5, 3)).Should().Be(new TextValue("oldC2"));
+        sheet.GetValue(new CellAddress(sheet.Id, 6, 3)).Should().Be(new TextValue("oldC3"));
 
         // The bug: the source range must be cleared (data MOVED, not duplicated).
         sheet.GetValue(a1).Should().Be(BlankValue.Instance);
@@ -101,7 +103,7 @@ public sealed class InsertCopiedCellsPlannerCutTests
 
         var command = InsertCopiedCellsPlanner.CreateCommand(
             workbook, sheet.Id, source, cells, destination,
-            KeyboardInsertDeleteDialogChoice.ShiftRight, isCut: true);
+            KeyboardInsertDeleteDialogChoice.ShiftDown, isCut: true);
 
         command.Apply(ctx).Success.Should().BeTrue();
         command.Revert(ctx);

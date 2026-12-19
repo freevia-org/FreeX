@@ -158,6 +158,10 @@ internal sealed class Step
     /// <summary>Raw System.Windows.Forms.SendKeys syntax, for example "^b" or "{F2}".</summary>
     public string? Keys { get; set; }
 
+    /// <summary>Keys sent to Excel instead of <see cref="Keys"/>, where the two apps reach the same control differently
+    /// (for example a classic Excel dialog whose first control is a combo box that swallows Enter).</summary>
+    public string? ExcelKeys { get; set; }
+
     /// <summary>Literal text; SendKeys metacharacters are escaped. Use with keys "{ENTER}" to commit.</summary>
     public string? Type { get; set; }
 
@@ -182,6 +186,7 @@ internal sealed class Step
         if (RequireSelection is not null) sb.Append($" require selection {RequireSelection}");
         if (WaitForWindow is not null) sb.Append($" wait for window {WaitForWindow}");
         if (Keys is not null) sb.Append($"keys {Keys}");
+        if (ExcelKeys is not null) sb.Append($" (Excel: {ExcelKeys})");
         if (Type is not null) sb.Append($"type \"{Type}\"");
         if (KeyTips is not null) sb.Append($"keytips {KeyTips}");
         if (Dialog is not null) sb.Append($"dialog {Dialog}");

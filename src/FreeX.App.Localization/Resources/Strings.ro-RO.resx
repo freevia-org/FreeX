@@ -7366,7 +7366,7 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Setări</value>
+    <value>Setări</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Trimiteți rapoarte de blocare pentru această versiune de tester?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Clar</value>
+    <value>Clar</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Alegeți din celulă...</value>
+    <value>Alegeți din celulă...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

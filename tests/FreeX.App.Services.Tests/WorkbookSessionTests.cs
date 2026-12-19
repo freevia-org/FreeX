@@ -3710,6 +3710,54 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void PasteCommentsAndValidation_PreserveDisjointCopiedAreas()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        CellAddress At(uint row, uint col) => new(sheet.Id, row, col);
+        var a1 = At(1, 1);
+        var a2 = At(2, 1);
+        var a3 = At(3, 1);
+        var d1 = At(1, 4);
+        var d2 = At(2, 4);
+        var d3 = At(3, 4);
+        foreach (var address in new[] { a1, a2, a3 })
+        {
+            sheet.SetCell(address, new TextValue(address.ToString()));
+            sheet.Comments[address] = $"note {address.Row}";
+            sheet.DataValidations.Add(new DataValidation
+            {
+                AppliesTo = new GridRange(address, address),
+                Type = DvType.Custom,
+                Formula1 = "=TRUE",
+                ErrorTitle = $"rule {address.Row}"
+            });
+        }
+
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        var first = new GridRange(a1, a1);
+        session.SelectRanges(first, [first, new GridRange(a3, a3)]);
+        var clipboardText = session.CopySelectedRangeText();
+        session.SelectCell(d1);
+
+        session.PasteCommentsFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.Comments[d1].Should().Be("note 1");
+        sheet.Comments.Should().NotContainKey(d2);
+        sheet.Comments[d3].Should().Be("note 3");
+
+        session.SelectCell(d1);
+        session.PasteDataValidationFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(d1) && rule.ErrorTitle == "rule 1");
+        sheet.DataValidations.Should().NotContain(rule => rule.AppliesTo.Contains(d2));
+        sheet.DataValidations.Should().Contain(rule => rule.AppliesTo.Contains(d3) && rule.ErrorTitle == "rule 3");
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.DataValidations.Should().NotContain(rule => rule.AppliesTo.Contains(d1));
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.Comments.Should().NotContainKey(d1);
+    }
+
+    [Fact]
     public void PasteCommentsFromClipboardAtActiveCell_CopiesNotesAndThreadedCommentsPreservesSelectionAndUndo()
     {
         var workbook = CreateWorkbook();

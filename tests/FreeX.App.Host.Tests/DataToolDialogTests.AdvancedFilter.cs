@@ -241,11 +241,11 @@ public sealed partial class DataToolDialogTests
         var accessKeyLabels = new[]
         {
             "_Filter the list, in-place",
-            "_Copy to another location",
+            "C_opy to another location",
             "_List range:",
-            "Criteria _range:",
+            "_Criteria range:",
             "Copy _to:",
-            "_Unique records only"
+            "Unique _records only"
         };
 
         accessKeyLabels
@@ -409,7 +409,7 @@ public sealed partial class DataToolDialogTests
                 var inPlace = WpfTestTree.FindVisualDescendants<RadioButton>(dialog)
                     .Single(button => Equals(button.Content, "_Filter the list, in-place"));
                 var copyToAnotherLocation = WpfTestTree.FindVisualDescendants<RadioButton>(dialog)
-                    .Single(button => Equals(button.Content, "_Copy to another location"));
+                    .Single(button => Equals(button.Content, "C_opy to another location"));
 
                 copyToBox.IsEnabled.Should().BeFalse();
                 copyToPicker.IsEnabled.Should().BeFalse();
@@ -445,7 +445,7 @@ public sealed partial class DataToolDialogTests
                 var inPlace = WpfTestTree.FindVisualDescendants<RadioButton>(dialog)
                     .Single(button => Equals(button.Content, "_Filter the list, in-place"));
                 var copyToAnotherLocation = WpfTestTree.FindVisualDescendants<RadioButton>(dialog)
-                    .Single(button => Equals(button.Content, "_Copy to another location"));
+                    .Single(button => Equals(button.Content, "C_opy to another location"));
 
                 copyToLabel.IsEnabled.Should().BeFalse();
 

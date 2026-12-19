@@ -184,7 +184,7 @@
 
                     <Label Grid.Row="0" Grid.Column="0" Content="{local:Loc Key=PageSetup_PrintArea}" Target="{Binding ElementName=PrintAreaBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,8"/>
                     <TextBox x:Name="PrintAreaBox" Grid.Row="0" Grid.Column="1" Margin="0,0,6,8"/>
-                    <Button x:Name="PrintAreaPickerButton" Grid.Row="0" Grid.Column="2" Content="..." Width="24" Height="22" Margin="0,0,0,8"
+                    <Button x:Name="PrintAreaPickerButton" Grid.Row="0" Grid.Column="2" Content="..." IsTabStop="False" Width="24" Height="22" Margin="0,0,0,8"
                             Tag="PrintAreaBox" Click="RangePickerButton_Click"
                             ToolTip="{local:Loc Key=PageSetup_CollapseDialogAndSelectThePrintArea}"
                             AutomationProperties.Name="{local:Loc Key=PageSetup_SelectPrintArea}"
@@ -192,7 +192,7 @@
                             AutomationProperties.HelpText="{local:Loc Key=PageSetup_SelectPrintAreaHelpText}"/>
                     <Label Grid.Row="1" Grid.Column="0" Content="{local:Loc Key=PageSetup_RowsToRepeatAtTop}" Target="{Binding ElementName=RowsRepeatBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,8"/>
                     <TextBox x:Name="RowsRepeatBox" Grid.Row="1" Grid.Column="1" Margin="0,0,6,8"/>
-                    <Button x:Name="RowsRepeatPickerButton" Grid.Row="1" Grid.Column="2" Content="..." Width="24" Height="22" Margin="0,0,0,8"
+                    <Button x:Name="RowsRepeatPickerButton" Grid.Row="1" Grid.Column="2" Content="..." IsTabStop="False" Width="24" Height="22" Margin="0,0,0,8"
                             Tag="RowsRepeatBox" Click="RangePickerButton_Click"
                             ToolTip="{local:Loc Key=PageSetup_CollapseDialogAndSelectRowsToRepeatAtTop}"
                             AutomationProperties.Name="{local:Loc Key=PageSetup_SelectRowsToRepeat}"
@@ -200,7 +200,7 @@
                             AutomationProperties.HelpText="{local:Loc Key=PageSetup_SelectRowsToRepeatHelpText}"/>
                     <Label Grid.Row="2" Grid.Column="0" Content="{local:Loc Key=PageSetup_ColumnsToRepeatAtLeft}" Target="{Binding ElementName=ColumnsRepeatBox}" Padding="0" VerticalAlignment="Center" Margin="0,0,8,8"/>
                     <TextBox x:Name="ColumnsRepeatBox" Grid.Row="2" Grid.Column="1" Margin="0,0,6,8"/>
-                    <Button x:Name="ColumnsRepeatPickerButton" Grid.Row="2" Grid.Column="2" Content="..." Width="24" Height="22" Margin="0,0,0,8"
+                    <Button x:Name="ColumnsRepeatPickerButton" Grid.Row="2" Grid.Column="2" Content="..." IsTabStop="False" Width="24" Height="22" Margin="0,0,0,8"
                             Tag="ColumnsRepeatBox" Click="RangePickerButton_Click"
                             ToolTip="{local:Loc Key=PageSetup_CollapseDialogAndSelectColumnsToRepeatAtLeft}"
                             AutomationProperties.Name="{local:Loc Key=PageSetup_SelectColumnsToRepeat}"

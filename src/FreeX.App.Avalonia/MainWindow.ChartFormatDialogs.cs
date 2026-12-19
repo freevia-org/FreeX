@@ -28,28 +28,50 @@ namespace FreeX.App.Avalonia;
 /// </summary>
 public sealed partial class MainWindow
 {
+    // Ribbon adornment dialogs follow the selected series when the chart has an
+    // element selection. Selecting the chart itself retains chart-wide editing.
+    private int? SelectedChartAdornmentSeries()
+    {
+        if (_selectedDrawingObjectKind != SelectionPaneObjectKind.Chart ||
+            ChartWorkflowTargetPlanner.FindSelectedChart(_session.ActiveSheet, _selectedDrawingObjectId) is not { } chart ||
+            GetSelectedChartElement(chart) is not { Kind: ChartElementKind.Series or ChartElementKind.DataPoint
+                or ChartElementKind.DataLabels or ChartElementKind.Trendline or ChartElementKind.ErrorBars } element ||
+            element.SeriesIndex < 0 || element.SeriesIndex >= ChartTypeSupport.GetDataSeriesCount(chart))
+            return null;
+
+        return element.SeriesIndex;
+    }
+
     // ---- Data Labels (real, SetChartLayoutCommand via ChartDataLabelsPlanner) -------------------------
 
-    private async Task ShowChartDataLabelsDialog()
+    private Task ShowChartDataLabelsDialog() => ShowChartDataLabelsDialogForSeries(SelectedChartAdornmentSeries());
+
+    private async Task ShowChartDataLabelsDialogForSeries(int? seriesIndex)
     {
         if (_isOpening || _isSaving || !TryCommitPendingFormulaEdit())
             return;
         var command = ChartWorkflowCommandCatalog.FormatDataLabels;
         if (!TryGetSelectedChart(command, out var chart))
             return;
+        if (seriesIndex is { } target && (target < 0 || target >= ChartTypeSupport.GetDataSeriesCount(chart)))
+            return;
 
-        var current = ChartDataLabelsPlanner.Read(chart);
-        var result = await ShowChartDataLabelsDialogAsync(current);
+        var current = seriesIndex is { } index
+            ? ChartSeriesDataLabelsPlanner.Read(chart, index)
+            : ChartDataLabelsPlanner.Read(chart);
+        var result = await ShowChartDataLabelsDialogAsync(current, seriesIndex is not null);
         if (result is not { } edited)
             return;
 
         if (!IsCurrentChartTarget(chart))
             return;
 
-        ApplyChartLayout(command, chart, ChartDataLabelsPlanner.Plan(edited));
+        ApplyChartLayout(command, chart, seriesIndex is { } selected
+            ? ChartSeriesDataLabelsPlanner.Plan(chart, selected, edited)
+            : ChartDataLabelsPlanner.Plan(edited));
     }
 
-    private async Task<ChartDataLabelsInput?> ShowChartDataLabelsDialogAsync(ChartDataLabelsInput current)
+    private async Task<ChartDataLabelsInput?> ShowChartDataLabelsDialogAsync(ChartDataLabelsInput current, bool seriesScoped = false)
     {
         var state = ChartDataLabelsPlanner.Normalize(current);
 
@@ -92,6 +114,8 @@ public sealed partial class MainWindow
         var angleBox = MakeDescriptorNumberBox(
             ChartDataLabelsDialogFieldId.TextAngle,
             (state.Angle ?? 0).ToString(CultureInfo.InvariantCulture));
+        var angleLabel = MakeDescriptorLabel(ChartDataLabelsDialogFieldId.TextAngle);
+        calloutsCheck.IsVisible = angleLabel.IsVisible = angleBox.IsVisible = !seriesScoped;
 
         var dialog = NewChartDialog(UiText.Get("ChartDataLabels_Title"), "ChartDataLabelsDialog", showCheck);
 
@@ -184,7 +208,7 @@ public sealed partial class MainWindow
                 borderThicknessBox,
                 MakeDescriptorLabel(ChartDataLabelsDialogFieldId.FontSize),
                 fontSizeBox,
-                MakeDescriptorLabel(ChartDataLabelsDialogFieldId.TextAngle),
+                angleLabel,
                 angleBox,
             },
         });
@@ -912,7 +936,7 @@ public sealed partial class MainWindow
 
     // ---- Trendline (real, SetChartLayoutCommand via ChartTrendlinePlanner) ----------------------------
 
-    private Task ShowChartTrendlineDialog() => ShowChartTrendlineDialog(seriesIndex: null);
+    private Task ShowChartTrendlineDialog() => ShowChartTrendlineDialog(SelectedChartAdornmentSeries());
 
     /// <param name="seriesIndex">The series whose trendline the dialog edits (Excel trendlines are per series); null edits the chart-wide trendline.</param>
     private async Task ShowChartTrendlineDialog(int? seriesIndex)
@@ -1103,7 +1127,7 @@ public sealed partial class MainWindow
 
     // ---- Error Bars (real, SetChartLayoutCommand via ChartErrorBarsPlanner) ---------------------------
 
-    private Task ShowChartErrorBarsDialog() => ShowChartErrorBarsDialog(seriesIndex: null);
+    private Task ShowChartErrorBarsDialog() => ShowChartErrorBarsDialog(SelectedChartAdornmentSeries());
 
     /// <param name="seriesIndex">The series whose error bars the dialog edits (Excel error bars are per series); null edits the chart-wide error bars.</param>
     private async Task ShowChartErrorBarsDialog(int? seriesIndex)

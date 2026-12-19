@@ -48,6 +48,35 @@ public sealed class R91_AvaloniaChartPointMarkerOverrideTests
     private static ChartSeriesData Series(int index, string? name, params double?[] values) =>
         new() { SeriesIndex = index, Name = name, Values = values };
 
+    [Theory]
+    [InlineData(ChartType.Column, true, null, 1)]
+    [InlineData(ChartType.Scatter, false, null, 1)]
+    [InlineData(ChartType.Line, false, null, 2)]
+    [InlineData(ChartType.Column, true, 4.0, 4.0)]
+    public async Task MarkerBorderWidth_FollowsPlottedSeriesAndHonorsOverrides(
+        ChartType type, bool comboScatter, double? width, double expected)
+    {
+        await Session.Dispatch(() =>
+        {
+            var index = comboScatter ? 1 : 0;
+            var chart = new ChartModel
+            {
+                Type = type,
+                ShowLegend = false,
+                ComboScatterSeriesIndexes = comboScatter ? [1] : [],
+                SeriesFormats = [new ChartSeriesFormat(index, MarkerStyle: ChartMarkerStyle.Circle, StrokeThickness: width)],
+            };
+            var series = comboScatter
+                ? new[] { Series(0, "Columns", 1, 2), Series(1, "Scatter", 2, 3) }
+                : new[] { Series(0, "Values", 2, 3) };
+            var layout = ChartLayoutEngine.Layout(BuildRequest(chart, ["A", "B"], series));
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            var markers = canvas.Children.OfType<AvaloniaEllipse>().ToList();
+            markers.Should().HaveCount(2);
+            markers.Should().OnlyContain(marker => marker.StrokeThickness == expected);
+        }, CancellationToken.None);
+    }
+
     [Fact]
     public async Task PointMarkerOverride_StyleOverride_DrawsMarkerOnlyOnThatPoint()
     {

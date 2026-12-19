@@ -7344,7 +7344,7 @@
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Settings</value>
+    <value>Settings</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7552,11 +7552,11 @@
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Clear</value>
+    <value>Clear</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>Choose From _Cell...</value>
+    <value>Choose From Cell...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">
@@ -11484,10 +11484,10 @@
     <value>_Top row</value>
   </data>
   <data name="Consolidate_LeftColumn" xml:space="preserve">
-    <value>Left _column</value>
+    <value>_Left column</value>
   </data>
   <data name="Consolidate_CreateLinksToSourceData" xml:space="preserve">
-    <value>Create _links to source data</value>
+    <value>Create links to _source data</value>
   </data>
   <data name="Consolidate_Consolidate" xml:space="preserve">
     <value>Consolidate</value>
@@ -11502,10 +11502,10 @@
     <value>_Add</value>
   </data>
   <data name="Consolidate_AllReferences" xml:space="preserve">
-    <value>_All references:</value>
+    <value>All r_eferences:</value>
   </data>
   <data name="Consolidate_DestinationCell" xml:space="preserve">
-    <value>_Destination cell:</value>
+    <value>Desti_nation cell:</value>
   </data>
   <data name="Consolidate_UseLabelsIn" xml:space="preserve">
     <value>Use labels in:</value>
@@ -12219,7 +12219,7 @@
     <value>Filter the list in its current location.</value>
   </data>
   <data name="AdvancedFilter_CopyToAnotherLocation" xml:space="preserve">
-    <value>_Copy to another location</value>
+    <value>C_opy to another location</value>
   </data>
   <data name="AdvancedFilter_CopyToAnotherLocationAutomationName" xml:space="preserve">
     <value>Copy to another location</value>
@@ -12228,7 +12228,7 @@
     <value>Copy filtered records to the Copy to destination.</value>
   </data>
   <data name="AdvancedFilter_UniqueRecordsOnly" xml:space="preserve">
-    <value>_Unique records only</value>
+    <value>Unique _records only</value>
   </data>
   <data name="AdvancedFilter_UniqueRecordsOnlyAutomationName" xml:space="preserve">
     <value>Unique records only</value>
@@ -12276,7 +12276,7 @@
     <value>Select list range</value>
   </data>
   <data name="AdvancedFilter_CriteriaRange2" xml:space="preserve">
-    <value>Criteria _range:</value>
+    <value>_Criteria range:</value>
   </data>
   <data name="AdvancedFilter_SelectCriteriaRange" xml:space="preserve">
     <value>Select criteria range</value>

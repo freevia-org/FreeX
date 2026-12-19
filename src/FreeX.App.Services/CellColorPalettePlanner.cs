@@ -82,10 +82,11 @@ public static class CellColorPalettePlanner
         var activeTheme = theme ?? WorkbookTheme.Office;
         return new[]
         {
-            Column("Text/Background Dark 1", "#000000", "#7F7F7F", "#595959", "#3F3F3F", "#262626", "#0D0D0D"),
+            // Excel's gallery order: Background 1 (white) first, then Text 1, Background 2, Text 2.
             Column("Text/Background Light 1", "#FFFFFF", "#F2F2F2", "#D9D9D9", "#BFBFBF", "#A6A6A6", "#808080"),
-            Column("Text/Background Dark 2", "#44546A", "#D6DCE4", "#ADB9CA", "#8497B0", "#323E4F", "#222A35"),
+            Column("Text/Background Dark 1", "#000000", "#7F7F7F", "#595959", "#3F3F3F", "#262626", "#0D0D0D"),
             Column("Text/Background Light 2", "#E7E6E6", "#D0CECE", "#AEAAAA", "#757171", "#3A3838", "#171616"),
+            Column("Text/Background Dark 2", "#44546A", "#D6DCE4", "#ADB9CA", "#8497B0", "#323E4F", "#222A35"),
             ThemeAccentColumn("Accent 1", activeTheme, WorkbookThemeColorSlot.Accent1),
             ThemeAccentColumn("Accent 2", activeTheme, WorkbookThemeColorSlot.Accent2),
             ThemeAccentColumn("Accent 3", activeTheme, WorkbookThemeColorSlot.Accent3),

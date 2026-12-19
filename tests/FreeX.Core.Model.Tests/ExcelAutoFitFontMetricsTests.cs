@@ -16,6 +16,7 @@ public sealed class ExcelAutoFitFontMetricsTests
     [InlineData("Arial", 48, 60)]
     [InlineData("Aptos", 28, 37)]
     [InlineData("Aptos", 36, 47.5)]
+    [InlineData("Aptos Narrow", 24, 31)]
     [InlineData("Calibri", 16.25, 21.5)]
     public void SingleLine_UsesMeasuredFontHeight(string font, double size, double expectedPoints)
     {

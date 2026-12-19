@@ -355,6 +355,27 @@ public sealed class TextToColumnsApplyPlannerTests
     }
 
     [Fact]
+    public void BuildSheetPlans_FlagsOverflowInAnyGroupedSheetAndRow()
+    {
+        var workbook = new Workbook("test");
+        var first = workbook.AddSheet("First");
+        var second = workbook.AddSheet("Second");
+        var range = new GridRange(new CellAddress(first.Id, 1, 1), new CellAddress(first.Id, 2, 1));
+        first.SetCell(new CellAddress(first.Id, 1, 1), new TextValue("One"));
+        second.SetCell(new CellAddress(second.Id, 2, 1), new TextValue("Two,Three"));
+        var result = new TextToColumnsDialogResult(TextToColumnsDelimiterKind.Comma, ",",
+            Destination: new CellAddress(first.Id, 1, CellAddress.MaxCol));
+
+        var plans = TextToColumnsApplyPlanner.BuildSheetPlans(workbook, [first.Id, second.Id], range, result);
+        plans[0].ExceedsWorksheetBounds.Should().BeFalse();
+        plans[1].ExceedsWorksheetBounds.Should().BeTrue();
+
+        var bottom = result with { Destination = new CellAddress(first.Id, CellAddress.MaxRow, 1) };
+        TextToColumnsApplyPlanner.BuildSheetPlans(workbook, [second.Id], range, bottom)[0]
+            .ExceedsWorksheetBounds.Should().BeTrue();
+    }
+
+    [Fact]
     public void BuildSheetPlans_CreatesPerSheetGroupedPlans()
     {
         var workbook = new Workbook("test");
