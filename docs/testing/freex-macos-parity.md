@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Paste Special Comments and Validation preserve disjoint copied areas, excluding metadata in the gaps. Focused session checks passed 6/6, including undo. No WPF tests ran.
+
 The Combo Chart Series button toggles the selected series or data point’s series and preserves other line overlays. With the base series or no series selected, the existing cycle remains available. Focused planner checks passed 1/1 and shipping Avalonia checks passed 2/2 with undo, redo and XLSX reopen. No WPF tests ran.
 
 Worksheet linear and path gradients now render in print preview and PDF. Focused shared PDF, presentation, service and Avalonia checks passed 3/3, 2/2, 3/3 and 2/2. A PDF raster check verified the elliptical shading. Conditional fills and black-and-white printing suppress the gradient. No WPF tests ran.
