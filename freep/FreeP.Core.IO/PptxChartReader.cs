@@ -2105,7 +2105,7 @@ internal static class PptxChartReader
         bool showBubble  = ParseBoolAttr(dLblsEl.Element(C + "showBubbleSize"));
         bool? showLeader = dLblsEl.Element(C + "showLeaderLines") is { } leaderEl
             ? ParseBoolAttr(leaderEl)
-            : null;
+            : ChartPointLabelExtensions.ReadLeaderLines(dLblsEl);
         bool? deleted = dLblsEl.Element(C + "delete") is { } deleteEl
             ? ParseBoolAttr(deleteEl)
             : null;

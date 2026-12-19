@@ -2118,6 +2118,8 @@ internal static class PptxChartWriter
             el.Add(new XElement(C + "separator", labels.Separator));
         if (!isPoint && labels.ShowLeaderLines is { } showLeaderLines)
             el.Add(new XElement(C + "showLeaderLines", new XAttribute("val", BoolValue(showLeaderLines))));
+        if (isPoint && labels.ShowLeaderLines is { } pointLeaderLines)
+            el.Add(ChartPointLabelExtensions.WriteLeaderLines(pointLeaderLines));
 
         if (pointLabels is not null)
         {
