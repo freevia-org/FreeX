@@ -188,6 +188,14 @@ public static class ChartCommandWorkflowPlanner
             chart => ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex));
     }
 
+    public static ChartLayoutCommandPlan PlanDataLabelsForSeries(
+        SheetId sheetId, Sheet? sheet, Guid? selectedChartId, ChartWorkflowTargetPolicy targetPolicy,
+        ChartQuickCommand command, int seriesIndex, WorkbookTheme theme) =>
+        PlanLayoutCommand(sheetId, sheet, selectedChartId, targetPolicy,
+            chart => ChartQuickCommandPlanner.PlanDataLabelsForSeries(chart, command, seriesIndex, theme),
+            chart => ChartQuickCommandPlanner.IsSeriesDataLabelCommand(command) &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, seriesIndex));
+
     public static ChartLayoutCommandPlan PlanSecondaryAxisForSeries(
         SheetId sheetId, Sheet? sheet, Guid? selectedChartId,
         ChartWorkflowTargetPolicy targetPolicy, int seriesIndex) =>
