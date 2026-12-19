@@ -442,4 +442,32 @@ public sealed class AvaloniaChartTitleAndCommentCardLayoutTests
             window.Close();
         }, CancellationToken.None);
     }
+    [Fact]
+    public async Task TallSideLegend_RendersEveryLabelWithinItsBounds()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = true, LegendPosition = ChartLegendPosition.Right
+            };
+            var request = new ChartLayoutRequest
+            {
+                Chart = chart, Categories = ["Q1"],
+                Series = Enumerable.Range(0, 12).Select(i => new ChartSeriesData
+                    { SeriesIndex = i, Name = $"Series {i}", Values = [i + 1] }).ToArray(),
+                PlotArea = new PlotRect(0, 0, 400, 90), TextMeasurer = new AvaloniaTextMeasurer()
+            }.WithChartSize(400, 110);
+            var layout = ChartLayoutEngine.Layout(request);
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 110);
+            layout.Legend.Entries.Should().HaveCount(12);
+            foreach (var entry in layout.Legend.Entries)
+            {
+                var label = canvas.Children.OfType<TextBlock>().Single(t => t.Text == entry.Label);
+                Canvas.GetLeft(label).Should().BeInRange(layout.Legend.Bounds.Left, layout.Legend.Bounds.Right);
+                Canvas.GetTop(label).Should().BeInRange(layout.Legend.Bounds.Top, layout.Legend.Bounds.Bottom);
+            }
+        }, CancellationToken.None);
+    }
+
 }
