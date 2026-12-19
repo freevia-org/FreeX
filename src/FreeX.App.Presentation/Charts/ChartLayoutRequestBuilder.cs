@@ -413,13 +413,7 @@ public static class ChartLayoutRequestBuilder
             CategoryDatePositions = categoryDates,
             Series = series,
             SourcePointIndexes = sourcePointIndexes,
-            DataTableRows = chart.DataTable is null
-                ? null
-                : chart.Type is ChartType.Scatter or ChartType.Bubble
-                    ? ChartXYDataTablePlanner.Build(chart, series)
-                : chart.Type == ChartType.Stock
-                    ? series.Count > 0 ? ChartStockDataTablePlanner.Build(chart, series[0], categories) : []
-                    : BuildSeriesDataTableRows(chart, series, categories),
+            DataTableRows = chart.DataTable is null ? null : ChartDataTableRowsPlanner.Build(chart, series, categories),
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,
         };
@@ -509,12 +503,7 @@ public static class ChartLayoutRequestBuilder
                         .FirstOrDefault(values => values is { Count: > 0 })),
                 PlotArea = request.PlotArea, TextMeasurer = request.TextMeasurer,
                 SourcePointIndexes = request.SourcePointIndexes,
-                DataTableRows = chart.DataTable is null ? null
-                    : chart.Type is ChartType.Scatter or ChartType.Bubble
-                        ? ChartXYDataTablePlanner.Build(chart, request.Series)
-                    : chart.Type == ChartType.Stock
-                        ? request.Series.Count > 0 ? ChartStockDataTablePlanner.Build(chart, request.Series[0], labels) : []
-                        : BuildSeriesDataTableRows(chart, request.Series, labels)
+                DataTableRows = chart.DataTable is null ? null : ChartDataTableRowsPlanner.Build(chart, request.Series, labels)
             };
         }
     }
@@ -522,45 +511,6 @@ public static class ChartLayoutRequestBuilder
     private static double[]? CompleteDates(IReadOnlyList<double?>? dates) =>
         dates is { Count: > 0 } && dates.All(value => value is { } number && double.IsFinite(number))
             ? dates.Select(value => value!.Value).ToArray() : null;
-
-    private static IReadOnlyList<IReadOnlyList<string>> BuildSeriesDataTableRows(
-        ChartModel chart, IReadOnlyList<ChartSeriesData> series, IReadOnlyList<string> categories)
-    {
-        if (series.Count == 0)
-            return [];
-
-        // Use the plotted series and points so hidden or removed source columns cannot reappear
-        // in the table. Series indexes retain the chart's mapping after filtering.
-        var ordered = series.ToArray();
-        var headers = new List<string> { string.Empty };
-        foreach (var item in ordered)
-        {
-            var name = string.IsNullOrWhiteSpace(item.Name) ? $"Series {item.SeriesIndex + 1}" : item.Name;
-            headers.Add(chart.DataTable?.ShowLegendKeys == true ? $"* {name}" : name);
-        }
-
-        var rows = new List<IReadOnlyList<string>> { headers };
-        var pointCount = ordered.Max(item => item.Values.Count);
-        for (var point = 0; point < pointCount; point++)
-        {
-            var row = new List<string> { ChartDataLabelTextPlanner.GetCategory(categories, point) };
-            foreach (var item in ordered)
-            {
-                var secondary = ChartRenderPolicyPlanner.UsesSecondaryAxis(chart, item.SeriesIndex);
-                var horizontal = chart.Type is ChartType.Bar or ChartType.StackedBar or ChartType.PercentStackedBar or ChartType.ThreeDBar;
-                var format = secondary ? chart.SecondaryAxisNumberFormat : horizontal ? chart.XAxisNumberFormat : chart.YAxisNumberFormat;
-                var formatCode = secondary ? chart.SecondaryAxisNumberFormatCode : horizontal ? chart.XAxisNumberFormatCode : chart.YAxisNumberFormatCode;
-                var value = item.DisplayValues is { } display && point < display.Count
-                    ? display[point]
-                    : point < item.Values.Count && item.Values[point] is { } number && double.IsFinite(number)
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(format, number, formatCode)
-                        : string.Empty;
-                row.Add(value);
-            }
-            rows.Add(row);
-        }
-        return rows;
-    }
 
     private static ChartModel RemapPointFormats(ChartModel chart, IReadOnlyList<int> visiblePoints)
     {
@@ -758,9 +708,7 @@ public static class ChartLayoutRequestBuilder
             Chart = chart,
             Categories = usesXValCache ? [] : categories,
             Series = series,
-            DataTableRows = chart.DataTable is null ? null
-                : usesXValCache ? ChartXYDataTablePlanner.Build(chart, series)
-                : BuildSeriesDataTableRows(chart, series, categories),
+            DataTableRows = chart.DataTable is null ? null : ChartDataTableRowsPlanner.Build(chart, series, categories),
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,
         };

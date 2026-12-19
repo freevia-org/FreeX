@@ -672,12 +672,15 @@ public sealed partial class MainWindow
     private AvaloniaCanvas CreatePictureCropSelectionAdorner(
         double width,
         double height,
-        PictureCropRatios crop)
+        PictureCropRatios crop,
+        double rotationDegrees,
+        bool flipHorizontal,
+        bool flipVertical)
     {
         var layer = new AvaloniaCanvas
         {
             Background = Brushes.Transparent,
-            IsHitTestVisible = false,
+            IsHitTestVisible = true,
         };
 
         var objectRect = new LayoutRect(
@@ -752,6 +755,18 @@ public sealed partial class MainWindow
 
         layer.Width = objectRect.Width + DrawingObjectSelectionHorizontalPadding * 2;
         layer.Height = objectRect.Height + DrawingObjectSelectionTopPadding + DrawingObjectSelectionBottomPadding;
+        layer.RenderTransformOrigin = new RelativePoint(
+            objectRect.Center.X / layer.Width, objectRect.Center.Y / layer.Height, RelativeUnit.Relative);
+        if (flipHorizontal || flipVertical)
+        {
+            var transform = new TransformGroup();
+            transform.Children.Add(new ScaleTransform(flipHorizontal ? -1 : 1, flipVertical ? -1 : 1));
+            if (Math.Abs(rotationDegrees % 360) > 0.0001)
+                transform.Children.Add(new RotateTransform(rotationDegrees));
+            layer.RenderTransform = transform;
+        }
+        else if (Math.Abs(rotationDegrees % 360) > 0.0001)
+            layer.RenderTransform = new RotateTransform(rotationDegrees);
         return layer;
     }
 
@@ -841,7 +856,10 @@ public sealed partial class MainWindow
 
         var localPoint = args.GetCurrentPoint(container).Position;
         var pictureRect = DrawingObjectObjectRect(surface);
-        var handle = PictureCropPlanner.HitTestHandle(new LayoutPoint(localPoint.X, localPoint.Y), pictureRect);
+        var bounds = renderPlan.Bounds;
+        var sourcePoint = PictureCropPlanner.ToPictureLocalPoint(new LayoutPoint(localPoint.X, localPoint.Y),
+            pictureRect, bounds.RotationDegrees, bounds.FlipHorizontal, bounds.FlipVertical);
+        var handle = PictureCropPlanner.HitTestHandle(sourcePoint, pictureRect);
         if (handle == PictureCropHandle.None)
             return false;
 
@@ -882,12 +900,12 @@ public sealed partial class MainWindow
                 if (container.Parent is AvaloniaCanvas canvas)
                 {
                     var point = args.GetCurrentPoint(canvas).Position;
+                    var pictureBounds = session.RenderPlan.Bounds;
+                    var delta = PictureCropPlanner.ToPictureLocalDelta(
+                        new LayoutPoint(point.X - session.StartPointerInCanvas.X, point.Y - session.StartPointerInCanvas.Y),
+                        pictureBounds.RotationDegrees, pictureBounds.FlipHorizontal, pictureBounds.FlipVertical);
                     var crop = PictureCropPlanner.CalculateCrop(
-                        session.Handle,
-                        session.StartCrop,
-                        session.PictureRect,
-                        session.StartPointerInCanvas,
-                        new LayoutPoint(point.X, point.Y));
+                        session.Handle, session.StartCrop, session.PictureRect, new LayoutPoint(0, 0), delta);
                     session.CurrentCrop = crop;
                     session.Moved = true;
                     UpdatePictureCropPreview(session);
@@ -899,9 +917,11 @@ public sealed partial class MainWindow
             }
 
             var localPoint = args.GetCurrentPoint(container).Position;
-            var handle = PictureCropPlanner.HitTestHandle(
-                new LayoutPoint(localPoint.X, localPoint.Y),
-                DrawingObjectObjectRect(surface));
+            var pictureRect = DrawingObjectObjectRect(surface);
+            var bounds = renderPlan.Bounds;
+            var sourcePoint = PictureCropPlanner.ToPictureLocalPoint(new LayoutPoint(localPoint.X, localPoint.Y),
+                pictureRect, bounds.RotationDegrees, bounds.FlipHorizontal, bounds.FlipVertical);
+            var handle = PictureCropPlanner.HitTestHandle(sourcePoint, pictureRect);
             container.Cursor = PictureCropCursor(handle);
         };
         container.PointerExited += (_, _) =>
@@ -934,7 +954,8 @@ public sealed partial class MainWindow
             var replacement = CreatePictureCropSelectionAdorner(
                 session.PictureRect.Width,
                 session.PictureRect.Height,
-                crop);
+                crop, session.RenderPlan.Bounds.RotationDegrees,
+                session.RenderPlan.Bounds.FlipHorizontal, session.RenderPlan.Bounds.FlipVertical);
             var index = container.Children.IndexOf(previousAdorner);
             if (index >= 0)
             {

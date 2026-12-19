@@ -24,6 +24,67 @@ public sealed class DocumentViewPdfExportTests
         HeadlessUnitTestSession.GetOrStartForAssembly(typeof(FreeWHeadlessApp).Assembly);
 
     [Fact]
+    public Task BuildPdfContent_ExportsFractionGeometryInBodyAndNestedCells() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            var equation = new Equation([MathRun.Fraction("a", "b")]);
+            var body = new Paragraph();
+            body.Runs.Add(new Run("Before "));
+            body.Runs.Add(Run.FromEquation(equation));
+            body.Runs.Add(new Run(" after"));
+            document.Blocks.Add(body);
+
+            var inner = Table.Create(1, 1);
+            var cellParagraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            cellParagraph.Runs.Clear();
+            cellParagraph.Runs.Add(Run.FromEquation(new Equation([MathRun.Fraction("c", "d")])));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            document.Blocks.Add(outer);
+
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            var pdf = view.BuildPdfContent();
+            var ops = pdf.Pages.SelectMany(page => page.Ops).ToArray();
+            var text = ops.OfType<PdfText>().Select(op => op.Text).ToArray();
+            foreach (var part in new[] { "a", "b", "c", "d" })
+                text.Should().Contain(part);
+            text.Should().Contain("Before ");
+            text.Should().Contain(" after");
+            text.Should().NotContain(part => part.Contains('\uFFFC'));
+            ops.OfType<PdfLine>().Should().HaveCountGreaterThanOrEqualTo(2);
+            PortablePdfWriter.WriteToBytes(pdf).Should().StartWith(Encoding.ASCII.GetBytes("%PDF-"));
+        }, CancellationToken.None);
+
+    [Fact]
+    public Task BuildPdfContent_IncludesListLabelsAndNestedCellText() =>
+        Session.Dispatch(() =>
+        {
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(new Paragraph("List item")
+            {
+                Formatting = ParagraphFormatting.Default with { ListKind = ListKind.Number }
+            });
+            var inner = Table.Create(1, 1);
+            var paragraph = inner.Rows[0].Cells[0].Paragraphs[0];
+            paragraph.Runs.Clear();
+            paragraph.Runs.Add(new Run("Nested italic text", RunFormatting.Default with { Italic = true }));
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(inner);
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+
+            var text = view.BuildPdfContent().Pages.SelectMany(page => page.Ops).OfType<PdfText>().ToArray();
+            text.Should().Contain(op => op.Text == "1.");
+            string.Concat(text.Where(op => op.Face == PdfFontFace.Italic).Select(op => op.Text))
+                .Should().Contain("Nested italic text");
+        }, CancellationToken.None);
+
+    [Fact]
     public Task BuildPdfContent_IncludesHeaderFooterFootnoteAndSeparator() =>
         Session.Dispatch(() =>
         {
