@@ -403,6 +403,9 @@ public sealed class SetTimelineScrollPositionCommand(string timelineName, string
                 return outcome;
         }
 
+        if (string.Equals(timeline.ScrollPosition, position, StringComparison.Ordinal))
+            return new CommandOutcome(true, IsNoOp: true);
+
         _previousPosition = timeline.ScrollPosition;
         timeline.ScrollPosition = position;
         return new CommandOutcome(true);
