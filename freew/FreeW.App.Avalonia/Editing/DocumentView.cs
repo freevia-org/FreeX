@@ -4752,7 +4752,12 @@ public sealed partial class DocumentView : Control
         }
 
         foreach (var item in _noteItems)
-            AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+        {
+            if (item.EquationPlan is { } equationPlan)
+                AddEquation(item.X, item.Y, item.Fmt, equationPlan, null, new Rect(item.X, item.Y, 0, 0));
+            else
+                AddTextRegion(item.Text, item.Fmt, item.X, item.Y);
+        }
 
         foreach (var (x1Dip, x2Dip, yDip) in _noteSeparators)
         {
@@ -8846,28 +8851,28 @@ public sealed partial class DocumentView : Control
     private double LayoutNoteContent(string number, IReadOnlyList<Paragraph> content, double x, double y, double availWidth)
         => LayoutNoteContentCore(number, content, x, y, availWidth, emitItems: true);
 
-    private List<(string Text, RunFormatting Format)> NoteSpans(Paragraph paragraph)
+    private List<(string Text, RunFormatting Format, Equation? Equation)> NoteSpans(Paragraph paragraph)
     {
-        var spans = new List<(string, RunFormatting)>();
+        var spans = new List<(string, RunFormatting, Equation?)>();
         foreach (var run in paragraph.Runs)
         {
             if (DocumentNoteRegionPlanner.IsRunHidden(_doc, paragraph, run))
                 continue;
-            var text = DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
+            var text = run.Equation is not null ? "\uFFFC" : DocumentNoteRegionPlanner.ResolveRunDisplayText(run);
             if (text.Length == 0)
                 continue;
             var format = ResolveRunFmt(run, paragraph);
             if (run.Formatting.FontSizePt is null && format.FontSizePt == _doc.DefaultRun.FontSizePt)
                 format = format with { FontSizePt = NoteFontSizePt };
-            spans.Add((text, format));
+            spans.Add((text, format, run.Equation));
         }
         return spans;
     }
 
-    private static IEnumerable<(string Text, RunFormatting Format)> SliceNoteSpans(
-        IReadOnlyList<(string Text, RunFormatting Format)> spans, int start, int length)
+    private static IEnumerable<(string Text, RunFormatting Format, Equation? Equation)> SliceNoteSpans(
+        IReadOnlyList<(string Text, RunFormatting Format, Equation? Equation)> spans, int start, int length)
     {
-        foreach (var (text, format) in spans)
+        foreach (var (text, format, equation) in spans)
         {
             if (length <= 0)
                 yield break;
@@ -8877,7 +8882,7 @@ public sealed partial class DocumentView : Control
                 continue;
             }
             var count = Math.Min(length, text.Length - start);
-            yield return (text.Substring(start, count), format);
+            yield return (text.Substring(start, count), format, equation);
             length -= count;
             start = 0;
         }
@@ -8896,7 +8901,9 @@ public sealed partial class DocumentView : Control
         var lineH = Math.Max(1, Build("Ag", noteFmt).Height);
         foreach (var paragraph in content)
             foreach (var span in NoteSpans(paragraph))
-                lineH = Math.Max(lineH, Build("Ag", span.Format).Height);
+                lineH = Math.Max(lineH, span.Equation is { } equation
+                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Height
+                    : Build("Ag", span.Format).Height);
         var right = x + availWidth;
 
         void AddItem(string text, RunFormatting formatting, double itemX, double itemY)
@@ -8933,15 +8940,29 @@ public sealed partial class DocumentView : Control
 
             var spans = NoteSpans(para);
             var visibleText = string.Concat(spans.Select(span => span.Text));
+            double SpanWidth((string Text, RunFormatting Format, Equation? Equation) span) =>
+                span.Equation is { } equation
+                    ? MeasureEquationPlan(EquationVisualPlanner.Build(equation), span.Format).Width
+                    : Build(span.Text, span.Format).WidthIncludingTrailingWhitespace;
             double MeasureRange(int start, int length) => SliceNoteSpans(spans, start, length)
-                .Sum(span => Build(span.Text, span.Format).WidthIncludingTrailingWhitespace);
+                .Sum(SpanWidth);
             void AddRange(int start, int length, double itemX, double itemY, bool hyphen = false)
             {
                 RunFormatting lastFormat = noteFmt;
                 foreach (var span in SliceNoteSpans(spans, start, length))
                 {
-                    AddItem(span.Text, span.Format, itemX, itemY);
-                    itemX += Build(span.Text, span.Format).WidthIncludingTrailingWhitespace;
+                    if (span.Equation is { } equation)
+                    {
+                        if (emitItems)
+                            _noteItems.Add(new NoteRenderItem
+                            {
+                                EquationPlan = EquationVisualPlanner.Build(equation),
+                                Fmt = span.Format, X = itemX, Y = itemY,
+                            });
+                    }
+                    else
+                        AddItem(span.Text, span.Format, itemX, itemY);
+                    itemX += SpanWidth(span);
                     lastFormat = span.Format;
                 }
                 if (hyphen)
@@ -9093,7 +9114,8 @@ public sealed partial class DocumentView : Control
                 pg + 1,
                 _contentWidth,
                 firstBand,
-                continuationBand);
+                continuationBand,
+                atomicEquations: true);
 
             if (plan.Pages.Count == 0)
                 continue;
@@ -9393,13 +9415,13 @@ public sealed partial class DocumentView : Control
         var footerDistPt = _doc.Page.FooterDistancePt > 0 ? _doc.Page.FooterDistancePt : DefaultHfDistancePt;
         var footerDistDip = footerDistPt * PxPerPoint;
         var separatorWidth = Math.Min(DocumentNoteRegionPlanner.FootnoteSeparatorWidthDip, _contentWidth);
-        var sourceByNote = new Dictionary<int, (List<(string Text, RunFormatting Format)> Spans, int Offset)>();
+        var sourceByNote = new Dictionary<int, (List<(string Text, RunFormatting Format, Equation? Equation)> Spans, int Offset)>();
 
         Paragraph FragmentParagraph(DocumentFootnoteContinuationFragment fragment)
         {
             if (!sourceByNote.TryGetValue(fragment.NoteId, out var source))
             {
-                var normalized = new List<(string Text, RunFormatting Format)>();
+                var normalized = new List<(string Text, RunFormatting Format, Equation? Equation)>();
                 if (_doc.Footnotes.TryGetValue(fragment.NoteId, out var note))
                 {
                     var pendingSpace = false;
@@ -9417,10 +9439,10 @@ public sealed partial class DocumentView : Control
                                 }
                                 if (pendingSpace)
                                 {
-                                    normalized.Add((" ", span.Format));
+                                    normalized.Add((" ", span.Format, null));
                                     pendingSpace = false;
                                 }
-                                normalized.Add((ch.ToString(), span.Format));
+                                normalized.Add((ch.ToString(), span.Format, span.Equation));
                             }
                         }
                         pendingSpace = normalized.Count > 0;
@@ -9436,7 +9458,14 @@ public sealed partial class DocumentView : Control
                 // Coalesce adjacent characters before laying out the fragment.
                 foreach (var span in slices)
                 {
-                    if (paragraphResult.Runs.Count > 0 && paragraphResult.Runs[^1].Formatting == span.Format)
+                    if (span.Equation is { } equation)
+                    {
+                        var run = Run.FromEquation(equation);
+                        run.Formatting = span.Format;
+                        paragraphResult.Runs.Add(run);
+                    }
+                    else if (paragraphResult.Runs.Count > 0 && paragraphResult.Runs[^1].Equation is null
+                        && paragraphResult.Runs[^1].Formatting == span.Format)
                         paragraphResult.Runs[^1].Text += span.Text;
                     else
                         paragraphResult.Runs.Add(new Run(span.Text, span.Format));
@@ -13554,6 +13583,11 @@ public sealed partial class DocumentView : Control
 
             foreach (var note in _noteItems)
             {
+                if (note.EquationPlan is { } equationPlan)
+                {
+                    DrawEquationPlan(context, equationPlan, new Point(note.X, note.Y), note.Fmt);
+                    continue;
+                }
                 if (string.IsNullOrEmpty(note.Text)) continue;
                 var drawFmt = note.Fmt;
                 var drawY = note.Y;
@@ -29390,6 +29424,7 @@ public sealed partial class DocumentView : Control
     /// <summary>One pre-computed footnote/endnote text fragment to draw (absolute page-space position).</summary>
     private sealed class NoteRenderItem
     {
+        public EquationVisualPlan? EquationPlan;
         /// <summary>Text to draw (note number prefix or a wrapped word/segment).</summary>
         public string Text = string.Empty;
         /// <summary>Run formatting (note body ~9pt, or superscript for the number prefix).</summary>
