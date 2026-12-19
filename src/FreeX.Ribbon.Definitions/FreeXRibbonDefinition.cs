@@ -193,7 +193,7 @@ public static class FreeXRibbonDefinition
                 .Large("Consolidate", "Consolidate", Ico.Date, "N"))
             .Group("DataForecastGroup", "Forecast", null, priority: 80,
                 g => g
-                .Large("What-If Analysis", "What-If Analysis", Ico.Function, "W", menu: m => m.Item(FreeXRibbonCommandIds.DataWhatIfGoalSeek, "Goal Seek...", "G").Item(FreeXRibbonCommandIds.DataWhatIfScenarioManager, "Scenario Manager...", "S").Item(FreeXRibbonCommandIds.DataWhatIfDataTable, "Data Table...", "D"))
+                .Large("What-If Analysis", "What-If Analysis", Ico.Function, "W", menu: m => m.Item(FreeXRibbonCommandIds.DataWhatIfScenarioManager, "Scenario Manager...", "S").Item(FreeXRibbonCommandIds.DataWhatIfGoalSeek, "Goal Seek...", "G").Item(FreeXRibbonCommandIds.DataWhatIfDataTable, "Data Table...", "T"))
                 .Large("Forecast Sheet", "Forecast Sheet", Ico.ChartLine, "FC"))
             .Group("DataOutlineGroup", "Outline", null, priority: 70,
                 g => g

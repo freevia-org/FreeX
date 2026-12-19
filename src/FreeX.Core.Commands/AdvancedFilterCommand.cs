@@ -48,6 +48,31 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         _uniqueRecordsOnly = UniqueRecordsOnly;
     }
 
+    /// <summary>Returns the cells a valid copy operation may write or clear.</summary>
+    public GridRange? GetCopyDestinationRange(Workbook workbook)
+    {
+        ArgumentNullException.ThrowIfNull(workbook);
+        if (_copyTo is not { } destination ||
+            ValidateRangeShape(_listRange, _criteriaRange, _copyTo, _copyToRange) is not null ||
+            workbook.GetSheet(_listRange.Start.Sheet) is not { } sheet ||
+            workbook.GetSheet(_criteriaRange.Start.Sheet) is not { } criteriaSheet ||
+            CommandGuards.RejectIfProtectedWithoutPermission(sheet, SheetProtectionPermission.UseAutoFilter) is not null)
+            return null;
+
+        var headers = AdvancedFilterPlanBuilder.BuildHeaderMap(sheet, _listRange);
+        var criteria = AdvancedFilterPlanBuilder.BuildCriteriaRows(criteriaSheet, _criteriaRange, headers, _listRange);
+        if (criteria.Error is not null || criteria.Rows.Count == 0)
+            return null;
+
+        var matches = AdvancedFilterPlanBuilder.MatchingRows(sheet, _listRange, criteria.Rows, _uniqueRecordsOnly);
+        var plan = CreateCopyOutputPlan(sheet, matches.Count, headers);
+        if (RejectInvalidCopyOutput(plan) is not null ||
+            !WorksheetBounds.TryGetRectangleEnd(destination, plan.RowsToReplace, plan.ClearWidth, out var end))
+            return null;
+
+        return new GridRange(destination, end);
+    }
+
     public CommandOutcome Apply(ICommandContext ctx)
     {
         if (ValidateRangeShape(_listRange, _criteriaRange, _copyTo, _copyToRange) is { } invalidRange)
@@ -331,10 +356,8 @@ public sealed class AdvancedFilterCommand : IWorkbookCommand, IEstimatesMemory
         var rowsToReplace = CountCopyRowsToReplace(sheet, outputRows, clearWidth);
         var outputRowCount = (uint)outputRows + 1;
         var destinationOverlapsSource = CopyDestinationOverlapsListRange(rowsToReplace, clearWidth);
-        var protectionCheckWidth = _listRange.ColCount;
-        var protectionCheckRowsToReplace = protectionCheckWidth == clearWidth
-            ? rowsToReplace
-            : CountCopyRowsToReplace(sheet, outputRows, protectionCheckWidth);
+        var protectionCheckWidth = clearWidth;
+        var protectionCheckRowsToReplace = rowsToReplace;
 
         return new CopyOutputPlan(
             outputColumns,

@@ -236,7 +236,7 @@ public sealed class AvaloniaLegacyShortcutSequenceTests
             whatIfFlyouts.Should().NotBeEmpty();
             var flyout = whatIfFlyouts.First(candidate => candidate.IsOpen);
             flyout.Items.OfType<MenuItem>().Select(item => item.Header?.ToString())
-                .Should().Equal("Goal Seek...", "Scenario Manager...", "Data Table...");
+                .Should().Equal("Scenario Manager...", "Goal Seek...", "Data Table...");
 
             await PressHandled(window, Key.G);
             var goalSeek = await WaitForOwnedWindow(window, "Goal Seek");

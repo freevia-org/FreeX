@@ -26,7 +26,7 @@ internal static class Input
 
     public static TimeSpan ForegroundPatience { get; set; } = TimeSpan.FromMinutes(15);
 
-    public static void Send(IAppDriver app, string sendKeys)
+    public static void Send(IAppDriver app, string sendKeys, bool asKeys = false)
     {
         // A person is using the PC: stop now, the scenario is redone once it is idle.
         if (HumanInputGuard.Current is { } guard && guard.IdleFor < TimeSpan.FromSeconds(10))
@@ -35,8 +35,7 @@ internal static class Input
         }
 
         EnsureForeground(app);
-        SendKeys.SendWait(sendKeys);
-        SendKeys.Flush();
+        KeyInjector.Send(sendKeys, asKeys);
         Thread.Sleep(StepDelayMs);
     }
 
@@ -211,7 +210,7 @@ internal sealed class ExcelDriver : IAppDriver
             // A scenario can end with a cell still in edit mode, where Excel refuses COM calls.
             if (Win32.IsForegroundProcess(ProcessId))
             {
-                SendKeys.SendWait("{ESC}{ESC}");
+                KeyInjector.Send("{ESC}{ESC}");
                 Thread.Sleep(200);
             }
 
@@ -375,7 +374,7 @@ internal sealed class FreeXDriver(string exePath) : IAppDriver
             {
                 StartupNotes.Add($"startup prompt '{prompt.Title}' dismissed");
                 Win32.ForceForeground(prompt.Handle);
-                SendKeys.SendWait("{ESC}");
+                KeyInjector.Send("{ESC}");
                 Thread.Sleep(800);
             }
 

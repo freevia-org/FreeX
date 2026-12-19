@@ -1,8 +1,9 @@
 namespace FreeW.Core.Model;
 
 /// <summary>Applies a catalog table style and its border intent as one reversible document edit.</summary>
-public sealed class ApplyTableStyleCommand(int blockIndex, DocumentTableStyle style) : IDocumentCommand
+public sealed class ApplyTableStyleCommand(int blockIndex, DocumentTableStyle style, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public ApplyTableStyleCommand(int blockIndex, DocumentTableStyle style) : this(blockIndex, style, null) { }
     private string? _previousStyleId;
     private TableFormatting? _previousFormatting;
     private bool _captured;
@@ -13,9 +14,7 @@ public sealed class ApplyTableStyleCommand(int blockIndex, DocumentTableStyle st
     public void Apply(IDocumentCommandContext context)
     {
         ArgumentNullException.ThrowIfNull(style);
-        if (blockIndex < 0
-            || blockIndex >= context.Document.Blocks.Count
-            || context.Document.Blocks[blockIndex] is not Table table)
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table))
         {
             return;
         }
@@ -36,9 +35,7 @@ public sealed class ApplyTableStyleCommand(int blockIndex, DocumentTableStyle st
     {
         if (!_applied
             || _previousFormatting is null
-            || blockIndex < 0
-            || blockIndex >= context.Document.Blocks.Count
-            || context.Document.Blocks[blockIndex] is not Table table)
+            || !InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table))
         {
             return;
         }

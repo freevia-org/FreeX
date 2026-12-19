@@ -1,0 +1,8 @@
+[
+ {"name":"fill-right-ctrl-r","area":"Grid/Fill","seed":{"Sheet1":{"A1":"5","B1":"=A1*2"}},"steps":[{"select":"B1:E1"},{"keys":"^r"},{"wait":300},{"select":"H1"}]},
+ {"name":"fill-down-keytip","area":"Home/Editing","seed":{"Sheet1":{"A1":"Mon","B1":"=LEN(A1)"}},"steps":[{"select":"A1:B4"},{"keyTips":"H F I D"},{"wait":500},{"select":"H1"}]},
+ {"name":"fill-series-dialog-linear","area":"Home/Editing","seed":{"Sheet1":{"A1":"3"}},"steps":[{"select":"A1:A6"},{"keyTips":"H F I S"},{"wait":1200,"shot":"dialog"},{"keys":"{ENTER}"},{"wait":600},{"select":"H1"}]},
+ {"name":"fill-flash-fill-ctrl-e","area":"Grid/Fill","seed":{"Sheet1":{"A1":"Ann Lee","A2":"Bo Kim","A3":"Cy Diaz","B1":"Ann"}},"steps":[{"select":"B2"},{"keys":"^e"},{"wait":800},{"select":"H1"}]},
+ {"name":"fill-ctrl-enter-many","area":"Grid/Fill","steps":[{"select":"B2:C4"},{"type":"=ROW()*10"},{"keys":"^{ENTER}"},{"wait":300},{"select":"H1"}]},
+ {"name":"fill-justify-keytip","area":"Home/Editing","seed":{"Sheet1":{"A1":"one","A2":"two","A3":"three"}},"steps":[{"select":"A1:A3"},{"keyTips":"H F I J"},{"wait":600},{"select":"H1"}],"knownGaps":["FreeX has no Fill > Justify command yet; Excel rewraps the text to the column width."]}
+]

@@ -131,6 +131,8 @@ public partial class MainWindow : Window, IWorkbookWindow, IFormulaPointModeWork
     }
     private CellAddress? _selectionCursor;
     private ExcelSelectionMode _selectionMode = ExcelSelectionMode.Normal;
+    // True once an arrow key has started the new area of the current Add to Selection mode.
+    private bool _addModeAreaStarted;
     // Remembers each sheet's selection within this window so switching sheets restores it (Excel parity).
     private readonly FreeX.Core.Commands.WorksheetSelectionStore _worksheetSelections = new();
     // Remembers each sheet's view mode/zoom within THIS window, independent of any other window

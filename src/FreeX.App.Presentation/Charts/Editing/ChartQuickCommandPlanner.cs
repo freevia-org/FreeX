@@ -1,5 +1,6 @@
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
+using FreeX.App.Presentation.Charts;
 
 namespace FreeX.App.Presentation.Charts.Editing;
 
@@ -86,15 +87,20 @@ public static class ChartQuickCommandPlanner
             ChartQuickCommand.SeriesWidth
                 or ChartQuickCommand.SeriesDash => ChartOptionCycler.GetSeriesCount(chart) > 0,
             ChartQuickCommand.SeriesMarkerSize => ChartOptionCycler.GetSeriesCount(chart) > 0
-                && ChartTypeSupport.SupportsSeriesMarkers(chart.Type),
+                && Enumerable.Range(0, ChartOptionCycler.GetSeriesCount(chart))
+                    .Any(index => ChartRenderPolicyPlanner.SupportsSeriesMarkers(chart, index)),
             _ => true,
         };
     }
 
+    public static bool CanApply(ChartModel chart, ChartQuickCommand command, int seriesIndex) =>
+        CanApply(chart, command) &&
+        (command != ChartQuickCommand.SeriesMarkerSize || ChartRenderPolicyPlanner.SupportsSeriesMarkers(chart, seriesIndex));
+
     public static ChartLayoutOptions Plan(ChartModel chart, ChartQuickCommand command, int seriesIndex = 0, int pointIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(chart);
-        if (!CanApply(chart, command))
+        if (!CanApply(chart, command, seriesIndex))
             throw new InvalidOperationException($"Chart quick command '{command}' is not supported by the current chart.");
         if (!IsSeriesIndexInRange(chart, seriesIndex))
             throw new ArgumentOutOfRangeException(nameof(seriesIndex));
@@ -223,7 +229,9 @@ public static class ChartQuickCommandPlanner
                 chart, seriesIndex,
                 format => format with
                 {
-                    MarkerSize = ChartQuickFormatCycler.NextMarkerSize(format.MarkerSize)
+                    MarkerSize = ChartQuickFormatCycler.NextMarkerSize(format.MarkerSize),
+                    MarkerStyle = format.MarkerStyle is null or ChartMarkerStyle.None
+                        ? ChartMarkerStyle.Circle : format.MarkerStyle
                 }),
             _ => throw new ArgumentOutOfRangeException(nameof(command), command, null),
         };

@@ -8,6 +8,185 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Cell_and_table_formatting_targets_nested_objects_and_undoes()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            var cell = new TableCell("target");
+            inner.Rows[1].Cells[1] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.CaretTableCell()!.Value.Table.Should().BeSameAs(inner);
+            view.SetCellShading("#123456");
+            cell.ShadingColorHex.Should().Be("#123456");
+            view.SetCellBorders(CellBorderEdges.Outside);
+            cell.Borders!.Top.Should().NotBeNull();
+            view.SetCaretCellAlignment(TableCellVerticalAlignment.Bottom, TextAlignment.Center);
+            cell.VerticalAlignment.Should().Be(TableCellVerticalAlignment.Bottom);
+            cell.Paragraphs[0].Formatting.Alignment.Should().Be(TextAlignment.Center);
+            view.SetCaretCellTextDirection(CellTextDirection.Rotate90);
+            cell.TextDirection.Should().Be(CellTextDirection.Rotate90);
+            view.ToggleTableHeaderRow();
+            inner.Formatting.HeaderRow.Should().BeTrue();
+            var style = DocumentTableStyle.Catalog[1];
+            view.ApplyTableStyle(style);
+            inner.TableStyleId.Should().Be(style.WordStyleId);
+            outerCell.ShadingColorHex.Should().BeNull();
+            outer.TableStyleId.Should().BeNull();
+            for (var i = 0; i < 6; i++) view.Undo();
+            cell.ShadingColorHex.Should().BeNull();
+            cell.Borders.Should().BeNull();
+            cell.VerticalAlignment.Should().NotBe(TableCellVerticalAlignment.Bottom);
+            cell.TextDirection.Should().Be(CellTextDirection.Horizontal);
+            inner.TableStyleId.Should().BeNull();
+            inner.Formatting.HeaderRow.Should().BeFalse();
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(0, 3, 2)]
+    [InlineData(1, 3, 2)]
+    [InlineData(2, 1, 2)]
+    [InlineData(3, 2, 3)]
+    [InlineData(4, 2, 3)]
+    [InlineData(5, 2, 1)]
+    public async Task Table_ribbon_mutates_only_the_active_nested_table(int operation, int rows, int columns)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[1].Cells[1] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            switch (operation)
+            {
+                case 0: view.InsertTableRowAbove(); break;
+                case 1: view.InsertTableRowBelow(); break;
+                case 2: view.DeleteTableRow(); break;
+                case 3: view.InsertTableColumnLeft(); break;
+                case 4: view.InsertTableColumnRight(); break;
+                case 5: view.DeleteTableColumn(); break;
+            }
+            inner.Rows.Should().HaveCount(rows);
+            inner.Rows[0].Cells.Should().HaveCount(columns);
+            outer.Rows.Should().ContainSingle();
+            outer.Rows[0].Cells.Should().ContainSingle();
+            view.Undo();
+            inner.Rows.Should().HaveCount(2);
+            inner.Rows.Should().OnlyContain(row => row.Cells.Count == 2);
+            inner.Rows[1].Cells[1].Paragraphs[0].PlainText.Should().Be("target");
+            view.Redo();
+            inner.Rows.Should().HaveCount(rows);
+            inner.Rows[0].Cells.Should().HaveCount(columns);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
+    public async Task Select_all_and_format_nested_paragraphs_without_crossing_embedded_table()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("first");
+            cell.Paragraphs.Add(new Paragraph("second"));
+            cell.Paragraphs.Add(new Paragraph("third"));
+            cell.NestedTables.Add(Table.Create(1, 1));
+            cell.NestedTableParagraphOffsets.Add(2);
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "first" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.SelectAllText();
+            view.SelectedText.Should().Be("first\nsecond");
+            view.ToggleBold();
+            cell.Paragraphs.Take(2).SelectMany(p => p.Runs).Should().OnlyContain(run => run.Formatting.Bold);
+            cell.Paragraphs[2].Runs.Should().OnlyContain(run => !run.Formatting.Bold);
+            view.Undo();
+            cell.Paragraphs.SelectMany(p => p.Runs).Should().OnlyContain(run => !run.Formatting.Bold);
+            view.TryDeleteSelection().Should().BeTrue();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("", "third");
+            cell.NestedTableParagraphOffsets.Should().Equal(1);
+            view.Undo();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("first", "second", "third");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Selection_spans_nested_paragraphs_and_replaces_as_one_undo(bool backward, bool tracked)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(1, 1);
+            var cell = new TableCell("abc");
+            cell.Paragraphs.Add(new Paragraph("middle"));
+            cell.Paragraphs.Add(new Paragraph("def"));
+            inner.Rows[0].Cells[0] = cell;
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => backward
+                ? stop.Text == "def" && stop.Offset == 1 : stop.Text == "abc" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            for (var i = 0; i < 10; i++) view.SimulateKeyForTest(backward ? Key.Left : Key.Right, shift: true);
+            view.SelectedText.Should().Be("c\nmiddle\nd");
+            view.GetSelectionRichSnapshot().Ranges.Should().HaveCount(3);
+            if (tracked) view.ToggleTrackChanges().Should().BeTrue();
+            view.PastePlainText("X").Should().BeTrue();
+            if (tracked) view.AcceptAllRevisions().Should().BeTrue();
+            cell.Paragraphs.Should().ContainSingle();
+            cell.Paragraphs[0].PlainText.Should().Be("abXef");
+            if (tracked) view.Undo();
+            view.Undo();
+            cell.Paragraphs.Select(p => p.PlainText).Should().Equal("abc", "middle", "def");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -302,8 +481,8 @@ public sealed class NestedTableEditingTests
             view.SimulateKeyForTest(Key.Up);
             view.NestedCaretOffsetForTest.Should().Be(5);
             view.SimulateKeyForTest(Key.Down, shift: true);
-            view.NestedCaretOffsetForTest.Should().Be(5);
-            view.SelectedText.Should().BeEmpty();
+            view.NestedCaretOffsetForTest.Should().Be(1);
+            view.SelectedText.Should().Be("f\nx");
         });
         ran.Should().BeTrue();
     }

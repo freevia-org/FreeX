@@ -167,7 +167,7 @@ public sealed class FreeXR12Q12Tests
             .Elements(WorkbookNs + "definedName")
             .Single(el => el.Attribute("name")?.Value == "LocalSales");
 
-        definedName.Value.Should().Be("Sheet1!$B$7:$B$7",
+        definedName.Value.Should().Be("Sheet1!$B$7",
             "a sheet-scoped defined name's refers-to formula must also be absolute so it resolves to the same cell regardless of which cell is active");
     }
 }

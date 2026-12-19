@@ -459,15 +459,16 @@ public sealed class ReplaceTableCellParagraphRunsCommand(
 /// disappears again on <see cref="TrackChanges.RejectAll"/> instead of becoming permanent content
 /// immediately.</para>
 /// </summary>
-public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocumentCommand
+public sealed class InsertTableRowCommand(int blockIndex, int rowIndex, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public InsertTableRowCommand(int blockIndex, int rowIndex) : this(blockIndex, rowIndex, null) { }
     private int _appliedAt = -1;
 
     public string Label => "Insert Row";
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!TryGetTable(context, blockIndex, out var table)) return;
+        if (!TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         var at = Math.Clamp(rowIndex, 0, table.Rows.Count);
 
         table.Rows.Insert(at, CreateRow(table, at, context));
@@ -520,7 +521,7 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
     {
         if (_appliedAt < 0)
             return;
-        if (!TryGetTable(context, blockIndex, out var revertTable)) return;
+        if (!TryGetTable(context, blockIndex, nestedAddress, out var revertTable)) return;
         revertTable.Rows.RemoveAt(_appliedAt);
         _appliedAt = -1;
     }
@@ -540,6 +541,12 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
         if (context.Document.Blocks[index] is not Table found) return false;
         table = found;
         return true;
+    }
+
+    internal static bool TryGetTable(IDocumentCommandContext context, int index, TableParagraphAddress? address, out Table table)
+    {
+        if (address is null) return TryGetTable(context, index, out table);
+        return RecursiveTableCellAddress.TryGetTable(context.Document, index, address, out table);
     }
 }
 
@@ -562,8 +569,9 @@ public sealed class InsertTableRowCommand(int blockIndex, int rowIndex) : IDocum
 /// nothing is removed in the tracked case, the BF1 vertical-merge promotion above is deliberately skipped
 /// — the merge head is still there.</para>
 /// </summary>
-public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex) : IDocumentCommand
+public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public DeleteTableRowCommand(int blockIndex, int rowIndex) : this(blockIndex, rowIndex, null) { }
     private TableRow? _removed;
     private int _removedAt = -1;
     // Snapshot of cells that were promoted (BF1): (rowIndexAfterDeletion, cellListIndex, priorState).
@@ -578,7 +586,7 @@ public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex) : IDocum
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         if (table.Rows.Count <= 1 || rowIndex < 0 || rowIndex >= table.Rows.Count)
             return;
 
@@ -650,7 +658,7 @@ public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex) : IDocum
 
         if (_removed is null || _removedAt < 0)
             return;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
 
         // r526: _removedAt was captured during Apply. Only its lower bound was checked, and
         // List.Insert throws once it exceeds Count -- so a table that lost rows between Apply and
@@ -689,8 +697,9 @@ public sealed class DeleteTableRowCommand(int blockIndex, int rowIndex) : IDocum
 /// cell starts before the target column), the cell's GridSpan is incremented instead of inserting a
 /// stand-alone cell, keeping the rectangular grid intact (matching Word's behaviour).</para>
 /// </summary>
-public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : IDocumentCommand
+public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public InsertTableColumnCommand(int blockIndex, int columnIndex) : this(blockIndex, columnIndex, null) { }
     private int _appliedAt = -1;
     // Per-row action: either an inserted cell (for removal on undo) or a widened spanning cell (for
     // GridSpan decrement on undo).  Null means the row was untouched (can't happen in practice).
@@ -700,7 +709,7 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         _appliedAt = Math.Max(columnIndex, 0);
         var actions = new List<(TableRow, TableCell, bool)>(table.Rows.Count);
         foreach (var row in table.Rows)
@@ -762,7 +771,7 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
                 row.Cells.Remove(cell);  // remove the inserted cell by reference
         }
         _actions = null;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         if (table.ColumnWidthsPt.Count > 0)
         {
             var removeAt = Math.Clamp(_appliedAt, 0, table.ColumnWidthsPt.Count - 1);
@@ -779,8 +788,9 @@ public sealed class InsertTableColumnCommand(int blockIndex, int columnIndex) : 
 /// spanning cell, the span is decremented instead of the cell being removed. Keeps
 /// <see cref="Table.ColumnWidthsPt"/> in sync. Never removes the last column.
 /// </summary>
-public sealed class DeleteTableColumnCommand(int blockIndex, int columnIndex) : IDocumentCommand
+public sealed class DeleteTableColumnCommand(int blockIndex, int columnIndex, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public DeleteTableColumnCommand(int blockIndex, int columnIndex) : this(blockIndex, columnIndex, null) { }
     private List<(int Row, TableCell Cell, bool WasSpanDecrement)>? _removed;
     private double _removedWidth;
     private bool _widthRemoved;
@@ -789,7 +799,7 @@ public sealed class DeleteTableColumnCommand(int blockIndex, int columnIndex) : 
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         // Guard: need at least one grid column to delete, and columnIndex must be valid.
         if (columnIndex < 0)
             return;
@@ -842,7 +852,7 @@ public sealed class DeleteTableColumnCommand(int blockIndex, int columnIndex) : 
     {
         if (_removed is null)
             return;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         foreach (var (rowIndex, cell, wasSpanDecrement) in _removed)
         {
             var cells = table.Rows[rowIndex].Cells;
@@ -1455,8 +1465,11 @@ public sealed class SetCellShadingCommand(
     int blockIndex,
     int rowIndex,
     int colIndex,
-    string? colorHex) : IDocumentCommand
+    string? colorHex,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SetCellShadingCommand(int blockIndex, int rowIndex, int colIndex, string? colorHex)
+        : this(blockIndex, rowIndex, colIndex, colorHex, null) { }
     private string? _previous;
     private bool _applied;
 
@@ -1487,6 +1500,8 @@ public sealed class SetCellShadingCommand(
 
     private bool TryGetCell(IDocumentCommandContext context, out TableCell cell)
     {
+        if (nestedAddress is not null)
+            return RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, nestedAddress, out _, out cell, out _);
         cell = null!;
         if (blockIndex < 0 || blockIndex >= context.Document.Blocks.Count) return false;
         if (context.Document.Blocks[blockIndex] is not Table table) return false;
@@ -1553,8 +1568,11 @@ public sealed class SetCellTextDirectionCommand(
     int blockIndex,
     int rowIndex,
     int colIndex,
-    CellTextDirection direction) : IDocumentCommand
+    CellTextDirection direction,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SetCellTextDirectionCommand(int blockIndex, int rowIndex, int colIndex, CellTextDirection direction)
+        : this(blockIndex, rowIndex, colIndex, direction, null) { }
     private CellTextDirection _previous;
     private bool _applied;
 
@@ -1584,6 +1602,8 @@ public sealed class SetCellTextDirectionCommand(
 
     private bool TryGetCell(IDocumentCommandContext context, out TableCell cell)
     {
+        if (nestedAddress is not null)
+            return RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, nestedAddress, out _, out cell, out _);
         cell = null!;
         if (blockIndex < 0
             || blockIndex >= context.Document.Blocks.Count
@@ -1613,8 +1633,12 @@ public sealed class SetCellAlignmentCommand(
     int rowIndex,
     int colIndex,
     TableCellVerticalAlignment verticalAlignment,
-    TextAlignment horizontalAlignment) : IDocumentCommand
+    TextAlignment horizontalAlignment,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SetCellAlignmentCommand(int blockIndex, int rowIndex, int colIndex,
+        TableCellVerticalAlignment verticalAlignment, TextAlignment horizontalAlignment)
+        : this(blockIndex, rowIndex, colIndex, verticalAlignment, horizontalAlignment, null) { }
     private TableCellVerticalAlignment _prevVertical;
     private ParagraphFormatting[]? _prevParaFormattings;
     private bool _applied;
@@ -1654,6 +1678,8 @@ public sealed class SetCellAlignmentCommand(
 
     private bool TryGetCell(IDocumentCommandContext context, out TableCell cell)
     {
+        if (nestedAddress is not null)
+            return RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, nestedAddress, out _, out cell, out _);
         cell = null!;
         if (blockIndex < 0 || blockIndex >= context.Document.Blocks.Count) return false;
         if (context.Document.Blocks[blockIndex] is not Table table) return false;
@@ -1683,8 +1709,12 @@ public sealed class SetCellBordersCommand(
     BorderLineStyle style,
     string colorHex,
     double widthPt,
-    bool clearEdges = false) : IDocumentCommand
+    bool clearEdges,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SetCellBordersCommand(int blockIndex, int rowIndex, int colIndex, CellBorderEdges edges,
+        BorderLineStyle style, string colorHex, double widthPt, bool clearEdges = false)
+        : this(blockIndex, rowIndex, colIndex, edges, style, colorHex, widthPt, clearEdges, null) { }
     private CellBorders? _previous;
     private bool _applied;
 
@@ -1715,6 +1745,8 @@ public sealed class SetCellBordersCommand(
 
     private bool TryGetCell(IDocumentCommandContext context, out TableCell cell)
     {
+        if (nestedAddress is not null)
+            return RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, nestedAddress, out _, out cell, out _);
         cell = null!;
         if (blockIndex < 0 || blockIndex >= context.Document.Blocks.Count) return false;
         if (context.Document.Blocks[blockIndex] is not Table table) return false;
@@ -5208,8 +5240,9 @@ public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : I
 /// The previous formatting is snapshot-ed for undo. Out-of-range block index or a block that
 /// is not a <see cref="Table"/> are silently ignored (no-op).
 /// </summary>
-public sealed class SetTableFormattingCommand(int blockIndex, TableFormatting newFormatting) : IDocumentCommand
+public sealed class SetTableFormattingCommand(int blockIndex, TableFormatting newFormatting, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SetTableFormattingCommand(int blockIndex, TableFormatting newFormatting) : this(blockIndex, newFormatting, null) { }
     private TableFormatting _previous = TableFormatting.Default;
     private bool _applied;
 
@@ -5232,11 +5265,7 @@ public sealed class SetTableFormattingCommand(int blockIndex, TableFormatting ne
 
     private bool TryGetTable(IDocumentCommandContext context, out Table table)
     {
-        table = null!;
-        if (blockIndex < 0 || blockIndex >= context.Document.Blocks.Count) return false;
-        if (context.Document.Blocks[blockIndex] is not Table t) return false;
-        table = t;
-        return true;
+        return InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out table);
     }
 }
 
