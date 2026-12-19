@@ -125,7 +125,7 @@ public sealed class ChartCommandSourceTests
         chartSource.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         chartSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         commandExecutionSource.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
-        workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
+        workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex)");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex)");
         chartSource.Should().NotContain("ChartQuickFormatCycler.");
         chartSource.Should().NotContain("ChartOptionCycler.GetNextSecondaryAxisSeries(");

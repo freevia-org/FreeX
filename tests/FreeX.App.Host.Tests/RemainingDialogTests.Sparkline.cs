@@ -253,7 +253,7 @@ public sealed partial class RemainingDialogTests
         SparklinePlanner.ValidateDialogInputs("A1:E1", "F1:G1", sheetId)
             .Should().Be(SparklineInputValidation.InvalidLocation);
         SparklinePlanner.ValidateDialogInputs("A1", "F1", sheetId)
-            .Should().Be(SparklineInputValidation.InvalidDataRange);
+            .Should().Be(SparklineInputValidation.Valid, "a single cell is a valid sparkline source");
         SparklinePlanner.ValidateDialogInputs("A1:A4097", "F1", sheetId)
             .Should().Be(SparklineInputValidation.InvalidDataRange);
     }
