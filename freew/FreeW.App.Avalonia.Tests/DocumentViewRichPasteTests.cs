@@ -15,6 +15,51 @@ namespace FreeW.App.Avalonia.Tests;
 /// </summary>
 public sealed class DocumentViewRichPasteTests
 {
+    [Fact]
+    public async Task Pasting_a_matching_table_rectangle_replaces_each_cell_and_undoes_together()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var destination = Table.Create(3, 3);
+            destination.Rows[1].Cells[1] = new TableCell("old");
+            destination.Rows[1].Cells[1].ShadingColorHex = "#123456";
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.SetCellBlockSelection(0, 1, 1, 2, 2);
+
+            var incoming = Table.Create(2, 2);
+            incoming.Rows[0].Cells[0] = new TableCell("A");
+            incoming.Rows[0].Cells[1] = new TableCell("B");
+            incoming.Rows[1].Cells[0] = new TableCell("C");
+            incoming.Rows[1].Cells[1] = new TableCell("D");
+            incoming.Rows[0].Cells[0].Paragraphs[0].Runs[0].Formatting = RunFormatting.Default with { Bold = true };
+            incoming.Rows[1].Cells[1].NestedTables.Add(Table.Create(1, 1));
+            incoming.Rows[1].Cells[1].NestedTableParagraphOffsets.Add(0);
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            destination.Rows[1].Cells[1].PlainText.Should().Be("A");
+            destination.Rows[1].Cells[2].PlainText.Should().Be("B");
+            destination.Rows[2].Cells[1].PlainText.Should().Be("C");
+            destination.Rows[2].Cells[2].PlainText.Should().Be("D");
+            destination.Rows[1].Cells[1].ShadingColorHex.Should().Be("#123456");
+            destination.Rows[1].Cells[1].Paragraphs[0].Runs[0].Formatting.Bold.Should().BeTrue();
+            destination.Rows[2].Cells[2].NestedTables.Should().ContainSingle()
+                .Which.Should().NotBeSameAs(incoming.Rows[1].Cells[1].NestedTables[0]);
+            view.Undo();
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old");
+            destination.Rows[2].Cells[2].NestedTables.Should().BeEmpty();
+            view.Redo();
+            destination.Rows[2].Cells[2].PlainText.Should().Be("D");
+        });
+        ran.Should().BeTrue();
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
