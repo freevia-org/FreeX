@@ -1345,7 +1345,19 @@ internal static partial class XlsxChartXmlWriter
         var fill = ToSolidFill(point.FillThemeColor, point.FillColor, drawingNs);
         if (fill is not null && point.FillAlpha is { } fillAlpha)
             XlsxDrawingColorAlpha.ApplyTo(fill.Elements().First(), fillAlpha, drawingNs);
-        return fill is null ? null : new XElement(chartNs + "spPr", fill);
+        var stroke = ToSolidFill(point.StrokeThemeColor, point.StrokeColor, drawingNs);
+        if (stroke is not null && point.StrokeAlpha is { } strokeAlpha)
+            XlsxDrawingColorAlpha.ApplyTo(stroke.Elements().First(), strokeAlpha, drawingNs);
+        var line = point.NoLine
+            ? new XElement(drawingNs + "ln", new XElement(drawingNs + "noFill"))
+            : stroke is not null || point.StrokeThickness is not null
+                ? new XElement(drawingNs + "ln",
+                    point.StrokeThickness is { } width
+                        ? new XAttribute("w", (int)Math.Round(Math.Clamp(width, 0, 10) * DrawingMlCoordinateUnits.EmuPerPoint))
+                        : null,
+                    stroke)
+                : null;
+        return fill is null && line is null ? null : new XElement(chartNs + "spPr", fill, line);
     }
 
     private static XElement? ToSeriesLineShapeProperties(
