@@ -19,6 +19,8 @@ public sealed class DialogRangeSelectionTests
         "range.advanced-filter.copy-to",
         "range.goal-seek.set-cell",
         "range.goal-seek.changing-cell",
+        "range.chart-error-bars.plus",
+        "range.chart-error-bars.minus",
         "range.chart-data-source.range",
         "range.data-table.row-input-cell",
         "range.data-table.column-input-cell",
@@ -46,7 +48,7 @@ public sealed class DialogRangeSelectionTests
     public void InteractiveValidationRangeTargetIds_ExactlyMatchAllWiredInventoryTargets()
     {
         MainWindow.InteractiveValidationRangeTargetIds.Should().BeEquivalentTo(ExpectedTargetIds);
-        MainWindow.InteractiveValidationRangeTargetIds.Should().HaveCount(32);
+        MainWindow.InteractiveValidationRangeTargetIds.Should().HaveCount(34);
         InteractiveValidationInventory.WorksheetRangeTargets
             .Where(target => MainWindow.InteractiveValidationRangeTargetIds.Contains(target.Id))
             .Select(target => target.Id)

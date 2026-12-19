@@ -8,6 +8,8 @@ using Avalonia.Automation;
 using Avalonia.Controls;
 using Avalonia.Headless;
 using Avalonia.Interactivity;
+using Avalonia.Input;
+using Avalonia.Media;
 using Avalonia.Threading;
 using Avalonia.VisualTree;
 using Free.Shared.AppServices;
@@ -27,6 +29,25 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task CellStylesGallery_PreviewsAndAppliesPreset() => Run(async f =>
+    {
+        var depth = f.Session.UndoStackDepth;
+        var dialog = await f.OpenNamedAsync("ShowCellStylesGalleryAsync", "CellStylesGalleryDialog");
+        var good = Find<Button>(dialog, "CellStylePreset_Good");
+        var bad = Find<Button>(dialog, "CellStylePreset_Bad");
+        var percent = Find<Button>(dialog, "CellStylePreset_Percent");
+        var goodPreview = (Grid)good.Content!;
+        var badPreview = (Grid)bad.Content!;
+        ((ISolidColorBrush)goodPreview.Background!).Color.Should().NotBe(((ISolidColorBrush)badPreview.Background!).Color);
+        var percentText = ((Grid)percent.Content!).Children.OfType<StackPanel>().Single().Children.OfType<TextBlock>().ToArray();
+        percentText.Should().HaveCount(2);
+        percentText[1].Text.Should().Contain("%");
+        Click(dialog, "CellStylePreset_Good");
+        await f.AwaitClosedAsync();
+        f.Session.UndoStackDepth.Should().Be(depth + 1);
+    });
+
     [Fact]
     public Task IndividualDataLabelDialog_ChangesOnlySelectedPoint() => Run(async f =>
     {
@@ -466,6 +487,38 @@ public sealed class ShippingChartDialogBehaviorTests
             marker.BorderThickness.Should().Be(2);
         });
     }, type);
+
+    [Fact]
+    public Task ErrorBars_CustomRangesCanBePickedAcrossSheets() => Run(async f =>
+    {
+        var before = f.Capture();
+        var dialog = await f.OpenAsync("error");
+        var kind = Find<ComboBox>(dialog, "ChartErrorBarsKindCombo");
+        kind.SelectedItem = kind.Items.OfType<ChartErrorBarKindChoice>().Single(item => item.Kind == ChartErrorBarKind.Custom);
+        var source = f.Session.Workbook.Sheets.Single(sheet => sheet.Name == "OtherCharts");
+        foreach (var (pickerId, boxId, range) in new[]
+        {
+            ("ChartErrorBarsPlusPicker", "ChartErrorBarsPlusRange", "B2:B4"),
+            ("ChartErrorBarsMinusPicker", "ChartErrorBarsMinusRange", "C2:C4"),
+        })
+        {
+            Click(dialog, pickerId);
+            f.Session.SelectSheet(source.Id);
+            f.Session.SelectRange(GridRange.Parse(range, source.Id));
+            f.Window.RaiseEvent(new KeyEventArgs { RoutedEvent = InputElement.KeyDownEvent, Key = Key.Enter });
+            Find<TextBox>(dialog, boxId).Text.Should().StartWith("OtherCharts!");
+            f.Session.ActiveSheet.Id.Should().Be(f.Sheet.Id);
+        }
+        Find<CheckBox>(dialog, "ChartErrorBarsShowCheck").IsChecked = true;
+        Click(dialog, "ChartErrorBarsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.ErrorBarKind.Should().Be(ChartErrorBarKind.Custom);
+            chart.ErrorBarPlusRangeFormula.Should().Contain("OtherCharts!");
+            chart.ErrorBarMinusRangeFormula.Should().Contain("OtherCharts!");
+        });
+    });
 
     [Theory]
     [InlineData(false)]

@@ -373,7 +373,7 @@ public static class FreeWClipboardApplicationWorkflow
 
         var document = new TextDocument();
         document.Blocks.Clear();
-        var wroteAnyRun = false;
+        var wroteAnyContent = false;
         foreach (var range in ranges)
         {
             var paragraph = range.Paragraph;
@@ -402,11 +402,13 @@ public static class FreeWClipboardApplicationWorkflow
                 sliced.Runs.Add(RevisionEditPlanner.CloneRunWithText(
                     run,
                     run.Text.Substring(overlapStart - runStart, overlapEnd - overlapStart)));
-                wroteAnyRun = true;
+                wroteAnyContent = true;
             }
 
-            if (sliced.Runs.Count > 0)
+            if (sliced.Runs.Count > 0 || range.IncludesParagraphMark || document.Blocks.Count > 0)
             {
+                // Empty paragraphs and a trailing paragraph boundary are part of a multi-paragraph selection.
+                wroteAnyContent |= range.IncludesParagraphMark;
                 // Bookmarks travel with the slice the same way DocumentModelCloner.CloneParagraphTextRange
                 // carries them for every other partial-paragraph clone path: whole-paragraph bookmark names
                 // (Paragraph.BookmarkNames) copy unconditionally -- they don't depend on run position -- and
@@ -440,7 +442,7 @@ public static class FreeWClipboardApplicationWorkflow
             }
         }
 
-        if (!wroteAnyRun)
+        if (!wroteAnyContent)
             return null;
 
         foreach (var (styleId, style) in source.Styles)
