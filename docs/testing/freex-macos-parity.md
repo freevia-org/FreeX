@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Shape and text-box clipboard PNGs use worksheet geometry, text formatting and rotation. Worksheet shapes retain their explicit No Fill setting. Production Skia pixel checks passed 10/10 and focused Avalonia checks passed 4/4. Native clipboard comparison remains open. No WPF tests ran.
+
 - 2026-12-19: Picture clipboard images apply the displayed crop, flips and rotation, including rotated output bounds and transparency. Focused Avalonia and pixel checks passed 13/13. Native clipboard comparison remains open. No WPF tests ran.
 
 - 2026-12-19: Command+Option+hyphen clears the selection perimeter and matching neighboring edges while retaining interior borders. Shared border checks passed 47/47 and Avalonia shortcut checks passed 10/10. Undo restores the perimeter. Native keyboard comparison remains open. No WPF tests ran.

@@ -6470,7 +6470,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             _ => "Drawing object"
         };
 
-    private static Control CreateDrawingObjectVisual(
+    internal static Control CreateDrawingObjectVisual(
         DrawingObjectRenderPlan renderPlan,
         double width,
         double height,
