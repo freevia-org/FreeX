@@ -1771,7 +1771,13 @@ public partial class MainWindow
     {
         if (SheetGrid.SelectedRange is not { } range) return false;
         SynchronizeWorkbookSessionSelection();
-        if (fillFormulaEditCellOnly && _formulaEditCell is { } formulaCell)
+        // A formula typed into a selected range still fills that range, as in Excel: only when
+        // pointing at a reference has moved the grid selection away from the edited cell does
+        // Ctrl+Enter commit the formula to that one cell.
+        if (fillFormulaEditCellOnly && _formulaEditCell is { } formulaCell &&
+            !(formulaCell.Sheet == range.Start.Sheet &&
+              formulaCell.Row >= range.Start.Row && formulaCell.Row <= range.End.Row &&
+              formulaCell.Col >= range.Start.Col && formulaCell.Col <= range.End.Col))
         {
             var formulaText = FormulaBar.Text;
             var committed = CompleteWorkbookSessionCellCommit(
