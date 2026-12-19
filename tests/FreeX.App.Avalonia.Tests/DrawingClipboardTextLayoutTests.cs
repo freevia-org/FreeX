@@ -1,35 +1,32 @@
-using Avalonia.Headless;
+using FreeX.Core.Calc;
+using FreeX.Core.Model;
+using FluentAssertions;
 
 namespace FreeX.App.Avalonia.Tests;
 
-[Collection("AvaloniaHeadless")]
 public sealed class DrawingClipboardTextLayoutTests
 {
-    private static readonly HeadlessUnitTestSession Session =
-        HeadlessUnitTestSession.GetOrStartForAssembly(typeof(RibbonHeadlessApp).Assembly);
-
-    [Theory]
-    [InlineData("First\nSecond\nThird")]
-    [InlineData("Many words that must wrap within the narrow drawing")]
-    public Task ClipboardText_UsesMultipleLinesWithinPaddedBounds(string text) => Session.Dispatch(() =>
-    {
-        var single = DrawingObjectClipboardImageRenderer.CreateTextLayout("First", 88, 88);
-        var wrapped = DrawingObjectClipboardImageRenderer.CreateTextLayout(text, 88, 88);
-        wrapped.Height.Should().BeGreaterThan(single.Height);
-        wrapped.MaxTextWidth.Should().Be(80);
-        wrapped.MaxTextHeight.Should().Be(80);
-        wrapped.Trimming.Should().Be(global::Avalonia.Media.TextTrimming.CharacterEllipsis);
-        return true;
-    }, CancellationToken.None);
-
     [Fact]
-    public Task ClipboardText_LimitsLongMultilineContentToAvailableHeight() => Session.Dispatch(() =>
+    public void TextBoxProjection_RetainsAuthoredFormattingAndRotation()
     {
-        var text = string.Join("\n", Enumerable.Repeat("First", 20));
-        var bounded = DrawingObjectClipboardImageRenderer.CreateTextLayout(text, 88, 48);
-        var full = DrawingObjectClipboardImageRenderer.CreateTextLayout(text, 88, 1000);
-        bounded.Height.Should().BeLessThan(full.Height);
-        bounded.Height.Should().BeLessThanOrEqualTo(40);
-        return true;
-    }, CancellationToken.None);
+        var workbook = new Workbook();
+        var sheet = workbook.AddSheet("Sheet");
+        var textBox = new TextBoxModel
+        {
+            Anchor = new CellAddress(sheet.Id, 1, 1),
+            Text = "First\nSecond",
+            TextFontSizePoints = 22,
+            TextBold = true,
+            TextItalic = true,
+            RotationDegrees = 90,
+            TextHAlign = DrawingShapeTextHAlign.Right
+        };
+        var bounds = ViewportService.CreateTextBoxDrawingBounds(textBox, workbook.Theme, 0, 0, 88, 48);
+        bounds.Text.Should().Be(textBox.Text);
+        bounds.RotationDegrees.Should().Be(90);
+        bounds.TextBoxStyle!.FontSizePoints.Should().Be(22);
+        bounds.TextBoxStyle.Bold.Should().BeTrue();
+        bounds.TextBoxStyle.Italic.Should().BeTrue();
+        bounds.TextBoxStyle.HorizontalAlignment.Should().Be(DrawingShapeTextHAlign.Right);
+    }
 }
