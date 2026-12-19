@@ -62,7 +62,9 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         // single-anchor footprint sized to the copied source range, as before.
         var footprints = _destinationRanges is { Count: > 0 } ranges
             ? ranges
-            : new[] { _destinationRange ?? PastePlacementPolicy.GetDestinationRange(_sourceRange, _destination, _transpose) };
+            : new[] { _destinationRange is { } range
+                ? PastePlacementPolicy.ExpandDestinationRange(_sourceRange, range, _transpose)
+                : PastePlacementPolicy.GetDestinationRange(_sourceRange, _destination, _transpose) };
         // R52-commands-data-validation-apply-3-1/-3-2: a real Excel paste only supersedes
         // validation on the destination cells themselves -- a pre-existing rule whose AppliesTo
         // (or AdditionalRanges, per -3-2) merely overlaps the paste footprint must be shrunk to
@@ -71,10 +73,8 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
         foreach (var footprint in footprints)
             ClearOverlappingValidationRanges(targetSheet, footprint);
 
-        var anchors = _destinationRanges is { Count: > 0 }
-            ? footprints.SelectMany(range => PastePlacementPolicy.EnumerateTileAnchors(_sourceRange, range.Start, range, _transpose))
-            : PastePlacementPolicy.EnumerateTileAnchors(_sourceRange, _destination, _destinationRange, _transpose);
-        foreach (var tileAnchor in anchors)
+        var tiles = footprints.SelectMany(range => PastePlacementPolicy.EnumerateClippedTiles(_sourceRange, range, _transpose));
+        foreach (var (tileAnchor, sourceClip) in tiles)
         {
             foreach (var rule in sourceRules)
             {
@@ -85,8 +85,10 @@ public sealed class PasteDataValidationCommand : IWorkbookCommand
                 // (matching FormatPainterDataValidationCommand's includeAdditionalRanges:false).
                 foreach (var sourceRuleRange in EnumerateRuleRanges(rule))
                 {
-                    foreach (var intersection in IntersectWithSource(sourceRuleRange))
+                    foreach (var sourceIntersection in IntersectWithSource(sourceRuleRange))
                     {
+                        if (!GridRange.TryIntersect(sourceIntersection, sourceClip, out var intersection))
+                            continue;
                         var mappedRange = PastePlacementPolicy.MapRange(intersection, _sourceRange, tileAnchor, _transpose);
                         // Transpose swaps each relative reference's own (row,col) offset from the
                         // rule's own AppliesTo anchor onto the pasted rule's new anchor -- it is NOT
