@@ -1,9 +1,46 @@
 using FreeP.App.Compositor;
+using FreeP.Core.Model;
 
 namespace FreeP.App.Compositor.Tests;
 
 public sealed class ChartRenderCommandPlannerTests
 {
+    [Fact]
+    public void BubblePointLabels_UseScopedLayoutsInBothHostProfiles()
+    {
+        var chart = new ChartShape { ChartType = ChartType.Bubble, DataLabels = new ChartDataLabels { ShowValue = true } };
+        var series = new ChartSeries();
+        series.XValues.AddRange([1, 2]);
+        series.Values.AddRange([3, 4]);
+        series.BubbleSizes.AddRange([5, 6]);
+        chart.Series.Add(series);
+        chart.PointDataLabels[0] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.1 }
+        };
+        chart.PointDataLabels[1] = new ChartDataLabels
+        {
+            ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.3 }
+        };
+        series.PointStyles[0] = new ChartPointStyle
+        {
+            DataLabels = new ChartDataLabels
+            {
+                ManualLayout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.7 }
+            }
+        };
+        var scene = ChartRenderPlanner.BuildScenePlan(chart, new ChartPlanRect(0, 0, 400, 300));
+        var labels = scene.Bubble!.Value.DataLabels;
+        labels.Select(label => label.Bounds.X).Should().Equal(280, 120);
+        foreach (var profile in new[] { ChartRenderExecutionProfile.Wpf, ChartRenderExecutionProfile.Avalonia })
+        {
+            var texts = ChartRenderCommandPlanner.Plan(scene, profile).OfType<ChartRenderCommand.Text>()
+                .Where(command => command.Plan.Role == ChartTextRole.DataLabel).Select(command => command.Plan).ToArray();
+            texts.Should().HaveCount(2);
+            texts.Select(text => text.Bounds.X).Should().Equal(280, 120);
+        }
+    }
+
     [Fact]
     public void Plan_AppliesOnlyTheMeasuredNativeProfileDifferences()
     {

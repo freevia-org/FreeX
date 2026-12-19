@@ -147,6 +147,8 @@ internal static class PptxChartReader
             or "stockChart" or "surfaceChart" or "surface3DChart");
         var chartDataLabelsEl = firstChartTypeEl?.Element(C + "dLbls");
         shape.DataLabels = ReadDataLabels(chartDataLabelsEl, scheme);
+        foreach (var (index, labels) in ReadPointLabelOverrides(chartDataLabelsEl, scheme))
+            shape.PointDataLabels[index] = labels;
         ApplyPowerPointPercentStackedDataLabelDefaults(firstChartTypeEl, chartDataLabelsEl, shape.DataLabels);
         ApplyPowerPointPiePercentDataLabelDefaults(firstChartTypeEl, chartDataLabelsEl, shape.DataLabels);
         shape.DataTable = ReadDataTable(plotArea.Element(C + "dTable"), scheme);
@@ -1965,23 +1967,27 @@ internal static class PptxChartReader
         PresentationColorScheme scheme,
         ChartSeries series)
     {
-        if (dLblsEl is null)
-            return;
-
-        foreach (var pointLabelEl in dLblsEl.Elements(C + "dLbl"))
+        foreach (var (index, labels) in ReadPointLabelOverrides(dLblsEl, scheme))
         {
-            var indexText = pointLabelEl.Element(C + "idx")?.Attribute("val")?.Value;
-            if (!int.TryParse(indexText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) || index < 0)
-                continue;
-
-            var labels = ReadDataLabelValues(pointLabelEl, scheme, allowEmpty: true);
-            if (labels is null)
-                continue;
-
             if (!series.PointStyles.TryGetValue(index, out var style))
                 style = new ChartPointStyle();
             style.DataLabels = labels;
             series.PointStyles[index] = style;
+        }
+    }
+
+    private static IEnumerable<KeyValuePair<int, ChartDataLabels>> ReadPointLabelOverrides(
+        XElement? dLblsEl, PresentationColorScheme scheme)
+    {
+        if (dLblsEl is null)
+            yield break;
+
+        foreach (var point in dLblsEl.Elements(C + "dLbl"))
+        {
+            var indexText = point.Element(C + "idx")?.Attribute("val")?.Value;
+            if (int.TryParse(indexText, NumberStyles.Integer, CultureInfo.InvariantCulture, out var index) &&
+                index >= 0 && ReadDataLabelValues(point, scheme, allowEmpty: true) is { } labels)
+                yield return new(index, labels);
         }
     }
 

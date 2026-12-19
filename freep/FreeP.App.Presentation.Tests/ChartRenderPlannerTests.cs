@@ -5460,6 +5460,21 @@ public sealed class ChartRenderPlannerTests
     }
 
     [Fact]
+    public void PointLabelLayout_UsesAutomaticCoordinateForEachMissingAxis()
+    {
+        var chart = new ChartPlanRect(10, 20, 200, 100);
+        var automatic = new ChartPlanRect(50, 40, 30, 10);
+        var layout = new ChartManualLayout { XMode = ChartManualLayoutMode.Edge, X = 0.25 };
+        ChartRenderPlanner.TryResolvePointLabelLayout(layout, chart, automatic, out var rect).Should().BeTrue();
+        rect.Should().Be(new ChartPlanRect(60, 40, 30, 10));
+        layout.X = null;
+        layout.YMode = ChartManualLayoutMode.Edge;
+        layout.Y = 0.5;
+        ChartRenderPlanner.TryResolvePointLabelLayout(layout, chart, automatic, out rect).Should().BeTrue();
+        rect.Should().Be(new ChartPlanRect(50, 70, 30, 10));
+    }
+
+    [Fact]
     public void PointLabelLayout_ResolvesEdgeAndRelativeModesAndFallsBack()
     {
         var chart = new ChartPlanRect(10, 20, 200, 100);

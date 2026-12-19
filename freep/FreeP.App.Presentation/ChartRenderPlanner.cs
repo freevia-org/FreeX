@@ -482,7 +482,10 @@ public readonly record struct ChartBubblePrimitivePlan(
     ChartStrokePlan GridLineStroke,
     IReadOnlyList<ChartTextPlan> XAxisLabels,
     IReadOnlyList<ChartTextPlan> YAxisLabels,
-    IReadOnlyList<ChartBubblePrimitive> Bubbles);
+    IReadOnlyList<ChartBubblePrimitive> Bubbles)
+{
+    public IReadOnlyList<ChartDataLabelPlan> DataLabels { get; init; } = Array.Empty<ChartDataLabelPlan>();
+}
 
 public readonly record struct ChartRadarRingPrimitive(
     IReadOnlyList<ChartPlanPoint> Points,
@@ -1836,6 +1839,8 @@ public static partial class ChartRenderPlanner
         var dataLabels = BuildDataLabelPlans(chart, plot, seriesColors, fillPlans, bounds);
         if (scatter is { } scatterPlan)
             scatter = scatterPlan with { DataLabels = ApplyPointLabelLayouts(chart, scatterPlan.DataLabels, bounds) };
+        if (bubble is { } bubblePlan)
+            bubble = bubblePlan with { DataLabels = ApplyPointLabelLayouts(chart, bubblePlan.DataLabels, bounds) };
         var ofPieSeriesLines = chart.ChartType == ChartType.OfPie
             ? BuildOfPieSeriesLines(chart, ofPieSecondaryType, pieSlices, ofPieSecondarySlices, rectangles)
             : Array.Empty<ChartLineSegmentPrimitive>();
@@ -7607,12 +7612,14 @@ public static partial class ChartRenderPlanner
         double bubbleScale = Math.Clamp(chart.BubbleScalePercent, 0, 300) / 100.0;
         double maxBubbleRadius = Math.Min(plot.Width, plot.Height) / 8.0 * bubbleScale;
         var bubbles = new List<ChartBubblePrimitive>();
+        var dataLabels = new List<ChartDataLabelPlan>();
         for (int seriesIndex = 0; seriesIndex < chart.Series.Count; seriesIndex++)
         {
             var series = chart.Series[seriesIndex];
             var color = ResolveSeriesColor(seriesIndex, seriesColors);
             var stroke = new ChartStrokePlan(color, Alpha: 255, Thickness: BubbleStrokeThickness);
             int pointCount = Math.Max(series.XValues.Count, series.Values.Count);
+            var points = new ChartPlanPoint?[pointCount];
             for (int pointIndex = 0; pointIndex < pointCount; pointIndex++)
             {
                 double xValue = ResolveBubbleXValue(series, pointIndex);
@@ -7633,21 +7640,20 @@ public static partial class ChartRenderPlanner
                     chart.BubbleSizeRepresents);
                 radius = Math.Max(2, radius);
 
+                var center = new ChartPlanPoint(
+                    plot.X + (xValue - xMin) / xRange * plot.Width,
+                    MapCartesianValueToY(
+                        yValue.Value, yMin, yRange, plot, chart.ValueAxis.ReverseOrder));
+                points[pointIndex] = center;
                 bubbles.Add(new ChartBubblePrimitive(
                     seriesIndex,
                     pointIndex,
-                    new ChartPlanPoint(
-                        plot.X + (xValue - xMin) / xRange * plot.Width,
-                        MapCartesianValueToY(
-                            yValue.Value,
-                            yMin,
-                            yRange,
-                            plot,
-                            chart.ValueAxis.ReverseOrder)),
+                    center,
                     radius,
                     ResolvePointFill(series, seriesIndex, pointIndex, seriesColors, BubbleFillAlpha, fillPlans, ShouldVaryPointColors(chart)),
                     stroke));
             }
+            dataLabels.AddRange(BuildScatterDataLabelPlans(chart, seriesIndex, points, seriesColors, fillPlans));
         }
 
         var (gridLines, xLabels, yLabels) = BuildScatterAxisPrimitives(
@@ -7669,7 +7675,12 @@ public static partial class ChartRenderPlanner
             ResolveScatterGridLineStroke(chart),
             xLabels,
             yLabels,
-            bubbles);
+            bubbles)
+        {
+            DataLabels = chart.ShowDataLabelsOverMaximum == false
+                ? dataLabels.Where(label => !label.IsOverMaximum).ToArray()
+                : dataLabels
+        };
     }
 
     private static (double min, double max, double majorUnit) ComputeBubbleXAxisRange(ChartShape chart)
@@ -8100,8 +8111,9 @@ public static partial class ChartRenderPlanner
         plans.Select(plan =>
         {
             if (plan.SeriesIndex < 0 || plan.SeriesIndex >= chart.Series.Count ||
-                !chart.Series[plan.SeriesIndex].PointStyles.TryGetValue(plan.CategoryIndex, out var point) ||
-                !TryResolvePointLabelLayout(point.DataLabels?.ManualLayout, chartBounds, plan.Bounds, out var rect))
+                !TryResolvePointLabelLayout(
+                    ResolveAuthoredPointLabel(chart, chart.Series[plan.SeriesIndex], plan.CategoryIndex)?.ManualLayout,
+                    chartBounds, plan.Bounds, out var rect))
                 return plan;
 
             ChartPlanRect Transform(ChartPlanRect part) => new(
@@ -8126,14 +8138,19 @@ public static partial class ChartRenderPlanner
             layout.LayoutTarget is not null ||
             !IsResolvableManualLayoutMode(layout.XMode) || !IsResolvableManualLayoutMode(layout.YMode) ||
             !IsResolvableManualLayoutMode(layout.WidthMode) || !IsResolvableManualLayoutMode(layout.HeightMode) ||
-            layout.X is not { } x || layout.Y is not { } y ||
-            !double.IsFinite(x) || !double.IsFinite(y) ||
-            (layout.XMode == ChartManualLayoutMode.Edge ? x < 0 || x > 1 : x < -1 || x > 1) ||
-            (layout.YMode == ChartManualLayoutMode.Edge ? y < 0 || y > 1 : y < -1 || y > 1))
+            (layout.X is null && layout.Y is null && layout.Width is null && layout.Height is null) ||
+            (layout.X is { } x && (!double.IsFinite(x) ||
+                (layout.XMode == ChartManualLayoutMode.Edge ? x < 0 || x > 1 : x < -1 || x > 1))) ||
+            (layout.Y is { } y && (!double.IsFinite(y) ||
+                (layout.YMode == ChartManualLayoutMode.Edge ? y < 0 || y > 1 : y < -1 || y > 1))))
             return false;
 
-        double left = (layout.XMode == ChartManualLayoutMode.Edge ? chart.X : automatic.X) + x * chart.Width;
-        double top = (layout.YMode == ChartManualLayoutMode.Edge ? chart.Y : automatic.Y) + y * chart.Height;
+        double left = layout.X is { } xValue
+            ? (layout.XMode == ChartManualLayoutMode.Edge ? chart.X : automatic.X) + xValue * chart.Width
+            : automatic.X;
+        double top = layout.Y is { } yValue
+            ? (layout.YMode == ChartManualLayoutMode.Edge ? chart.Y : automatic.Y) + yValue * chart.Height
+            : automatic.Y;
         double width = layout.Width is { } w
             ? layout.WidthMode == ChartManualLayoutMode.Edge ? chart.X + w * chart.Width - left : w * chart.Width
             : automatic.Width;
@@ -8703,9 +8720,14 @@ public static partial class ChartRenderPlanner
         return labels is not null && labels.HasAny ? labels : null;
     }
 
-    private static ChartDataLabels? ResolvePointLabel(ChartSeries series, int index, ChartDataLabels? defaults)
+    private static ChartDataLabels? ResolveAuthoredPointLabel(ChartShape chart, ChartSeries series, int index) =>
+        series.PointStyles.TryGetValue(index, out var style) && style.DataLabels is { } labels
+            ? labels
+            : chart.PointDataLabels.GetValueOrDefault(index);
+
+    private static ChartDataLabels? ResolvePointLabel(ChartShape chart, ChartSeries series, int index, ChartDataLabels? defaults)
     {
-        if (!series.PointStyles.TryGetValue(index, out var style) || style.DataLabels is not { } point)
+        if (ResolveAuthoredPointLabel(chart, series, index) is not { } point)
             return defaults;
         if (point.Delete == true)
             return null;
@@ -8716,10 +8738,11 @@ public static partial class ChartRenderPlanner
     private static ChartDataLabels? ResolveLabelDefaults(ChartShape chart, int seriesIndex)
     {
         var defaults = ResolveEffectiveLabels(chart, seriesIndex);
-        if (defaults is not null)
-            return defaults.Delete == true ? null : defaults;
+        if (defaults is { Delete: not true })
+            return defaults;
         return seriesIndex >= 0 && seriesIndex < chart.Series.Count &&
-            chart.Series[seriesIndex].PointStyles.Values.Any(style => HasVisibleDataLabels(style.DataLabels))
+            (chart.PointDataLabels.Values.Any(HasVisibleDataLabels) ||
+             chart.Series[seriesIndex].PointStyles.Values.Any(style => HasVisibleDataLabels(style.DataLabels)))
             ? new ChartDataLabels()
             : null;
     }
@@ -9835,7 +9858,7 @@ public static partial class ChartRenderPlanner
 
         for (int pointIndex = 0; pointIndex < points.Count; pointIndex++)
         {
-            var labels = ResolvePointLabel(series, pointIndex, defaults);
+            var labels = ResolvePointLabel(chart, series, pointIndex, defaults);
             if (labels is null)
                 continue;
             var point = points[pointIndex];
@@ -9959,7 +9982,7 @@ public static partial class ChartRenderPlanner
 
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
-            var labels = ResolvePointLabel(series, categoryIndex, defaults);
+            var labels = ResolvePointLabel(chart, series, categoryIndex, defaults);
             if (labels is null)
                 continue;
             var position = labels.Position ?? DataLabelPosition.OutsideEnd;
@@ -10130,7 +10153,7 @@ public static partial class ChartRenderPlanner
 
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
-            var labels = ResolvePointLabel(series, categoryIndex, defaults);
+            var labels = ResolvePointLabel(chart, series, categoryIndex, defaults);
             if (labels is null)
                 continue;
             double? rawValue = categoryIndex < series.Values.Count
@@ -10214,7 +10237,7 @@ public static partial class ChartRenderPlanner
 
         for (int categoryIndex = 0; categoryIndex < categoryCount; categoryIndex++)
         {
-            var labels = ResolvePointLabel(series, categoryIndex, defaults);
+            var labels = ResolvePointLabel(chart, series, categoryIndex, defaults);
             if (labels is null)
                 continue;
             var position = labels.Position ?? DataLabelPosition.OutsideEnd;

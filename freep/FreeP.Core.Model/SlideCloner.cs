@@ -314,6 +314,9 @@ public static class SlideCloner
             PreservedChartSpaceExtensionsXml = src.PreservedChartSpaceExtensionsXml,
         };
 
+        foreach (var (index, labels) in src.PointDataLabels)
+            copy.PointDataLabels[index] = CloneChartDataLabels(labels)!;
+
         foreach (var c in src.Categories)
             copy.Categories.Add(c);
 

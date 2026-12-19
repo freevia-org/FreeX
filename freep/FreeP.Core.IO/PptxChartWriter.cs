@@ -1480,7 +1480,7 @@ internal static class PptxChartWriter
         // CA1: inject chart-level data labels into the PRIMARY plot-type element only.
         if (primaryChartTypeEl is not null)
         {
-            var chartDlblsEl = BuildDataLabelsEl(chart.DataLabels, chart.ChartType);
+            var chartDlblsEl = BuildDataLabelsEl(chart.DataLabels, chart.ChartType, chart.PointDataLabels);
             if (chartDlblsEl is not null)
                 AddDataLabelsInSchemaOrder(primaryChartTypeEl, chartDlblsEl);
         }
@@ -2035,10 +2035,10 @@ internal static class PptxChartWriter
             el.Add(new XElement(C + "showPercent", new XAttribute("val", "1")));
         if (labels.ShowBubbleSize)
             el.Add(new XElement(C + "showBubbleSize", new XAttribute("val", "1")));
-        if (!isPoint && labels.ShowLeaderLines is { } showLeaderLines)
-            el.Add(new XElement(C + "showLeaderLines", new XAttribute("val", BoolValue(showLeaderLines))));
         if (labels.Separator is not null)
             el.Add(new XElement(C + "separator", labels.Separator));
+        if (!isPoint && labels.ShowLeaderLines is { } showLeaderLines)
+            el.Add(new XElement(C + "showLeaderLines", new XAttribute("val", BoolValue(showLeaderLines))));
 
         if (pointLabels is not null)
         {

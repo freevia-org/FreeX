@@ -1982,6 +1982,58 @@ public sealed class PptxPackageRetentionTests
     }
 
     [Fact]
+    public void ReadWriteRead_ChartAndSeriesPointLabels_KeepScopeAndSchemaOrder()
+    {
+        using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();
+        using (var archive = new ZipArchive(source, ZipArchiveMode.Update, leaveOpen: true))
+        {
+            var xml = LoadXml(archive, "ppt/charts/chart1.xml");
+            var series = xml.Descendants(ChartNs + "ser").First();
+            var chartLabels = XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="0"/><c:layout><c:manualLayout><c:x val="0.1"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:dLbl><c:idx val="1"/><c:layout><c:manualLayout><c:y val="0.2"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                  <c:showVal val="1"/><c:separator> | </c:separator><c:showLeaderLines val="1"/>
+                </c:dLbls>
+                """);
+            series.Parent!.Element(ChartNs + "dLbls")?.Remove();
+            series.AddAfterSelf(chartLabels);
+            series.Element(ChartNs + "dLbls")?.Remove();
+            series.Element(ChartNs + "cat")!.AddBeforeSelf(XElement.Parse("""
+                <c:dLbls xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <c:dLbl><c:idx val="0"/><c:layout><c:manualLayout><c:x val="0.7"/></c:manualLayout></c:layout><c:showVal val="1"/></c:dLbl>
+                </c:dLbls>
+                """));
+            WriteXml(archive, "ppt/charts/chart1.xml", xml);
+        }
+        source.Position = 0;
+        var loaded = PptxPackageReader.Read(source);
+        var chart = loaded.Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        chart.PointDataLabels[0].ManualLayout!.X.Should().Be(0.1);
+        chart.Series[0].PointStyles[0].DataLabels!.ManualLayout!.X.Should().Be(0.7);
+        chart.Series[0].PointStyles.ContainsKey(1).Should().BeFalse();
+        var clone = SlideCloner.CloneSlide(loaded.Slides[0]).Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        clone.PointDataLabels[0].ManualLayout!.X = 0.9;
+        chart.PointDataLabels[0].ManualLayout!.X.Should().Be(0.1);
+
+        using var saved = new MemoryStream();
+        PptxPackageWriter.Write(loaded, saved);
+        using (var archive = new ZipArchive(new MemoryStream(saved.ToArray()), ZipArchiveMode.Read))
+        {
+            var series = LoadXml(archive, "ppt/charts/chart1.xml").Descendants(ChartNs + "ser").First();
+            var labels = series.Parent!.Element(ChartNs + "dLbls")!;
+            labels.Elements(ChartNs + "dLbl").Should().HaveCount(2);
+            series.Element(ChartNs + "dLbls")!.Elements(ChartNs + "dLbl").Should().HaveCount(1);
+            labels.Elements().TakeLast(2).Select(e => e.Name)
+                .Should().Equal(ChartNs + "separator", ChartNs + "showLeaderLines");
+        }
+        saved.Position = 0;
+        var reloaded = PptxPackageReader.Read(saved).Slides[0].Shapes.Single(s => s.Kind == SlideShapeKind.Chart).Chart!;
+        reloaded.PointDataLabels[1].ManualLayout!.Y.Should().Be(0.2);
+        reloaded.Series[0].PointStyles[0].DataLabels!.ManualLayout!.X.Should().Be(0.7);
+    }
+
+    [Fact]
     public void ReadWriteRead_PointLabelLayouts_RetainIndicesModesAndCloneIsolation()
     {
         using var source = BuildPptxWithChartWorkbookAndUnrelatedPackageData();

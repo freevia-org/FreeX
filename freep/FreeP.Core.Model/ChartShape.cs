@@ -974,6 +974,9 @@ public sealed class ChartShape
     /// <summary>Chart-level data label configuration. Applies to all series unless overridden per-series.</summary>
     public ChartDataLabels? DataLabels { get; set; }
 
+    /// <summary>Point overrides belonging to the plot group's c:dLbls.</summary>
+    public Dictionary<int, ChartDataLabels> PointDataLabels { get; } = new();
+
     /// <summary>Optional data table rendered below supported cartesian charts.</summary>
     public ChartDataTableSettings? DataTable { get; set; }
 

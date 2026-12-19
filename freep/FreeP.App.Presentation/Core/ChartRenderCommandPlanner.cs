@@ -610,6 +610,7 @@ public static class ChartRenderCommandPlanner
             AddText(commands, label, ChartTextRole.BubbleXAxisLabel);
         foreach (var label in plan.YAxisLabels)
             AddText(commands, label, ChartTextRole.BubbleYAxisLabel);
+        AddDataLabels(commands, plan.DataLabels);
     }
 
     private static void AddRadar(
