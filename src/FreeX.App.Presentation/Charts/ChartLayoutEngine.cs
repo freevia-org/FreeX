@@ -1,3 +1,4 @@
+using FreeX.Core.IO;
 using System.Globalization;
 using FreeX.Core.Formula;
 using FreeX.Core.Model;
@@ -2842,52 +2843,53 @@ public static class ChartLayoutEngine
         {
             if (include is not null && !include(series))
                 continue;
-            if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
-                continue;
-
-            if (scatter && (errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X) != useX)
-                continue;
-            if (!scatter && useX)
-                continue;
-
-            // Same blank handling as the Attach*ErrorBars builders so amounts index the same point list.
-            var values = new List<double>(series.Values.Count);
-            var pointIndexes = new List<int>(series.Values.Count);
-            for (var i = 0; i < series.Values.Count; i++)
+            foreach (var errorChart in ResolveErrorBarDirections(chart, series.SeriesIndex, scatter))
             {
-                if (scatter)
-                {
-                    if (series.Values[i] is not { } y || double.IsNaN(y))
-                        continue;
-                    values.Add(useX ? (series.XValues is { } xs && i < xs.Count ? xs[i] : i) : y);
-                    pointIndexes.Add(i);
-                }
-                else if (series.Values[i] is { } actual && !double.IsNaN(actual))
-                {
-                    values.Add(actual);
-                    pointIndexes.Add(i);
-                }
-                else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
-                {
-                    values.Add(0);
-                    pointIndexes.Add(i);
-                }
-            }
 
-            if (values.Count == 0)
-                continue;
+                if (scatter && (errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X) != useX)
+                    continue;
+                if (!scatter && useX)
+                    continue;
 
-            var array = values.ToArray();
-            var customPlus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarPlusRangeCacheXml, preserveIndexes: true);
-            var customMinus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarMinusRangeCacheXml, preserveIndexes: true) ?? customPlus;
-            for (var i = 0; i < array.Length; i++)
-            {
-                var amounts = ChartRenderPolicyPlanner.ResolveErrorBarAmounts(errorChart, array, i, customPlus, customMinus, pointIndexes[i]);
-                var center = ChartRenderPolicyPlanner.ResolveErrorBarCenter(errorChart, array, i);
-                if (amounts.Plus > 0 && double.IsFinite(amounts.Plus))
-                    max = Math.Max(max, center + amounts.Plus);
-                if (amounts.Minus > 0 && double.IsFinite(amounts.Minus))
-                    min = Math.Min(min, center - amounts.Minus);
+                // Same blank handling as the Attach*ErrorBars builders so amounts index the same point list.
+                var values = new List<double>(series.Values.Count);
+                var pointIndexes = new List<int>(series.Values.Count);
+                for (var i = 0; i < series.Values.Count; i++)
+                {
+                    if (scatter)
+                    {
+                        if (series.Values[i] is not { } y || double.IsNaN(y))
+                            continue;
+                        values.Add(useX ? (series.XValues is { } xs && i < xs.Count ? xs[i] : i) : y);
+                        pointIndexes.Add(i);
+                    }
+                    else if (series.Values[i] is { } actual && !double.IsNaN(actual))
+                    {
+                        values.Add(actual);
+                        pointIndexes.Add(i);
+                    }
+                    else if (chart.BlankDisplayMode == ChartBlankDisplayMode.Zero)
+                    {
+                        values.Add(0);
+                        pointIndexes.Add(i);
+                    }
+                }
+
+                if (values.Count == 0)
+                    continue;
+
+                var array = values.ToArray();
+                var customPlus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarPlusRangeCacheXml, preserveIndexes: true);
+                var customMinus = ChartRenderPolicyPlanner.ParseErrorBarRangeCache(errorChart.ErrorBarMinusRangeCacheXml, preserveIndexes: true) ?? customPlus;
+                for (var i = 0; i < array.Length; i++)
+                {
+                    var amounts = ChartRenderPolicyPlanner.ResolveErrorBarAmounts(errorChart, array, i, customPlus, customMinus, pointIndexes[i]);
+                    var center = ChartRenderPolicyPlanner.ResolveErrorBarCenter(errorChart, array, i);
+                    if (amounts.Plus > 0 && double.IsFinite(amounts.Plus))
+                        max = Math.Max(max, center + amounts.Plus);
+                    if (amounts.Minus > 0 && double.IsFinite(amounts.Minus))
+                        min = Math.Min(min, center - amounts.Minus);
+                }
             }
         }
     }
@@ -3618,28 +3620,55 @@ public static class ChartLayoutEngine
         for (var s = 0; s < seriesLayouts.Count && s < request.Series.Count; s++)
         {
             var series = request.Series[s];
-            if (chart.ResolveErrorBars(series.SeriesIndex) is not { } errorChart)
-                continue;
-
-            var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
-            var isHorizontal = errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X;
-            var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
-            for (var i = 0; i < series.Values.Count; i++)
+            var layouts = new List<ErrorBarLayout>();
+            foreach (var errorChart in ResolveErrorBarDirections(chart, series.SeriesIndex, true))
             {
-                if (series.Values[i] is not { } y || double.IsNaN(y))
-                    continue;
-                var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
-                var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
-                // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
-                // plotted value the whisker direction runs along, mirroring GetErrorBarAnchorPoints'
-                // `values[i] = isHorizontal ? points[i].X : points[i].Y`.
-                anchors.Add((i, isHorizontal ? x : y, isHorizontal ? y : x, pixel));
-            }
 
-            var perpendicularScale = isHorizontal ? seriesScale : xScale;
-            var whiskers = BuildErrorBarWhiskers(errorChart, anchors, isHorizontal, isHorizontal ? xScale : seriesScale, perpendicularScale.Transform);
-            if (whiskers is not null)
-                seriesLayouts[s] = seriesLayouts[s] with { ErrorBars = whiskers };
+                var seriesScale = seriesLayouts[s].UsesSecondaryAxis ? secondaryScale ?? yScale : yScale;
+                var isHorizontal = errorChart.ErrorBarAxisDirection == ChartErrorBarAxisDirection.X;
+                var anchors = new List<(int Index, double Value, double PerpendicularValue, LayoutPoint Pixel)>(series.Values.Count);
+                for (var i = 0; i < series.Values.Count; i++)
+                {
+                    if (series.Values[i] is not { } y || double.IsNaN(y))
+                        continue;
+                    var x = series.XValues is { } xs && i < xs.Count ? xs[i] : i;
+                    var pixel = new LayoutPoint(xScale.Transform(x), seriesScale.Transform(y));
+                    // The amount kind (Standard Error/Percentage/Fixed) is always computed off the
+                    // plotted value the whisker direction runs along, mirroring GetErrorBarAnchorPoints'
+                    // `values[i] = isHorizontal ? points[i].X : points[i].Y`.
+                    anchors.Add((i, isHorizontal ? x : y, isHorizontal ? y : x, pixel));
+                }
+
+                var perpendicularScale = isHorizontal ? seriesScale : xScale;
+                var whiskers = BuildErrorBarWhiskers(errorChart, anchors, isHorizontal, isHorizontal ? xScale : seriesScale, perpendicularScale.Transform);
+                if (whiskers is not null)
+                    layouts.Add(whiskers);
+            }
+            if (layouts.Count > 0)
+                seriesLayouts[s] = seriesLayouts[s] with { ErrorBars = layouts[0], AdditionalErrorBars = layouts.Skip(1).ToArray() };
+        }
+    }
+
+    private static IEnumerable<ChartModel> ResolveErrorBarDirections(ChartModel chart, int seriesIndex, bool includeAdditional)
+    {
+        if (chart.ResolveErrorBars(seriesIndex) is not { } primary)
+            yield break;
+        yield return primary;
+        if (!includeAdditional) yield break;
+
+        // Rendering projections can contain multiple typed entries for a series.
+        foreach (var entry in chart.SeriesErrorBars.Where(entry => entry.SeriesIndex == seriesIndex).Skip(1))
+        {
+            var projection = chart.ShallowClone();
+            entry.ApplyTo(projection);
+            yield return projection;
+        }
+        foreach (var raw in chart.AdditionalSeriesErrorBarsXml.Where(entry => entry.SeriesIndex == seriesIndex))
+        {
+            if (ChartErrorBarXmlReader.Read(raw.RawXml, seriesIndex) is not { } entry) continue;
+            var projection = chart.ShallowClone();
+            entry.ApplyTo(projection);
+            yield return projection;
         }
     }
 

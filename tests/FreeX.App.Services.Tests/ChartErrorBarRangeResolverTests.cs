@@ -71,6 +71,92 @@ public sealed class ChartErrorBarRangeResolverTests
     }
 
     [Fact]
+    public void ScatterRendersBothDirectionsAndResolvesTheAdditionalLiveRange()
+    {
+        var workbook = new Workbook("Two directions");
+        var sheet = workbook.AddSheet("Data");
+        sheet.SetCell(new CellAddress(sheet.Id, 1, 4), new NumberValue(8));
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 4), new NumberValue(12));
+        var chart = new ChartModel
+        {
+            Type = ChartType.Scatter, DataRange = GridRange.Parse("A1:B2", sheet.Id),
+            ShowErrorBars = true, ErrorBarAxisDirection = ChartErrorBarAxisDirection.X,
+            ErrorBarKind = ChartErrorBarKind.FixedValue, ErrorBarValue = 1,
+            SeriesErrorBars = [new ChartSeriesErrorBars
+            {
+                SeriesIndex = 0, AxisDirection = ChartErrorBarAxisDirection.X,
+                Kind = ChartErrorBarKind.FixedValue, Value = 1
+            }],
+            AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(0,
+                """
+                <errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <errDir val="y"/><errBarType val="plus"/><errValType val="cust"/>
+                  <plus><numRef><f>$D$1:$D$2</f><numCache><pt idx="0"><v>99</v></pt></numCache></numRef></plus>
+                </errBars>
+                """)]
+        };
+        var request = new ChartLayoutRequest
+        {
+            Chart = chart, Categories = ["A", "B"],
+            Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20], XValues = [2, 4] }],
+            PlotArea = new PlotRect(0, 0, 400, 300), TextMeasurer = new Measurer()
+        };
+        var resolved = ChartErrorBarRangeResolver.Apply(workbook, request);
+        var layout = ChartLayoutEngine.Layout(resolved);
+        var horizontal = layout.Series[0].ErrorBars!;
+        var vertical = Assert.Single(layout.Series[0].AdditionalErrorBars);
+        Assert.Equal(ChartErrorBarAxisDirection.X, horizontal.Style!.ErrorBarAxisDirection);
+        Assert.Equal(ChartErrorBarAxisDirection.Y, vertical.Style!.ErrorBarAxisDirection);
+        var last = vertical.Whiskers.Last();
+        Assert.Equal(32, layout.ValueAxis!.Scale.InverseTransform(last.PlusEnd.Y), 6);
+        Assert.False(last.HasMinus);
+        Assert.Single(chart.AdditionalSeriesErrorBarsXml);
+        Assert.Single(chart.SeriesErrorBars);
+
+        sheet.SetCell(new CellAddress(sheet.Id, 2, 4), new NumberValue(20));
+        var updated = ChartLayoutEngine.Layout(ChartErrorBarRangeResolver.Apply(workbook, request));
+        var updatedLast = updated.Series[0].AdditionalErrorBars.Single().Whiskers.Last();
+        Assert.Equal(40, updated.ValueAxis!.Scale.InverseTransform(updatedLast.PlusEnd.Y), 6);
+    }
+
+    [Fact]
+    public void PdfDrawsBothScatterErrorBarDirections()
+    {
+        var workbook = new Workbook("Scatter PDF");
+        var sheet = workbook.AddSheet("Data");
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        for (uint row = 1; row <= 3; row++)
+        {
+            sheet.SetCell(new CellAddress(sheet.Id, row, 1), new NumberValue(row));
+            sheet.SetCell(new CellAddress(sheet.Id, row, 2), new NumberValue(row * 10));
+        }
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Scatter, DataRange = GridRange.Parse("A1:B3", sheet.Id),
+            FirstRowIsHeader = false, FirstColIsCategories = false, Width = 300, Height = 150,
+            ShowErrorBars = true, ErrorBarAxisDirection = ChartErrorBarAxisDirection.X,
+            ErrorBarKind = ChartErrorBarKind.FixedValue, ErrorBarValue = 1,
+            ErrorBarColor = new CellColor(210, 20, 40), ErrorBarEndCaps = false,
+            AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(0,
+                """
+                <errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                  <errDir val="y"/><errBarType val="both"/><errValType val="fixedVal"/><val val="3"/>
+                  <spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+                    <a:ln><a:solidFill><a:srgbClr val="1432D2"/></a:solidFill></a:ln>
+                  </spPr>
+                </errBars>
+                """)]
+        });
+        var print = WorkbookExportPrintPlanner.CreatePlanFromPageSetup(workbook,
+            new WorkbookExportPrintIntent(WorkbookExportPrintScope.ActiveSheet, WorkbookExportPrintOutputKind.Pdf, 0));
+        var pages = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook,
+            PortablePdfExportPlanner.CreatePlan(print, workbook)).Pages;
+        var lines = Flatten(pages.Single().Ops).OfType<PdfLine>().ToArray();
+        Assert.Contains(lines, line => line.Color == new PdfColor(210, 20, 40) && Math.Abs(line.X2 - line.X1) > 0.1);
+        Assert.Contains(lines, line => line.Color == new PdfColor(20, 50, 210) && Math.Abs(line.Y2 - line.Y1) > 0.1);
+    }
+
+    [Fact]
     public void UnqualifiedRangesUseTheChartHostSheet()
     {
         var workbook = new Workbook("Host");

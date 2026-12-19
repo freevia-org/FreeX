@@ -111,7 +111,7 @@ internal static class XlsxChartTrendlineErrorBarReader
         }
     }
 
-    private static void ReadErrorBarsInto(XElement errorBars, ChartModel chart)
+    internal static void ReadErrorBarsInto(XElement errorBars, ChartModel chart)
     {
         chart.ErrorBarKind = FromXlsxErrorBarKind(errorBars.Element(ChartNs + "errValType")?.Attribute("val")?.Value);
         chart.ErrorBarAxisDirection = FromXlsxErrorBarAxisDirection(errorBars.Element(ChartNs + "errDir")?.Attribute("val")?.Value);
