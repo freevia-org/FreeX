@@ -20887,25 +20887,27 @@ public sealed partial class DocumentView : Control
             if (cc.Offset > 0)
             {
                 var witness = CaptureCellCaretWitness();
-                var offset = cc.Offset;
+                var text = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)?.PlainText ?? "";
+                var offset = DocumentTextElements.Ceiling(text, cc.Offset);
+                var start = DocumentTextElements.Previous(text, cc.Offset);
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                 {
                     if (TrackChangesEnabled)
                     {
-                        var (marked, _) = MarkCellsDeleted(ParaCells(p), offset - 1, offset);
+                        var (marked, _) = MarkCellsDeleted(ParaCells(p), start, offset);
                         SetRuns(p, marked);
                         return;
                     }
                     var chars = ParaCells(p);
-                    if (offset - 1 < chars.Count)
-                        chars.RemoveAt(offset - 1);
+                    if (offset <= chars.Count)
+                        chars.RemoveRange(start, offset - start);
                     SetRuns(p, chars);
                 }));
                 if (!IsCellCaretWitnessCurrent(witness))
                     return;
-                _cellCaret = cc with { Offset = offset - 1 };
+                _cellCaret = cc with { Offset = start };
                 _cellAnchor = _cellCaret;
-                _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, cc.Offset - 1));
+                _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, start));
                 _selectionAnchor = _caret;
             }
             else if (cc.ParaIdx > 0)
@@ -20968,14 +20970,16 @@ public sealed partial class DocumentView : Control
 
             var block = _caret.Block;
             var offset = _caret.Offset;
+            var start = DocumentTextElements.Previous(fallbackParagraph.PlainText, offset);
+            var end = DocumentTextElements.Ceiling(fallbackParagraph.PlainText, offset);
             if (TrackChangesEnabled)
             {
                 _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 {
-                    var (marked, _) = MarkCellsDeleted(ParaCells(p), offset - 1, offset);
+                    var (marked, _) = MarkCellsDeleted(ParaCells(p), start, end);
                     SetRuns(p, marked);
                 }));
-                _caret = new DocPosition(block, offset - 1);
+                _caret = new DocPosition(block, start);
                 _selectionAnchor = _caret;
                 return;
             }
@@ -20983,15 +20987,15 @@ public sealed partial class DocumentView : Control
             _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
-                if (offset - 1 < cells.Count)
-                    cells.RemoveAt(offset - 1);
+                if (end <= cells.Count)
+                    cells.RemoveRange(start, end - start);
                 SetRuns(p, cells);
             }));
             // AV-COMMENT-PRUNE (r160, freew-comments-review F1): see DeleteSelection's identical call —
             // this single-character Backspace rebuilds the paragraph from ParaCells the same way and can
             // just as easily remove a comment's last anchor cell.
             PruneOrphanedCommentAndNoteAnchorsIfAny();
-            _caret = new DocPosition(block, offset - 1);
+            _caret = new DocPosition(block, start);
             _selectionAnchor = _caret;
         }
         else if (!TrackChangesEnabled)
@@ -21042,26 +21046,26 @@ public sealed partial class DocumentView : Control
             if (cc.Offset < len)
             {
                 var witness = CaptureCellCaretWitness();
-                var offset = cc.Offset;
+                var offset = DocumentTextElements.Floor(para.PlainText, cc.Offset);
+                var end = DocumentTextElements.Next(para.PlainText, cc.Offset);
                 if (TrackChangesEnabled)
                 {
-                    var before = ParaCells(para);
-                    var ownInsertion = offset < before.Count
-                        && before[offset].Revision == RevisionKind.Inserted
-                        && string.Equals(before[offset].RevisionAuthor, RevisionAuthor, StringComparison.Ordinal);
+                    var removed = 0;
                     _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                     {
-                        var (marked, _) = MarkCellsDeleted(ParaCells(p), offset, offset + 1);
+                        var cells = ParaCells(p);
+                        var (marked, _) = MarkCellsDeleted(cells, offset, end);
+                        removed = cells.Count - marked.Count;
                         SetRuns(p, marked);
                     }));
                     if (!IsCellCaretWitnessCurrent(witness))
                         return;
-                    // Advance past a kept-struck char so repeated Delete progresses; stay put if it collapsed.
-                    if (!ownInsertion)
+                    // Skip retained revision text, but not removed pending insertions.
+                    if (end - removed != cc.Offset)
                     {
-                        _cellCaret = cc with { Offset = offset + 1 };
+                        _cellCaret = cc with { Offset = end - removed };
                         _cellAnchor = _cellCaret;
-                        _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, offset + 1));
+                        _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, end - removed));
                         _selectionAnchor = _caret;
                     }
                 }
@@ -21070,11 +21074,14 @@ public sealed partial class DocumentView : Control
                     _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                     {
                         var chars = ParaCells(p);
-                        if (offset < chars.Count)
-                            chars.RemoveAt(offset);
+                        if (end <= chars.Count)
+                            chars.RemoveRange(offset, end - offset);
                         SetRuns(p, chars);
                     }));
-                    // Caret stays at same offset (now pointing at the next char).
+                    _cellCaret = cc with { Offset = offset };
+                    _cellAnchor = _cellCaret;
+                    _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, offset));
+                    _selectionAnchor = _caret;
                 }
             }
             // else at end of paragraph → delete paragraph break (join with next paragraph in cell)
@@ -21135,15 +21142,19 @@ public sealed partial class DocumentView : Control
         if (_caret.Offset < bodyLen)
         {
             var block = _caret.Block;
-            var offset = _caret.Offset;
+            var offset = DocumentTextElements.Floor(paragraph.PlainText, _caret.Offset);
+            var end = DocumentTextElements.Next(paragraph.PlainText, _caret.Offset);
             if (TrackChangesEnabled)
             {
+                var removed = 0;
                 _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
                 {
-                    var (marked, _) = MarkCellsDeleted(ParaCells(p), offset, offset + 1);
+                    var cells = ParaCells(p);
+                    var (marked, _) = MarkCellsDeleted(cells, offset, end);
+                    removed = cells.Count - marked.Count;
                     SetRuns(p, marked);
                 }));
-                _caret = new DocPosition(block, offset + 1);
+                _caret = new DocPosition(block, end - removed);
                 _selectionAnchor = _caret;
                 return;
             }
@@ -21151,10 +21162,12 @@ public sealed partial class DocumentView : Control
             _bus.Execute(new ReplaceParagraphRunsCommand(block, p =>
             {
                 var cells = ParaCells(p);
-                if (offset < cells.Count)
-                    cells.RemoveAt(offset);
+                if (end <= cells.Count)
+                    cells.RemoveRange(offset, end - offset);
                 SetRuns(p, cells);
             }));
+            _caret = new DocPosition(block, offset);
+            _selectionAnchor = _caret;
             // AV-COMMENT-PRUNE (r160, freew-comments-review F1): see DeleteSelection's identical call —
             // this single-character forward-delete rebuilds the paragraph from ParaCells the same way and
             // can just as easily remove a comment's last anchor cell.

@@ -384,6 +384,8 @@ public sealed partial class SetChartLayoutCommand
         chart.TrendlineForward = snapshot.TrendlineDetails?.Forward;
         chart.TrendlineBackward = snapshot.TrendlineDetails?.Backward;
         chart.TrendlineIntercept = snapshot.TrendlineDetails?.Intercept;
+        chart.TrendlineLabelNumberFormatCode = snapshot.TrendlineDetails?.LabelFormat?.Code;
+        chart.TrendlineLabelNumberFormatSourceLinked = snapshot.TrendlineDetails?.LabelFormat?.SourceLinked;
         chart.TrendlineType = snapshot.TrendlineType ?? ChartTrendlineType.Linear;
         chart.TrendlinePeriod = snapshot.TrendlinePeriod ?? 2;
         chart.TrendlineOrder = snapshot.TrendlineOrder ?? 2;

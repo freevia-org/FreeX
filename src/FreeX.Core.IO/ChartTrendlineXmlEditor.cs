@@ -45,6 +45,28 @@ public static class ChartTrendlineXmlEditor
         if (original.Type != updated.Type || original.Period != updated.Period) Replace("period");
         if (original.ShowEquation != updated.ShowEquation) Replace("dispEq");
         if (original.ShowRSquared != updated.ShowRSquared) Replace("dispRSqr");
+        if (original.LabelNumberFormatCode != updated.LabelNumberFormatCode ||
+            original.LabelNumberFormatSourceLinked != updated.LabelNumberFormatSourceLinked)
+        {
+            var label = element.Element(C + "trendlineLbl");
+            var newLabel = generated.Element(C + "trendlineLbl");
+            if (label is null)
+                Replace("trendlineLbl");
+            else
+            {
+                var existing = label.Element(C + "numFmt");
+                var replacement = newLabel?.Element(C + "numFmt");
+                if (existing is not null)
+                    existing.ReplaceWith(replacement is null ? null : new XElement(replacement));
+                else if (replacement is not null)
+                {
+                    var next = label.Elements().FirstOrDefault(e => e.Name.Namespace == C &&
+                        e.Name.LocalName is "spPr" or "txPr" or "extLst");
+                    if (next is null) label.Add(new XElement(replacement));
+                    else next.AddBeforeSelf(new XElement(replacement));
+                }
+            }
+        }
 
         if (original.Color != updated.Color || original.ThemeColor != updated.ThemeColor ||
             original.Thickness != updated.Thickness || original.DashStyle != updated.DashStyle)

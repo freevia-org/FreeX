@@ -180,6 +180,9 @@ public static class ChartTrendlinePlanner
             chart.TrendlineDashStyle)) with
         {
             Details = new(chart.TrendlineName, chart.TrendlineForward, chart.TrendlineBackward, chart.TrendlineIntercept)
+            {
+                LabelFormat = new(chart.TrendlineLabelNumberFormatCode, chart.TrendlineLabelNumberFormatSourceLinked)
+            }
         };
 
     /// <summary>
@@ -241,7 +244,9 @@ public static class ChartTrendlinePlanner
                 Name = normalized.Details is { } details ? details.Name : entry.Name,
                 Forward = normalized.Details is { } forwardDetails ? forwardDetails.Forward : entry.Forward,
                 Backward = normalized.Details is { } backwardDetails ? backwardDetails.Backward : entry.Backward,
-                Intercept = normalized.Details is { } interceptDetails ? interceptDetails.Intercept : entry.Intercept
+                Intercept = normalized.Details is { } interceptDetails ? interceptDetails.Intercept : entry.Intercept,
+                LabelNumberFormatCode = normalized.Details?.LabelFormat is { } format ? format.Code : entry.LabelNumberFormatCode,
+                LabelNumberFormatSourceLinked = normalized.Details?.LabelFormat is { } linked ? linked.SourceLinked : entry.LabelNumberFormatSourceLinked
             };
             entries[index] = raw with { RawXml = ChartTrendlineXmlEditor.Update(raw.RawXml, updated) };
         }
