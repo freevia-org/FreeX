@@ -3403,6 +3403,50 @@ public sealed class WorkbookSessionTests
     }
 
     [Fact]
+    public void PasteLinkAndColumnWidths_PreserveDisjointCopiedColumns()
+    {
+        var workbook = CreateWorkbook();
+        var sheet = workbook.Sheets.Single();
+        CellAddress At(uint col) => new(sheet.Id, 1, col);
+        var a1 = At(1);
+        var c1 = At(3);
+        var d1 = At(4);
+        var e1 = At(5);
+        var f1 = At(6);
+        sheet.SetCell(a1, new NumberValue(1));
+        sheet.SetCell(c1, new NumberValue(3));
+        sheet.SetCell(e1, new TextValue("keep"));
+        sheet.ColumnWidths[1] = 21;
+        sheet.ColumnWidths[2] = 22;
+        sheet.ColumnWidths[3] = 23;
+        sheet.ColumnWidths[5] = 15;
+        var session = CreateSession(new StartupWorkbookLoadResult(
+            workbook, "Book.fxl", "Opened .fxl.", IsFallback: false));
+        var first = new GridRange(a1, a1);
+        session.SelectRanges(first, [first, new GridRange(c1, c1)]);
+        var clipboardText = session.CopySelectedRangeText();
+        session.SelectCell(d1);
+
+        session.PasteLinkFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.GetCell(d1)!.FormulaText.Should().Be("Sheet1!A1");
+        sheet.GetValue(e1).Should().Be(new TextValue("keep"));
+        sheet.GetCell(f1)!.FormulaText.Should().Be("Sheet1!C1");
+        session.UndoLastEdit().Success.Should().BeTrue();
+
+        session.SelectRanges(first, [first, new GridRange(c1, c1)]);
+        clipboardText = session.CopySelectedRangeText();
+        session.SelectCell(d1);
+        session.PasteColumnWidthsFromClipboardAtActiveCell(clipboardText).Success.Should().BeTrue();
+        sheet.ColumnWidths[4].Should().Be(21);
+        sheet.ColumnWidths[5].Should().Be(15);
+        sheet.ColumnWidths[6].Should().Be(23);
+        session.UndoLastEdit().Success.Should().BeTrue();
+        sheet.ColumnWidths[5].Should().Be(15);
+        sheet.ColumnWidths.Should().NotContainKey(4);
+        sheet.ColumnWidths.Should().NotContainKey(6);
+    }
+
+    [Fact]
     public void PasteColumnWidthsFromClipboardAtActiveCell_CopiesWidthsPreservesSelectionAndUndo()
     {
         var workbook = CreateWorkbook();
