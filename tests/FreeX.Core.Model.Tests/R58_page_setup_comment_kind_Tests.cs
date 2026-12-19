@@ -28,7 +28,7 @@ public sealed class R58_page_setup_comment_kind_Tests
     {
         WorksheetPageMargins.Normal.Should().Be(new WorksheetPageMargins(0.7, 0.7, 0.75, 0.75));
         WorksheetPageMargins.Narrow.Should().Be(new WorksheetPageMargins(0.25, 0.25, 0.75, 0.75));
-        WorksheetPageMargins.Wide.Should().Be(new WorksheetPageMargins(1.25, 1.25, 1.0, 1.0));
+        WorksheetPageMargins.Wide.Should().Be(new WorksheetPageMargins(1.0, 1.0, 1.0, 1.0));
     }
 
     [Fact]

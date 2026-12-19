@@ -71,6 +71,42 @@ public sealed class RibbonGalleryComboBoxTests
         });
     }
 
+    // Excel's Cell Styles gallery: Normal, Bad, Good, Neutral on the first row; Down keeps the
+    // column across sections (Normal -> Calculation -> Output); Enter applies the highlighted style.
+    [Theory]
+    [InlineData(new[] { System.Windows.Input.Key.Right }, "Bad")]
+    [InlineData(new[] { System.Windows.Input.Key.Right, System.Windows.Input.Key.Right }, "Good")]
+    [InlineData(new[] { System.Windows.Input.Key.Down }, "Calculation")]
+    [InlineData(new[] { System.Windows.Input.Key.Down, System.Windows.Input.Key.Down }, "Output")]
+    [InlineData(new[] { System.Windows.Input.Key.Down, System.Windows.Input.Key.Down, System.Windows.Input.Key.Down }, "Heading 1")]
+    [InlineData(new[] { System.Windows.Input.Key.Right, System.Windows.Input.Key.Right, System.Windows.Input.Key.Right, System.Windows.Input.Key.Right }, "Calculation")]
+    public void CellStyleGallery_ArrowKeysWalkTheTilesLikeExcel(System.Windows.Input.Key[] keys, string expected)
+    {
+        RunSta(() =>
+        {
+            RibbonCommandId? executed = null;
+            string[] headers =
+            [
+                "Normal", "Good", "Bad", "Neutral", "Input", "Output", "Calculation", "Check Cell", "Linked Cell",
+                "Explanatory Text", "Heading 1", "Heading 2", "Heading 3", "Heading 4", "Title", "Note", "Warning Text", "Total",
+            ];
+            var gallery = new RibbonCellStyleGalleryButton();
+            gallery.SetMenu(
+                new RibbonMenu(headers.Select(h => new RibbonMenuItem(h, new RibbonCommandId("cell-style." + h))).ToArray()),
+                (commandId, _) => executed = commandId);
+
+            gallery.OpenGallery();
+            gallery.HighlightedHeader.Should().Be("Normal");
+            foreach (var key in keys)
+                gallery.HandleGalleryKey(key).Should().BeTrue();
+
+            gallery.HighlightedHeader.Should().Be(expected);
+            gallery.HandleGalleryKey(System.Windows.Input.Key.Enter).Should().BeTrue();
+            executed.Should().Be(new RibbonCommandId("cell-style." + expected));
+            gallery.IsGalleryOpen.Should().BeFalse();
+        });
+    }
+
     private static T? FindDescendant<T>(DependencyObject root, Func<T, bool> predicate)
         where T : DependencyObject
     {
