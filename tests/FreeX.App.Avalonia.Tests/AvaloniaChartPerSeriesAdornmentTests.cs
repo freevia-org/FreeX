@@ -60,6 +60,27 @@ public sealed class AvaloniaChartPerSeriesAdornmentTests
     }
 
     [Fact]
+    public async Task ImportedAdditionalTrendlineUsesItsOwnStroke()
+    {
+        await Session.Dispatch(() =>
+        {
+            const string extra = """<c:trendline xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:trendlineType val="linear"/><c:spPr><a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="50800"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln></c:spPr></c:trendline>""";
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, ShowLinearTrendline = true,
+                SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, Thickness = 2 }],
+                AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(0, extra)]
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(BuildRequest(chart)), 300, 200);
+            var lines = canvas.Children.OfType<Polyline>().ToList();
+            lines.Should().HaveCount(2);
+            lines[1].StrokeThickness.Should().Be(4);
+            ((ISolidColorBrush)lines[1].Stroke!).Color.Should().Be(Color.FromRgb(0x12, 0x34, 0x56));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TrendlineLabels_UseEachSeriesFormattingAndManualPosition()
     {
         await Session.Dispatch(() =>
@@ -137,6 +158,35 @@ public sealed class AvaloniaChartPerSeriesAdornmentTests
             // One whisker line per point of series 2 only (end caps off), all with series 2's thickness.
             var lines = canvas.Children.OfType<Line>().Where(l => l.StrokeThickness == 3).ToList();
             lines.Should().HaveCount(4);
+        }, CancellationToken.None);
+    }
+
+    [Fact]
+    public async Task Scatter_rendersBothErrorBarDirections()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel
+            {
+                Type = ChartType.Scatter, ShowLegend = false, ShowErrorBars = true,
+                SeriesErrorBars = [new ChartSeriesErrorBars
+                {
+                    SeriesIndex = 0, AxisDirection = ChartErrorBarAxisDirection.X,
+                    Kind = ChartErrorBarKind.FixedValue, Value = 1, Thickness = 3, EndCaps = false
+                }],
+                AdditionalSeriesErrorBarsXml = [new ChartSeriesRawXmlEntry(0,
+                    """
+                    <errBars xmlns="http://schemas.openxmlformats.org/drawingml/2006/chart">
+                      <errDir val="y"/><errBarType val="both"/><errValType val="fixedVal"/><val val="2"/>
+                      <spPr xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:ln w="63500"/></spPr>
+                    </errBars>
+                    """)]
+            };
+            var layout = ChartLayoutEngine.Layout(BuildRequest(chart));
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 300, 200);
+            canvas.Children.OfType<Line>().Count(line => line.StrokeThickness == 3).Should().Be(8);
+            canvas.Children.OfType<Line>().Count(line => line.StrokeThickness == 5).Should().Be(16, "each vertical whisker has two end caps");
+            layout.Series[0].AdditionalErrorBars.Should().ContainSingle();
         }, CancellationToken.None);
     }
 
