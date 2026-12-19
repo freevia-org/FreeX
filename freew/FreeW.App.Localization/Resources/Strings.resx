@@ -391,6 +391,10 @@
   <data name="File_PagePlural" xml:space="preserve">
     <value>pages</value>
   </data>
+  <data name="MailMerge_EmlExport_Title" xml:space="preserve"><value>Export mail drafts</value></data>
+  <data name="MailMerge_EmlExport_Progress" xml:space="preserve"><value>Creating unsent .eml drafts...</value></data>
+  <data name="MailMerge_EmlExport_ChooseFolder" xml:space="preserve"><value>Choose a folder for unsent .eml drafts</value></data>
+  <data name="MailMerge_EmlExport_LocalFolderRequired" xml:space="preserve"><value>Choose a local folder for unsent .eml drafts.</value></data>
   <data name="MailMerge_Rule_If_Title" xml:space="preserve"><value>If...Then...Else</value></data>
   <data name="MailMerge_Rule_SkipRecordIf_Title" xml:space="preserve"><value>Skip Record If</value></data>
   <data name="MailMerge_Rule_NextRecordIf_Title" xml:space="preserve"><value>Next Record If</value></data>
