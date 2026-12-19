@@ -470,8 +470,28 @@ public sealed partial class DocumentView
             return;
         if (ResolveNestedParagraph(caret) is not { } paragraph)
         {
-            _nestedCaret = null;
-            return;
+            // A row reorder can move the same paragraph during undo or redo.
+            if (!RecursiveTableCellAddress.TryGetTable(_doc, caret.Block, caret.Address, out var movedTable))
+            {
+                _nestedCaret = null;
+                return;
+            }
+            TableParagraphAddress? moved = null;
+            for (var r = 0; r < movedTable.Rows.Count && moved is null; r++)
+                for (var c = 0; c < movedTable.Rows[r].Cells.Count && moved is null; c++)
+                {
+                    var paragraphs = movedTable.Rows[r].Cells[c].Paragraphs;
+                    var p = paragraphs.FindIndex(item => ReferenceEquals(item, caret.Paragraph));
+                    if (p >= 0)
+                        moved = WithNestedParagraph(WithNestedCell(caret.Address, r, c), p);
+                }
+            if (moved is null)
+            {
+                _nestedCaret = null;
+                return;
+            }
+            caret = caret with { Address = moved };
+            paragraph = caret.Paragraph;
         }
         _nestedCaret = caret with { Offset = Math.Clamp(caret.Offset, 0, paragraph.PlainText.Length) };
         if (ResolveNestedTable(caret) is { } table && _nestedAnchorParagraph is { } index)
