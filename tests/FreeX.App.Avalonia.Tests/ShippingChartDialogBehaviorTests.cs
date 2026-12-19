@@ -1294,9 +1294,18 @@ public sealed class ShippingChartDialogBehaviorTests
         }
         internal async Task<Window> OpenNamedAsync(string opener, string automationId, bool seriesTarget = false)
         {
-            var method = typeof(ShippingMainWindow).GetMethod(opener, BindingFlags.Instance | BindingFlags.NonPublic,
-                binder: null, types: seriesTarget ? [typeof(int?)] : Type.EmptyTypes, modifiers: null)!;
-            PendingOpener = (Task)method.Invoke(_window, seriesTarget ? [(int?)1] : null)!;
+            // Series-targeted openers take the series index first and may add optional parameters
+            // (the trendline opener also takes a trendline index), so match on the first parameter
+            // and fill the rest with their defaults.
+            var method = typeof(ShippingMainWindow).GetMethods(BindingFlags.Instance | BindingFlags.NonPublic)
+                .Single(m => m.Name == opener && (seriesTarget
+                    ? m.GetParameters() is [{ ParameterType: var first }, ..] rest && first == typeof(int?) &&
+                      rest.Skip(1).All(p => p.IsOptional)
+                    : m.GetParameters().Length == 0));
+            var arguments = seriesTarget
+                ? method.GetParameters().Select((p, i) => i == 0 ? (object?)(int?)1 : p.DefaultValue).ToArray()
+                : null;
+            PendingOpener = (Task)method.Invoke(_window, arguments)!;
             await DrainAsync();
             var dialog = _window.OwnedWindows.Should().ContainSingle().Which;
             AutomationProperties.GetAutomationId(dialog).Should().Be(automationId);

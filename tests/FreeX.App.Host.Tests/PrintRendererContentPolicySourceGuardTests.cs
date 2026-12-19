@@ -64,7 +64,7 @@ public sealed class PrintRendererContentPolicySourceGuardTests
         avalonia.Should().Contain("_sheetContext?.BuildPainting(");
         sharedContext.Should().Contain("WorksheetPrintPageContentPlanner.Build(");
         sharedContext.Should().Contain("WorksheetPrintMaterializationProfile.AvaloniaPreview");
-        sharedContext.Should().Contain("PrintPreviewInstructionBuilder.Build(content)");
+        sharedContext.Should().Contain("PrintPreviewInstructionBuilder.Build(content, _textMeasurer)");
         workbookContext.Should().Contain("entry.SheetContext.BuildPainting(");
         portableBuilder.Should().Contain("WorksheetPrintPageContentPlanner.ResolveHeaderFooterVariant(");
         portableBuilder.Should().Contain("WorksheetPrintHeaderFooterGeometryPlanner.BuildBand(");
