@@ -68,6 +68,37 @@ public sealed class ExcelWorksheetNavigationResolveTargetTests
         ExcelWorksheetNavigationKey systemKey = ExcelWorksheetNavigationKey.None) =>
         Resolve(sheet, sheet.Id, current, key, modifiers, endMode, pageRows, pageColumns, moveAfterEnter, direction, systemKey)?.Target;
 
+    [Theory]
+    [InlineData(ExcelWorksheetNavigationKey.Left, 6u)]
+    [InlineData(ExcelWorksheetNavigationKey.Right, 4u)]
+    public void RightToLeftArrows_FollowDisplayedColumns(ExcelWorksheetNavigationKey key, uint column)
+    {
+        var (_, sheet) = NewSheet();
+        sheet.IsRightToLeft = true;
+        Target(sheet, At(sheet, 5, 5), key).Should().Be(At(sheet, 5, column));
+        Target(sheet, At(sheet, 5, 5), key, Shift).Should().Be(At(sheet, 5, column));
+        Target(sheet, At(sheet, 5, 5), ExcelWorksheetNavigationKey.Tab).Should().Be(At(sheet, 5, 6));
+    }
+
+    [Fact]
+    public void RightToLeftCtrlArrowAndProtectedSkipping_FollowDisplayedColumns()
+    {
+        var (workbook, sheet) = NewSheet();
+        sheet.IsRightToLeft = true;
+        foreach (var column in new uint[] { 1, 2, 3, 7 })
+            sheet.SetCell(At(sheet, 1, column), new NumberValue(column));
+        Target(sheet, At(sheet, 1, 1), ExcelWorksheetNavigationKey.Left, Ctrl).Should().Be(At(sheet, 1, 3));
+        Target(sheet, At(sheet, 1, 7), ExcelWorksheetNavigationKey.Right, Ctrl).Should().Be(At(sheet, 1, 3));
+
+        sheet.IsProtected = true;
+        sheet.ProtectionPermissions.Remove(SheetProtectionPermission.SelectLockedCells);
+        var unlocked = workbook.RegisterStyle(new CellStyle { Locked = false });
+        sheet.SetStyleOnly(1, 7, unlocked);
+        ExcelWorksheetNavigationPlanner.ResolveProtectedSheetTarget(
+            workbook, sheet, At(sheet, 1, 5), ExcelWorksheetNavigationKey.Left, false)
+            .Should().Be(At(sheet, 1, 7));
+    }
+
     // ── plain arrow steps ───────────────────────────────────────────────────
 
     [Theory]

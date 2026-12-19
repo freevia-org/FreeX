@@ -926,7 +926,8 @@ public sealed partial class MainWindow
             previewPlan,
             session.PictureRect.Width,
             session.PictureRect.Height,
-            _session.Workbook.Theme));
+            _session.Workbook.Theme,
+            _session.ActiveSheet.IsRightToLeft));
 
         if (session.Adorner is { } previousAdorner && session.Container is AvaloniaGrid container)
         {
@@ -1235,7 +1236,8 @@ public sealed partial class MainWindow
             previewPlan,
             rect.Width,
             rect.Height,
-            _session.Workbook.Theme));
+            _session.Workbook.Theme,
+            _session.ActiveSheet.IsRightToLeft));
 
         session.Container.Width = Math.Max(1, rect.Width) + (DrawingObjectSelectionHorizontalPadding * 2);
         session.Container.Height = Math.Max(1, rect.Height) + DrawingObjectSelectionTopPadding + DrawingObjectSelectionBottomPadding;

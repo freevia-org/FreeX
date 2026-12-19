@@ -5052,8 +5052,9 @@ public sealed class RemoveFloatingRunCommand(int paragraphIndex, int runIndex) :
 /// Give every row in a table the same height, snapshotting each row's prior height and height rule
 /// for undo. The target height is calculated by <see cref="TableLayoutOperations.DistributeRows"/>.
 /// </summary>
-public sealed class DistributeTableRowsCommand(int blockIndex) : IDocumentCommand
+public sealed class DistributeTableRowsCommand(int blockIndex, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public DistributeTableRowsCommand(int blockIndex) : this(blockIndex, null) { }
     private (double? HeightPt, TableRowHeightRule HeightRule)[]? _previous;
     private bool _applied;
 
@@ -5096,19 +5097,16 @@ public sealed class DistributeTableRowsCommand(int blockIndex) : IDocumentComman
 
     private bool TryGetTable(IDocumentCommandContext context, out Table table)
     {
-        table = null!;
-        return blockIndex >= 0
-            && blockIndex < context.Document.Blocks.Count
-            && context.Document.Blocks[blockIndex] is Table resolved
-            && (table = resolved) is not null;
+        return InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out table);
     }
 }
 
 /// <summary>
 /// Give every table column the same width, snapshotting the prior grid and per-cell widths for undo.
 /// </summary>
-public sealed class DistributeTableColumnsCommand(int blockIndex) : IDocumentCommand
+public sealed class DistributeTableColumnsCommand(int blockIndex, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public DistributeTableColumnsCommand(int blockIndex) : this(blockIndex, null) { }
     private double[]? _previousGridWidths;
     private double?[][]? _previousCellWidths;
     private bool _applied;
@@ -5166,11 +5164,7 @@ public sealed class DistributeTableColumnsCommand(int blockIndex) : IDocumentCom
 
     private bool TryGetTable(IDocumentCommandContext context, out Table table)
     {
-        table = null!;
-        return blockIndex >= 0
-            && blockIndex < context.Document.Blocks.Count
-            && context.Document.Blocks[blockIndex] is Table resolved
-            && (table = resolved) is not null;
+        return InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out table);
     }
 }
 
@@ -5178,8 +5172,9 @@ public sealed class DistributeTableColumnsCommand(int blockIndex) : IDocumentCom
 /// Apply a Word table AutoFit mode, snapshotting the mode and every width field that
 /// <see cref="TableLayoutOperations.SetAutoFit"/> can mutate for undo.
 /// </summary>
-public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : IDocumentCommand
+public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : this(blockIndex, mode, null) { }
     private AutoFitMode _previousMode;
     private double? _previousPreferredWidthPt;
     private double[]? _previousGridWidths;
@@ -5227,11 +5222,7 @@ public sealed class SetTableAutoFitCommand(int blockIndex, AutoFitMode mode) : I
 
     private bool TryGetTable(IDocumentCommandContext context, out Table table)
     {
-        table = null!;
-        return blockIndex >= 0
-            && blockIndex < context.Document.Blocks.Count
-            && context.Document.Blocks[blockIndex] is Table resolved
-            && (table = resolved) is not null;
+        return InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out table);
     }
 }
 
