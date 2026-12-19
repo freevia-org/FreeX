@@ -97,6 +97,8 @@ public readonly record struct PrintPreviewPaintInstruction(
     public bool CellRangeSnapshotIsRightToLeft { get; init; }
     /// <summary>Dash lengths relative to the stroke thickness.</summary>
     public IReadOnlyList<double>? StrokeDash { get; init; }
+    public CellFillMaterializationPlan? CellFillPattern { get; init; }
+    public double CellFillPatternScale { get; init; }
     public bool DataBarGradient { get; init; }
     public bool DataBarIsNegative { get; init; }
     public bool DataBarIsRightToLeft { get; init; }
@@ -759,24 +761,11 @@ public static class PrintPreviewInstructionBuilder
             return;
         }
 
-        var tile = fill.Pattern.TileSize * scale;
-        var thickness = fill.Pattern.StrokeThickness * scale;
-        if (tile <= 0 || thickness <= 0)
-            return;
-        var stroke = PresentationRgb.FromCellColor(foreground);
-        for (var y = bounds.Top; y < bounds.Bottom; y += tile)
-        for (var x = bounds.Left; x < bounds.Right; x += tile)
-        foreach (var primitive in fill.Pattern.Lines)
+        instructions.Add(PrintPreviewPaintInstruction.Rectangle(bounds, null) with
         {
-            var (start, end) = primitive switch
-            {
-                CellFillPatternLinePrimitive.Horizontal => (new LayoutPoint(x, y + tile), new LayoutPoint(x + tile, y + tile)),
-                CellFillPatternLinePrimitive.Vertical => (new LayoutPoint(x + tile, y), new LayoutPoint(x + tile, y + tile)),
-                CellFillPatternLinePrimitive.DescendingDiagonal => (new LayoutPoint(x, y), new LayoutPoint(x + tile, y + tile)),
-                _ => (new LayoutPoint(x, y + tile), new LayoutPoint(x + tile, y))
-            };
-            instructions.Add(PrintPreviewPaintInstruction.Line(start, end, stroke, thickness) with { Clip = bounds });
-        }
+            CellFillPattern = fill,
+            CellFillPatternScale = scale
+        });
     }
 
     private static void AddDataBar(List<PrintPreviewPaintInstruction> instructions, DataBarLayout dataBar, LayoutRect bounds)

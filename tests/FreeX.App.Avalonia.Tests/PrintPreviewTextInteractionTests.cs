@@ -36,9 +36,11 @@ public sealed class PrintPreviewTextInteractionTests
         });
         sheet.SetCell(new CellAddress(sheet.Id, 1, 1), cell);
         var dialog = await OpenPreviewAsync(window);
-        var hatch = dialog.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Line>()
-            .Where(line => line.Stroke is ISolidColorBrush brush && brush.Color == Color.FromRgb(200, 150, 100));
-        hatch.Should().NotBeEmpty().And.OnlyContain(line => line.Clip != null);
+        var hatch = dialog.GetVisualDescendants().OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+            .Select(rect => rect.Fill).OfType<DrawingBrush>()
+            .Where(brush => brush.Drawing is DrawingGroup group && group.Children.OfType<GeometryDrawing>()
+                .Any(drawing => drawing.Pen?.Brush is ISolidColorBrush pen && pen.Color == Color.FromRgb(200, 150, 100)));
+        hatch.Should().ContainSingle();
     });
 
     [Theory]

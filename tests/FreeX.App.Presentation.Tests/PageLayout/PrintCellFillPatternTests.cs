@@ -28,9 +28,12 @@ public sealed class PrintCellFillPatternTests
         }
         else
         {
-            var lines = instructions.Where(i => i.Kind == PrintPreviewPaintKind.Line && i.Clip == cell.Bounds).ToArray();
-            lines.Should().NotBeEmpty();
-            lines.Should().OnlyContain(i => i.Stroke == new PresentationRgb(200, 150, 100));
+            var hatch = instructions.Single(i => i.CellFillPattern is not null);
+            hatch.Kind.Should().Be(PrintPreviewPaintKind.Rectangle);
+            hatch.CellFillPattern.Should().Be(cell.FillPattern);
+            hatch.CellFillPatternScale.Should().Be(cell.FillPatternScale);
+            hatch.Width.Should().Be(cell.Bounds.Width);
+            hatch.Height.Should().Be(cell.Bounds.Height);
         }
     }
 
