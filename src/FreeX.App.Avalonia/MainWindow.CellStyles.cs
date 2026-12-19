@@ -159,7 +159,8 @@ public sealed partial class MainWindow
             FontSize = Math.Clamp(style.FontSize, 9, 16),
             FontWeight = style.Bold ? FontWeight.Bold : FontWeight.Normal,
             FontStyle = style.Italic ? FontStyle.Italic : FontStyle.Normal,
-            TextDecorations = style.Underline ? TextDecorations.Underline : style.Strikethrough ? TextDecorations.Strikethrough : null,
+            TextDecorations = style.Underline ? CreateTextDecorations(TextDecorationLocation.Underline) :
+                style.Strikethrough ? CreateTextDecorations(TextDecorationLocation.Strikethrough) : null,
             Foreground = foreground,
             TextAlignment = TextAlignment.Center,
             TextTrimming = TextTrimming.CharacterEllipsis,
