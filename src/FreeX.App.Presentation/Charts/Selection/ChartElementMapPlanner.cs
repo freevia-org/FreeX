@@ -46,7 +46,8 @@ public static class ChartElementMapPlanner
         ITextMeasurer measurer,
         ChartElementFrame? frame = null,
         LayoutRect? plotOverride = null,
-        bool individualDataLabels = false)
+        bool individualDataLabels = false,
+        bool individualTrendlines = false)
     {
         ArgumentNullException.ThrowIfNull(chart);
         ArgumentNullException.ThrowIfNull(measurer);
@@ -62,7 +63,7 @@ public static class ChartElementMapPlanner
         {
             AddAxisTitles(regions, chart, layout, plot, width, height, measurer, frame);
             AddAxes(regions, chart, layout, plot, measurer, frame);
-            AddOverlays(regions, layout);
+            AddOverlays(regions, layout, individualTrendlines);
             AddSurfaceBands(regions, layout);
             AddSeries(regions, layout);
             AddGridlines(regions, chart, layout);
@@ -390,7 +391,7 @@ public static class ChartElementMapPlanner
     /// Trendlines and error bars are drawn over their series, so they win the hit test (Excel lets a
     /// thin trendline or whisker be picked even where it crosses a bar or marker).
     /// </summary>
-    private static void AddOverlays(List<ChartElementRegion> regions, ChartLayout layout)
+    private static void AddOverlays(List<ChartElementRegion> regions, ChartLayout layout, bool individualTrendlines)
     {
         for (var i = layout.Series.Count - 1; i >= 0; i--)
         {
@@ -425,10 +426,12 @@ public static class ChartElementMapPlanner
                 }
             }
 
-            if (series.Trendline is { Points.Count: >= 2 } trendline)
+            var trendlines = (series.Trendline is { } primary ? new[] { primary } : Array.Empty<TrendlineLayout>())
+                .Concat(individualTrendlines ? series.AdditionalTrendlines : []);
+            foreach (var trendline in trendlines.Where(t => t.Points.Count >= 2).Reverse())
             {
                 regions.Add(new ChartElementRegion(
-                    ChartElementRef.ForTrendline(series.SeriesIndex),
+                    ChartElementRef.ForTrendline(series.SeriesIndex, trendline.TrendlineIndex),
                     [SegmentsHitShape.FromPolyline(trendline.Points, SeriesLineTolerance)]));
             }
         }

@@ -41,6 +41,9 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
     /// <summary>The data point for <see cref="ChartElementKind.DataPoint"/> (-1 otherwise).</summary>
     public int PointIndex { get; init; } = -1;
 
+    /// <summary>Ordinal of a trendline within its series.</summary>
+    public int TrendlineIndex { get; init; }
+
     /// <summary>The value interval for <see cref="ChartElementKind.SurfaceBand"/> (-1 otherwise).</summary>
     public int BandIndex { get; init; } = -1;
 
@@ -53,7 +56,8 @@ public readonly record struct ChartElementRef(ChartElementKind Kind, int SeriesI
     public static ChartElementRef ForDataLabel(int seriesIndex, int pointIndex) =>
         new(ChartElementKind.DataLabels, seriesIndex) { PointIndex = pointIndex };
 
-    public static ChartElementRef ForTrendline(int seriesIndex) => new(ChartElementKind.Trendline, seriesIndex);
+    public static ChartElementRef ForTrendline(int seriesIndex, int trendlineIndex = 0) =>
+        new(ChartElementKind.Trendline, seriesIndex) { TrendlineIndex = trendlineIndex };
 
     public static ChartElementRef ForErrorBars(int seriesIndex) => new(ChartElementKind.ErrorBars, seriesIndex);
 

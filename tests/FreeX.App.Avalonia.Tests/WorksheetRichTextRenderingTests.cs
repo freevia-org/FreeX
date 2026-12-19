@@ -6,6 +6,33 @@ namespace FreeX.App.Avalonia.Tests;
 public sealed class WorksheetRichTextRenderingTests
 {
     [Theory]
+    [InlineData(true, false, CellTextRunVertAlign.Superscript)]
+    [InlineData(false, true, CellTextRunVertAlign.Subscript)]
+    public void CellScriptsReachWorksheetRunsWithoutRescalingExplicitScripts(
+        bool superscript, bool subscript, CellTextRunVertAlign expected)
+    {
+        var style = new CellStyle { FontSize = 12, Superscript = superscript, Subscript = subscript };
+        CellTextRun[] runs =
+        [
+            new("inherited", true, null, null, null, null, null, null),
+            new("explicit", null, true, null, null, null, 24, null, CellTextRunVertAlign.Subscript)
+        ];
+        var resolved = MainWindow.ResolveWorksheetRichRuns(runs, style, new Workbook(), 2);
+        Assert.Equal(expected, resolved[0].VertAlign);
+        Assert.True(resolved[0].Bold);
+        Assert.Equal(16 * 2 * 0.583, resolved[0].RenderedFontSize, 6);
+        Assert.Equal(CellTextRunVertAlign.Subscript, resolved[1].VertAlign);
+        Assert.True(resolved[1].Italic);
+        Assert.Equal(32 * 2 * 0.67, resolved[1].RenderedFontSize, 6);
+        var inlines = new global::Avalonia.Controls.Documents.InlineCollection();
+        CellRichTextInlinesBuilder.Build(resolved, inlines, _ => global::Avalonia.Media.Brushes.Black);
+        var first = Assert.IsType<global::Avalonia.Controls.Documents.Run>(inlines[0]);
+        Assert.Equal(expected == CellTextRunVertAlign.Superscript
+            ? global::Avalonia.Media.BaselineAlignment.Superscript : global::Avalonia.Media.BaselineAlignment.Subscript,
+            first.BaselineAlignment);
+    }
+
+    [Theory]
     [InlineData(0.5)]
     [InlineData(1.0)]
     [InlineData(2.0)]

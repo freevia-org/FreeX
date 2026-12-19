@@ -400,6 +400,28 @@ public sealed class DocumentTableEditingCoordinator
             return DocumentTableEditResult.NoChange(anchor);
         }
 
+        return MergeCellsCore(anchor, active, table, null);
+    }
+
+    public bool MergeNestedCells(int block, TableParagraphAddress anchor, TableParagraphAddress active)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, anchor, out var table, out _, out _)
+            || !RecursiveTableCellAddress.TryGetCell(_session.Document, block, active, out var other, out _, out _)
+            || !ReferenceEquals(table, other))
+            return false;
+        var a = anchor;
+        var b = active;
+        while (a.NestedParagraph is { } ac) a = ac;
+        while (b.NestedParagraph is { } bc) b = bc;
+        var first = new DocumentTableCellAddress(block, a.RowIndex, TableGridProjection.StartColumn(table.Rows[a.RowIndex], a.CellIndex));
+        var last = new DocumentTableCellAddress(block, b.RowIndex, TableGridProjection.StartColumn(table.Rows[b.RowIndex], b.CellIndex));
+        return MergeCellsCore(first, last, table, anchor).Applied;
+    }
+
+    private DocumentTableEditResult MergeCellsCore(DocumentTableCellAddress anchor, DocumentTableCellAddress active,
+        Table table, TableParagraphAddress? nestedAddress)
+    {
+
         var firstRow = Math.Min(anchor.RowIndex, active.RowIndex);
         var lastRow = Math.Max(anchor.RowIndex, active.RowIndex);
         var firstGridColumn = Math.Min(anchor.GridColumn, active.GridColumn);
@@ -417,8 +439,8 @@ public sealed class DocumentTableEditingCoordinator
             DocumentUndoGroupExecutor.Execute(
                 _session.Commands,
                 [
-                    new CarryMergedCellContentCommand(anchor.BlockIndex, firstRow, firstCell, lastCell),
-                    new MergeCellsHorizontalCommand(anchor.BlockIndex, firstRow, firstCell, lastCell),
+                    new CarryMergedCellContentCommand(anchor.BlockIndex, firstRow, firstCell, lastCell, nestedAddress),
+                    new MergeCellsHorizontalCommand(anchor.BlockIndex, firstRow, firstCell, lastCell, nestedAddress),
                 ],
                 "Merge Cells");
         }
@@ -428,7 +450,7 @@ public sealed class DocumentTableEditingCoordinator
                 anchor.BlockIndex,
                 firstGridColumn,
                 firstRow,
-                lastRow));
+                lastRow, nestedAddress));
         }
         else
         {
@@ -450,12 +472,12 @@ public sealed class DocumentTableEditingCoordinator
                         anchor.BlockIndex,
                         r,
                         firstCell,
-                        lastCell));
+                        lastCell, nestedAddress));
                     commands.Add(new MergeCellsHorizontalCommand(
                         anchor.BlockIndex,
                         r,
                         firstCell,
-                        lastCell));
+                        lastCell, nestedAddress));
                 }
             }
 
@@ -463,7 +485,7 @@ public sealed class DocumentTableEditingCoordinator
                 anchor.BlockIndex,
                 firstGridColumn,
                 firstRow,
-                lastRow));
+                lastRow, nestedAddress));
 
             DocumentUndoGroupExecutor.Execute(_session.Commands, commands, "Merge Cells");
         }
