@@ -846,6 +846,16 @@ public sealed partial class DocumentView
     internal bool BodyTextDragPendingForTest => _bodyDragPending;
     internal bool BodyTextDragActiveForTest => _bodyDragActive;
 
+    internal bool TryArmCellTextDragForTest(Point point)
+    {
+        if (_laidOutWidth < 0) Relayout(FallbackWidth);
+        return TryArmCellTextDrag(point);
+    }
+
+    internal void UpdateCellTextDragForTest(Point point, bool copy = false) => UpdateCellTextDrag(point, copy);
+    internal void CommitCellTextDragForTest(Point point, bool copy = false) => CommitCellTextDrag(point, copy);
+    internal void CancelCellTextDragForTest() => CancelCellTextDrag();
+
     /// <summary>
     /// Simulates a pointer click at <paramref name="point"/> and returns the resolved
     /// (Block, Offset) if TryHitTest finds a match, or null if not.
