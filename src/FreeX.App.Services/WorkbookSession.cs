@@ -2155,7 +2155,14 @@ public sealed partial class WorkbookSession : IDisposable
     {
         ArgumentNullException.ThrowIfNull(plan);
 
-        var result = _cellEditService.ExecuteEditCommand(Workbook, plan.CreateCommand());
+        var command = plan.CreateCommand();
+        if (AllowEditRangePasswordResolver is not null &&
+            Workbook.GetSheet(plan.ListRange.Start.Sheet) is { IsProtected: true } &&
+            command.GetCopyDestinationRange(Workbook) is { } destination &&
+            AuthorizeProtectedEdit([destination], grouped: false) is { } failure)
+            return failure;
+
+        var result = _cellEditService.ExecuteEditCommand(Workbook, command);
         if (!result.Success)
             return result;
 
