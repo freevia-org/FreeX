@@ -18652,6 +18652,13 @@ public sealed partial class DocumentView : Control
         var ctrlOrMeta = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var updateKind = e.GetCurrentPoint(this).Properties.PointerUpdateKind;
 
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && e.ClickCount == 2 && !shift && !ctrlOrMeta
+            && TryGetNoteReferenceAt(point, out var footnote, out var noteId))
+        {
+            NoteReferenceActivated?.Invoke(footnote, noteId);
+            e.Handled = true;
+            return;
+        }
         if (updateKind == PointerUpdateKind.LeftButtonPressed && !shift && !ctrlOrMeta
             && TrySelectEquation(point, e.ClickCount == 2))
         {
