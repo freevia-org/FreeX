@@ -222,6 +222,7 @@ public sealed record PageTextBoxBlock(
     public IReadOnlyList<ResolvedShapeTextParagraph>? RichText { get; init; }
     public string? DefaultTextFamily { get; init; }
     public double TextScale { get; init; } = 1;
+    public bool ForceBlackText { get; init; }
     public double RotationDegrees { get; init; }
     public bool FlipHorizontal { get; init; }
     public bool FlipVertical { get; init; }

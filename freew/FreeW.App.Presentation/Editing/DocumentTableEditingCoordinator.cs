@@ -96,6 +96,22 @@ public sealed class DocumentTableEditingCoordinator
         return table.Rows.IndexOf(row);
     }
 
+    public bool EraseNestedBorder(int block, TableParagraphAddress address)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out var table, out _, out _))
+            return false;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        if (TableEraserCommandPlanner.PlanByCellIndex(table, leaf.RowIndex, leaf.CellIndex) is not { } plan)
+            return false;
+        DocumentUndoGroupExecutor.Execute(_session.Commands,
+            [
+                new CarryMergedCellContentCommand(block, plan.RowIndex, plan.FirstCellIndex, plan.LastCellIndex, address),
+                new MergeCellsHorizontalCommand(block, plan.RowIndex, plan.FirstCellIndex, plan.LastCellIndex, address)
+            ], "Erase Border");
+        return true;
+    }
+
     public TableParagraphAddress? ConvertNestedToText(int block, TableParagraphAddress address, char delimiter)
     {
         var command = new ConvertNestedTableToTextCommand(block, address, delimiter);

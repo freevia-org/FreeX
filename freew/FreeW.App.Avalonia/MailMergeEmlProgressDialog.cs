@@ -10,10 +10,10 @@ internal static class MailMergeEmlProgressDialog
     public static async Task<MailMergeEmlExportResult> RunAsync(Window owner, MailMergeEmlExportRequest request)
     {
         using var cancellation = new CancellationTokenSource();
-        var dialog = new Window { Title = "Export mail drafts", Width = 340, SizeToContent = SizeToContent.Height,
+        var dialog = new Window { Title = UiText.Get("MailMerge_DraftExport_Title"), Width = 340, SizeToContent = SizeToContent.Height,
             WindowStartupLocation = WindowStartupLocation.CenterOwner, CanResize = false, ShowInTaskbar = false };
-        var cancel = new Button { Content = "Cancel", MinWidth = 80, Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
-        dialog.Content = new StackPanel { Margin = new Thickness(16), Children = { new TextBlock { Text = "Creating unsent .eml drafts..." }, cancel } };
+        var cancel = new Button { Content = UiText.Cancel, MinWidth = 80, Margin = new Thickness(0, 12, 0, 0), HorizontalAlignment = HorizontalAlignment.Right };
+        dialog.Content = new StackPanel { Margin = new Thickness(16), Children = { new TextBlock { Text = UiText.Get("MailMerge_DraftExport_Progress") }, cancel } };
         MailMergeEmlExportResult? result = null;
         var finished = false;
         cancel.Click += (_, _) => { cancellation.Cancel(); cancel.IsEnabled = false; };
@@ -24,10 +24,10 @@ internal static class MailMergeEmlProgressDialog
         dialog.Opened += async (_, _) =>
         {
             try { result = await request.ExecuteAsync(cancellation.Token); }
-            catch (Exception ex) { result = new([], [$"Could not export drafts: {ex.Message}"], []); }
+            catch (Exception ex) { result = new([], [UiText.Format("MailMerge_DraftExport_FailedFormat", ex.Message)], []); }
             finally { finished = true; dialog.Close(); }
         };
         await dialog.ShowDialog(owner);
-        return result ?? new([], ["Draft export did not start."], []);
+        return result ?? new([], [UiText.Get("MailMerge_DraftExport_DidNotStart")], []);
     }
 }
