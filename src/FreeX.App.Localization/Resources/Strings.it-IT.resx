@@ -7366,7 +7366,7 @@ Continuare a salvare?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Impostazioni</value>
+    <value>Impostazioni</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Continuare a salvare?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Cancella</value>
+    <value>Cancella</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Scegli dalla cella...</value>
+    <value>Scegli dalla cella...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

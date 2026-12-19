@@ -69,18 +69,18 @@ public sealed class CellColorPalettePlannerTests
         columns.Should().HaveCount(10);
         columns.Should().OnlyContain(column => column.Shades.Count == 6);
         columns.Select(column => column.Name).Should().Equal(
-            "Text/Background Dark 1",
             "Text/Background Light 1",
-            "Text/Background Dark 2",
+            "Text/Background Dark 1",
             "Text/Background Light 2",
+            "Text/Background Dark 2",
             "Accent 1",
             "Accent 2",
             "Accent 3",
             "Accent 4",
             "Accent 5",
             "Accent 6");
-        columns[0].Shades[0].Hex.Should().Be("#000000");
-        columns[1].Shades[0].Hex.Should().Be("#FFFFFF");
+        columns[0].Shades[0].Hex.Should().Be("#FFFFFF");
+        columns[1].Shades[0].Hex.Should().Be("#000000");
         // Accent 1 now reflects the workbook's real default theme (Aptos, #156082), not the frozen
         // legacy Office 2013-2021 accent (#4472C4).
         columns[4].Shades[0].Hex.Should().Be("#156082");

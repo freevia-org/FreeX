@@ -7366,7 +7366,7 @@ ZX
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Ρυθμίσεις</value>
+    <value>Ρυθμίσεις</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ ZX
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Απαλοιφή</value>
+    <value>Απαλοιφή</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Επιλέξτε από το κελί...</value>
+    <value>Επιλέξτε από το κελί...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

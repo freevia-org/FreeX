@@ -77,11 +77,17 @@ public static class HtmlClipboardTableParser
                 col = endCol;
             }
 
-            if (cells.Count > 0)
-                rows.Add(cells);
+            // A row can consist entirely of cells spanning down from earlier rows.
+            // Keep its position even when it contains no explicit td/th elements.
+            foreach (var (occupiedCol, occupiedThroughRow) in rowSpanRemaining)
+            {
+                if (occupiedThroughRow >= rowIndex)
+                    EnsureColumn(cells, occupiedCol);
+            }
+            rows.Add(cells);
         }
 
-        return rows.Count > 0
+        return rows.Any(static row => row.Count > 0)
             ? rows.Cast<IReadOnlyList<string>>().ToList()
             : null;
     }
