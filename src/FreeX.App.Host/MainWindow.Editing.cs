@@ -1295,6 +1295,7 @@ public partial class MainWindow
     internal void SetSelectionMode(ExcelSelectionMode mode)
     {
         _selectionMode = mode;
+        _addModeAreaStarted = false;
         if (mode != ExcelSelectionMode.Normal)
             _endMode = false;
         SetStatusBarModeResourceKey(ExcelSelectionModePlanner.StatusBarModeResourceKey(mode));
