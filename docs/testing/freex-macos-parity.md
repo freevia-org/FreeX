@@ -469,6 +469,8 @@ Print preview also supports Command+A and Control+A on the focused page in the d
 
 - 2026-12-19: Avalonia scatter markers use the scatter stroke default even in combo charts. Explicit series and point widths retain precedence. Focused marker geometry and renderer checks passed 18/18. Native comparison remains open. No WPF tests ran.
 
+- 2026-12-19: Goal Seek requests the changing cell’s allowed-range password before solving. Data Tables request passwords only for the result body. Cancellation and incorrect passwords leave the workbook unchanged. Focused session checks passed 47/47, including undo and redo. No WPF tests ran.
+
 ## Open checks
 
 - 2026-12-17: Horizontal bar charts now honor date-category spacing, including intraday values, trendlines and error-bar caps. Category reversal is applied to column, line, area, stock and horizontal bar scales. Axis placement follows reversed category and value directions. Focused shared chart checks passed 104/104. Native comparison remains open.

@@ -10,6 +10,19 @@ public sealed partial class WorkbookSession
     /// <summary>Requests a range password from the host. A null result cancels the edit.</summary>
     public Func<Sheet, GridRange, string?>? AllowEditRangePasswordResolver { get; set; }
 
+    private WorkbookCellEditResult? AuthorizeGoalSeek(GoalSeekRequest request)
+    {
+        var cell = request.ChangingCell;
+        if (cell.Row is < 1 or > CellAddress.MaxRow || cell.Col is < 1 or > CellAddress.MaxCol ||
+            request.SetCell.Row is < 1 or > CellAddress.MaxRow || request.SetCell.Col is < 1 or > CellAddress.MaxCol ||
+            !double.IsFinite(request.TargetValue) || cell == request.SetCell ||
+            Workbook.GetSheet(cell.Sheet) is not { } sheet ||
+            Workbook.GetSheet(request.SetCell.Sheet)?.GetCell(request.SetCell)?.FormulaText is not { Length: > 0 } ||
+            sheet.GetCell(cell)?.FormulaText is { Length: > 0 })
+            return null;
+        return AuthorizeProtectedEdit([new GridRange(cell, cell)], grouped: false);
+    }
+
     public WorkbookCellEditResult ExecuteTextToColumns(GridRange sourceRange, TextToColumnsDialogResult options)
     {
         ArgumentNullException.ThrowIfNull(options);
