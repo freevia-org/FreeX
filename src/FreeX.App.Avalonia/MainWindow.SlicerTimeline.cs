@@ -6,6 +6,7 @@ using System.Runtime.CompilerServices;
 using Avalonia.Input;
 using Avalonia.Media;
 using Avalonia.Media.Immutable;
+using Avalonia.VisualTree;
 
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.PivotUI;
@@ -27,7 +28,26 @@ public sealed partial class MainWindow
         public int FocusedItemIndex { get; set; } = -1;
     }
 
+    private sealed record SlicerFocusTarget(SlicerModel Slicer, string Part, int ItemIndex = -1);
+
     private readonly ConditionalWeakTable<SlicerModel, SlicerViewState> _slicerViewStates = new();
+
+    private SlicerFocusTarget? CaptureSlicerFocus() =>
+        (TopLevel.GetTopLevel(this)?.FocusManager?.GetFocusedElement() as Control)?.Tag as SlicerFocusTarget;
+
+    private void RestoreSlicerFocus(SlicerFocusTarget target)
+    {
+        var controls = _sheetGridHost.GetVisualDescendants().OfType<Control>()
+            .Where(control => control.Tag is SlicerFocusTarget candidate && ReferenceEquals(candidate.Slicer, target.Slicer))
+            .ToArray();
+        var replacement = controls.FirstOrDefault(control =>
+            control.Tag is SlicerFocusTarget candidate && candidate.Part == target.Part &&
+            candidate.ItemIndex == target.ItemIndex && control.IsEffectivelyEnabled);
+        // Clearing a filter disables its button. Return focus to the current tile in that case.
+        replacement ??= controls.FirstOrDefault(control =>
+            control.Tag is SlicerFocusTarget { Part: "tile" } && control.IsTabStop);
+        replacement?.Focus();
+    }
 
     private const double EmusPerPixel = 9525.0;
 
@@ -157,6 +177,7 @@ public sealed partial class MainWindow
                 if (interactive)
                 {
                     border.Focusable = true;
+                    border.Tag = new SlicerFocusTarget(slicer, "tile", tile.ItemIndex);
                     AutomationProperties.SetName(border, tile.Caption);
                     border.GotFocus += (_, _) =>
                     {
@@ -263,6 +284,7 @@ public sealed partial class MainWindow
                     Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0),
                     IsChecked = state.MultiSelect
                 };
+                button.Tag = new SlicerFocusTarget(slicer, "multi");
                 AutomationProperties.SetName(button, UiText.Get("Slicer_MultiSelect"));
                 ToolTip.SetTip(button, UiText.Get("Slicer_MultiSelect"));
                 button.Click += (_, _) =>
@@ -314,6 +336,7 @@ public sealed partial class MainWindow
                     Height = Math.Max(1, rect.Height * zoomFactor),
                     Margin = new Thickness(rect.Left * zoomFactor, rect.Top * zoomFactor, 0, 0)
                 };
+                clear.Tag = new SlicerFocusTarget(slicer, "clear");
                 AutomationProperties.SetName(clear, UiText.Get("MainWindow_AutomationName_ClearSlicerFilter"));
                 ToolTip.SetTip(clear, UiText.Get("MainWindow_AutomationName_ClearSlicerFilter"));
                 clear.Click += (_, _) => HandleSlicerPointer(slicer, availableItems, layout, rect.Center);
