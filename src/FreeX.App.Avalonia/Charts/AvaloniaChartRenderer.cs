@@ -949,23 +949,21 @@ public sealed class AvaloniaChartRenderer
             if (string.IsNullOrEmpty(label) || _chart.HideXAxis || !_chart.ShowXAxisLabels)
                 continue;
 
-            var anchor = Polar(radar.Center, spoke.AngleDegrees, radar.OuterRadius + 10);
             var text = new TextBlock
             {
                 Text = label,
                 FontFamily = ChartUiFontFamily,
                 FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: true),
+                MaxWidth = Math.Max(1, radar.PlotBounds.Width),
+                TextTrimming = TextTrimming.CharacterEllipsis,
                 Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: true) is { } color
                     ? SolidBrush(color) : AxisLabelBrush,
             };
             text.Measure(Size.Infinity);
-            var width = text.DesiredSize.Width;
-            var height = text.DesiredSize.Height;
-            // Centre the name on its spoke direction: push it sideways by half its width on the left/right.
-            var sin = Math.Sin(spoke.AngleDegrees * Math.PI / 180);
-            var cos = Math.Cos(spoke.AngleDegrees * Math.PI / 180);
-            Canvas.SetLeft(text, anchor.X - (width / 2) + (sin * width / 2));
-            Canvas.SetTop(text, anchor.Y - (height / 2) - (cos * height / 2));
+            var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees,
+                new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height));
+            Canvas.SetLeft(text, origin.X);
+            Canvas.SetTop(text, origin.Y);
             canvas.Children.Add(text);
         }
 
