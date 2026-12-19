@@ -36,7 +36,7 @@ public static class ChartDataLabelTextPlanner
         if (series?.IsDeleted == true && point?.IsDeleted != false && string.IsNullOrEmpty(point?.CustomTextXml))
             return false;
 
-        if (point?.IsDeleted == false || !string.IsNullOrEmpty(point?.CustomTextXml))
+        if (point?.IsDeleted == false || series?.IsDeleted == false || !string.IsNullOrEmpty(point?.CustomTextXml))
             return true;
 
         var hasOverrides = HasVisibilityOverride(series, point);
