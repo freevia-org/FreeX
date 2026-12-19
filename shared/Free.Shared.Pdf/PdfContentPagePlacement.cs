@@ -47,6 +47,14 @@ public static class PdfContentPagePlacement
                     yield return MapRect(fill, (x, y, width, height) =>
                         new PdfFillRectPattern(x, y, width, height, MapPattern(fill.Pattern)));
                     break;
+                case PdfFillRectRadialGradient fill:
+                    yield return MapRect(fill, (x, y, width, height) =>
+                        new PdfFillRectRadialGradient(x, y, width, height, fill.Gradient with
+                        {
+                            CenterX = MapX(fill.Gradient.CenterX), CenterY = MapY(fill.Gradient.CenterY),
+                            RadiusX = MapLength(fill.Gradient.RadiusX), RadiusY = MapLength(fill.Gradient.RadiusY)
+                        }, fill.FallbackColor));
+                    break;
                 case PdfFillRectLinearGradient fill:
                     yield return MapRect(fill, (x, y, width, height) =>
                         new PdfFillRectLinearGradient(
@@ -280,6 +288,7 @@ public static class PdfContentPagePlacement
             {
                 PdfFillRect value => MapBounds(value.X, value.Y, value.Width, value.Height),
                 PdfFillRectPattern value => MapBounds(value.X, value.Y, value.Width, value.Height),
+                PdfFillRectRadialGradient value => MapBounds(value.X, value.Y, value.Width, value.Height),
                 PdfFillRectLinearGradient value => MapBounds(value.X, value.Y, value.Width, value.Height),
                 PdfStrokeRect value => MapBounds(value.X, value.Y, value.Width, value.Height),
                 PdfStrokeRectLinearGradient value => MapBounds(value.X, value.Y, value.Width, value.Height),

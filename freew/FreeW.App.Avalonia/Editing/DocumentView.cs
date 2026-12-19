@@ -26379,8 +26379,10 @@ public sealed partial class DocumentView : Control
             return false;
 
         var plan = _editingSession.Interaction.PlanPasteText(clipboardText, kind);
-        if (!plan.HasText || _nestedCaret is not null && plan.Lines.Count > 1)
+        if (!plan.HasText)
             return false;
+        if (_nestedCaret is not null && plan.Lines.Count > 1)
+            return PasteNestedLines(plan.Lines, plan.UndoLabel);
 
         _bus.BeginUndoGroup();
         try

@@ -307,7 +307,9 @@ public static partial class WorkbookPdfContentBuilder
             // B&W mode: suppress colored cell fills (treat as white / transparent).
             // The page background is already white so simply omitting the fill rect is correct.
             var bw = sheet.PrintBlackAndWhite;
-            if (!bw && (fill is not null || cell.IsTitle))
+            var hasGradient = !bw && cell.ConditionalFillColor is null &&
+                AddCellGradientFill(ops, style, x, y, w, h);
+            if (!bw && !hasGradient && (fill is not null || cell.IsTitle))
                 ops.Add(new PdfFillRect(x, y, w, h, fill is { } fillColor ? ToPdfColor(fillColor) : TitleFillColor));
             if (!bw && cell.ConditionalFillColor is null)
                 AddCellPatternFill(ops, style, fill, x, y, w, h,
@@ -692,7 +694,9 @@ public static partial class WorkbookPdfContentBuilder
             // R72-render-cf-visual-4-1: same conditional-format fill override as the page-setup-aware
             // path above.
             var fill = cell.ConditionalFillColor ?? style.ResolveFillColor(workbook.Theme);
-            if (fill is not null || cell.IsTitle)
+            var hasGradient = cell.ConditionalFillColor is null &&
+                AddCellGradientFill(ops, style, x, y, columnWidth, options.RowHeightPoints);
+            if (!hasGradient && (fill is not null || cell.IsTitle))
                 ops.Add(new PdfFillRect(x, y, columnWidth, options.RowHeightPoints, fill is { } fillColor ? ToPdfColor(fillColor) : TitleFillColor));
             if (cell.ConditionalFillColor is null)
                 AddCellPatternFill(ops, style, fill, x, y, columnWidth, options.RowHeightPoints,
@@ -4632,6 +4636,26 @@ public static partial class WorkbookPdfContentBuilder
                 gridColor,
                 0.5));
         }
+    }
+
+    private static bool AddCellGradientFill(List<PdfDrawOp> ops, CellStyle style,
+        double x, double y, double width, double height)
+    {
+        var plan = CellFillMaterializationPlanner.PlanGradient(style.GradientFill, EmptyCellGradientBehavior.UseFallback);
+        if (plan is null || width <= 0 || height <= 0)
+            return false;
+
+        var stops = plan.Stops.Select(stop => new PdfGradientStop(stop.Offset, ToPdfColor(stop.Color))).ToArray();
+        var fallback = stops[0].Color;
+        double X(double fraction) => x + width * fraction;
+        double Y(double fraction) => y + height * (1 - fraction);
+        if (plan.Kind == CellFillBackgroundKind.RadialGradient)
+            ops.Add(new PdfFillRectRadialGradient(x, y, width, height,
+                new PdfRadialGradient(X(plan.Center.X), Y(plan.Center.Y), width * plan.RadiusX, height * plan.RadiusY, stops), fallback));
+        else
+            ops.Add(new PdfFillRectLinearGradient(x, y, width, height,
+                new PdfLinearGradient(X(plan.Start.X), Y(plan.Start.Y), X(plan.End.X), Y(plan.End.Y), stops), fallback));
+        return true;
     }
 
     private static void AddCellPatternFill(

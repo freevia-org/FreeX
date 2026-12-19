@@ -225,7 +225,7 @@ public static class PortableXpsWriter
                 (gradient.StrokeGradient is { } stroke && !CanRenderLinearGradient(stroke) && gradient.StrokeFallbackColor is null):
                 requirements.Add("PdfPathLinearGradient requires a representable gradient or a solid fallback");
                 break;
-            case PdfFillRect or PdfFillRectPattern or PdfFillRectLinearGradient or
+            case PdfFillRect or PdfFillRectPattern or PdfFillRectLinearGradient or PdfFillRectRadialGradient or
                 PdfStrokeRect or PdfStrokeRectLinearGradient or PdfFillEllipse or PdfFillEllipsePattern or
                 PdfFillEllipseLinearGradient or PdfStrokeEllipse or PdfStrokeEllipseLinearGradient or
                 PdfLine or PdfLineLinearGradient or PdfFilledTriangle or PdfPath or PdfPathPattern or PdfPathLinearGradient:
@@ -270,6 +270,8 @@ public static class PortableXpsWriter
             PdfFillRect fill => PathElement(RectPath(fill.X, fill.Y, fill.Width, fill.Height, pageHeight), Fill(fill.Color)),
             PdfFillRectPattern fill => PathElement(RectPath(fill.X, fill.Y, fill.Width, fill.Height, pageHeight),
                 PortableXpsPatternBrush.Build(fill.Pattern)),
+            PdfFillRectRadialGradient fill => PathElement(
+                RectPath(fill.X, fill.Y, fill.Width, fill.Height, pageHeight), RadialGradientBrush(fill, pageHeight)),
             PdfFillRectLinearGradient fill => PathElement(
                 RectPath(fill.X, fill.Y, fill.Width, fill.Height, pageHeight),
                 Fill(fill.Gradient, fill.FallbackColor, pageHeight)),
@@ -790,6 +792,25 @@ public static class PortableXpsWriter
             Math.Abs(gradient.EndY) <= MaxGradientCoordinate &&
             PdfRenderGeometry.TryNormalizeGradient(gradient, out stops) &&
             stops.Length <= MaxGradientStops;
+    }
+
+    private static XElement RadialGradientBrush(PdfFillRectRadialGradient fill, double pageHeight)
+    {
+        var gradient = fill.Gradient;
+        if (!double.IsFinite(gradient.CenterX) || !double.IsFinite(gradient.CenterY) ||
+            !double.IsFinite(gradient.RadiusX) || !double.IsFinite(gradient.RadiusY) ||
+            gradient.RadiusX <= 0 || gradient.RadiusY <= 0 ||
+            !TryGetGradientStops(new PdfLinearGradient(0, 0, 1, 0, gradient.Stops), out var stops))
+            return Fill(fill.FallbackColor);
+        var center = $"{TransformNumber(gradient.CenterX)},{TransformNumber(FlipY(gradient.CenterY, pageHeight))}";
+        return new XElement(Xps + "RadialGradientBrush",
+            new XAttribute("MappingMode", "Absolute"), new XAttribute("SpreadMethod", "Pad"),
+            new XAttribute("Center", center), new XAttribute("GradientOrigin", center),
+            new XAttribute("RadiusX", TransformNumber(gradient.RadiusX)),
+            new XAttribute("RadiusY", TransformNumber(gradient.RadiusY)),
+            new XElement(Xps + "RadialGradientBrush.GradientStops", stops.Select(stop =>
+                new XElement(Xps + "GradientStop", new XAttribute("Color", Color(stop.Color)),
+                    new XAttribute("Offset", TransformNumber(stop.Position))))));
     }
 
     private static XElement LinearGradientBrush(

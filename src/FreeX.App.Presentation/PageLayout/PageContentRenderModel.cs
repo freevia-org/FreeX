@@ -84,6 +84,7 @@ public sealed record PageCellBlock(
     IconSetResult? IconSet = null,
     bool HasValidationCircle = false)
 {
+    public CellGradientMaterializationPlan? FillGradient { get; init; }
     /// <summary>Resolved worksheet fill pattern and its print scale.</summary>
     public CellFillMaterializationPlan? FillPattern { get; init; }
     public double FillPatternScale { get; init; } = 1;
