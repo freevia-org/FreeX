@@ -11157,13 +11157,16 @@ public sealed partial class DocumentView : Control
                             var ch = item.Ch;
                             var w = item.Width;
                             var hidden = item.Hidden;
-                            var placedFormatting = hidden ? fmt with { Hidden = true } : fmt;
+                            var itemFmt = item.Equation is not null && pIdx < cellModel.Paragraphs.Count
+                                ? ResolveRunFmt(cellModel.Paragraphs[pIdx].Runs[item.RunIndex], cellModel.Paragraphs[pIdx]) : fmt;
+                            var placedFormatting = hidden ? itemFmt with { Hidden = true } : itemFmt;
                             _placed.Add(new PlacedChar(blockIndex, glyphOffset, tx, ty, w, lineHeight, placedFormatting, ch,
                                 Sentinel: false, CellRow: r, CellCol: startCol, CellParaIdx: pIdx, CellParaOffset: paraCharOffset,
                                 Control: item.Control, TextElement: item.TextElement,
-                                IsTextElementContinuation: item.IsTextElementContinuation));
-                            glyphOffset++;
-                            paraCharOffset++;
+                                IsTextElementContinuation: item.IsTextElementContinuation, Equation: item.Equation,
+                                EquationPlan: item.EquationPlan));
+                            glyphOffset += item.SourceLength;
+                            paraCharOffset += item.SourceLength;
                             tx += w;
                         }
 
@@ -12057,6 +12060,15 @@ public sealed partial class DocumentView : Control
             var run = paragraph.Runs[runIndex];
             var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
+            if (run.Equation is { } equation && !useRunFormatting)
+            {
+                var plan = EquationVisualPlanner.Build(equation);
+                var equationFmt = ResolveRunFmt(run, paragraph);
+                var size = MeasureEquationPlan(plan, equationFmt);
+                items.Add(new CellWrappedItem('\uFFFC', size.Width, size.Height, Hidden: false,
+                    null, runIndex, Equation: equation, EquationPlan: plan, SourceLength: run.Text.Length));
+                continue;
+            }
             if (run.EmbeddedObject is { } embeddedObject)
             {
                 var plan = EmbeddedObjectVisualPlanner.Build(embeddedObject);
@@ -12174,7 +12186,7 @@ public sealed partial class DocumentView : Control
         void AddLine(int from, int to, double automaticHyphenWidth = 0)
         {
             result.Add(new CellWrappedLine(
-                useRunFormatting ? items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max() : lineHeight,
+                Math.Max(lineHeight, items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max()),
                 items.Skip(from).Take(to - from).ToList(),
                 automaticHyphenWidth));
         }
@@ -13117,6 +13129,11 @@ public sealed partial class DocumentView : Control
                 ? pc
                 : pc with { Y = pc.Y + baselineOffsetDip };
 
+            if (pc.EquationPlan is { } equationPlan)
+            {
+                DrawEquationPlan(context, equationPlan, new Point(pc.X, pc.Y), drawFmt);
+                continue;
+            }
             if (pc.EquationElement is { } equationElement)
             {
                 DrawEquationVisualElement(
@@ -19773,7 +19790,7 @@ public sealed partial class DocumentView : Control
                 }
                 var para = GetCellParagraph(replacementCaret.TableBlock, replacementCaret.Row,
                     replacementCaret.Col, replacementCaret.ParaIdx);
-                if (para == null || !IsEditable(para))
+                if (para == null || !IsEditableCellParagraph(para))
                     return;
                 var offset = replacementCaret.Offset;
                 var nextOffset = offset;
@@ -19824,7 +19841,7 @@ public sealed partial class DocumentView : Control
         {
             var witness = CaptureCellCaretWitness();
             var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
-            if (para == null || !IsEditable(para))
+            if (para == null || !IsEditableCellParagraph(para))
                 return;
             var offset = cc.Offset;
             var nextOffset = offset;
@@ -21020,6 +21037,11 @@ public sealed partial class DocumentView : Control
                 var text = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx)?.PlainText ?? "";
                 var offset = DocumentTextElements.Ceiling(text, cc.Offset);
                 var start = DocumentTextElements.Previous(text, cc.Offset);
+                if (GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx) is { } equationParagraph)
+                {
+                    start = SnapEquationCaretOffset(equationParagraph, start, backward: true);
+                    offset = SnapEquationCaretOffset(equationParagraph, offset, backward: false);
+                }
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                 {
                     if (TrackChangesEnabled)
@@ -21170,14 +21192,14 @@ public sealed partial class DocumentView : Control
             if (_cellCaret is not { } current) return;
             cc = current;
             var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
-            if (para == null || !IsEditable(para))
+            if (para == null || !IsEditableCellParagraph(para))
                 return;
             var len = ParaCells(para).Count;
             if (cc.Offset < len)
             {
                 var witness = CaptureCellCaretWitness();
-                var offset = DocumentTextElements.Floor(para.PlainText, cc.Offset);
-                var end = DocumentTextElements.Next(para.PlainText, cc.Offset);
+                var offset = SnapEquationCaretOffset(para, DocumentTextElements.Floor(para.PlainText, cc.Offset), backward: true);
+                var end = SnapEquationCaretOffset(para, DocumentTextElements.Next(para.PlainText, cc.Offset), backward: false);
                 if (TrackChangesEnabled)
                 {
                     var removed = 0;
@@ -21368,7 +21390,7 @@ public sealed partial class DocumentView : Control
 
                 var para = GetCellParagraph(selectedCaret.TableBlock, selectedCaret.Row,
                     selectedCaret.Col, selectedCaret.ParaIdx);
-                if (para == null || !IsEditable(para))
+                if (para == null || !IsEditableCellParagraph(para))
                     return;
                 var chars = ParaCells(para);
                 var first = new Paragraph { Formatting = para.Formatting, StyleId = para.StyleId };
@@ -27163,6 +27185,14 @@ public sealed partial class DocumentView : Control
 
         if (navigation.TableCaret is { } tableCaret)
         {
+            if (GetCellParagraph(tableCaret.TableBlockIndex, tableCaret.RowIndex, tableCaret.GridColumnIndex,
+                    tableCaret.ParagraphIndex) is { } paragraph)
+            {
+                var previous = _cellCaret is { } current && current.TableBlock == tableCaret.TableBlockIndex
+                    && current.Row == tableCaret.RowIndex && current.Col == tableCaret.GridColumnIndex
+                    && current.ParaIdx == tableCaret.ParagraphIndex ? current.Offset : 0;
+                tableCaret = tableCaret with { Offset = SnapEquationCaretOffset(paragraph, tableCaret.Offset, tableCaret.Offset < previous) };
+            }
             PrepareCellCaretPlacement();
             StoreCellCaret((
                 tableCaret.TableBlockIndex,
@@ -27747,6 +27777,12 @@ public sealed partial class DocumentView : Control
         && !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
         && IsPlainTextEditable(paragraph);
 
+    private bool IsEditableCellParagraph(Paragraph paragraph) => !IsEditingLocked
+        && !ContentControlInteractionPlanner.IsBlockContentControlLocked(paragraph.BlockContentControl)
+        && !HasLockedContentControl(paragraph)
+        && paragraph.Runs.All(r => r.Image is null && r.FieldKind == RunFieldKind.None
+            && r.ComplexField is null && r.FootnoteId is null && r.EndnoteId is null && !IsFloatingDrawingRun(r));
+
     // AV-CCEDIT: a content control no longer blocks field insertion — InsertRunAtOffset places the new
     // run beside the field rather than splitting it, so the w:sdt stays whole.
     private bool IsFieldInsertable(Paragraph paragraph) =>
@@ -27933,7 +27969,8 @@ public sealed partial class DocumentView : Control
                     // AV-CCEDIT: carry the run's content control so the field survives an edit to the
                     // body text around it.
                     Control: run.Control,
-                    IsLegacyFormField: run.ComplexField?.FormField is not null));
+                    IsLegacyFormField: run.ComplexField?.FormField is not null,
+                    Equation: run.Equation, EquationRun: run.Equation is null ? null : run));
         }
         return cells;
     }
@@ -28185,6 +28222,22 @@ public sealed partial class DocumentView : Control
         var i = 0;
         while (i < cells.Count)
         {
+            if (cells[i].EquationRun is { } equationRun)
+            {
+                var cell = cells[i];
+                if (cell.Revision != equationRun.Revision || cell.RevisionAuthor != equationRun.RevisionAuthor
+                    || cell.RevisionDateXml != equationRun.RevisionDateXml)
+                {
+                    equationRun = DocumentModelCloner.CloneRun(equationRun, RevisionClonePolicy.Preserve);
+                    equationRun.Revision = cell.Revision;
+                    equationRun.RevisionAuthor = cell.RevisionAuthor;
+                    equationRun.RevisionDateXml = cell.RevisionDateXml;
+                }
+                paragraph.Runs.Add(equationRun);
+                var source = cells[i].EquationRun;
+                do { i++; } while (i < cells.Count && ReferenceEquals(cells[i].EquationRun, source));
+                continue;
+            }
             var fmt = cells[i].Fmt;
             // AV-COMMENT: also break runs on a comment-id boundary so the anchoring CommentId is preserved
             // across edits (a run is one contiguous run of equal Fmt AND equal CommentId).
@@ -28211,6 +28264,7 @@ public sealed partial class DocumentView : Control
             var start = i;
             while (i < cells.Count
                    && cells[i].Fmt.Equals(fmt)
+                   && cells[i].EquationRun is null
                    && cells[i].CommentId == commentId
                    && cells[i].Revision == revision
                    && cells[i].RevisionAuthor == revisionAuthor
@@ -28866,7 +28920,8 @@ public sealed partial class DocumentView : Control
         bool IsLegacyFormField = false,
         string? TextElement = null,
         bool IsTextElementContinuation = false,
-        Equation? Equation = null);
+        Equation? Equation = null,
+        Run? EquationRun = null);
 
     /// <summary>
     /// Whether two cells belong to the same content control instance. Reference identity, not record
@@ -28901,7 +28956,10 @@ public sealed partial class DocumentView : Control
         ModelContentControl? Control = null,
         bool IsHardBreak = false,
         string? TextElement = null,
-        bool IsTextElementContinuation = false);
+        bool IsTextElementContinuation = false,
+        Equation? Equation = null,
+        EquationVisualPlan? EquationPlan = null,
+        int SourceLength = 1);
 
     private readonly record struct CellWrappedLine(
         double Height,
@@ -28975,7 +29033,8 @@ public sealed partial class DocumentView : Control
         bool IsRightToLeft = false,
         TextLayout? BidiLayout = null,
         double BidiOriginOffset = 0,
-        Equation? Equation = null)
+        Equation? Equation = null,
+        EquationVisualPlan? EquationPlan = null)
     {
         /// <summary>True when this glyph is inside a table cell (as opposed to a body paragraph).</summary>
         public bool IsCell => CellRow >= 0;
