@@ -212,7 +212,7 @@ public sealed partial class PrintRendererPageSetupTests
 
             overlayTexts.Should().Contain("PDF pie Jan");
             overlayTexts.Should().Contain("PDF pie Feb");
-            overlayTexts.Should().Contain("PDF pie Jan, 24%");
+            overlayTexts.Should().Contain("PDF pie Jan, 8, 24%");
         });
     }
 
