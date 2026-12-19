@@ -16,6 +16,53 @@ namespace FreeW.App.Avalonia.Tests;
 public sealed class DocumentViewRichPasteTests
 {
     [Fact]
+    public async Task Tracked_table_rectangle_paste_records_each_cell_and_undoes_together()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var destination = Table.Create(2, 2);
+            destination.Rows[0].Cells[0] = new TableCell("old A");
+            destination.Rows[1].Cells[1] = new TableCell("old D");
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(destination);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.ToggleTrackChanges().Should().BeTrue();
+            view.SetCellBlockSelection(0, 0, 0, 1, 1);
+            var incoming = Table.Create(2, 2);
+            incoming.Rows[0].Cells[0] = new TableCell("new A");
+            incoming.Rows[1].Cells[1] = new TableCell("new D");
+            var source = TextDocument.CreateEmpty();
+            source.Blocks.Clear();
+            source.Blocks.Add(incoming);
+
+            view.PasteKeepSourceFormatting(source).Should().BeTrue();
+            foreach (var (cell, oldText, newText) in new[]
+            {
+                (destination.Rows[0].Cells[0], "old A", "new A"),
+                (destination.Rows[1].Cells[1], "old D", "new D")
+            })
+            {
+                var runs = cell.Paragraphs.SelectMany(p => p.Runs).ToArray();
+                runs.Should().Contain(r => r.Text == oldText && r.Revision == RevisionKind.Deleted);
+                runs.Should().Contain(r => r.Text == newText && r.Revision == RevisionKind.Inserted
+                    && r.RevisionAuthor == view.RevisionAuthor);
+            }
+            view.Undo();
+            destination.Rows[0].Cells[0].PlainText.Should().Be("old A");
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old D");
+            view.Redo();
+            destination.Rows[1].Cells[1].Paragraphs.SelectMany(p => p.Runs)
+                .Should().Contain(r => r.Text == "new D" && r.Revision == RevisionKind.Inserted);
+            view.RejectAllRevisions();
+            destination.Rows[0].Cells[0].PlainText.Should().Be("old A");
+            destination.Rows[1].Cells[1].PlainText.Should().Be("old D");
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Fact]
     public async Task Pasting_a_matching_table_rectangle_replaces_each_cell_and_undoes_together()
     {
         var ran = await HeadlessUiThread.Run(() =>
