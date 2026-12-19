@@ -1,13 +1,14 @@
 using System.Buffers.Binary;
 using System.IO.Compression;
 using System.Text;
+using Free.Shared.Drawing;
 
 namespace FreeW.App.Presentation.Ribbon;
 
 /// <summary>Rebuilds a restricted PNG from pixel scanlines, never copying ancillary metadata.</summary>
 internal static class MailMergeDraftPng
 {
-    private static readonly byte[] Signature = [137, 80, 78, 71, 13, 10, 26, 10];
+    private static readonly byte[] Signature = ImageHeader.PngSignature.ToArray();
     private static readonly uint[] CrcTable = CreateCrcTable();
 
     private static uint[] CreateCrcTable()
