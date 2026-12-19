@@ -82,6 +82,27 @@ public sealed class DocumentTableEditingCoordinator
     public void SetNestedTableAutoFit(int block, TableParagraphAddress address, AutoFitMode mode) =>
         _session.Commands.Execute(new SetTableAutoFitCommand(block, mode, address));
 
+    public void SplitNestedCell(int block, TableParagraphAddress address, int rows, int columns)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))
+            return;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        _session.Commands.Execute(new SplitCellCommand(block, leaf.RowIndex, leaf.CellIndex, rows, columns, address));
+    }
+
+    public int? InsertNestedFormula(int block, TableParagraphAddress address, int offset, TableFormulaField formula)
+    {
+        if (!RecursiveTableCellAddress.TryGetCell(_session.Document, block, address, out _, out _, out _))
+            return null;
+        var leaf = address;
+        while (leaf.NestedParagraph is { } child) leaf = child;
+        var command = new InsertTableCellFormulaCommand(block, leaf.RowIndex, leaf.CellIndex,
+            leaf.ParagraphIndex, offset, formula, address);
+        _session.Commands.Execute(command);
+        return command.InsertedTextLength > 0 ? command.EffectiveInsertionOffset + command.InsertedTextLength : null;
+    }
+
     public DocumentTableCellAddress? AddressFromCellIndex(
         int blockIndex,
         int rowIndex,

@@ -1116,9 +1116,12 @@ public sealed class SplitCellCommand(
     int blockIndex,
     int rowIndex,
     int columnIndex,
-    int rows = 1,
-    int columns = 1) : IDocumentCommand
+    int rows,
+    int columns,
+    TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public SplitCellCommand(int blockIndex, int rowIndex, int columnIndex, int rows = 1, int columns = 1)
+        : this(blockIndex, rowIndex, columnIndex, rows, columns, null) { }
     private int _restoredSpan = 1;
     private int _splitColumn = -1;
     private (int Row, int Column, VerticalMergeState State)[]? _verticalPrevious;
@@ -1137,7 +1140,7 @@ public sealed class SplitCellCommand(
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         if (rowIndex < 0 || rowIndex >= table.Rows.Count)
             return;
         var cells = table.Rows[rowIndex].Cells;
@@ -1196,7 +1199,7 @@ public sealed class SplitCellCommand(
 
     public void Revert(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
 
         if (_appliedSubdivision)
         {
