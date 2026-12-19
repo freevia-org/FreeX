@@ -1916,8 +1916,40 @@ public static class ChartLayoutEngine
         var majorUnit = chart.YAxisMajorUnit ?? auto.MajorUnit;
 
         var center = plot.ToRect().Center;
-        // The category names sit just outside the outer ring, so the ring gives up a label-sized margin.
+        // Keep the usual inset for short labels, then reduce the radius when a category
+        // label would extend beyond the plot. The renderers anchor labels outside each spoke.
         var outerRadius = Math.Max(0, (Math.Min(plot.Width, plot.Height) / 2) - RadarLabelMargin);
+        if (!chart.HideXAxis && chart.ShowXAxisLabels)
+        {
+            for (var i = 0; i < Math.Min(spokeCount, request.Categories.Count); i++)
+            {
+                var label = request.Categories[i];
+                if (string.IsNullOrEmpty(label))
+                    continue;
+
+                var size = request.TextMeasurer.Measure(label, null, ChartAxisLabelStyle.FontSize(chart, horizontal: true), false, false);
+                var angle = i * 2 * Math.PI / spokeCount;
+                var (sin, cos) = Math.SinCos(angle);
+                // Label bounds relative to the center at radius zero, using the same
+                // outward alignment as the Avalonia and PDF radar renderers.
+                var left = 10 * sin + (sin - 1) * size.Width / 2;
+                var right = 10 * sin + (sin + 1) * size.Width / 2;
+                var top = -10 * cos - (1 + cos) * size.Height / 2;
+                var bottom = -10 * cos + (1 - cos) * size.Height / 2;
+                if (sin > 1e-8)
+                    outerRadius = Math.Min(outerRadius, (plot.Width / 2 - right) / sin);
+                else if (sin < -1e-8)
+                    outerRadius = Math.Min(outerRadius, (-plot.Width / 2 - left) / sin);
+                if (cos > 1e-8)
+                    outerRadius = Math.Min(outerRadius, (-plot.Height / 2 - top) / -cos);
+                else if (cos < -1e-8)
+                    outerRadius = Math.Min(outerRadius, (plot.Height / 2 - bottom) / -cos);
+            }
+            // Extremely long labels are moved inward by the renderers. Preserve a usable
+            // plot even when the requested outward placement cannot fit.
+            var minimumRadius = Math.Max(0, Math.Min(plot.Width, plot.Height) / 2 - RadarLabelMargin) / 2;
+            outerRadius = Math.Max(minimumRadius, outerRadius);
+        }
         var rings = new List<RadarRing>();
         if (majorUnit > 0)
         {
@@ -1970,6 +2002,7 @@ public static class ChartLayoutEngine
             Radar = new RadarLayout
             {
                 Center = center,
+                PlotBounds = plot.ToRect(),
                 OuterRadius = outerRadius,
                 Spokes = spokes,
                 ValueMaximum = valueMax,

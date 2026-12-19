@@ -4140,13 +4140,11 @@ public static partial class WorkbookPdfContentBuilder
                 var label = radar.CategoryLabels[spoke.CategoryIndex];
                 if (string.IsNullOrWhiteSpace(label))
                     continue;
-                var radians = spoke.AngleDegrees * Math.PI / 180;
-                var radius = radar.OuterRadius + 10;
-                var anchorX = radar.Center.X + radius * Math.Sin(radians);
-                var anchorY = radar.Center.Y - radius * Math.Cos(radians);
+                var fontSize = ChartAxisLabelStyle.FontSize(chart, horizontal: true);
+                label = RadarLabelPlacement.Fit(label, radar.PlotBounds.Width, measurer, fontSize, PrintChartTextOverlayPlanner.FontFamily);
                 var size = Measure(label, horizontal: true);
-                AddLabel(label, anchorX - size.Width / 2 + Math.Sin(radians) * size.Width / 2,
-                    anchorY - size.Height / 2 - Math.Cos(radians) * size.Height / 2, size, horizontal: true);
+                var origin = RadarLabelPlacement.CategoryOrigin(radar, spoke.AngleDegrees, size);
+                AddLabel(label, origin.X, origin.Y, size, horizontal: true);
             }
         }
         if (!chart.HideYAxis && chart.ShowYAxisLabels)

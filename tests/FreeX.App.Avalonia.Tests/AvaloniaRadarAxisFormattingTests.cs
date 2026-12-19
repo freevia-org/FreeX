@@ -47,4 +47,30 @@ public sealed class AvaloniaRadarAxisFormattingTests
             renderer.Render(layout, 400, 300).Children.OfType<TextBlock>().Should().BeEmpty();
         }, CancellationToken.None);
     }
+    [Fact]
+    public async Task LongRadarCategoryLabelsStayInsidePlot()
+    {
+        await Session.Dispatch(() =>
+        {
+            var chart = new ChartModel { Type = ChartType.Radar, ShowLegend = false };
+            var layout = ChartLayoutEngine.Layout(new ChartLayoutRequest
+            {
+                Chart = chart,
+                Categories = ["North", new string('W', 60), "South", "West category"],
+                Series = [new ChartSeriesData { SeriesIndex = 0, Values = [10, 20, 15, 12] }],
+                PlotArea = new PlotRect(28, 28, 344, 244), TextMeasurer = new AvaloniaTextMeasurer(),
+                ChartWidth = 400, ChartHeight = 300
+            });
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office).Render(layout, 400, 300);
+            var label = canvas.Children.OfType<TextBlock>().Single(t => t.Text == new string('W', 60));
+            label.Measure(global::Avalonia.Size.Infinity);
+            var bounds = layout.Radar!.PlotBounds;
+            Canvas.GetLeft(label).Should().BeGreaterThanOrEqualTo(bounds.Left);
+            (Canvas.GetLeft(label) + label.DesiredSize.Width).Should().BeLessThanOrEqualTo(bounds.Right + 0.01);
+            Canvas.GetTop(label).Should().BeGreaterThanOrEqualTo(bounds.Top);
+            (Canvas.GetTop(label) + label.DesiredSize.Height).Should().BeLessThanOrEqualTo(bounds.Bottom + 0.01);
+            layout.Radar.OuterRadius.Should().BeGreaterThan(0);
+        }, CancellationToken.None);
+    }
+
 }
