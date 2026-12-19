@@ -2547,7 +2547,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     _bordersButton.IsEnabled = isIdle;
                     _bordersMenuItem.IsEnabled = _bordersButton.IsEnabled;
                     CreateNativePasteSpecialMenu();
-                    PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html);
+                    PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker);
                     _session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html);
                     /*
                     CreatePasteCommentsMenuItem("Comments and Notes")
