@@ -2138,7 +2138,8 @@ public sealed class AvaloniaShellSourceTests
         sessionSource.Should().Contain("plans.Select(plan => (plan.Target, Cell.FromFormula(plan.Formula)))");
         sessionSource.Should().Contain("EvaluateDataValidationForEntry(cell, target)");
         sessionSource.Should().Contain("CreateEditCellsCommand(edits)");
-        sessionSource.Should().Contain("ApplySuccessfulEditResult(result, plans[0].Target);");
+        sessionSource.Should().Contain("ExecuteRepeatableEditCommand(Workbook, () =>");
+        sessionSource.Should().Contain("ApplySuccessfulEditResult(result, firstTarget);");
         sessionSource.Should().NotContain("GetNextAutoSumCell");
 
         source.Should().Contain("private readonly DropDownButton _autoSumButton = new();");
