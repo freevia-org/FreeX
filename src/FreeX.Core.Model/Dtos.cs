@@ -222,7 +222,10 @@ public sealed record DrawingTextBoxStyle(
     bool Italic,
     CellColor? Color,
     DrawingShapeTextHAlign HorizontalAlignment,
-    DrawingShapeTextVAnchor VerticalAlignment);
+    DrawingShapeTextVAnchor VerticalAlignment)
+{
+    public DrawingShapeTextDocument? TextDocument { get; init; }
+}
 
 /// <summary>
 /// Render-plan projection of a drawing object's authored visual effect (shadow / glow /

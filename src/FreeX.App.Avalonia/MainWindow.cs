@@ -6478,7 +6478,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             DrawingObjectRenderPrimitiveKind.Image or DrawingObjectRenderPrimitiveKind.CroppedImage =>
                 CreateDrawingImageVisual(renderPlan, width, height),
             DrawingObjectRenderPrimitiveKind.CellRangeSnapshot => CreateDrawingCellRangeSnapshotVisual(renderPlan, width, height, theme, isSheetRightToLeft),
-            DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, zoomFactor),
+            DrawingObjectRenderPrimitiveKind.TextBox => CreateDrawingTextBoxVisual(drawingObject, width, height, theme, zoomFactor),
             _ => CreateDrawingObjectBoundsMarker(drawingObject, width, height)
         };
         if (renderPlan.PrimitiveKind != DrawingObjectRenderPrimitiveKind.TextBox)
@@ -7224,12 +7224,13 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
         DrawingObjectBounds drawingObject,
         double width,
         double height,
+        WorkbookTheme theme,
         double zoomFactor = 1)
     {
         // The text remains upright when the frame is flipped, as in the desktop drawing renderer.
         // The outer drawing-object transform rotates both the frame and the text.
         var style = drawingObject.TextBoxStyle;
-        var text = new TextBlock
+        Control text = new TextBlock
         {
             Text = drawingObject.Text ?? string.Empty,
             FontFamily = CreateWorksheetFontFamily(string.IsNullOrWhiteSpace(style?.FontFamily) ? "Calibri" : style.FontFamily),
@@ -7253,6 +7254,18 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             TextWrapping = TextWrapping.Wrap,
             TextTrimming = TextTrimming.None,
         };
+        if (style?.TextDocument is { } document && document.PlainText == drawingObject.Text)
+        {
+            text = CreateResolvedShapeRichTextOverlay(
+                ShapeTextStyleResolver.Resolve(document, theme, baseAlignment: style.HorizontalAlignment),
+                theme.MinorFontName, true, 12 * zoomFactor, Brushes.Black,
+                zoomFactor, new Thickness(0), style.VerticalAlignment switch
+                {
+                    DrawingShapeTextVAnchor.Middle => AvaloniaVerticalAlignment.Center,
+                    DrawingShapeTextVAnchor.Bottom => AvaloniaVerticalAlignment.Bottom,
+                    _ => AvaloniaVerticalAlignment.Top
+                });
+        }
         var frame = new Border
         {
             Background = drawingObject.FillColor is { } fill ? Brush(242, fill.R, fill.G, fill.B) : null,

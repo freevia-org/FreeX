@@ -1,3 +1,4 @@
+using FreeX.App.Presentation.DrawingUI;
 using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.ConditionalFormatting;
 using FreeX.App.Presentation.DrawingInteraction;
@@ -218,6 +219,9 @@ public sealed record PageTextBoxBlock(
     PageTextFont Font)
 {
     public LayoutRect? BodyClip { get; init; }
+    public IReadOnlyList<ResolvedShapeTextParagraph>? RichText { get; init; }
+    public string? DefaultTextFamily { get; init; }
+    public double TextScale { get; init; } = 1;
     public double RotationDegrees { get; init; }
     public bool FlipHorizontal { get; init; }
     public bool FlipVertical { get; init; }
