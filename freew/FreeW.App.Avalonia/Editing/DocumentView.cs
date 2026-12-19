@@ -3958,6 +3958,11 @@ public sealed partial class DocumentView : Control
         var pageStride = _surfacePlan.PageStrideDip; // distance between page tops in page space
         foreach (var g in glyphs)
         {
+            if (g.EquationElement is not null || g.EquationPlan is not null)
+            {
+                Flush();
+                continue;
+            }
             // Invert ContentYToPageSpaceY:
             //   pageSpaceY = DeskPadding + pageIndex*(pageHeightPx+PageGap) + marginTopDip + offsetWithinPage
             var rel = g.Y - _surfacePlan.DeskPaddingDip;
@@ -4605,6 +4610,60 @@ public sealed partial class DocumentView : Control
             };
             pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
                 Math.Max(0, xPt), yPt, fontSizePt, face, ParseColor(fmt.ColorHex), text, fmt.FontFamily));
+        }
+
+        void AddEquation(double x, double y, RunFormatting fmt, EquationVisualPlan? plan, EquationVisualElement? element, Rect bounds)
+        {
+            var pageIndex = PageIndexFromPageSpaceY(y + 0.01);
+            if (pageIndex < 0)
+                return;
+
+            EnsurePage(pageIndex);
+            var pageTop = _surfacePlan.PageTopDip(pageIndex);
+            double X(double dip) => (dip - _contentLeft) / PxPerPoint + _doc.Page.MarginLeftPt;
+            double Y(double dip) => pageHeightPt - (dip - pageTop) / PxPerPoint;
+            var target = new EquationPaintTarget(
+                (a, b) => pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfLine(
+                    X(a.X), Y(a.Y), X(b.X), Y(b.Y), ParseColor(fmt.ColorHex), 1 / PxPerPoint)),
+                (_, text, style, point) =>
+                {
+                    var size = style.FontSizePt ?? DefaultFontSizePt;
+                    var face = (style.Bold, style.Italic) switch
+                    {
+                        (true, true) => Free.Shared.Pdf.PdfFontFace.BoldItalic,
+                        (true, false) => Free.Shared.Pdf.PdfFontFace.Bold,
+                        (false, true) => Free.Shared.Pdf.PdfFontFace.Italic,
+                        _ => Free.Shared.Pdf.PdfFontFace.Regular,
+                    };
+                    pagesOps[pageIndex].Add(new Free.Shared.Pdf.PdfText(
+                        X(point.X), Y(point.Y) - size + style.PositionPt, size, face,
+                        ParseColor(style.ColorHex), text, style.FontFamily));
+                });
+            if (element is not null)
+                DrawEquationVisualElement(target, element, bounds, fmt);
+            if (plan is not null)
+            {
+                foreach (var item in plan.Elements)
+                {
+                    var size = MeasureEquationVisualElement(item, fmt);
+                    DrawEquationVisualElement(target, item, new Rect(x, y, size.Width, size.Height), fmt);
+                    x += size.Width;
+                }
+            }
+        }
+
+        foreach (var pc in _placed)
+        {
+            if ((pc.EquationElement is null && pc.EquationPlan is null) || pc.Fmt.Hidden
+                || !reviewPolicy.RevisionDecision(pc.Revision).IsTextVisible)
+                continue;
+            AddEquation(pc.X, pc.Y, pc.Fmt, pc.EquationPlan, pc.EquationElement,
+                new Rect(pc.X, pc.Y, pc.W, pc.LineHeight));
+        }
+        foreach (var visual in _nestedEquationVisuals)
+        {
+            if (!visual.Format.Hidden)
+                AddEquation(visual.Bounds.X, visual.Bounds.Y, visual.Format, visual.Plan, null, visual.Bounds);
         }
 
         // In-front floating drawings are appended after body text, matching Render's second
@@ -28514,8 +28573,21 @@ public sealed partial class DocumentView : Control
             VerticalAlign = VerticalAlign.Baseline
         };
 
+    private sealed record EquationPaintTarget(
+        Action<Point, Point> Line,
+        Action<FormattedText, string, RunFormatting, Point> Text)
+    {
+        public static EquationPaintTarget ForScreen(DrawingContext context) => new(
+            (a, b) => context.DrawLine(EquationLinePen, a, b),
+            (formatted, _, _, point) => context.DrawText(formatted, point));
+    }
+
     private void DrawEquationVisualElement(
-        DrawingContext context,
+        DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting formatting) =>
+        DrawEquationVisualElement(EquationPaintTarget.ForScreen(context), element, bounds, formatting);
+
+    private void DrawEquationVisualElement(
+        EquationPaintTarget target,
         EquationVisualElement element,
         Rect bounds,
         RunFormatting baseFormatting)
@@ -28523,62 +28595,62 @@ public sealed partial class DocumentView : Control
         switch (element.Kind)
         {
             case EquationVisualElementKind.Fraction:
-                DrawEquationFraction(context, element, bounds, baseFormatting);
+                DrawEquationFraction(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.Radical:
-                DrawEquationRadical(context, element, bounds, baseFormatting);
+                DrawEquationRadical(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.NAry:
-                DrawEquationNAry(context, element, bounds, baseFormatting);
+                DrawEquationNAry(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.Matrix:
-                DrawEquationMatrix(context, element, bounds, baseFormatting, includeDelimiters: true);
+                DrawEquationMatrix(target, element, bounds, baseFormatting, includeDelimiters: true);
                 return;
             case EquationVisualElementKind.EquationArray:
-                DrawEquationMatrix(context, element, bounds, baseFormatting, includeDelimiters: false);
+                DrawEquationMatrix(target, element, bounds, baseFormatting, includeDelimiters: false);
                 return;
             case EquationVisualElementKind.Accent:
             case EquationVisualElementKind.GroupChar:
-                DrawEquationDecorator(context, element, bounds, baseFormatting);
+                DrawEquationDecorator(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.Bar:
-                DrawEquationBar(context, element, bounds, baseFormatting);
+                DrawEquationBar(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.Delimiter:
-                DrawEquationDelimiter(context, element, bounds, baseFormatting);
+                DrawEquationDelimiter(target, element, bounds, baseFormatting);
                 return;
             case EquationVisualElementKind.FunctionApply:
-                DrawEquationFunctionApply(context, element, bounds, baseFormatting);
+                DrawEquationFunctionApply(target, element, bounds, baseFormatting);
                 return;
             default:
-                DrawEquationSegments(context, element.Segments, bounds, baseFormatting);
+                DrawEquationSegments(target, element.Segments, bounds, baseFormatting);
                 return;
         }
     }
 
-    private void DrawEquationFraction(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationFraction(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var numerator = MeasureEquationSlot(element.NumeratorPlan, element.Numerator, baseFormatting, EquationStructureStyle);
         var denominator = MeasureEquationSlot(element.DenominatorPlan, element.Denominator, baseFormatting, EquationStructureStyle);
         var barY = bounds.Y + numerator.Height + 1;
-        DrawEquationSlot(context, element.NumeratorPlan, element.Numerator, new Rect(bounds.X, bounds.Y, bounds.Width, numerator.Height), baseFormatting, EquationStructureStyle, centered: true);
-        context.DrawLine(EquationLinePen, new Point(bounds.X + 1, barY), new Point(bounds.Right - 1, barY));
-        DrawEquationSlot(context, element.DenominatorPlan, element.Denominator, new Rect(bounds.X, barY + 2, bounds.Width, denominator.Height), baseFormatting, EquationStructureStyle, centered: true);
+        DrawEquationSlot(target, element.NumeratorPlan, element.Numerator, new Rect(bounds.X, bounds.Y, bounds.Width, numerator.Height), baseFormatting, EquationStructureStyle, centered: true);
+        target.Line(new Point(bounds.X + 1, barY), new Point(bounds.Right - 1, barY));
+        DrawEquationSlot(target, element.DenominatorPlan, element.Denominator, new Rect(bounds.X, barY + 2, bounds.Width, denominator.Height), baseFormatting, EquationStructureStyle, centered: true);
     }
 
-    private void DrawEquationRadical(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationRadical(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var degree = MeasureEquationSlot(element.DegreePlan, element.Degree, baseFormatting, EquationScriptStyle);
         var sign = MeasureEquationText(EquationVisualPlanner.RadicalSignText, baseFormatting, EquationNormalStyle);
         var radicand = MeasureEquationSlot(element.RadicandPlan, element.Radicand, baseFormatting, EquationStructureStyle);
         var radicandX = bounds.X + degree.Width + sign.Width;
-        DrawEquationSlot(context, element.DegreePlan, element.Degree, new Rect(bounds.X, bounds.Y, degree.Width, degree.Height), baseFormatting, EquationScriptStyle);
-        DrawEquationText(context, EquationVisualPlanner.RadicalSignText, new Rect(bounds.X + degree.Width, bounds.Bottom - sign.Height, sign.Width, sign.Height), baseFormatting, EquationNormalStyle);
-        context.DrawLine(EquationLinePen, new Point(radicandX, bounds.Y + degree.Height * 0.25), new Point(radicandX + radicand.Width + 1, bounds.Y + degree.Height * 0.25));
-        DrawEquationSlot(context, element.RadicandPlan, element.Radicand, new Rect(radicandX + 1, bounds.Bottom - radicand.Height, radicand.Width, radicand.Height), baseFormatting, EquationStructureStyle);
+        DrawEquationSlot(target, element.DegreePlan, element.Degree, new Rect(bounds.X, bounds.Y, degree.Width, degree.Height), baseFormatting, EquationScriptStyle);
+        DrawEquationText(target, EquationVisualPlanner.RadicalSignText, new Rect(bounds.X + degree.Width, bounds.Bottom - sign.Height, sign.Width, sign.Height), baseFormatting, EquationNormalStyle);
+        target.Line(new Point(radicandX, bounds.Y + degree.Height * 0.25), new Point(radicandX + radicand.Width + 1, bounds.Y + degree.Height * 0.25));
+        DrawEquationSlot(target, element.RadicandPlan, element.Radicand, new Rect(radicandX + 1, bounds.Bottom - radicand.Height, radicand.Width, radicand.Height), baseFormatting, EquationStructureStyle);
     }
 
-    private void DrawEquationNAry(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationNAry(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var lower = MeasureEquationSlot(element.NAryLowerLimitPlan, element.LowerLimit, baseFormatting, EquationScriptStyle);
         var upper = MeasureEquationSlot(element.NAryUpperLimitPlan, element.UpperLimit, baseFormatting, EquationScriptStyle);
@@ -28589,13 +28661,13 @@ public sealed partial class DocumentView : Control
         var visualTop = bounds.Y - limitOverlap;
         var visualHeight = op.Height + limitOverlap * 2;
         var operatorY = visualTop + limitOverlap;
-        DrawEquationSlot(context, element.NAryUpperLimitPlan, element.UpperLimit, new Rect(bounds.X, visualTop, operatorWidth, upper.Height), baseFormatting, EquationScriptStyle, centered: true);
-        DrawEquationText(context, element.Operator, new Rect(bounds.X, operatorY, operatorWidth, op.Height), baseFormatting, EquationLargeOperatorStyle, centered: true);
-        DrawEquationSlot(context, element.NAryLowerLimitPlan, element.LowerLimit, new Rect(bounds.X, visualTop + visualHeight - lower.Height, operatorWidth, lower.Height), baseFormatting, EquationScriptStyle, centered: true);
-        DrawEquationSlot(context, element.NAryOperandPlan, element.Operand, new Rect(bounds.X + operatorWidth + 3, bounds.Y + (bounds.Height - operand.Height) / 2, operand.Width, operand.Height), baseFormatting, EquationStructureStyle);
+        DrawEquationSlot(target, element.NAryUpperLimitPlan, element.UpperLimit, new Rect(bounds.X, visualTop, operatorWidth, upper.Height), baseFormatting, EquationScriptStyle, centered: true);
+        DrawEquationText(target, element.Operator, new Rect(bounds.X, operatorY, operatorWidth, op.Height), baseFormatting, EquationLargeOperatorStyle, centered: true);
+        DrawEquationSlot(target, element.NAryLowerLimitPlan, element.LowerLimit, new Rect(bounds.X, visualTop + visualHeight - lower.Height, operatorWidth, lower.Height), baseFormatting, EquationScriptStyle, centered: true);
+        DrawEquationSlot(target, element.NAryOperandPlan, element.Operand, new Rect(bounds.X + operatorWidth + 3, bounds.Y + (bounds.Height - operand.Height) / 2, operand.Width, operand.Height), baseFormatting, EquationStructureStyle);
     }
 
-    private void DrawEquationMatrix(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting, bool includeDelimiters)
+    private void DrawEquationMatrix(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting, bool includeDelimiters)
     {
         var metrics = BuildEquationMatrixMetrics(element, baseFormatting);
         var delimiterWidth = includeDelimiters
@@ -28611,7 +28683,7 @@ public sealed partial class DocumentView : Control
             {
                 var cell = columnIndex < element.MatrixRows[rowIndex].Cells.Count ? element.MatrixRows[rowIndex].Cells[columnIndex] : null;
                 if (cell is not null)
-                    DrawEquationSlot(context, cell.CellPlan, cell.Text, new Rect(x, y, metrics.ColumnWidths[columnIndex], rowHeight), baseFormatting, EquationStructureStyle, centered: true);
+                    DrawEquationSlot(target, cell.CellPlan, cell.Text, new Rect(x, y, metrics.ColumnWidths[columnIndex], rowHeight), baseFormatting, EquationStructureStyle, centered: true);
                 x += metrics.ColumnWidths[columnIndex] + EquationVisualPlanner.MatrixColumnGapEm * FontSizePx(baseFormatting);
             }
             y += rowHeight + EquationVisualPlanner.MatrixRowGapEm * FontSizePx(baseFormatting);
@@ -28619,13 +28691,13 @@ public sealed partial class DocumentView : Control
 
         if (includeDelimiters)
         {
-            DrawEquationMatrixBracket(context, bounds.X, bounds.Y, bounds.Bottom, delimiterWidth, opening: true);
-            DrawEquationMatrixBracket(context, gridX + metrics.Width + 2, bounds.Y, bounds.Bottom, delimiterWidth, opening: false);
+            DrawEquationMatrixBracket(target, bounds.X, bounds.Y, bounds.Bottom, delimiterWidth, opening: true);
+            DrawEquationMatrixBracket(target, gridX + metrics.Width + 2, bounds.Y, bounds.Bottom, delimiterWidth, opening: false);
         }
     }
 
     private static void DrawEquationMatrixBracket(
-        DrawingContext context,
+        EquationPaintTarget target,
         double x,
         double top,
         double bottom,
@@ -28636,13 +28708,13 @@ public sealed partial class DocumentView : Control
         var verticalX = opening ? x + width - 1 : x + 1;
         var topY = top + 1;
         var bottomY = bottom - 1;
-        context.DrawLine(EquationLinePen, new Point(verticalX, topY), new Point(verticalX, bottomY));
+        target.Line(new Point(verticalX, topY), new Point(verticalX, bottomY));
         var capDirection = opening ? -1 : 1;
-        context.DrawLine(EquationLinePen, new Point(verticalX, topY), new Point(verticalX + capDirection * cap, topY));
-        context.DrawLine(EquationLinePen, new Point(verticalX, bottomY), new Point(verticalX + capDirection * cap, bottomY));
+        target.Line(new Point(verticalX, topY), new Point(verticalX + capDirection * cap, topY));
+        target.Line(new Point(verticalX, bottomY), new Point(verticalX + capDirection * cap, bottomY));
     }
 
-    private void DrawEquationDecorator(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationDecorator(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var basePlan = element.Kind == EquationVisualElementKind.Accent ? element.AccentBasePlan : element.GroupCharBasePlan;
         var mark = element.Kind == EquationVisualElementKind.Accent ? EquationAccentText(element.Accent) : element.GroupCharacter;
@@ -28653,70 +28725,70 @@ public sealed partial class DocumentView : Control
         var markY = markOnTop
             ? baseY - markSize.Height * 0.55
             : baseY + baseSize.Height - markSize.Height * 0.45;
-        DrawEquationText(context, mark, new Rect(bounds.X, markY, bounds.Width, markSize.Height), baseFormatting, EquationDecoratorStyle, centered: true);
-        DrawEquationSlot(context, basePlan, element.BaseText, new Rect(bounds.X, baseY, bounds.Width, baseSize.Height), baseFormatting, EquationStructureStyle, centered: true);
+        DrawEquationText(target, mark, new Rect(bounds.X, markY, bounds.Width, markSize.Height), baseFormatting, EquationDecoratorStyle, centered: true);
+        DrawEquationSlot(target, basePlan, element.BaseText, new Rect(bounds.X, baseY, bounds.Width, baseSize.Height), baseFormatting, EquationStructureStyle, centered: true);
     }
 
-    private void DrawEquationBar(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationBar(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var baseSize = MeasureEquationSlot(element.BarBasePlan, element.BaseText, baseFormatting, EquationStructureStyle);
         var baseY = bounds.Y + (bounds.Height - baseSize.Height) / 2;
-        DrawEquationSlot(context, element.BarBasePlan, element.BaseText, new Rect(bounds.X, baseY, bounds.Width, baseSize.Height), baseFormatting, EquationStructureStyle, centered: true);
+        DrawEquationSlot(target, element.BarBasePlan, element.BaseText, new Rect(bounds.X, baseY, bounds.Width, baseSize.Height), baseFormatting, EquationStructureStyle, centered: true);
         var lineY = element.BarTop ? baseY - 1 : baseY + baseSize.Height + 1;
-        context.DrawLine(EquationLinePen, new Point(bounds.X + 1, lineY), new Point(bounds.Right - 1, lineY));
+        target.Line(new Point(bounds.X + 1, lineY), new Point(bounds.Right - 1, lineY));
     }
 
-    private void DrawEquationDelimiter(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationDelimiter(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var open = MeasureEquationText(element.OpenDelimiter, baseFormatting, EquationDelimiterStyle);
         var close = MeasureEquationText(element.CloseDelimiter, baseFormatting, EquationDelimiterStyle);
-        DrawEquationText(context, element.OpenDelimiter, new Rect(bounds.X, bounds.Y, open.Width, bounds.Height), baseFormatting, EquationDelimiterStyle, centered: true);
-        DrawEquationSlot(context, element.DelimiterContentPlan, element.BaseText, new Rect(bounds.X + open.Width + 1, bounds.Y, bounds.Width - open.Width - close.Width - 2, bounds.Height), baseFormatting, EquationStructureStyle, centered: true);
-        DrawEquationText(context, element.CloseDelimiter, new Rect(bounds.Right - close.Width, bounds.Y, close.Width, bounds.Height), baseFormatting, EquationDelimiterStyle, centered: true);
+        DrawEquationText(target, element.OpenDelimiter, new Rect(bounds.X, bounds.Y, open.Width, bounds.Height), baseFormatting, EquationDelimiterStyle, centered: true);
+        DrawEquationSlot(target, element.DelimiterContentPlan, element.BaseText, new Rect(bounds.X + open.Width + 1, bounds.Y, bounds.Width - open.Width - close.Width - 2, bounds.Height), baseFormatting, EquationStructureStyle, centered: true);
+        DrawEquationText(target, element.CloseDelimiter, new Rect(bounds.Right - close.Width, bounds.Y, close.Width, bounds.Height), baseFormatting, EquationDelimiterStyle, centered: true);
     }
 
-    private void DrawEquationFunctionApply(DrawingContext context, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationFunctionApply(EquationPaintTarget target, EquationVisualElement element, Rect bounds, RunFormatting baseFormatting)
     {
         var name = MeasureEquationText(element.FunctionName, baseFormatting, EquationFunctionNameStyle);
-        DrawEquationText(context, element.FunctionName, new Rect(bounds.X, bounds.Y, name.Width, bounds.Height), baseFormatting, EquationFunctionNameStyle);
-        DrawEquationSlot(context, element.FunctionArgumentPlan, element.FunctionArgument, new Rect(bounds.X + name.Width + 2, bounds.Y, Math.Max(0, bounds.Width - name.Width - 2), bounds.Height), baseFormatting, EquationStructureStyle);
+        DrawEquationText(target, element.FunctionName, new Rect(bounds.X, bounds.Y, name.Width, bounds.Height), baseFormatting, EquationFunctionNameStyle);
+        DrawEquationSlot(target, element.FunctionArgumentPlan, element.FunctionArgument, new Rect(bounds.X + name.Width + 2, bounds.Y, Math.Max(0, bounds.Width - name.Width - 2), bounds.Height), baseFormatting, EquationStructureStyle);
     }
 
-    private void DrawEquationSlot(DrawingContext context, EquationVisualPlan? plan, string text, Rect bounds, RunFormatting baseFormatting, EquationVisualStyle style, bool centered = false)
+    private void DrawEquationSlot(EquationPaintTarget target, EquationVisualPlan? plan, string text, Rect bounds, RunFormatting baseFormatting, EquationVisualStyle style, bool centered = false)
     {
         if (plan is not null)
         {
-            DrawEquationPlan(context, plan, bounds, EquationFormatting(baseFormatting, style), centered);
+            DrawEquationPlan(target, plan, bounds, EquationFormatting(baseFormatting, style), centered);
             return;
         }
 
-        DrawEquationText(context, text, bounds, baseFormatting, style, centered);
+        DrawEquationText(target, text, bounds, baseFormatting, style, centered);
     }
 
-    private void DrawEquationPlan(DrawingContext context, EquationVisualPlan plan, Rect bounds, RunFormatting baseFormatting, bool centered = false)
+    private void DrawEquationPlan(EquationPaintTarget target, EquationVisualPlan plan, Rect bounds, RunFormatting baseFormatting, bool centered = false)
     {
         var size = MeasureEquationPlan(plan, baseFormatting);
         var x = bounds.X + (centered ? Math.Max(0, (bounds.Width - size.Width) / 2) : 0);
         foreach (var element in plan.Elements)
         {
             var elementSize = MeasureEquationVisualElement(element, baseFormatting);
-            DrawEquationVisualElement(context, element, new Rect(x, bounds.Y + (bounds.Height - elementSize.Height) / 2, elementSize.Width, elementSize.Height), baseFormatting);
+            DrawEquationVisualElement(target, element, new Rect(x, bounds.Y + (bounds.Height - elementSize.Height) / 2, elementSize.Width, elementSize.Height), baseFormatting);
             x += elementSize.Width;
         }
     }
 
-    private void DrawEquationSegments(DrawingContext context, IReadOnlyList<EquationVisualSegment> segments, Rect bounds, RunFormatting baseFormatting)
+    private void DrawEquationSegments(EquationPaintTarget target, IReadOnlyList<EquationVisualSegment> segments, Rect bounds, RunFormatting baseFormatting)
     {
         var x = bounds.X;
         foreach (var segment in segments)
         {
             var size = MeasureEquationText(segment.Text, baseFormatting, segment.Style);
-            DrawEquationText(context, segment.Text, new Rect(x, bounds.Y, size.Width, bounds.Height), baseFormatting, segment.Style);
+            DrawEquationText(target, segment.Text, new Rect(x, bounds.Y, size.Width, bounds.Height), baseFormatting, segment.Style);
             x += size.Width;
         }
     }
 
-    private void DrawEquationText(DrawingContext context, string text, Rect bounds, RunFormatting baseFormatting, EquationVisualStyle style, bool centered = false)
+    private void DrawEquationText(EquationPaintTarget target, string text, Rect bounds, RunFormatting baseFormatting, EquationVisualStyle style, bool centered = false)
     {
         if (string.IsNullOrEmpty(text))
             return;
@@ -28724,7 +28796,7 @@ public sealed partial class DocumentView : Control
         var formatted = Build(text, EquationFormatting(baseFormatting, style));
         var x = bounds.X + (centered ? Math.Max(0, (bounds.Width - formatted.WidthIncludingTrailingWhitespace) / 2) : 0);
         var y = bounds.Y + Math.Max(0, (bounds.Height - formatted.Height) / 2) - style.BaselineOffsetEm * FontSizePx(baseFormatting);
-        context.DrawText(formatted, new Point(x, y));
+        target.Text(formatted, text, EquationFormatting(baseFormatting, style), new Point(x, y));
     }
 
     private EquationMatrixMetrics BuildEquationMatrixMetrics(EquationVisualElement element, RunFormatting baseFormatting)
