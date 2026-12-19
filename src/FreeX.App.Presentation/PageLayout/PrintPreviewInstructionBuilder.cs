@@ -97,6 +97,7 @@ public readonly record struct PrintPreviewPaintInstruction(
     public bool CellRangeSnapshotIsRightToLeft { get; init; }
     /// <summary>Dash lengths relative to the stroke thickness.</summary>
     public IReadOnlyList<double>? StrokeDash { get; init; }
+    public CellGradientMaterializationPlan? CellFillGradient { get; init; }
     public CellFillMaterializationPlan? CellFillPattern { get; init; }
     public double CellFillPatternScale { get; init; }
     public bool DataBarGradient { get; init; }
@@ -355,7 +356,9 @@ public static class PrintPreviewInstructionBuilder
         // 3. Cell fills.
         foreach (var cell in layout.Cells)
         {
-            if (cell.Fill is { } fill)
+            if (cell.FillGradient is { } gradient)
+                instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, null) with { CellFillGradient = gradient });
+            else if (cell.Fill is { } fill)
                 instructions.Add(PrintPreviewPaintInstruction.Rectangle(cell.Bounds, fill));
             if (cell.FillPattern is { Pattern.Kind: not CellFillPatternPlanKind.None } pattern)
                 AddCellFillPattern(instructions, cell.Bounds, cell.Fill, pattern, cell.FillPatternScale);
