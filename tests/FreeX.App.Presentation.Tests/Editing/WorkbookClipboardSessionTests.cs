@@ -88,6 +88,23 @@ public sealed class WorkbookClipboardSessionTests
     }
 
     [Fact]
+    public void ResolvePaste_DifferentMarkerOverridesMatchingText()
+    {
+        var session = CreateSession(isCut: true);
+        var snapshot = session.Content!;
+
+        var resolution = session.ResolvePaste(new WorkbookClipboardReadObservation(
+            Available: true,
+            Text: snapshot.Text,
+            Marker: "another-copy",
+            ReadFailed: false));
+
+        resolution.Plan.Should().Be(ClipboardPastePlan.UseExternalClipboardText);
+        resolution.Snapshot.Should().BeNull();
+        session.HasContent.Should().BeFalse();
+    }
+
+    [Fact]
     public void ResolvePaste_MatchingTextRemainsFallbackWhenMarkerIsMissing()
     {
         var session = CreateSession(isCut: false);
