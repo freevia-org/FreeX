@@ -1,4 +1,5 @@
 using FluentAssertions;
+using FreeX.App.Presentation.Charts;
 using FreeX.App.Presentation.PageLayout;
 using FreeX.Core.Model;
 
@@ -57,6 +58,41 @@ public sealed class PrintDoughnutRingOverlayTests
         var single = singleRing.Single(x => x.Text == "Alpha, 50%");
         outer.X.Should().BeApproximately(single.X, 0.0001);
         outer.Y.Should().BeApproximately(single.Y, 0.0001);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Build_DoughnutUsesEmbeddedOrLiveSeriesAndOmitsHiddenSources(bool live)
+    {
+        var sheet = SheetId.New();
+        var chart = new ChartModel
+        {
+            Type = ChartType.Doughnut,
+            DataRange = new GridRange(new CellAddress(sheet, 1, 1), new CellAddress(sheet, 1, 1)),
+            ShowDataLabels = true,
+            ShowDataLabelCategoryName = true,
+            ShowDataLabelPercentage = true,
+            ShowDataLabelValue = false,
+            EmbeddedSeriesData =
+            [
+                new(0, "Inner", ["Alpha", "Beta"], [1, 3]),
+                new(1, "Outer", ["Alpha", "Beta"], [2, 2])
+            ]
+        };
+        IReadOnlyDictionary<int, ChartSeriesValueData>? values = live
+            ? new Dictionary<int, ChartSeriesValueData>
+            {
+                [0] = new([1, 3], null, ["Alpha", "Beta"]),
+                [1] = new([2, 2], null, ["Alpha", "Beta"]),
+                [2] = new([9, 1], null, ["Hidden", "Hidden"], SourceVisible: false)
+            }
+            : null;
+        var overlays = PrintChartTextOverlayPlanner.Build(chart, WorkbookTheme.Office, new LayoutRect(0, 0, 800, 480),
+            null, new Dictionary<(uint Row, uint Col), DisplayCell>(), (text, _) => new(text.Length, text.Length),
+            dataSheet: null, liveSeries: values);
+        overlays.Where(x => x.Role == PrintChartTextOverlayRole.DataLabel).Select(x => x.Text)
+            .Should().Equal("Alpha, 25%", "Beta, 75%", "Alpha, 50%", "Beta, 50%");
     }
 
     private static IReadOnlyList<PrintChartTextOverlayPlan> Build(ChartType type, bool emptyFirst = false, bool singleSeries = false)
