@@ -1086,8 +1086,11 @@ public sealed class MergeCellsHorizontalCommand(
 /// states of every touched cell are snapshotted so undo restores them. No-op if the run is empty or
 /// out of range.
 /// </summary>
-public sealed class MergeCellsVerticalCommand(int blockIndex, int columnIndex, int firstRow, int lastRow) : IDocumentCommand
+public sealed class MergeCellsVerticalCommand(
+    int blockIndex, int columnIndex, int firstRow, int lastRow, TableParagraphAddress? nestedAddress) : IDocumentCommand
 {
+    public MergeCellsVerticalCommand(int blockIndex, int columnIndex, int firstRow, int lastRow)
+        : this(blockIndex, columnIndex, firstRow, lastRow, null) { }
     // Stores (rowIndex, cellListIndex, previousMergeState) — the cell-list index is resolved per-row
     // via GridColumnToCellIndex so horizontal merges (GridSpan > 1) are accounted for correctly.
     private (int Row, int CellIdx, VerticalMergeState State)[]? _previous;
@@ -1096,7 +1099,7 @@ public sealed class MergeCellsVerticalCommand(int blockIndex, int columnIndex, i
 
     public void Apply(IDocumentCommandContext context)
     {
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         var first = Math.Min(firstRow, lastRow);
         var last = Math.Max(firstRow, lastRow);
         if (first < 0 || last >= table.Rows.Count || first >= last)
@@ -1123,7 +1126,7 @@ public sealed class MergeCellsVerticalCommand(int blockIndex, int columnIndex, i
     {
         if (_previous is null)
             return;
-        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, out var table)) return;
+        if (!InsertTableRowCommand.TryGetTable(context, blockIndex, nestedAddress, out var table)) return;
         foreach (var (row, cellIdx, state) in _previous)
         {
             if (row < table.Rows.Count && cellIdx < table.Rows[row].Cells.Count)

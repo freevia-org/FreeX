@@ -12,6 +12,50 @@ public sealed class NestedTableEditingTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public async Task Nested_rectangular_cell_merge_is_undoable(bool reverse)
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].Cells[0] = new TableCell("first");
+            inner.Rows[0].Cells[1] = new TableCell("second");
+            inner.Rows[1].Cells[0] = new TableCell("third");
+            inner.Rows[1].Cells[1] = new TableCell("fourth");
+            var middle = Table.Create(1, 1);
+            middle.Rows[0].Cells[0].NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0].NestedTables.Add(middle);
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+
+            var first = view.NestedCaretStopsForTest.Single(s => s.Text == "first" && s.Offset == 0).Point;
+            var last = view.NestedCaretStopsForTest.Single(s => s.Text == "fourth" && s.Offset == 0).Point;
+            view.PlaceNestedCaretForTest(reverse ? last : first).Should().BeTrue();
+            view.PlaceNestedCaretForTest(reverse ? first : last, extend: true).Should().BeTrue();
+            view.MergeSelectedCells();
+            inner.Rows[0].Cells.Should().HaveCount(1);
+            inner.Rows[0].Cells[0].GridSpan.Should().Be(2);
+            inner.Rows[0].Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Restart);
+            inner.Rows[1].Cells.Should().HaveCount(1);
+            inner.Rows[1].Cells[0].VerticalMerge.Should().Be(VerticalMergeState.Continue);
+            outer.Rows[0].Cells.Should().HaveCount(1);
+            view.Undo();
+            inner.Rows[0].Cells.Should().HaveCount(2);
+            inner.Rows[1].Cells.Should().HaveCount(2);
+            inner.Rows[0].Cells[1].PlainText.Should().Be("second");
+            view.Redo();
+            inner.Rows[0].Cells[0].GridSpan.Should().Be(2);
+        });
+        ran.Should().BeTrue();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public async Task Erase_nested_border_merges_only_inner_cells_and_preserves_content(bool deep)
     {
         var ran = await HeadlessUiThread.Run(() =>
