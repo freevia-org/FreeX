@@ -374,10 +374,7 @@ public sealed class SetTimelineRangeCommand : IWorkbookCommand
 }
 
 /// <summary>
-/// Cycles the timeline's display granularity level (Years → Quarters → Months → Days → Years) by
-/// updating the OOXML <c>level</c> attribute on the <see cref="TimelineModel"/>. The pivot table
-/// filter is NOT changed — only the display bucket changes (matching Excel's behaviour when you
-/// click the granularity dropdown and pick a level). Undoable via <see cref="Revert"/>.
+/// Updates the timeline's persisted scroll position without changing the pivot filter.
 /// </summary>
 public sealed class SetTimelineScrollPositionCommand(string timelineName, string position) : IWorkbookCommand
 {
@@ -402,6 +399,9 @@ public sealed class SetTimelineScrollPositionCommand(string timelineName, string
                 PivotTableSlicerTimelineCommandGuards.RejectIfEitherSheetProtected(ctx.Workbook, connected.Sheet, timeline.SourceSheetName) is { } outcome)
                 return outcome;
         }
+
+        if (string.Equals(timeline.ScrollPosition, position, StringComparison.Ordinal))
+            return new CommandOutcome(true, IsNoOp: true);
 
         _previousPosition = timeline.ScrollPosition;
         timeline.ScrollPosition = position;
