@@ -896,14 +896,21 @@ public sealed partial class WorkbookSession : IDisposable
     private WorkbookCellEditResult RecordPaste(WorkbookCellEditResult result)
     {
         if (result.Success && !result.IsNoOp)
-        {
-            _lastPasteUndoVersion = UndoStackVersion;
-            _lastPasteWasCutMove = result.ClipboardCutMoveCompleted;
-            _lastPasteRange = SelectedRange;
-            _lastPasteSheetIds = CurrentGroupedEditSheetIds().ToArray();
-        }
+            RecordCompletedPaste(result.ClipboardCutMoveCompleted);
 
         return result;
+    }
+
+    /// <summary>
+    /// Records a successful, non-no-op cell paste performed by a renderer's command path.
+    /// The renderer must synchronize the resulting pasted selection before calling this method.
+    /// </summary>
+    public void RecordCompletedPaste(bool clipboardCutMoveCompleted)
+    {
+        _lastPasteUndoVersion = UndoStackVersion;
+        _lastPasteWasCutMove = clipboardCutMoveCompleted;
+        _lastPasteRange = SelectedRange;
+        _lastPasteSheetIds = CurrentGroupedEditSheetIds().ToArray();
     }
 
     public IReadOnlyList<CommandHistoryEntry> GetUndoHistory(int maxCount) =>
