@@ -83,7 +83,7 @@ public sealed class SplitTableCellParagraphCommand(
         => RecursiveTableCellAddress.TryGetCell(document, blockIndex, address, out _, out cell, out index);
 }
 
-internal static class RecursiveTableCellAddress
+public static class RecursiveTableCellAddress
 {
     public static bool TryGetTable(TextDocument document, int blockIndex, TableParagraphAddress address, out Table table)
     {

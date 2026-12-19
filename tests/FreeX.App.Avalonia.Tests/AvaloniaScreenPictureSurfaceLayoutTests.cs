@@ -1,6 +1,8 @@
 using System.Reflection;
 using System.Threading;
 
+using global::Avalonia;
+using global::Avalonia.VisualTree;
 using global::Avalonia.Automation;
 using global::Avalonia.Controls;
 using global::Avalonia.Headless;
@@ -26,6 +28,82 @@ public sealed class AvaloniaScreenPictureSurfaceLayoutTests
 
     private const string OverflowText =
         "Screen picture text must continue through the empty neighboring cells without pane clipping";
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WorksheetAndCapture_RespectSheetColumnDirection(bool rightToLeft) =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            sheet.IsRightToLeft = rightToLeft;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("First"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Second"));
+            var range = Range(sheet, 1, 2);
+            window.Session.SelectRange(range);
+            window.Session.UpdateViewportSize(300, 600);
+
+            static double CenterX(Border cell, Grid grid) =>
+                cell.TranslatePoint(new global::Avalonia.Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2), grid)!.Value.X;
+
+            var live = (Grid)window.RebuildSheetGridForTest();
+            live.Measure(new global::Avalonia.Size(1000, 500));
+            live.Arrange(new global::Avalonia.Rect(0, 0, 1000, 500));
+            var liveCells = live.Children.OfType<Grid>().FirstOrDefault() ?? live;
+            var liveA = CenterX(Cell(liveCells, "Cell_A1"), live);
+            var liveB = CenterX(Cell(liveCells, "Cell_B1"), live);
+            (liveA > liveB).Should().Be(rightToLeft);
+
+            var plan = Plan(window, range);
+            WithSurface(window, window.Session.BuildScreenPictureViewport(plan), plan, 1, capture =>
+            {
+                var captureCells = rightToLeft ? capture.Children.OfType<Grid>().Single() : capture;
+                var captureA = CenterX(Cell(captureCells, "Cell_A1"), capture);
+                var captureB = CenterX(Cell(captureCells, "Cell_B1"), capture);
+                (captureA > captureB).Should().Be(rightToLeft);
+            });
+        });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task WorksheetHost_MapsPointerToDisplayedColumn(bool rightToLeft) =>
+        WithWindow(window =>
+        {
+            var sheet = AddSheet(window);
+            sheet.IsRightToLeft = rightToLeft;
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("First"));
+            sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Second"));
+            window.Session.UpdateViewportSize(881, 1440);
+            window.Show();
+            window.Measure(new global::Avalonia.Size(1120, 720));
+            window.Arrange(new global::Avalonia.Rect(0, 0, 1120, 720));
+            typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .Invoke(window, ["Ready"]);
+            window.UpdateLayout();
+
+            var host = (Control)typeof(MainWindow).GetField("_sheetGridHost", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .GetValue(window)!;
+            var cells = host.GetVisualDescendants().OfType<Border>().ToArray();
+            var resolve = typeof(MainWindow).GetMethod(
+                "TryResolveCellAddressFromSheetGridPosition", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            double? firstX = null;
+            foreach (var column in new uint[] { 1, 2 })
+            {
+                var cell = cells.Single(control =>
+                    AutomationProperties.GetAutomationId(control) == $"Cell_{CellAddress.NumberToColumnName(column)}1");
+                var center = new global::Avalonia.Point(cell.Bounds.Width / 2, cell.Bounds.Height / 2);
+                var screenPoint = cell.TranslatePoint(center, window)!.Value;
+                var hostPoint = cell.TranslatePoint(center, host)!.Value;
+                object?[] args = [hostPoint, null];
+                ((bool)resolve.Invoke(window, args)!).Should().BeTrue();
+                ((CellAddress)args[1]!).Should().Be(new CellAddress(sheet.Id, 1, column));
+                if (firstX is { } x)
+                    (x > screenPoint.X).Should().Be(rightToLeft);
+                else
+                    firstX = screenPoint.X;
+            }
+        });
 
     [Theory]
     [InlineData(1d)]
