@@ -50,6 +50,38 @@ public sealed class DocumentTableEditingCoordinator
 
     internal DocumentTableEditingCoordinator(DocumentEditingSession session) => _session = session;
 
+    public void SetNestedCellShading(int block, TableParagraphAddress address, string? color) =>
+        _session.Commands.Execute(new SetCellShadingCommand(block, 0, 0, color, address));
+
+    public void SetNestedCellBorders(int block, TableParagraphAddress address, CellBorderEdges edges,
+        BorderLineStyle style, string color, double width, bool clear) =>
+        _session.Commands.Execute(new SetCellBordersCommand(block, 0, 0, edges, style, color, width, clear, address));
+
+    public void SetNestedCellAlignment(int block, TableParagraphAddress address,
+        TableCellVerticalAlignment vertical, TextAlignment horizontal) =>
+        _session.Commands.Execute(new SetCellAlignmentCommand(block, 0, 0, vertical, horizontal, address));
+
+    public void SetNestedCellTextDirection(int block, TableParagraphAddress address, CellTextDirection direction) =>
+        _session.Commands.Execute(new SetCellTextDirectionCommand(block, 0, 0, direction, address));
+
+    public void SetNestedTableFormatting(int block, TableParagraphAddress address, TableFormatting formatting) =>
+        _session.Commands.Execute(new SetTableFormattingCommand(block, formatting, address));
+
+    public void ApplyNestedTableStyle(int block, TableParagraphAddress address, DocumentTableStyle style) =>
+        _session.Commands.Execute(new ApplyTableStyleCommand(block, style, address));
+
+    public void ApplyNestedTableProperties(int block, TableParagraphAddress address, TablePropertiesValues values) =>
+        _session.Commands.Execute(new ApplyTablePropertiesCommand(block, 0, 0, values, address));
+
+    public void DistributeNestedTableRows(int block, TableParagraphAddress address) =>
+        _session.Commands.Execute(new DistributeTableRowsCommand(block, address));
+
+    public void DistributeNestedTableColumns(int block, TableParagraphAddress address) =>
+        _session.Commands.Execute(new DistributeTableColumnsCommand(block, address));
+
+    public void SetNestedTableAutoFit(int block, TableParagraphAddress address, AutoFitMode mode) =>
+        _session.Commands.Execute(new SetTableAutoFitCommand(block, mode, address));
+
     public DocumentTableCellAddress? AddressFromCellIndex(
         int blockIndex,
         int rowIndex,

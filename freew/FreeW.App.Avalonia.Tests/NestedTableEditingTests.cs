@@ -1,6 +1,7 @@
 using FreeW.App.Avalonia.Editing;
 using FreeW.Core.IO;
 using FreeW.Core.Model;
+using FreeW.App.Presentation.Dialogs;
 using Avalonia.Input;
 using System.IO;
 
@@ -8,6 +9,59 @@ namespace FreeW.App.Avalonia.Tests;
 
 public sealed class NestedTableEditingTests
 {
+    [Fact]
+    public async Task Layout_and_properties_target_nested_table_and_restore_on_undo()
+    {
+        var ran = await HeadlessUiThread.Run(() =>
+        {
+            var inner = Table.Create(2, 2);
+            inner.Rows[0].HeightPt = 20;
+            inner.Rows[1].HeightPt = 40;
+            inner.ColumnWidthsPt.AddRange([70, 110]);
+            inner.Rows[1].Cells[1] = new TableCell("target");
+            var outerCell = new TableCell("outer");
+            outerCell.NestedTables.Add(inner);
+            var outer = Table.Create(1, 1);
+            outer.Rows[0].Cells[0] = outerCell;
+            var document = TextDocument.CreateEmpty();
+            document.Blocks.Clear();
+            document.Blocks.Add(outer);
+            var view = new DocumentView();
+            view.LoadDocument(document);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var point = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            view.PlaceNestedCaretForTest(point).Should().BeTrue();
+            view.DistributeTableRows();
+            inner.Rows[0].HeightPt.Should().Be(inner.Rows[1].HeightPt);
+            view.DistributeTableColumns();
+            inner.ColumnWidthsPt[0].Should().Be(inner.ColumnWidthsPt[1]);
+            view.SetTableAutoFit(AutoFitMode.Contents);
+            inner.AutoFit.Should().Be(AutoFitMode.Contents);
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var beforeLayout = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            var values = new TablePropertiesValues(300, TableAlignment.Right, false, 12,
+                new TableCellMargins(0, 6, 0, 6), 2, 36, TableRowHeightRule.Exact, false, true,
+                120, 140, TableCellVerticalAlignment.Center, new TableCellMargins(2, 8, 2, 8), false, true);
+            view.ApplyTableProperties(values);
+            inner.PreferredWidthPt.Should().Be(300);
+            inner.Rows[1].Cells[1].WidthPt.Should().Be(140);
+            inner.Rows[1].Cells[1].VerticalAlignment.Should().Be(TableCellVerticalAlignment.Center);
+            outer.PreferredWidthPt.Should().BeNull();
+            view.Measure(new global::Avalonia.Size(816, 2000));
+            var afterLayout = view.NestedCaretStopsForTest.Single(stop => stop.Text == "target" && stop.Offset == 2).Point;
+            afterLayout.X.Should().BeGreaterThan(beforeLayout.X);
+            view.Undo();
+            inner.PreferredWidthPt.Should().BeNull();
+            view.Undo();
+            view.Undo();
+            inner.ColumnWidthsPt.Should().Equal(70, 110);
+            view.Undo();
+            inner.Rows[0].HeightPt.Should().Be(20);
+            inner.Rows[1].HeightPt.Should().Be(40);
+        });
+        ran.Should().BeTrue();
+    }
+
     [Fact]
     public async Task Cell_and_table_formatting_targets_nested_objects_and_undoes()
     {
