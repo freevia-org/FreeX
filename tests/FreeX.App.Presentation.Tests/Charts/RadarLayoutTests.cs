@@ -104,6 +104,19 @@ public sealed class RadarLayoutTests
     }
 
     [Fact]
+    public void Radar_value_label_origins_stay_inside_plot()
+    {
+        var chart = Chart(ChartType.Radar);
+        var radar = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
+            [Series(0, "S1", 1, 2, 3)], SquarePlot)).Radar!;
+        var size = new FreeX.App.Presentation.Text.TextSize(RadarLabelPlacement.ValueLabelWidth(radar), 20);
+        var origin = RadarLabelPlacement.ValueOrigin(radar, radar.OuterRadius + 100, size);
+        origin.X.Should().BeGreaterThanOrEqualTo(radar.PlotBounds.Left);
+        origin.Y.Should().Be(radar.PlotBounds.Top);
+        (origin.X + size.Width).Should().BeLessThan(radar.Center.X);
+    }
+
+    [Fact]
     public void Radar_single_point_series_is_not_closed()
     {
         var chart = Chart(ChartType.Radar);

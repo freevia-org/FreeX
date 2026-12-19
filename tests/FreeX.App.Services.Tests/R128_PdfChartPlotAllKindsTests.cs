@@ -122,6 +122,27 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_LongRadarValueLabelsAreFitted()
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240,
+            YAxisLabelTextColor = new CellColor(20, 70, 180),
+            YAxisNumberFormatCode = "\"Revenue in United States dollars per reporting period \"0"
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var labels = Flatten(document.Pages.Single().Ops).OfType<PdfText>()
+            .Where(op => op.Color == new PdfColor(20, 70, 180)).ToArray();
+        labels.Should().Contain(op => op.Text.Contains("Revenue") && op.Text.EndsWith("…"));
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TitleOverlayRetainsPlotHeight()
     {
         var workbook = new Workbook { Name = "TitleOverlay.xlsx" };

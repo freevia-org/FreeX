@@ -20,6 +20,22 @@ public static class RadarLabelPlacement
         return new LayoutPoint(left, top);
     }
 
+    public static double ValueLabelWidth(RadarLayout radar) =>
+        Math.Max(0, radar.Center.X - radar.PlotBounds.Left - 3);
+
+    public static LayoutPoint ValueOrigin(RadarLayout radar, double radius, TextSize size)
+    {
+        var left = radar.Center.X - size.Width - 3;
+        var top = radar.Center.Y - radius - size.Height / 2;
+        var bounds = radar.PlotBounds;
+        if (bounds.Width > 0 && bounds.Height > 0)
+        {
+            left = Math.Clamp(left, bounds.Left, Math.Max(bounds.Left, bounds.Right - size.Width));
+            top = Math.Clamp(top, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - size.Height));
+        }
+        return new LayoutPoint(left, top);
+    }
+
     public static string Fit(string label, double width, ITextMeasurer measurer, double fontSize, string? fontFamily = null)
     {
         if (width <= 0)

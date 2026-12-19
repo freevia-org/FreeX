@@ -984,13 +984,17 @@ public sealed class AvaloniaChartRenderer
                 ? value.ToString("0.##", System.Globalization.CultureInfo.CurrentCulture)
                 : ChartDataLabelTextPlanner.FormatAxisValue(_chart.YAxisNumberFormat, value, formatCode),
             FontFamily = ChartUiFontFamily,
+            MaxWidth = Math.Max(1, RadarLabelPlacement.ValueLabelWidth(radar)),
+            TextTrimming = TextTrimming.CharacterEllipsis,
             FontSize = ChartAxisLabelStyle.FontSize(_chart, horizontal: false),
             Foreground = ChartAxisLabelStyle.Color(_chart, _theme, horizontal: false) is { } color
                 ? SolidBrush(color) : AxisLabelBrush,
         };
         text.Measure(Size.Infinity);
-        Canvas.SetLeft(text, radar.Center.X - text.DesiredSize.Width - 3);
-        Canvas.SetTop(text, radar.Center.Y - radius - (text.DesiredSize.Height / 2));
+        var origin = RadarLabelPlacement.ValueOrigin(radar, radius,
+            new FreeX.App.Presentation.Text.TextSize(text.DesiredSize.Width, text.DesiredSize.Height));
+        Canvas.SetLeft(text, origin.X);
+        Canvas.SetTop(text, origin.Y);
         canvas.Children.Add(text);
     }
 
