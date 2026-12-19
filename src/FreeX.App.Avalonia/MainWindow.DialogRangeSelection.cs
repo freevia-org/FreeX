@@ -39,6 +39,8 @@ public sealed partial class MainWindow
         new("range.advanced-filter.copy-to", FreeXAutomationIdCatalog.AdvancedFilter.Dialog, FreeXAutomationIdCatalog.AdvancedFilter.SelectCopyToButton, FreeXAutomationIdCatalog.AdvancedFilter.CopyToBox, DialogRangeSelectionFormat.Range),
         new("range.goal-seek.set-cell", "GoalSeekCompactDialog", "GoalSeekSetCellPickerButton", "GoalSeekSetCellBox", DialogRangeSelectionFormat.StartCell),
         new("range.goal-seek.changing-cell", "GoalSeekCompactDialog", "GoalSeekChangingCellPickerButton", "GoalSeekChangingCellBox", DialogRangeSelectionFormat.StartCell),
+        new("range.chart-error-bars.plus", "ChartErrorBarsDialog", "ChartErrorBarsPlusPicker", "ChartErrorBarsPlusRange", DialogRangeSelectionFormat.Range),
+        new("range.chart-error-bars.minus", "ChartErrorBarsDialog", "ChartErrorBarsMinusPicker", "ChartErrorBarsMinusRange", DialogRangeSelectionFormat.Range),
         new("range.chart-data-source.range", "SelectChartDataDialog", "SelectChartDataRangePickButton", "SelectChartDataRangeBox", DialogRangeSelectionFormat.Range),
         new("range.data-table.row-input-cell", "DataTableCompactDialog", "DataTableRowInputCellPickerButton", "DataTableRowInputCellBox", DialogRangeSelectionFormat.StartCell, CreatePickerWhenMissing: true),
         new("range.data-table.column-input-cell", "DataTableCompactDialog", "DataTableColumnInputCellPickerButton", "DataTableColumnInputCellBox", DialogRangeSelectionFormat.StartCell, CreatePickerWhenMissing: true),
