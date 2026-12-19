@@ -2869,37 +2869,37 @@ public sealed partial class DocumentView : Control
     /// No-op when the caret is not inside a table cell. Undoable.
     /// </summary>
     public void InsertTableRowAbove() => MutateCaretTable(address =>
-        TableEdits.InsertRow(address, after: false));
+        TableEdits.InsertRow(address, after: false), NestedTableMutation.RowBefore);
 
     /// <summary>
     /// Insert a blank row below the caret's current row in the table.
     /// No-op when the caret is not inside a table cell. Undoable.
     /// </summary>
     public void InsertTableRowBelow() => MutateCaretTable(address =>
-        TableEdits.InsertRow(address, after: true));
+        TableEdits.InsertRow(address, after: true), NestedTableMutation.RowAfter);
 
     /// <summary>
     /// Delete the caret's current row from the table. No-op when not in a table or only one row remains.
     /// Undoable.
     /// </summary>
-    public void DeleteTableRow() => MutateCaretTable(TableEdits.DeleteRow);
+    public void DeleteTableRow() => MutateCaretTable(TableEdits.DeleteRow, NestedTableMutation.DeleteRow);
 
     /// <summary>
     /// Insert a blank column to the left of the caret's current column. Undoable.
     /// </summary>
     public void InsertTableColumnLeft() => MutateCaretTable(address =>
-        TableEdits.InsertColumn(address, after: false));
+        TableEdits.InsertColumn(address, after: false), NestedTableMutation.ColumnBefore);
 
     /// <summary>
     /// Insert a blank column to the right of the caret's current column. Undoable.
     /// </summary>
     public void InsertTableColumnRight() => MutateCaretTable(address =>
-        TableEdits.InsertColumn(address, after: true));
+        TableEdits.InsertColumn(address, after: true), NestedTableMutation.ColumnAfter);
 
     /// <summary>
     /// Delete the caret's current column from the table. No-op when only one column remains. Undoable.
     /// </summary>
-    public void DeleteTableColumn() => MutateCaretTable(TableEdits.DeleteColumn);
+    public void DeleteTableColumn() => MutateCaretTable(TableEdits.DeleteColumn, NestedTableMutation.DeleteColumn);
 
     /// <summary>
     /// Executes a table mutation (insert/delete row or column) keyed on the caret's table location.
@@ -2908,10 +2908,16 @@ public sealed partial class DocumentView : Control
     /// triggers a re-layout.
     /// </summary>
     private void MutateCaretTable(
-        Func<DocumentTableCellAddress, DocumentTableEditResult> mutate)
+        Func<DocumentTableCellAddress, DocumentTableEditResult> mutate, NestedTableMutation nestedMutation)
     {
         if (IsEditingLocked)
             return;
+
+        if (_nestedCaret is not null)
+        {
+            MutateNestedTable(nestedMutation);
+            return;
+        }
 
         if (_cellCaret is not { } cc)
             return;
