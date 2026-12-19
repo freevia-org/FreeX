@@ -101,7 +101,7 @@ public sealed class PrintPreviewPictureInstructionTests
                     style: new DrawingShapeTextRunStyle(Italic: true, Color: new CellColor(12, 34, 56)))
             ], DrawingShapeTextHAlign.Right)
         ]);
-        var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, ShapeTextDocument = document };
+        var model = new DrawingShapeModel { Kind = DrawingShapeKind.Rectangle, ShapeTextDocument = document, FillColor = new CellColor(20, 30, 40) };
         var bounds = new LayoutRect(20, 20, 160, 80);
         var shape = new PageShapeBlock(model.Id, bounds, ShapeGeometryBuilder.Build(model.Kind, bounds),
             DrawingObjectRenderMetadataPlanner.ResolveDrawingShapeRenderMetadata(model, workbook.Theme),
@@ -135,6 +135,15 @@ public sealed class PrintPreviewPictureInstructionTests
             runs[1].FontStyle.Should().Be(FontStyle.Italic);
             ((ISolidColorBrush)runs[1].Foreground!).Color.Should().Be(Colors.Black);
             ((ISolidColorBrush)block.Foreground!).Color.Should().Be(Colors.Black);
+            var colorCanvas = (Canvas)Activator.CreateInstance(canvasType)!;
+            var colorLayout = layout with { Shapes = [shape with { BlackAndWhite = false }] };
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [colorCanvas, PrintPreviewInstructionBuilder.Build(colorLayout).Instructions, null]);
+            var colorBlock = (TextBlock)((StackPanel)colorCanvas.Children.OfType<Canvas>().Single()
+                .Children.OfType<Border>().Single().Child!).Children.Single();
+            ((ISolidColorBrush)colorBlock.Foreground!).Color.Should().Be(Colors.White);
+            var colorRuns = colorBlock.Inlines!.OfType<global::Avalonia.Controls.Documents.Run>().ToArray();
+            ((ISolidColorBrush)colorRuns[1].Foreground!).Color.Should().Be(Color.FromRgb(12, 34, 56));
             var scaledCanvas = (Canvas)Activator.CreateInstance(canvasType)!;
             var scaledLayout = layout with { Shapes = [shape with { RichText = null, TextScale = 0.5 }] };
             mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
