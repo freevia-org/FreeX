@@ -116,7 +116,10 @@ public sealed partial class MainWindow
         var grid = new global::Avalonia.Controls.Grid
         {
             ClipToBounds = true,
-            Background = global::Avalonia.Media.Brushes.White
+            Background = global::Avalonia.Media.Brushes.White,
+            FlowDirection = sheet.IsRightToLeft
+                ? global::Avalonia.Media.FlowDirection.RightToLeft
+                : global::Avalonia.Media.FlowDirection.LeftToRight
         };
 
         foreach (var metric in colMetrics)
@@ -214,7 +217,22 @@ public sealed partial class MainWindow
         grid.Children.Add(objectOverlay);
         grid.Measure(new global::Avalonia.Size(plan.PixelWidth, plan.PixelHeight));
         grid.Arrange(new global::Avalonia.Rect(0, 0, plan.PixelWidth, plan.PixelHeight));
-        return grid;
+        if (!sheet.IsRightToLeft)
+            return grid;
+
+        // A detached visual needs a left-to-right parent for Avalonia to apply the
+        // right-to-left mirror transform when the bitmap renders the surface.
+        var captureRoot = new global::Avalonia.Controls.Grid
+        {
+            FlowDirection = global::Avalonia.Media.FlowDirection.LeftToRight,
+            Width = plan.PixelWidth,
+            Height = plan.PixelHeight,
+            ClipToBounds = true,
+            Children = { grid }
+        };
+        captureRoot.Measure(new global::Avalonia.Size(plan.PixelWidth, plan.PixelHeight));
+        captureRoot.Arrange(new global::Avalonia.Rect(0, 0, plan.PixelWidth, plan.PixelHeight));
+        return captureRoot;
     }
 
     private async Task CopySelectedRangeAsPrintedPictureAsync()
