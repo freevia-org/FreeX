@@ -1,5 +1,115 @@
 namespace FreeW.Core.Model;
 
+/// <summary>Splices rich blocks into a cell paragraph without disturbing surrounding nested tables.</summary>
+public sealed class PasteTableCellBlocksCommand(int blockIndex, TableParagraphAddress address, int offset,
+    IReadOnlyList<Block> blocks, string? revisionAuthor = null, string? revisionDateXml = null) : IDocumentCommand
+{
+    private Paragraph[]? _paragraphs;
+    private Table[]? _tables;
+    private int[]? _offsets;
+    public int ResultParagraphIndex { get; private set; }
+    public int ResultOffset { get; private set; }
+    public string Label => "Paste into table cell";
+
+    public void Apply(IDocumentCommandContext context)
+    {
+        if (blocks.Count == 0 || blocks.Any(b => b is not Paragraph and not Table)
+            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out var index))
+            return;
+        var source = cell.Paragraphs[index];
+        var head = DocumentModelCloner.CloneParagraph(source, RevisionClonePolicy.Preserve);
+        var split = Math.Clamp(offset, 0, head.PlainText.Length);
+        var bookmarks = BookmarkBoundaryMapper.Capture(head);
+        var tail = RevisionEditPlanner.SplitParagraph(head, split);
+        tail.MarkRevision = head.MarkRevision;
+        tail.MarkRevisionAuthor = head.MarkRevisionAuthor;
+        tail.MarkRevisionDateXml = head.MarkRevisionDateXml;
+        head.MarkRevision = RevisionKind.None;
+        head.MarkRevisionAuthor = null;
+        head.MarkRevisionDateXml = null;
+        head.BookmarkBoundaries.Clear();
+        BookmarkBoundaryMapper.Restore(head, bookmarks.Where(p => p.TextOffset <= split).ToArray());
+        BookmarkBoundaryMapper.Restore(tail, bookmarks.Where(p => p.TextOffset > split).ToArray(), n => n - split);
+        var movedNames = tail.BookmarkBoundaries.Where(b => b.Kind == BookmarkBoundaryKind.Start && b.Name is not null)
+            .Select(b => b.Name!).ToHashSet(StringComparer.Ordinal);
+        tail.BookmarkNames.AddRange(head.BookmarkNames.Where(movedNames.Contains));
+        head.BookmarkNames.RemoveAll(movedNames.Contains);
+
+        var paragraphs = new List<Paragraph> { head };
+        var tables = new List<(int Offset, Table Table)>();
+        for (var i = 0; i < blocks.Count; i++)
+        {
+            if (blocks[i] is Table table)
+                tables.Add((index + paragraphs.Count, table));
+            else if (blocks[i] is Paragraph paragraph)
+            {
+                var clone = DocumentModelCloner.CloneParagraph(paragraph, RevisionClonePolicy.Preserve);
+                if (i == 0) Append(head, clone);
+                else paragraphs.Add(clone);
+            }
+        }
+        if (blocks[^1] is Table)
+            paragraphs.Add(new Paragraph { Formatting = source.Formatting, StyleId = source.StyleId });
+        ResultParagraphIndex = index + paragraphs.Count - 1;
+        ResultOffset = paragraphs[^1].PlainText.Length;
+        Append(paragraphs[^1], tail);
+        paragraphs[^1].MarkRevision = tail.MarkRevision;
+        paragraphs[^1].MarkRevisionAuthor = tail.MarkRevisionAuthor;
+        paragraphs[^1].MarkRevisionDateXml = tail.MarkRevisionDateXml;
+        if (revisionAuthor is not null)
+            foreach (var paragraph in paragraphs.Take(paragraphs.Count - 1))
+            {
+                paragraph.MarkRevision = RevisionKind.Inserted;
+                paragraph.MarkRevisionAuthor = revisionAuthor;
+                paragraph.MarkRevisionDateXml = revisionDateXml;
+            }
+
+        _paragraphs = [.. cell.Paragraphs];
+        _tables = [.. cell.NestedTables];
+        _offsets = [.. cell.NestedTableParagraphOffsets];
+        cell.Paragraphs.RemoveAt(index);
+        cell.Paragraphs.InsertRange(index, paragraphs);
+        for (var i = 0; i < cell.NestedTables.Count; i++)
+        {
+            var oldOffset = i < _offsets.Length ? _offsets[i] : 0;
+            tables.Add((oldOffset > index ? oldOffset + paragraphs.Count - 1 : oldOffset, cell.NestedTables[i]));
+        }
+        cell.NestedTables.Clear();
+        cell.NestedTableParagraphOffsets.Clear();
+        foreach (var item in tables.OrderBy(t => t.Offset))
+        {
+            cell.NestedTables.Add(item.Table);
+            cell.NestedTableParagraphOffsets.Add(item.Offset);
+        }
+    }
+
+    private static void Append(Paragraph target, Paragraph source)
+    {
+        var offset = target.PlainText.Length;
+        var positions = BookmarkBoundaryMapper.Capture(target)
+            .Concat(BookmarkBoundaryMapper.Capture(source).Select(p => p with { TextOffset = p.TextOffset + offset })).ToArray();
+        target.Runs.AddRange(source.Runs);
+        target.BookmarkNames.AddRange(source.BookmarkNames.Where(n => !target.BookmarkNames.Contains(n)));
+        BookmarkBoundaryMapper.Restore(target, positions);
+    }
+
+    public void Revert(IDocumentCommandContext context)
+    {
+        if (_paragraphs is null || _tables is null || _offsets is null
+            || !RecursiveTableCellAddress.TryGetCell(context.Document, blockIndex, address, out _, out var cell, out _))
+            return;
+        cell.Paragraphs.Clear();
+        cell.Paragraphs.AddRange(_paragraphs);
+        cell.NestedTables.Clear();
+        cell.NestedTables.AddRange(_tables);
+        cell.NestedTableParagraphOffsets.Clear();
+        cell.NestedTableParagraphOffsets.AddRange(_offsets);
+        _paragraphs = null;
+        _tables = null;
+        _offsets = null;
+    }
+}
+
 /// <summary>Clears a recursively addressed cell, retaining its full contents for undo.</summary>
 public sealed class ClearTableCellContentsCommand(int blockIndex, TableParagraphAddress address, Paragraph empty)
     : IDocumentCommand

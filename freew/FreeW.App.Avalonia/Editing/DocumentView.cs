@@ -26501,6 +26501,8 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal bool PasteKeepSourceFormatting(TextDocument source)
     {
+        if (_nestedCaret is not null)
+            return PasteNestedDocument(source);
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked

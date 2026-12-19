@@ -966,6 +966,90 @@ public sealed partial class DocumentView
         return true;
     }
 
+    private bool PasteNestedDocument(TextDocument source)
+    {
+        if (_nestedCaret is not { } original || IsEditingLocked
+            || source is null || source.Blocks.Count == 0 || source.Blocks.Any(b => b is not Paragraph and not Table)
+            || ResolveNestedParagraph(original) is not { } paragraph
+            || !IsEditable(paragraph) || !IsNestedTextParagraph(paragraph))
+            return false;
+
+        var anchor = _nestedAnchor;
+        var anchorParagraph = _nestedAnchorParagraph;
+        var blockAnchor = _nestedBlockAnchor;
+        var ownsGroup = !_bus.IsUndoGroupOpen;
+        if (ownsGroup) _bus.BeginUndoGroup();
+        try
+        {
+            if (blockAnchor is not null)
+                ReplaceNestedBlock(string.Empty);
+            else if (HasNestedSelection())
+                EditNestedText(string.Empty, delete: true);
+            if (_nestedBlockAnchor is not null || HasNestedSelection()
+                || _nestedCaret is not { } caret || ResolveNestedParagraph(caret) is not { } destination
+                || !IsEditable(destination) || !IsNestedTextParagraph(destination))
+            {
+                if (ownsGroup) _bus.RollbackUndoGroup();
+                _nestedCaret = original;
+                _nestedAnchor = anchor;
+                _nestedAnchorParagraph = anchorParagraph;
+                _nestedBlockAnchor = blockAnchor;
+                return false;
+            }
+
+            var blocks = DocumentMerge.CloneBlocksForInsertion(_doc, source);
+            if (TrackChangesEnabled)
+            {
+                void MarkInserted(Block block)
+                {
+                    if (block is Table table)
+                    {
+                        foreach (var cell in table.Rows.SelectMany(row => row.Cells))
+                        {
+                            foreach (var p in cell.Paragraphs) MarkInserted(p);
+                            foreach (var nested in cell.NestedTables) MarkInserted(nested);
+                        }
+                    }
+                    else if (block is Paragraph p)
+                    {
+                        foreach (var run in p.Runs.Where(r => r.Revision == RevisionKind.None))
+                        {
+                            run.Revision = RevisionKind.Inserted;
+                            run.RevisionAuthor = RevisionAuthor;
+                            run.RevisionDateXml = _editingSession.RevisionDateXmlForEdit();
+                        }
+                    }
+                }
+                foreach (var block in blocks) MarkInserted(block);
+            }
+            var command = new PasteTableCellBlocksCommand(caret.Block, caret.Address, caret.Offset, blocks,
+                TrackChangesEnabled ? RevisionAuthor : null,
+                TrackChangesEnabled ? _editingSession.RevisionDateXmlForEdit() : null);
+            _bus.Execute(command);
+            var address = WithNestedParagraph(caret.Address, command.ResultParagraphIndex);
+            if (!RecursiveTableCellAddress.TryGetCell(_doc, caret.Block, address, out _, out var cell, out var index))
+                throw new InvalidOperationException("The pasted cell paragraph could not be resolved.");
+            _nestedCaret = caret with { Address = address, Paragraph = cell.Paragraphs[index], Offset = command.ResultOffset };
+            _nestedAnchor = command.ResultOffset;
+            _nestedAnchorParagraph = null;
+            _nestedPendingFormat = null;
+            if (ownsGroup) _bus.CommitUndoGroup("Paste");
+        }
+        catch
+        {
+            if (ownsGroup && _bus.IsUndoGroupOpen) _bus.RollbackUndoGroup();
+            _nestedCaret = original;
+            _nestedAnchor = anchor;
+            _nestedAnchorParagraph = anchorParagraph;
+            _nestedBlockAnchor = blockAnchor;
+            throw;
+        }
+        InvalidateLayoutAndVisual();
+        CaretMoved?.Invoke();
+        Focus();
+        return true;
+    }
+
     private bool PasteNestedLines(IReadOnlyList<string> lines, string undoLabel)
     {
         if (_nestedCaret is not { } original || ResolveNestedParagraph(original) is not { } paragraph
