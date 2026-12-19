@@ -2978,6 +2978,17 @@ public sealed partial class DocumentView : Control
     {
         if (IsEditingLocked)
             return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.EraseNestedBorder(nested.Block, nested.Address))
+            {
+                _nestedAnchor = nested.Offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+            }
+            return;
+        }
         if (SelectedCellRange is not null)
         {
             MergeSelectedCells();

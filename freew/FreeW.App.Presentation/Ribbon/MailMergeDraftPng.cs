@@ -8,7 +8,6 @@ namespace FreeW.App.Presentation.Ribbon;
 /// <summary>Rebuilds a restricted PNG from pixel scanlines, never copying ancillary metadata.</summary>
 internal static class MailMergeDraftPng
 {
-    private static readonly byte[] Signature = ImageHeader.PngSignature.ToArray();
     private static readonly uint[] CrcTable = CreateCrcTable();
 
     private static uint[] CreateCrcTable()
@@ -27,7 +26,7 @@ internal static class MailMergeDraftPng
     public static byte[] Sanitize(byte[] data)
     {
         static InvalidDataException Unsupported() => new("This image is not a supported, safely sanitizable PNG.");
-        if (data.Length > 32 * 1024 * 1024 || !data.AsSpan().StartsWith(Signature))
+        if (data.Length > 32 * 1024 * 1024 || !ImageHeader.HasPngSignature(data))
             throw Unsupported();
 
         byte[]? header = null;
@@ -38,7 +37,7 @@ internal static class MailMergeDraftPng
         var dataEnded = false;
         var ended = false;
         using var compressed = new MemoryStream();
-        var offset = Signature.Length;
+        var offset = ImageHeader.PngSignature.Length;
         while (offset <= data.Length - 12)
         {
             var size = BinaryPrimitives.ReadUInt32BigEndian(data.AsSpan(offset, 4));
@@ -152,7 +151,7 @@ internal static class MailMergeDraftPng
         using (var deflater = new ZLibStream(encoded, CompressionLevel.Optimal, leaveOpen: true))
             deflater.Write(pixels);
         using var output = new MemoryStream();
-        output.Write(Signature);
+        output.Write(ImageHeader.PngSignature);
         WriteChunk(output, "IHDR", header);
         WriteChunk(output, "IDAT", encoded.ToArray());
         WriteChunk(output, "IEND", []);

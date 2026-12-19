@@ -1453,7 +1453,7 @@ public static partial class WorkbookPdfContentBuilder
             foreach (var run in line.Runs)
             {
                 var baseline = pageHeight - (y + line.Baseline - run.BaselineShift) * scaleY;
-                var color = ToPdfColor(run.Font.Color);
+                var color = box.ForceBlackText ? PdfColor.Black : ToPdfColor(run.Font.Color);
                 if (run.Visible)
                 {
                     textOps.Add(new PdfText(x * scaleX, baseline, Math.Max(1, run.Font.FontSize * scaleY),

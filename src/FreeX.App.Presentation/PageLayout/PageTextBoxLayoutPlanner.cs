@@ -154,6 +154,7 @@ public static class PageTextBoxLayoutPlanner
                     ? ShapeTextStyleResolver.Resolve(document, workbookTheme, baseAlignment: textBox.TextHAlign) : null,
                 DefaultTextFamily = workbookTheme.MinorFontName,
                 TextScale = scaleRatio,
+                ForceBlackText = sheet?.PrintBlackAndWhite == true,
                 RotationDegrees = textBox.RotationDegrees,
                 FlipHorizontal = textBox.FlipHorizontal,
                 FlipVertical = textBox.FlipVertical,
