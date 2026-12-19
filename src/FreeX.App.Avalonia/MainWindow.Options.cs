@@ -1002,12 +1002,12 @@ public sealed partial class MainWindow
         };
         quickAccessSelectedList.KeyDown += (_, args) =>
         {
-            if (args.KeyModifiers.HasFlag(KeyModifiers.Control) && args.Key == Key.Up)
+            if (HasReorderModifier(args.KeyModifiers, OperatingSystem.IsMacOS()) && args.Key == Key.Up)
             {
                 MoveQuickAccessCommand(-1);
                 args.Handled = true;
             }
-            else if (args.KeyModifiers.HasFlag(KeyModifiers.Control) && args.Key == Key.Down)
+            else if (HasReorderModifier(args.KeyModifiers, OperatingSystem.IsMacOS()) && args.Key == Key.Down)
             {
                 MoveQuickAccessCommand(1);
                 args.Handled = true;

@@ -11,6 +11,8 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Access Toolbar reordering accepts Command+Up/Down on macOS and shares modifier handling with the Selection Pane. Focused Avalonia checks passed 9/9. Native shortcut interaction remains open. No WPF tests ran.
+
 - 2026-12-19: The Selection Pane accepts Command+Up/Down for object reordering on macOS and retains Control+Up/Down. Focused Avalonia keyboard and source checks passed 8/8. Native shortcut interaction remains open. No WPF tests ran.
 
 - 2026-12-19: Avalonia worksheet chart raster checks passed 2/2, confirming ascending column categories retain their authored order on both LTR and RTL sheets. Native visual comparison remains open. No WPF tests ran.
