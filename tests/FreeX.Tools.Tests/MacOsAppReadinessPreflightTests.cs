@@ -738,7 +738,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("FindResultTarget.ThreadedCommentReply,");
         script.Should().Contain("_bordersButton.Flyout = CreateBorderPresetFlyout();");
         script.Should().Contain("_bordersMenuItem.Menu = CreateNativeBorderPresetMenu();");
-        script.Should().Contain("PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html)");
+        script.Should().Contain("PasteSpecialClipboardAtActiveCell(text, mode, options, clipboardReadFailed: clipboardReadFailed, html: html, clipboardMarker: textRead.Marker)");
         script.Should().Contain("CreatePasteSpecialTextMenuItem(`\"Text`\")");
         script.Should().Contain("CreateNativePasteSpecialTextMenuItem(`\"Unicode Text`\")");
         script.Should().Contain("_session.PasteClipboardTextAtActiveCell(text, preserveText: true, clipboardReadFailed: clipboardReadFailed, html: html)");
