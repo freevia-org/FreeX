@@ -780,7 +780,7 @@ public sealed class MacOsAppReadinessPreflightTests
         script.Should().Contain("live_command_key_smoke_required=");
         script.Should().Contain("external_image_clipboard_paste_required=");
         script.Should().Contain("external_image_clipboard_picture_png_bytes=");
-        script.Should().Contain("_session.PastePictureFromClipboardAtActiveCell(text, linkedPicture)");
+        script.Should().Contain("_session.PastePictureFromClipboardAtActiveCell(text, linkedPicture, clipboardMarker: textRead.Marker)");
         script.Should().Contain("public WorkbookCellEditResult PasteClipboardImageAtActiveCell(");
         script.Should().Contain("ClipboardPictureService.CreateInsertCommand(");
         script.Should().Contain("native_paste_special_text_menu_item=true");
@@ -2571,14 +2571,14 @@ public sealed class MacOsAppReadinessPreflightTests
                     CreateNativePasteSpecialMenuItem("Keep Source Column Widths", PasteCellsMode.All, default, keepSourceColumnWidths: true)
                     CreateNativePasteLinkMenuItem("Paste Link")
                     private async Task PasteColumnWidthsFromClipboardAsync(string label)
-                    _session.PasteColumnWidthsFromClipboardAtActiveCell(text)
+                    _session.PasteColumnWidthsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
                     private async Task PasteCommentsFromClipboardAsync(string label)
-                    _session.PasteCommentsFromClipboardAtActiveCell(text)
+                    _session.PasteCommentsFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
                     private async Task PasteDataValidationFromClipboardAsync(string label)
-                    _session.PasteDataValidationFromClipboardAtActiveCell(text)
+                    _session.PasteDataValidationFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
                     private Task PasteLinkFromClipboardAsync(string label) => PasteLinkFromClipboardCoreAsync(label, null);
                     private async Task PasteLinkFromClipboardCoreAsync(string label, PasteReplacementContext? replacement)
-                    _session.PasteLinkFromClipboardAtActiveCell(text)
+                    _session.PasteLinkFromClipboardAtActiveCell(text, clipboardMarker: textRead.Marker)
                     HasNativePasteSpecialCommentsMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Comments and Notes")
                     HasNativePasteSpecialValidationMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Validation")
                     HasNativePasteSpecialAllExceptBordersMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "All Except Borders")
@@ -2609,7 +2609,7 @@ public sealed class MacOsAppReadinessPreflightTests
                     internal async Task<bool> TryPasteExternalClipboardImageAsync()
                     return await TryPasteClipboardImageAsync();
                     private Task PastePictureFromClipboardAsync(string label, bool linkedPicture)
-                    _session.PastePictureFromClipboardAtActiveCell(text, linkedPicture);
+                    _session.PastePictureFromClipboardAtActiveCell(text, linkedPicture, clipboardMarker: textRead.Marker);
                     HasNativePasteSpecialTextMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Text");
                     HasNativePasteSpecialUnicodeTextMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Unicode Text");
                     HasNativePasteSpecialPictureMenuItem: HasNativeSubmenuItem(_pasteSpecialMenuItem.Menu, "Picture");
@@ -4548,10 +4548,10 @@ public sealed class MacOsAppReadinessPreflightTests
                 public WorkbookCellEditResult FreezeFirstColumn()
                 public WorkbookCellEditResult UnfreezePanes()
                 new SetFreezePanesCommand(ActiveSheet.Id, frozenRows, frozenCols)
-                public WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCell(string? text)
-                public WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCell(string? text, bool transpose = false)
+                public WorkbookCellEditResult PasteColumnWidthsFromClipboardAtActiveCell(string? text, string? clipboardMarker = null)
+                public WorkbookCellEditResult PasteCommentsFromClipboardAtActiveCell(string? text, bool transpose = false, string? clipboardMarker = null)
                 new PasteCommentsCommand(
-                public WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCell(string? text, bool transpose = false)
+                public WorkbookCellEditResult PasteDataValidationFromClipboardAtActiveCell(string? text, bool transpose = false, string? clipboardMarker = null)
                 new PasteDataValidationCommand(
                 public WorkbookCellEditResult PasteLinkFromClipboardAtActiveCell(
                 PasteLinkService.CreateLinkedCells(
