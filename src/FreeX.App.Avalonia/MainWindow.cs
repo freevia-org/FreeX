@@ -10041,6 +10041,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "SEGOE UI" => "Liberation Sans",
             "VERDANA" => "DejaVu Sans, Liberation Sans",
             "TIMES NEW ROMAN" => "Liberation Serif",
+            "COURIER NEW" or "CONSOLAS" or "LUCIDA CONSOLE" => "Liberation Mono, DejaVu Sans Mono, monospace",
             _ => "Liberation Sans, sans-serif",
         };
         if (isMacOS)
@@ -10059,6 +10060,7 @@ public sealed partial class MainWindow : Window, IFormulaPointModeWorkbookWindow
             "CALIBRI" or "APTOS" => "Carlito, Helvetica Neue, Arial",
             "APTOS NARROW" => "Arial Narrow, Avenir Next Condensed, Helvetica Neue",
             "TIMES NEW ROMAN" or "CAMBRIA" => "Times New Roman, Times",
+            "COURIER NEW" or "CONSOLAS" or "LUCIDA CONSOLE" => "Menlo, Monaco, Courier",
             _ => "Helvetica Neue, Arial",
         };
 

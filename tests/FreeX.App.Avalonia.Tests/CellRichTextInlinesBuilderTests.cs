@@ -64,12 +64,24 @@ public sealed class CellRichTextInlinesBuilderTests
     [InlineData("Calibri", "Carlito, Helvetica Neue, Arial")]
     [InlineData("Aptos Narrow", "Arial Narrow, Avenir Next Condensed, Helvetica Neue")]
     [InlineData("Cambria", "Times New Roman, Times")]
+    [InlineData("Courier New", "Menlo, Monaco, Courier")]
+    [InlineData("Consolas", "Menlo, Monaco, Courier")]
     public void MacWorksheetFonts_IncludePlatformFallbacks(string fontName, string fallback)
     {
         MainWindow.CreateWorksheetFontFamily(fontName, isMacOS: true).ToString()
             .Should().Contain($"{fontName}, {fallback}");
         MainWindow.CreateWorksheetFontFamily(fontName, isMacOS: false).ToString()
             .Should().NotContain("Helvetica Neue").And.NotContain("Avenir Next Condensed");
+    }
+
+    [Theory]
+    [InlineData("Courier New")]
+    [InlineData("Consolas")]
+    [InlineData("Lucida Console")]
+    public void MonospaceWorksheetFonts_KeepMonospaceFallbacks(string fontName)
+    {
+        MainWindow.CreateWorksheetFontFamily(fontName, isMacOS: false).ToString()
+            .Should().Contain($"{fontName}, Liberation Mono, DejaVu Sans Mono, monospace");
     }
 
     [Fact]
