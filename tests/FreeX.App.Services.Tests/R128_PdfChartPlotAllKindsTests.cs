@@ -99,6 +99,50 @@ public sealed class R128_PdfChartPlotAllKindsTests
     }
 
     [Fact]
+    public void BuildWithPageSetup_LongRadarCategoryLabelsAreFitted()
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        var label = new string('W', 150);
+        sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue(label));
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        var color = new CellColor(180, 20, 40);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240, XAxisLabelTextColor = color
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var labels = Flatten(document.Pages.Single().Ops).OfType<PdfText>()
+            .Where(op => op.Color == new PdfColor(180, 20, 40)).ToArray();
+        labels.Should().Contain(op => op.Text.EndsWith("…") && op.Text.Length < label.Length);
+        labels.Should().NotContain(op => op.Text == label);
+    }
+
+    [Fact]
+    public void BuildWithPageSetup_LongRadarValueLabelsAreFitted()
+    {
+        var workbook = new Workbook { Name = "Radar.xlsx" };
+        var sheet = workbook.AddSheet("Sheet1");
+        PopulateChartSource(sheet);
+        sheet.PrintArea = GridRange.Parse("A1:H20", sheet.Id);
+        sheet.Charts.Add(new ChartModel
+        {
+            Type = ChartType.Radar, DataRange = GridRange.Parse("A1:B4", sheet.Id),
+            FirstRowIsHeader = true, FirstColIsCategories = true, ShowLegend = false,
+            Left = 24, Top = 24, Width = 360, Height = 240,
+            YAxisLabelTextColor = new CellColor(20, 70, 180),
+            YAxisNumberFormatCode = "\"Revenue in United States dollars per reporting period \"0"
+        });
+        var document = WorkbookPdfContentBuilder.BuildWithPageSetup(workbook, CreatePageSetupPdfPlan(workbook));
+        var labels = Flatten(document.Pages.Single().Ops).OfType<PdfText>()
+            .Where(op => op.Color == new PdfColor(20, 70, 180)).ToArray();
+        labels.Should().Contain(op => op.Text.Contains("Revenue") && op.Text.EndsWith("…"));
+    }
+
+    [Fact]
     public void BuildWithPageSetup_TitleOverlayRetainsPlotHeight()
     {
         var workbook = new Workbook { Name = "TitleOverlay.xlsx" };

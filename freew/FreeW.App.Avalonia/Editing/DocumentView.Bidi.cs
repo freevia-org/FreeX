@@ -78,7 +78,7 @@ public sealed partial class DocumentView
     private BidiLine? ShapeCellBidiLine(IReadOnlyList<CellWrappedItem> items, RunFormatting fmt, bool rtl)
     {
         if (items.Count == 0 || items.Any(item => item.Hidden || item.EmbeddedObject is not null
-                || item.Control is not null || item.IsHardBreak)) return null;
+                || item.Control is not null || item.IsHardBreak || item.Equation is not null)) return null;
         var cells = items.Select(item => new Cell(item.Ch, fmt)).ToArray();
         return CanShapeBidi(cells, 0, cells.Length, rtl) ? ShapeBidiLine(cells, 0, cells.Length, rtl) : null;
     }

@@ -72,6 +72,51 @@ public sealed class RadarLayoutTests
     }
 
     [Fact]
+    public void Radar_long_side_labels_reduce_radius_to_fit_the_plot()
+    {
+        var chart = Chart(ChartType.Radar);
+        var series = Series(0, "S1", 1, 2, 3, 4);
+        var shortLayout = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C", "D"], [series], SquarePlot)).Radar!;
+        var longLayout = ChartLayoutEngine.Layout(Request(chart,
+            ["A", "A moderately long category", "C", "Another long category"], [series], SquarePlot)).Radar!;
+
+        longLayout.OuterRadius.Should().BeLessThan(shortLayout.OuterRadius);
+        longLayout.OuterRadius.Should().BeGreaterThan(0);
+        Distance(longLayout.Center, longLayout.Spokes[1].Outer).Should().BeApproximately(longLayout.OuterRadius, 1e-6);
+        var size = new FreeX.App.Presentation.Text.TextSize(120, 10);
+        var origin = RadarLabelPlacement.CategoryOrigin(longLayout, 90, size);
+        origin.X.Should().BeGreaterThanOrEqualTo(longLayout.PlotBounds.Left);
+        (origin.X + size.Width).Should().BeLessThanOrEqualTo(longLayout.PlotBounds.Right);
+        var fitted = RadarLabelPlacement.Fit("A very long category name", 60, new FakeTextMeasurer(), 10);
+        fitted.Should().EndWith("…");
+        new FakeTextMeasurer().Measure(fitted, null, 10, false, false).Width.Should().BeLessThanOrEqualTo(60);
+    }
+
+    [Fact]
+    public void Radar_hidden_category_labels_do_not_reduce_radius()
+    {
+        var chart = Chart(ChartType.Radar, c => c.ShowXAxisLabels = false);
+        var series = Series(0, "S1", 1, 2, 3, 4);
+        var layout = ChartLayoutEngine.Layout(Request(chart,
+            ["A", new string('W', 60), "C", new string('W', 60)], [series], SquarePlot)).Radar!;
+
+        layout.OuterRadius.Should().Be(76);
+    }
+
+    [Fact]
+    public void Radar_value_label_origins_stay_inside_plot()
+    {
+        var chart = Chart(ChartType.Radar);
+        var radar = ChartLayoutEngine.Layout(Request(chart, ["A", "B", "C"],
+            [Series(0, "S1", 1, 2, 3)], SquarePlot)).Radar!;
+        var size = new FreeX.App.Presentation.Text.TextSize(RadarLabelPlacement.ValueLabelWidth(radar), 20);
+        var origin = RadarLabelPlacement.ValueOrigin(radar, radar.OuterRadius + 100, size);
+        origin.X.Should().BeGreaterThanOrEqualTo(radar.PlotBounds.Left);
+        origin.Y.Should().Be(radar.PlotBounds.Top);
+        (origin.X + size.Width).Should().BeLessThan(radar.Center.X);
+    }
+
+    [Fact]
     public void Radar_single_point_series_is_not_closed()
     {
         var chart = Chart(ChartType.Radar);

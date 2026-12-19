@@ -297,6 +297,10 @@ public sealed partial class DocumentView
         _placed.Where(p => p.IsBidiGlyph && !p.IsTextElementContinuation)
             .Select(p => (p.Offset, p.X, p.W, p.IsRightToLeft)).ToArray();
 
+    internal Rect? EquationBoundsForTest(Equation equation) => _placed
+        .Where(p => ReferenceEquals(p.Equation, equation) && p.W > 0)
+        .Select(p => (Rect?)new Rect(p.X, p.Y, p.W, p.LineHeight)).FirstOrDefault();
+
     /// <summary>Insertion-point caret rect for the active shape-text edit, or null when not editing shape text
     /// or the caret has no matching layout stop -- mirrors <see cref="CaretRectForTest"/>/<see cref="HfCaretRectForTest"/>
     /// for the shape-text caret painted by DrawFloatingShape.</summary>
