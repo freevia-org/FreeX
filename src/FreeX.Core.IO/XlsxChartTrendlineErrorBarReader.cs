@@ -98,7 +98,10 @@ internal static class XlsxChartTrendlineErrorBarReader
             var scratch = chart.ShallowClone();
             new ChartSeriesErrorBars { SeriesIndex = seriesIndex }.ApplyTo(scratch);
             ReadErrorBarsInto(errorBars, scratch);
-            var entry = ChartSeriesErrorBars.FromChart(scratch, seriesIndex);
+            var entry = ChartSeriesErrorBars.FromChart(scratch, seriesIndex) with
+            {
+                PreservedXml = errorBars.ToString(SaveOptions.DisableFormatting)
+            };
 
             var isFirst = chart.SeriesErrorBars.Count == 0;
             chart.SeriesErrorBars = [.. chart.SeriesErrorBars, entry];
