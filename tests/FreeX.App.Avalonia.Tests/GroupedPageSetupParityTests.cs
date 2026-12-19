@@ -43,6 +43,8 @@ public sealed class GroupedPageSetupParityTests
                 window.AllowCloseWithoutDirtyPromptForParityCapture();
                 window.Close();
             }
+
+            return true;
         }, CancellationToken.None);
     }
 }
