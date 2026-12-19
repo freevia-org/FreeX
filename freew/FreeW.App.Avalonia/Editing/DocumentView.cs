@@ -6863,6 +6863,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -7916,6 +7917,7 @@ public sealed partial class DocumentView : Control
         _placed.Clear();
         _markers.Clear();
         _nestedCaretStops.Clear();
+        _nestedEquationVisuals.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -12060,7 +12062,7 @@ public sealed partial class DocumentView : Control
             var run = paragraph.Runs[runIndex];
             var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
             var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
-            if (run.Equation is { } equation && !useRunFormatting)
+            if (run.Equation is { } equation)
             {
                 var plan = EquationVisualPlanner.Build(equation);
                 var equationFmt = ResolveRunFmt(run, paragraph);
@@ -13274,6 +13276,14 @@ public sealed partial class DocumentView : Control
 
         foreach (var (mx, my, text, fmt) in _markers)
             context.DrawText(Build(text, fmt), new Point(mx, my));
+
+        foreach (var visual in _nestedEquationVisuals)
+        {
+            using var clip = context.PushClip(visual.Cell);
+            if (SelectedEquation() == visual.Equation)
+                context.DrawRectangle(SelectionBrush, null, visual.Bounds);
+            DrawEquationPlan(context, visual.Plan, new Point(visual.Bounds.X, visual.Bounds.Y), visual.Format);
+        }
 
         // AV-COMMENT: draw the comment-anchor decorations on top of the text — an amber underline under
         // every commented glyph (the in-text anchor mark) plus, for each anchor line, a minimal marker in
@@ -27110,6 +27120,13 @@ public sealed partial class DocumentView : Control
     internal void MoveCaret(int delta, bool extend)
     {
         ClearEquationSelection();
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
+        {
+            MoveNestedTo(nested with { Offset = Math.Clamp(nested.Offset + delta, 0, nestedParagraph.PlainText.Length) }, extend);
+            InvalidateVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
         _pendingRunFmt = null; // BZ5: discard pending format on caret movement
         if (TryMoveVisualBidiCaret(delta, extend, out var logicalDelta)) return;
         delta = logicalDelta;

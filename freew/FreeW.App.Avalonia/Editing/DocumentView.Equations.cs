@@ -25,11 +25,24 @@ public sealed partial class DocumentView
         if (location.ParagraphIndex < _doc.Blocks.Count
             && ReferenceEquals(_doc.Blocks[location.ParagraphIndex], location.Paragraph))
         {
+            _nestedCaret = null;
             _cellCaret = null;
             _caret = new DocPosition(location.ParagraphIndex, offset);
         }
         else
         {
+            var nested = FindNestedParagraph(location.Paragraph, offset);
+            if (nested is not null)
+            {
+                _cellCaret = null;
+                _nestedCaret = nested;
+                _nestedAnchor = offset;
+                _nestedAnchorParagraph = null;
+                _nestedBlockAnchor = null;
+                _caret = new DocPosition(nested.Block, offset);
+            }
+            else
+            {
             var found = false;
             for (var block = 0; block < _doc.Blocks.Count && !found; block++)
             {
@@ -46,6 +59,8 @@ public sealed partial class DocumentView
                 }
             }
             if (!found) return false;
+            _nestedCaret = null;
+            }
         }
         _equationSelectionCaret = _caret;
         _selectionAnchor = _caret;
@@ -65,6 +80,12 @@ public sealed partial class DocumentView
 
     internal bool TrySelectEquation(Point point, bool edit)
     {
+        var nested = _nestedEquationVisuals.FirstOrDefault(v => v.Cell.Contains(point) && v.Bounds.Contains(point));
+        if (nested is not null && SelectEquation(nested.Equation))
+        {
+            if (edit) BeginEditEquation();
+            return true;
+        }
         var hit = _placed.FirstOrDefault(p => p.Equation is not null && p.W > 0
             && new Rect(p.X, p.Y, p.W, p.LineHeight).Contains(point));
         if (hit.Equation is not { } equation || !SelectEquation(equation)) return false;
@@ -99,6 +120,21 @@ public sealed partial class DocumentView
     private void InsertEquationAtCaret(Equation equation)
     {
         if (IsEditingLocked) return;
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph
+            && IsEditableCellParagraph(nestedParagraph) && IsNestedTextParagraph(nestedParagraph))
+        {
+            var nestedOffset = SnapEquationInsertionOffset(nestedParagraph, nested.Offset);
+            _bus.BeginUndoGroup();
+            try
+            {
+                _bus.Execute(new ReplaceTableCellParagraphRunsCommand(nested.Block, nested.Address, target =>
+                    RevisionEditPlanner.InsertRunAtOffset(target, nestedOffset, Run.FromEquation(equation))));
+                if (equation.IsDisplayMath) _bus.Execute(new ReplaceEquationCommand(equation, equation));
+            }
+            finally { _bus.CommitUndoGroup("Insert Equation"); }
+            SelectEquation(equation);
+            return;
+        }
         if (_cellCaret is { } cell && cell.TableBlock >= 0 && cell.TableBlock < _doc.Blocks.Count
             && _doc.Blocks[cell.TableBlock] is Table table && cell.Row >= 0 && cell.Row < table.Rows.Count)
         {
