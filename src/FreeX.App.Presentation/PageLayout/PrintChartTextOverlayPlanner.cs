@@ -1068,43 +1068,58 @@ public static class PrintChartTextOverlayPlanner
             if (string.IsNullOrWhiteSpace(text))
                 continue;
 
-            var position = GetPieDataLabelPoint(chart, plotRect, midAngle, fontSize);
-            var centerX = Math.Clamp(position.X, plotRect.Left, plotRect.Right);
-            // Pie labels can extend beyond the plot into the chart's available space.
-            // Bound only at the chart edge, where the printed visual itself is clipped.
-            var maxWidth = Math.Max(1, 2 * Math.Min(centerX - chartRect.Left, chartRect.Right - centerX));
-            AddCenteredOverlay(
-                overlays,
-                text,
-                centerX,
-                Math.Clamp(position.Y, plotRect.Top, Math.Max(plotRect.Top, plotRect.Bottom - fontSize)),
-                maxWidth,
-                fontSize,
-                color,
-                chart.DataLabelAngle,
-                PrintChartTextOverlayRole.DataLabel,
-                measureText);
+            var (anchor, side) = GetPieDataLabelAnchor(chart, plotRect, pieSeries.Index, point.Index, midAngle);
+            var y = Math.Clamp(anchor.Y - fontSize / 2, chartRect.Top, Math.Max(chartRect.Top, chartRect.Bottom - fontSize));
+            if (side != 0)
+            {
+                // Outside labels start after the same leader-line offset used by the chart layout.
+                var edgeX = Math.Clamp(anchor.X, chartRect.Left, chartRect.Right);
+                var availableWidth = side > 0 ? chartRect.Right - edgeX : edgeX - chartRect.Left;
+                if (availableWidth < 1)
+                    continue;
+
+                var bounded = BoundOverlayText(text, availableWidth, fontSize, measureText);
+                if (bounded.Length == 0)
+                    continue;
+
+                var width = measureText(bounded, fontSize).WidthIncludingTrailingWhitespace;
+                AddCenteredOverlay(overlays, bounded, edgeX + side * width / 2, y, availableWidth,
+                    fontSize, color, chart.DataLabelAngle, PrintChartTextOverlayRole.DataLabel, measureText);
+            }
+            else
+            {
+                var centerX = Math.Clamp(anchor.X, chartRect.Left, chartRect.Right);
+                // Bound only at the chart edge, where the printed visual itself is clipped.
+                var maxWidth = Math.Max(1, 2 * Math.Min(centerX - chartRect.Left, chartRect.Right - centerX));
+                AddCenteredOverlay(overlays, text, centerX, y, maxWidth, fontSize, color,
+                    chart.DataLabelAngle, PrintChartTextOverlayRole.DataLabel, measureText);
+            }
         }
     }
 
-    private static LayoutPoint GetPieDataLabelPoint(
+    private static (LayoutPoint Anchor, int Side) GetPieDataLabelAnchor(
         ChartModel chart,
         LayoutRect plotRect,
-        double angleDegrees,
-        double fontSize)
+        int seriesIndex,
+        int pointIndex,
+        double angleDegrees)
     {
-        var radiusFactor = chart.DataLabelPosition switch
+        var radius = Math.Min(plotRect.Width, plotRect.Height) / 2;
+        var center = plotRect.Center;
+        if (ChartRenderPolicyPlanner.IsPieSliceExploded(chart, seriesIndex, pointIndex) && chart.ExplodedSliceDistance > 0)
+            center = ChartLayoutEngine.PolarToPixel(center, angleDegrees, radius * chart.ExplodedSliceDistance);
+
+        var position = ChartDataLabelTextPlanner.ResolvePosition(chart, seriesIndex, pointIndex);
+        if (position == ChartDataLabelPosition.OutsideEnd)
         {
-            ChartDataLabelPosition.Center => chart.Type == ChartType.Doughnut ? 0.48 : 0.36,
-            ChartDataLabelPosition.OutsideEnd => 0.98,
-            ChartDataLabelPosition.InsideEnd => 0.68,
-            _ => 0.68
-        };
-        var radius = Math.Min(plotRect.Width, plotRect.Height) * 0.5 * radiusFactor;
-        var radians = Math.PI * angleDegrees / 180.0;
-        return new LayoutPoint(
-            plotRect.Left + plotRect.Width / 2.0 + Math.Cos(radians) * radius,
-            plotRect.Top + plotRect.Height / 2.0 - Math.Sin(radians) * radius - fontSize / 2.0);
+            // Match the native layout's radial tick, horizontal tick, and label gap.
+            var side = Math.Sign(Math.Cos((angleDegrees - 90) * Math.PI / 180));
+            var radialEnd = ChartLayoutEngine.PolarToPixel(center, angleDegrees, radius + 6);
+            return (new LayoutPoint(radialEnd.X + 12 * side, radialEnd.Y), side);
+        }
+
+        var labelRadius = radius * ChartRenderPolicyPlanner.ResolvePieLabelRadiusFraction(position);
+        return (ChartLayoutEngine.PolarToPixel(center, angleDegrees, labelRadius), 0);
     }
 
     private static (double X, double Y) GetVerticalDataLabelPoint(
