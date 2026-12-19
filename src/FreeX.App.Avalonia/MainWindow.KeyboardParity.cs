@@ -202,6 +202,15 @@ public sealed partial class MainWindow
         if (TryHandleFocusedEditorShortcut(args))
             return true;
 
+        // Mac Excel uses Cmd+Option+arrows for the corresponding outside edge.
+        if (!IsTextEditingEventSource(args) &&
+            GetMacBorderPreset(OperatingSystem.IsMacOS(), args.Key, args.KeyModifiers) is { } borderPreset)
+        {
+            args.Handled = true;
+            ApplySelectedRangeBorderPreset(borderPreset);
+            return true;
+        }
+
         // Excel for Mac uses Cmd+E and Cmd+L for alignment, and Cmd+Shift+R for Sort.
         // Resolve these before the shared Windows shortcuts, where Ctrl+E is Flash Fill.
         if (!IsTextEditingEventSource(args) &&
@@ -448,6 +457,18 @@ public sealed partial class MainWindow
                 _ => null
             }
             : null;
+
+    internal static CellBorderPreset? GetMacBorderPreset(bool isMacOS, Key key, KeyModifiers modifiers) =>
+        (isMacOS, key, modifiers) switch
+        {
+            (true, Key.Up, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Top,
+            (true, Key.Right, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Right,
+            (true, Key.Down, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Bottom,
+            (true, Key.Left, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Left,
+            (true, Key.D0, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.Outside,
+            (true, Key.OemMinus, KeyModifiers.Meta | KeyModifiers.Alt) => CellBorderPreset.ClearOutside,
+            _ => null
+        };
 
     internal enum MacWorksheetCommand { AlignCenter, AlignLeft, Sort }
 

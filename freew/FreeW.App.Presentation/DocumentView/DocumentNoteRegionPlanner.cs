@@ -971,12 +971,12 @@ public static class DocumentNoteRegionPlanner
     /// <see cref="Run.FieldCodeVisible"/> at all, so a PAGE/DATE/etc field placed inside a note never
     /// toggled its code even though the same gesture worked in the body, table cells, and header/footer.
     /// </summary>
-    private static string ResolveRunDisplayText(Run run) =>
+    public static string ResolveRunDisplayText(Run run) =>
         run.FieldCodeVisible
             ? DocumentFieldDisplayPlanner.ResolveCode(run.FieldKind)
             : run.Text;
 
-    private static bool IsRunHidden(TextDocument document, Paragraph paragraph, Run run)
+    public static bool IsRunHidden(TextDocument document, Paragraph paragraph, Run run)
     {
         if (run.Formatting.Hidden || document.DefaultRun.Hidden)
             return true;

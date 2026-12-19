@@ -13,6 +13,7 @@ public enum CellBorderPreset
     Right,
     Bottom,
     Left,
+    ClearOutside,
 
     // Compound / thick / double presets (parity with the Home ▸ Borders dropdown). These reuse the
     // same BorderShortcutService diff builders as the basic presets, only with a thicker/doubled
@@ -44,10 +45,7 @@ public static class CellBorderPresetPlanner
         var clears = new List<(CellAddress, StyleDiff)>();
         void Check(uint row, uint col, Func<CellStyle, CellBorder> edge, StyleDiff diff)
         {
-            if (sheet.GetCell(row, col) is not { } cell)
-                return;
-
-            if (edge(workbook.GetStyle(cell.StyleId)).Style != BorderStyle.None)
+            if (edge(workbook.GetStyle(sheet.GetEffectiveStyleId(row, col))).Style != BorderStyle.None)
                 clears.Add((new CellAddress(sheet.Id, row, col), diff));
         }
 
@@ -90,6 +88,11 @@ public static class CellBorderPresetPlanner
             CellBorderPreset.Outside => BorderShortcutService.GetOutlineBorderDiff(range, address, style, borderColor),
             CellBorderPreset.Inside => BorderShortcutService.GetInsideBorderDiff(range, address, style, borderColor),
             CellBorderPreset.NoBorder => BorderShortcutService.GetClearBorderDiff(),
+            CellBorderPreset.ClearOutside => new StyleDiff(
+                BorderTop: address.Row == range.Start.Row ? NoBorder : null,
+                BorderRight: address.Col == range.End.Col ? NoBorder : null,
+                BorderBottom: address.Row == range.End.Row ? NoBorder : null,
+                BorderLeft: address.Col == range.Start.Col ? NoBorder : null),
             CellBorderPreset.Top => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Top, style, borderColor),
             CellBorderPreset.Right => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Right, style, borderColor),
             CellBorderPreset.Bottom => BorderShortcutService.GetEdgeBorderDiff(range, address, BorderEdge.Bottom, style, borderColor),
@@ -118,6 +121,7 @@ public static class CellBorderPresetPlanner
             CellBorderPreset.Outside => "Outside Borders",
             CellBorderPreset.Inside => "Inside Borders",
             CellBorderPreset.NoBorder => "No Border",
+            CellBorderPreset.ClearOutside => "Clear Outside Borders",
             CellBorderPreset.Top => "Top Border",
             CellBorderPreset.Right => "Right Border",
             CellBorderPreset.Bottom => "Bottom Border",
@@ -133,6 +137,7 @@ public static class CellBorderPresetPlanner
 
     public static bool RequiresPerCellPlanning(CellBorderPreset preset) =>
         preset is CellBorderPreset.Outside
+            or CellBorderPreset.ClearOutside
             or CellBorderPreset.Inside
             or CellBorderPreset.Top
             or CellBorderPreset.Right

@@ -7155,6 +7155,18 @@ public sealed partial class WorkbookSession : IDisposable
                     diff));
         }
 
+        if (preset == CellBorderPreset.ClearOutside)
+        {
+            foreach (var sheetId in targetSheetIds)
+            {
+                if (Workbook.GetSheet(sheetId) is not { } targetSheet)
+                    continue;
+
+                foreach (var (address, diff) in CellBorderPresetPlanner.PlanNoBorderNeighborClears(Workbook, targetSheet, RemapRangeToSheet(range, sheetId)))
+                    commands.Add(new ApplyStyleCommand(sheetId, new GridRange(address, address), diff));
+            }
+        }
+
         return ToCommand(CellBorderPresetPlanner.GetDisplayName(preset), commands);
     }
 
