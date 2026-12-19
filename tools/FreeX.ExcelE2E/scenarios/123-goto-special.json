@@ -1,0 +1,8 @@
+[
+ {"name":"goto-special-blanks-fill","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1:D5"},{"keys":"{F5}"},{"wait":700},{"keys":"%s"},{"wait":700,"shot":"dialog"},{"keys":"%k{ENTER}"},{"wait":500},{"type":"0"},{"keys":"^{ENTER}"},{"select":"F1"}]},
+ {"name":"goto-special-formulas-bold","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1:D5"},{"keys":"{F5}"},{"wait":700},{"keys":"%s"},{"wait":700,"shot":"dialog"},{"keys":"%f{ENTER}"},{"wait":500},{"keys":"^b"},{"select":"F1"}]},
+ {"name":"goto-special-last-cell-italic","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1:D5"},{"keys":"{F5}"},{"wait":700},{"keys":"%s"},{"wait":700,"shot":"dialog"},{"keys":"%s{ENTER}"},{"wait":500},{"keys":"^i"},{"select":"F1"}]},
+ {"name":"goto-special-current-region-underline","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1:D5"},{"keys":"{F5}"},{"wait":700},{"keys":"%s"},{"wait":700,"shot":"dialog"},{"keys":"%r{ENTER}"},{"wait":500},{"keys":"^u"},{"select":"F1"}]},
+ {"name":"find-select-formulas-keytip","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"H FD U"},{"wait":600},{"keys":"^b"},{"select":"F1"}]},
+ {"name":"find-select-select-objects-keytip-escape","area":"Home/Editing","seedPreset":"table","steps":[{"select":"A1"},{"keyTips":"H FD O"},{"wait":500},{"keys":"{ESC}"},{"wait":300},{"select":"B2"},{"keys":"^b"},{"select":"F1"}]}
+]

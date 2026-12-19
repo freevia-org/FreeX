@@ -336,8 +336,10 @@ public partial class MainWindow
     private void FindDataValidationMenuItem_Click(object sender, RoutedEventArgs e) =>
         SelectGoToSpecialMatches(GoToSpecialKind.DataValidation, showEmptyMessage: true);
 
+    // Excel's Select Objects switches to object selection without a message when the sheet has
+    // no objects; only Go To Special reports "No cells found".
     private void FindSelectObjectsMenuItem_Click(object sender, RoutedEventArgs e) =>
-        SelectGoToSpecialMatches(GoToSpecialKind.Objects, showEmptyMessage: true);
+        SelectGoToSpecialMatches(GoToSpecialKind.Objects, showEmptyMessage: false);
 
     private void FindSelectionPaneMenuItem_Click(object sender, RoutedEventArgs e) =>
         SelectionPaneBtn_Click(sender, e);

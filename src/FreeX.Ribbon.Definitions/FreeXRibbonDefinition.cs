@@ -101,7 +101,7 @@ public static class FreeXRibbonDefinition
                 g => g
                 .Sizing(RibbonGroupSizing.Default with { MaximumRowsPerColumn = 2 })
                 .DialogLauncher("Page Setup", "Page Setup", "Open the Page Setup dialog.")
-                .Medium("Margins", "Margins", Ico.Margins, "M", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutMarginsNormal, "Normal", "N").Item(FreeXRibbonCommandIds.PageLayoutMarginsWide, "Wide", "W").Item(FreeXRibbonCommandIds.PageLayoutMarginsNarrow, "Narrow", "A").Item(FreeXRibbonCommandIds.PageLayoutMarginsCustom, "Custom Margins...", "C"))
+                .Medium("Margins", "Margins", Ico.Margins, "M", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutMarginsNormal, "Normal", "N").Item(FreeXRibbonCommandIds.PageLayoutMarginsWide, "Wide", "W").Item(FreeXRibbonCommandIds.PageLayoutMarginsNarrow, "Narrow", "R").Item(FreeXRibbonCommandIds.PageLayoutMarginsCustom, "Custom Margins...", "A"))
                 .Medium("Page Orientation", "Orientation", Ico.Orientation, "O", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutOrientationPortrait, "Portrait", "P").Item(FreeXRibbonCommandIds.PageLayoutOrientationLandscape, "Landscape", "L"))
                 .Medium("Paper Size", "Size", Ico.Page, "SZ", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutPaperSizeLetter, "Letter", "L").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeLegal, "Legal", "G").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeExecutive, "Executive", "E").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeStatement, "Statement", "S").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeTabloid, "Tabloid", "T").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeA4, "A4", "A").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeA3, "A3", "3").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeA5, "A5", "5").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeB4Jis, "B4 (JIS)", "B4").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeB5Jis, "B5 (JIS)", "B5").Item(FreeXRibbonCommandIds.PageLayoutPaperSizeMore, "More Paper Sizes...", "M"))
                 .Medium("Print Area", "Print Area", Ico.Print, "R", menu: m => m.Item(FreeXRibbonCommandIds.PageLayoutPrintAreaSet, "Set Print Area", "S").Item(FreeXRibbonCommandIds.PageLayoutPrintAreaClear, "Clear Print Area", "C"))
@@ -153,7 +153,7 @@ public static class FreeXRibbonDefinition
                 .Medium("Trace Dependents", "Trace Dependents", Ico.Link, "D")
                 .Medium(FreeXRibbonCommandIds.FormulasRemoveArrows, "Remove Arrows", Ico.Clear, "A", menu: m => m.Item(FreeXRibbonCommandIds.FormulasRemoveAllArrows, "Remove Arrows", "A").Item(FreeXRibbonCommandIds.FormulasRemovePrecedentArrows, "Remove Precedent Arrows", "P").Item(FreeXRibbonCommandIds.FormulasRemoveDependentArrows, "Remove Dependent Arrows", "D"))
                 .IconToggle("Show Formulas", "Show Formulas", Ico.Function, "H")
-                .Medium("Error Checking", "Error Checking", Ico.Warning, "K", menu: m => m.Item(FreeXRibbonCommandIds.FormulasErrorCheckingRun, "Error Checking...", "E").Item(FreeXRibbonCommandIds.FormulasErrorCheckingOptions, "Error Checking Options...", "O"))
+                .Medium("Error Checking", "Error Checking", Ico.Warning, "K", menu: m => m.Item(FreeXRibbonCommandIds.FormulasErrorCheckingRun, "Error Checking...", "K").Item(FreeXRibbonCommandIds.FormulasErrorCheckingOptions, "Error Checking Options...", "O"))
                 .Medium("Evaluate Formula", "Evaluate Formula", Ico.Function, "V")
                 .Medium("Watch Window", "Watch Window", Ico.Watch, "W"))
             .Group("FormulasCalculationGroup", "Calculation", null, priority: 120,
@@ -189,7 +189,7 @@ public static class FreeXRibbonDefinition
                 .Large("Text to Columns", "Text to Columns", Ico.TextColumns, "E")
                 .Large("Flash Fill", "Flash Fill", Ico.Flash, "FF")
                 .Large(FreeXRibbonCommandIds.DataRemoveDuplicates, "Remove Duplicates", Ico.Delete, "M")
-                .Large(FreeXRibbonCommandIds.DataValidation, "Data Validation", Ico.List, "V", menu: m => m.Item(FreeXRibbonCommandIds.DataValidation, "Data Validation...", "V").Item(FreeXRibbonCommandIds.DataValidationCircleInvalid, "Circle Invalid Data", "I").Item(FreeXRibbonCommandIds.DataValidationClearCircles, "Clear Validation Circles", "C"))
+                .Large(FreeXRibbonCommandIds.DataValidation, "Data Validation", Ico.List, "V", menu: m => m.Item(FreeXRibbonCommandIds.DataValidation, "Data Validation...", "V").Item(FreeXRibbonCommandIds.DataValidationCircleInvalid, "Circle Invalid Data", "I").Item(FreeXRibbonCommandIds.DataValidationClearCircles, "Clear Validation Circles", "R"))
                 .Large("Consolidate", "Consolidate", Ico.Date, "N"))
             .Group("DataForecastGroup", "Forecast", null, priority: 80,
                 g => g
