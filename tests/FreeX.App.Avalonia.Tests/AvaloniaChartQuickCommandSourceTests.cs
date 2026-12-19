@@ -29,7 +29,7 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         source.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         source.Should().Contain("ChartCommandWorkflowPlanner.PlanSecondaryAxisForSeries(");
         source.Should().NotContain("ChartQuickCommandPlanner.Plan(");
-        workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
+        workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex)");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex)");
         source.Should().Contain("GetSelectedChartElement(chart)");
         source.Should().Contain("!ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, element.SeriesIndex)");

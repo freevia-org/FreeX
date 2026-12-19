@@ -228,7 +228,7 @@ public sealed class AvaloniaMainWindowChromeSourceTests
         chartQuickSource.Should().Contain("point.PointIndex");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         chartQuickSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
-        chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
+        chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command, seriesIndex)");
         chartWorkflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex)");
         chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.ReadSeriesFormat(chart, seriesIndex)");
         chartQuickPlannerSource.Should().Contain("ChartQuickFormatCycler.MergeSeriesFormat(chart, updated)");
