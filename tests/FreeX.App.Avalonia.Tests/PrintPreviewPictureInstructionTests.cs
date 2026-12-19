@@ -288,6 +288,37 @@ public sealed class PrintPreviewPictureInstructionTests
     }
 
     [Fact]
+    public Task UndecodableWorksheetPicturePlaceholderRetainsTransformAndPageClip()
+    {
+        var clip = new LayoutRect(20, 30, 150, 100);
+        var picture = new PagePictureBlock(Guid.NewGuid(), new LayoutRect(-40, 30, 300, 100),
+            default, [], "image/png")
+        {
+            BodyClip = clip,
+            RotationDegrees = 30,
+            FlipHorizontal = true
+        };
+        var layout = new PageContentLayout(1, new LayoutRect(0, 0, 200, 150), clip, clip,
+            Cells: [], GridLines: [], ColumnHeadings: [], RowHeadings: [], Charts: [],
+            TextBoxes: [], HeaderRuns: [], FooterRuns: [], Pictures: [picture], Comments: []);
+        return Session.Dispatch(() =>
+        {
+            var mainWindowType = typeof(ProductionAvalonia::FreeX.App.Avalonia.MainWindow);
+            var canvas = (Canvas)Activator.CreateInstance(
+                mainWindowType.Assembly.GetType("FreeX.App.Avalonia.PrintPreviewTextCanvas")!)!;
+            mainWindowType.GetMethod("RenderPreviewInstructions", BindingFlags.NonPublic | BindingFlags.Static)!
+                .Invoke(null, [canvas, PrintPreviewInstructionBuilder.Build(layout).Instructions, null]);
+            var layer = canvas.Children.OfType<Canvas>().Single();
+            layer.ClipToBounds.Should().BeTrue();
+            Canvas.GetLeft(layer).Should().Be(20);
+            var placeholder = layer.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>().Single();
+            Canvas.GetLeft(placeholder).Should().Be(-60);
+            placeholder.RenderTransform.Should().BeOfType<TransformGroup>();
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public Task CellRangeSnapshotBecomesASeparateGridVisual()
     {
         var grid = new DrawingPictureGrid(2, 2,

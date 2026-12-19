@@ -1,4 +1,5 @@
 using FreeX.App.Presentation.Charts.Editing;
+using FreeX.App.Presentation.Charts.Selection;
 using FreeX.App.Services;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -128,9 +129,37 @@ public sealed partial class MainWindow
             var selectedChartId = _selectedDrawingObjectKind == SelectionPaneObjectKind.Chart
                 ? _selectedDrawingObjectId
                 : null;
-            return ChartCommandWorkflowPlanner.PlanQuickCommand(
+            if (command.Command == ChartQuickCommand.PointDataLabel &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } pointChart &&
+                GetSelectedChartElement(pointChart) is { Kind: ChartElementKind.DataPoint, PointIndex: >= 0 } point &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(pointChart, point.SeriesIndex) &&
+                point.PointIndex < ChartTypeSupport.GetDataPointCount(pointChart))
+            {
+                return ChartCommandWorkflowPlanner.PlanQuickCommand(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, command, point.SeriesIndex, point.PointIndex);
+            }
+            if (command.Command == ChartQuickCommand.SecondaryAxisSeries &&
+                _session.ActiveSheet.Charts.FirstOrDefault(chart => chart.Id == selectedChartId) is { } selectedChart &&
+                GetSelectedChartElement(selectedChart) is { Kind: ChartElementKind.Series or ChartElementKind.DataPoint } selected &&
+                ChartQuickCommandPlanner.IsSeriesIndexInRange(selectedChart, selected.SeriesIndex))
+            {
+                return ChartCommandWorkflowPlanner.PlanSecondaryAxisForSeries(
+                    _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                    ChartWorkflowTargetPolicy.SelectedOrFirst, selected.SeriesIndex);
+            }
+            var plan = ChartCommandWorkflowPlanner.PlanQuickCommand(
                 _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
                 ChartWorkflowTargetPolicy.SelectedOrFirst, command);
+            if (plan.Chart is not { } chart ||
+                command.Command is not (ChartQuickCommand.SeriesWidth or ChartQuickCommand.SeriesDash or ChartQuickCommand.SeriesMarkerSize) ||
+                GetSelectedChartElement(chart) is not { Kind: ChartElementKind.Series or ChartElementKind.DataPoint, SeriesIndex: > 0 } element ||
+                !ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, element.SeriesIndex))
+                return plan;
+
+            return ChartCommandWorkflowPlanner.PlanQuickCommand(
+                _session.ActiveSheet.Id, _session.ActiveSheet, selectedChartId,
+                ChartWorkflowTargetPolicy.SelectedOrFirst, command, element.SeriesIndex);
         }
 
         var initialPlan = PlanCommand();

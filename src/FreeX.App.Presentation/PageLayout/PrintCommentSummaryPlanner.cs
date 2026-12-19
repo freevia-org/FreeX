@@ -1,10 +1,15 @@
+using System.Globalization;
 using FreeX.App.Presentation.Comments;
 using FreeX.Core.Model;
 
 namespace FreeX.App.Presentation.PageLayout;
 
 /// <summary>One printable comment entry in an at-end worksheet comment summary.</summary>
-public sealed record PrintCommentSummaryEntry(CellAddress Address, string Text);
+public sealed record PrintCommentSummaryEntry(CellAddress Address, string Text)
+{
+    /// <summary>Prewrapped lines for an appendix fragment, including its cell address.</summary>
+    public IReadOnlyList<string>? Lines { get; init; }
+}
 
 /// <summary>One at-end worksheet comment-summary page after pagination.</summary>
 public sealed record PrintCommentSummaryPagePlan(
@@ -75,31 +80,105 @@ public static class PrintCommentSummaryPlanner
         IReadOnlyDictionary<CellAddress, string> comments,
         IReadOnlyDictionary<CellAddress, ThreadedComment> threadedComments,
         double pageHeight,
-        double marginTop)
+        double marginTop,
+        double pageWidth = 816,
+        double marginLeft = 72)
     {
         var entries = BuildEntries(comments, threadedComments);
         if (entries.Count == 0)
             return [];
 
-        var bodyHeight = Math.Max(
-            LineHeight,
-            pageHeight - marginTop * 2 - HeaderHeight);
-        var entriesPerPage = Math.Max(1, (int)Math.Floor(bodyHeight / LineHeight));
+        var bodyHeight = Math.Max(LineHeight, pageHeight - marginTop * 2 - HeaderHeight);
+        var textWidth = Math.Max(1, pageWidth - marginLeft * 2);
+        var pages = new List<PrintCommentSummaryPagePlan>();
+        var current = new List<PrintCommentSummaryEntry>();
+        var usedHeight = 0d;
 
-        var pageCount = (entries.Count + entriesPerPage - 1) / entriesPerPage;
-        var pages = new List<PrintCommentSummaryPagePlan>(pageCount);
-        for (var pageIndex = 0; pageIndex < pageCount; pageIndex++)
+        foreach (var entry in entries)
         {
-            var start = pageIndex * entriesPerPage;
-            var count = Math.Min(entriesPerPage, entries.Count - start);
-            var pageEntries = new List<PrintCommentSummaryEntry>(count);
-            for (var index = 0; index < count; index++)
-                pageEntries.Add(entries[start + index]);
+            foreach (var fragment in WrapEntry(entry, textWidth))
+            {
+                var height = Math.Max(LineHeight, fragment.Lines!.Count * 16 + 6);
+                if (current.Count > 0 && usedHeight + height > bodyHeight)
+                {
+                    pages.Add(new PrintCommentSummaryPagePlan(pages.Count, current.ToArray()));
+                    current.Clear();
+                    usedHeight = 0;
+                }
 
-            pages.Add(new PrintCommentSummaryPagePlan(pageIndex, pageEntries));
+                current.Add(fragment);
+                usedHeight += height;
+            }
         }
 
+        if (current.Count > 0)
+            pages.Add(new PrintCommentSummaryPagePlan(pages.Count, current.ToArray()));
+
         return pages;
+    }
+
+    private static IEnumerable<PrintCommentSummaryEntry> WrapEntry(PrintCommentSummaryEntry entry, double textWidth)
+    {
+        // Use a conservative width before a host font is available. Each fragment repeats the
+        // address, and the original text slices retain all whitespace and Unicode characters.
+        var prefix = entry.Address.ToA1() + ": ";
+        var maxCharacters = Math.Max(prefix.Length + 1,
+            (int)Math.Min(int.MaxValue, Math.Floor(textWidth / PageContentRenderModelBuilder.PrintFontSize)));
+        var offset = 0;
+        do
+        {
+            var limit = (int)Math.Min(entry.Text.Length - offset, (long)maxCharacters * MaxOverlayLines + 2);
+            var take = 0;
+            while (take < limit)
+                take += StringInfo.GetNextTextElementLength(entry.Text.AsSpan(offset + take));
+            var source = prefix + entry.Text.Substring(offset, take);
+            var lines = new List<string>(MaxOverlayLines);
+            var position = 0;
+            while (position < source.Length && lines.Count < MaxOverlayLines)
+            {
+                var end = position;
+                while (end < source.Length)
+                {
+                    var elementLength = StringInfo.GetNextTextElementLength(source.AsSpan(end));
+                    if (end > position && end + elementLength - position > maxCharacters)
+                        break;
+                    end += elementLength;
+                    if (end - position >= maxCharacters)
+                        break;
+                }
+                var hardBreak = source.IndexOfAny(['\r', '\n'], position, end - position);
+                var next = end;
+                if (hardBreak >= 0)
+                {
+                    end = hardBreak;
+                    next = hardBreak + 1;
+                    if (source[hardBreak] == '\r' && next < source.Length && source[next] == '\n')
+                        next++;
+                }
+                else if (end < source.Length)
+                {
+                    var boundary = end;
+                    while (boundary > position && !char.IsWhiteSpace(source[boundary - 1]))
+                        boundary--;
+                    if (boundary > position)
+                    {
+                        end = boundary;
+                        next = boundary;
+                    }
+                }
+
+                lines.Add(source[position..end].TrimEnd());
+                position = next;
+            }
+
+            var consumed = Math.Max(0, position - prefix.Length);
+            yield return new PrintCommentSummaryEntry(entry.Address, entry.Text.Substring(offset, consumed))
+            {
+                Lines = lines
+            };
+            offset += consumed;
+        }
+        while (offset < entry.Text.Length);
     }
 
     public static IReadOnlyList<PrintCommentSummaryEntry> BuildEntries(

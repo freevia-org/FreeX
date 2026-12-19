@@ -425,22 +425,30 @@ public partial class MainWindow
     // against the then-current selection, as in Excel and the Avalonia shell.
     internal void InsertRowBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (SheetGrid.SelectedRange is null ||
-            !TryExecuteWorksheetStructure(_session.InsertSelectedRows, out var result))
+        if (SheetGrid.SelectedRange is not { } range) return;
+        if (SheetGrid.SelectedRanges is { Count: > 1 })
+        {
+            InsertRows(range.Start.Row);
             return;
+        }
 
-        CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
+        if (TryExecuteWorksheetStructure(_session.InsertSelectedRows, out var result))
+            CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
     }
 
     private void DeleteRowBtn_Click(object sender, RoutedEventArgs e) => DeleteSelectedRows();
 
     private void InsertColBtn_Click(object sender, RoutedEventArgs e)
     {
-        if (SheetGrid.SelectedRange is null ||
-            !TryExecuteWorksheetStructure(_session.InsertSelectedColumns, out var result))
+        if (SheetGrid.SelectedRange is not { } range) return;
+        if (SheetGrid.SelectedRanges is { Count: > 1 })
+        {
+            InsertColumns(range.Start.Col);
             return;
+        }
 
-        CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
+        if (TryExecuteWorksheetStructure(_session.InsertSelectedColumns, out var result))
+            CompleteWorksheetStructureEdit(result, recalculateWorkbook: true);
     }
 
     private void DeleteColBtn_Click(object sender, RoutedEventArgs e) => DeleteSelectedColumns();

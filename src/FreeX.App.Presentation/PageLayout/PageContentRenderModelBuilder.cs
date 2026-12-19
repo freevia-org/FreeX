@@ -282,7 +282,8 @@ public static class PageContentRenderModelBuilder
             totalPages,
             resolvedNow,
             textMeasurer,
-            PageGeometryRules.ResolveHeaderFooterFontScale(sheet.HeaderFooterScaleWithDocument, scaleRatio));
+            PageGeometryRules.ResolveHeaderFooterFontScale(sheet.HeaderFooterScaleWithDocument, scaleRatio),
+            workbook.Theme);
 
         return new PageContentLayout(
             pageNumber,
@@ -622,7 +623,7 @@ public static class PageContentRenderModelBuilder
                 PrintedRichCellTextLayout? richTextLayout = null;
                 if (textLayout is not null && sheet.RichTextRuns.TryGetValue(contentAddress, out var rawRuns))
                 {
-                    var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors);
+                    var runs = CellRichRunLayoutPlanner.Resolve(rawRuns, style, workbook.Theme, workbook.IndexedColors, suppressAccountingUnderline: true);
                     var forceColor = sheet.PrintBlackAndWhite || cfResult.Style?.FontColor is not null ||
                         formatted.ColorHex is { Length: > 0 };
                     richTextLayout = PrintedRichCellTextPlanner.Plan(text, runs, textLayout, style,
@@ -655,6 +656,9 @@ public static class PageContentRenderModelBuilder
                     DiagonalBorders = diagonals,
                     TextLayout = textLayout,
                     RichTextLayout = richTextLayout,
+                    AccountingUnderlines = textLayout is not null && style.AccountingUnderline
+                        ? AccountingUnderlineLayout.Plan(bounds, style.DoubleUnderline, scaleRatio * PixelsPerPoint)
+                        : [],
                     IconIsRightToLeft = sheet.IsRightToLeft,
                 });
             }
@@ -1133,7 +1137,8 @@ public static class PageContentRenderModelBuilder
         int totalPages,
         DateTime now,
         ITextMeasurer textMeasurer,
-        double fontScale)
+        double fontScale,
+        WorkbookTheme theme)
     {
         const double lineHeight = 16.0;
 
@@ -1179,10 +1184,10 @@ public static class PageContentRenderModelBuilder
 
         var headerRuns = BuildBandRuns(
             header, headerBand,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale, theme);
         var footerRuns = BuildBandRuns(
             footer, footerBand,
-            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
+            workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale, theme);
 
         List<PageHeaderFooterPictureBlock> pictures = [];
         AddBandPictures(pictures, header, headerPictures, headerBand);
@@ -1231,16 +1236,17 @@ public static class PageContentRenderModelBuilder
         int totalPages,
         DateTime now,
         ITextMeasurer textMeasurer,
-        double fontScale)
+        double fontScale,
+        WorkbookTheme theme)
     {
         var runs = new List<PageHeaderFooterRun>(3);
 
         AddBandRun(runs, value.Left, geometry.Left,
-            PageTextAlignment.Left, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
+            PageTextAlignment.Left, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale, theme);
         AddBandRun(runs, value.Center, geometry.Center,
-            PageTextAlignment.Center, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
+            PageTextAlignment.Center, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale, theme);
         AddBandRun(runs, value.Right, geometry.Right,
-            PageTextAlignment.Right, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale);
+            PageTextAlignment.Right, workbookName, workbookDirectory, sheetName, pageNumber, totalPages, now, textMeasurer, fontScale, theme);
         return runs;
     }
 
@@ -1256,10 +1262,11 @@ public static class PageContentRenderModelBuilder
         int totalPages,
         DateTime now,
         ITextMeasurer textMeasurer,
-        double fontScale)
+        double fontScale,
+        WorkbookTheme theme)
     {
         var formattedRuns = PagePrintTextPlanner.TokenizeSectionText(
-            raw, pageNumber, totalPages, workbookName, workbookDirectory, sheetName, now);
+            raw, pageNumber, totalPages, workbookName, workbookDirectory, sheetName, now, theme);
         if (formattedRuns.Count == 0)
             return;
 
@@ -1375,8 +1382,8 @@ public static class PageContentRenderModelBuilder
                 points * PixelsPerPoint,
                 font.Bold,
                 font.Italic,
-                style.Underline || (cfStyle?.Underline ?? false),
-                style.DoubleUnderline,
+                (!style.AccountingUnderline && style.Underline) || (cfStyle?.Underline ?? false),
+                !style.AccountingUnderline && style.DoubleUnderline,
                 style.Strikethrough),
             bounds,
             scaleRatio,
@@ -1493,11 +1500,9 @@ public static class PageContentRenderModelBuilder
                     workbook.Theme,
                     workbook.Uses1904DateSystem);
 
-        return formatted with { Text = FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue) };
+        var value = sheet.ShowFormulas && cell.FormulaText is not null ? null : cell.Value;
+        return formatted with { Text = PagePrintTextPlanner.FormatPrintedCellText(formatted.Text, sheet.PrintErrorValue, value) };
     }
-
-    private static string FormatPrintedCellText(string displayText, WorksheetPrintErrorValue printErrorValue)
-        => PagePrintTextPlanner.FormatPrintedCellText(displayText, printErrorValue);
 
     /// <summary>
     /// True when <paramref name="numberFormat"/> defines a third (zero-specific) section --

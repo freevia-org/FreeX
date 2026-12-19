@@ -208,9 +208,131 @@ public sealed partial class DocumentView : Control
     // Non-null when the caret is inside a table cell. Stores the fully-qualified cell address and the
     // character offset within that cell's paragraph. When _cellCaret is set, _caret.Block = the table
     // block index and _caret.Offset = the PlacedChar.Offset emitted for that glyph (for hit-test lookup).
-    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _cellCaret;
+    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _storedCellCaret;
+    private Table? _cellCaretTable;
+    private TableCell? _cellCaretCell;
+    private Paragraph? _cellCaretParagraph;
+    private bool _cellCaretInvalidated;
+    private long _cellPlacementVersion;
+
+    private TableCell? CellAt(int block, int row, int col) =>
+        block >= 0 && block < _doc.Blocks.Count && _doc.Blocks[block] is Table table
+            ? TableGridProjection.At(table, row, col)?.Cell : null;
+
+    private bool IsStoredCellCaretCurrent => !_cellCaretInvalidated && _storedCellCaret is { } caret
+        && caret.TableBlock >= 0 && caret.TableBlock < _doc.Blocks.Count
+        && _cellCaretTable is not null && ReferenceEquals(_doc.Blocks[caret.TableBlock], _cellCaretTable)
+        && _cellCaretCell is not null && ReferenceEquals(CellAt(caret.TableBlock, caret.Row, caret.Col), _cellCaretCell)
+        && _cellCaretParagraph is not null && ReferenceEquals(
+            _cellCaretParagraph, ParagraphAt(_cellCaretCell, caret.ParaIdx));
+
+    private static Paragraph? ParagraphAt(TableCell cell, int index) =>
+        index >= 0 && index < cell.Paragraphs.Count ? cell.Paragraphs[index] : null;
+
+    private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _cellCaret
+    {
+        get
+        {
+            if (_storedCellCaret is null || IsStoredCellCaretCurrent) return _storedCellCaret;
+            _cellCaretInvalidated = true;
+            _cellAnchor = null;
+            _selectionAnchor = null;
+            return null;
+        }
+        set
+        {
+            // A cached caret may be assigned after a synchronous command notification.
+            // Keep the stale witness until an explicit placement or clear, so that
+            // offset-only updates cannot silently bind to a replacement cell.
+            if (value is not null && !IsStoredCellCaretCurrent)
+            {
+                _cellCaretInvalidated = _storedCellCaret is not null;
+                _cellAnchor = null;
+                _selectionAnchor = null;
+                return;
+            }
+            StoreCellCaret(value, explicitPlacement: false);
+        }
+    }
+
+    // Only explicit placement may establish a new witness. Offset updates after a
+    // synchronous notification must never bind to a newly loaded document.
+    private void StoreCellCaret(
+        (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? value, bool explicitPlacement = true)
+    {
+        if (explicitPlacement)
+            _cellPlacementVersion++;
+        _storedCellCaret = value;
+        _cellCaretInvalidated = false;
+        _cellCaretTable = value is { } c && c.TableBlock >= 0 && c.TableBlock < _doc.Blocks.Count
+            ? _doc.Blocks[c.TableBlock] as Table : null;
+        _cellCaretCell = value is { } cell ? CellAt(cell.TableBlock, cell.Row, cell.Col) : null;
+        _cellCaretParagraph = value is { } p && _cellCaretCell is { } currentCell ? ParagraphAt(currentCell, p.ParaIdx) : null;
+    }
+
+    // A splice deliberately replaces paragraph objects. Stage the expected witness
+    // before Execute, because Changed subscribers can read the caret synchronously
+    // after Apply and before Execute returns.
+    private void SpliceCellParagraphs(
+        int block, int row, int col, int first, int count, IReadOnlyList<Paragraph> replacement)
+    {
+        if (IsStoredCellCaretCurrent && _storedCellCaret is { } caret
+            && caret.TableBlock == block && caret.Row == row && caret.Col == col
+            && _cellCaretCell is { } cell)
+        {
+            var at = Math.Clamp(first, 0, cell.Paragraphs.Count);
+            var removed = Math.Clamp(count, 0, cell.Paragraphs.Count - at);
+            var index = caret.ParaIdx;
+            Paragraph? expected;
+            if (index >= at && index < at + removed)
+            {
+                index = at;
+                expected = replacement.Count > 0 ? replacement[0] : null;
+            }
+            else
+            {
+                if (index >= at + removed)
+                    index += replacement.Count - removed;
+                expected = _cellCaretParagraph;
+            }
+
+            if (expected is not null)
+            {
+                var staged = caret with { ParaIdx = index };
+                _storedCellCaret = staged;
+                _cellCaretParagraph = expected;
+                if (_cellAnchor == caret)
+                    _cellAnchor = staged;
+            }
+        }
+        _bus.Execute(new SpliceCellParagraphsCommand(block, row, col, first, count, replacement));
+    }
+
+    private readonly record struct CellCaretWitness(
+        TextDocument Document, DocumentCommandBus Bus, Table? Table, TableCell? Cell, long PlacementVersion);
+
+    private CellCaretWitness CaptureCellCaretWitness() =>
+        new(_doc, _bus, _cellCaretTable, _cellCaretCell, _cellPlacementVersion);
+
+    private bool IsCellPlacementCurrent(CellCaretWitness witness) =>
+        _cellCaret is not null && ReferenceEquals(_doc, witness.Document) && ReferenceEquals(_bus, witness.Bus)
+        && _cellPlacementVersion == witness.PlacementVersion;
+
+    private bool IsCellCaretWitnessCurrent(CellCaretWitness witness) =>
+        IsCellPlacementCurrent(witness)
+        && ReferenceEquals(_cellCaretTable, witness.Table) && ReferenceEquals(_cellCaretCell, witness.Cell);
     // Non-null when there is a selection anchor inside a cell (same encoding as _cellCaret).
     private (int TableBlock, int Row, int Col, int ParaIdx, int Offset)? _cellAnchor;
+
+    private void PrepareCellCaretPlacement()
+    {
+        if (_storedCellCaret is not null && !IsStoredCellCaretCurrent)
+        {
+            _cellAnchor = null;
+            _selectionAnchor = null;
+            _cellCaret = null;
+        }
+    }
     // AV-CCEDIT: the content control the pointer is currently over, so the hover tooltip is set once per
     // field rather than on every pointer move, and whether the layout holds any field at all (the hover
     // search is skipped entirely in the ordinary document).
@@ -223,6 +345,18 @@ public sealed partial class DocumentView : Control
     // under the pointer. Non-null only while a multi-cell selection is active.
     private (int TableBlock, int Row, int Col)? _cellBlockAnchor;
     private (int TableBlock, int Row, int Col)? _cellBlockFocus;
+    private Table? _cellBlockTable;
+
+    private void ClearCellBlockSelection()
+    {
+        _cellBlockAnchor = null;
+        _cellBlockFocus = null;
+        _cellBlockTable = null;
+    }
+
+    private bool IsCellBlockTableCurrent => _cellBlockAnchor is { } anchor
+        && anchor.TableBlock >= 0 && anchor.TableBlock < _doc.Blocks.Count
+        && _cellBlockTable is not null && ReferenceEquals(_doc.Blocks[anchor.TableBlock], _cellBlockTable);
 
     // ── AV-HFEDIT: in-region header/footer caret ──────────────────────────────────────────────────
     // Non-null when the caret is inside a rendered header or footer region. Stores which section
@@ -634,7 +768,9 @@ public sealed partial class DocumentView : Control
         _caret = new DocPosition(FirstEditableBlock(), 0);
         _selectionAnchor = null;
         _cellCaret = null; // AV-TBL: clear cell state on document load
+        _nestedCaret = null;
         _cellAnchor = null;
+        ClearCellBlockSelection();
         _outlineCollapse.Clear();
         _hfCaret = null; // AV-HFEDIT: clear header/footer caret on document load
         _selectedFloating = null; // AV-PICTAB: clear float selection on document load
@@ -666,6 +802,9 @@ public sealed partial class DocumentView : Control
     /// </summary>
     internal void RefreshFromSharedDocument()
     {
+        _ = _cellCaret; // Invalidate a caret whose source cell moved or was replaced.
+        if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
+            ClearCellBlockSelection();
         ClearBitmapCache();
         InvalidateLayoutAndVisual();
     }
@@ -693,6 +832,7 @@ public sealed partial class DocumentView : Control
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             ClampCaret();
+            ClampNestedCaret();
         }
     }
 
@@ -708,6 +848,7 @@ public sealed partial class DocumentView : Control
         {
             RestoreSelectedFloatingGroupChildPath(selectedChild);
             ClampCaret();
+            ClampNestedCaret();
         }
     }
 
@@ -1064,8 +1205,9 @@ public sealed partial class DocumentView : Control
             var caret = hit.IsSpanning
                 ? anchor with { ParaIdx = hit.EndParagraphIndex!.Value, Offset = hit.EndOffset!.Value }
                 : anchor with { Offset = hit.Start + hit.Length };
+            PrepareCellCaretPlacement();
             _cellAnchor = anchor;
-            _cellCaret = caret;
+            StoreCellCaret(caret);
             _selectionAnchor = new DocPosition(hit.Block, FindCellGlyphOffset(
                 anchor.TableBlock, anchor.Row, anchor.Col, anchor.ParaIdx, anchor.Offset));
             _caret = new DocPosition(hit.Block, FindCellGlyphOffset(
@@ -1423,8 +1565,9 @@ public sealed partial class DocumentView : Control
             Relayout(_laidOutWidth > 0 ? _laidOutWidth : FallbackWidth);
             var cell = (TableBlock: match.Block, Row: match.TableRow!.Value, Col: match.TableCol!.Value,
                 ParaIdx: paragraph, Offset: offset);
+            PrepareCellCaretPlacement();
             _cellAnchor = cell;
-            _cellCaret = cell;
+            StoreCellCaret(cell);
             var glyph = FindCellGlyphOffset(cell.TableBlock, cell.Row, cell.Col, cell.ParaIdx, cell.Offset);
             _selectionAnchor = _caret = new DocPosition(match.Block, glyph);
         }
@@ -1850,6 +1993,7 @@ public sealed partial class DocumentView : Control
     /// </summary>
     public void PlaceCaretInCell(int tableBlockIndex, int row, int col, int paraIdx, int offset)
     {
+        _nestedCaret = null;
         if (_laidOutWidth < 0)
             Relayout(FallbackWidth);
         var para = GetCellParagraph(tableBlockIndex, row, col, paraIdx);
@@ -1857,7 +2001,9 @@ public sealed partial class DocumentView : Control
             return;
         var maxOffset = ParaCells(para).Count;
         offset = Math.Clamp(offset, 0, maxOffset);
-        _cellCaret = (tableBlockIndex, row, col, paraIdx, offset);
+        ClearCellBlockSelection();
+        PrepareCellCaretPlacement();
+        StoreCellCaret((tableBlockIndex, row, col, paraIdx, offset));
         _cellAnchor = _cellCaret;
         _caret = new DocPosition(tableBlockIndex, FindCellGlyphOffset(tableBlockIndex, row, col, paraIdx, offset));
         _selectionAnchor = _caret;
@@ -3292,7 +3438,7 @@ public sealed partial class DocumentView : Control
     {
         get
         {
-            if (_cellBlockAnchor is not { } a || _cellBlockFocus is not { } f)
+            if (!IsCellBlockTableCurrent || _cellBlockAnchor is not { } a || _cellBlockFocus is not { } f)
                 return null;
             if (a.TableBlock != f.TableBlock)
                 return null;
@@ -3340,6 +3486,7 @@ public sealed partial class DocumentView : Control
         }
         _cellBlockAnchor = (tableBlock, anchorRow, anchorCol);
         _cellBlockFocus  = (tableBlock, focusRow,  focusCol);
+        _cellBlockTable = tableBlock >= 0 && tableBlock < _doc.Blocks.Count ? _doc.Blocks[tableBlock] as Table : null;
         // Clear single-cell text selection state to avoid ambiguity.
         _cellCaret  = null;
         _cellAnchor = null;
@@ -6586,6 +6733,7 @@ public sealed partial class DocumentView : Control
         _pageFlowProjected = false;
         _placed.Clear();
         _markers.Clear();
+        _nestedCaretStops.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -7022,6 +7170,7 @@ public sealed partial class DocumentView : Control
             var point = Move(item.X, item.Y);
             _markers[i] = (point.X, point.Y, item.Text, item.Fmt);
         }
+        MoveNestedCaretStops(Move);
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
         {
@@ -7225,6 +7374,7 @@ public sealed partial class DocumentView : Control
             var marker = _markers[i];
             _markers[i] = (marker.X, marker.Y + offsetFor(marker.X, marker.Y), marker.Text, marker.Fmt);
         }
+        MoveNestedCaretStops((x, y) => new Point(x, y + offsetFor(x, y)));
 
         for (var i = 0; i < _tabLeaderSpans.Count; i++)
         {
@@ -7636,6 +7786,7 @@ public sealed partial class DocumentView : Control
     {
         _placed.Clear();
         _markers.Clear();
+        _nestedCaretStops.Clear();
         _rects.Clear();
         _paragraphDecorations.Clear();
         _images.Clear();
@@ -10745,8 +10896,9 @@ public sealed partial class DocumentView : Control
                 {
                     while (nestedIndex < nestedTables.Count && nestedTables[nestedIndex].Offset <= pIdx)
                     {
-                        ty += LayoutNestedTable(nestedTables[nestedIndex++].Table, blockIndex,
-                            rect.Left + leftPad, ty, nestedWidth, paint: true, depth: 0);
+                        var nested = nestedTables[nestedIndex++];
+                        ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
+                            paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
                     }
                     var paraLines = cellParas[pIdx];
                     var paraCharOffset = 0;
@@ -10839,8 +10991,9 @@ public sealed partial class DocumentView : Control
                 }
                 while (nestedIndex < nestedTables.Count)
                 {
-                    ty += LayoutNestedTable(nestedTables[nestedIndex++].Table, blockIndex,
-                        rect.Left + leftPad, ty, nestedWidth, paint: true, depth: 0);
+                    var nested = nestedTables[nestedIndex++];
+                    ty += LayoutNestedTable(nested.Table, blockIndex, rect.Left + leftPad, ty, nestedWidth,
+                        paint: true, depth: 0, path: [new NestedCellStep(r, cellIndex, nested.Index)]);
                 }
             }
 
@@ -11657,7 +11810,8 @@ public sealed partial class DocumentView : Control
         int blockIndex,
         Paragraph paragraph,
         RunFormatting fmt,
-        double maxInner)
+        double maxInner,
+        bool useRunFormatting = false)
     {
         var result = new List<CellWrappedLine>();
         var lineHeight = Build("Ag", fmt).Height;
@@ -11666,6 +11820,8 @@ public sealed partial class DocumentView : Control
         for (var runIndex = 0; runIndex < paragraph.Runs.Count; runIndex++)
         {
             var run = paragraph.Runs[runIndex];
+            var runFmt = useRunFormatting ? ResolveRunFmt(run, paragraph) : fmt;
+            var runHeight = useRunFormatting ? Build("Ag", runFmt).Height : lineHeight;
             if (run.EmbeddedObject is { } embeddedObject)
             {
                 var plan = EmbeddedObjectVisualPlanner.Build(embeddedObject);
@@ -11704,12 +11860,12 @@ public sealed partial class DocumentView : Control
 
                 var isHardBreak = ch is '\r' or '\n';
                 // AV-CCEDIT: a check box owns its glyph here too — see DisplayGlyph.
-                var glyph = DisplayGlyph(new Cell(ch, fmt, Control: run.Control));
-                var width = hidden || isHardBreak ? 0 : Build(glyph.ToString(), fmt).WidthIncludingTrailingWhitespace;
+                var glyph = DisplayGlyph(new Cell(ch, runFmt, Control: run.Control));
+                var width = hidden || isHardBreak ? 0 : Build(glyph.ToString(), runFmt).WidthIncludingTrailingWhitespace;
                 items.Add(new CellWrappedItem(
                     glyph,
                     width,
-                    lineHeight,
+                    runHeight,
                     hidden,
                     null,
                     runIndex,
@@ -11772,7 +11928,7 @@ public sealed partial class DocumentView : Control
         void AddLine(int from, int to, double automaticHyphenWidth = 0)
         {
             result.Add(new CellWrappedLine(
-                lineHeight,
+                useRunFormatting ? items.Skip(from).Take(to - from).Select(item => item.Height).DefaultIfEmpty(lineHeight).Max() : lineHeight,
                 items.Skip(from).Take(to - from).ToList(),
                 automaticHyphenWidth));
         }
@@ -12628,6 +12784,7 @@ public sealed partial class DocumentView : Control
         }
 
         var selection = NormalizedSelection();
+        DrawNestedSelection(context);
         var proofingOffsets = BuildProofingOffsetSet();
         var reviewPolicy = CurrentReviewDisplayPolicy;
         var revisionColors = ReviewRevisionColorPlanner.BuildAuthorColors(_doc);
@@ -17405,6 +17562,11 @@ public sealed partial class DocumentView : Control
 
     private bool TryGetCaretRect(out Rect rect)
     {
+        if (_nestedCaret is not null)
+        {
+            rect = NestedCaretRect() ?? default;
+            return rect.Height > 0;
+        }
         // AV-TBL: when the caret is inside a cell, search by cell address + para-offset instead of
         // block+glyph-offset. This is robust after model edits (which invalidate glyph offsets).
         if (_cellCaret is { } cc)
@@ -18457,6 +18619,12 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (updateKind == PointerUpdateKind.LeftButtonPressed && TryPlaceNestedCaret(point, shift))
+        {
+            e.Handled = true;
+            return;
+        }
+        _nestedCaret = null;
         if (TryHitTest(point, out var pos))
         {
             // AV-HFEDIT: clicking back into the body exits any active header/footer caret.
@@ -18586,6 +18754,8 @@ public sealed partial class DocumentView : Control
             e.Handled = true;
             return;
         }
+        if (_cellBlockAnchor is not null && !IsCellBlockTableCurrent)
+            ClearCellBlockSelection();
         var previousCellBlockSelection = SelectedCellRange;
         if (!TryHitTest(point, out var pos))
             return;
@@ -18609,6 +18779,8 @@ public sealed partial class DocumentView : Control
             // Different cell than where the drag started → activate block selection.
             _cellBlockAnchor = (anchor.TableBlock, anchor.Row, anchor.Col);
             _cellBlockFocus  = (focus.TableBlock,  focus.Row,  focus.Col);
+            _cellBlockTable = anchor.TableBlock >= 0 && anchor.TableBlock < _doc.Blocks.Count
+                ? _doc.Blocks[anchor.TableBlock] as Table : null;
             // BF4: clear single-cell caret/anchor so SelectedCellRange and CellCaretInfo are
             // never both non-null (mirrors SetCellBlockSelection invariant).
             _cellCaret  = null;
@@ -18760,6 +18932,7 @@ public sealed partial class DocumentView : Control
     private bool TryAutoCorrect(char justTyped)
     {
         if (!AutoCorrectEnabled
+            || _nestedCaret is not null
             || _shapeCaret is not null
             || _hfCaret is not null
             || _cellCaret is not null
@@ -18898,6 +19071,8 @@ public sealed partial class DocumentView : Control
     protected override void OnKeyDown(KeyEventArgs e)
     {
         base.OnKeyDown(e);
+        if (HandleNestedKey(e))
+            return;
         var shift = (e.KeyModifiers & KeyModifiers.Shift) != 0;
         var ctrl = (e.KeyModifiers & (KeyModifiers.Control | KeyModifiers.Meta)) != 0;
         var input = DocumentEditorInteractionSession.PlanBodyKey(
@@ -19218,6 +19393,8 @@ public sealed partial class DocumentView : Control
 
     public void InsertText(string text)
     {
+        if (EditNestedText(text))
+            return;
         // AV-CCEDIT: typing inside a content control is a form-field edit — it runs before the body
         // lock guard (that is what "Filling in Forms" protection allows) and before the body paths,
         // which reject any paragraph holding a control run outright.
@@ -19252,18 +19429,43 @@ public sealed partial class DocumentView : Control
             // Word treats replacement of a table selection as one edit (the deletion and the typed
             // text undo together). Keep that atomicity for same-cell, cross-cell, and rectangular
             // selections alike.
-            var ownsUndoGroup = !_bus.IsUndoGroupOpen;
+            var bus = _bus;
+            var invalidated = false;
+            var ownsUndoGroup = !bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
-                _bus.BeginUndoGroup();
+                bus.BeginUndoGroup();
             try
             {
                 if (SelectedCellRange is not null)
-                    DeleteSelectedCellBlock(beginUndoGroup: false);
+                {
+                    if (!DeleteSelectedCellBlock(beginUndoGroup: false))
+                    {
+                        invalidated = true;
+                        return;
+                    }
+                }
                 else if (_cellCaret is { } selectedCell)
+                {
+                    var original = CaptureCellCaretWitness();
                     DeleteCellSelection(selectedCell, beginUndoGroup: false);
+                    if (!IsCellPlacementCurrent(original))
+                    {
+                        invalidated = true;
+                        return;
+                    }
+                }
 
                 if (_cellCaret is not { } replacementCaret)
+                {
+                    invalidated = true;
                     return;
+                }
+                var witness = CaptureCellCaretWitness();
+                if (!ReferenceEquals(bus, witness.Bus))
+                {
+                    invalidated = true;
+                    return;
+                }
                 var para = GetCellParagraph(replacementCaret.TableBlock, replacementCaret.Row,
                     replacementCaret.Col, replacementCaret.ParaIdx);
                 if (para == null || !IsEditable(para))
@@ -19271,7 +19473,7 @@ public sealed partial class DocumentView : Control
                 var offset = replacementCaret.Offset;
                 var nextOffset = offset;
                 var fmt = ActiveFormatting(para, offset);
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(
+                bus.Execute(new ReplaceCellParagraphRunsCommand(
                     replacementCaret.TableBlock, replacementCaret.Row, replacementCaret.Col,
                     replacementCaret.ParaIdx, p =>
                     {
@@ -19287,6 +19489,11 @@ public sealed partial class DocumentView : Control
                                     _editingSession.RevisionDateXmlForEdit())
                                 : default);
                     }));
+                if (!IsCellCaretWitnessCurrent(witness))
+                {
+                    invalidated = true;
+                    return;
+                }
                 _cellCaret = replacementCaret with { Offset = nextOffset };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(
@@ -19298,13 +19505,19 @@ public sealed partial class DocumentView : Control
             finally
             {
                 if (ownsUndoGroup)
-                    _bus.CommitUndoGroup("Replace table selection");
+                {
+                    if (invalidated || !ReferenceEquals(_bus, bus))
+                        bus.AbortUndoGroup();
+                    else
+                        bus.CommitUndoGroup("Replace table selection");
+                }
             }
             return;
         }
 
         if (_cellCaret is { } cc)
         {
+            var witness = CaptureCellCaretWitness();
             var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
             if (para == null || !IsEditable(para))
                 return;
@@ -19325,6 +19538,8 @@ public sealed partial class DocumentView : Control
                             _editingSession.RevisionDateXmlForEdit())
                         : default);
             }));
+            if (!IsCellCaretWitnessCurrent(witness))
+                return;
             _cellCaret = cc with { Offset = nextOffset };
             _cellAnchor = _cellCaret;
             // Update _caret.Offset to match so TryGetCaretRect can find the sentinel.
@@ -20365,8 +20580,11 @@ public sealed partial class DocumentView : Control
             && target.Column is { } column
             && target.ParagraphIndex is { } paragraphIndex)
         {
+            var witness = CaptureCellCaretWitness();
             _bus.Execute(new ReplaceCellContentControlRunSpanCommand(
                 target.BlockIndex, row, column, paragraphIndex, target.RunIndex, caret.RunCount, replacement));
+            if (!IsCellCaretWitnessCurrent(witness))
+                return true;
             _cellCaret = (target.BlockIndex, row, column, paragraphIndex, contentOffset);
             _cellAnchor = _cellCaret;
             _caret = new DocPosition(
@@ -20456,6 +20674,8 @@ public sealed partial class DocumentView : Control
 
     internal void Backspace()
     {
+        if (EditNestedText(string.Empty, backward: true, delete: true))
+            return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
         if (TryBackspaceContentControlText())
             return;
@@ -20487,9 +20707,11 @@ public sealed partial class DocumentView : Control
         {
             // Delete any in-cell, cross-paragraph, or cross-cell selection as one edit.
             if (DeleteCellSelection(cc)) return;
-            cc = _cellCaret!.Value; // re-read in case anchor was updated
+            if (_cellCaret is not { } current) return;
+            cc = current;
             if (cc.Offset > 0)
             {
+                var witness = CaptureCellCaretWitness();
                 var offset = cc.Offset;
                 _bus.Execute(new ReplaceCellParagraphRunsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, p =>
                 {
@@ -20504,6 +20726,8 @@ public sealed partial class DocumentView : Control
                         chars.RemoveAt(offset - 1);
                     SetRuns(p, chars);
                 }));
+                if (!IsCellCaretWitnessCurrent(witness))
+                    return;
                 _cellCaret = cc with { Offset = offset - 1 };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, cc.Offset - 1));
@@ -20601,6 +20825,8 @@ public sealed partial class DocumentView : Control
 
     private void DeleteForward()
     {
+        if (EditNestedText(string.Empty, delete: true))
+            return;
         // AV-CCEDIT: deleting inside a content control is a form-field edit (see InsertText).
         if (TryDeleteForwardContentControlText())
             return;
@@ -20632,13 +20858,15 @@ public sealed partial class DocumentView : Control
         {
             // Delete any in-cell, cross-paragraph, or cross-cell selection as one edit.
             if (DeleteCellSelection(cc)) return;
-            cc = _cellCaret!.Value; // re-read after potential anchor update
+            if (_cellCaret is not { } current) return;
+            cc = current;
             var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
             if (para == null || !IsEditable(para))
                 return;
             var len = ParaCells(para).Count;
             if (cc.Offset < len)
             {
+                var witness = CaptureCellCaretWitness();
                 var offset = cc.Offset;
                 if (TrackChangesEnabled)
                 {
@@ -20651,6 +20879,8 @@ public sealed partial class DocumentView : Control
                         var (marked, _) = MarkCellsDeleted(ParaCells(p), offset, offset + 1);
                         SetRuns(p, marked);
                     }));
+                    if (!IsCellCaretWitnessCurrent(witness))
+                        return;
                     // Advance past a kept-struck char so repeated Delete progresses; stay put if it collapsed.
                     if (!ownInsertion)
                     {
@@ -20698,7 +20928,7 @@ public sealed partial class DocumentView : Control
                     var mergedCells = ParaCells(curPara);
                     mergedCells.AddRange(ParaCells(nextPara));
                     SetRuns(merged, mergedCells);
-                    _bus.Execute(new SpliceCellParagraphsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, 2, [merged]));
+                    SpliceCellParagraphs(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, 2, [merged]);
                 }
             }
             return;
@@ -20759,6 +20989,8 @@ public sealed partial class DocumentView : Control
 
     private void InsertParagraphBreak()
     {
+        if (_nestedCaret is not null)
+            return;
         if (IsEditingLocked)
             return;
 
@@ -20781,17 +21013,40 @@ public sealed partial class DocumentView : Control
         // undo together.
         if (SelectedCellRange is not null || HasCellTextSelection())
         {
+            var bus = _bus;
+            var invalidated = false;
             var ownsUndoGroup = !_bus.IsUndoGroupOpen;
             if (ownsUndoGroup)
-                _bus.BeginUndoGroup();
+                bus.BeginUndoGroup();
             try
             {
-                if (SelectedCellRange is not null)
-                    DeleteSelectedCellBlock(beginUndoGroup: false);
-                if (_cellCaret is not { } selectedCaret)
+                if (SelectedCellRange is not null && !DeleteSelectedCellBlock(beginUndoGroup: false))
+                {
+                    invalidated = true;
                     return;
+                }
+                if (_cellCaret is not { } selectedCaret)
+                {
+                    invalidated = true;
+                    return;
+                }
+                var witness = CaptureCellCaretWitness();
+                if (!ReferenceEquals(bus, witness.Bus))
+                {
+                    invalidated = true;
+                    return;
+                }
                 if (HasCellTextSelection() && DeleteCellSelection(selectedCaret, beginUndoGroup: false))
-                    selectedCaret = _cellCaret!.Value;
+                {
+                    if (!IsCellPlacementCurrent(witness) || _cellCaret is not { } collapsed)
+                    {
+                        invalidated = true;
+                        return;
+                    }
+                    selectedCaret = collapsed;
+                    // A cross-cell deletion can legitimately collapse to the first cell.
+                    witness = CaptureCellCaretWitness();
+                }
 
                 var para = GetCellParagraph(selectedCaret.TableBlock, selectedCaret.Row,
                     selectedCaret.Col, selectedCaret.ParaIdx);
@@ -20802,9 +21057,14 @@ public sealed partial class DocumentView : Control
                 SetRuns(first, chars.Take(selectedCaret.Offset).ToList());
                 var second = new Paragraph { Formatting = para.Formatting };
                 SetRuns(second, chars.Skip(selectedCaret.Offset).ToList());
-                _bus.Execute(new SpliceCellParagraphsCommand(
+                SpliceCellParagraphs(
                     selectedCaret.TableBlock, selectedCaret.Row, selectedCaret.Col,
-                    selectedCaret.ParaIdx, 1, [first, second]));
+                    selectedCaret.ParaIdx, 1, [first, second]);
+                if (!IsCellCaretWitnessCurrent(witness))
+                {
+                    invalidated = true;
+                    return;
+                }
                 _cellCaret = selectedCaret with { ParaIdx = selectedCaret.ParaIdx + 1, Offset = 0 };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(selectedCaret.TableBlock,
@@ -20815,7 +21075,12 @@ public sealed partial class DocumentView : Control
             finally
             {
                 if (ownsUndoGroup)
-                    _bus.CommitUndoGroup("Replace table selection with paragraph break");
+                {
+                    if (invalidated || !ReferenceEquals(_bus, bus))
+                        bus.AbortUndoGroup();
+                    else
+                        bus.CommitUndoGroup("Replace table selection with paragraph break");
+                }
             }
             return;
         }
@@ -20826,13 +21091,23 @@ public sealed partial class DocumentView : Control
         // insert and leaves the selection permanently deleted.
         if (_cellCaret is { } cc)
         {
+            var bus = _bus;
+            var witness = CaptureCellCaretWitness();
             var ownsCellUndoGroup = !_bus.IsUndoGroupOpen;
             if (ownsCellUndoGroup)
-                _bus.BeginUndoGroup();
+                bus.BeginUndoGroup();
             try
             {
                 if (DeleteCellSelection(cc, beginUndoGroup: false))
-                    cc = _cellCaret!.Value;
+                {
+                    if (!IsCellPlacementCurrent(witness) || _cellCaret is not { } collapsed)
+                    {
+                        if (ownsCellUndoGroup) bus.AbortUndoGroup();
+                        return;
+                    }
+                    cc = collapsed;
+                    witness = CaptureCellCaretWitness();
+                }
                 var para = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
                 if (para == null || !IsEditable(para))
                 {
@@ -20840,7 +21115,7 @@ public sealed partial class DocumentView : Control
                     // DeleteCellSelection has already applied into this group, so abandoning it
                     // strands the deletion with no way to undo it.
                     if (ownsCellUndoGroup)
-                        _bus.RollbackUndoGroup();
+                        bus.RollbackUndoGroup();
                     return;
                 }
                 var offset = cc.Offset;
@@ -20849,19 +21124,24 @@ public sealed partial class DocumentView : Control
                 SetRuns(first, chars.Take(offset).ToList());
                 var second = new Paragraph { Formatting = para.Formatting };
                 SetRuns(second, chars.Skip(offset).ToList());
-                _bus.Execute(new SpliceCellParagraphsCommand(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, 1, [first, second]));
+                SpliceCellParagraphs(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx, 1, [first, second]);
+                if (!IsCellCaretWitnessCurrent(witness))
+                {
+                    if (ownsCellUndoGroup) bus.AbortUndoGroup();
+                    return;
+                }
                 // Move caret to start of the new second paragraph.
                 _cellCaret = cc with { ParaIdx = cc.ParaIdx + 1, Offset = 0 };
                 _cellAnchor = _cellCaret;
                 _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx + 1, 0));
                 _selectionAnchor = _caret;
                 if (ownsCellUndoGroup)
-                    _bus.CommitUndoGroup("Insert paragraph break");
+                    bus.CommitUndoGroup("Insert paragraph break");
             }
             catch
             {
-                if (ownsCellUndoGroup)
-                    _bus.AbortUndoGroup();
+                if (ownsCellUndoGroup && bus.IsUndoGroupOpen)
+                    bus.AbortUndoGroup();
                 throw;
             }
             return;
@@ -20968,6 +21248,7 @@ public sealed partial class DocumentView : Control
     // AV-TBL: merge the current cell paragraph with the previous one (Backspace at start of para).
     private void CellMergeWithPreviousParagraph((int TableBlock, int Row, int Col, int ParaIdx, int Offset) cc)
     {
+        var witness = CaptureCellCaretWitness();
         var prevParaIdx = cc.ParaIdx - 1;
         var prevPara = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, prevParaIdx);
         var curPara = GetCellParagraph(cc.TableBlock, cc.Row, cc.Col, cc.ParaIdx);
@@ -20978,7 +21259,9 @@ public sealed partial class DocumentView : Control
         var mergedCells = ParaCells(prevPara);
         mergedCells.AddRange(ParaCells(curPara));
         SetRuns(merged, mergedCells);
-        _bus.Execute(new SpliceCellParagraphsCommand(cc.TableBlock, cc.Row, cc.Col, prevParaIdx, 2, [merged]));
+        SpliceCellParagraphs(cc.TableBlock, cc.Row, cc.Col, prevParaIdx, 2, [merged]);
+        if (!IsCellCaretWitnessCurrent(witness))
+            return;
         _cellCaret = cc with { ParaIdx = prevParaIdx, Offset = prevLen };
         _cellAnchor = _cellCaret;
         _caret = new DocPosition(cc.TableBlock, FindCellGlyphOffset(cc.TableBlock, cc.Row, cc.Col, prevParaIdx, prevLen));
@@ -21057,6 +21340,8 @@ public sealed partial class DocumentView : Control
 
         if (_doc.Blocks[cc.TableBlock] is not Table table)
             return false;
+        var witness = CaptureCellCaretWitness();
+        var bus = _bus;
 
         var start = anchor;
         var end = cc;
@@ -21082,11 +21367,21 @@ public sealed partial class DocumentView : Control
         finally
         {
             if (ownsUndoGroup)
-                _bus.CommitUndoGroup("Delete table selection");
+            {
+                if (IsCellCaretWitnessCurrent(witness))
+                    bus.CommitUndoGroup("Delete table selection");
+                else
+                    bus.AbortUndoGroup();
+            }
         }
 
         if (!handled)
             return false;
+        // A synchronous change listener may replace the table or load a document.
+        // The deletion was handled, but its old address must not be used again.
+        if (!IsCellCaretWitnessCurrent(witness)
+            || !ReferenceEquals(CellAt(start.TableBlock, first.Row, first.Col), first.Cell))
+            return true;
 
         var collapsedParaIndex = ReferenceEquals(first.Cell, last.Cell) ? start.ParaIdx : 0;
         var collapsedOffset = ReferenceEquals(first.Cell, last.Cell)
@@ -21131,25 +21426,46 @@ public sealed partial class DocumentView : Control
         if (targets.Count == 0)
             return false;
 
+        var bus = _bus;
+        var document = _doc;
+        bool IsCurrent() => ReferenceEquals(_bus, bus) && ReferenceEquals(_doc, document)
+            && IsCellBlockTableCurrent && selection.TableBlock < _doc.Blocks.Count
+            && ReferenceEquals(_doc.Blocks[selection.TableBlock], table);
         var ownsUndoGroup = beginUndoGroup && !_bus.IsUndoGroupOpen;
         if (ownsUndoGroup)
-            _bus.BeginUndoGroup();
+            bus.BeginUndoGroup();
         try
         {
             foreach (var target in targets)
+            {
+                if (!IsCurrent() || !ReferenceEquals(CellAt(target.TableBlock, target.Row, target.Col), target.Cell))
+                    return false;
                 DeleteWholeCell(target);
+            }
         }
         finally
         {
             if (ownsUndoGroup)
-                _bus.CommitUndoGroup("Delete table block");
+            {
+                if (IsCurrent() && targets.All(t => ReferenceEquals(CellAt(t.TableBlock, t.Row, t.Col), t.Cell)))
+                    bus.CommitUndoGroup("Delete table block");
+                else
+                    bus.AbortUndoGroup();
+            }
         }
 
+        if (!IsCurrent() || targets.Any(t => !ReferenceEquals(CellAt(t.TableBlock, t.Row, t.Col), t.Cell)))
+            return false;
         _cellBlockAnchor = null;
         _cellBlockFocus = null;
         var caretEntry = CanonicalCellEntry(table, selection.TableBlock, selection.MinRow, selection.MinCol);
         if (caretEntry is { } entry)
+        {
+            var expectedVersion = _cellPlacementVersion + 1;
             PlaceCaretInCell(selection.TableBlock, entry.Row, entry.Col, 0, 0);
+            return _cellPlacementVersion == expectedVersion && ReferenceEquals(_cellCaretCell, entry.Cell)
+                && _cellCaret is not null;
+        }
         else
             ClampCaret();
         return true;
@@ -21172,8 +21488,11 @@ public sealed partial class DocumentView : Control
 
         if (TrackChangesEnabled)
         {
+            var witness = CaptureCellCaretWitness();
             for (var paraIndex = startParaIndex; paraIndex <= endParaIndex; paraIndex++)
             {
+                if (!IsCellCaretWitnessCurrent(witness))
+                    return true;
                 var para = cell.Paragraphs[paraIndex];
                 var cells = ParaCells(para);
                 var lo = paraIndex == startParaIndex ? startOffset : 0;
@@ -21197,13 +21516,13 @@ public sealed partial class DocumentView : Control
         mergedCells.AddRange(ParaCells(endPara).Skip(endOffset));
         var merged = ParagraphWithFormatting(startPara);
         SetRuns(merged, mergedCells);
-        _bus.Execute(new SpliceCellParagraphsCommand(
+        SpliceCellParagraphs(
             entry.TableBlock,
             entry.Row,
             entry.Col,
             startParaIndex,
             endParaIndex - startParaIndex + 1,
-            [merged]));
+            [merged]);
         return true;
     }
 
@@ -21226,8 +21545,15 @@ public sealed partial class DocumentView : Control
         if (lastSelectedIndex < startIndex)
             return false;
 
+        var witness = CaptureCellCaretWitness();
         for (var index = startIndex; index <= lastSelectedIndex; index++)
+        {
+            var entry = entries[index];
+            if (!IsCellCaretWitnessCurrent(witness)
+                || !ReferenceEquals(CellAt(entry.TableBlock, entry.Row, entry.Col), entry.Cell))
+                return true;
             DeleteWholeCell(entries[index]);
+        }
         return true;
     }
 
@@ -21253,12 +21579,19 @@ public sealed partial class DocumentView : Control
         if (TrackChangesEnabled)
         {
             var mutated = false;
+            var bus = _bus;
+            var document = _doc;
             for (var paraIndex = 0; paraIndex < entry.Cell.Paragraphs.Count; paraIndex++)
+            {
+                if (!ReferenceEquals(_bus, bus) || !ReferenceEquals(_doc, document)
+                    || !ReferenceEquals(CellAt(entry.TableBlock, entry.Row, entry.Col), entry.Cell))
+                    break;
                 mutated |= DeleteCellCharactersAsRevision(
                     entry,
                     paraIndex,
                     0,
                     ParaLength(entry.Cell, paraIndex));
+            }
             return mutated;
         }
 
@@ -21267,8 +21600,8 @@ public sealed partial class DocumentView : Control
 
         var first = entry.Cell.Paragraphs[0];
         var empty = ParagraphWithFormatting(first);
-        _bus.Execute(new SpliceCellParagraphsCommand(
-            entry.TableBlock, entry.Row, entry.Col, 0, entry.Cell.Paragraphs.Count, [empty]));
+        SpliceCellParagraphs(
+            entry.TableBlock, entry.Row, entry.Col, 0, entry.Cell.Paragraphs.Count, [empty]);
         return true;
     }
 
@@ -22799,7 +23132,8 @@ public sealed partial class DocumentView : Control
 
         var delimiter = paragraph.PlainText.Contains('\t', StringComparison.Ordinal) ? '\t' : ',';
         _editingSession.ConvertParagraphsToTable([block], delimiter, showBorders: true);
-        _cellCaret = (block, 0, 0, 0, 0);
+        PrepareCellCaretPlacement();
+        StoreCellCaret((block, 0, 0, 0, 0));
         _hfCaret = null;
         _selectionAnchor = _caret = new DocPosition(block, 0);
         InvalidateLayoutAndVisual();
@@ -22817,7 +23151,8 @@ public sealed partial class DocumentView : Control
         var first = _editingSession.ConvertParagraphsToTable(indices, delimiter, showBorders: true);
         if (first < 0)
             return;
-        _cellCaret = (first, 0, 0, 0, 0);
+        PrepareCellCaretPlacement();
+        StoreCellCaret((first, 0, 0, 0, 0));
         _hfCaret = null;
         _selectionAnchor = _caret = new DocPosition(first, 0);
         InvalidateLayoutAndVisual();
@@ -24262,14 +24597,17 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return;
 
-        _bus.BeginUndoGroup();
+        var bus = _bus;
+        var ownsUndoGroup = !bus.IsUndoGroupOpen;
+        if (ownsUndoGroup)
+            bus.BeginUndoGroup();
         try
         {
             if (_shapeCaret is not null)
             {
                 if (!InsertShapeFieldRun(run))
                 {
-                    _bus.AbortUndoGroup();
+                    if (ownsUndoGroup) bus.AbortUndoGroup();
                     return;
                 }
             }
@@ -24277,14 +24615,21 @@ public sealed partial class DocumentView : Control
             {
                 if (!HfInsertFieldRun(run))
                 {
-                    _bus.AbortUndoGroup();
+                    if (ownsUndoGroup) bus.AbortUndoGroup();
                     return;
                 }
             }
             else if (_cellCaret is { } cellCaret)
             {
+                var witness = CaptureCellCaretWitness();
                 DeleteCellSelection(cellCaret);
-                cellCaret = _cellCaret!.Value;
+                if (!IsCellPlacementCurrent(witness) || _cellCaret is not { } collapsed)
+                {
+                    if (ownsUndoGroup) bus.AbortUndoGroup();
+                    return;
+                }
+                cellCaret = collapsed;
+                witness = CaptureCellCaretWitness();
                 var paragraph = GetCellParagraph(
                     cellCaret.TableBlock,
                     cellCaret.Row,
@@ -24295,18 +24640,23 @@ public sealed partial class DocumentView : Control
                     // AV-UNDOGROUP: DeleteCellSelection() above may already have applied a
                     // delete into this still-open undo group. Roll it back rather than
                     // abandoning it, or the deletion survives with no way to undo it.
-                    _bus.RollbackUndoGroup();
+                    if (ownsUndoGroup) bus.RollbackUndoGroup();
                     return;
                 }
 
                 var offset = cellCaret.Offset;
                 var effectiveOffset = offset;
-                _bus.Execute(new ReplaceCellParagraphRunsCommand(
+                bus.Execute(new ReplaceCellParagraphRunsCommand(
                     cellCaret.TableBlock,
                     cellCaret.Row,
                     cellCaret.Col,
                     cellCaret.ParaIdx,
                     p => effectiveOffset = RevisionEditPlanner.InsertRunAtOffset(p, offset, run)));
+                if (!IsCellCaretWitnessCurrent(witness))
+                {
+                    if (ownsUndoGroup) bus.AbortUndoGroup();
+                    return;
+                }
                 _cellCaret = cellCaret with { Offset = effectiveOffset + run.Text.Length };
                 _cellAnchor = _cellCaret;
             }
@@ -24319,7 +24669,7 @@ public sealed partial class DocumentView : Control
                     // AV-UNDOGROUP: DeleteSelection() above may already have applied a delete
                     // into this still-open undo group. Roll it back rather than abandoning it,
                     // or the deletion survives with no way to undo it as one step.
-                    _bus.RollbackUndoGroup();
+                    if (ownsUndoGroup) bus.RollbackUndoGroup();
                     return;
                 }
 
@@ -24333,13 +24683,15 @@ public sealed partial class DocumentView : Control
                 _selectionAnchor = _caret;
             }
 
-            _bus.CommitUndoGroup("Insert Field");
+            if (ownsUndoGroup)
+                bus.CommitUndoGroup("Insert Field");
             InvalidateVisual();
             Focus();
         }
         catch
         {
-            _bus.AbortUndoGroup();
+            if (ownsUndoGroup && bus.IsUndoGroupOpen)
+                bus.AbortUndoGroup();
             throw;
         }
     }
@@ -25567,6 +25919,8 @@ public sealed partial class DocumentView : Control
 
     private (Paragraph Paragraph, int Offset)? PrimaryFormattingProbeTarget()
     {
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph)
+            return (nestedParagraph, nested.Offset);
         if (_shapeCaret is { } shapeCaret
             && TryGetShapeTextTarget(
                 shapeCaret.BlockIndex,
@@ -25668,6 +26022,14 @@ public sealed partial class DocumentView : Control
     private IReadOnlyList<DocumentFormattingTextRange> SelectionFormattingRanges()
     {
         var ranges = new List<DocumentFormattingTextRange>();
+
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } nestedParagraph
+            && _nestedAnchor != nested.Offset)
+        {
+            ranges.Add(new DocumentFormattingTextRange(nestedParagraph,
+                Math.Min(_nestedAnchor, nested.Offset), Math.Max(_nestedAnchor, nested.Offset), false));
+            return ranges;
+        }
 
         if (CurrentShapeTextSelection is { } shapeSelection
             && _shapeCaret is { } shapeCaret
@@ -25825,6 +26187,8 @@ public sealed partial class DocumentView : Control
     {
         get
         {
+            if (_nestedCaret is not null)
+                return NestedSelectedText();
             if (_hfCaret is not null)
                 return HeaderFooterSelectedText();
             if (HasCellTextSelection())
@@ -25883,6 +26247,14 @@ public sealed partial class DocumentView : Control
         if (IsEditingLocked)
             return false;
 
+        if (_nestedCaret is { } nested)
+        {
+            if (_nestedAnchor == nested.Offset)
+                return false;
+            EditNestedText(string.Empty, delete: true);
+            return true;
+        }
+
         if (_hfCaret is not null)
             return TryDeleteHfSelection();
 
@@ -25894,6 +26266,13 @@ public sealed partial class DocumentView : Control
 
     public void SelectAllText()
     {
+        if (_nestedCaret is { } nested && ResolveNestedParagraph(nested) is { } paragraph)
+        {
+            _nestedAnchor = 0;
+            _nestedCaret = nested with { Offset = paragraph.PlainText.Length };
+            InvalidateVisual();
+            return;
+        }
         if (_hfCaret is not null)
         {
             SelectAllHeaderFooterText();
@@ -25926,6 +26305,7 @@ public sealed partial class DocumentView : Control
         if (source is null
             || source.Blocks.Count == 0
             || IsEditingLocked
+            || _nestedCaret is not null
             || _hfCaret is not null
             || _cellCaret is not null
             || CurrentParagraph() is not { } paragraph
@@ -25999,7 +26379,7 @@ public sealed partial class DocumentView : Control
             return false;
 
         var plan = _editingSession.Interaction.PlanPasteText(clipboardText, kind);
-        if (!plan.HasText)
+        if (!plan.HasText || _nestedCaret is not null && plan.Lines.Count > 1)
             return false;
 
         _bus.BeginUndoGroup();
@@ -26206,6 +26586,8 @@ public sealed partial class DocumentView : Control
 
     private void ApplyRunFormatting(Func<RunFormatting, RunFormatting> transform)
     {
+        if (ApplyNestedFormatting(transform))
+            return;
         if (CurrentShapeTextSelection is not null)
         {
             ApplyShapeTextFormatting(transform);
@@ -26230,6 +26612,8 @@ public sealed partial class DocumentView : Control
 
     private void ToggleRunFlag(Func<RunFormatting, bool> get, Func<RunFormatting, bool, RunFormatting> set)
     {
+        if (ToggleNestedFormatting(get, set))
+            return;
         if (CurrentShapeTextSelection is { } shapeSelection)
         {
             if (_shapeCaret is not { } shapeCaret
@@ -26377,12 +26761,13 @@ public sealed partial class DocumentView : Control
 
         if (navigation.TableCaret is { } tableCaret)
         {
-            _cellCaret = (
+            PrepareCellCaretPlacement();
+            StoreCellCaret((
                 tableCaret.TableBlockIndex,
                 tableCaret.RowIndex,
                 tableCaret.GridColumnIndex,
                 tableCaret.ParagraphIndex,
-                tableCaret.Offset);
+                tableCaret.Offset));
             _caret = new DocPosition(
                 tableCaret.TableBlockIndex,
                 FindCellGlyphOffset(
@@ -26495,7 +26880,8 @@ public sealed partial class DocumentView : Control
             // Find the PlacedChar that matches the target cell address+offset so we can use its
             // PlacedChar.Offset as _caret.Offset (needed for TryGetCaretRect lookup).
             var matchingGlyphOffset = FindCellGlyphOffset(b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
-            _cellCaret = (b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset);
+            PrepareCellCaretPlacement();
+            StoreCellCaret((b.Block, b.CellRow, b.CellCol, b.CellParaIdx, cellOffset));
             pos = new DocPosition(b.Block, matchingGlyphOffset);
             return true;
         }
@@ -29262,6 +29648,13 @@ public sealed partial class DocumentView : Control
             return;
         }
 
+        if (sd.LayoutGeometry is { Nodes.Count: > 0 } cycleGeometry
+            && TryGetSmartArtCycleTarget(sd.LayoutId, cycleGeometry.Kind, rect, out var cycleTarget))
+        {
+            DrawSmartArtLayoutGeometry(context, sd, cycleGeometry, cycleTarget);
+            return;
+        }
+
         // Frame.
         context.FillRectangle(ChartFrameFill, rect);
         context.DrawRectangle(null, ChartFramePen, rect);
@@ -29332,6 +29725,23 @@ public sealed partial class DocumentView : Control
                 }
             }
         }
+    }
+
+    // Match the native cycle canvas used by the desktop renderer. The generic fallback's
+    // caption and frame would consume space needed by the circular node layout.
+    internal static bool TryGetSmartArtCycleTarget(
+        string? layoutId, SmartArtLayoutGeometryKind kind, Rect bounds, out Rect target)
+    {
+        target = default;
+        if (!string.Equals(layoutId, "cycle1", StringComparison.OrdinalIgnoreCase)
+            || kind != SmartArtLayoutGeometryKind.Cycle
+            || bounds.Width <= 0 || bounds.Height <= 0)
+            return false;
+
+        var inset = Math.Min(6, Math.Min(bounds.Width, bounds.Height) / 4);
+        target = new Rect(bounds.X + inset, bounds.Y + inset,
+            bounds.Width - 2 * inset, bounds.Height - 2 * inset);
+        return true;
     }
 
     private void DrawSmartArtLayoutGeometry(

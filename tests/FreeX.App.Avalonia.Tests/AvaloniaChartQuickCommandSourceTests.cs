@@ -29,13 +29,15 @@ public sealed class AvaloniaChartQuickCommandSourceTests
         source.Should().NotContain("ChartQuickCommandPlanner.CanApply(");
         source.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
-        workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command)");
+        workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex)");
+        source.Should().Contain("GetSelectedChartElement(chart)");
+        source.Should().Contain("!ChartQuickCommandPlanner.IsSeriesIndexInRange(chart, element.SeriesIndex)");
+        source.Should().Contain("ChartWorkflowTargetPolicy.SelectedOrFirst, command, element.SeriesIndex");
         source.Should().Contain("ChartWorkflowUnsupportedStatus(ChartWorkflowCommandCatalog.ComboChart)");
         source.Should().Contain("ChartWorkflowUnsupportedStatus(ChartWorkflowCommandCatalog.FormatDataSeries)");
         source.Should().Contain("ChartQuickUnsupportedStatus(command)");
 
         source.Should().NotContain("ChartQuickFormatCycler.");
-        source.Should().NotContain("ChartTypeSupport.GetDataSeriesCount");
         source.Should().NotContain("UiText.Get(\"ChartLoc_ComboChartsNeed\")");
         source.Should().NotContain("UiText.Get(\"ChartLoc_NoDataSeriesToFormat\")");
         source.Should().NotContain("UiText.Get(\"ChartLoc_MarkersAvailableOn\")");

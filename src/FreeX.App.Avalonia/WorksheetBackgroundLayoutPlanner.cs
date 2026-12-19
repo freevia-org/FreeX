@@ -12,9 +12,9 @@ internal static class WorksheetBackgroundLayoutPlanner
         Sections(metrics.Select(m => (m.Row, Math.Max(2, m.Height))).ToArray(),
             row => RowOffset(sheet, row));
 
-    internal static IReadOnlyList<Section> Columns(Sheet sheet, IReadOnlyList<ColMetric> metrics) =>
+    internal static IReadOnlyList<Section> Columns(Sheet sheet, IReadOnlyList<ColMetric> metrics, double columnScale = 1) =>
         Sections(metrics.Select(m => (m.Col, Math.Max(2, m.Width))).ToArray(),
-            col => ColumnOffset(sheet, col));
+            col => ColumnOffset(sheet, col) * columnScale);
 
     private static IReadOnlyList<Section> Sections((uint Index, double Size)[] metrics, Func<uint, double> offset)
     {

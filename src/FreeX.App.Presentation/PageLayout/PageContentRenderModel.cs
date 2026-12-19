@@ -99,6 +99,7 @@ public sealed record PageCellBlock(
     /// </summary>
     public PrintedCellTextLayout? TextLayout { get; init; }
     public PrintedRichCellTextLayout? RichTextLayout { get; init; }
+    public IReadOnlyList<PrintedCellTextDecoration> AccountingUnderlines { get; init; } = [];
 }
 
 /// <summary>A resolved border along one constituent cell of a merged range.</summary>

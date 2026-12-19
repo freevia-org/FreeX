@@ -7366,7 +7366,7 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Sätted</value>
+    <value>Sätted</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Kas saata selle testija järgu krahhiaruanded?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Tühjenda</value>
+    <value>Tühjenda</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Valige lahtrist...</value>
+    <value>Valige lahtrist...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

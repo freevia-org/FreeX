@@ -8,6 +8,55 @@ public static class ChartDataTableLayoutPlanner
     private const double AxisTickLength = 4;
     private const double DataTableAxisGap = 4;
 
+    public sealed record ColumnLayout(double FontSize, IReadOnlyList<double> Widths);
+
+    /// <summary>Fits table text and allocates columns using their measured contents.</summary>
+    public static ColumnLayout PlanColumns(
+        IReadOnlyList<IReadOnlyList<string>> rows,
+        IReadOnlyDictionary<int, int> legendKeys,
+        double width,
+        double fontSize,
+        ITextMeasurer measurer,
+        string? fontFamily = null)
+    {
+        var count = Math.Max(1, rows.Count == 0 ? 0 : rows.Max(row => row.Count));
+        var textWidths = new double[count];
+        var padding = new double[count];
+        for (var column = 0; column < count; column++)
+        {
+            padding[column] = 10 + (legendKeys.ContainsKey(column) ? 12 : 0);
+            for (var row = 0; row < rows.Count; row++)
+            {
+                if (column >= rows[row].Count)
+                    continue;
+                var label = ChartDataTableLegendKeyPlanner.GetLabel(rows[row][column], row == 0 && legendKeys.ContainsKey(column));
+                textWidths[column] = Math.Max(textWidths[column], measurer.Measure(label, fontFamily, fontSize, false, false).Width);
+            }
+        }
+
+        double Preferred(int column, double size) => Math.Max(28, textWidths[column] * size / fontSize + padding[column]);
+        double Total(double size) => Enumerable.Range(0, count).Sum(column => Preferred(column, size));
+        var fitted = fontSize;
+        if (Total(fitted) > width)
+        {
+            var low = Math.Min(5, fontSize);
+            var high = fontSize;
+            for (var iteration = 0; iteration < 16; iteration++)
+            {
+                var middle = (low + high) / 2;
+                if (Total(middle) <= width)
+                    low = middle;
+                else
+                    high = middle;
+            }
+            fitted = low;
+        }
+
+        var preferred = Enumerable.Range(0, count).Select(column => Preferred(column, fitted)).ToArray();
+        var total = preferred.Sum();
+        return new ColumnLayout(fitted, preferred.Select(value => value * Math.Max(0, width) / total).ToArray());
+    }
+
     public static double ResolveBottomAxisGutter(
         ChartModel chart,
         ChartLayout layout,

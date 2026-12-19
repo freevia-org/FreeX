@@ -126,7 +126,7 @@ public sealed class ChartCommandSourceTests
         chartSource.Should().NotContain("ChartQuickCommandPlanner.Plan(");
         commandExecutionSource.Should().Contain("ChartCommandWorkflowPlanner.PlanQuickCommand(");
         workflowSource.Should().Contain("ChartQuickCommandPlanner.CanApply(chart, command.Command)");
-        workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command)");
+        workflowSource.Should().Contain("ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex)");
         chartSource.Should().NotContain("ChartQuickFormatCycler.");
         chartSource.Should().NotContain("ChartOptionCycler.GetNextSecondaryAxisSeries(");
         chartSource.Should().NotContain("IndexOfSeriesFormat");
@@ -156,8 +156,8 @@ public sealed class ChartCommandSourceTests
         quickPlannerSource.Should().Contain("ChartQuickFormatCycler.NextLegendBorderThickness(");
         quickPlannerSource.Should().Contain("ChartQuickFormatCycler.NextTrendlineThickness(");
         quickPlannerSource.Should().Contain("ChartQuickFormatCycler.NextComboLineSeries(chart)");
-        quickPlannerSource.Should().Contain("ChartQuickFormatCycler.ReadFirstSeriesFormat(chart)");
-        quickPlannerSource.Should().Contain("ChartQuickFormatCycler.MergeFirstSeriesFormat(chart, updated)");
+        quickPlannerSource.Should().Contain("ChartQuickFormatCycler.ReadSeriesFormat(chart, seriesIndex)");
+        quickPlannerSource.Should().Contain("ChartQuickFormatCycler.MergeSeriesFormat(chart, updated)");
         quickPlannerSource.Should().Contain("ChartQuickFormatCycler.NextSeriesDash(");
         quickPlannerSource.Should().Contain("ChartQuickFormatCycler.NextMarkerSize(");
         quickPlannerSource.Should().Contain("ChartOptionCycler.GetNextSecondaryAxisSeries(");

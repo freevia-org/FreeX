@@ -365,6 +365,8 @@ public sealed class ReplaceTableCellParagraphRunsCommand(
     Action<Paragraph> rebuild) : IDocumentCommand
 {
     private List<Run>? _previous;
+    private List<BookmarkBoundary>? _previousBookmarkBoundaries;
+    private List<string>? _previousBookmarkNames;
     private DropCapLayoutIntent? _previousDropCap;
 
     public string Label => "Edit table cell";
@@ -375,6 +377,8 @@ public sealed class ReplaceTableCellParagraphRunsCommand(
             return;
 
         _previous = [.. paragraph.Runs];
+        _previousBookmarkBoundaries = [.. paragraph.BookmarkBoundaries];
+        _previousBookmarkNames = [.. paragraph.BookmarkNames];
         _previousDropCap = paragraph.DropCap;
         rebuild(paragraph);
     }
@@ -386,6 +390,10 @@ public sealed class ReplaceTableCellParagraphRunsCommand(
 
         paragraph.Runs.Clear();
         paragraph.Runs.AddRange(_previous);
+        paragraph.BookmarkBoundaries.Clear();
+        paragraph.BookmarkBoundaries.AddRange(_previousBookmarkBoundaries ?? []);
+        paragraph.BookmarkNames.Clear();
+        paragraph.BookmarkNames.AddRange(_previousBookmarkNames ?? []);
         paragraph.DropCap = _previousDropCap;
     }
 

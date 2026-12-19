@@ -174,7 +174,9 @@ public static class ChartCommandWorkflowPlanner
         Sheet? sheet,
         Guid? selectedChartId,
         ChartWorkflowTargetPolicy targetPolicy,
-        ChartQuickCommandDescriptor command)
+        ChartQuickCommandDescriptor command,
+        int seriesIndex = 0,
+        int pointIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(command);
         return PlanLayoutCommand(
@@ -182,9 +184,16 @@ public static class ChartCommandWorkflowPlanner
             sheet,
             selectedChartId,
             targetPolicy,
-            chart => ChartQuickCommandPlanner.Plan(chart, command.Command),
+            chart => ChartQuickCommandPlanner.Plan(chart, command.Command, seriesIndex, pointIndex),
             chart => ChartQuickCommandPlanner.CanApply(chart, command.Command));
     }
+
+    public static ChartLayoutCommandPlan PlanSecondaryAxisForSeries(
+        SheetId sheetId, Sheet? sheet, Guid? selectedChartId,
+        ChartWorkflowTargetPolicy targetPolicy, int seriesIndex) =>
+        PlanLayoutCommand(sheetId, sheet, selectedChartId, targetPolicy,
+            chart => ChartQuickCommandPlanner.PlanSecondaryAxisForSeries(chart, seriesIndex),
+            chart => ChartQuickCommandPlanner.CanApply(chart, ChartQuickCommand.SecondaryAxisSeries));
 
     public static SetChartLayoutCommand BuildLayoutCommand(
         SheetId sheetId,

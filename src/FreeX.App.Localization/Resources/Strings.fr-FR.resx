@@ -7370,7 +7370,7 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>Validation des données</value>&#xD;
   </data>
   <data name="DataValidation_Settings" xml:space="preserve">&#xD;
-    <value>_Paramètres</value>&#xD;
+    <value>Paramètres</value>&#xD;
   </data>
   <data name="DataValidation_ValidationCriteria" xml:space="preserve">&#xD;
     <value>Critères de validation</value>&#xD;
@@ -7526,10 +7526,10 @@ Envoyer des rapports d'erreur pour cette version de testeur?</value>&#xD;
     <value>_Formater...</value>&#xD;
   </data>
   <data name="FindReplace_Clear" xml:space="preserve">&#xD;
-    <value>_Effacer</value>&#xD;
+    <value>Effacer</value>&#xD;
   </data>
   <data name="FindReplace_ChooseFromCell" xml:space="preserve">&#xD;
-    <value>_Choisir parmi la cellule...</value>&#xD;
+    <value>Choisir parmi la cellule...</value>&#xD;
   </data>
   <data name="FindReplace_Replace" xml:space="preserve">&#xD;
     <value>_Remplacer</value>&#xD;

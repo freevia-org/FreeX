@@ -4267,7 +4267,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? UiText.Get(\"MainLoc_UnderlineFailed\"));");
         source.Should().Contain("enabled ? \"MainLoc_UnderlinedStatusFormat\" : \"MainLoc_RemovedUnderlineStatusFormat\",");
         source.Should().Contain("var textDecorations = BuildTextDecorations(style);");
-        source.Should().Contain("if (style.Underline || style.DoubleUnderline)");
+        source.Should().Contain("if (!style.AccountingUnderline && (style.Underline || style.DoubleUnderline))");
+        source.Should().Contain("AccountingUnderlineLayout.Plan(");
         source.Should().Contain("textBlock.TextDecorations = textDecorations;");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "ToggleUnderline", "WorkbookShortcutKey.U", "FreeKeyModifiers.Control");
         AssertWorkbookShortcutCatalogRoute(shortcutCatalogSource, "ToggleUnderline", "WorkbookShortcutKey.D4", "FreeKeyModifiers.Control");
@@ -4296,7 +4297,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("enabled ? \"MainLoc_DoubleUnderlinedStatusFormat\" : \"MainLoc_RemovedDoubleUnderlineStatusFormat\",");
         source.Should().Contain("var textDecorations = BuildTextDecorations(style);");
         source.Should().Contain("private const double DoubleUnderlineSecondStrokeOffset = 2;");
-        source.Should().Contain("if (style.Underline || style.DoubleUnderline)");
+        source.Should().Contain("if (!style.AccountingUnderline && (style.Underline || style.DoubleUnderline))");
+        source.Should().Contain("new LayoutRect(0, 0, cellWidth, cellHeight), style.DoubleUnderline, zoomFactor");
         source.Should().Contain("if (style.DoubleUnderline)");
         source.Should().Contain("Location = TextDecorationLocation.Underline,");
         source.Should().Contain("StrokeThickness = 1,");
@@ -4724,7 +4726,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("ShowEditIssue(result.ErrorMessage ?? UiText.Get(\"MainLoc_WrapTextFailed\"));");
         source.Should().Contain("enabled ? \"MainLoc_WrappedStatusFormat\" : \"MainLoc_UnwrappedStatusFormat\",");
         source.Should().Contain("var textWrapping = style?.WrapText == true ? TextWrapping.Wrap : TextWrapping.NoWrap;");
-        source.Should().Contain("var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap : textWrapping;");
+        source.Should().Contain("var effectiveTextWrapping = textRotation == 255 ? TextWrapping.NoWrap");
+        source.Should().Contain(": horizontalAlignment is CellHAlign.Justify or CellHAlign.Distributed ? TextWrapping.Wrap : textWrapping;");
         source.Should().Contain("TextWrapping = isFillAlign ? TextWrapping.NoWrap : effectiveTextWrapping,");
         source.Should().Contain("TextTrimming = TextTrimming.None,");
         source.Should().Contain("AddCellTextOverflowOverlayToGrid(");
@@ -4761,7 +4764,7 @@ public sealed class AvaloniaShellSourceTests
         // The indent insets from the side the text is anchored to: for a right-anchored (right-aligned
         // or RTL) cell the indent is added to the RIGHT margin, otherwise to the left.
         source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? 0 : scaledIndentPadding),");
-        source.Should().Contain("scaledHorizontalPadding + (isRightAnchored ? scaledIndentPadding : 0),");
+        source.Should().Contain("scaledHorizontalPadding + (isRightAnchored || horizontalAlignment == CellHAlign.Distributed ? scaledIndentPadding : 0),");
     }
 
     [Fact]
@@ -5511,7 +5514,8 @@ public sealed class AvaloniaShellSourceTests
         source.Should().Contain("internal sealed record FindOptionsControls(");
         source.Should().Contain("private sealed record GoToSpecialDialogResult(GoToSpecialKind Kind, GoToSpecialOptions Options);");
         source.Should().Contain("GoToDialogPlanner.BuildReferenceChoices(");
-        source.Should().Contain("GoToSpecialDialogPlanner.BuildChoices().ToArray()");
+        source.Should().Contain("GoToSpecialDialogPlanner.BuildChoices(new GoToSpecialDialogText(");
+        source.Should().Contain("UiText.Get(\"GoToSpecial_VisibleCellsOnly\")");
         source.Should().Contain("GoToSpecialDialogPlanner.BuildOptions(choice.Kind, GetValueTypes())");
         catalogSource.Should().Contain("new(NativeMenuItemId.Find, \"Find...\", NativeMenuGesture(WorkbookShortcutRoute.Find))");
         source.Should().Contain("_findMenuItem.Click += (_, _) => RunGuarded(ShowFindDialogAsync);");

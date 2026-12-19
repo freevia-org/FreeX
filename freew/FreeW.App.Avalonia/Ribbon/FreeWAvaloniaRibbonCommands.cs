@@ -1364,32 +1364,10 @@ internal static class FreeWAvaloniaRibbonCommands
             ToggleLastColumn: editor.ToggleTableLastColumn,
             ToggleBandedColumns: editor.ToggleTableBandedColumns,
             ToggleGridlines: () => editor.ViewTableGridlines = !editor.ViewTableGridlines,
-            SelectTable: () =>
-            {
-                if (editor.CellCaretInfo is not { } cell)
-                    return;
-                var (lastRow, lastGridColumn) = editor.GetTableBounds(cell.TableBlock);
-                editor.SetCellBlockSelection(cell.TableBlock, 0, 0, lastRow, lastGridColumn);
-            },
-            SelectRow: () =>
-            {
-                if (editor.CellCaretInfo is not { } cell)
-                    return;
-                var (_, lastGridColumn) = editor.GetTableBounds(cell.TableBlock);
-                editor.SetCellBlockSelection(cell.TableBlock, cell.Row, 0, cell.Row, lastGridColumn);
-            },
-            SelectColumn: () =>
-            {
-                if (editor.CellCaretInfo is not { } cell)
-                    return;
-                var (lastRow, _) = editor.GetTableBounds(cell.TableBlock);
-                editor.SetCellBlockSelection(cell.TableBlock, 0, cell.Col, lastRow, cell.Col);
-            },
-            SelectCell: () =>
-            {
-                if (editor.CellCaretInfo is { } cell)
-                    editor.SetCellBlockSelection(cell.TableBlock, cell.Row, cell.Col, cell.Row, cell.Col);
-            },
+            SelectTable: editor.SelectTable,
+            SelectRow: editor.SelectTableRow,
+            SelectColumn: editor.SelectTableColumn,
+            SelectCell: editor.SelectTableCell,
             InsertRowAbove: editor.InsertTableRowAbove,
             InsertRowBelow: editor.InsertTableRowBelow,
             InsertColumnLeft: editor.InsertTableColumnLeft,

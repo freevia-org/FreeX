@@ -7365,7 +7365,7 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Validazzjoni tad-data</value>
   </data>
   <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Settings</value>
+    <value>Settings</value>
   </data>
   <data name="DataValidation_ValidationCriteria" xml:space="preserve">
     <value>Kriterji ta' validazzjoni</value>
@@ -7521,10 +7521,10 @@ Ibgħat rapporti tal-ħabta għal din il-bini tat-tester?</value>
     <value>Iffor_mattja...</value>
   </data>
   <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Ċara</value>
+    <value>Ċara</value>
   </data>
   <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>Agħżel Miċ-Ċe_llula...</value>
+    <value>Agħżel Miċ-Ċellula...</value>
   </data>
   <data name="FindReplace_Replace" xml:space="preserve">
     <value>_Ibdel</value>

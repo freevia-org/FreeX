@@ -7366,7 +7366,7 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="DataValidation_Settings" xml:space="preserve">
-    <value>_Nustatymai</value>
+    <value>Nustatymai</value>
   </data>
 
 <data name="DataValidation_ValidationCriteria" xml:space="preserve">
@@ -7574,11 +7574,11 @@ Siųsti šios bandytojo versijos strigčių ataskaitas?</value>
   </data>
 
 <data name="FindReplace_Clear" xml:space="preserve">
-    <value>_Valyti</value>
+    <value>Valyti</value>
   </data>
 
 <data name="FindReplace_ChooseFromCell" xml:space="preserve">
-    <value>_Pasirinkite iš langelio...</value>
+    <value>Pasirinkite iš langelio...</value>
   </data>
 
 <data name="FindReplace_Replace" xml:space="preserve">

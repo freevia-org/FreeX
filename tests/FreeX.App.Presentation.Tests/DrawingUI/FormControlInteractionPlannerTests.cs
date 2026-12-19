@@ -87,6 +87,20 @@ public sealed class FormControlInteractionPlannerTests
     }
 
     [Theory]
+    [InlineData(21, 1, 0, 1)]
+    [InlineData(49, 2, 4, 5)]
+    [InlineData(50, 2, 4, 6)]
+    [InlineData(35, 0, 4, 0)]
+    public void PlanInteraction_ResolvesScaledAndScrolledListItems(double y, double scale, int firstIndex, int expected)
+    {
+        var control = new FormControlModel { Kind = FormControlKind.ListBox };
+        var plan = FormControlRenderPlanner.PlanInteraction(
+            control, Bounds, new LayoutPoint(20, y), Bounds.Width, scale, firstIndex);
+
+        plan.ListItemIndex.Should().Be(expected);
+    }
+
+    [Theory]
     [InlineData(FormControlKind.CheckBox, true)]
     [InlineData(FormControlKind.ListBox, true)]
     [InlineData(FormControlKind.GroupBox, false)]

@@ -402,6 +402,9 @@ public static class PrintPreviewInstructionBuilder
             else if (!string.IsNullOrEmpty(cell.Text))
                 instructions.Add(PrintPreviewPaintInstruction.TextRun(
                     cell.TextOrigin, cell.Bounds.Width, cell.Text, cell.Font, PageTextAlignment.Left));
+            foreach (var stroke in cell.AccountingUnderlines)
+                instructions.Add(PrintPreviewPaintInstruction.Line(new(stroke.X1, stroke.Y),
+                    new(stroke.X2, stroke.Y), cell.Font.Color, stroke.Thickness));
         }
 
         // 7b. Data Validation circles are a print-visible overlay above cell text and gridlines.
@@ -616,7 +619,8 @@ public static class PrintPreviewInstructionBuilder
         var colors = SparklineColumnColorPlanner.ResolveBarColors(model, values, series, negative,
             model.HighPointColor ?? SparklineDefaultHighColor, model.LowPointColor ?? SparklineDefaultLowColor,
             model.FirstPointColor ?? SparklineDefaultFirstColor, model.LastPointColor ?? SparklineDefaultLastColor);
-        var bars = SparklineLayoutEngine.CalculateColumnLayout(model, values, bounds, block.AxisScale.MaximumAbsolute);
+        var bars = SparklineLayoutEngine.CalculateColumnLayout(
+            model, values, bounds, block.AxisScale.MaximumAbsolute, block.DateAxisPositions);
         for (var i = 0; i < Math.Min(bars.Bars.Count, colors.Count); i++)
             instructions.Add(PrintPreviewPaintInstruction.Rectangle(bars.Bars[i].Rect, PresentationRgb.FromCellColor(colors[i])));
     }

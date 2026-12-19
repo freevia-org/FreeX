@@ -150,6 +150,33 @@ public static class QuickAnalysisHostOperationPlanner
 
     public static bool TryBuildTotalFormulaEdits(
         QuickAnalysisHostOperation operation,
+        Sheet sheet,
+        GridRange selection,
+        out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
+    {
+        var description = QuickAnalysisSelectionReader.Describe(sheet, selection);
+        if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var data))
+        {
+            edits = [];
+            return false;
+        }
+
+        if (operation.TotalFormulaKind == QuickAnalysisTotalFormulaKind.Aggregate &&
+            operation.Route.TotalOrientation == QuickAnalysisTotalOrientation.Row &&
+            !string.IsNullOrWhiteSpace(operation.TotalFunction))
+        {
+            edits = selection.End.Row >= CellAddress.MaxRow
+                ? []
+                : QuickAnalysisTotalsPlanner.BuildAggregateEdits(data, operation.TotalFunction,
+                    operation.Route.TotalOrientation, selection.End.Row + 1);
+            return edits.Count > 0;
+        }
+
+        return TryBuildTotalFormulaEdits(operation, data, out edits);
+    }
+
+    public static bool TryBuildTotalFormulaEdits(
+        QuickAnalysisHostOperation operation,
         GridRange range,
         out IReadOnlyList<(CellAddress Address, Cell NewCell)> edits)
     {
@@ -190,6 +217,11 @@ public static class QuickAnalysisHostOperationPlanner
         }
 
         var description = QuickAnalysisSelectionReader.Describe(sheet, range);
+        if (!QuickAnalysisSelectionReader.TryGetDataRange(description, out var dataRows))
+        {
+            commands = [];
+            return false;
+        }
         commands = QuickAnalysisSparklinePlanner.BuildCommands(
             sheet.Id,
             range,
@@ -197,7 +229,8 @@ public static class QuickAnalysisHostOperationPlanner
             sparklineKind,
             sheet.Sparklines,
             description.ColumnKinds,
-            allocatedGroupId);
+            allocatedGroupId,
+            dataRows);
         return commands.Count > 0;
     }
 }

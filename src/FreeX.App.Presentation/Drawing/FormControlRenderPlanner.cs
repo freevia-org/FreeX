@@ -106,7 +106,9 @@ public static class FormControlRenderPlanner
         FormControlModel control,
         LayoutRect rect,
         LayoutPoint position,
-        double spinnerButtonWidth)
+        double spinnerButtonWidth,
+        double listRowScale = 1,
+        int listFirstIndex = 0)
     {
         ArgumentNullException.ThrowIfNull(control);
 
@@ -116,8 +118,8 @@ public static class FormControlRenderPlanner
             FormControlKind.ScrollBar => PlanScrollBarGesture(rect, position),
             _ => FormControlGesture.Body,
         };
-        var listItemIndex = control.Kind == FormControlKind.ListBox
-            ? Math.Max(1, (int)Math.Floor((position.Y - rect.Top) / ListItemRowHeight) + 1)
+        var listItemIndex = control.Kind == FormControlKind.ListBox && double.IsFinite(listRowScale) && listRowScale > 0
+            ? Math.Max(0, listFirstIndex) + Math.Max(1, (int)Math.Floor((position.Y - rect.Top) / (ListItemRowHeight * listRowScale)) + 1)
             : 0;
         return new FormControlInteractionPlan(gesture, listItemIndex);
     }
@@ -188,10 +190,14 @@ public static class FormControlRenderPlanner
             new LayoutRect(rect.Left + 1, rect.Top + 7, Math.Max(1, rect.Width - 2), Math.Max(1, rect.Height - 8)),
             new LayoutRect(rect.Left, rect.Top, rect.Width, captionHeight));
 
-    public static IReadOnlyList<double> GetListRowSeparatorYCoordinates(LayoutRect rect)
+    public static IReadOnlyList<double> GetListRowSeparatorYCoordinates(LayoutRect rect, double scale = 1)
     {
+        if (!double.IsFinite(scale) || scale <= 0)
+            return [];
+
+        var rowHeight = ListItemRowHeight * scale;
         var separators = new List<double>();
-        for (var y = rect.Top + ListItemRowHeight; y < rect.Bottom - 1; y += ListItemRowHeight)
+        for (var y = rect.Top + rowHeight; y < rect.Bottom - 1; y += rowHeight)
             separators.Add(y);
         return separators;
     }
