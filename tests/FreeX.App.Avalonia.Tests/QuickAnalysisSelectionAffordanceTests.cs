@@ -77,6 +77,60 @@ public sealed class QuickAnalysisSelectionAffordanceTests
     }
 
     [Fact]
+    public async Task QuickAnalysisChartPreviewUsesLiveSelectionWithoutInsertingAChart()
+    {
+        await Session.Dispatch(async () =>
+        {
+            var window = new MainWindow([]);
+            window.Show();
+            try
+            {
+                var sheet = window.Session.ActiveSheet;
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 1), new TextValue("Quarter"));
+                sheet.SetCell(new CellAddress(sheet.Id, 1, 2), new TextValue("Sales"));
+                sheet.SetCell(new CellAddress(sheet.Id, 2, 1), new TextValue("Q1"));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 1), new TextValue("Q2"));
+                var value = new CellAddress(sheet.Id, 2, 2);
+                sheet.SetCell(value, new NumberValue(10));
+                sheet.SetCell(new CellAddress(sheet.Id, 3, 2), new NumberValue(20));
+                var range = new GridRange(new CellAddress(sheet.Id, 1, 1), new CellAddress(sheet.Id, 3, 2));
+                window.Session.SelectRange(range);
+                window.Session.UpdateViewportSize(881, 1440);
+                typeof(MainWindow).GetMethod("RefreshShell", BindingFlags.Instance | BindingFlags.NonPublic)!
+                    .Invoke(window, ["Ready"]);
+                Layout(window);
+                await DrainAsync();
+                var item = new QuickAnalysisShellSession().FindOpenItem(sheet, range,
+                    QuickAnalysisShellCapabilities.DialogBacked, "chart.clusteredcolumn");
+                item.Should().NotBeNull();
+                var show = typeof(MainWindow).GetMethod("ShowQuickAnalysisPreview", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                double[] BarHeights()
+                {
+                    show.Invoke(window, [item]);
+                    var layer = GetPrivateField<Canvas>(window, "_quickAnalysisPreviewLayer")!;
+                    var border = layer.Children.OfType<Border>().Single(b => b.Child is Viewbox);
+                    var chart = (Canvas)((Viewbox)border.Child!).Child!;
+                    chart.Children.OfType<TextBlock>().Select(t => t.Text).Should().Contain("Q1");
+                    return chart.Children.OfType<global::Avalonia.Controls.Shapes.Rectangle>()
+                        .Where(r => r.Fill is global::Avalonia.Media.ISolidColorBrush && r.Width > 2 && r.Height > 2)
+                        .Select(r => r.Height).Order().ToArray();
+                }
+                var before = BarHeights();
+                before.Should().NotBeEmpty();
+                sheet.SetCell(value, new NumberValue(18));
+                BarHeights().Should().NotEqual(before);
+                sheet.Charts.Should().BeEmpty();
+            }
+            finally
+            {
+                window.AllowCloseWithoutDirtyPromptForParityCapture();
+                window.Close();
+            }
+            return true;
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task SelectionEdgeQuickAnalysisButton_OpensMenuForSelectedData()
     {
         await Session.Dispatch(async () =>

@@ -11,6 +11,9 @@ This log tracks focused functionality and rendering checks of the Avalonia FreeX
 
 ## Executed checks
 
+- 2026-12-19: Quick Analysis chart previews render the selected worksheet data using the insertion chart defaults and Avalonia chart renderer. A focused UI check changes a selected value and verifies the preview geometry changes without inserting a chart. Quick Analysis selection and interaction checks passed 29/29. Native Windows comparison remains open. No WPF tests ran.
+
+
 - On 2026-12-19, the default Avalonia test project on macOS passed 4,052/4,052 at `0df7a6af2c`. The separately routed Avalonia capture projects passed 245/245 across Batches 2–8, including Skia pixel checks and dialog keyboard lifecycles. The default project excludes those routed checks. These results cover the repository's automated checks. Native Windows comparison and remaining feature walkthroughs are still open. No WPF tests ran.
 
 - 2026-12-19: Quick Access Toolbar reordering accepts Command+Up/Down on macOS and shares modifier handling with the Selection Pane. Focused Avalonia checks passed 9/9. Native shortcut interaction remains open. No WPF tests ran.
