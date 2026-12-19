@@ -11109,10 +11109,25 @@ public sealed partial class DocumentView : Control
                         _markers.Add((rect.Left + leftPad, ty, preservedMarker.Text, fmt));
                     }
 
+                    var lastLineEndX = rect.Left + leftPad + markerInset;
+                    var cellParagraphFormat = cellModel.Paragraphs.Count > pIdx
+                        ? ResolveParagraphFmt(cellModel.Paragraphs[pIdx]) : ParagraphFormatting.Default;
                     foreach (var line in paraLines)
                     {
                         var lineHeight = line.Height;
                         var tx = rect.Left + leftPad + markerInset;
+                        var bidi = line.AutomaticHyphenWidth == 0
+                            ? ShapeCellBidiLine(line.Items, fmt, cellParagraphFormat.Rtl) : null;
+                        if (bidi is not null)
+                        {
+                            var remaining = Math.Max(0, cellWidth - leftPad - paintMargins.RightPt * PxPerPoint
+                                - markerInset - bidi.Layout.WidthIncludingTrailingWhitespace);
+                            var alignment = cellParagraphFormat.Rtl && !cellParagraphFormat.AlignmentIsSet
+                                ? TextAlignment.Right : cellParagraphFormat.Alignment;
+                            tx += alignment == TextAlignment.Right ? remaining : alignment == TextAlignment.Center ? remaining / 2 : 0;
+                        }
+                        var lineOrigin = tx;
+                        var firstPlaced = _placed.Count;
                         foreach (var item in line.Items)
                         {
                             if (item.EmbeddedObject is { } embeddedObject)
@@ -11149,6 +11164,27 @@ public sealed partial class DocumentView : Control
                             tx += w;
                         }
 
+                        if (bidi is not null)
+                        {
+                            foreach (var element in bidi.Elements)
+                            {
+                                for (var k = 0; k < element.Length; k++)
+                                {
+                                    var index = firstPlaced + element.Start + k;
+                                    _placed[index] = _placed[index] with
+                                    {
+                                        X = lineOrigin + element.X, W = k == 0 ? element.Width : 0,
+                                        IsBidiGlyph = true, IsRightToLeft = element.Rtl,
+                                        BidiLayout = element.Start == 0 && k == 0 ? bidi.Layout : null,
+                                        BidiOriginOffset = -element.X
+                                    };
+                                }
+                            }
+                            var last = bidi.Elements[^1];
+                            tx = lineOrigin + (last.Rtl ? last.X : last.X + last.Width);
+                        }
+                        lastLineEndX = tx;
+
                         if (line.AutomaticHyphenWidth > 0)
                         {
                             _automaticHyphenGlyphs.Add(new AutomaticHyphenGlyph(
@@ -11173,8 +11209,7 @@ public sealed partial class DocumentView : Control
 
                     // BE1: sentinel at end of this paragraph (at the end of its last visual line).
                     CellWrappedLine? lastParaLine = paraLines.Count > 0 ? paraLines[^1] : null;
-                    var sentinelX = rect.Left + leftPad + markerInset
-                        + (lastParaLine.HasValue ? lastParaLine.Value.Items.Sum(item => item.Width) : 0);
+                    var sentinelX = lastLineEndX;
                     var sentinelY = lastParaLine.HasValue
                         ? ty - paragraphSpacing.After - lastParaLine.Value.Height
                         : contentTopY;
@@ -27224,8 +27259,14 @@ public sealed partial class DocumentView : Control
             // Clamp offset to paragraph length.
             var cellPara = GetCellParagraph(b.Block, b.CellRow, b.CellCol, b.CellParaIdx);
             var maxOffset = cellPara != null ? ParaCells(cellPara).Count : 0;
+            if (b.IsBidiGlyph && cellPara is not null)
+            {
+                var start = DocumentTextElements.Floor(cellPara.PlainText, b.CellParaOffset);
+                var trailing = b.IsRightToLeft ? point.X < b.X + b.W / 2 : point.X > b.X + b.W / 2;
+                cellOffset = trailing ? DocumentTextElements.Next(cellPara.PlainText, start) : start;
+            }
             cellOffset = Math.Clamp(cellOffset, 0, maxOffset);
-            if (cellPara is not null)
+            if (cellPara is not null && !b.IsBidiGlyph)
                 cellOffset = SnapHitTextElement(b, cellPara.PlainText, b.CellParaOffset, cellOffset, point);
 
             // Find the PlacedChar that matches the target cell address+offset so we can use its
