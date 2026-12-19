@@ -65,6 +65,8 @@ public sealed partial class SetChartLayoutCommand
         options.SecondaryAxisDisplayUnits?.Apply(chart, false, true);
         if (options.Title is not null)
             chart.Title = options.Title;
+        if (options.TitleOverlay is { } titleOverlay)
+            chart.TitleOverlay = titleOverlay;
         if (options.XAxisTitle is not null)
             chart.XAxisTitle = options.XAxisTitle;
         if (options.YAxisTitle is not null)
@@ -360,7 +362,15 @@ public sealed partial class SetChartLayoutCommand
         if (options.DataLabelSeparator is not null)
             chart.DataLabelSeparator = ValidEnumOrDefault(options.DataLabelSeparator.Value, ChartDataLabelSeparator.Comma);
         if (options.DataLabelNumberFormat is not null)
-            chart.DataLabelNumberFormat = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+        {
+            var format = ValidEnumOrDefault(options.DataLabelNumberFormat.Value, ChartDataLabelNumberFormat.General);
+            if (chart.DataLabelNumberFormat != format)
+            {
+                chart.DataLabelNumberFormatCode = null;
+                chart.DataLabelNumberFormatSourceLinked = false;
+            }
+            chart.DataLabelNumberFormat = format;
+        }
         if (options.ShowDataLabelCallouts is not null)
             chart.ShowDataLabelCallouts = options.ShowDataLabelCallouts.Value;
         if (options.DataLabelFillColor is not null)

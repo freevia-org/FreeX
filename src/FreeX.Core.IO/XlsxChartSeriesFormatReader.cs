@@ -251,22 +251,35 @@ internal static class XlsxChartSeriesFormatReader
 
             var spPr = dPt.Element(ChartNs + "spPr");
             var solidFill = spPr?.Element(DrawingNs + "solidFill");
-            if (solidFill is not null)
-            {
-                CellColor? fillColor = null;
-                WorkbookThemeColorReference? fillThemeColor = null;
-                var fillAlpha = XlsxDrawingColorReader.TryReadFillAlpha(solidFill, DrawingNs);
-                if (XlsxDrawingColorReader.TryReadThemeColorReference(solidFill, DrawingNs, out var themeColor))
-                    fillThemeColor = themeColor;
-                else if (XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
-                    fillColor = color;
+            CellColor? fillColor = null;
+            WorkbookThemeColorReference? fillThemeColor = null;
+            var fillAlpha = solidFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(solidFill, DrawingNs);
+            if (solidFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(solidFill, DrawingNs, out var themeColor))
+                fillThemeColor = themeColor;
+            else if (solidFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(solidFill, DrawingNs, out var color))
+                fillColor = color;
 
-                if (fillColor is not null || fillThemeColor is not null)
-                {
-                    chart.PointFillColors.RemoveAll(existing =>
-                        existing.SeriesIndex == seriesIndex && existing.PointIndex == pointIndex);
-                    chart.PointFillColors.Add(new ChartPointFillFormat(seriesIndex, pointIndex, fillColor, fillThemeColor, fillAlpha));
-                }
+            var line = spPr?.Element(DrawingNs + "ln");
+            var lineFill = line?.Element(DrawingNs + "solidFill");
+            var noLine = line?.Element(DrawingNs + "noFill") is not null;
+            CellColor? strokeColor = null;
+            WorkbookThemeColorReference? strokeTheme = null;
+            var strokeAlpha = lineFill is null ? null : XlsxDrawingColorReader.TryReadFillAlpha(lineFill, DrawingNs);
+            if (lineFill is not null && XlsxDrawingColorReader.TryReadThemeColorReference(lineFill, DrawingNs, out var lineTheme))
+                strokeTheme = lineTheme;
+            else if (lineFill is not null && XlsxDrawingColorReader.TryReadConcreteColor(lineFill, DrawingNs, out var lineColor))
+                strokeColor = lineColor;
+            double? strokeThickness = null;
+            if (int.TryParse(line?.Attribute("w")?.Value, NumberStyles.Integer, CultureInfo.InvariantCulture, out var emus))
+                strokeThickness = Math.Clamp(emus / (double)DrawingMlCoordinateUnits.EmuPerPoint, 0, 10);
+
+            if (fillColor is not null || fillThemeColor is not null || strokeColor is not null ||
+                strokeTheme is not null || strokeThickness is not null || noLine)
+            {
+                chart.PointFillColors.RemoveAll(existing =>
+                    existing.SeriesIndex == seriesIndex && existing.PointIndex == pointIndex);
+                chart.PointFillColors.Add(new ChartPointFillFormat(seriesIndex, pointIndex, fillColor, fillThemeColor,
+                    fillAlpha, strokeColor, strokeTheme, strokeThickness, strokeAlpha, noLine));
             }
 
             // R82-io-chart-series-5-3: a dPt's own <c:marker> (Format Data Point > Marker Options)

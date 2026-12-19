@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Text;
 using Avalonia.Threading;
 using FreeW.Core.Model;
 
@@ -272,16 +273,22 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
                     SupportsPause: true);
         }
 
-        var speechDispatcher = FindExecutable("spd-say");
+        return CreateUnixBackend(FindExecutable, RuntimeInformation.IsOSPlatform(OSPlatform.Linux));
+    }
+
+    internal static SpeechBackend? CreateUnixBackend(Func<string[], string?> findExecutable, bool supportsPause)
+    {
+        var speechDispatcher = findExecutable(["spd-say"]);
         if (speechDispatcher is not null)
             // spd-say waits for a separate speech-dispatcher daemon. Suspending this client does not
             // suspend the daemon's audio stream, so do not claim process-level pause parity here.
-            return new SpeechBackend(speechDispatcher, ["-w", text], SupportsPause: false);
+            // Pipe mode echoes stdin to stdout; discard that echo rather than exposing document text.
+            return new SpeechBackend(speechDispatcher, ["-w", "-e", "-P", "text"], WriteTextToStandardInput: true,
+                DiscardStandardOutput: true, DispatcherPipe: true);
 
-        var espeak = FindExecutable("espeak-ng", "espeak");
-        var supportsUnixPause = RuntimeInformation.IsOSPlatform(OSPlatform.Linux)
-            || RuntimeInformation.IsOSPlatform(OSPlatform.OSX);
-        return espeak is null ? null : new SpeechBackend(espeak, [text], SupportsPause: supportsUnixPause);
+        var espeak = findExecutable(["espeak-ng", "espeak"]);
+        return espeak is null ? null : new SpeechBackend(espeak, ["--stdin"],
+            WriteTextToStandardInput: true, SupportsPause: supportsPause);
     }
 
     private static string? FindExecutable(params string[] names)
@@ -307,7 +314,28 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
         string FileName,
         IReadOnlyList<string> Arguments,
         bool WriteTextToStandardInput = false,
-        bool SupportsPause = false);
+        bool SupportsPause = false,
+        bool DiscardStandardOutput = false,
+        bool DispatcherPipe = false);
+
+    internal static string FormatDispatcherPipeInput(string text)
+    {
+        // spd-say interprets lines beginning with !-! as dispatcher commands. Prefix every
+        // line and bound its UTF-8 size below the client's fixed input buffer.
+        var result = new StringBuilder();
+        using var reader = new StringReader(text);
+        while (reader.ReadLine() is { } line)
+        {
+            for (var start = 0; start < line.Length;)
+            {
+                var length = Math.Min(3000, line.Length - start);
+                if (start + length < line.Length && char.IsHighSurrogate(line[start + length - 1])) length--;
+                result.Append(' ').Append(line.AsSpan(start, length)).Append('\n');
+                start += length;
+            }
+        }
+        return result.ToString();
+    }
 
     internal interface ISpeechProcessRunner
     {
@@ -355,6 +383,7 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
                 UseShellExecute = false,
                 CreateNoWindow = true,
                 RedirectStandardInput = backend.WriteTextToStandardInput,
+                RedirectStandardOutput = backend.DiscardStandardOutput,
             };
             foreach (var argument in backend.Arguments)
                 startInfo.ArgumentList.Add(argument);
@@ -366,7 +395,7 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
                     throw new InvalidOperationException("The speech process could not be started.");
 
                 if (backend.WriteTextToStandardInput)
-                    process.WriteStandardInput(text);
+                    process.WriteStandardInput(backend.DispatcherPipe ? FormatDispatcherPipeInput(text) : text);
 
                 return process;
             }
@@ -420,14 +449,37 @@ public sealed partial class AvaloniaSpeechEngine : ISpeechEngine, IDisposable
             }
         }
 
-        public bool Start() => _process.Start();
+        public bool Start()
+        {
+            var started = _process.Start();
+            if (started && _process.StartInfo.RedirectStandardOutput)
+                _ = DrainStandardOutputAsync();
+            return started;
+        }
 
         public bool HasExited => _process.HasExited;
 
-        public void WriteStandardInput(string text)
+        public void WriteStandardInput(string text) => _ = WriteStandardInputAsync(text);
+
+        private async Task WriteStandardInputAsync(string text)
         {
-            _process.StandardInput.Write(text);
-            _process.StandardInput.Close();
+            try
+            {
+                var input = _process.StandardInput;
+                await input.WriteAsync(text).ConfigureAwait(false);
+                input.Close();
+            }
+            catch (Exception)
+            {
+                try { if (!HasExited) Kill(); }
+                catch (Exception) { }
+            }
+        }
+
+        private async Task DrainStandardOutputAsync()
+        {
+            try { await _process.StandardOutput.BaseStream.CopyToAsync(Stream.Null).ConfigureAwait(false); }
+            catch (Exception) { }
         }
 
         public void Kill()

@@ -1471,7 +1471,7 @@ public sealed partial class MainWindow
             return;
 
         var current = ChartTitlesPlanner.Read(chart);
-        var result = await ShowChartTitlesDialogAsync(current.ChartTitle, current.XAxisTitle, current.YAxisTitle);
+        var result = await ShowChartTitlesDialogAsync(current.ChartTitle, current.XAxisTitle, current.YAxisTitle, chart.TitleOverlay);
         if (result is not { } titles)
             return;
 
@@ -1482,7 +1482,8 @@ public sealed partial class MainWindow
         // (pie/doughnut), matching Core's EnforceAxisTitleSupport.
         var options = ChartTitlesPlanner.Plan(
             chart.Type,
-            new ChartTitlesInput(titles.ChartTitle, titles.XAxisTitle, titles.YAxisTitle));
+            new ChartTitlesInput(titles.ChartTitle, titles.XAxisTitle, titles.YAxisTitle))
+            with { TitleOverlay = titles.Overlay };
         ApplyChartLayout(command, chart, options);
     }
 
@@ -1638,10 +1639,11 @@ public sealed partial class MainWindow
         return await dialog.ShowDialog<(string Name, string Values)?>(owner);
     }
 
-    private async Task<(string ChartTitle, string XAxisTitle, string YAxisTitle)?> ShowChartTitlesDialogAsync(
+    private async Task<(string ChartTitle, string XAxisTitle, string YAxisTitle, bool Overlay)?> ShowChartTitlesDialogAsync(
         string chartTitle,
         string xAxisTitle,
-        string yAxisTitle)
+        string yAxisTitle,
+        bool overlay)
     {
         var chartTitleBox = CreateChartTextBox(chartTitle, 260);
         AutomationProperties.SetAutomationId(chartTitleBox, "ChartTitleBox");
@@ -1650,14 +1652,18 @@ public sealed partial class MainWindow
         var yAxisBox = CreateChartTextBox(yAxisTitle, 260);
         AutomationProperties.SetAutomationId(yAxisBox, "ChartYAxisTitleBox");
 
+        var overlayCheck = new CheckBox { Content = UiText.Get("ChartTitles_OverlayTitle"), IsChecked = overlay };
+        AutomationProperties.SetAutomationId(overlayCheck, "ChartTitleOverlayCheck");
+
         var dialog = NewChartDialog(UiText.Get("ChartTitles_Title"), "ChartTitlesDialog", chartTitleBox);
 
         var (okButton, cancelButton, buttonRow) = CreateChartDialogButtons("ChartTitles");
-        okButton.Click += (_, _) => dialog.Close(((string, string, string)?)(
+        okButton.Click += (_, _) => dialog.Close(((string, string, string, bool)?)(
             chartTitleBox.Text ?? string.Empty,
             xAxisBox.Text ?? string.Empty,
-            yAxisBox.Text ?? string.Empty));
-        cancelButton.Click += (_, _) => dialog.Close(((string, string, string)?)null);
+            yAxisBox.Text ?? string.Empty,
+            overlayCheck.IsChecked == true));
+        cancelButton.Click += (_, _) => dialog.Close(((string, string, string, bool)?)null);
 
         // WPF ChartTitlesDialog (380x240): each label sits 4px above a full-width box that leaves 8px
         // below, and the button row follows the last box directly.
@@ -1680,9 +1686,10 @@ public sealed partial class MainWindow
         AddTitleInput("ChartTitles_ChartTitleLabel", chartTitleBox);
         AddTitleInput("ChartTitles_XAxisTitleLabel", xAxisBox);
         AddTitleInput("ChartTitles_YAxisTitleLabel", yAxisBox);
+        titleFields.Children.Add(overlayCheck);
         HostChartDialogContent(dialog, 380, titleFields, buttonRow);
 
-        return await dialog.ShowDialog<(string, string, string)?>(this);
+        return await dialog.ShowDialog<(string, string, string, bool)?>(this);
     }
 
     // ---- Chart Design: Legend options (real, SetChartLayoutCommand via ChartLegendPlanner) ------------

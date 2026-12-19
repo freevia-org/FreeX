@@ -549,7 +549,7 @@ public static class ChartLayoutRequestBuilder
                 var value = item.DisplayValues is { } display && point < display.Count
                     ? display[point]
                     : point < item.Values.Count && item.Values[point] is { } number && double.IsFinite(number)
-                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, number)
+                        ? ChartDataLabelTextPlanner.FormatAxisValue(chart.YAxisNumberFormat, number, chart.YAxisNumberFormatCode)
                         : string.Empty;
                 row.Add(value);
             }
@@ -754,6 +754,9 @@ public static class ChartLayoutRequestBuilder
             Chart = chart,
             Categories = usesXValCache ? [] : categories,
             Series = series,
+            DataTableRows = chart.DataTable is null ? null
+                : usesXValCache ? ChartXYDataTablePlanner.Build(chart, series)
+                : BuildSeriesDataTableRows(chart, series, categories),
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,
         };
@@ -827,6 +830,8 @@ public static class ChartLayoutRequestBuilder
             Chart = chart,
             Categories = categories,
             Series = series,
+            DataTableRows = chart.DataTable is null ? null
+                : series.Count > 0 ? ChartStockDataTablePlanner.Build(chart, series[0], categories) : [],
             PlotArea = plotArea,
             TextMeasurer = textMeasurer,
         };
