@@ -618,15 +618,8 @@ internal static class XlsxWorksheetRowColumnLayoutReader
             fileWidth > 0)
         {
             var width = ExcelColumnWidthConverter.FileWidthToColumnWidth(fileWidth);
-            // A styled column at a near-default width is a styling-only carrier (Excel/ClosedXML stamp a
-            // style + an auto width — typically 8.43..~9.14 depending on the font — on a column that
-            // merely formats empty cells), not a real custom width, so skip it. A genuinely-modelled
-            // width in this band is written by the column-width writer with its ClosedXML-stamped style
-            // *removed* (see XlsxWorksheetColumnWidthWriter), so it arrives here with no style attribute
-            // and round-trips intact — including a narrow 1.71 / 5.71 gutter or a 8.14 / 8.71 column that
-            // happens to sit in the carrier band.
-            if (col.Attribute("style") is not null && fileWidth <= 9.2)
-                return;
+            // customWidth explicitly marks a custom width. A column style is independent of
+            // width, including style 0 and widths near the sheet default.
 
             // Keep the exact width — Excel column widths are fractional, so flooring loses fidelity.
             for (var colNumber = min; colNumber <= max; colNumber++)
