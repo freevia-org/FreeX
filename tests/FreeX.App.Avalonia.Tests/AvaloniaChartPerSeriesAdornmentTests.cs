@@ -60,6 +60,27 @@ public sealed class AvaloniaChartPerSeriesAdornmentTests
     }
 
     [Fact]
+    public async Task ImportedAdditionalTrendlineUsesItsOwnStroke()
+    {
+        await Session.Dispatch(() =>
+        {
+            const string extra = """<c:trendline xmlns:c="http://schemas.openxmlformats.org/drawingml/2006/chart"><c:trendlineType val="linear"/><c:spPr><a:ln xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" w="50800"><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:ln></c:spPr></c:trendline>""";
+            var chart = new ChartModel
+            {
+                Type = ChartType.Column, ShowLegend = false, ShowLinearTrendline = true,
+                SeriesTrendlines = [new ChartSeriesTrendline { SeriesIndex = 0, Thickness = 2 }],
+                AdditionalSeriesTrendlinesXml = [new ChartSeriesRawXmlEntry(0, extra)]
+            };
+            var canvas = new AvaloniaChartRenderer(chart, WorkbookTheme.Office)
+                .Render(ChartLayoutEngine.Layout(BuildRequest(chart)), 300, 200);
+            var lines = canvas.Children.OfType<Polyline>().ToList();
+            lines.Should().HaveCount(2);
+            lines[1].StrokeThickness.Should().Be(4);
+            ((ISolidColorBrush)lines[1].Stroke!).Color.Should().Be(Color.FromRgb(0x12, 0x34, 0x56));
+        }, CancellationToken.None);
+    }
+
+    [Fact]
     public async Task TrendlineLabels_UseEachSeriesFormattingAndManualPosition()
     {
         await Session.Dispatch(() =>

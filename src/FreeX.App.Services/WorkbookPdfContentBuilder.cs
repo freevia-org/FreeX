@@ -1985,6 +1985,8 @@ public static partial class WorkbookPdfContentBuilder
 
             if (series.Trendline is { } trendline)
                 AddChartTrendlineOps(workbook, chartBlock.Bounds, trendline, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
+            foreach (var additional in series.AdditionalTrendlines)
+                AddChartTrendlineOps(workbook, chartBlock.Bounds, additional, textMeasurer, ops, pageHeightPoints, scaleX, scaleY);
         }
 
         // Keep whiskers above every series fill in stacked and overlapping charts.

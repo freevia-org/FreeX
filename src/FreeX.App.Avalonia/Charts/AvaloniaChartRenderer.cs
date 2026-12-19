@@ -455,6 +455,8 @@ public sealed class AvaloniaChartRenderer
         // Fix 4: Trendlines — draw trendline overlay after the series geometry.
         if (series.Trendline is { Points.Count: >= 2 } tl)
             RenderTrendline(canvas, tl, series.SeriesIndex);
+        foreach (var additional in series.AdditionalTrendlines)
+            RenderTrendline(canvas, additional, series.SeriesIndex);
 
     }
 
