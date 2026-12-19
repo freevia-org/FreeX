@@ -9977,6 +9977,17 @@ public sealed partial class DocumentView : Control
                 : plan.EffectiveTextWidthDip;
         }
 
+        double MeasureAlignedTabAdvance(int index, double pen, double lineEnd)
+        {
+            var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                index + 1, cells.Count, k => cells[k].Ch, k => measured[k],
+                k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
+            var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
+                pen, following.WidthDip, pf.TabStops, defaultTabStopPt, PxPerPoint,
+                following.DecimalOffsetDip);
+            return ParagraphTabStopLayoutPlanner.ConstrainToLine(plan, pen, following.WidthDip, lineEnd).AdvanceDip;
+        }
+
         while (i < cells.Count)
         {
             var flowBreakKind = flowBreakPlan.Runs[i].BreakKind;
@@ -10051,7 +10062,8 @@ public sealed partial class DocumentView : Control
             // BP1 fix: pass pen position from the MARGIN (lineWidth + full indent) so tab stops
             // compare against OOXML positions (margin-relative), not the indented text origin.
             if (cells[i].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[i].Revision))
-                measured[i] = ComputeTabMeasuredWidth(lineWidth + paraLeftInset + lineExtraInset, pf, defaultTabStopPt);
+                measured[i] = MeasureAlignedTabAdvance(i, lineWidth + paraLeftInset + lineExtraInset,
+                    availableWidth + paraLeftInset);
 
             if (cells[i].Ch == ' ')
                 lastBreak = i;
@@ -10111,7 +10123,8 @@ public sealed partial class DocumentView : Control
                 for (var k = lineStart; k < i; k++)
                 {
                     if (cells[k].Ch == '\t' && reviewPolicy.IsRevisionTextVisible(cells[k].Revision))
-                        measured[k] = ComputeTabMeasuredWidth(lineWidth + paraLeftInset + newLineExtraInset, pf, defaultTabStopPt);
+                        measured[k] = MeasureAlignedTabAdvance(k, lineWidth + paraLeftInset + newLineExtraInset,
+                            availableWidth + paraLeftInset);
                     if (cells[k].Ch == ' ')
                         lastBreak = k;
                     lineWidth += measured[k];
@@ -10381,25 +10394,21 @@ public sealed partial class DocumentView : Control
 
                 // Compute the advance: for left tabs this is straightforward. For center/right tabs the
                 // shared planner needs the following segment's measured width.
-                var segmentWidth = 0.0;
-                double? decimalAlignmentOffset = null;
-                for (var k = c + 1; k < to; k++)
-                {
-                    if (cells[k].Ch == '\t') break;
-                    if (decimalAlignmentOffset is null && IsDecimalTabSeparator(cells[k].Ch))
-                        decimalAlignmentOffset = segmentWidth;
-                    segmentWidth += measured[k];
-                }
+                var following = ParagraphTabStopLayoutPlanner.MeasureFollowingSegment(
+                    c + 1, cells.Count, k => cells[k].Ch, k => measured[k],
+                    k => cells[k].IsPageBreak || cells[k].IsColumnBreak);
 
                 // Target X in page space where the segment should land.
                 // BP1 fix: use tabOriginX (margin-relative) not contentOriginX (indent-relative).
                 var plan = ParagraphTabStopLayoutPlanner.BuildPlacementPlan(
                     penPosInLine,
-                    segmentWidth,
+                    following.WidthDip,
                     pf.TabStops,
                     lineDefaultTabStopPt,
                     PxPerPoint,
-                    decimalAlignmentOffset);
+                    following.DecimalOffsetDip);
+                plan = ParagraphTabStopLayoutPlanner.ConstrainToLine(
+                    plan, penPosInLine, following.WidthDip, leftInset + effectiveWidth);
                 var segmentStartX = tabOriginX + plan.SegmentStartDip;
 
                 // Tab glyph occupies the gap from current x to the segment start.
@@ -23011,7 +23020,23 @@ public sealed partial class DocumentView : Control
 
     public void SortCaretTableRows(SortKind kind, bool ascending, bool caseSensitive, bool hasHeaderRow)
     {
-        if (IsEditingLocked || _cellCaret is not { } cc)
+        if (IsEditingLocked)
+            return;
+        if (_nestedCaret is { } nested)
+        {
+            if (TableEdits.SortNestedRows(nested.Block, nested.Address, kind, ascending, caseSensitive, hasHeaderRow) is { } row && row >= 0)
+            {
+                var leaf = NestedLeaf(nested.Address);
+                var address = WithNestedParagraph(WithNestedCell(nested.Address, row, leaf.CellIndex), leaf.ParagraphIndex);
+                _nestedCaret = nested with { Address = address };
+                _nestedAnchor = nested.Offset;
+                _nestedAnchorParagraph = null;
+                InvalidateLayoutAndVisual();
+                CaretMoved?.Invoke();
+            }
+            return;
+        }
+        if (_cellCaret is not { } cc)
             return;
         TableEdits.SortRows(
             new DocumentTableCellAddress(cc.TableBlock, cc.Row, cc.Col),
@@ -23225,16 +23250,37 @@ public sealed partial class DocumentView : Control
     /// <summary>True when the current editable caret is inside a table that can be converted to text.</summary>
     public bool CanConvertTableToText =>
         !IsEditingLocked
-        && _cellCaret is { } cellCaret
+        && (_nestedCaret is { } nested ? ResolveNestedTable(nested) is { Rows.Count: > 0 } :
+        _cellCaret is { } cellCaret
         && cellCaret.TableBlock >= 0
         && cellCaret.TableBlock < _doc.Blocks.Count
-        && _doc.Blocks[cellCaret.TableBlock] is Table;
+        && _doc.Blocks[cellCaret.TableBlock] is Table);
 
     /// <summary>
     /// Replace the caret's table with delimiter-joined paragraphs through one undoable block command.
     /// </summary>
     public void ConvertTableToText(char delimiter)
     {
+        if (CanConvertTableToText && _nestedCaret is { } nested)
+        {
+            if (TableEdits.ConvertNestedToText(nested.Block, nested.Address, delimiter) is not { } address)
+                return;
+            if (address.NestedParagraph is null && _doc.Blocks[nested.Block] is Table root)
+            {
+                var column = TableGridProjection.StartColumn(root.Rows[address.RowIndex], address.CellIndex);
+                PlaceCaretInCell(nested.Block, address.RowIndex, column, address.ParagraphIndex, 0);
+            }
+            else if (RecursiveTableCellAddress.TryGetCell(_doc, nested.Block, address, out _, out var cell, out var index))
+            {
+                _nestedCaret = nested with { Address = address, Paragraph = cell.Paragraphs[index], Offset = 0 };
+                _nestedAnchor = 0;
+                _nestedAnchorParagraph = null;
+                _nestedPendingFormat = null;
+            }
+            InvalidateLayoutAndVisual();
+            CaretMoved?.Invoke();
+            return;
+        }
         if (!CanConvertTableToText || _cellCaret is not { } cellCaret)
             return;
 

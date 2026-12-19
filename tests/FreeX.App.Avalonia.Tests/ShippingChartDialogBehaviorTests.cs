@@ -27,6 +27,56 @@ namespace FreeX.App.Avalonia.Tests;
 [Collection("AvaloniaHeadless")]
 public sealed class ShippingChartDialogBehaviorTests
 {
+    [Fact]
+    public Task IndividualDataLabelDialog_ChangesOnlySelectedPoint() => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        f.Chart.PointDataLabelFormats = [new ChartPointDataLabelFormat(0, 0, FontSize: 12)];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataLabel(1, 1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        var dialog = await f.OpenNamedAsync("ShowChartDataLabelsDialog", "ChartDataLabelsDialog");
+        Find<TextBox>(dialog, "ChartDataLabelsFontSizeBox").Text = "17";
+        Click(dialog, "ChartDataLabelsOkButton");
+        await f.AwaitClosedAsync();
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.PointDataLabelFormats.Should().ContainSingle(p => p.SeriesIndex == 1 && p.PointIndex == 1 && p.FontSize == 17);
+            chart.PointDataLabelFormats.Should().ContainSingle(p => p.SeriesIndex == 0 && p.PointIndex == 0 && p.FontSize == 12);
+            chart.SeriesDataLabelFormats.Should().BeEmpty();
+        });
+    }, ChartType.Line);
+
+    [Theory]
+    [InlineData("CycleChartDataLabelText", ChartQuickCommand.DataLabelTextColor)]
+    [InlineData("CycleChartDataLabelBorder", ChartQuickCommand.DataLabelBorder)]
+    public Task DataLabelQuickFormatting_UsesSelectedSeries(string method, ChartQuickCommand command) => Run(async f =>
+    {
+        f.Chart.ShowDataLabels = true;
+        var first = new ChartSeriesDataLabelFormat(0, FontSize: 12);
+        f.Chart.SeriesDataLabelFormats = [first, new ChartSeriesDataLabelFormat(1, FontSize: 13)];
+        var type = typeof(ShippingMainWindow);
+        type.GetField("_selectedChartElement", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, ChartElementRef.ForDataLabels(1));
+        type.GetField("_selectedChartElementChartId", BindingFlags.Instance | BindingFlags.NonPublic)!
+            .SetValue(f.Window, f.Chart.Id);
+        var before = f.Capture();
+        type.GetMethod(method, BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(f.Window, null);
+        await f.AssertHistoryAndRoundTripAsync(before, 1, chart =>
+        {
+            chart.SeriesDataLabelFormats.Single(format => format.SeriesIndex == 0).FontSize.Should().Be(12);
+            var actual = chart.SeriesDataLabelFormats.Single(format => format.SeriesIndex == 1);
+            actual.FontSize.Should().Be(13);
+            if (command == ChartQuickCommand.DataLabelTextColor)
+                actual.TextColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+            else
+                actual.BorderColor.Should().Be(ChartQuickFormatCycler.DefaultSeriesColor);
+        });
+    }, ChartType.Line);
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

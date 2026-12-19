@@ -1,6 +1,7 @@
 using FluentAssertions;
 using Free.Shared.Drawing;
 using FreeX.App.Presentation.Charts;
+using FreeX.App.Presentation.Charts.Editing;
 using FreeX.App.Presentation.Charts.Selection;
 using FreeX.Core.Commands;
 using FreeX.Core.Model;
@@ -10,12 +11,53 @@ namespace FreeX.App.Presentation.Tests.Charts;
 
 public sealed class ChartElementSelectionTests
 {
+    [Fact]
+    public void DataLabels_SelectIndividualLabelOnSecondClickAndNavigateWithinSeries()
+    {
+        var (chart, layout, map) = Build(ChartType.Column, c => c.ShowDataLabels = true, individualDataLabels: true);
+        var workbook = new Workbook("test");
+        var sheet = workbook.AddSheet("Sheet1");
+        chart.DataRange = new GridRange(CellAddress.Parse("A1", sheet.Id), CellAddress.Parse("C4", sheet.Id));
+        chart.FirstColIsCategories = true;
+        chart.FirstRowIsHeader = true;
+        var label = layout.DataLabels.First(l => l.SeriesIndex == 1 && l.PointIndex == 1);
+        var group = ChartElementRef.ForDataLabels(1);
+        var point = ChartElementRef.ForDataLabel(1, 1);
+        map.ResolveClick(label.Bounds.Center, null).Should().Be(group);
+        map.ResolveClick(label.Bounds.Center, group).Should().Be(point);
+        map.GetHighlightBounds(point).Should().ContainSingle().Which.Should().Be(label.Bounds);
+        map.Navigate(point, ChartNavigationKey.Right).Should().Be(ChartElementRef.ForDataLabel(1, 2));
+        map.Navigate(point, ChartNavigationKey.Up).Should().Be(group);
+        var deletion = ChartElementCommandPlanner.PlanDelete(chart, point);
+        deletion.Options!.PointDataLabelFormats!.Should().ContainSingle(f =>
+            f.SeriesIndex == 1 && f.PointIndex == 1 && f.IsDeleted == true);
+        deletion.Options!.SeriesDataLabelFormats.Should().BeNull();
+        var pane = ChartFormatPanePlanner.Plan(chart, point, ChartFormatPanePlanner.RowLabelFontSize, "17");
+        pane!.PointDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 1 && f.PointIndex == 1 && f.FontSize == 17);
+        var quick = ChartQuickCommandPlanner.PlanDataLabelForPoint(chart, ChartQuickCommand.DataLabelFontSize, 1, 1, WorkbookTheme.Office);
+        quick.PointDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 1 && f.PointIndex == 1 && f.FontSize != null);
+    }
+
+    [Fact]
+    public void IndividualLabelDialog_PreservesOtherLabelsAndSeries()
+    {
+        var (chart, _, _) = Build(ChartType.Column, c => c.ShowDataLabels = true);
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(0, 0, FontSize: 12));
+        chart.PointDataLabelFormats.Add(new ChartPointDataLabelFormat(1, 1, FontSize: 13));
+        var current = ChartPointDataLabelsPlanner.Read(chart, 1, 1);
+        var options = ChartPointDataLabelsPlanner.Plan(chart, 1, 1, current with { FontSize = 17 });
+        options.PointDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 1 && f.PointIndex == 1 && f.FontSize == 17);
+        options.PointDataLabelFormats!.Should().ContainSingle(f => f.SeriesIndex == 0 && f.PointIndex == 0 && f.FontSize == 12);
+        options.SeriesDataLabelFormats.Should().BeNull();
+    }
+
     private static readonly PlotRect Inset = new(50, 40, 300, 200);
 
     private static (ChartModel Chart, ChartLayout Layout, ChartElementMap Map) Build(
         ChartType type,
         Action<ChartModel>? configure = null,
-        PlotRect? plot = null)
+        PlotRect? plot = null,
+        bool individualDataLabels = false)
     {
         var chart = Chart(type, c =>
         {
@@ -31,7 +73,7 @@ public sealed class ChartElementSelectionTests
             [Series(0, "North", 10, 20, 30), Series(1, "South", 5, 15, 25)],
             plot ?? Inset);
         var layout = ChartLayoutEngine.Layout(request);
-        var map = ChartElementMapPlanner.Plan(chart, layout, 400, 300, request.TextMeasurer);
+        var map = ChartElementMapPlanner.Plan(chart, layout, 400, 300, request.TextMeasurer, individualDataLabels: individualDataLabels);
         return (chart, layout, map);
     }
 

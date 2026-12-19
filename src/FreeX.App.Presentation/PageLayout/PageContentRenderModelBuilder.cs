@@ -148,7 +148,9 @@ public static class PageContentRenderModelBuilder
 
         var printedWidth = measurement.HeaderWidth + measurement.TotalColumnWidth(pageColumns.Count);
         var printedHeight = measurement.HeaderHeight + measurement.TotalRowHeight(pageRows.Count);
-        var xOffset = sheet.CenterHorizontallyOnPage ? Math.Max(0, (printableW - printedWidth) / 2) : 0;
+        var xOffset = sheet.CenterHorizontallyOnPage
+            ? Math.Max(0, (printableW - printedWidth) / 2)
+            : sheet.IsRightToLeft ? Math.Max(0, printableW - printedWidth) : 0;
         var yOffset = sheet.CenterVerticallyOnPage ? Math.Max(0, (bodyHeight - printedHeight) / 2) : 0;
         var contentLeft = marginLeft + xOffset;
         // R99-presentation-header-band-preview-1: mirrors PagePaginationPlanner.
@@ -165,7 +167,7 @@ public static class PageContentRenderModelBuilder
         // printed row in print preview whenever Header margin &gt; Top margin, even though the actual
         // desktop print/PDF-export output (once separately fixed) did not.
         var contentTop = bodyTop + yOffset;
-        var gridLeft = contentLeft + measurement.HeaderWidth;
+        var gridLeft = contentLeft + (sheet.IsRightToLeft ? 0 : measurement.HeaderWidth);
         var gridTop = contentTop + measurement.HeaderHeight;
         var gridBounds = new LayoutRect(
             gridLeft,
@@ -201,7 +203,7 @@ public static class PageContentRenderModelBuilder
             : [];
 
         var (columnHeadings, rowHeadings) = sheet.PrintHeadings
-            ? BuildHeadings(measurement, pageRows, pageColumns, contentLeft, contentTop, textMeasurer, scaleRatio)
+            ? BuildHeadings(measurement, pageRows, pageColumns, contentLeft, contentTop, textMeasurer, scaleRatio, sheet.IsRightToLeft)
             : ([], []);
 
         var textBoxes = PageTextBoxLayoutPlanner.Build(
@@ -286,7 +288,7 @@ public static class PageContentRenderModelBuilder
             PageGeometryRules.ResolveHeaderFooterFontScale(sheet.HeaderFooterScaleWithDocument, scaleRatio),
             workbook.Theme);
 
-        return new PageContentLayout(
+        var layout = new PageContentLayout(
             pageNumber,
             new LayoutRect(0, 0, pageW, pageH),
             LayoutRect.FromCorners(marginLeft, marginTop, pageW - marginRight, pageH - marginBottom),
@@ -315,6 +317,9 @@ public static class PageContentRenderModelBuilder
             Sparklines = sparklines,
             PrintBlackAndWhite = sheet.PrintBlackAndWhite,
         };
+        return sheet.IsRightToLeft
+            ? RightToLeftPrintLayout.PositionObjects(layout, sheet.IsChartsheet)
+            : layout;
     }
 
     private static IReadOnlyList<PageSparklineBlock> BuildSparklines(
@@ -522,6 +527,10 @@ public static class PageContentRenderModelBuilder
                         mergedRegion.End.Row);
                 }
 
+                var gridRight = gridLeft + measurement.TotalColumnWidth(pageColumns.Count);
+                if (sheet.IsRightToLeft)
+                    x = gridRight - measurement.ColumnOffset(colIndex) - width;
+
                 var cfResult = conditionalFormats.HasRules
                     ? conditionalFormats.Evaluate(contentAddress, cell?.Value ?? BlankValue.Instance)
                     : default;
@@ -557,8 +566,16 @@ public static class PageContentRenderModelBuilder
                 var borders = ApplyConditionalBorderDelta(ResolveBorders(style, theme), cfResult.Style, theme);
                 var borderSegments = merge is { } outline
                     ? BuildMergedBorderSegments(workbook, sheet, outline, conditionalFormats, measurement,
-                        pageRows, pageColumns, rowIndex, colIndex, gridLeft, gridTop)
+                        pageRows, pageColumns, rowIndex, colIndex, gridLeft, gridTop, sheet.IsRightToLeft)
                     : null;
+                if (sheet.IsRightToLeft && borderSegments is not null)
+                {
+                    borderSegments = borderSegments.Select(segment => segment with
+                    {
+                        Start = new LayoutPoint(gridLeft + gridRight - segment.Start.X, segment.Start.Y),
+                        End = new LayoutPoint(gridLeft + gridRight - segment.End.X, segment.End.Y)
+                    }).ToArray();
+                }
                 if (borderSegments is not null)
                     borders = PageCellBorders.None;
                 var diagonalDown = ResolveEdge(style.BorderDiagonalDown, theme);
@@ -616,16 +633,25 @@ public static class PageContentRenderModelBuilder
                         workbook, sheet, cell, style, cfResult.Style, text, font, textBounds, scaleRatio,
                         isMerged: merge is not null,
                         0,
-                        (toRight, edge) => ExtendOverEmptyCells(
-                            sheet, pageColumns, columnIndexes, row, col, toRight, edge, gridLeft, measurement,
-                            leftIsRangeEdge, rightIsRangeEdge),
+                        (toRight, edge) =>
+                        {
+                            if (!sheet.IsRightToLeft)
+                                return ExtendOverEmptyCells(sheet, pageColumns, columnIndexes, row, col, toRight, edge,
+                                    gridLeft, measurement, leftIsRangeEdge, rightIsRangeEdge);
+                            var logicalEdge = gridLeft + gridRight - edge;
+                            var extended = ExtendOverEmptyCells(sheet, pageColumns, columnIndexes, row, col, !toRight,
+                                logicalEdge, gridLeft, measurement, leftIsRangeEdge, rightIsRangeEdge);
+                            return gridLeft + gridRight - extended;
+                        },
                         textMeasurer);
 
                 if (textLayout is not null && spillBoundaries is not null && merge is null)
                 {
                     PrintedGridlinePlanner.AddSpillBoundaries(
                         spillBoundaries, rowIndex, textLayout,
-                        boundary => gridLeft + measurement.ColumnOffset(boundary), pageColumns.Count);
+                        boundary => sheet.IsRightToLeft
+                            ? gridRight - measurement.ColumnOffset(boundary)
+                            : gridLeft + measurement.ColumnOffset(boundary), pageColumns.Count);
                 }
 
                 PrintedRichCellTextLayout? richTextLayout = null;
@@ -681,7 +707,7 @@ public static class PageContentRenderModelBuilder
     private static IReadOnlyList<PageCellBorderSegment> BuildMergedBorderSegments(
         Workbook workbook, Sheet sheet, GridRange merge, ConditionalFormatRenderEvaluator conditionalFormats,
         PrintGridMeasurement measurement, IReadOnlyList<uint> rows, IReadOnlyList<uint> columns,
-        int rowIndex, int colIndex, double gridLeft, double gridTop)
+        int rowIndex, int colIndex, double gridLeft, double gridTop, bool rightToLeft)
     {
         var segments = new List<PageCellBorderSegment>();
         var theme = workbook.Theme;
@@ -738,12 +764,16 @@ public static class PageContentRenderModelBuilder
             if (columns[colIndex] == merge.Start.Col)
             {
                 var x = gridLeft + measurement.ColumnOffset(colIndex);
-                Add(new(x, y), new(x, bottom), Edge(rows[r], columns[colIndex], s => s.BorderLeft, s => s.BorderLeft));
+                Add(new(x, y), new(x, bottom), rightToLeft
+                    ? Edge(rows[r], columns[colIndex], s => s.BorderRight, s => s.BorderRight)
+                    : Edge(rows[r], columns[colIndex], s => s.BorderLeft, s => s.BorderLeft));
             }
             if (columns[lastCol] == merge.End.Col)
             {
                 var right = gridLeft + measurement.ColumnOffset(lastCol) + measurement.ColumnWidthAt(lastCol);
-                Add(new(right, y), new(right, bottom), Edge(rows[r], columns[lastCol], s => s.BorderRight, s => s.BorderRight));
+                Add(new(right, y), new(right, bottom), rightToLeft
+                    ? Edge(rows[r], columns[lastCol], s => s.BorderLeft, s => s.BorderLeft)
+                    : Edge(rows[r], columns[lastCol], s => s.BorderRight, s => s.BorderRight));
             }
         }
 
@@ -770,11 +800,14 @@ public static class PageContentRenderModelBuilder
                 : sheet.GetMergeRegion(new CellAddress(sheet.Id, pageRows[rowIndex], pageColumns[columnIndex])),
             spillBoundaries);
         var lines = new List<PageGridLine>(runs.Count);
+        double X(int boundary) => sheet.IsRightToLeft
+            ? gridBounds.Right - measurement.ColumnOffset(boundary)
+            : gridBounds.Left + measurement.ColumnOffset(boundary);
         foreach (var run in runs)
         {
             if (run.Vertical)
             {
-                var x = gridBounds.Left + measurement.ColumnOffset(run.Line);
+                var x = X(run.Line);
                 lines.Add(new PageGridLine(
                     new LayoutPoint(x, gridBounds.Top + measurement.RowOffset(run.From)),
                     new LayoutPoint(x, gridBounds.Top + measurement.RowOffset(run.To))));
@@ -783,8 +816,8 @@ public static class PageContentRenderModelBuilder
             {
                 var y = gridBounds.Top + measurement.RowOffset(run.Line);
                 lines.Add(new PageGridLine(
-                    new LayoutPoint(gridBounds.Left + measurement.ColumnOffset(run.From), y),
-                    new LayoutPoint(gridBounds.Left + measurement.ColumnOffset(run.To), y)));
+                    new LayoutPoint(X(run.From), y),
+                    new LayoutPoint(X(run.To), y)));
             }
         }
 
@@ -798,15 +831,19 @@ public static class PageContentRenderModelBuilder
         double contentLeft,
         double contentTop,
         ITextMeasurer textMeasurer,
-        double scaleRatio)
+        double scaleRatio,
+        bool rightToLeft)
     {
         var columnHeadings = new List<PageHeadingCell>(pageColumns.Count);
+        var gridLeft = contentLeft + (rightToLeft ? 0 : measurement.HeaderWidth);
+        var gridWidth = measurement.TotalColumnWidth(pageColumns.Count);
         for (var colIndex = 0; colIndex < pageColumns.Count; colIndex++)
         {
+            var width = measurement.ColumnWidthAt(colIndex);
             var rect = new LayoutRect(
-                contentLeft + measurement.HeaderWidth + measurement.ColumnOffset(colIndex),
+                gridLeft + (rightToLeft ? gridWidth - measurement.ColumnOffset(colIndex) - width : measurement.ColumnOffset(colIndex)),
                 contentTop,
-                measurement.ColumnWidthAt(colIndex),
+                width,
                 measurement.HeaderHeight);
             columnHeadings.Add(BuildHeadingCell(rect, CellAddress.NumberToColumnName(pageColumns[colIndex]), textMeasurer, scaleRatio));
         }
@@ -815,7 +852,7 @@ public static class PageContentRenderModelBuilder
         for (var rowIndex = 0; rowIndex < pageRows.Count; rowIndex++)
         {
             var rect = new LayoutRect(
-                contentLeft,
+                rightToLeft ? gridLeft + gridWidth : contentLeft,
                 contentTop + measurement.HeaderHeight + measurement.RowOffset(rowIndex),
                 measurement.HeaderWidth,
                 measurement.RowHeightAt(rowIndex));

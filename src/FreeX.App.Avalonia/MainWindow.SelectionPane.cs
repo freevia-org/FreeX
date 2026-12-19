@@ -41,9 +41,6 @@ public sealed partial class MainWindow
 {
     private static AvaloniaCompactDialogChromeStyle SelectionPaneDialogChromeStyle => new(FormulaBarFontFamily);
 
-    internal static bool HasSelectionPaneReorderModifier(KeyModifiers modifiers, bool isMacOS) =>
-        modifiers.HasFlag(KeyModifiers.Control) || isMacOS && modifiers.HasFlag(KeyModifiers.Meta);
-
     /// <summary>A native binding adapter over the portable Selection Pane session item.</summary>
     private sealed class SelectionPaneRow(
         SelectionPaneSession session,
@@ -309,7 +306,7 @@ public sealed partial class MainWindow
 
             var outcome = session.HandleKeyboard(
                 ToSelectionPaneKeyboardKey(e.Key),
-                HasSelectionPaneReorderModifier(e.KeyModifiers, OperatingSystem.IsMacOS()));
+                HasReorderModifier(e.KeyModifiers, OperatingSystem.IsMacOS()));
             if (outcome.StateChanged)
                 Rebind(session.SelectedId);
             if (outcome.FocusRename)
